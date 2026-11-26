@@ -1,5 +1,5 @@
 import { checkAccess } from '../../domain/access.ts'
-import { MAX_SHORT_MINUTES, mintShortKey, revokeKey } from '../../domain/keys.ts'
+import { MAX_SHORT_MINUTES, mintShortKey, revokeKey, type Work } from '../../domain/keys.ts'
 import { whoAmI } from '../../domain/overview.ts'
 import { compact, int, obj, oneOf, reqStr, str, strList } from '../input.ts'
 import { type Route, route } from '../router.ts'
@@ -18,6 +18,8 @@ export const keyRoutes: Route[] = [
       onBehalf: str(b, 'onBehalf', { max: 200 }),
       ttlMinutes: int(b, 'ttlMinutes', { required: true, min: 1, max: MAX_SHORT_MINUTES }) as number,
       name: str(b, 'name', { max: 80 }),
+      run: str(b, 'run', { max: 400 }),
+      work: str(b, 'work', { max: 20 }) as Work | undefined,
     }
     const k = await mintShortKey(ctxOf(r), compact(req))
     return { status: 201, body: { key: { id: k.id, secret: k.secret, expiresAt: k.expiresAt } } }

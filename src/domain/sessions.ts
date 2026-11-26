@@ -9,6 +9,7 @@ import { redact } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
+import { WORKS, type Work } from './keys.ts'
 
 export const IDLE_MS = 24 * 60 * 60 * 1000
 
@@ -25,6 +26,9 @@ export type Session = {
   openedAt: string
   lastActivityAt: string
   closedAt: string | null
+  // The kind of work and the evidence key (spec learning-memory C2): the run when the session is a step of one.
+  work: Work
+  evidenceKey: string
 }
 
 export const sessionOf = (r: Row): Session => ({
@@ -40,7 +44,12 @@ export const sessionOf = (r: Row): Session => ({
   openedAt: (r.opened_at as Date).toISOString(),
   lastActivityAt: (r.last_activity_at as Date).toISOString(),
   closedAt: r.closed_at == null ? null : (r.closed_at as Date).toISOString(),
+  work: (r.work ?? 'task') as Work,
+  evidenceKey: String(r.evidence_key ?? r.id),
 })
+
+// The evidence key of a session: the run of the key it works for, else the session itself (CA-C23).
+const keyOfRun = (run: unknown) => (run == null ? null : `run:${String(run)}`)
 
 // A session's day as the database gives it (pg reads a date as local midnight) in ISO form, 2026-10-29.
 export function dayText(v: unknown): string | null {
@@ -102,8 +111,10 @@ async function owns(db: Db, who: Principal, s: Row): Promise<boolean> {
 export async function openSession(
   ctx: Ctx,
   slug: string,
-  o: { purpose?: string; ref?: string; forKey?: string },
+  o: { purpose?: string; ref?: string; forKey?: string; work?: string },
 ): Promise<Session> {
+  if (o.work !== undefined && !(WORKS as readonly string[]).includes(o.work))
+    throw invalid(`"work" is one of: ${WORKS.join(', ')}.`, 'Leave it out for ordinary work ("task").')
   // Everything stored is redacted first (pack rule 1), session purpose and reference included.
   const purpose = redact((o.purpose ?? '').trim()).text
   if (purpose.length > 500) throw invalid('The purpose is longer than 500 characters.', 'Shorten it.')
@@ -116,11 +127,13 @@ export async function openSession(
     let credentialId = ctx.who.credential.id
     let bound = false
     let sessionRef = ref
+    let work: string = o.work ?? 'task'
+    let runRef: string | null = null
     if (o.forKey) {
       // A service opens the session of one of its short keys; the key's own reference wins. The key row
       // is locked so two openings at once give one session and one 409, never a unique-index 500.
       const k = await db.one(
-        `SELECT id, ref, write_brain_id FROM credentials
+        `SELECT id, ref, write_brain_id, run_ref, work FROM credentials
           WHERE id = $1 AND kind = 'short' AND parent_id = $2 AND revoked_at IS NULL FOR UPDATE`,
         [o.forKey, ctx.who.credential.id],
       )
@@ -140,16 +153,36 @@ export async function openSession(
       credentialId = String(k.id)
       bound = true
       sessionRef = k.ref == null ? null : String(k.ref)
+      // The key says its run and its work; they are the session's (spec learning-memory C2).
+      runRef = k.run_ref == null ? null : String(k.run_ref)
+      work = String(k.work)
     } else if (ctx.who.credential.kind === 'short') {
       sessionRef = ctx.who.credential.ref
+      const k = await db.one('SELECT run_ref, work FROM credentials WHERE id = $1', [ctx.who.credential.id])
+      runRef = k?.run_ref == null ? null : String(k.run_ref)
+      work = String(k?.work ?? work)
     }
     const now = ctx.clock()
     // The client it is for, named now (that of the short key, when a service opens one's session).
     const client = await clientNow(db, ctx.who, credentialId)
     const row = await db.one(
-      `INSERT INTO sessions (id, brain_id, account_id, credential_id, bound, purpose, ref, opened_at, last_activity_at, client)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9) RETURNING *`,
-      [newId('ses'), brain.id, ctx.who.accountId, credentialId, bound, purpose, sessionRef, now, client],
+      `INSERT INTO sessions (id, brain_id, account_id, credential_id, bound, purpose, ref, opened_at, last_activity_at, client,
+         run_ref, work, evidence_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12) RETURNING *`,
+      [
+        newId('ses'),
+        brain.id,
+        ctx.who.accountId,
+        credentialId,
+        bound,
+        purpose,
+        sessionRef,
+        now,
+        client,
+        runRef,
+        work,
+        keyOfRun(runRef),
+      ],
     )
     const s = sessionOf(row as Row)
     await emit(db, c, { brainId: brain.id, kind: 'session.opened', targetId: s.id, label: purpose || null })
@@ -179,9 +212,13 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
   if (own) return String(own.id)
   const day = dayIn(ctx.tz ?? 'UTC', now)
   const ref = ctx.who.credential.kind === 'short' ? ctx.who.credential.ref : null
+  // An implicit session of a short key takes the key's run and work, like one opened for it.
+  const k = await db.one('SELECT run_ref, work FROM credentials WHERE id = $1', [ctx.who.credential.id])
+  const run = k?.run_ref == null ? null : String(k.run_ref)
   const row = await db.one(
-    `INSERT INTO sessions (id, brain_id, account_id, credential_id, purpose, ref, day, opened_at, last_activity_at, client)
-     VALUES ($1, $2, $3, $4, 'implicit', $5, $6, $7, $7, $8)
+    `INSERT INTO sessions (id, brain_id, account_id, credential_id, purpose, ref, day, opened_at, last_activity_at, client,
+       run_ref, work, evidence_key)
+     VALUES ($1, $2, $3, $4, 'implicit', $5, $6, $7, $7, $8, $9, $10, $11)
      ON CONFLICT (credential_id, brain_id, day) WHERE day IS NOT NULL AND status = 'open'
      DO UPDATE SET last_activity_at = EXCLUDED.last_activity_at RETURNING id`,
     [
@@ -193,9 +230,65 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
       day,
       now,
       await clientNow(db, ctx.who),
+      run,
+      String(k?.work ?? 'task'),
+      keyOfRun(run),
     ],
   )
   return String(row?.id)
+}
+
+// The session evidence is given from (spec learning-memory C2, plan §11.2.2): resolved as sessionFor resolves where an
+// entry goes — the one named (the caller may write in it, it is open), else the key's own open session, else its
+// implicit session of the day.
+export type EvidenceSessionRow = {
+  id: string
+  evidenceKey: string
+  work: Work
+  openedAt: Date
+  closedAt: Date | null
+}
+
+export async function evidenceSessionOf(
+  db: Db,
+  ctx: Ctx,
+  brainId: string,
+  sessionId?: string,
+): Promise<EvidenceSessionRow> {
+  const id = await sessionFor(db, ctx, brainId, sessionId)
+  const r = (await db.one('SELECT id, evidence_key, work, opened_at, closed_at FROM sessions WHERE id = $1', [
+    id,
+  ])) as Row
+  return {
+    id: String(r.id),
+    evidenceKey: String(r.evidence_key),
+    work: r.work as Work,
+    openedAt: r.opened_at as Date,
+    closedAt: (r.closed_at as Date | null) ?? null,
+  }
+}
+
+// What an evidence key wrote (spec learning-memory C2, CA-B4, C13): written when it writes, never worked out later.
+export async function noteWrite(
+  db: Db,
+  o: { brainId: string; evidenceKey: string; itemId: string },
+): Promise<void> {
+  await db.query(
+    'INSERT INTO session_writes (brain_id, evidence_key, item_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+    [o.brainId, o.evidenceKey, o.itemId],
+  )
+}
+
+// The evidence key of the session a key writes in now, without opening one (as the trail picks it): for writes to the
+// wiki, which belong to no session of their own.
+export async function currentEvidenceKey(db: Db, ctx: Ctx, brainId: string): Promise<string | null> {
+  const r = await db.one<{ evidence_key: string }>(
+    `SELECT evidence_key FROM sessions WHERE credential_id = $1 AND brain_id = $2 AND status = 'open'
+        AND (day IS NULL OR day = $3::date)
+      ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1`,
+    [ctx.who.credential.id, brainId, dayIn(ctx.tz ?? 'UTC', ctx.clock())],
+  )
+  return r?.evidence_key ?? null
 }
 
 export async function touch(db: Db, sessionId: string, at: Date): Promise<void> {

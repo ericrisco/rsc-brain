@@ -82,11 +82,12 @@ export const FILES: Record<string, Spec> = {
   entry_revisions: {
     table: 'entry_revisions',
     columns:
-      'entry_id revision type title content applies_to tags refs author on_behalf stamped_ref created_at'.split(
+      'entry_id revision type title content applies_to tags refs author on_behalf stamped_ref created_at session_id'.split(
         ' ',
       ),
     people: people('author_id', 'on_behalf_id'),
-    refs: { entry_id: 'entry' },
+    // The session of a revision, from spec learning-memory tranche 2 on (older exports have none).
+    refs: { entry_id: 'entry', session_id: 'session' },
   },
   relations: {
     table: 'relations',

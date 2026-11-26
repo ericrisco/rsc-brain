@@ -13,7 +13,7 @@ import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { lapsesAt } from './lapse.ts'
 import { nearHash } from './near.ts'
-import { dayText, ownsSession, sessionFor, touch } from './sessions.ts'
+import { dayText, noteWrite, ownsSession, sessionFor, touch } from './sessions.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -358,7 +358,7 @@ async function write(
         near,
       ],
     )
-    await revisionRow(db, String(existingTopic.id), revision, p, by, now)
+    await revisionRow(db, String(existingTopic.id), revision, p, by, now, sessionId)
     await emit(db, c, { brainId, kind: 'entry.revised', targetId: String(existingTopic.id), label: p.title })
     receipt = {
       entryId: String(existingTopic.id),
@@ -439,7 +439,7 @@ async function write(
           near,
         ],
       )
-      await revisionRow(db, id, 1, p, by, now)
+      await revisionRow(db, id, 1, p, by, now, sessionId)
       await emit(db, c, { brainId, kind: 'entry.saved', targetId: id, label: p.title })
       receipt = {
         entryId: id,
@@ -452,6 +452,11 @@ async function write(
       }
     }
   }
+  // What this session wrote gets no evidence from it (spec learning-memory C2, CA-B4, C13).
+  const ek = await db.one<{ evidence_key: string }>('SELECT evidence_key FROM sessions WHERE id = $1', [
+    sessionId,
+  ])
+  if (ek) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
   receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
@@ -471,11 +476,12 @@ async function revisionRow(
   p: Prepared,
   by: { authorId: string; credentialId: string; onBehalfId: string | null; stampedRef: string | null },
   at: Date,
+  sessionId: string | null = null,
 ): Promise<void> {
   await db.query(
     `INSERT INTO entry_revisions (entry_id, revision, type, title, content, applies_to, tags, refs, author_id,
-       credential_id, on_behalf_id, stamped_ref, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+       credential_id, on_behalf_id, stamped_ref, created_at, session_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [
       entryId,
       revision,
@@ -490,6 +496,7 @@ async function revisionRow(
       by.onBehalfId,
       by.stampedRef,
       at,
+      sessionId,
     ],
   )
 }

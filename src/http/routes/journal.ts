@@ -39,7 +39,12 @@ export const journalRoutes: Route[] = [
     const s = await openSession(
       ctxOf(r),
       r.params.slug as string,
-      compact({ purpose: str(b, 'purpose'), ref: str(b, 'ref'), forKey: str(b, 'forKey', { max: 40 }) }),
+      compact({
+        purpose: str(b, 'purpose'),
+        ref: str(b, 'ref'),
+        forKey: str(b, 'forKey', { max: 40 }),
+        work: str(b, 'work', { max: 20 }),
+      }),
     )
     return { status: 201, body: { session: s } }
   }),
