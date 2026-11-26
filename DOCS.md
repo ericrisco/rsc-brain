@@ -403,40 +403,6 @@ attempts 14, summaries and notes 30, learnings 60; decisions, facts, preferences
 entry past its days leaves search and the context agents get; it is not deleted, search can still ask for it, and a
 pinned entry or one a current page cites stays. Entries written before 0.8.0 count from the update.
 
-### Memory use and evidence
-
-Every time an agent is shown an entry or a page (`mem_context`, search, `mem_get`, `brain_page`), the brain keeps a
-line of it under the agent's session. Each entry and page starts at 1 for and 1 against. What the session reports
-moves it:
-
-- **Closing** (`mem_session_summary`, `POST /v1/sessions/:id/summary`) takes `learnings` (up to 20 lessons, saved as
-  entries), `used` (ids) and `misleading` (`{id, note}`). Empty lists are fine. Each item is accepted or refused on
-  its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
-  unused; without it, nothing counts against.
-- **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
-  session was shown. Once per item and session (`409 already_rated`); an item never shown is `not_shown`.
-- **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
-  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count. Each
-  item has caps per day, so repeating adds nothing.
-- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, punctuation and
-  list signs go; numbers and versions stay), or, with search by meaning, close in meaning with the same negations and
-  numbers, is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another key than
-  the writer's sends it (once per account and day).
-- **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
-- **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
-  what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
-  moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
-  it; what lapses soon and what waits for review.
-- **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
-  A curator sees every line and the counts; anyone else only the lines of their own sessions, and a forgotten entry
-  is `404` for them.
-- **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
-  notice, at most once a week, never in the brain's first 7 days.
-- **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote it (six words in a row
-  of it, or its whole title when that is long).
-
-Nothing ranks by these counts yet; they are gathered for the next releases.
-
 ## Writing to the wiki directly
 
 Without the permission, an agent proposes and its changes apply at once (or wait, in a brain set to Ask first). A
@@ -506,7 +472,7 @@ receives a short protocol: resolve its brain, read the context, search before de
 works, never save secrets, close with a summary.
 
 - Tools: `brain_list`, `brain_resolve`, `mem_context`, `mem_session_start`, `mem_save`, `mem_update`,
-  `mem_suggest_topic`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`, `mem_session_end`,
+  `mem_suggest_topic`, `mem_relate`, `mem_forget`, `mem_session_summary`, `mem_session_end`,
   `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`,
   `brain_health`, `brain_compile_pack`, `brain_check`, `brain_write`, `brain_propose`, `brain_proposals`,
   `brain_review`, `brain_decide`, `brain_withdraw`, `brain_create`. A key sees only the tools it may use:

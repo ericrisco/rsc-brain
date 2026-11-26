@@ -91,10 +91,7 @@ them, whole or in parts; a brain set to **Ask first** keeps every change in Prop
 A key a curator trusts can write and decide directly, over MCP or the API.
 
 **Memory that fades.** Steps, attempts and notes leave search and context after some days without use; decisions,
-facts, preferences and corrections stay. Each brain sets the days by type. Using an entry starts its days again.
-
-**Memory that learns what helps.** Agents say what they used and what misled them; each entry and page keeps the
-count, and curators see it in **Memory use**: what is used, what is not, what misled and who said so.
+facts, preferences and corrections stay. Each brain sets the days by type.
 
 **4 · Search before deciding.** Pages and journal together, accent-insensitive, in Spanish and English; ranked by
 BM25 when the `pg_search` extension is there; optional search by meaning, mixed by rank fusion. What was
@@ -219,7 +216,7 @@ save as it works, never save secrets, close with a summary.** A key sees only th
 | --- | --- |
 | Find the brain and start | `brain_list` · `brain_resolve` · `mem_context` · `mem_session_start` |
 | Save what was learned | `mem_save` · `mem_update` · `mem_suggest_topic` · `mem_relate` · `mem_forget` |
-| Close the session (what was used, what misled) | `mem_rate` · `mem_session_summary` · `mem_session_end` |
+| Close the session | `mem_session_summary` · `mem_session_end` |
 | Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` · `brain_compile_pack` · `brain_check` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |

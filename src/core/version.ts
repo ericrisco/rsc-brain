@@ -1,2 +1,2 @@
 // The version of rsc-brain, as the MCP server and the bridge say it.
-export const VERSION = '0.9.0'
+export const VERSION = '0.8.0'
