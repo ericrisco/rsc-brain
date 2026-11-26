@@ -19,7 +19,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'installation',
     `id name public_url setup_done_at key_epoch curators_invite mail rate_limit logo logo_type logo_sha256
-     logo_updated_at factory_url mail_password_version maintenance_until maintenance_reason`,
+     logo_updated_at factory_url mail_password_version maintenance_until maintenance_reason memory_since`,
   ),
   t(
     'accounts',
@@ -41,24 +41,24 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'credentials',
     `id account_id kind name secret_hash last4 perm all_brains brain_ids write_brain_id read_brain_ids ref agent
      on_behalf_id parent_id created_at expires_at revoked_at last_used_at epoch last_client expiry_noticed_at
-     grant_id`,
+     grant_id run_ref work`,
   ),
   t(
     'sessions',
     `id brain_id account_id credential_id bound purpose ref day status summary_entry_id opened_at
-     last_activity_at closed_at client`,
+     last_activity_at closed_at client run_ref work evidence_key declared`,
   ),
   t(
     'entries',
     `id brain_id session_id type topic title content applies_to tags refs author_id credential_id on_behalf_id
      stamped_ref revision repeat_count norm_hash pinned review_after expires_at state forgotten_by
      forgotten_reason forgotten_at purged_by purged_reason purged_at superseded_by compiled created_at updated_at
-     client lapse_from`,
+     client lapse_from near_hash used_declared ev_for ev_against ev_against_error ev_used ev_misleading`,
   ),
   t(
     'entry_revisions',
     `entry_id revision type title content applies_to tags refs author_id credential_id on_behalf_id stamped_ref
-     created_at`,
+     created_at session_id`,
     'entry_id revision',
   ),
   t(
@@ -79,7 +79,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'pages',
     `id brain_id address type title summary body tags status superseded_by revision created_at updated_at protected
-     protected_by protected_at reviewed_revision`,
+     protected_by protected_at reviewed_revision ev_for ev_against ev_against_error ev_used ev_misleading`,
   ),
   t('page_addresses', 'brain_id address page_id created_at', 'brain_id address'),
   t(
@@ -103,7 +103,30 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t('notices', 'id account_id at kind brain_id text read_at'),
   t('events', 'id brain_id at kind account_id credential_id ref target_id label query result_ids seq client'),
   t('trail', 'id brain_id at account_id credential_id ref kind query result_ids session_id'),
-  t('trail_counts', 'brain_id target_id reads searches contexts until', 'brain_id target_id'),
+  t(
+    'trail_items',
+    'trail_id position brain_id account_id session_id at item_kind item_id item_type via origin shown',
+    'trail_id position',
+  ),
+  t('trail_counts', 'brain_id target_id reads searches contexts until served shown', 'brain_id target_id'),
+  t(
+    'evidence',
+    `id brain_id item_kind item_id fact side weight error evidence_key session_id account_id credential_id day note
+     cause retracts at`,
+  ),
+  t(
+    'evidence_slots',
+    'account_id item_id day lane brain_id state unused_line',
+    'account_id item_id day lane',
+  ),
+  t('session_marks', 'evidence_key item_id mark brain_id at', 'evidence_key item_id mark'),
+  t('session_writes', 'brain_id evidence_key item_id', 'brain_id evidence_key item_id'),
+  t(
+    'session_items',
+    'session_id item_id brain_id item_kind item_type via origin used closed_at week',
+    'session_id item_id',
+  ),
+  t('memory_alerts', 'brain_id silence_at', 'brain_id'),
   t(
     'wiki_log',
     'id brain_id at actor_id kind proposal_id summary pages reason credential_id key_name maintenance change_id',

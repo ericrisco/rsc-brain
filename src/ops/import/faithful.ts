@@ -16,6 +16,7 @@ import { UnzipError } from '../../core/unzip.ts'
 import type { Db } from '../../db/db.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
+import { nearHash } from '../../domain/near.ts'
 import { isAddress } from '../../domain/wiki/model.ts'
 import { FAITHFUL_FORMAT, FAITHFUL_VERSION } from '../export/faithful.ts'
 import { addressOf, redactText } from './markdown.ts'
@@ -525,6 +526,9 @@ export async function writeFaithful(
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
       // A person imports: every page comes in reviewed (spec learning-memory A1); «Review later» starts empty here.
       if (name === 'pages') row.reviewed_revision = row.revision
+      // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
+      // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
+      if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
       if (name === 'sessions' && row.status === 'open') {
         row.status = 'closed'
         row.closed_at = row.last_activity_at ?? o.now

@@ -182,3 +182,114 @@ describe('schema 0032 constraints', { skip: skipPg }, () => {
     )
   })
 })
+
+// Spec learning-memory C1, C2 (plan §11.3.1): the retrievals, the evidence register and its slots keep closed lists
+// and their own uniqueness, so no path can store a way, a fact or a weight the rules do not know.
+describe('schema 0036 constraints', { skip: skipPg }, () => {
+  let t: TestDb
+  const now = new Date('2026-11-26T10:00:00Z')
+  before(async () => {
+    t = await freshDatabase()
+    await migrate(t.db)
+    await t.db.query(
+      "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', $1)",
+      [now],
+    )
+    await t.db.query(
+      "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', $1, $1)",
+      [now],
+    )
+    await t.db.query(
+      `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, created_at, expires_at)
+       VALUES ('crd_p', 'acc_p', 'token', 't', 'h', 'abcd', 'write', true, $1, $1)`,
+      [now],
+    )
+    await t.db.query(
+      `INSERT INTO trail (brain_id, at, account_id, credential_id, kind, result_ids) VALUES ('brn_a', $1, 'acc_p', 'crd_p', 'context', '{}')`,
+      [now],
+    )
+  })
+  after(async () => t.drop())
+
+  const rejects = (sql: string, params: unknown[] = []) => assert.rejects(() => t.db.query(sql, params))
+  const item = (position: number, via: string, origin = 'entry', kind = 'entry') =>
+    t.db.query(
+      `INSERT INTO trail_items (trail_id, position, brain_id, account_id, at, item_kind, item_id, item_type, via, origin, shown)
+       VALUES ((SELECT max(id) FROM trail), $1, 'brn_a', 'acc_p', $2, $3, 'ent_x', 'note', $4, $5, true)`,
+      [position, now, kind, via, origin],
+    )
+
+  it('a served item has a known way, origin and kind; one item per position of a retrieval', async () => {
+    for (const [i, via] of [
+      'words',
+      'meaning',
+      'words+meaning',
+      'link',
+      'recent',
+      'priority',
+      'direct',
+    ].entries())
+      await item(i + 1, via)
+    await assert.rejects(item(20, 'guess'))
+    await assert.rejects(item(21, 'words', 'page_maybe'))
+    await assert.rejects(item(22, 'words', 'entry', 'file'))
+    await assert.rejects(item(1, 'words'), /duplicate key/)
+  })
+
+  it('keys and sessions do «task», «compile» or «sleep» work', async () => {
+    await rejects("UPDATE credentials SET work = 'play' WHERE id = 'crd_p'")
+    await t.db.query("UPDATE credentials SET work = 'compile', run_ref = 'r1' WHERE id = 'crd_p'")
+  })
+
+  it('a line of evidence has a known fact and side, a note of up to 500, and one line per item, fact and cause', async () => {
+    const line = (fact: string, side: string, cause: string, note: string | null = null) =>
+      t.db.query(
+        `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, day, note, cause, at)
+         VALUES ('brn_a', 'entry', 'ent_x', $1, $2, 0.5, false, 'k', 'acc_p', '2026-11-26', $3, $4, $5)`,
+        [fact, side, note, cause, now],
+      )
+    for (const f of [
+      'used',
+      'useful',
+      'unused',
+      'unused_retracted',
+      'misleading',
+      'reinforced',
+      'person_error',
+      'person_error_retracted',
+    ])
+      await line(f, 'for', `c:${f}`)
+    await assert.rejects(line('liked', 'for', 'c:x'))
+    await assert.rejects(line('used', 'sideways', 'c:y'))
+    await assert.rejects(line('misleading', 'against', 'c:z', 'x'.repeat(501)))
+    await assert.rejects(line('used', 'for', 'c:used'), /duplicate key/)
+  })
+
+  it('a slot is in the «use» or «reinforce» lane, in a known state, once per account, item and day', async () => {
+    const slot = (lane: string, state: string) =>
+      t.db.query(
+        `INSERT INTO evidence_slots (account_id, item_id, day, lane, brain_id, state) VALUES ('acc_p', 'ent_x', '2026-11-26', $1, 'brn_a', $2)`,
+        [lane, state],
+      )
+    await slot('use', 'unused')
+    await slot('reinforce', 'done')
+    await assert.rejects(slot('use', 'used'), /duplicate key/)
+    await assert.rejects(slot('vote', 'used'))
+    await assert.rejects(t.db.query("UPDATE evidence_slots SET state = 'maybe' WHERE lane = 'use'"))
+  })
+
+  it('a session mark is «rated» or «misleading»; revisions of an entry may name their session', async () => {
+    await t.db.query(
+      "INSERT INTO session_marks (evidence_key, item_id, mark, brain_id, at) VALUES ('k', 'ent_x', 'rated', 'brn_a', $1)",
+      [now],
+    )
+    await rejects(
+      "INSERT INTO session_marks (evidence_key, item_id, mark, brain_id, at) VALUES ('k', 'ent_x', 'liked', 'brn_a', $1)",
+      [now],
+    )
+    const col = await t.db.one(
+      "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'entry_revisions' AND column_name = 'session_id'",
+    )
+    assert.equal(col?.is_nullable, 'YES')
+  })
+})

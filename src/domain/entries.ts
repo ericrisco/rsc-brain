@@ -12,6 +12,7 @@ import { clientNow } from './clients.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { lapsesAt } from './lapse.ts'
+import { nearHash } from './near.ts'
 import { dayText, ownsSession, sessionFor, touch } from './sessions.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
@@ -305,6 +306,8 @@ async function write(
   const client = await clientNow(db, who)
   const stampedRef = who.credential.kind === 'short' ? who.credential.ref : null
   const normHash = sha(normalize(`${p.title}\n${p.content}`))
+  // The normalised key of «almost the same», on the redacted text (spec learning-memory B1, CA-B13).
+  const near = nearHash(p.title, p.content)
   const by = {
     authorId: who.accountId,
     credentialId: who.credential.id,
@@ -331,7 +334,8 @@ async function write(
     await db.query(
       `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
               revision = $8, norm_hash = $9, review_after = $10, expires_at = $11, updated_at = $12, lapse_from = $12,
-              session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17
+              session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17,
+              near_hash = $18
         WHERE id = $1`,
       [
         existingTopic.id,
@@ -351,6 +355,7 @@ async function write(
         w.onBehalfId,
         stampedRef,
         client,
+        near,
       ],
     )
     await revisionRow(db, String(existingTopic.id), revision, p, by, now)
@@ -409,8 +414,8 @@ async function write(
       await db.query(
         `INSERT INTO entries (id, brain_id, session_id, type, topic, title, content, applies_to, tags, refs, author_id,
            credential_id, on_behalf_id, stamped_ref, norm_hash, review_after, expires_at, created_at, updated_at, client,
-           lapse_from)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$18)`,
+           lapse_from, near_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$18,$20)`,
         [
           id,
           brainId,
@@ -431,6 +436,7 @@ async function write(
           p.expiresAt,
           now,
           client,
+          near,
         ],
       )
       await revisionRow(db, id, 1, p, by, now)

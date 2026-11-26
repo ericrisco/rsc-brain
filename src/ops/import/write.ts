@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { newId } from '../../core/ids.ts'
 import type { Db } from '../../db/db.ts'
 import type { Ctx } from '../../domain/context.ts'
+import { nearHash } from '../../domain/near.ts'
 import { mentionsOf } from '../../domain/wiki/model.ts'
 import { normalize, redact } from '../../privacy/redact.ts'
 import type { DocsPlan } from './docs.ts'
@@ -54,8 +55,8 @@ export async function writeDocs(
       const id = newId('ent')
       await db.query(
         `INSERT INTO entries (id, brain_id, session_id, type, title, content, tags, refs, author_id, credential_id,
-           norm_hash, created_at, updated_at, client, lapse_from)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $12)`,
+           norm_hash, created_at, updated_at, client, lapse_from, near_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $12, $14)`,
         [
           id,
           brainId,
@@ -70,6 +71,7 @@ export async function writeDocs(
           sha(normalize(`${n.title}\n${n.content}`)),
           now,
           IMPORT_CLIENT,
+          nearHash(n.title, n.content),
         ],
       )
       await db.query(

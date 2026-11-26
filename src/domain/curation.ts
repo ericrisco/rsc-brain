@@ -12,6 +12,7 @@ import { allow, type Ctx, type InBrain, inBrain, ok, personInWeb } from './conte
 import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
+import { nearHash } from './near.ts'
 
 const PERSONS_ONLY = () =>
   invalid(
@@ -95,8 +96,20 @@ export async function editEntry(ctx: Ctx, id: string, e: EntryEdit): Promise<Ent
       .digest('hex')
     const updated = await db.one(
       `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7, revision = $8,
-              norm_hash = $9, updated_at = $10 WHERE id = $1 RETURNING *`,
-      [id, type, f.title, f.content, f.appliesTo, f.tags, f.refs, revision, norm, now],
+              norm_hash = $9, updated_at = $10, near_hash = $11 WHERE id = $1 RETURNING *`,
+      [
+        id,
+        type,
+        f.title,
+        f.content,
+        f.appliesTo,
+        f.tags,
+        f.refs,
+        revision,
+        norm,
+        now,
+        nearHash(String(f.title), String(f.content)),
+      ],
     )
     await db.query(
       `INSERT INTO entry_revisions (entry_id, revision, type, title, content, applies_to, tags, refs, author_id, credential_id, created_at)
