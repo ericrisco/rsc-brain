@@ -155,7 +155,7 @@ export async function declareAtClose(
 // What the session declared used when saving entries in it (spec C4).
 async function usedAtSave(db: Db, sessionId: string): Promise<Set<string>> {
   const rows = await db.query<{ id: string }>(
-    'SELECT DISTINCT unnest(used_declared) AS id FROM entries WHERE session_id = $1 AND used_declared IS NOT NULL',
+    'SELECT DISTINCT unnest(used) AS id FROM entry_declarations WHERE session_id = $1',
     [sessionId],
   )
   return new Set(rows.map((r) => r.id))

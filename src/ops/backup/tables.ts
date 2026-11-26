@@ -53,7 +53,12 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     `id brain_id session_id type topic title content applies_to tags refs author_id credential_id on_behalf_id
      stamped_ref revision repeat_count norm_hash pinned review_after expires_at state forgotten_by
      forgotten_reason forgotten_at purged_by purged_reason purged_at superseded_by compiled created_at updated_at
-     client lapse_from near_hash used_declared ev_for ev_against ev_against_error ev_used ev_misleading`,
+     client lapse_from near_hash ev_for ev_against ev_against_error ev_used ev_misleading`,
+  ),
+  t(
+    'entry_declarations',
+    'entry_id revision account_id credential_id session_id used at',
+    'entry_id revision credential_id',
   ),
   t(
     'entry_revisions',

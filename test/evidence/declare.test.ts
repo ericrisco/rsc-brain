@@ -97,7 +97,8 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     assert.equal((await counts(ids.a as string)).f, '1.50')
     assert.equal((await counts(ids.b as string)).f, '1.00')
     const e = await w.call(con.key, 'GET', `/v1/entries/${r.entryId}`)
-    assert.deepEqual((e.body.entry as { usedDeclared: string[] }).usedDeclared, [ids.a, ids.b])
+    // Round 1 (E4): only what was accepted is kept; the rejected id is not stored.
+    assert.deepEqual((e.body.entry as { usedDeclared: string[] }).usedDeclared, [ids.a])
   })
 
   it('CA-C13: what the session wrote gives it no evidence, even once shown', async () => {
@@ -215,7 +216,7 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     assert.equal(after?.l.getTime(), lapse?.l.getTime())
   })
 
-  it('usedDeclared: [] for «I used nothing», null when nothing was declared; only the curators and the writer see it', async () => {
+  it('usedDeclared: [] for «I used nothing», null when nothing was declared; only the curators and the declarer see it', async () => {
     const sid = await open(con.key)
     const none = await save(con.key, {
       type: 'note',
@@ -233,7 +234,9 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     const get = async (key: string, id: string) =>
       (await w.call(key, 'GET', `/v1/entries/${id}`)).body.entry as Record<string, unknown>
     assert.deepEqual((await get(con.key, none.entryId)).usedDeclared, [])
-    assert.equal((await get(con.key, silent.entryId)).usedDeclared, null)
+    // Nothing declared: the curators read null; anyone else sees no field (round 1, E4).
+    assert.ok(!('usedDeclared' in (await get(con.key, silent.entryId))))
+    assert.equal((await get(cur.key, silent.entryId)).usedDeclared, null)
     assert.deepEqual((await get(cur.key, none.entryId)).usedDeclared, [])
     const reader = await w.person('Rita')
     await w.member('dc', reader.id, 'reader')
@@ -242,6 +245,34 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     assert.ok((list.body.items as Array<Record<string, unknown>>).every((e) => !('usedDeclared' in e)))
     const mine = await w.call(con.key, 'GET', `/v1/brains/dc/entries?session=${sid}`)
     assert.ok((mine.body.items as Array<Record<string, unknown>>).some((e) => Array.isArray(e.usedDeclared)))
+  })
+
+  it('round 1 (E4): a declaration belongs to whoever declared it — the curators and the declarer see it, the author does not', async () => {
+    const ann = await w.person('Ann')
+    const bob = await w.person('Bob')
+    await w.member('dc', ann.id, 'contributor')
+    await w.member('dc', bob.id, 'contributor')
+    const leak = `ghp_${'a1B2'.repeat(9)}`
+    const orig = await save(ann.key, { type: 'fact', title: 'Shared fact', content: 'Said by Ann.' })
+    await w.call(bob.key, 'GET', `/v1/entries/${ids.a}`)
+    // Bob says the same thing (absorbed into Ann's entry) and declares what he used, with a pasted secret among the ids.
+    const r = await save(bob.key, {
+      type: 'fact',
+      title: 'shared fact',
+      content: 'said by ann',
+      used: [ids.a, leak],
+    })
+    assert.equal(r.entryId, orig.entryId)
+    const view = async (key: string) =>
+      (await w.call(key, 'GET', `/v1/entries/${orig.entryId}`)).body.entry as Record<string, unknown>
+    assert.deepEqual((await view(bob.key)).usedDeclared, [ids.a])
+    assert.ok(!('usedDeclared' in (await view(ann.key))), 'the author did not declare it')
+    assert.deepEqual((await view(cur.key)).usedDeclared, [ids.a])
+    const stored = await w.db.query<{ used: string[] }>(
+      'SELECT used FROM entry_declarations WHERE entry_id = $1',
+      [orig.entryId],
+    )
+    assert.ok(stored.every((x) => !x.used.some((u) => u.includes(leak))))
   })
 
   it('CA-C15: a retry with the same request key answers the same and adds no evidence; more than 100 ids: 400', async () => {

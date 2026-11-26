@@ -159,10 +159,6 @@ describe('upgrade from 0.8.0 (migration 0036)', { skip: skipPg }, () => {
     )
     assert.equal((await t.db.one("SELECT repeat_count FROM entries WHERE id = 'ent_1'"))?.repeat_count, 3)
     assert.equal((await t.db.one('SELECT count(*)::int AS n FROM evidence'))?.n, 0)
-    assert.equal(
-      (await t.db.one('SELECT used_declared FROM entries WHERE id = $1', ['ent_1']))?.used_declared,
-      null,
-    )
   })
 
   it('each session is its own evidence key, of work «task», undeclared; keys are of work «task» with no run', async () => {

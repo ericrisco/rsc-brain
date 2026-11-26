@@ -7,7 +7,7 @@ import { memberRole } from '../auth/principal.ts'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
-import { normalize, redactAll } from '../privacy/redact.ts'
+import { normalize, redact, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
 import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
@@ -532,9 +532,19 @@ async function write(
   // An absorbed save wrote nothing of its own: the entry stays the other session's.
   if (ek && !absorbed) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
   if (o.near?.status === 'unavailable') receipt.meaning = 'unavailable'
-  // The declaration of this write, kept with the entry (null: none; empty: «I used nothing»), then counted.
-  await db.query('UPDATE entries SET used_declared = $2 WHERE id = $1', [receipt.entryId, o.used ?? null])
-  if (o.used !== undefined) receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
+  // The declaration of this write: counted, then kept per revision and per key that declared it, with only what was
+  // accepted, redacted (review round 1, E4). Empty: «I used nothing».
+  if (o.used !== undefined) {
+    receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
+    const kept = receipt.used.filter((u) => u.status !== 'rejected').map((u) => redact(u.id).text)
+    await db.query(
+      `INSERT INTO entry_declarations (entry_id, revision, account_id, credential_id, session_id, used, at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (entry_id, revision, credential_id) DO UPDATE SET used = EXCLUDED.used, at = EXCLUDED.at,
+         session_id = EXCLUDED.session_id`,
+      [receipt.entryId, receipt.revision, who.accountId, who.credential.id, sessionId, kept, now],
+    )
+  }
   receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
@@ -830,11 +840,34 @@ export type Entry = {
   usedDeclared?: string[] | null
 }
 
-// Who may see what an entry declared it used (pack rule 7, analyze H5): the curators, and the account that wrote it.
-export const usedFor = (r: Row, role: string, accountId: string): { usedDeclared?: string[] | null } =>
-  role === 'curator' || r.author_id === accountId
-    ? { usedDeclared: (r.used_declared as string[] | null) ?? null }
-    : {}
+// What entries declared they used, for one caller (pack rule 7, analyze H5, review round 1 E4): the curators see the
+// newest declaration of each entry's current revision; anyone else only one made with its own key or account. An entry
+// with nothing the caller may see has no field.
+export async function declarationsFor(
+  db: Db,
+  rows: Row[],
+  role: string | null,
+  who: { accountId: string; credential: { id: string } },
+): Promise<Map<string, { usedDeclared: string[] | null }>> {
+  const out = new Map<string, { usedDeclared: string[] | null }>()
+  if (rows.length === 0) return out
+  const curator = role === 'curator'
+  const found = await db.query<{
+    entry_id: string
+    used: string[]
+    account_id: string
+    credential_id: string
+  }>(
+    `SELECT DISTINCT ON (d.entry_id) d.entry_id, d.used, d.account_id, d.credential_id
+       FROM entry_declarations d JOIN entries e ON e.id = d.entry_id AND e.revision = d.revision
+      WHERE d.entry_id = ANY($1::text[]) AND ($2 OR d.credential_id = $3 OR d.account_id = $4)
+      ORDER BY d.entry_id, (d.credential_id = $3) DESC, d.at DESC`,
+    [rows.map((r) => String(r.id)), curator, who.credential.id, who.accountId],
+  )
+  for (const f of found) out.set(f.entry_id, { usedDeclared: f.used })
+  if (curator) for (const r of rows) if (!out.has(String(r.id))) out.set(String(r.id), { usedDeclared: null })
+  return out
+}
 
 const iso = (v: unknown) => (v == null ? null : (v as Date).toISOString())
 
@@ -1183,7 +1216,11 @@ export async function getEntry(
   })
   if (row.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const entry = withByline(
-    { ...entryOf(row), lapsesAt: iso(row.lapses_at), ...usedFor(row, role, ctx.who.accountId) },
+    {
+      ...entryOf(row),
+      lapsesAt: iso(row.lapses_at),
+      ...(await declarationsFor(ctx.db, [row], role, ctx.who)).get(id),
+    },
     (await bylines(ctx.db, [id])).get(id),
   )
   const relations = row.state === 'purged' ? [] : await relationsOf(ctx.db, id, role === 'curator')
