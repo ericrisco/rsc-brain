@@ -201,6 +201,8 @@ export async function memoryHealth(
       kind,
       id,
       title: String(r.title ?? ''),
+      // A page's address, for the web to open it (closing review T2-R4).
+      ...(kind === 'page' ? { address: String(r.address) } : {}),
       note: String(r.note ?? ''),
       at: iso(r.at),
       links,
@@ -286,8 +288,9 @@ export async function itemEvidence(ctx: Ctx, slug: string, id: string): Promise<
     [brain.id, id],
   )
   if (!item) throw notFound('entry or page')
-  // A forgotten entry answers a non-curator as reading it does (review round 3, H-3).
-  if (item.state === 'forgotten' && role !== 'curator') throw notFound('entry')
+  // A forgotten entry answers a non-curator byte for byte as an id that does not exist (review round 3, H-3; closing
+  // review T2-R1): no one learns which ids are forgotten entries.
+  if (item.state === 'forgotten' && role !== 'curator') throw notFound('entry or page')
   const curator = role === 'curator'
   const params: unknown[] = [brain.id, id]
   let mine = ''

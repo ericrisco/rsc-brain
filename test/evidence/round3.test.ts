@@ -69,14 +69,17 @@ describe('review round 3 (spec learning-memory C2, rules 2 and 7)', { skip: skip
     assert.equal(await noteOf(b), 'Deploy failed today because of the balancer.')
   })
 
-  it('H-3: the evidence of a forgotten entry gives a non-curator the very 404 of reading the entry', async () => {
+  // The closing review (T2-R1) asked for the very 404 of an id that does not exist on this route, rather than the 404
+  // of reading the entry, which named it an entry.
+  it('H-3: the evidence of a forgotten entry gives a non-curator a 404, as reading the entry does', async () => {
     const x = await save({ type: 'fact', title: 'Old', content: 'Out of date.' })
     assert.equal((await w.call(cur.key, 'POST', `/v1/entries/${x}/forget`, { reason: 'wrong' })).status, 200)
     const read = await w.call(con.key, 'GET', `/v1/entries/${x}`)
     const ev = await w.call(con.key, 'GET', `/v1/brains/r3/items/${x}/evidence`)
+    const missing = await w.call(con.key, 'GET', '/v1/brains/r3/items/ent_missing/evidence')
     assert.equal(read.status, 404)
     assert.equal(ev.status, 404)
-    assert.equal(ev.text, read.text)
+    assert.equal(ev.text, missing.text)
     // A curator still reads it.
     assert.equal((await w.call(cur.key, 'GET', `/v1/brains/r3/items/${x}/evidence`)).status, 200)
   })
