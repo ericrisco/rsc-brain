@@ -175,7 +175,9 @@ test('what misled leads to correcting, editing and forgetting the entry', async 
     .getByRole('region', { name: 'What misled agents' })
     .getByRole('link', { name: /^Forget:/ })
     .click()
-  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.c}\\?forget=1&why=.*&from=memory$`))
+  await expect(page).toHaveURL(
+    new RegExp(`/b/${SLUG}/journal/entries/${ids.c}\\?forget=1&why=.*&from=memory$`),
+  )
   await expect(page.getByRole('dialog')).toBeVisible()
 })
 
