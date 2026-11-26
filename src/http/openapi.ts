@@ -1737,6 +1737,27 @@ const HAND: Record<string, Op> = {
     body: ENTRY_IN,
     reply: obj({ receipt: RECEIPT }),
   },
+  'POST /v1/brains/{slug}/ratings': {
+    summary:
+      'Rate an item this session was shown as useful or misleading (contributor or more); once per item and session.',
+    status: 201,
+    body: obj(
+      {
+        item: s('The id of the entry or page.'),
+        verdict: s('useful or misleading.', { enum: ['useful', 'misleading'] }),
+        note: s('Why it misled (required with misleading; secrets are redacted).'),
+        session: s('The session it was shown in (default: the key’s open session).'),
+        requestKey: s('Repeating the request with the same key returns the same answer.'),
+      },
+      ['note', 'session', 'requestKey'],
+    ),
+    reply: obj({
+      rated: { type: 'boolean', description: 'Always true.' },
+      item: s('The item rated.'),
+      verdict: s('useful or misleading.'),
+      evidence: s('counted, or why it added nothing (already counted today, written in this session…).'),
+    }),
+  },
   'GET /v1/entries/{id}': {
     summary: 'One entry with who wrote it and its relations (history=1 for its revisions).',
     query: { history: '1 for its revisions.' },

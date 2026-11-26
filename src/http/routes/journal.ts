@@ -11,6 +11,7 @@ import {
   summarizeSession,
 } from '../../domain/entries.ts'
 import { limitOf, listEntries, listSessions, sessionView } from '../../domain/listing.ts'
+import { rate, type Verdict } from '../../domain/rate.ts'
 import { endSession, openSession, openSessionsOfKey } from '../../domain/sessions.ts'
 import { compact, day, flag, type Obj, obj, reqStr, str, strList, upTo } from '../input.ts'
 import { type Route, route } from '../router.ts'
@@ -144,6 +145,22 @@ export const journalRoutes: Route[] = [
     )
     // The receipt of the summary stays where it was; «closed» is added (spec learning-memory B3, R3).
     return { status: 201, body: { receipt, ...(closed ? { closed } : {}) } }
+  }),
+  // Rate a shown item useful or misleading (spec learning-memory C5, R4).
+  route('POST /v1/brains/:slug/ratings', async (r) => {
+    const b = obj(r.body)
+    const rated = await rate(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        item: reqStr(b, 'item', 40),
+        verdict: reqStr(b, 'verdict', 20) as Verdict,
+        note: str(b, 'note', { max: 2000 }),
+        session: str(b, 'session', { max: 40 }),
+        requestKey: str(b, 'requestKey'),
+      }) as { item: string; verdict: Verdict },
+    )
+    return { status: 201, body: rated }
   }),
   route('POST /v1/sessions/:id/end', async (r) => ({
     body: { session: await endSession(ctxOf(r), r.params.id as string) },
