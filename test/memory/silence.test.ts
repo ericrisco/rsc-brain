@@ -104,4 +104,19 @@ describe('the silence notice (spec learning-memory E, CA-E4)', { skip: skipPg },
     assert.equal(await sweep(), 1)
     assert.deepEqual(await silences(cur.id), ['quiet', 'quiet'])
   })
+  it('round 3 (H-1): a brain made long after the switch-on waits its own 7 days', async () => {
+    await w.db.query("UPDATE installation SET memory_since = $1::timestamptz - interval '30 days'", [
+      w.clock(),
+    ])
+    await w.call(cur.key, 'POST', '/v1/brains', { slug: 'newborn', purpose: 'New.' })
+    await w.member('newborn', con.id, 'contributor')
+    await closeEmpty('newborn')
+    w.advance(3_600_000)
+    await sweep()
+    assert.ok(!(await silences(cur.id)).includes('newborn'))
+    w.advance(5 * DAY)
+    await closeEmpty('newborn')
+    await sweep()
+    assert.ok(!(await silences(cur.id)).includes('newborn'), 'six days old: still nothing')
+  })
 })

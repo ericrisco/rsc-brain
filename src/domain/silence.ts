@@ -12,7 +12,8 @@ export async function warnSilence(db: Db, clock: Clock, outbox: Outbox | undefin
   const brains = await db.query<{ id: string; slug: string }>(
     `SELECT b.id, b.slug FROM brains b
       WHERE b.status = 'active'
-        AND (SELECT memory_since FROM installation WHERE id = 1) <= $1::timestamptz - interval '7 days'
+        -- 7 days since the memory of use was switched on, and since the brain itself was made (review round 3, H-1).
+        AND greatest((SELECT memory_since FROM installation WHERE id = 1), b.created_at) <= $1::timestamptz - interval '7 days'
         AND EXISTS (SELECT 1 FROM sessions s WHERE s.brain_id = b.id AND s.work = 'task' AND s.status <> 'open'
                      AND s.closed_at > $1::timestamptz - interval '7 days')
         AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.brain_id = b.id AND e.at > $1::timestamptz - interval '7 days')
