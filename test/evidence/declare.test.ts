@@ -275,6 +275,37 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     assert.ok(stored.every((x) => !x.used.some((u) => u.includes(leak))))
   })
 
+  it('round 1 (E7): two saves at once, each revising its topic and declaring the other’s entry: no deadlock', async () => {
+    const ann = await w.person('Ann2')
+    const bob = await w.person('Bob2')
+    await w.member('dc', ann.id, 'contributor')
+    await w.member('dc', bob.id, 'contributor')
+    const x = await save(ann.key, { type: 'fact', title: 'X', content: 'The x.', topic: 'mutual/x' })
+    const y = await save(bob.key, { type: 'fact', title: 'Y', content: 'The y.', topic: 'mutual/y' })
+    await w.call(ann.key, 'GET', `/v1/entries/${y.entryId}`)
+    await w.call(bob.key, 'GET', `/v1/entries/${x.entryId}`)
+    for (let i = 0; i < 15; i++) {
+      const [a, b] = await Promise.all([
+        w.call(ann.key, 'POST', '/v1/brains/dc/entries', {
+          type: 'fact',
+          title: 'X',
+          content: `The x, ${i}.`,
+          topic: 'mutual/x',
+          used: [y.entryId],
+        }),
+        w.call(bob.key, 'POST', '/v1/brains/dc/entries', {
+          type: 'fact',
+          title: 'Y',
+          content: `The y, ${i}.`,
+          topic: 'mutual/y',
+          used: [x.entryId],
+        }),
+      ])
+      assert.equal(a.status, 201, a.text)
+      assert.equal(b.status, 201, b.text)
+    }
+  })
+
   it('CA-C15: a retry with the same request key answers the same and adds no evidence; more than 100 ids: 400', async () => {
     const sid = await open(con.key)
     await w.call(con.key, 'GET', `/v1/entries/${ids.c}`)

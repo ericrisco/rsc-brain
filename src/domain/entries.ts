@@ -346,6 +346,34 @@ async function write(
   let topicNote: string | undefined
   let absorbed = false
 
+  // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
+  // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
+  // saves that declare each other's entries cannot wait on each other (review round 1, E7).
+  if (o.used?.length) {
+    // The advisory locks every save of this text takes come first (they are taken again below, which is allowed).
+    if (p.topic)
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`topic:${brainId}:${p.topic}`])
+    else if (p.type !== 'summary' && p.type !== 'correction')
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `near:${brainId}:${p.type}:${near}`,
+      ])
+    const own = await db.query<{ id: string }>(
+      `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
+          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
+      [brainId, p.topic, p.type, near],
+    )
+    const ids = [
+      ...new Set([...o.used, ...own.map((r) => r.id), ...(o.near?.candidates ?? []).map((x) => x.id)]),
+    ].sort()
+    await db.query(
+      'SELECT id FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
+      [brainId, ids],
+    )
+    await db.query(
+      'SELECT id FROM pages WHERE brain_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
+      [brainId, ids],
+    )
+  }
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
