@@ -6,7 +6,7 @@
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
-import { type SlotFact, type SlotState, slotStep } from './evidence-slot.ts'
+import { UNUSED, USE } from './evidence-slot.ts'
 import { dayIn } from './sessions.ts'
 
 export type Fact = 'used' | 'useful' | 'unused' | 'misleading' | 'reinforced'
@@ -36,20 +36,15 @@ type Line = {
   error?: boolean
   note?: string | null
   retracts?: string | null
+  // A retraction is written on the day and under the key of the line it takes back, so every slot and every guard
+  // keeps its own net.
+  day?: string
+  evidenceKey?: string
+  cause?: string
 }
 
 const cents = (w: string | number) => Math.round(Number(w) * 100)
 const money = (c: number) => (c / 100).toFixed(2)
-
-// The day of an evidence key: the day its first session opened, in the installation's zone (H2). Every fact of a run
-// lands on that day, so a run that crosses midnight is one day of one key.
-async function keyDay(db: Db, ctx: Ctx, brainId: string, evidenceKey: string): Promise<string> {
-  const r = await db.one<{ at: Date | null }>(
-    'SELECT min(opened_at) AS at FROM sessions WHERE brain_id = $1 AND evidence_key = $2',
-    [brainId, evidenceKey],
-  )
-  return dayIn(ctx.tz ?? 'UTC', r?.at ?? ctx.clock())
-}
 
 async function writeLines(db: Db, ctx: Ctx, f: FactInput, day: string, lines: Line[]): Promise<string[]> {
   const ids: string[] = []
@@ -66,13 +61,13 @@ async function writeLines(db: Db, ctx: Ctx, f: FactInput, day: string, lines: Li
         l.side,
         l.weight,
         l.error ?? false,
-        f.session.evidenceKey,
+        l.evidenceKey ?? f.session.evidenceKey,
         f.session.id,
         ctx.who.accountId,
         ctx.who.credential.id,
-        day,
+        l.day ?? day,
         l.note ?? null,
-        f.cause,
+        l.cause ?? f.cause,
         l.retracts ?? null,
         ctx.clock(),
       ],
@@ -93,6 +88,32 @@ async function writeLines(db: Db, ctx: Ctx, f: FactInput, day: string, lines: Li
     [f.itemId, sum('for'), sum('against'), sum('against', true), uses, marks],
   )
   return ids
+}
+
+type Slot = { state: string; unused_line: string | null }
+
+// A slot (account, item, real day, lane) and a guard (evidence key, item, lane), both created empty and locked.
+async function slotOf(db: Db, accountId: string, f: FactInput, day: string, lane: string): Promise<Slot> {
+  await db.query(
+    `INSERT INTO evidence_slots (account_id, item_id, day, lane, brain_id, state) VALUES ($1, $2, $3, $4, $5, 'empty')
+     ON CONFLICT DO NOTHING`,
+    [accountId, f.itemId, day, lane, f.brainId],
+  )
+  return (await db.one(
+    'SELECT state, unused_line FROM evidence_slots WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = $4 FOR UPDATE',
+    [accountId, f.itemId, day, lane],
+  )) as Slot
+}
+async function guardOf(db: Db, f: FactInput, lane: string): Promise<Slot> {
+  await db.query(
+    `INSERT INTO evidence_guards (evidence_key, item_id, lane, brain_id, state) VALUES ($1, $2, $3, $4, 'empty')
+     ON CONFLICT DO NOTHING`,
+    [f.session.evidenceKey, f.itemId, lane, f.brainId],
+  )
+  return (await db.one(
+    'SELECT state, unused_line FROM evidence_guards WHERE evidence_key = $1 AND item_id = $2 AND lane = $3 FOR UPDATE',
+    [f.session.evidenceKey, f.itemId, lane],
+  )) as Slot
 }
 
 async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
@@ -116,7 +137,7 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   )
   if (!item) return out('rejected', 'not found')
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
-  // when the day's slot adds nothing more. A date set by hand still wins (it is read first).
+  // when the caps add nothing more. A date set by hand still wins (it is read first).
   if (f.kind === 'entry' && (f.fact === 'used' || f.fact === 'useful'))
     await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [
       f.itemId,
@@ -128,7 +149,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
     f.cause,
   ])
   if (done) return out('counted')
-  const day = await keyDay(db, ctx, f.brainId, f.session.evidenceKey)
+  // Two caps, both applied (review round 1, E1): one fact of use a day per account and item, on the real day of the fact
+  // in the installation's zone; and one contribution per evidence key and item in all (a run counts once, across
+  // midnight too). The day's cap answers first.
+  const day = dayIn(ctx.tz ?? 'UTC', ctx.clock())
+  const account = ctx.who.accountId
 
   if (f.fact === 'misleading') {
     const marked = await db.query(
@@ -137,12 +162,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
       [f.session.evidenceKey, f.itemId, f.brainId, ctx.clock()],
     )
     if (marked.length === 0) return out('rejected', 'already rated in this session')
-    // One misleading per account, item and day (clarify, autopilot).
     const today = await db.one(
       "SELECT 1 FROM evidence WHERE item_id = $1 AND account_id = $2 AND day = $3 AND fact = 'misleading'",
-      [f.itemId, ctx.who.accountId, day],
+      [f.itemId, account, day],
     )
-    if (today) return out('no_evidence', 'already counted today')
+    if (today) return out('no_evidence', TODAY)
     const note = f.note == null ? null : redact(f.note).text.slice(0, 500)
     await writeLines(db, ctx, f, day, [
       { fact: 'misleading', side: 'against', weight: '1.00', error: true, note },
@@ -150,62 +174,95 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
     return out('counted')
   }
 
-  const lane = f.fact === 'reinforced' ? 'reinforce' : 'use'
-  await db.query(
-    `INSERT INTO evidence_slots (account_id, item_id, day, lane, brain_id, state)
-     VALUES ($1, $2, $3, $4, $5, 'empty') ON CONFLICT DO NOTHING`,
-    [ctx.who.accountId, f.itemId, day, lane, f.brainId],
-  )
-  const slot = (await db.one(
-    'SELECT state, unused_line FROM evidence_slots WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = $4 FOR UPDATE',
-    [ctx.who.accountId, f.itemId, day, lane],
-  )) as Row
-
-  if (lane === 'reinforce') {
-    if (slot.state === 'done') return out('no_evidence', 'already counted today')
+  if (f.fact === 'reinforced') {
+    const slot = await slotOf(db, account, f, day, 'reinforce')
+    if (slot.state === 'done') return out('no_evidence', TODAY)
+    const guard = await guardOf(db, f, 'reinforce')
+    if (guard.state === 'done') return out('no_evidence', ONCE)
     await writeLines(db, ctx, f, day, [{ fact: 'reinforced', side: 'for', weight: '1.00' }])
     await db.query(
       "UPDATE evidence_slots SET state = 'done' WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'reinforce'",
-      [ctx.who.accountId, f.itemId, day],
+      [account, f.itemId, day],
+    )
+    await db.query(
+      "UPDATE evidence_guards SET state = 'done' WHERE evidence_key = $1 AND item_id = $2 AND lane = 'reinforce'",
+      [f.session.evidenceKey, f.itemId],
     )
     return out('counted')
   }
 
-  const step = slotStep(slot.state as SlotState, f.fact as SlotFact)
-  if (step.lines.length === 0) {
-    await setSlot(
-      db,
-      ctx,
-      f.itemId,
-      day,
-      step.state,
-      slot.unused_line == null ? null : String(slot.unused_line),
-    )
-    return out('no_evidence', 'already counted today')
+  const slot = await slotOf(db, account, f, day, 'use')
+  const guard = await guardOf(db, f, 'use')
+  if (f.fact === 'unused') {
+    if (slot.state !== 'empty') return out('no_evidence', TODAY)
+    if (guard.state !== 'empty' && guard.state !== 'retracted') return out('no_evidence', ONCE)
+    const [line] = await writeLines(db, ctx, f, day, [{ fact: 'unused', side: 'against', weight: UNUSED }])
+    await setSlot(db, account, f.itemId, day, 'unused', line ?? null)
+    await setGuard(db, f.session.evidenceKey, f.itemId, 'unused', line ?? null)
+    return out('counted')
   }
-  const lines: Line[] = step.lines.map((l) => ({
-    ...l,
-    ...(l.fact === 'unused_retracted'
-      ? { retracts: slot.unused_line == null ? null : String(slot.unused_line) }
-      : {}),
-  }))
-  const ids = await writeLines(db, ctx, f, day, lines)
-  const unusedLine = step.state === 'unused' ? (ids[0] ?? null) : null
-  await setSlot(db, ctx, f.itemId, day, step.state, unusedLine)
+  // used or useful.
+  if (slot.state === 'used') return out('no_evidence', TODAY)
+  if (guard.state === 'used') return out('no_evidence', ONCE)
+  const lines: Line[] = []
+  // Retract the «unused» of this day's slot, and the one this key gave on another day: what was used is not unused.
+  const retract = new Set<string>()
+  if (slot.state === 'unused' && slot.unused_line) retract.add(slot.unused_line)
+  if (guard.state === 'unused' && guard.unused_line) retract.add(guard.unused_line)
+  for (const id of retract) {
+    const l = (await db.one('SELECT day::text AS day, evidence_key, account_id FROM evidence WHERE id = $1', [
+      id,
+    ])) as Row
+    lines.push({
+      fact: 'unused_retracted',
+      side: 'against',
+      weight: `-${UNUSED}`,
+      retracts: id,
+      cause: `${f.cause}:retracts:${id}`,
+      day: String(l.day),
+      evidenceKey: String(l.evidence_key),
+    })
+  }
+  lines.push({ fact: f.fact, side: 'for', weight: USE })
+  await writeLines(db, ctx, f, day, lines)
+  for (const id of retract) {
+    // The slot and the guard of the line taken back fall back: its slot empties, its key is «retracted».
+    await db.query(
+      `UPDATE evidence_slots SET state = 'empty', unused_line = NULL
+        WHERE lane = 'use' AND unused_line = $1 AND NOT (account_id = $2 AND item_id = $3 AND day = $4)`,
+      [id, account, f.itemId, day],
+    )
+    await db.query(
+      `UPDATE evidence_guards SET state = 'retracted', unused_line = NULL
+        WHERE lane = 'use' AND unused_line = $1 AND evidence_key <> $2`,
+      [id, f.session.evidenceKey],
+    )
+  }
+  await setSlot(db, account, f.itemId, day, 'used', null)
+  await setGuard(db, f.session.evidenceKey, f.itemId, 'used', null)
   return out('counted')
 }
 
+const TODAY = 'already counted today'
+const ONCE = 'already counted in this session'
+
 async function setSlot(
   db: Db,
-  ctx: Ctx,
+  accountId: string,
   itemId: string,
   day: string,
   state: string,
-  unusedLine: string | null,
+  line: string | null,
 ) {
   await db.query(
     "UPDATE evidence_slots SET state = $4, unused_line = $5 WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
-    [ctx.who.accountId, itemId, day, state, unusedLine],
+    [accountId, itemId, day, state, line],
+  )
+}
+async function setGuard(db: Db, key: string, itemId: string, state: string, line: string | null) {
+  await db.query(
+    "UPDATE evidence_guards SET state = $3, unused_line = $4 WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
+    [key, itemId, state, line],
   )
 }
 
@@ -260,29 +317,51 @@ export async function recount(db: Db, brainId?: string): Promise<Difference[]> {
     ] as const)
       if (s !== l) out.push({ itemId: String(r.id), field, stored: String(s), ledger: String(l) })
   }
-  // The slots of use: the net of their lines against their state.
+  // The slots of use and the guards of evidence keys (H3, review round 1 E5): from both sides, so a slot or a guard with
+  // no line, and lines with no slot or guard, are seen. Each net is 0, +0.5 for or +0.25 against and matches its state.
+  const and = where ? `${where} AND` : 'WHERE'
+  const ok = (state: string) => `((${state} = 'used' AND coalesce(n.f, 0) = 0.5 AND coalesce(n.a, 0) = 0)
+       OR (${state} = 'unused' AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0.25)
+       OR (${state} IN ('empty', 'retracted') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
+  const USE_FACTS = "fact IN ('used', 'useful', 'unused', 'unused_retracted')"
   const slots = await db.query(
     `WITH n AS (
-       SELECT account_id, item_id, day,
-              coalesce(sum(weight) FILTER (WHERE side = 'for'), 0) AS f,
-              coalesce(sum(weight) FILTER (WHERE side = 'against'), 0) AS a
-         FROM evidence ${where ? `${where} AND` : 'WHERE'} fact IN ('used', 'useful', 'unused', 'unused_retracted')
-        GROUP BY account_id, item_id, day)
-     SELECT n.item_id, n.account_id, n.day::text AS day, n.f::text AS f, n.a::text AS a, s.state
-       FROM n LEFT JOIN evidence_slots s
-         ON s.account_id = n.account_id AND s.item_id = n.item_id AND s.day = n.day AND s.lane = 'use'
-      -- A line with no slot is a slot «empty» (three-valued logic would hide it otherwise).
-      WHERE NOT ((coalesce(s.state, 'empty') = 'used' AND n.f = 0.5 AND n.a = 0)
-                 OR (coalesce(s.state, 'empty') = 'unused' AND n.f = 0 AND n.a = 0.25)
-                 OR (coalesce(s.state, 'empty') = 'empty' AND n.f = 0 AND n.a = 0))
-      ORDER BY n.item_id, n.account_id, n.day`,
+       SELECT account_id, item_id, day, sum(weight) FILTER (WHERE side = 'for') AS f,
+              sum(weight) FILTER (WHERE side = 'against') AS a
+         FROM evidence ${and} ${USE_FACTS} GROUP BY account_id, item_id, day),
+     s AS (SELECT * FROM evidence_slots ${and} lane = 'use')
+     SELECT coalesce(n.item_id, s.item_id) AS item_id, coalesce(n.account_id, s.account_id) AS account_id,
+            coalesce(n.day, s.day)::text AS day, coalesce(n.f, 0)::text AS f, coalesce(n.a, 0)::text AS a, s.state
+       FROM n FULL JOIN s ON s.account_id = n.account_id AND s.item_id = n.item_id AND s.day = n.day
+      WHERE NOT ${ok("coalesce(s.state, 'empty')")}
+      ORDER BY 1, 2, 3`,
     params,
   )
   for (const r of slots)
     out.push({
       itemId: String(r.item_id),
       field: 'slot:use',
-      stored: `${r.state ?? 'empty'} ${r.account_id} ${r.day}`,
+      stored: `${r.state ?? 'none'} ${r.account_id} ${r.day}`,
+      ledger: `for ${r.f} against ${r.a}`,
+    })
+  const guards = await db.query(
+    `WITH n AS (
+       SELECT evidence_key, item_id, sum(weight) FILTER (WHERE side = 'for') AS f,
+              sum(weight) FILTER (WHERE side = 'against') AS a
+         FROM evidence ${and} ${USE_FACTS} GROUP BY evidence_key, item_id),
+     g AS (SELECT * FROM evidence_guards ${and} lane = 'use')
+     SELECT coalesce(n.item_id, g.item_id) AS item_id, coalesce(n.evidence_key, g.evidence_key) AS key,
+            coalesce(n.f, 0)::text AS f, coalesce(n.a, 0)::text AS a, g.state
+       FROM n FULL JOIN g ON g.evidence_key = n.evidence_key AND g.item_id = n.item_id
+      WHERE NOT ${ok("coalesce(g.state, 'empty')")}
+      ORDER BY 1, 2`,
+    params,
+  )
+  for (const r of guards)
+    out.push({
+      itemId: String(r.item_id),
+      field: 'guard:use',
+      stored: `${r.state ?? 'none'} ${r.key}`,
       ledger: `for ${r.f} against ${r.a}`,
     })
   const twice = await db.query(

@@ -185,6 +185,19 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
     assert.equal((await counts(own.entryId)).f, '1.00')
   })
 
+  it('round 1 (E6): the same account repeating it in a new session on a new day reinforces again, as the receipt says', async () => {
+    // A person with no open session of her own: each day she writes in that day's implicit session.
+    const dee = await w.person('Dee')
+    await w.member('nd', dee.id, 'contributor')
+    const orig = await save(cur.key, { type: 'note', title: 'Daily standup', content: 'Standup is at nine.' })
+    w.advance(DAY)
+    const one = await save(dee.key, { type: 'note', title: 'daily standup', content: 'standup is at nine' })
+    w.advance(DAY)
+    const two = await save(dee.key, { type: 'note', title: 'Daily standup.', content: 'Standup is at nine' })
+    assert.deepEqual([one.evidence, two.evidence], ['counted', 'counted'])
+    assert.equal((await counts(orig.entryId)).f, '3.00')
+  })
+
   it('CA-B13: the comparison is on the redacted text: two secrets, the same entry, and neither stored', async () => {
     const a = await save(cur.key, {
       type: 'learning',

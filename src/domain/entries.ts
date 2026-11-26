@@ -444,7 +444,7 @@ async function write(
           itemId: String(dup.id),
           fact: 'reinforced',
           session: { id: String(ses.id), evidenceKey: String(ses.evidence_key), work: ses.work as Work },
-          cause: `reinforce:${dup.id}:${row?.repeat_count}`,
+          cause: `reinforce:${dup.id}:${ses.evidence_key}:${row?.repeat_count}`,
         },
       ])
       absorbed = true

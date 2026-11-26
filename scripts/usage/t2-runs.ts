@@ -31,6 +31,8 @@ try {
     (b) => ({ account: b.account }),
   )
   const fab = { token: (made.body.key as { secret: string }).secret, name: 'Factory (main key)' }
+  const fabId = (made.body.account as { id: string }).id
+  const runKey = `run:${fabId}:r1`
   const step = async (ref: string, extra: Record<string, unknown>) => {
     const k = await call(
       fab,
@@ -55,9 +57,9 @@ try {
     await step('run r1 step 4', { run: 'r1' }),
   ]
   check(
-    'CA-C23: the four steps of run r1 are four sessions with one evidence key, «run:r1», of work «task»',
+    'CA-C23: the four steps of run r1 are four sessions with one evidence key, «run:<account>:r1», of work «task»',
     new Set(r1.map((s) => s.session.id)).size === 4 &&
-      r1.every((s) => s.session.evidenceKey === 'run:r1' && s.session.work === 'task'),
+      r1.every((s) => s.session.evidenceKey === runKey && s.session.work === 'task'),
   )
   const old = [await step('step a', {}), await step('step b', {})]
   check(
@@ -114,10 +116,11 @@ try {
   const c = new pg.Client({ connectionString: inst.dbUrl })
   await c.connect()
   const w = await c.query(
-    "SELECT sw.evidence_key, coalesce(e.type, 'page:' || p.address) AS what FROM session_writes sw LEFT JOIN entries e ON e.id = sw.item_id LEFT JOIN pages p ON p.id = sw.item_id WHERE sw.evidence_key = 'run:r1' ORDER BY 2",
+    "SELECT sw.evidence_key, coalesce(e.type, 'page:' || p.address) AS what FROM session_writes sw LEFT JOIN entries e ON e.id = sw.item_id LEFT JOIN pages p ON p.id = sw.item_id WHERE sw.evidence_key = $1 ORDER BY 2",
+    [runKey],
   )
   await c.end()
-  say(`$ psql: session_writes of run:r1 ${JSON.stringify(w.rows)}`)
+  say(`$ psql: session_writes of the run ${JSON.stringify(w.rows)}`)
   check(
     'C13: what the run wrote — its step entry and the page it applied — is listed under its evidence key',
     w.rows.length === 2 &&

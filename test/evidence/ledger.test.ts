@@ -155,7 +155,7 @@ describe('the evidence register (spec learning-memory C2)', { skip: skipPg }, ()
     assert.equal((await counts(w, id))?.f, '2.00')
   })
 
-  it('H2: a run that crosses midnight is one key and one day: four steps that use the item add 0.5 once', async () => {
+  it('H2 (round 1): a run that crosses midnight is one key: four steps that use the item add 0.5 once', async () => {
     const id = await entry('Midnight')
     w.now = new Date('2026-10-29T23:50:00Z')
     const svc = await w.service('Fab')
@@ -178,9 +178,11 @@ describe('the evidence register (spec learning-memory C2)', { skip: skipPg }, ()
       await record(asAccount(w, svc.id), [fact(id, s, 'used', `close:${s.id}:${i}`)])
     assert.deepEqual({ ...(await counts(w, id)) }, { f: '1.50', a: '1.00', e: '1.00', u: 1, m: 0 })
     const days = await w.db.query('SELECT DISTINCT day::text FROM evidence WHERE item_id = $1', [id])
+    // The facts were recorded after midnight: the real day of the fact (review round 1, E1), and the run's guard keeps
+    // it at one contribution.
     assert.deepEqual(
       days.map((d) => d.day),
-      ['2026-10-29'],
+      ['2026-10-30'],
     )
     // «unused» of one step retracted by the use of another, the same day of the run.
     const id2 = await entry('Midnight two')
@@ -210,7 +212,7 @@ describe('the evidence register (spec learning-memory C2)', { skip: skipPg }, ()
     const diffs = await recount(w.db, brainId)
     assert.deepEqual(
       diffs.map((d) => d.field),
-      ['slot:use'],
+      ['slot:use', 'guard:use'],
     )
     assert.equal(diffs[0]?.itemId, id)
   })

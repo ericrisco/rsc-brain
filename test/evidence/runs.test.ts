@@ -83,7 +83,7 @@ describe('runs, kinds of work and what a session wrote (spec learning-memory C2)
     const steps = []
     for (const n of [1, 2, 3, 4]) steps.push(await step(n, { run: 'r1' }))
     for (const s of steps) {
-      assert.equal(s.session.evidenceKey, 'run:r1')
+      assert.equal(s.session.evidenceKey, `run:${svc.id}:r1`)
       assert.equal(s.session.work, 'task')
     }
     for (const [i, s] of steps.entries()) await use(s.key.secret, s.session.id, `close:${s.session.id}:${i}`)
@@ -126,7 +126,7 @@ describe('runs, kinds of work and what a session wrote (spec learning-memory C2)
       'SELECT s.evidence_key, s.work, s.run_ref FROM entries e JOIN sessions s ON s.id = e.session_id WHERE e.id = $1',
       [(e.body.receipt as { entryId: string }).entryId],
     )
-    assert.deepEqual({ ...row }, { evidence_key: 'run:r3', work: 'task', run_ref: 'r3' })
+    assert.deepEqual({ ...row }, { evidence_key: `run:${svc.id}:r3`, work: 'task', run_ref: 'r3' })
   })
 
   it('C13: what a session writes is listed under its evidence key — entries saved, and pages written through its key', async () => {
@@ -156,7 +156,7 @@ describe('runs, kinds of work and what a session wrote (spec learning-memory C2)
     const pageId = String((await w.db.one("SELECT id FROM pages WHERE address = 'from-run'"))?.id)
     const listed = await w.db.query(
       'SELECT item_id FROM session_writes WHERE evidence_key = $1 ORDER BY item_id',
-      ['run:r4'],
+      [`run:${svc.id}:r4`],
     )
     assert.deepEqual(listed.map((r) => r.item_id).sort(), [entryId, pageId].sort())
     // And so the run gives no evidence to what it wrote, from any of its steps.

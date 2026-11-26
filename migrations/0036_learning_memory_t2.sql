@@ -139,8 +139,9 @@ CREATE INDEX evidence_at ON evidence (brain_id, at);
 CREATE TRIGGER evidence_append_only BEFORE UPDATE OR DELETE ON evidence
   FOR EACH ROW EXECUTE FUNCTION public.evidence_append_only();
 
--- The daily slot of an account on an item (spec C2, «one fact of use a day, the same for and against»): the use lane
--- goes empty → unused → used; the reinforce lane empty → done. The line an «unused» would retract is kept.
+-- The daily slot of an account on an item (spec C2, «one fact of use a day, the same for and against»), on the real day
+-- of the fact: the use lane goes empty → unused → used; the reinforce lane empty → done. The line an «unused» would
+-- retract is kept.
 CREATE TABLE evidence_slots (
   account_id text NOT NULL,
   item_id text NOT NULL,
@@ -151,6 +152,20 @@ CREATE TABLE evidence_slots (
   unused_line bigint,
   PRIMARY KEY (account_id, item_id, day, lane)
 );
+
+-- The guard of an evidence key on an item (review round 1, E1): whatever days its facts fall on, a key (a session, or a
+-- whole run) contributes once per item and lane — a run that crosses midnight adds +0.5 once (CA-C23). «retracted»: its
+-- «unused» was taken back by a use of the same account that day.
+CREATE TABLE evidence_guards (
+  evidence_key text NOT NULL,
+  item_id text NOT NULL,
+  lane text NOT NULL CHECK (lane IN ('use', 'reinforce')),
+  brain_id text NOT NULL,
+  state text NOT NULL CHECK (state IN ('empty', 'unused', 'used', 'retracted', 'done')),
+  unused_line bigint,
+  PRIMARY KEY (evidence_key, item_id, lane)
+);
+CREATE INDEX evidence_guards_item ON evidence_guards (item_id);
 
 -- One rating and one misleading mark per evidence key and item (CA-C11).
 CREATE TABLE session_marks (

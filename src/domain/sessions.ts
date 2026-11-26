@@ -48,8 +48,9 @@ export const sessionOf = (r: Row): Session => ({
   evidenceKey: String(r.evidence_key ?? r.id),
 })
 
-// The evidence key of a session: the run of the key it works for, else the session itself (CA-C23).
-const keyOfRun = (run: unknown) => (run == null ? null : `run:${String(run)}`)
+// The evidence key of a session: the run of the key it works for, scoped to its account (review round 1, E2: another
+// account naming the same run never shares its marks, writes or caps), else the session itself (CA-C23).
+const keyOfRun = (accountId: string, run: unknown) => (run == null ? null : `run:${accountId}:${String(run)}`)
 
 // A session's day as the database gives it (pg reads a date as local midnight) in ISO form, 2026-10-29.
 export function dayText(v: unknown): string | null {
@@ -181,7 +182,7 @@ export async function openSession(
         client,
         runRef,
         work,
-        keyOfRun(runRef),
+        keyOfRun(ctx.who.accountId, runRef),
       ],
     )
     const s = sessionOf(row as Row)
@@ -232,7 +233,7 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
       await clientNow(db, ctx.who),
       run,
       String(k?.work ?? 'task'),
-      keyOfRun(run),
+      keyOfRun(ctx.who.accountId, run),
     ],
   )
   return String(row?.id)
