@@ -135,7 +135,7 @@ describe('the journal', { skip: skipPg }, () => {
     assert.match(r.body.error?.howToProceed ?? '', /style\/intro-length/)
   })
 
-  it('CA4: the same account repeating itself within 15 minutes counts, another account writes its own', async () => {
+  it('CA4 as spec learning-memory B1 has it: the same thing again, from the same account or another, at any time, counts', async () => {
     const body = {
       type: 'note',
       title: 'Thumbnail colours',
@@ -151,11 +151,13 @@ describe('the journal', { skip: skipPg }, () => {
     assert.equal(b.receipt.entryId, a.receipt.entryId)
     assert.equal(b.receipt.deduplicated, true)
     assert.equal(b.receipt.repeatCount, 2)
+    // Before tranche 2 another account, or the same one after 15 minutes, wrote its own entry; now it reinforces.
     const c = await save(eric.key, body)
-    assert.notEqual(c.receipt.entryId, a.receipt.entryId)
+    assert.equal(c.receipt.entryId, a.receipt.entryId)
     w.advance(16 * 60_000)
     const d = await save(ana.key, body)
-    assert.notEqual(d.receipt.entryId, a.receipt.entryId)
+    assert.equal(d.receipt.entryId, a.receipt.entryId)
+    assert.equal(d.receipt.repeatCount, 4)
   })
 
   it('CA5: retrying with the same request key returns the same receipt and writes nothing', async () => {

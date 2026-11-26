@@ -13,8 +13,9 @@ import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
-import { lapsesAt } from './lapse.ts'
-import { nearHash } from './near.ts'
+import { lapsesAt, vigentEntry } from './lapse.ts'
+import { meaningMatches } from './meaning.ts'
+import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownsSession, sessionFor, touch } from './sessions.ts'
 import { acceptable, classifyDeclared, NOT_SHOWN } from './shown.ts'
 import { track } from './trail.ts'
@@ -34,7 +35,6 @@ export const ENTRY_TYPES = [
 export type EntryType = (typeof ENTRY_TYPES)[number]
 
 export const LIMITS = { title: 200, content: 32_000, tag: 40, tags: 20, ref: 500, refs: 20, appliesTo: 80 }
-export const DEDUP_WINDOW_MS = 15 * 60 * 1000
 export const TOPIC = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
 
 export type EntryInput = {
@@ -66,6 +66,19 @@ export type Receipt = {
   similar: Similar[]
   // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
   used?: UsedOutcome[]
+  // Absorbed by an entry almost the same (spec learning-memory B1, R2): why, and whether it counted as evidence.
+  reason?: 'near-duplicate'
+  evidence?: string
+  // Meaning search was on but its provider did not answer: compared by the normalised text only.
+  meaning?: 'unavailable'
+}
+
+// What meaning search said about a text before its save (spec learning-memory B1, plan §11.X H7): asked outside the
+// transaction, on the redacted text, after the role was checked.
+export type NearMeaning = {
+  status: 'off' | 'on' | 'unavailable'
+  candidates: { id: string; sim: number }[]
+  vector?: { provider: string; model: string; vec: number[] }
 }
 
 export type UsedOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
@@ -209,6 +222,9 @@ function canonical(r: Receipt): Receipt {
   if (r.topicNote) out.topicNote = r.topicNote
   if (r.used)
     out.used = r.used.map((u) => ({ id: u.id, status: u.status, ...(u.reason ? { reason: u.reason } : {}) }))
+  if (r.reason) out.reason = r.reason
+  if (r.evidence) out.evidence = r.evidence
+  if (r.meaning) out.meaning = r.meaning
   return out
 }
 
@@ -278,7 +294,7 @@ async function write(
   brainId: string,
   p: Prepared,
   w: Writer,
-  o: { sessionId?: string; requestKey?: string; used?: string[] },
+  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -327,6 +343,7 @@ async function write(
   }
   let receipt: Receipt
   let topicNote: string | undefined
+  let absorbed = false
 
   const existingTopic = p.topic
     ? await (async () => {
@@ -381,22 +398,33 @@ async function write(
       similar: [],
     }
   } else {
-    // A repetition is the same account saying the same thing again: same type, same person it speaks
-    // for, same job (stamped reference), within 15 minutes. Summaries are never merged. The advisory
-    // lock makes two identical saves at once count as one and a repetition.
+    // Almost the same (spec learning-memory B1): an active entry of the same type, of any author and any day, equal once
+    // normalised, or, with meaning search on, close in meaning with the same decisive fingerprint. Never a summary, a
+    // correction or an entry with a topic (the topic makes a revision). A step only within its own job (H6). The lock
+    // makes two identical saves at once one entry and one repetition.
     let dup: Row | undefined
-    if (!p.topic && p.type !== 'summary') {
+    if (!p.topic && p.type !== 'summary' && p.type !== 'correction') {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `dedup:${brainId}:${who.accountId}:${normHash}`,
+        `near:${brainId}:${p.type}:${near}`,
       ])
+      const same = `e.brain_id = $1 AND e.type = $2 AND e.topic IS NULL AND ${vigentEntry('e', '$3::timestamptz')}
+            AND (e.type <> 'step' OR e.stamped_ref IS NOT DISTINCT FROM $4)`
       dup = await db.one(
-        `SELECT id, revision, repeat_count FROM entries
-          WHERE brain_id = $1 AND author_id = $2 AND norm_hash = $3 AND topic IS NULL AND state = 'active'
-            AND type = $6 AND on_behalf_id IS NOT DISTINCT FROM $7 AND stamped_ref IS NOT DISTINCT FROM $8
-            AND created_at > $4::timestamptz - make_interval(secs => $5)
-          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-        [brainId, who.accountId, normHash, now, DEDUP_WINDOW_MS / 1000, p.type, w.onBehalfId, stampedRef],
+        `SELECT e.id, e.revision, e.repeat_count FROM entries e WHERE ${same} AND e.near_hash = $5
+          ORDER BY e.created_at, e.id LIMIT 1 FOR UPDATE`,
+        [brainId, p.type, now, stampedRef, near],
       )
+      const fingerprint = decisive(`${p.title}\n${p.content}`).join(' ')
+      for (const c of dup ? [] : (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)) {
+        const r = await db.one(
+          `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR UPDATE`,
+          [brainId, p.type, now, stampedRef, c.id],
+        )
+        if (r && decisive(`${r.title}\n${r.content}`).join(' ') === fingerprint) {
+          dup = r
+          break
+        }
+      }
     }
     if (dup) {
       const row = await db.one<{ repeat_count: number }>(
@@ -404,6 +432,21 @@ async function write(
         [dup.id, now],
       )
       await emit(db, c, { brainId, kind: 'entry.repeated', targetId: String(dup.id), label: p.title })
+      // The entry that was there is reinforced: +1 for, once per account, item and day, never by the key that wrote it.
+      const ses = (await db.one('SELECT id, evidence_key, work FROM sessions WHERE id = $1', [
+        sessionId,
+      ])) as Row
+      const [fact] = await recordFacts(db, c, [
+        {
+          brainId,
+          kind: 'entry',
+          itemId: String(dup.id),
+          fact: 'reinforced',
+          session: { id: String(ses.id), evidenceKey: String(ses.evidence_key), work: ses.work as Work },
+          cause: `reinforce:${dup.id}:${row?.repeat_count}`,
+        },
+      ])
+      absorbed = true
       receipt = {
         entryId: String(dup.id),
         revision: Number(dup.revision),
@@ -412,6 +455,8 @@ async function write(
         repeatCount: Number(row?.repeat_count),
         redactions: p.redactions,
         similar: [],
+        reason: 'near-duplicate',
+        evidence: fact?.status === 'counted' ? 'counted' : `not counted: ${fact?.reason ?? 'unknown'}`,
       }
     } else {
       if (p.topic) {
@@ -451,6 +496,22 @@ async function write(
         ],
       )
       await revisionRow(db, id, 1, p, by, now, sessionId)
+      // Its vector now, when meaning search made one, so the next paraphrase finds it without waiting for the worker.
+      if (o.near?.vector)
+        await db.query(
+          `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
+           VALUES ('entry', $1, $2, $3, $4, md5($5 || E'\\n' || $6), $7, $8) ON CONFLICT (kind, target_id) DO NOTHING`,
+          [
+            id,
+            brainId,
+            o.near.vector.provider,
+            o.near.vector.model,
+            p.title,
+            p.content,
+            o.near.vector.vec,
+            now,
+          ],
+        )
       await emit(db, c, { brainId, kind: 'entry.saved', targetId: id, label: p.title })
       receipt = {
         entryId: id,
@@ -467,7 +528,9 @@ async function write(
   const ek = await db.one<{ evidence_key: string }>('SELECT evidence_key FROM sessions WHERE id = $1', [
     sessionId,
   ])
-  if (ek) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
+  // An absorbed save wrote nothing of its own: the entry stays the other session's.
+  if (ek && !absorbed) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
+  if (o.near?.status === 'unavailable') receipt.meaning = 'unavailable'
   // The declaration of this write, kept with the entry (null: none; empty: «I used nothing»), then counted.
   await db.query('UPDATE entries SET used_declared = $2 WHERE id = $1', [receipt.entryId, o.used ?? null])
   if (o.used !== undefined) receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
@@ -522,12 +585,25 @@ export async function saveEntry(ctx: Ctx, slug: string, input: EntryInput): Prom
       'Save it as a "learning" or "preference" entry instead.',
     )
   }
+  // H7: redact first, then the role, the brain's exclusion and the accepted warning, then the vector, then the
+  // transaction. No unredacted text reaches the provider; nothing is sent for whoever may not write.
   const p = prepare(input)
+  let near: NearMeaning | undefined
+  if (!p.topic && p.type !== 'summary') {
+    const { brain, role } = await inBrain(ctx, { slug })
+    await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const m = await meaningMatches(ctx, [brain.id], `${p.title}\n${p.content}`, ['entry'])
+    near = {
+      status: m.status,
+      candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),
+      ...(m.vector ? { vector: m.vector } : {}),
+    }
+  }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
-    return write(ctx, db, brain.id, p, agentWriter(ctx), compactO(input))
+    return write(ctx, db, brain.id, p, agentWriter(ctx), { ...compactO(input), ...(near ? { near } : {}) })
   })
 }
 

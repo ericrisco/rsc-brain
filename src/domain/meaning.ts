@@ -453,6 +453,8 @@ export type MeaningMatches = {
   status: 'off' | 'on' | 'unavailable'
   entries: { ids: string[]; sims: number[] }
   pages: { ids: string[]; sims: number[] }
+  // The vector of the text asked, when it was made (spec learning-memory B1: a saved entry keeps it at once).
+  vector?: { provider: string; model: string; vec: number[] }
 }
 
 const none = (status: MeaningMatches['status']): MeaningMatches => ({
@@ -531,7 +533,7 @@ export async function meaningMatches(
   } catch {
     return none('unavailable')
   }
-  const out = none('on')
+  const out: MeaningMatches = { ...none('on'), vector: { provider: p.name, model: p.model, vec: q } }
   for (const r of rows) {
     const sim = Number(r.sim)
     if (!(sim >= MIN_SIMILARITY)) continue

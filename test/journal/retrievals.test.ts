@@ -137,7 +137,12 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
 
   it('a search: every result shown, by words, by meaning, or by both; an empty one «recent»; neighbours «link»', async () => {
     for (let i = 0; i < 10; i++) await embedRound(w.db, { test }, w.clock)
-    await save('both', { type: 'learning', title: 'Retention', content: 'Retention of viewers, said once.' })
+    // Not too close to «Stay» in meaning, or it would be absorbed as almost the same (spec learning-memory B1).
+    await save('both', {
+      type: 'learning',
+      title: 'Retention',
+      content: 'Retention of viewers and audience.',
+    })
     await save('meaningOnly', {
       type: 'learning',
       title: 'Stay',
