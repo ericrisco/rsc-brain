@@ -4,6 +4,37 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.9.0
+
+- **The brain learns what helps.** Every time an agent is shown an entry or a page (context, search, a read), the
+  brain keeps a line of it. Each entry and page starts at 1 for and 1 against, and what agents report moves it:
+  used and useful count for, shown and not used and misleading count against. One session (or one run of a service)
+  counts once per item and per day, with caps, so no one can push an item by repeating. Nothing ranks by it yet:
+  this release only gathers it.
+- **Closing says what was used.** `mem_session_summary` and `POST /v1/sessions/:id/summary` take the lessons the
+  session takes (up to 20, saved as entries), what it used and what misled it (with a note). Empty lists are fine;
+  each item is accepted or refused on its own. With `used` (even `[]`), what was shown and not used counts as
+  unused.
+- **Rating while working.** `mem_rate` and `POST /v1/brains/:slug/ratings` rate one item the session was shown as
+  useful or misleading (a misleading rating needs a note; secrets in it are struck out).
+- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, punctuation
+  and list signs go (numbers and versions stay whole), or, with search by meaning on, close in meaning with the same
+  negations and numbers, is absorbed: the existing entry counts one more repetition, and a reinforcement when it
+  comes from another key than the one that wrote it (once per account and day).
+- **Using renews.** An entry used in ordinary work starts its days again (see "How long entries last").
+- **Memory use.** A curator's screen (`/b/:slug/memory`, `GET /v1/brains/:slug/memory/health`): how much of what
+  agents were shown they used, by type, by way in and by origin, week by week; sessions that closed without saying;
+  the most used; what misled, with who said so and links to correct, edit or forget it; what lapses soon. Every entry
+  and page shows how agents rated it (`GET /v1/brains/:slug/items/:id/evidence`: a curator sees every line and the
+  counts; anyone else only the lines of their own sessions).
+- **Silence notice.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator
+  of the brain is told, at most once a week, never in the brain's first 7 days.
+- **Runs and work for service clients.** A short key (`POST /v1/keys/short`) can carry the run it belongs to and its
+  kind of work (`task`, `compile`, `sleep`): the steps of one run count once, and maintenance never counts.
+- **Forgetting forgets the evidence.** Purging an entry removes its lines and empties the notes that quote it.
+- The update fills the new counts for what exists (every entry and page at 1 and 1; an old repetition is not
+  evidence). It took about 6 seconds on 100 000 entries.
+
 ## v0.8.0
 
 - **Agents' changes apply at once, with an undo.** A proposal no longer waits by default: each part applies as soon as
