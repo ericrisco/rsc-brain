@@ -9,6 +9,7 @@
 //
 //   RSC_BRAIN_PG_URL=… node scripts/usage/t2-pairs.ts [--no-build]
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { api, cleanInstall, ROOT, say } from './clean-install.ts'
@@ -26,6 +27,21 @@ type Pair = {
   b: Text
 }
 
+// The pairs were frozen in T016 before the merging was written (constitution P7): a changed file is not this gate.
+const FROZEN = {
+  'pairs.json': 'ba6c32fc4e11d6586f7b28c09e45823876d971670649efc8dde0b6a3d75915ea',
+  'tuning.json': '07387e7b7aa49f5eabede5bb0c6d555213f674d0d75de71c24f6655e78b4f998',
+  'README.md': 'cedce0a835b45934bccb0f75eb43e7a78d202b71c374445685c6f954a7873955',
+}
+for (const [file, sum] of Object.entries(FROZEN)) {
+  const got = createHash('sha256')
+    .update(await readFile(new URL(`../../test/fixtures/near-duplicates/${file}`, import.meta.url)))
+    .digest('hex')
+  if (got !== sum) {
+    console.log(`FAIL the frozen ${file} changed: sha256 ${got}, frozen ${sum}`)
+    process.exit(1)
+  }
+}
 const { pairs } = JSON.parse(
   await readFile(new URL('../../test/fixtures/near-duplicates/pairs.json', import.meta.url), 'utf8'),
 ) as {
