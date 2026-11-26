@@ -218,7 +218,7 @@ test('a contributor does not see it in the rail; opening it says only curators s
   await expect(page.getByRole('link', { name: 'Health', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Memory use' })).toHaveCount(0)
   await page.goto(M)
-  await expect(page.getByText('Only curators see Memory health.')).toBeVisible()
+  await expect(page.getByText('Only curators see Memory use.')).toBeVisible()
 })
 
 test('nothing yet: says what fills it, the next step, and what comes later', async ({

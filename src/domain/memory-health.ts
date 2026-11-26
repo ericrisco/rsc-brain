@@ -59,7 +59,7 @@ const plusDays = (day: string, n: number) =>
 const mondayOf = (day: string) => plusDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString())
 // Only curators read the panel; anyone else who can read the brain is told so (CA-E3).
-const curatorsOnly = () => denied('Only curators see Memory health.', 'Ask a curator of the brain.')
+const curatorsOnly = () => denied('Only curators see Memory use.', 'Ask a curator of the brain.')
 
 export function weeksOf(raw: string | undefined): number {
   if (raw === undefined || raw === '') return 12

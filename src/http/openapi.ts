@@ -1870,7 +1870,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/memory/health': {
     summary:
-      'Memory health (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled, what lapses soon and what waits for review. Later figures are null, with the tranche they arrive in.',
+      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled, what lapses soon and what waits for review. Later figures are null, with the tranche they arrive in.',
     query: { weeks: 'The last this many ISO weeks, the current one included (1–52, 12 by default).' },
     reply: {
       type: 'object',

@@ -1915,7 +1915,8 @@
     "Shown, not used": "Mostrado, no usado",
     "Counted as unused, then used in the same run": "Contado como no usado y luego usado en la misma ejecución",
     "Flagged misleading": "Marcado como engañoso",
-    "Repeated by an agent": "Repetido por un agente"
+    "Repeated by an agent": "Repetido por un agente",
+    "Only curators see Memory use.": "Solo los curadores ven el uso de la memoria."
   },
   "functions": {
     "shell.yourRole": {

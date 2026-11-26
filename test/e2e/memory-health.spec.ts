@@ -132,8 +132,8 @@ test('an agent uses the brain in two sessions; the panel in the web shows the AP
   ).json()) as Health
   expect(api.usage).toMatchObject({ used: 1, shown: 2, rate: 0.5 })
   await page.goto(`/b/${SLUG}`)
-  await page.getByRole('link', { name: 'Memory health' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Memory health' })).toBeVisible()
+  await page.getByRole('link', { name: 'Memory use', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Memory use' })).toBeVisible()
   const figures = page.getByRole('region', { name: 'Key figures' })
   await expect(figures.getByText(`${Math.round((api.usage.rate ?? 0) * 100)}%`)).toBeVisible()
   await expect(figures.getByText(`${api.usage.used} of ${api.usage.shown} items`)).toBeVisible()
@@ -148,10 +148,10 @@ test('an agent uses the brain in two sessions; the panel in the web shows the AP
   await expect(last.getByRole('cell').nth(1)).toHaveText(String(week.shown))
   await expect(last.getByRole('cell').nth(5)).toHaveText(String(week.facts))
   const most = page.getByRole('region', { name: 'Most used' })
-  await expect(most.getByRole('link')).toHaveText(api.mostUsed.map((m) => m.title))
+  await expect(most.locator('.list-title a')).toHaveText(api.mostUsed.map((m) => m.title))
   const mis = page.getByRole('region', { name: 'What misled agents' })
   await expect(mis.getByText(api.misleading[0]?.note as string)).toBeVisible()
-  await shot(page, 'memory-health')
+  await shot(page, 'memory-use')
 })
 
 test('what misled leads to correcting, editing and forgetting the entry', async ({ page, baseURL }) => {
@@ -159,21 +159,52 @@ test('what misled leads to correcting, editing and forgetting the entry', async 
   await page.goto(`/b/${SLUG}/memory`)
   const mis = page.getByRole('region', { name: 'What misled agents' })
   await mis.getByRole('link', { name: /^Correct:/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/correct\\?entry=${ids.c}$`))
+  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/correct\\?entry=${ids.c}&note=.*&from=memory$`))
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await shot(page, 'memory-health-correct')
+  await shot(page, 'memory-use-correct')
   await page.goBack()
   await page
     .getByRole('region', { name: 'What misled agents' })
     .getByRole('link', { name: /^Edit:/ })
     .click()
-  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.c}$`))
+  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.c}\\?edit=1&from=memory$`))
   await expect(page.getByRole('heading', { name: 'Lynx has no staging' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to Memory use' })).toBeVisible()
   await page.goBack()
   await page
     .getByRole('region', { name: 'What misled agents' })
     .getByRole('link', { name: /^Forget:/ })
     .click()
-  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.c}$`))
-  await expect(page.getByRole('button', { name: /Forget/ }).first()).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.c}\\?forget=1&why=.*&from=memory$`))
+  await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('the misleading entry says how agents rated it; Correct and Forget open with the agent’s note', async ({
+  page,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  await page.goto(`/b/${SLUG}/journal/entries/${ids.c}`)
+  const ev = page.getByRole('region', { name: 'How agents rated this' })
+  await expect(ev.getByText('Used in 0 sessions, not used in 0, flagged misleading once.')).toBeVisible()
+  await expect(ev.getByRole('table', { name: 'What each session said' })).toContainText(
+    'Lynx has had staging since October.',
+  )
+  await shot(page, 'memory-use-evidence')
+  await page.goto(`/b/${SLUG}/memory`)
+  await page
+    .getByRole('region', { name: 'What misled agents' })
+    .getByRole('link', { name: /^Correct:/ })
+    .click()
+  await expect(page.getByLabel('The correction', { exact: true })).toHaveValue(
+    'Lynx has had staging since October.',
+  )
+  await page.goto(`/b/${SLUG}/memory`)
+  await page
+    .getByRole('region', { name: 'What misled agents' })
+    .getByRole('link', { name: /^Forget:/ })
+    .click()
+  await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(
+    'Lynx has had staging since October.',
+  )
 })

@@ -2586,7 +2586,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
       if (!b) return NO_BRAIN
       if (b.role !== 'curator')
-        return err(403, 'forbidden', 'Only curators see Memory health.', 'Ask a curator of the brain.')
+        return err(403, 'forbidden', 'Only curators see Memory use.', 'Ask a curator of the brain.')
       const weeks = Number(c.query.get('weeks') ?? 12)
       if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52)
         return err(
