@@ -13,6 +13,7 @@ import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
+import { quotes } from './quotes.ts'
 
 const PERSONS_ONLY = () =>
   invalid(
@@ -333,22 +334,18 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
 // guards, session marks, snapshot rows, «written by», every retrieval row (served but not shown included) and the
 // declarations it carries or is named in go; its counts start again and its keys of «almost the same» are cleared. The
 // register is opened for this statement only, and closed again before anything else runs in the transaction.
-async function scrubUse(db: Db, id: string, brainId: string, texts: string[]): Promise<void> {
-  // A misleading note anywhere in the brain that quotes its title or its text is emptied, as a wiki purge does
-  // (review round 2, G5). Pieces shorter than 6 characters are not looked for: they would empty notes that only share
-  // a word.
-  const low = (t: string) => t.normalize('NFC').toLowerCase()
-  const needles = texts.map((t) => low(t.trim())).filter((t) => t.length >= 6)
-  const quoting = needles.length
-    ? (
-        await db.query<{ id: string; note: string }>(
-          "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
-          [brainId],
-        )
-      )
-        .filter((r) => needles.some((n) => low(r.note).includes(n)))
-        .map((r) => r.id)
-    : []
+async function scrubUse(db: Db, id: string, brainId: string, texts: [string, string]): Promise<void> {
+  // A misleading note anywhere in the brain that quotes it is emptied, as a wiki purge does (review round 2, G5): six
+  // words in a row of its text, or its whole title when long enough; never a shared word (round 3, H-2).
+  const [title, content] = texts
+  const quoting = (
+    await db.query<{ id: string; note: string }>(
+      "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+      [brainId],
+    )
+  )
+    .filter((r) => quotes(r.note, title, content))
+    .map((r) => r.id)
   await db.query("SET LOCAL rsc.purge = 'on'")
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
   if (quoting.length) await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [quoting])

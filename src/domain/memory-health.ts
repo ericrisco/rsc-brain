@@ -250,13 +250,15 @@ export type ItemEvidence = {
 export async function itemEvidence(ctx: Ctx, slug: string, id: string): Promise<ItemEvidence> {
   const { brain, role } = await inBrain(ctx, { slug })
   const db = ctx.db
-  const item = await db.one<{ f: string; a: string; e: string }>(
-    `SELECT ev_for::text AS f, ev_against::text AS a, ev_against_error::text AS e FROM entries
+  const item = await db.one<{ f: string; a: string; e: string; state: string | null }>(
+    `SELECT ev_for::text AS f, ev_against::text AS a, ev_against_error::text AS e, state FROM entries
       WHERE id = $2 AND brain_id = $1 AND state <> 'purged'
-     UNION ALL SELECT ev_for::text, ev_against::text, ev_against_error::text FROM pages WHERE id = $2 AND brain_id = $1`,
+     UNION ALL SELECT ev_for::text, ev_against::text, ev_against_error::text, NULL FROM pages WHERE id = $2 AND brain_id = $1`,
     [brain.id, id],
   )
   if (!item) throw notFound('entry or page')
+  // A forgotten entry answers a non-curator as reading it does (review round 3, H-3).
+  if (item.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const curator = role === 'curator'
   const params: unknown[] = [brain.id, id]
   let mine = ''
