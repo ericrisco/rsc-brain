@@ -17,7 +17,7 @@ import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES, words } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
-import { track } from './trail.ts'
+import { pageOrigin, type Served, track } from './trail.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -274,11 +274,23 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     ).filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
   }
   for (const t of targets) {
+    const mine = [...items, ...(out.neighbours ?? [])].filter((h) => h.brain === t.slug)
     await track(ctx.root ?? ctx.db, ctx, {
       brainId: t.id,
       kind: 'search',
       query: r.q,
-      resultIds: [...items, ...(out.neighbours ?? [])].filter((h) => h.brain === t.slug).map((h) => h.id),
+      resultIds: mine.map((h) => h.id),
+      // Every result is shown (spec learning-memory C1); found by words, meaning, both, as recent, or by a link.
+      items: mine.map(
+        (h): Served => ({
+          kind: h.kind,
+          id: h.id,
+          type: h.type,
+          via: h.why === 'words' && h.reason === 'matched by words and meaning' ? 'words+meaning' : h.why,
+          origin: h.kind === 'page' ? pageOrigin(h.unreviewed) : 'entry',
+          shown: true,
+        }),
+      ),
     })
   }
   if (meaning.status !== 'off') out.meaning = meaning.status

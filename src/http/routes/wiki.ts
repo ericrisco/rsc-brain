@@ -2,7 +2,7 @@
 // the compile pack; send, read, list and withdraw proposals. Deciding is in the web only.
 import { invalid } from '../../core/errors.ts'
 import { limitOf } from '../../domain/listing.ts'
-import { track, trackPageRead } from '../../domain/trail.ts'
+import { pageOrigin, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
 import { wikiGraph } from '../../domain/wiki/graph.ts'
 import { wikiHealth } from '../../domain/wiki/health.ts'
@@ -155,10 +155,12 @@ export const wikiRoutes: Route[] = [
     const slug = r.params.slug as string
     const address = r.params.address as string
     const rev = whole(r.query.get('revision'), 'revision', 1, 1_000_000)
+    // The session the read belongs to, when the client names it (spec learning-memory C1).
+    const session = q(r.query.get('session'))
     // Every read of a page joins the trail («who read this page», spec B3).
     if (rev !== undefined) {
       const revision = await pageRevision(ctxOf(r), slug, address, rev)
-      await trackPageRead(ctxOf(r), slug, address)
+      await trackPageRead(ctxOf(r), slug, address, session)
       return { body: { revision } }
     }
     const compare = r.query.get('compare')
@@ -171,12 +173,12 @@ export const wikiRoutes: Route[] = [
         a: await pageRevision(ctxOf(r), slug, address, a),
         b: await pageRevision(ctxOf(r), slug, address, b),
       }
-      await trackPageRead(ctxOf(r), slug, address)
+      await trackPageRead(ctxOf(r), slug, address, session)
       return { body }
     }
     if (r.query.get('history') === '1') {
       const history = await pageHistory(ctxOf(r), slug, address)
-      await trackPageRead(ctxOf(r), slug, address)
+      await trackPageRead(ctxOf(r), slug, address, session)
       return { body: { history } }
     }
     // The page and its history in one read (the web shows both on one visit: one read, not two).
@@ -190,6 +192,17 @@ export const wikiRoutes: Route[] = [
       kind: 'read',
       resultIds: [reading.page.id],
       label: reading.page.address,
+      items: [
+        {
+          kind: 'page',
+          id: reading.page.id,
+          type: reading.page.type,
+          via: 'direct',
+          origin: pageOrigin(reading.page.unreviewed),
+          shown: true,
+        },
+      ],
+      ...(session ? { session } : {}),
     })
     if (include === 'history')
       return { body: { ...reading, history: await historyOf(ctx.db, reading.page.id) } }

@@ -134,7 +134,11 @@ export const journalRoutes: Route[] = [
     maintenance: 'reads',
   },
   route('GET /v1/entries/:id', async (r) => ({
-    body: await getEntry(ctxOf(r), r.params.id as string, { history: r.query.get('history') === '1' }),
+    body: await getEntry(
+      ctxOf(r),
+      r.params.id as string,
+      compact({ history: r.query.get('history') === '1', session: q(r.query.get('session')) }),
+    ),
   })),
   route('GET /v1/brains/:slug/entries', async (r) => ({
     body: await listEntries(

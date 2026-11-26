@@ -9,7 +9,7 @@ import { type Ctx, inBrain } from './context.ts'
 import { words } from './entries.ts'
 import { lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
 import { neighboursOf } from './search.ts'
-import { track } from './trail.ts'
+import { pageOrigin, type Served, track, type Via } from './trail.ts'
 import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
 
@@ -33,6 +33,17 @@ export type ContextItem = {
   unreviewed?: boolean
 }
 type Item = { id: string; block: string; lines?: string[]; about?: Omit<ContextItem, 'section'> }
+// The way each part of a context is found (spec learning-memory C1, E): what comes first whatever the task, the task
+// by its words, what the task's pages depend on, the newest.
+const VIA: Record<string, Via> = {
+  corrections: 'priority',
+  pinned: 'priority',
+  'recent summaries': 'priority',
+  'pages about your task': 'words',
+  'pages they depend on': 'link',
+  'about your task': 'words',
+  'recent entries': 'recent',
+}
 type Section = { name: string; title?: string; items: Item[] }
 
 // Text that imitates the delimiters cannot open or close a block.
@@ -91,7 +102,7 @@ export type StartContext = {
 export async function startContext(
   ctx: Ctx,
   slug: string,
-  o: { task?: string; agent?: string; max?: number; ref?: string },
+  o: { task?: string; agent?: string; max?: number; ref?: string; session?: string },
 ): Promise<StartContext> {
   const { brain, role } = await inBrain(ctx, { slug })
   const asked = o.max ?? CONTEXT.default
@@ -321,12 +332,37 @@ export async function startContext(
   const text = parts.join('')
   // A service's main key may name the job it asks for (Factory, spec F1), so its request joins that trail.
   const ref = ctx.who.credential.kind === 'main' && o.ref ? o.ref.slice(0, 200) : null
+  // Every item served (spec learning-memory C1): what went in, in the order of the text, shown; then what did not fit,
+  // in the order it was due, not shown (CA-C1, C5). The map's lines are not items.
+  const about = new Map<string, Omit<ContextItem, 'section'>>()
+  for (const sec of sections)
+    for (const it of sec.items) if (it.about && !about.has(it.id)) about.set(it.id, it.about)
+  const servedOf = (id: string, section: string, shown: boolean): Served[] => {
+    const a = about.get(id)
+    if (!a) return []
+    return [
+      {
+        kind: a.kind,
+        id: a.id,
+        type: a.type,
+        via: VIA[section] ?? 'recent',
+        origin: a.kind === 'page' ? pageOrigin(a.unreviewed) : 'entry',
+        shown,
+      },
+    ]
+  }
+  const served: Served[] = [
+    ...pieces.flatMap((x) => (x.item ? servedOf(x.item.id, x.section, true) : [])),
+    ...[...missed].filter(([id]) => !seen.has(id)).flatMap(([id, section]) => servedOf(id, section, false)),
+  ]
   await track(ctx.root ?? ctx.db, ctx, {
     brainId: brain.id,
     kind: 'context',
     query: o.task ?? null,
     resultIds: [...seen],
     ref,
+    items: served,
+    ...(o.session ? { session: o.session } : {}),
   })
   const items = pieces.flatMap((x) => (x.item ? [x.item] : []))
   return {

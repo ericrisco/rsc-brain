@@ -872,7 +872,7 @@ async function relationsOf(db: Db, id: string, curator: boolean): Promise<EntryR
 export async function getEntry(
   ctx: Ctx,
   id: string,
-  o: { history?: boolean } = {},
+  o: { history?: boolean; session?: string } = {},
 ): Promise<{ entry: Entry & Byline; session: SessionRef; relations: EntryRelation[]; history?: Revision[] }> {
   const row = await ctx.db.one(`SELECT e.*, ${lapsesAt('e')} AS lapses_at FROM entries e WHERE e.id = $1`, [
     id,
@@ -895,6 +895,8 @@ export async function getEntry(
       kind: 'read',
       resultIds: [entry.id],
       label: entry.title,
+      items: [{ kind: 'entry', id: entry.id, type: entry.type, via: 'direct', origin: 'entry', shown: true }],
+      ...(o.session ? { session: o.session } : {}),
     })
   }
   if (!o.history || row.state === 'purged') return { entry, session, relations }
