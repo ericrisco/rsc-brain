@@ -147,7 +147,7 @@ CREATE TABLE evidence_slots (
   day date NOT NULL,
   lane text NOT NULL CHECK (lane IN ('use', 'reinforce')),
   brain_id text NOT NULL,
-  state text NOT NULL CHECK (state IN ('unused', 'used', 'done')),
+  state text NOT NULL CHECK (state IN ('empty', 'unused', 'used', 'done')),
   unused_line bigint,
   PRIMARY KEY (account_id, item_id, day, lane)
 );
