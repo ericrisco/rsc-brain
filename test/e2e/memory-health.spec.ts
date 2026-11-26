@@ -210,3 +210,100 @@ test('the misleading entry says how agents rated it; Correct and Forget open wit
     'Lynx has had staging since October.',
   )
 })
+
+// Closing review T2-T3 and T2-R4: with sessions that read by context, search and a page, every row of the three cuts in
+// the web is the API's (used of shown, and the rate), and a page that misled opens the page itself.
+test('the cuts in the web are the API’s, row by row; a page that misled opens the page', async ({
+  page,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const made = await page.request.post(`/v1/brains/${SLUG}/wiki/changes`, {
+    headers: WEB,
+    data: {
+      op: 'create',
+      address: 'release-guide',
+      type: 'topic',
+      title: 'Release guide',
+      summary: 'How releases ship.',
+      body: 'Releases ship on Tuesdays after two reviews.',
+      links: [],
+    },
+  })
+  expect(made.status(), await made.text()).toBe(201)
+  const pageId = ((await made.json()) as { page: { page: { id: string } } }).page.page.id
+  const t = await page.request.post('/v1/me/tokens', {
+    headers: WEB,
+    data: { name: 'e2e memory agent 2', perm: 'write', brains: [SLUG], days: 30 },
+  })
+  const agent = {
+    authorization: `Bearer ${((await t.json()) as { token: { secret: string } }).token.secret}`,
+  }
+  const open = async () =>
+    (
+      (await (
+        await page.request.post(`/v1/brains/${SLUG}/sessions`, { headers: agent, data: { purpose: 'work' } })
+      ).json()) as { session: { id: string } }
+    ).session.id
+  const s3 = await open()
+  await page.request.get(`/v1/brains/${SLUG}/context?session=${s3}`, { headers: agent })
+  await page.request.get(`/v1/search?q=Releases&brains=${SLUG}&session=${s3}`, { headers: agent })
+  await page.request.get(`/v1/brains/${SLUG}/pages/release-guide?session=${s3}`, { headers: agent })
+  const rated = await page.request.post(`/v1/brains/${SLUG}/ratings`, {
+    headers: agent,
+    data: { item: pageId, verdict: 'misleading', note: 'Releases moved to Wednesdays.', session: s3 },
+  })
+  expect(rated.status(), await rated.text()).toBe(201)
+  expect(
+    (
+      await page.request.post(`/v1/sessions/${s3}/summary`, {
+        headers: agent,
+        data: { content: 'Read around.', used: [ids.b] },
+      })
+    ).status(),
+  ).toBe(201)
+
+  type Cut = { key: string; used: number; shown: number; rate: number | null }
+  const api = (await (
+    await page.request.get(`/v1/brains/${SLUG}/memory/health`, { headers: WEB })
+  ).json()) as { usage: { byType: Cut[]; byVia: Cut[]; byOrigin: Cut[] } }
+  await page.goto(`/b/${SLUG}/memory`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Memory use' })).toBeVisible()
+  const want = (cuts: Cut[]) =>
+    cuts
+      .map((c) =>
+        [`${c.used} of ${c.shown}`, c.rate === null ? '-' : `${Math.round(c.rate * 100)}%`].join(' | '),
+      )
+      .sort()
+  for (const [name, cuts] of [
+    ['By type', api.usage.byType],
+    ['By how it was found', api.usage.byVia],
+    ['By origin', api.usage.byOrigin],
+  ] as const) {
+    const rows = page.getByRole('table', { name, exact: true }).locator('tbody tr')
+    await expect(rows).toHaveCount(cuts.length)
+    const seen = (
+      await rows.evaluateAll((trs) =>
+        trs.map((tr) => {
+          const td = [...tr.querySelectorAll('td')].map((x) => (x.textContent ?? '').trim())
+          return [td[0], td[1]?.includes('%') ? td[1] : '-'].join(' | ')
+        }),
+      )
+    ).sort()
+    expect(seen, name).toEqual(want(cuts))
+  }
+  // More than one row somewhere, so the comparison is not of a single line.
+  expect(api.usage.byVia.length + api.usage.byOrigin.length + api.usage.byType.length).toBeGreaterThan(3)
+  const types = await page
+    .getByRole('table', { name: 'By type', exact: true })
+    .locator('tbody th')
+    .allTextContents()
+  expect(types.sort()).toEqual(api.usage.byType.map((c) => c.key).sort())
+
+  const link = page
+    .getByRole('region', { name: 'What misled agents' })
+    .getByRole('link', { name: 'Release guide', exact: true })
+  await expect(link).toHaveAttribute('href', `/b/${SLUG}/pages/release-guide#evidence`)
+  await link.click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Release guide' })).toBeVisible()
+})
