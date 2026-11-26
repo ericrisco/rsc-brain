@@ -1758,6 +1758,37 @@ const HAND: Record<string, Op> = {
       evidence: s('counted, or why it added nothing (already counted today, written in this session…).'),
     }),
   },
+  'GET /v1/brains/{slug}/memory/health': {
+    summary:
+      'Memory health (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled, what lapses soon and what waits for review. Later figures are null, with the tranche they arrive in.',
+    query: { weeks: 'The last this many ISO weeks, the current one included (1–52, 12 by default).' },
+    reply: {
+      type: 'object',
+      description:
+        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links; expiringSoon[]; awaitingReview; candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
+    },
+  },
+  'GET /v1/brains/{slug}/items/{id}/evidence': {
+    summary:
+      'The evidence of an entry or page: every line and the counts for a curator; for anyone else only the lines of their own sessions and counts null.',
+    reply: obj({
+      counts: nul({ type: 'object', description: 'for, against and againstError (curators only).' }),
+      facts: list(
+        obj(
+          {
+            fact: s('used, useful, unused, unused_retracted, misleading or reinforced.'),
+            side: s('for or against.'),
+            weight: s('The weight, as a decimal.'),
+            error: { type: 'boolean', description: 'Whether it counts as an error (misleading).' },
+            at: DATE,
+            session: s('The evidence key: the session, or run:<account>:<run> for a run of a service.'),
+            note: s('The note of a misleading line, redacted.'),
+          },
+          ['note'],
+        ),
+      ),
+    }),
+  },
   'GET /v1/entries/{id}': {
     summary: 'One entry with who wrote it and its relations (history=1 for its revisions).',
     query: { history: '1 for its revisions.' },
