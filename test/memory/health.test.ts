@@ -73,6 +73,12 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
 
   it('the most used: by «for», each run of equal «for» as a set, ties by id in the product', () => {
     const got = (named(health) as { mostUsed: Json[] }).mostUsed
+    // A page says its address, for the web (usability T2, U-1); not part of the hand count.
+    assert.deepEqual(
+      got.filter((x) => x.kind === 'page').map((x) => x.address),
+      ['ibex-guide'],
+    )
+    for (const x of got) delete x.address
     const want = expected.health.mostUsed as Json[]
     assert.equal(got.length, want.length)
     const runs = (xs: Json[]) => {

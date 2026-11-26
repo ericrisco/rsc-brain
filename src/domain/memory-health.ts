@@ -24,7 +24,15 @@ export type MemoryHealth = {
     facts: number
   }[]
   moved: { entries: number; pages: number }
-  mostUsed: { kind: 'entry' | 'page'; id: string; title: string; for: string; against: string }[]
+  // A page also says its address, where the web opens it (usability T2, U-1).
+  mostUsed: {
+    kind: 'entry' | 'page'
+    id: string
+    title: string
+    for: string
+    against: string
+    address?: string
+  }[]
   misleading: {
     kind: 'entry' | 'page'
     id: string
@@ -145,12 +153,13 @@ export async function memoryHealth(
     title: string
     for: string
     against: string
+    address: string | null
   }>(
-    `SELECT kind, id, title, f AS for, a AS against FROM (
-       SELECT 'entry' AS kind, id, title, ev_for AS n, ev_for::text AS f, ev_against::text AS a FROM entries
-        WHERE brain_id = $1 AND ev_for > 1 AND state <> 'purged'
+    `SELECT kind, id, title, f AS for, a AS against, address FROM (
+       SELECT 'entry' AS kind, id, title, ev_for AS n, ev_for::text AS f, ev_against::text AS a, NULL::text AS address
+         FROM entries WHERE brain_id = $1 AND ev_for > 1 AND state <> 'purged'
        UNION ALL
-       SELECT 'page', id, title, ev_for, ev_for::text, ev_against::text FROM pages WHERE brain_id = $1 AND ev_for > 1
+       SELECT 'page', id, title, ev_for, ev_for::text, ev_against::text, address FROM pages WHERE brain_id = $1 AND ev_for > 1
      ) x ORDER BY n DESC, id LIMIT 10`,
     [brain.id],
   )
@@ -239,6 +248,7 @@ export async function memoryHealth(
       title: r.title,
       for: r.for,
       against: r.against,
+      ...(r.address ? { address: r.address } : {}),
     })),
     misleading,
     expiringSoon,
