@@ -2876,14 +2876,12 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
     })),
     expiringSoon: empty
       ? []
-      : live
-          .slice(1, 2)
-          .map((e) => ({
-            id: e.id,
-            title: e.title,
-            type: e.type,
-            lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
-          })),
+      : live.slice(1, 2).map((e) => ({
+          id: e.id,
+          title: e.title,
+          type: e.type,
+          lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
+        })),
     awaitingReview: empty ? 0 : 1,
     candidates: null,
     sleep: null,

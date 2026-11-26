@@ -68,37 +68,40 @@ function Rate({ r }: { r: number | null }) {
 function CutTable({ title, rows, label }: { title: string; rows: Cut[]; label: (k: string) => string }) {
   const m = T.memory
   return (
-    <section class="table-scroll memory-cut" tabIndex={0} aria-label={m.tableOf(title)}>
-      <table class="data-table" aria-label={title}>
-        <caption class="memory-caption">{title}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{m.cols.key}</th>
-            <th scope="col" class="num">
-              {m.cols.used}
-            </th>
-            <th scope="col" class="num">
-              {m.cols.shown}
-            </th>
-            <th scope="col" class="num">
-              {m.cols.rate}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.key}>
-              <th scope="row">{label(c.key)}</th>
-              <td class="num">{c.used}</td>
-              <td class="num">{c.shown}</td>
-              <td class="num">
-                <Rate r={c.rate} />
-              </td>
+    <>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than a phone scrolls sideways inside its frame; the keyboard must be able to scroll it too */}
+      <section class="table-scroll memory-cut" tabIndex={0} aria-label={m.tableOf(title)}>
+        <table class="data-table" aria-label={title}>
+          <caption class="memory-caption">{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{m.cols.key}</th>
+              <th scope="col" class="num">
+                {m.cols.used}
+              </th>
+              <th scope="col" class="num">
+                {m.cols.shown}
+              </th>
+              <th scope="col" class="num">
+                {m.cols.rate}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.key}>
+                <th scope="row">{label(c.key)}</th>
+                <td class="num">{c.used}</td>
+                <td class="num">{c.shown}</td>
+                <td class="num">
+                  <Rate r={c.rate} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
   )
 }
 
@@ -361,6 +364,7 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
       <section class="memory-section" aria-labelledby="memory-series">
         <SectionHead id="memory-series" title={m.series} about={m.seriesAbout} />
         <Chart weeks={data.weeks} />
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than a phone scrolls sideways inside its frame; the keyboard must be able to scroll it too */}
         <section class="table-scroll" tabIndex={0} aria-label={m.tableOf(m.series)}>
           <table class="data-table" aria-label={m.series}>
             <thead>
