@@ -18,7 +18,7 @@ import { lapsesAt, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownsSession, sessionFor, touch } from './sessions.ts'
-import { acceptable, classifyDeclared, NOT_SHOWN } from './shown.ts'
+import { acceptable, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -444,7 +444,14 @@ async function write(
         [brainId, p.type, now, stampedRef, near],
       )
       const fingerprint = decisive(`${p.title}\n${p.content}`).join(' ')
-      for (const c of dup ? [] : (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)) {
+      const close = dup ? [] : (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)
+      // Locked in id order before comparing, as the declaring path does: two saves with the same candidates in another
+      // order of meaning never wait on each other (review round 2, G7).
+      if (close.length > 0)
+        await db.query('SELECT id FROM entries WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [
+          close.map((x) => x.id),
+        ])
+      for (const c of close) {
         const r = await db.one(
           `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR UPDATE`,
           [brainId, p.type, now, stampedRef, c.id],
@@ -475,6 +482,12 @@ async function write(
           cause: `reinforce:${dup.id}:${ses.evidence_key}:${row?.repeat_count}`,
         },
       ])
+      // The session repeated it, so it used it: not «unused» at its close, «used» in its snapshot (review round 2, G6).
+      await db.query(
+        `INSERT INTO session_marks (evidence_key, item_id, mark, brain_id, at) VALUES ($1, $2, 'reinforced', $3, $4)
+         ON CONFLICT DO NOTHING`,
+        [ses.evidence_key, dup.id, brainId, now],
+      )
       absorbed = true
       receipt = {
         entryId: String(dup.id),
@@ -703,11 +716,14 @@ async function declareUse(
       itemId: id,
       fact: 'used' as const,
       session,
-      cause: `save:${receipt.entryId}:${receipt.revision}`,
+      // Scoped to the declaring key: a save absorbed by another account's entry keeps the same entry and revision, and
+      // must still count its own use (review round 2, G1).
+      cause: `save:${receipt.entryId}:${receipt.revision}:${session.evidenceKey}`,
     }))
   const outcomes = new Map((await recordFacts(db, ctx, facts)).map((o) => [o.itemId, o]))
   const reasons = new Map([...c.rejected, ...c.noEvidence].map((x) => [x.id, x]))
-  return ids.map((id): UsedOutcome => {
+  return ids.map((id): UsedOutcome => refusedId(outcomeOf(id)))
+  function outcomeOf(id: string): UsedOutcome {
     const o = outcomes.get(id)
     if (o) return { id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) }
     const r = reasons.get(id)
@@ -718,7 +734,7 @@ async function declareUse(
         reason: r.reason,
       }
     return { id, status: 'rejected', reason: NOT_SHOWN }
-  })
+  }
 }
 
 // A person's correction written in the web, inside a transaction the caller holds: a curator returning
@@ -984,7 +1000,10 @@ export async function summarizeSession(
   })
   // H7 for lessons: the role and the meaning of each, outside the transaction, on the redacted text.
   const near = new Map<number, NearMeaning>()
-  const pre = await ctx.db.one('SELECT brain_id FROM sessions WHERE id = $1', [sessionId])
+  const pre = await ctx.db.one('SELECT * FROM sessions WHERE id = $1', [sessionId])
+  // Whoever does not own the session gets the transaction's 404 before any lesson leaves for the provider (G4).
+  if (lessons.some((l) => l.p) && (!pre || !(await ownsSession(ctx.db, ctx.who, pre))))
+    throw notFound('session')
   if (pre && lessons.some((l) => l.p)) {
     const { brain, role } = await inBrain(ctx, { id: String(pre.brain_id) }).catch(() => {
       throw notFound('session')

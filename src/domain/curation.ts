@@ -271,7 +271,11 @@ export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise
 // text goes from the entry, its history, pending wiki proposals, relation notes, the trail, the
 // activity and stored receipts; the mark of who, when and why stays.
 export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void> {
-  const brainId = String((await c.db.one('SELECT brain_id FROM entries WHERE id = $1', [id]))?.brain_id)
+  const before = await c.db.one<{ brain_id: string; title: string; content: string }>(
+    'SELECT brain_id, title, content FROM entries WHERE id = $1',
+    [id],
+  )
+  const brainId = String(before?.brain_id)
   const now = c.clock()
   // No vector of this text is stored while, or after, it is purged.
   await lockMeaning(c.db, brainId)
@@ -312,7 +316,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
     brainId,
   ])
   await c.db.query('DELETE FROM request_keys WHERE receipt::text LIKE $1', [`%${id}%`])
-  await scrubUse(c.db, id)
+  await scrubUse(c.db, id, brainId, [before?.title ?? '', before?.content ?? ''])
   await audit(c.db, {
     at: now,
     actorId: c.who.accountId,
@@ -329,9 +333,25 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
 // guards, session marks, snapshot rows, «written by», every retrieval row (served but not shown included) and the
 // declarations it carries or is named in go; its counts start again and its keys of «almost the same» are cleared. The
 // register is opened for this statement only, and closed again before anything else runs in the transaction.
-async function scrubUse(db: Db, id: string): Promise<void> {
+async function scrubUse(db: Db, id: string, brainId: string, texts: string[]): Promise<void> {
+  // A misleading note anywhere in the brain that quotes its title or its text is emptied, as a wiki purge does
+  // (review round 2, G5). Pieces shorter than 6 characters are not looked for: they would empty notes that only share
+  // a word.
+  const low = (t: string) => t.normalize('NFC').toLowerCase()
+  const needles = texts.map((t) => low(t.trim())).filter((t) => t.length >= 6)
+  const quoting = needles.length
+    ? (
+        await db.query<{ id: string; note: string }>(
+          "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+          [brainId],
+        )
+      )
+        .filter((r) => needles.some((n) => low(r.note).includes(n)))
+        .map((r) => r.id)
+    : []
   await db.query("SET LOCAL rsc.purge = 'on'")
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
+  if (quoting.length) await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [quoting])
   await db.query("SET LOCAL rsc.purge = 'off'")
   for (const t of [
     'evidence_slots',

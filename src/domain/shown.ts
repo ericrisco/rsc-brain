@@ -6,10 +6,17 @@
 //     the session, plus the contexts the same account received with no session (trail.session_id IS NULL) from a key
 //     of ordinary work in the 24 hours before it opened (H1). A service runs many runs at once: with the wide rule each
 //     close would subtract what the others saw.
+
 import type { Db } from '../db/db.ts'
+import { redact } from '../privacy/redact.ts'
 import type { Via } from './trail.ts'
 
 export const NOT_SHOWN = 'not shown in this session'
+
+// An id that was refused is said back as the caller sent it, but redacted: it may be anything, even a secret, and the
+// answer is kept for retries (pack rule 1; review round 2, G3).
+export const refusedId = <T extends { id: string; status: string }>(o: T): T =>
+  o.status === 'rejected' ? { ...o, id: redact(o.id).text } : o
 
 export async function acceptable(
   db: Db,

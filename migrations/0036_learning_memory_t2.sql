@@ -172,7 +172,9 @@ CREATE INDEX evidence_guards_item ON evidence_guards (item_id);
 CREATE TABLE session_marks (
   evidence_key text NOT NULL,
   item_id text NOT NULL,
-  mark text NOT NULL CHECK (mark IN ('rated', 'misleading')),
+  -- rated: a rating of the session (by mem_rate or a misleading mark at close, one per item); misleading: the line
+  -- against; reinforced: the session repeated it (an absorbed save), so it used it (review round 2, G6).
+  mark text NOT NULL CHECK (mark IN ('rated', 'misleading', 'reinforced')),
   brain_id text NOT NULL,
   at timestamptz NOT NULL,
   PRIMARY KEY (evidence_key, item_id, mark)

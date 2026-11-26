@@ -6,7 +6,7 @@ import type { Ctx } from './context.ts'
 import { type FactOutcome, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { dayIn } from './sessions.ts'
-import { acceptable, classifyDeclared, counted, NOT_SHOWN } from './shown.ts'
+import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 
 export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
 
@@ -109,6 +109,17 @@ export async function declareAtClose(
     if (!m.note?.trim()) misleading.push({ id: m.id, status: 'rejected', reason: 'a note is required' })
     else if (!shownMis.has(m.id) || !misKinds.has(m.id))
       misleading.push({ id: m.id, status: 'rejected', reason: NOT_SHOWN })
+    else if (
+      // One rating per session and item, by mem_rate or here, whatever the verdict (review round 2, G2; CA-C11).
+      (
+        await db.query(
+          `INSERT INTO session_marks (evidence_key, item_id, mark, brain_id, at) VALUES ($1, $2, 'rated', $3, $4)
+           ON CONFLICT DO NOTHING RETURNING 1`,
+          [session.evidenceKey, m.id, brainId, ctx.clock()],
+        )
+      ).length === 0
+    )
+      misleading.push({ id: m.id, status: 'rejected', reason: 'already rated in this session' })
     else {
       const [x] = await recordFacts(db, ctx, [
         {
@@ -149,7 +160,7 @@ export async function declareAtClose(
       left.map((x) => ({ brainId, kind: x.kind, itemId: x.id, fact: 'unused' as const, session, cause })),
     )
   }
-  return { used, misleading, unused }
+  return { used: used.map(refusedId), misleading: misleading.map(refusedId), unused }
 }
 
 // What the session declared used when saving entries in it (spec C4).
@@ -181,8 +192,11 @@ export async function snapshot(ctx: Ctx, db: Db, s: Row, usedNow: string[], clos
     [s.evidence_key],
   )
   const misled = new Set(marks.filter((m) => m.mark === 'misleading').map((m) => m.item_id))
+  // Rated useful (a rating that is not a misleading mark), or repeated by the session (G6).
   const useful = new Set(
-    marks.filter((m) => m.mark === 'rated' && !misled.has(m.item_id)).map((m) => m.item_id),
+    marks
+      .filter((m) => (m.mark === 'rated' && !misled.has(m.item_id)) || m.mark === 'reinforced')
+      .map((m) => m.item_id),
   )
   const week = weekOf(dayIn(ctx.tz ?? 'UTC', closedAt))
   for (const x of shown) {
