@@ -1,4 +1,4 @@
-// Memory health (spec learning-memory E, plan §11.4.3; T029). Who: the curators of a brain. Job: see whether what the
+// Memory use (spec learning-memory E, plan §11.4.3; T029; usability T2). Who: the curators of a brain. Job: see whether what the
 // brain shows its agents gets used, what misled them and what needs a look, and act on it. Done when: the curator has
 // read the figures and, for each item that misled, opened where it is corrected, edited or forgotten. List first: the
 // key figures, then the lists, then the weekly series as a chart with its table, then the cuts as tables. Figures of
@@ -32,7 +32,14 @@ export type MemoryHealth = {
   sessions: { declared: number; undeclared: number }
   weeks: Week[]
   moved: { entries: number; pages: number }
-  mostUsed: { kind: 'entry' | 'page'; id: string; title: string; for: string; against: string }[]
+  mostUsed: {
+    kind: 'entry' | 'page'
+    id: string
+    title: string
+    for: string
+    against: string
+    address?: string
+  }[]
   misleading: {
     kind: 'entry' | 'page'
     id: string
@@ -40,6 +47,8 @@ export type MemoryHealth = {
     note: string
     at: string
     links: { correct: string; edit: string; forget: string }
+    by: { name: string; session: string }
+    state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
   awaitingReview: number
@@ -59,28 +68,63 @@ export const memoryResource = (slug: string, weeks: number) =>
 // A rate as a whole percentage; none when nothing was shown.
 export const percent = (r: number | null) => (r === null ? null : `${Math.round(r * 100)}%`)
 const day = (d: string) => T.date(`${d}T00:00:00Z`)
+const short = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+// The weeks shown: from the first one with anything in it (the window chosen still bounds them).
+export function shownWeeks(weeks: Week[]): Week[] {
+  const first = weeks.findIndex((w) => w.shown || w.declared || w.undeclared || w.facts)
+  return first <= 0 ? weeks : weeks.slice(first)
+}
+
+// Where the rate went: from the first week with a rate to the last one, in words.
+export function trend(weeks: Week[]): string | null {
+  const rated = weeks.filter((w) => w.rate !== null)
+  if (rated.length < 2) return null
+  const a = rated[0] as Week
+  const b = rated.at(-1) as Week
+  const span = Math.round((Date.parse(b.week) - Date.parse(a.week)) / (7 * 86_400_000)) + 1
+  const [pa, pb] = [percent(a.rate) as string, percent(b.rate) as string]
+  if (pa === pb) return T.memory.trendSteady(pb, span)
+  return (b.rate ?? 0) > (a.rate ?? 0) ? T.memory.trendUp(pa, pb, span) : T.memory.trendDown(pa, pb, span)
+}
+
+// Least used first; what was never shown at the end.
+export const byRate = (rows: Cut[]) =>
+  [...rows].sort((x, y) => (x.rate ?? 2) - (y.rate ?? 2) || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
+
+const entryHref = (slug: string, id: string) =>
+  `/b/${encodeURIComponent(slug)}/journal/entries/${encodeURIComponent(id)}`
+const itemHref = (slug: string, x: { kind: 'entry' | 'page'; id: string; address?: string }) =>
+  x.kind === 'page' && x.address ? `/b/${encodeURIComponent(slug)}/pages/${x.address}` : entryHref(slug, x.id)
 
 function Rate({ r }: { r: number | null }) {
   const p = percent(r)
   return p ? p : <Dash />
 }
 
-function CutTable({ title, rows, label }: { title: string; rows: Cut[]; label: (k: string) => string }) {
+function CutTable({
+  title,
+  head,
+  rows,
+  label,
+}: {
+  title: string
+  head: string
+  rows: Cut[]
+  label: (k: string) => string
+}) {
   const m = T.memory
   return (
     <>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than a phone scrolls sideways inside its frame; the keyboard must be able to scroll it too */}
       <section class="table-scroll memory-cut" tabIndex={0} aria-label={m.tableOf(title)}>
         <table class="data-table" aria-label={title}>
-          <caption class="memory-caption">{title}</caption>
           <thead>
             <tr>
-              <th scope="col">{m.cols.key}</th>
+              <th scope="col">{head}</th>
               <th scope="col" class="num">
                 {m.cols.used}
-              </th>
-              <th scope="col" class="num">
-                {m.cols.shown}
               </th>
               <th scope="col" class="num">
                 {m.cols.rate}
@@ -88,11 +132,10 @@ function CutTable({ title, rows, label }: { title: string; rows: Cut[]; label: (
             </tr>
           </thead>
           <tbody>
-            {rows.map((c) => (
+            {byRate(rows).map((c) => (
               <tr key={c.key}>
                 <th scope="row">{label(c.key)}</th>
-                <td class="num">{c.used}</td>
-                <td class="num">{c.shown}</td>
+                <td class="num">{m.usedOf(c.used, c.shown)}</td>
                 <td class="num">
                   <Rate r={c.rate} />
                 </td>
@@ -105,33 +148,42 @@ function CutTable({ title, rows, label }: { title: string; rows: Cut[]; label: (
   )
 }
 
-// The weekly rate as bars: decoration for the eye, named as a whole; every figure is in the table after it.
+// The weekly rate as bars, each with its % above and its week below; every figure is in the table after it.
 function Chart({ weeks }: { weeks: Week[] }) {
-  const w = 24
-  const gap = 8
+  const w = 40
+  const gap = 12
   const h = 96
+  const top = 16
+  const bottom = 18
   const width = weeks.length * (w + gap)
   return (
     <figure class="memory-chart">
       <svg
         role="img"
         aria-label={T.memory.seriesChart}
-        viewBox={`0 0 ${width} ${h + 2}`}
-        preserveAspectRatio="none"
+        viewBox={`0 0 ${width} ${top + h + bottom}`}
+        style={{ maxWidth: `${width}px` }}
       >
-        <line x1="0" y1={h + 1} x2={width} y2={h + 1} class="memory-axis" />
-        {weeks.map((x, i) =>
-          x.rate === null ? null : (
-            <rect
-              key={x.week}
-              x={i * (w + gap)}
-              y={h - Math.max(1, x.rate * h)}
-              width={w}
-              height={Math.max(1, x.rate * h)}
-              class="memory-bar"
-            />
-          ),
-        )}
+        <line x1="0" y1={top + h + 1} x2={width} y2={top + h + 1} class="memory-axis" />
+        {weeks.map((x, i) => {
+          const bar = x.rate === null ? 0 : Math.max(1, x.rate * h)
+          const cx = i * (w + gap) + w / 2
+          return (
+            <g key={x.week}>
+              {x.rate === null ? null : (
+                <>
+                  <rect x={i * (w + gap)} y={top + h - bar} width={w} height={bar} class="memory-bar" />
+                  <text x={cx} y={top + h - bar - 4} class="memory-label" text-anchor="middle">
+                    {percent(x.rate)}
+                  </text>
+                </>
+              )}
+              <text x={cx} y={top + h + bottom - 2} class="memory-label" text-anchor="middle">
+                {short(x.week)}
+              </text>
+            </g>
+          )
+        })}
       </svg>
     </figure>
   )
@@ -187,8 +239,13 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
         <>
           <Empty title={m.emptyTitle}>
             <p>{m.emptyLead}</p>
+            <p>
+              <a class="button secondary" href="/connect">
+                {m.connect}
+              </a>
+            </p>
           </Empty>
-          <Later data={data} />
+          <Later />
         </>
       ) : data ? (
         <Ready slug={slug} data={data} />
@@ -197,7 +254,7 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
   )
 }
 
-function Later({ data }: { data: MemoryHealth }) {
+function Later() {
   const m = T.memory
   return (
     <section class="memory-section" aria-labelledby="memory-later">
@@ -205,14 +262,15 @@ function Later({ data }: { data: MemoryHealth }) {
       <ul class="tiles memory-later">
         {(
           [
-            [m.candidates, data.candidates],
-            [m.sleep, data.sleep],
+            [m.candidates, m.candidatesAbout],
+            [m.sleep, m.sleepAbout],
           ] as const
-        ).map(([label]) => (
+        ).map(([label, about]) => (
           <li key={label}>
             <span class="tile">
               <span class="tile-label">{label}</span>
-              <span class="muted">{m.arrives}</span>
+              <span class="small">{about}</span>
+              <span class="muted small">{m.arrives}</span>
             </span>
           </li>
         ))}
@@ -221,15 +279,33 @@ function Later({ data }: { data: MemoryHealth }) {
   )
 }
 
+// A link that reads as a small button: 32 px high (44 on touch screens).
+function Act({ href, label, title }: { href: string; label: string; title: string }) {
+  return (
+    <a class="memory-act" href={href} aria-label={`${label}: ${title}`}>
+      {label}
+    </a>
+  )
+}
+
 function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
   const m = T.memory
   const u = data.usage
+  const weeks = shownWeeks(data.weeks)
+  const t = trend(data.weeks)
+  const sessions = `/b/${encodeURIComponent(slug)}/journal`
+  const back = `from=memory`
   return (
     <>
       {data.silence.alert ? (
         <div class="alert warn" role="note">
           <span class="kind">{T.kind.warning}</span>
-          <span>{m.silenceAlert}</span>
+          <span>
+            {data.silence.lastFactAt ? m.silenceSince(T.dateTime(data.silence.lastFactAt)) : m.silenceWeek}
+          </span>
+          <span>
+            <a href={sessions}>{m.seeSessions}</a> · <a href="/connect">{m.howAgents}</a>
+          </span>
         </div>
       ) : null}
       <section class="card pad memory-section" aria-labelledby="memory-figures">
@@ -245,12 +321,17 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               <strong class="tile-n">{percent(u.rate) ?? <Dash />}</strong>
               <span class="tile-label">{m.rate}</span>
               <span class="muted small">{u.rate === null ? m.noRate : m.rateOf(u.used, u.shown)}</span>
+              {t ? <span class="small">{t}</span> : null}
             </span>
           </li>
           <li>
             <span class="tile">
               <strong class="tile-n">{data.sessions.undeclared}</strong>
               <span class="tile-label">{m.undeclared}</span>
+              <span class="muted small">{m.undeclaredWhy}</span>
+              <span class="small">
+                <a href={sessions}>{m.seeSessions}</a> · <a href="/connect">{m.howAgents}</a>
+              </span>
               <span class="muted small">{m.declared(data.sessions.declared)}</span>
             </span>
           </li>
@@ -264,7 +345,7 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
           <li>
             <a class="tile" href={reviewHref(slug)}>
               <strong class="tile-n">{data.awaitingReview}</strong>
-              <span class="tile-label">{m.waiting}</span>
+              <span class="tile-label">{m.waiting(data.awaitingReview)}</span>
             </a>
           </li>
         </ul>
@@ -281,26 +362,44 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
           <p class="muted">{m.noMisleading}</p>
         ) : (
           <ul class="list">
-            {data.misleading.map((x) => (
-              <li key={`${x.id}-${x.at}`}>
-                <p class="list-title">{x.title}</p>
-                <p>{x.note}</p>
-                <p class="meta">
-                  {m.markedOn(T.dateTime(x.at))} ·{' '}
-                  <a href={x.links.correct} aria-label={`${m.correct}: ${x.title}`}>
-                    {m.correct}
-                  </a>{' '}
-                  ·{' '}
-                  <a href={x.links.edit} aria-label={`${m.edit}: ${x.title}`}>
-                    {m.edit}
-                  </a>{' '}
-                  ·{' '}
-                  <a href={x.links.forget} aria-label={`${m.forget}: ${x.title}`}>
-                    {m.forget}
-                  </a>
-                </p>
-              </li>
-            ))}
+            {data.misleading.map((x) => {
+              const note = encodeURIComponent(x.note)
+              return (
+                <li key={`${x.id}-${x.at}`} data-state={x.state}>
+                  <p class="list-title">
+                    <a href={`${itemHref(slug, x)}#evidence`}>{x.title}</a>{' '}
+                    {x.state === 'corrected' ? (
+                      <span class="tag ok">{m.corrected}</span>
+                    ) : x.state === 'forgotten' ? (
+                      <span class="tag">{m.forgotten}</span>
+                    ) : null}
+                  </p>
+                  <p>{x.note}</p>
+                  <p class="meta">{m.markedBy(x.by.name, T.dateTime(x.at))}</p>
+                  {x.state === 'open' ? (
+                    <p class="memory-acts">
+                      <Act
+                        href={`${x.links.correct}&note=${note}&${back}`}
+                        label={m.correct}
+                        title={x.title}
+                      />
+                      {x.kind === 'entry' ? (
+                        <>
+                          <Act href={`${x.links.edit}?edit=1&${back}`} label={m.edit} title={x.title} />
+                          <Act
+                            href={`${x.links.forget}?forget=1&why=${note}&${back}`}
+                            label={m.forget}
+                            title={x.title}
+                          />
+                        </>
+                      ) : (
+                        <Act href={x.links.edit} label={m.edit} title={x.title} />
+                      )}
+                    </p>
+                  ) : null}
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -319,17 +418,12 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
             {data.mostUsed.map((x) => (
               <li key={x.id}>
                 <p class="list-title">
-                  <a
-                    href={
-                      x.kind === 'entry'
-                        ? `/b/${encodeURIComponent(slug)}/journal/entries/${x.id}`
-                        : `/b/${encodeURIComponent(slug)}/pages/${x.id}`
-                    }
-                  >
-                    {x.title}
-                  </a>
+                  <a href={itemHref(slug, x)}>{x.title}</a>
                 </p>
-                <p class="meta mono">{m.forAgainst(x.for, x.against)}</p>
+                <p class="meta">
+                  <span class="mono">{m.forAgainst(x.for, x.against)}</span> ·{' '}
+                  <a href={`${itemHref(slug, x)}#evidence`}>{m.howRated}</a>
+                </p>
               </li>
             ))}
           </ol>
@@ -347,23 +441,29 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
           <p class="muted">{m.noExpiring}</p>
         ) : (
           <ul class="list">
-            {data.expiringSoon.map((x) => (
-              <li key={x.id}>
-                <p class="list-title">
-                  <a href={`/b/${encodeURIComponent(slug)}/journal/entries/${x.id}`}>{x.title}</a>
-                </p>
-                <p class="meta">
-                  {x.type} · {m.lapses(T.dateTime(x.lapsesAt))}
-                </p>
-              </li>
-            ))}
+            {data.expiringSoon.map((x) => {
+              const days = Math.max(1, Math.ceil((Date.parse(x.lapsesAt) - Date.now()) / 86_400_000))
+              return (
+                <li key={x.id}>
+                  <p class="list-title">
+                    <a href={entryHref(slug, x.id)}>{x.title}</a>
+                  </p>
+                  <p class="meta">
+                    {x.type} · {m.lapses(T.date(x.lapsesAt), days)} ·{' '}
+                    <a href={`${entryHref(slug, x.id)}?dates=1`} aria-label={`${m.extend}: ${x.title}`}>
+                      {m.extend}
+                    </a>
+                  </p>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
 
       <section class="memory-section" aria-labelledby="memory-series">
         <SectionHead id="memory-series" title={m.series} about={m.seriesAbout} />
-        <Chart weeks={data.weeks} />
+        <Chart weeks={weeks} />
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than a phone scrolls sideways inside its frame; the keyboard must be able to scroll it too */}
         <section class="table-scroll" tabIndex={0} aria-label={m.tableOf(m.series)}>
           <table class="data-table" aria-label={m.series}>
@@ -378,7 +478,7 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               </tr>
             </thead>
             <tbody>
-              {data.weeks.map((x) => (
+              {weeks.map((x) => (
                 <tr key={x.week}>
                   <th scope="row">{day(x.week)}</th>
                   <td class="num">{x.used}</td>
@@ -397,15 +497,20 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
       </section>
 
       <section class="memory-section" aria-labelledby="memory-cuts">
-        <SectionHead id="memory-cuts" title={m.cuts} />
+        <SectionHead id="memory-cuts" title={m.cuts} about={m.cutsAbout} />
         <div class="memory-cuts">
-          <CutTable title={m.byType} rows={u.byType} label={(k) => k} />
-          <CutTable title={m.byVia} rows={u.byVia} label={(k) => m.via[k] ?? k} />
-          <CutTable title={m.byOrigin} rows={u.byOrigin} label={(k) => m.origin[k] ?? k} />
+          <CutTable title={m.byType} head={m.cols.type} rows={u.byType} label={(k) => k} />
+          <CutTable title={m.byVia} head={m.cols.via} rows={u.byVia} label={(k) => m.via[k] ?? k} />
+          <CutTable
+            title={m.byOrigin}
+            head={m.cols.origin}
+            rows={u.byOrigin}
+            label={(k) => m.origin[k] ?? k}
+          />
         </div>
       </section>
 
-      <Later data={data} />
+      <Later />
     </>
   )
 }

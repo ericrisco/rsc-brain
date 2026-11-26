@@ -32,6 +32,7 @@ import { Dialog } from '../../ui/Dialog.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
 import type { BrainOne } from '../Brain.tsx'
+import { EvidenceSection } from '../Evidence.tsx'
 import { blockedNow, Said, useBrain } from '../wiki/common.tsx'
 import { comboOf, EntryList, useEntries } from '../wiki/Suggest.tsx'
 import {
@@ -446,14 +447,17 @@ function ForgetDialog({
   e,
   onClose,
   onDone,
+  why,
 }: {
   open: boolean
   e: EntryRead
   onClose: () => void
   onDone: () => void
+  // The reason to start from: the note an agent left, when Memory use sent the person here (usability T2, U-4).
+  why?: string | undefined
 }) {
   const j = T.journal
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(why ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
@@ -677,7 +681,7 @@ function RelateDialog({
   )
 }
 
-function DatesForm({ e, onDone }: { e: EntryRead; onDone: (text: string) => void }) {
+function DatesForm({ e, onDone, open }: { e: EntryRead; onDone: (text: string) => void; open?: boolean }) {
   const j = T.journal
   const [review, setReview] = useState(dayOf(e.reviewAfter))
   const [expires, setExpires] = useState(dayOf(e.expiresAt))
@@ -685,7 +689,7 @@ function DatesForm({ e, onDone }: { e: EntryRead; onDone: (text: string) => void
   const [error, setError] = useState<ApiError | null>(null)
   // Folded until needed: the dates are the least used action, and an open form crowds the others.
   return (
-    <details class="filter-box" open={Boolean(e.reviewAfter || e.expiresAt) || undefined}>
+    <details class="filter-box" id="dates" open={Boolean(open || e.reviewAfter || e.expiresAt) || undefined}>
       <summary>{j.dates}</summary>
       <form
         class="form"
@@ -756,12 +760,13 @@ function Actions({
   onSaid: (text: string, tone?: 'ok' | 'error', focus?: boolean) => void
 }) {
   const j = T.journal
-  const { route } = useLocation()
+  const { route, query } = useLocation()
   const p = entryPowers(e, { role: brain.role, me: accountId(), archived: brain.status === 'archived' })
   const store = useCorrectionDraft(slug, e.id)
-  const [editing, setEditing] = useState(() => store.read() !== null)
-  const [asked, setAsked] = useState(false)
-  const [forgetting, setForgetting] = useState(false)
+  // Memory use opens the editor (?edit=1), the forget dialog (?forget=1&why=…) or the dates (?dates=1) at once.
+  const [editing, setEditing] = useState(() => store.read() !== null || (query.edit === '1' && p.correct))
+  const [asked, setAsked] = useState(() => query.edit === '1')
+  const [forgetting, setForgetting] = useState(() => query.forget === '1' && p.forget)
   const [relating, setRelating] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const curators = curatorNames(slug)
@@ -871,6 +876,7 @@ function Actions({
         <DatesForm
           key={`${e.reviewAfter}|${e.expiresAt}`}
           e={e}
+          open={query.dates === '1'}
           onDone={(t) => {
             journalChanged(slug)
             onSaid(t)
@@ -881,6 +887,7 @@ function Actions({
         <ForgetDialog
           open={forgetting}
           e={e}
+          why={query.why}
           onClose={() => setForgetting(false)}
           onDone={() => {
             setForgetting(false)
@@ -918,7 +925,7 @@ export function JournalEntry({ slug, id }: { slug: string; id: string }) {
   const r = entryResource(slug, id)
   useFresh(r)
   membersResource(slug)
-  const { path } = useLocation()
+  const { path, query } = useLocation()
   const [said, setSaid] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null)
   useEffect(() => {
     setSaid(null)
@@ -951,6 +958,11 @@ export function JournalEntry({ slug, id }: { slug: string; id: string }) {
   const html = renderMarkdown(e.content, { slug, links: [] })
   return (
     <>
+      {query.from === 'memory' ? (
+        <p class="back-link">
+          <a href={`/b/${encodeURIComponent(slug)}/memory`}>{T.memory.backTo}</a>
+        </p>
+      ) : null}
       <nav class="crumbs" aria-label={j.title}>
         <a href={sessionsBackHref(slug)}>{j.sessionCrumb}</a>
         <span aria-hidden="true"> / </span>
@@ -988,6 +1000,7 @@ export function JournalEntry({ slug, id }: { slug: string; id: string }) {
             </p>
           ) : null}
           <Refs slug={slug} refs={e.refs} />
+          <EvidenceSection slug={slug} id={e.id} />
           <Actions
             slug={slug}
             brain={brain}

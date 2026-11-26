@@ -82,6 +82,7 @@ export type Screen =
   | 'proposal'
   | 'health'
   | 'memory'
+  | 'evidence'
   | 'tokens'
   | 'apps'
   | 'notify'
@@ -2597,6 +2598,52 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: memoryOf(b.slug, journalOf(c.s, b.slug), c.s.states.get('memory'), weeks) }
     },
   },
+  // How agents rated an item (spec learning-memory C2, CA-C19): every line and the counts for a curator; for anyone
+  // else only their own lines (none in the fixture) and no counts.
+  'GET /v1/brains/{slug}/items/{id}/evidence': {
+    screen: 'evidence',
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      const curator = b.role === 'curator'
+      const DAY = 86_400_000
+      const at = (d: number) => new Date(Date.now() - d * DAY).toISOString()
+      const facts = [
+        { fact: 'used', side: 'for', weight: '0.50', error: false, at: at(6), session: 'ses_fixture_a' },
+        {
+          fact: 'useful',
+          side: 'for',
+          weight: '0.50',
+          error: false,
+          at: at(4),
+          session: 'run:acc_factory:r_1234',
+        },
+        {
+          fact: 'unused',
+          side: 'against',
+          weight: '0.25',
+          error: false,
+          at: at(3),
+          session: 'ses_fixture_b',
+        },
+        {
+          fact: 'misleading',
+          side: 'against',
+          weight: '1.00',
+          error: true,
+          at: at(1),
+          session: 'ses_fixture_c',
+          note: 'This is out of date since October.',
+        },
+      ]
+      return {
+        status: 200,
+        body: curator
+          ? { counts: { for: '2.00', against: '2.25', againstError: '2.00' }, facts }
+          : { counts: null, facts: [] },
+      }
+    },
+  },
   'GET /v1/search': {
     screen: 'search',
     run: ({ s, query, who }) => {
@@ -2873,6 +2920,8 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
         edit: `/b/${slug}/journal/entries/${e.id}`,
         forget: `/b/${slug}/journal/entries/${e.id}`,
       },
+      by: { name: 'Cole', session: 'ses_fixture_c' },
+      state: i === 1 ? ('corrected' as const) : ('open' as const),
     })),
     expiringSoon: empty
       ? []
@@ -2929,6 +2978,7 @@ const PRIVATE = new Set([
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',
+  'GET /v1/brains/{slug}/items/{id}/evidence',
   'GET /v1/invitations',
   'POST /v1/invitations',
   'POST /v1/invitations/{id}/resend',

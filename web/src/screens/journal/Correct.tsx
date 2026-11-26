@@ -144,7 +144,8 @@ export function JournalCorrect({ slug }: { slug: string }) {
       page: fromPage ? { address: fromPage, title: fromPage } : null,
       entry: fromEntry ? { id: fromEntry, title: fromEntry } : null,
       title: kept?.title ?? '',
-      content: kept?.content ?? '',
+      // The note an agent left, when Memory use sent the person here (usability T2, U-4).
+      content: kept?.content ?? query.note ?? '',
       appliesTo: kept?.appliesTo ?? '',
     }
   })
@@ -252,6 +253,11 @@ export function JournalCorrect({ slug }: { slug: string }) {
   }
   return (
     <>
+      {query.from === 'memory' ? (
+        <p class="back-link">
+          <a href={`/b/${encodeURIComponent(slug)}/memory`}>{T.memory.backTo}</a>
+        </p>
+      ) : null}
       <WikiHead title={j.correctionTitle} lead={j.correctionLead} />
       <JournalNav brain={brain} />
       <div class="split">

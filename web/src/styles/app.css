@@ -5368,8 +5368,7 @@ input[type="file"]:focus-visible {
 .memory-chart svg {
   display: block;
   width: 100%;
-  max-width: 720px;
-  height: 96px;
+  height: auto;
 }
 
 .memory-bar {
@@ -5383,8 +5382,45 @@ input[type="file"]:focus-visible {
 
 .memory-cuts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--gap);
+}
+
+.memory-chart text.memory-label {
+  fill: var(--muted);
+  font: 400 11px / 1 var(--font-sans);
+}
+
+.memory-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Links that act: a small button's size, 32 px (44 on touch, DESIGN.md «Medidas»). */
+.memory-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-control, 6px);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.memory-act:hover {
+  background: var(--raised);
+}
+
+@media (pointer: coarse) {
+  .memory-act {
+    min-height: 44px;
+  }
+}
+
+.evidence {
+  margin-top: var(--gap);
 }
 
 .memory-caption {

@@ -529,6 +529,10 @@ describe('the fixture API', () => {
       400,
     )
     cur.set('memory', 'empty')
+    const ev = await call('GET', '/v1/brains/growth/items/ent_x/evidence', { scenario: cur.id, cookie: eric })
+    assert.equal((ev.body as { facts: unknown[] }).facts.length, 4)
+    const evAna = await call('GET', '/v1/brains/growth/items/ent_x/evidence', { scenario: s.id, cookie })
+    assert.deepEqual(evAna.body, { counts: null, facts: [] })
     const none = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
     assert.equal((none.body as { usage: { shown: number } }).usage.shown, 0)
 

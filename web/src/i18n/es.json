@@ -1878,7 +1878,44 @@
     "Sessions kept closing for a week without saying what they used. Check that your agents close with the lists.": "Las sesiones llevan una semana cerrándose sin decir qué usaron. Comprueba que tus agentes cierran con las listas.",
     "No evidence yet: agents have not said what they used.": "Aún no hay evidencia: los agentes no han dicho qué usaron.",
     "Nothing to measure yet": "Aún no hay nada que medir",
-    "No session closed in these weeks. The figures fill in as agents close sessions saying what they used.": "Ninguna sesión se cerró en estas semanas. Las cifras se llenan cuando los agentes cierran sesiones diciendo qué usaron."
+    "No session closed in these weeks. The figures fill in as agents close sessions saying what they used.": "Ninguna sesión se cerró en estas semanas. Las cifras se llenan cuando los agentes cierran sesiones diciendo qué usaron.",
+    "Memory use": "Uso de la memoria",
+    "No session has said what it used yet": "Ninguna sesión ha dicho aún qué usó",
+    "Not counted in the rate: we can’t tell what they used.": "No cuentan en la tasa: no sabemos qué usaron.",
+    "See the sessions": "Ver las sesiones",
+    "How agents report what they used": "Cómo dicen los agentes qué usaron",
+    "Have evidence": "Con evidencia",
+    "Change waiting for review": "Cambio esperando revisión",
+    "How agents rated it": "Cómo lo valoraron los agentes",
+    "Corrected": "Corregido",
+    "what agents used most": "lo que más usaron los agentes",
+    "Extend": "Ampliar",
+    "How it was found": "Cómo se encontró",
+    "Origin": "Origen",
+    "Used, by type, way and origin": "Usado, por tipo, vía y origen",
+    "least used first": "lo menos usado primero",
+    "Entries agents keep using, proposed to become permanent.": "Entradas que los agentes siguen usando, propuestas para quedarse.",
+    "The nightly tidy-up of the memory, and what it changed.": "El repaso nocturno de la memoria y lo que cambió.",
+    "For a week, your agents have closed sessions without saying which items they used, so the rate can’t move.": "Desde hace una semana tus agentes cierran sesiones sin decir qué usaron, así que la tasa no puede moverse.",
+    "Not rated yet: agents have not said what they used.": "Sin valorar todavía: los agentes no han dicho qué usaron.",
+    "Connect an agent": "Conectar un agente",
+    "No session has said what it used yet.": "Ninguna sesión ha dicho aún qué usó.",
+    "Open Memory use": "Abrir Uso de la memoria",
+    "Back to Memory use": "Volver a Uso de la memoria",
+    "How agents rated this": "Cómo lo valoraron los agentes",
+    "No agent has said anything about it yet.": "Ningún agente ha dicho nada aún.",
+    "Every item starts at 1 for and 1 against; the lines below add to that.": "Todo elemento empieza en 1 a favor y 1 en contra; las líneas de debajo suman a eso.",
+    "You see only what your own sessions said.": "Solo ves lo que dijeron tus propias sesiones.",
+    "What each session said": "Lo que dijo cada sesión",
+    "Figures of what each session said": "Cifras de lo que dijo cada sesión",
+    "Session or run": "Sesión o ejecución",
+    "What happened": "Qué pasó",
+    "Weight": "Peso",
+    "Rated useful": "Valorado útil",
+    "Shown, not used": "Mostrado, no usado",
+    "Counted as unused, then used in the same run": "Contado como no usado y luego usado en la misma ejecución",
+    "Flagged misleading": "Marcado como engañoso",
+    "Repeated by an agent": "Repetido por un agente"
   },
   "functions": {
     "shell.yourRole": {
@@ -6296,11 +6333,15 @@
       ]
     },
     "memory.lapses": {
-      "args": ["when"],
+      "args": ["when", "days"],
       "entries": [
         {
-          "from": "expires ⟦a0⟧",
-          "to": "caduca el ⟦a0⟧"
+          "from": "expires ⟦a0⟧, in a day",
+          "to": "caduca el ⟦a0⟧, en un día"
+        },
+        {
+          "from": "expires ⟦a0⟧, in ⟦a1⟧ days",
+          "to": "caduca el ⟦a0⟧, en ⟦a1⟧ días"
         }
       ]
     },
@@ -6308,8 +6349,8 @@
       "args": ["when"],
       "entries": [
         {
-          "from": "Last evidence: ⟦a0⟧",
-          "to": "Última evidencia: ⟦a0⟧"
+          "from": "Last rated: ⟦a0⟧",
+          "to": "Última valoración: ⟦a0⟧"
         }
       ]
     },
@@ -6319,6 +6360,169 @@
         {
           "from": "Figures of ⟦a0⟧",
           "to": "Cifras de ⟦a0⟧"
+        }
+      ]
+    },
+    "memory.trendUp": {
+      "args": ["from", "to", "weeks"],
+      "entries": [
+        {
+          "from": "Up from ⟦a0⟧ to ⟦a1⟧ over ⟦a2⟧ weeks",
+          "to": "Sube del ⟦a0⟧ al ⟦a1⟧ en ⟦a2⟧ semanas"
+        }
+      ]
+    },
+    "memory.trendDown": {
+      "args": ["from", "to", "weeks"],
+      "entries": [
+        {
+          "from": "Down from ⟦a0⟧ to ⟦a1⟧ over ⟦a2⟧ weeks",
+          "to": "Baja del ⟦a0⟧ al ⟦a1⟧ en ⟦a2⟧ semanas"
+        }
+      ]
+    },
+    "memory.trendSteady": {
+      "args": ["at", "weeks"],
+      "entries": [
+        {
+          "from": "Steady at ⟦a0⟧ over ⟦a1⟧ weeks",
+          "to": "Estable en ⟦a0⟧ durante ⟦a1⟧ semanas"
+        }
+      ]
+    },
+    "memory.waiting": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Change waiting for review",
+          "to": "Cambio esperando revisión"
+        },
+        {
+          "from": "Changes waiting for review",
+          "to": "Cambios esperando revisión"
+        }
+      ]
+    },
+    "memory.markedBy": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "marked by ⟦a0⟧’s agent, ⟦a1⟧",
+          "to": "marcado por el agente de ⟦a0⟧, ⟦a1⟧"
+        }
+      ]
+    },
+    "memory.usedOf": {
+      "args": ["used", "shown"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of ⟦a1⟧",
+          "to": "⟦a0⟧ de ⟦a1⟧"
+        }
+      ]
+    },
+    "memory.silenceSince": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "Since ⟦a0⟧, your agents have closed sessions without saying which items they used, so the rate can’t move.",
+          "to": "Desde el ⟦a0⟧ tus agentes cierran sesiones sin decir qué usaron, así que la tasa no puede moverse."
+        }
+      ]
+    },
+    "memory.overviewRate": {
+      "args": ["rate"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of what agents were shown got used",
+          "to": "Se usó el ⟦a0⟧ de lo que se enseñó a los agentes"
+        }
+      ]
+    },
+    "memory.overviewMisled": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 item misled agents",
+          "to": "1 elemento confundió a los agentes"
+        },
+        {
+          "from": "⟦a0⟧ items misled agents",
+          "to": "⟦a0⟧ elementos confundieron a los agentes"
+        }
+      ]
+    },
+    "evidence.counts": {
+      "args": ["for", "against"],
+      "entries": [
+        {
+          "from": "Counts: ⟦a0⟧ for, ⟦a1⟧ against.",
+          "to": "Cuentas: ⟦a0⟧ a favor, ⟦a1⟧ en contra."
+        }
+      ]
+    },
+    "evidence.run": {
+      "args": ["run"],
+      "entries": [
+        {
+          "from": "run ⟦a0⟧",
+          "to": "ejecución ⟦a0⟧"
+        }
+      ]
+    },
+    "evidence.usedIn": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Used in 1 session",
+          "to": "Usado en 1 sesión"
+        },
+        {
+          "from": "Used in ⟦a0⟧ sessions",
+          "to": "Usado en ⟦a0⟧ sesiones"
+        }
+      ]
+    },
+    "evidence.notUsedIn": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "not used in 1",
+          "to": "no usado en 1"
+        },
+        {
+          "from": "not used in ⟦a0⟧",
+          "to": "no usado en ⟦a0⟧"
+        }
+      ]
+    },
+    "evidence.misled": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "never flagged misleading",
+          "to": "nunca marcado como engañoso"
+        },
+        {
+          "from": "flagged misleading once",
+          "to": "marcado como engañoso una vez"
+        },
+        {
+          "from": "flagged misleading ⟦a0⟧ times",
+          "to": "marcado como engañoso ⟦a0⟧ veces"
+        }
+      ]
+    },
+    "evidence.repeated": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "repeated by agents once",
+          "to": "repetido por agentes una vez"
+        },
+        {
+          "from": "repeated by agents ⟦a0⟧ times",
+          "to": "repetido por agentes ⟦a0⟧ veces"
         }
       ]
     }
