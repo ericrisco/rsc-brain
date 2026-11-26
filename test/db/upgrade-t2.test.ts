@@ -6,6 +6,18 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
 import { nearHash, nearNormalize } from '../../src/domain/near.ts'
+
+describe('nearNormalize on every script (review round 1, E3)', () => {
+  it('letters and marks of any alphabet stay whole; digits of any system keep their separators; emoji go', () => {
+    assert.equal(nearNormalize('हिन्दी में लिखा गया पाठ। दूसरा वाक्य'), 'हिन्दी में लिखा गया पाठ दूसरा वाक्य')
+    assert.equal(nearNormalize('Arabic-Indic digits ٣,٥ and ١٢٣'), 'arabic indic digits ٣,٥ and ١٢٣')
+    assert.equal(nearNormalize('中文文本，没有空格。'), '中文文本 没有空格')
+    assert.equal(nearNormalize('Café NAÏVE'), 'café naïve')
+    assert.equal(nearNormalize('Deploy 🚀 done ✅ (finally)'), 'deploy done finally')
+    assert.equal(nearNormalize('Pin to 8.11.3, then 3,5 kg at 03:00.'), 'pin to 8.11.3 then 3,5 kg at 03:00')
+  })
+})
+
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 
 const DAY = 86_400_000
@@ -25,6 +37,12 @@ export const FIXED_TEXTS = [
   '• bullet one\n\t• bullet two\n12. twelfth\n-not a list\n- a list',
   '...leading dots, trailing commas,,, and a.b.c without digits; 1.a and a.1',
   '   spaced\t\tout\n\n\nlines   ',
+  // Review round 1 (E3): other scripts, other digits, emoji.
+  'हिन्दी में लिखा गया पाठ। दूसरा वाक्य',
+  'Arabic-Indic digits ٣,٥ and ١٢٣',
+  '中文文本，没有空格。日本語のテキスト',
+  'Café NAÏVE résumé',
+  'Deploy 🚀 done ✅ (finally)',
 ]
 
 async function upTo0035(): Promise<string[]> {
@@ -165,16 +183,13 @@ describe('upgrade from 0.8.0 (migration 0036)', { skip: skipPg }, () => {
     )
   })
 
-  it('the normalised key of every entry is the one the code computes (SQL and code agree on the fixed set)', async () => {
+  it('the normalised key of every entry is the one the code computes, filled by the step 0037 (review round 1, E3)', async () => {
+    assert.ok(applied.includes('0037_near_hash'), applied.join(','))
     const rows = await t.db.query<{ title: string; content: string; near_hash: string }>(
       'SELECT title, content, near_hash FROM entries ORDER BY id',
     )
     assert.equal(rows.length, FIXED_TEXTS.length)
     for (const r of rows) assert.equal(r.near_hash, nearHash(r.title, r.content), `${r.title}`)
-    for (const text of FIXED_TEXTS) {
-      const sql = await t.db.one<{ v: string }>('SELECT public.brain_near_normalize($1) AS v', [text])
-      assert.equal(sql?.v, nearNormalize(text), JSON.stringify(text))
-    }
   })
 
   it('the trail keeps its lines; its counters gain served and shown at 0; the install knows since when it counts', async () => {

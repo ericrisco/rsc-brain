@@ -2,21 +2,8 @@
 -- register with its slots and session marks, what each session wrote and the snapshot taken when it closes with a
 -- declaration, the run and the kind of work of keys and sessions, the counts of every entry and page, the normalised key
 -- of «almost the same», and the silence alert. Every new column takes a constant default when added, so PostgreSQL adds
--- it without rewriting the table; the two fills (the evidence key of each session, the normalised key of each entry)
--- are one statement each. Everything starts at 1 for and 1 against; an old repetition is not evidence.
-
--- The normalised text of «almost the same» (spec B1): NFKC, simple lowercase, list signs at the start of a line gone,
--- punctuation gone except between digits (1.2.3, 3,5, 03:00), spaces joined. The same as nearNormalize in
--- src/domain/near.ts. The builtin C.UTF-8 collation (PostgreSQL 17) gives the same case and classes on every server.
-CREATE FUNCTION public.brain_near_normalize(t text) RETURNS text
-  LANGUAGE sql IMMUTABLE PARALLEL SAFE
-  AS $$
-    SELECT pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.regexp_replace(
-      pg_catalog.lower(pg_catalog.normalize(t, 'NFKC') COLLATE pg_catalog."pg_c_utf8"),
-      '^[ \t]*([-*•]|[0-9]+\.)[ \t]+', '', 'gn'),
-      '(?<![0-9])[.,:]|[.,:](?![0-9])|[^[:alnum:][:space:].,:]', ' ', 'g'),
-      '[[:space:]]+', ' ', 'g'), ' ')
-  $$;
+-- it without rewriting the table; the evidence key of each session is filled in one statement, the normalised key of
+-- each entry by the step in code that follows (0037). Everything starts at 1 for and 1 against; an old repetition is not evidence.
 
 -- The register of evidence never changes (spec C2): only the purge removes lines, with SET LOCAL rsc.purge = 'on'.
 CREATE FUNCTION public.evidence_append_only() RETURNS trigger
@@ -88,8 +75,7 @@ CREATE TRIGGER sessions_evidence_key BEFORE INSERT ON sessions
 ALTER TABLE entries
   ADD COLUMN near_hash text,
   ADD COLUMN used_declared text[];
-UPDATE entries SET near_hash = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
-  public.brain_near_normalize(title || E'\n' || content), 'UTF8')), 'hex');
+-- Filled for what existed by the step in code 0037_near_hash (one definition, in src/domain/near.ts: review round 1, E3).
 CREATE INDEX entries_near ON entries (brain_id, type, near_hash) WHERE state = 'active';
 
 -- The count of every entry and page (spec C2): for, against and against of error start at 1; the uses and misleading

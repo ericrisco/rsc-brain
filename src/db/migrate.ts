@@ -5,6 +5,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Log } from '../core/log.ts'
+import { nearHash } from '../domain/near.ts'
 import { mayHoldSecret, redact } from '../privacy/redact.ts'
 import type { Db } from './db.ts'
 import { ensureSearchIndexes } from './extensions.ts'
@@ -97,9 +98,25 @@ async function noticeWikiMode(db: Db): Promise<void> {
   }
 }
 
+// The normalised key of «almost the same» for every entry that existed (spec learning-memory B1), computed by the one
+// definition there is (src/domain/near.ts), in batches.
+async function fillNearHash(db: Db): Promise<void> {
+  for (;;) {
+    const rows = await db.query<{ id: string; title: string; content: string }>(
+      'SELECT id, title, content FROM entries WHERE near_hash IS NULL ORDER BY id LIMIT 1000',
+    )
+    if (rows.length === 0) return
+    await db.query(
+      'UPDATE entries e SET near_hash = x.h FROM unnest($1::text[], $2::text[]) AS x(id, h) WHERE e.id = x.id',
+      [rows.map((r) => r.id), rows.map((r) => nearHash(r.title, r.content))],
+    )
+  }
+}
+
 export const STEPS: Step[] = [
   { id: '0018_redact_clients', run: redactStoredClients },
   { id: '0033_wiki_mode_notices', run: noticeWikiMode },
+  { id: '0037_near_hash', run: fillNearHash },
 ]
 
 export async function migrationFiles(dir: string): Promise<string[]> {
