@@ -1826,7 +1826,59 @@
     "Undoing replaces that edit; it stays in the page history.": "Deshacer sustituye esa edición; queda en el historial de la página.",
     "Page history": "Historial de la página",
     "View the correction": "Ver la corrección",
-    "Undoing over it replaces what came after; it stays in the history and can be brought back.": "Deshacer encima sustituye lo que vino después; queda en el historial y se puede recuperar."
+    "Undoing over it replaces what came after; it stays in the history and can be brought back.": "Deshacer encima sustituye lo que vino después; queda en el historial y se puede recuperar.",
+    "Memory health": "Salud de la memoria",
+    "How much of what this brain shows its agents gets used, what misled them, and what needs a look. Only curators see it.": "Cuánto de lo que este cerebro enseña a sus agentes se usa, qué los confundió y qué pide una mirada. Solo lo ven los curadores.",
+    "Weeks": "Semanas",
+    "Key figures": "Cifras clave",
+    "in the weeks chosen": "en las semanas elegidas",
+    "Used of what was shown": "Usado de lo mostrado",
+    "No declared session yet": "Aún no hay sesiones declaradas",
+    "Sessions that did not say what they used": "Sesiones que no dijeron qué usaron",
+    "Moved from neutral": "Movidos del punto neutro",
+    "Changes waiting for review": "Cambios esperando revisión",
+    "What misled agents": "Lo que confundió a los agentes",
+    "with the note they left": "con la nota que dejaron",
+    "Nothing was marked misleading in these weeks.": "Nada se marcó como engañoso en estas semanas.",
+    "Correct": "Corregir",
+    "Forget": "Olvidar",
+    "Most used": "Lo más usado",
+    "by evidence for, then by id": "por evidencia a favor y luego por id",
+    "Nothing has been used yet.": "Aún no se ha usado nada.",
+    "Expiring soon": "Caducan pronto",
+    "in the next 7 days": "en los próximos 7 días",
+    "Nothing expires in the next 7 days.": "Nada caduca en los próximos 7 días.",
+    "Week by week": "Semana a semana",
+    "share of what was shown that was used": "parte de lo mostrado que se usó",
+    "Usage rate per week; the table below has every figure.": "Tasa de uso por semana; la tabla de debajo tiene todas las cifras.",
+    "Week of": "Semana del",
+    "Used": "Usados",
+    "Shown": "Mostrados",
+    "Rate": "Tasa",
+    "Declared": "Declaradas",
+    "Not declared": "Sin declarar",
+    "Facts": "Hechos",
+    "Where it came from": "De dónde vino",
+    "By type": "Por tipo",
+    "By how it was found": "Por cómo se encontró",
+    "By origin": "Por origen",
+    "Search by words": "Búsqueda por palabras",
+    "Search by meaning": "Búsqueda por significado",
+    "Words and meaning": "Palabras y significado",
+    "Linked page": "Página enlazada",
+    "Recent": "Reciente",
+    "Pinned or summary": "Fijado o resumen",
+    "Opened directly": "Abierto directamente",
+    "Reviewed page": "Página revisada",
+    "Unreviewed page": "Página sin revisar",
+    "Coming later": "Llega más adelante",
+    "Candidates to keep": "Candidatos a conservar",
+    "Last Sleep": "Último Sleep",
+    "Arrives in a later version": "Llega en una versión posterior",
+    "Sessions kept closing for a week without saying what they used. Check that your agents close with the lists.": "Las sesiones llevan una semana cerrándose sin decir qué usaron. Comprueba que tus agentes cierran con las listas.",
+    "No evidence yet: agents have not said what they used.": "Aún no hay evidencia: los agentes no han dicho qué usaron.",
+    "Nothing to measure yet": "Aún no hay nada que medir",
+    "No session closed in these weeks. The figures fill in as agents close sessions saying what they used.": "Ninguna sesión se cerró en estas semanas. Las cifras se llenan cuando los agentes cierran sesiones diciendo qué usaron."
   },
   "functions": {
     "shell.yourRole": {
@@ -6157,6 +6209,116 @@
         {
           "from": "Show ⟦a0⟧ unchanged lines",
           "to": "Mostrar ⟦a0⟧ líneas sin cambios"
+        }
+      ]
+    },
+    "memory.weeksOption": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Last week",
+          "to": "La última semana"
+        },
+        {
+          "from": "Last ⟦a0⟧ weeks",
+          "to": "Las últimas ⟦a0⟧ semanas"
+        }
+      ]
+    },
+    "memory.window": {
+      "args": ["from", "to"],
+      "entries": [
+        {
+          "from": "From ⟦a0⟧ to ⟦a1⟧",
+          "to": "Del ⟦a0⟧ al ⟦a1⟧"
+        }
+      ]
+    },
+    "memory.rateOf": {
+      "args": ["used", "shown"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of ⟦a1⟧ items",
+          "to": "⟦a0⟧ de ⟦a1⟧ elementos"
+        }
+      ]
+    },
+    "memory.declared": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 did",
+          "to": "1 sí lo dijo"
+        },
+        {
+          "from": "⟦a0⟧ did",
+          "to": "⟦a0⟧ sí lo dijeron"
+        }
+      ]
+    },
+    "memory.movedOf": {
+      "args": ["entries", "pages"],
+      "entries": [
+        {
+          "from": "1 entry, 1 page",
+          "to": "1 entrada, 1 página"
+        },
+        {
+          "from": "1 entry, ⟦a1⟧ pages",
+          "to": "1 entrada, ⟦a1⟧ páginas"
+        },
+        {
+          "from": "⟦a0⟧ entries, 1 page",
+          "to": "⟦a0⟧ entradas, 1 página"
+        },
+        {
+          "from": "⟦a0⟧ entries, ⟦a1⟧ pages",
+          "to": "⟦a0⟧ entradas, ⟦a1⟧ páginas"
+        }
+      ]
+    },
+    "memory.markedOn": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "marked ⟦a0⟧",
+          "to": "marcado el ⟦a0⟧"
+        }
+      ]
+    },
+    "memory.forAgainst": {
+      "args": ["for", "against"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ for · ⟦a1⟧ against",
+          "to": "⟦a0⟧ a favor · ⟦a1⟧ en contra"
+        }
+      ]
+    },
+    "memory.lapses": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "expires ⟦a0⟧",
+          "to": "caduca el ⟦a0⟧"
+        }
+      ]
+    },
+    "memory.lastFact": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "Last evidence: ⟦a0⟧",
+          "to": "Última evidencia: ⟦a0⟧"
+        }
+      ]
+    },
+    "memory.tableOf": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "Figures of ⟦a0⟧",
+          "to": "Cifras de ⟦a0⟧"
         }
       ]
     }

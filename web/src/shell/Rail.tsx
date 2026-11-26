@@ -89,6 +89,17 @@ function itemsOf(brain: BrainNav, path: string, waiting: number, toReview: numbe
       here: path === `${base}/activity`,
     },
     { href: `${base}/health`, label: T.shell.health, icon: 'health', here: path === `${base}/health` },
+    // Memory health is for curators (spec learning-memory E3); the others are not offered it.
+    ...(brain.role === 'curator'
+      ? [
+          {
+            href: `${base}/memory`,
+            label: T.shell.memory,
+            icon: 'memory' as const,
+            here: path === `${base}/memory`,
+          },
+        ]
+      : []),
     // Only curators change a brain's settings (B4); the others are not offered the page.
     ...(brain.role === 'curator'
       ? [

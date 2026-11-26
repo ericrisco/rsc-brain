@@ -5346,3 +5346,49 @@ input[type="file"]:focus-visible {
   width: auto;
   margin: 2px 0;
 }
+
+/* Memory health (spec learning-memory E): sections stacked with the sheet's gap; the weekly bars flat in the accent,
+   no motion; the cuts side by side where they fit. */
+.memory-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: var(--gap);
+}
+
+.memory-section {
+  margin-bottom: var(--gap);
+}
+
+.memory-chart {
+  margin: 0 0 12px;
+}
+
+.memory-chart svg {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: 96px;
+}
+
+.memory-bar {
+  fill: var(--accent);
+}
+
+.memory-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.memory-cuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--gap);
+}
+
+.memory-caption {
+  padding: 0 0 8px;
+  font-weight: 600;
+  text-align: left;
+}

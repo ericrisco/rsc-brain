@@ -22,6 +22,7 @@ function sectionOf(path: string, base: string): string | null {
   if (rest.startsWith('/journal')) return s.journal
   if (rest.startsWith('/activity')) return s.activity
   if (rest.startsWith('/health')) return s.health
+  if (rest.startsWith('/memory')) return s.memory
   if (rest.startsWith('/settings')) return s.settings
   return null
 }

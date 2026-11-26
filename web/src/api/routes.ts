@@ -92,6 +92,7 @@ export const ROUTE_TABLE = {
   protectPage: { route: 'PUT /v1/brains/{slug}/protection/{address}' },
   // Health (PR23).
   wikiHealth: { route: 'GET /v1/brains/{slug}/wiki/health' },
+  memoryHealth: { route: 'GET /v1/brains/{slug}/memory/health' },
   // A brain's settings (PR25a).
   wikiSettings: { route: 'GET /v1/brains/{slug}/wiki/settings' },
   saveWikiSettings: { route: 'PUT /v1/brains/{slug}/wiki/settings' },

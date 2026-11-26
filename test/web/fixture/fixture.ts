@@ -81,6 +81,7 @@ export type Screen =
   | 'proposals'
   | 'proposal'
   | 'health'
+  | 'memory'
   | 'tokens'
   | 'apps'
   | 'notify'
@@ -2577,6 +2578,25 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: healthOf(b.slug, c.s.states.get('health'), c.s.debates) }
     },
   },
+  // Memory health (spec learning-memory E): curators only; the figures of the API's shape, made from the journal.
+  'GET /v1/brains/{slug}/memory/health': {
+    screen: 'memory',
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      if (b.role !== 'curator')
+        return err(403, 'forbidden', 'Only curators see Memory health.', 'Ask a curator of the brain.')
+      const weeks = Number(c.query.get('weeks') ?? 12)
+      if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52)
+        return err(
+          400,
+          'invalid_request',
+          '"weeks" is a whole number from 1 to 52.',
+          'Send weeks=12, or leave it out.',
+        )
+      return { status: 200, body: memoryOf(b.slug, journalOf(c.s, b.slug), c.s.states.get('memory'), weeks) }
+    },
+  },
   'GET /v1/search': {
     screen: 'search',
     run: ({ s, query, who }) => {
@@ -2778,6 +2798,100 @@ function healthOf(slug: string, st: State | undefined, debates: ReadonlySet<stri
   return h
 }
 
+// Memory health of a fixture brain (spec learning-memory E): figures counted for its journal, in the API's shape.
+function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number) {
+  const DAY = 86_400_000
+  const monday = (d: Date) =>
+    new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10)
+  const current = monday(new Date())
+  const weekAt = (i: number) =>
+    new Date(Date.parse(`${current}T00:00:00Z`) - (weeks - 1 - i) * 7 * DAY).toISOString().slice(0, 10)
+  const from = weekAt(0)
+  const to = new Date(Date.parse(`${current}T00:00:00Z`) + 6 * DAY).toISOString().slice(0, 10)
+  const live = j.entries.filter((e) => e.state === 'active')
+  const empty = st === 'empty'
+  const cut = (key: string, used: number, shown: number) => ({
+    key,
+    used,
+    shown,
+    rate: shown ? used / shown : null,
+  })
+  const series = Array.from({ length: weeks }, (_, i) => {
+    const shown = empty || i < weeks - 3 ? 0 : ([19, 3, 3][i - (weeks - 3)] ?? 0)
+    const used = empty || i < weeks - 3 ? 0 : ([5, 2, 2][i - (weeks - 3)] ?? 0)
+    return {
+      week: weekAt(i),
+      used,
+      shown,
+      rate: shown ? used / shown : null,
+      declared: empty || i < weeks - 3 ? 0 : ([2, 2, 1][i - (weeks - 3)] ?? 0),
+      undeclared: empty || i < weeks - 2 ? 0 : 1,
+      facts: empty || i < weeks - 3 ? 0 : ([19, 4, 3][i - (weeks - 3)] ?? 0),
+    }
+  })
+  const used = series.reduce((a, w) => a + w.used, 0)
+  const shown = series.reduce((a, w) => a + w.shown, 0)
+  const many = st === 'much-data'
+  const misled = empty ? [] : live.slice(0, many ? 30 : 1)
+  return {
+    window: { from, to, weeks },
+    usage: {
+      rate: shown ? used / shown : null,
+      used,
+      shown,
+      byType: empty
+        ? []
+        : [cut('decision', 2, 4), cut('fact', 2, 7), cut('learning', 3, 7), cut('note', 2, 7)],
+      byVia: empty
+        ? []
+        : [cut('direct', 3, 5), cut('priority', 0, 1), cut('recent', 5, 18), cut('words', 1, 1)],
+      byOrigin: empty ? [] : [cut('entry', 8, 23), cut('page_reviewed', 1, 1), cut('page_unreviewed', 0, 1)],
+    },
+    sessions: {
+      declared: series.reduce((a, w) => a + w.declared, 0),
+      undeclared: series.reduce((a, w) => a + w.undeclared, 0),
+    },
+    weeks: series,
+    moved: empty ? { entries: 0, pages: 0 } : { entries: 10, pages: 2 },
+    mostUsed: empty
+      ? []
+      : live.slice(0, many ? 10 : 3).map((e, i) => ({
+          kind: 'entry' as const,
+          id: e.id,
+          title: e.title,
+          for: i === 0 ? '2.00' : '1.50',
+          against: '1.25',
+        })),
+    misleading: misled.map((e, i) => ({
+      kind: 'entry' as const,
+      id: e.id,
+      title: e.title,
+      note: i === 0 ? 'This is out of date since October.' : `Misleading note ${i + 1}.`,
+      at: new Date(Date.now() - (i + 1) * DAY).toISOString(),
+      links: {
+        correct: `/b/${slug}/journal/correct?entry=${e.id}`,
+        edit: `/b/${slug}/journal/entries/${e.id}`,
+        forget: `/b/${slug}/journal/entries/${e.id}`,
+      },
+    })),
+    expiringSoon: empty
+      ? []
+      : live
+          .slice(1, 2)
+          .map((e) => ({
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
+          })),
+    awaitingReview: empty ? 0 : 1,
+    candidates: null,
+    sleep: null,
+    availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },
+    silence: { lastFactAt: empty ? null : new Date(Date.now() - DAY).toISOString(), alert: false },
+  }
+}
+
 // Paths that need a session; the rest are public, as on the server.
 const PRIVATE = new Set([
   ...ADMIN_PRIVATE,
@@ -2816,6 +2930,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/overview',
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
+  'GET /v1/brains/{slug}/memory/health',
   'GET /v1/invitations',
   'POST /v1/invitations',
   'POST /v1/invitations/{id}/resend',
