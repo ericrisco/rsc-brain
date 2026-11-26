@@ -45,4 +45,38 @@ describe('which notes quote a purged entry (review round 3, H-2)', () => {
     assert.ok(quotes('It said Call Lucía at 600 111 222. instead.', 'Phone', 'Call Lucía at 600 111 222.'))
     assert.ok(!quotes('Rotate keys, it said.', 'Keys', 'Rotate keys.'))
   })
+
+  // Closing review T2-R2 and T2-T1.
+  it('a short title quoted as a whole unit is enough; the bare word is not', () => {
+    assert.ok(quotes('This contradicts "Deploy".', 'Deploy', 'Deploy on Fridays.'))
+    assert.ok(quotes('It cited «Deploy» as the rule.', 'Deploy', 'Deploy on Fridays.'))
+    assert.ok(quotes("It cited 'deploy' as the rule.", 'Deploy', 'Deploy on Fridays.'))
+    assert.ok(!quotes('deploy failed', 'Deploy', 'Deploy on Fridays.'))
+    assert.ok(!quotes('It said "Deploy failed on Friday".', 'Deploy', 'Deploy on Fridays.'))
+    assert.ok(!quotes("Don't deploy, it's 'risky'.", 'Deploy', 'Deploy on Fridays.'))
+  })
+
+  it('a short title of several words counts inside a quoted part', () => {
+    assert.ok(quotes('It said “Staging DB on port 5433 is open”.', 'Staging DB on port 5433', 'Short.'))
+    assert.ok(!quotes('Staging DB on port 5433 was wrong.', 'Staging DB on port 5433', 'Short.'))
+    // Apostrophes are not quotation marks.
+    assert.ok(!quotes("Don't deploy on Fridays, it's risky.", 'Deploy on Fridays', 'Short.'))
+  })
+
+  it('a short text quoted whole counts too, and a long enough short text counts bare', () => {
+    assert.ok(quotes('Login said "hunter2-prod".', 'VPN', 'hunter2-prod'))
+    // Five words, 27 characters: whole and long enough, so it counts bare.
+    assert.ok(
+      quotes('The pass was hunter2-prod-2026-vpn-pass! all along.', 'VPN', 'hunter2-prod-2026-vpn-pass!'),
+    )
+  })
+
+  it('exactly 24 characters is long enough, and composed and decomposed accents match', () => {
+    const t = 'Abcdefghij klmnopqrstuvw'
+    assert.equal(t.length, 24)
+    assert.ok(quotes(`see ${t} now`, t, 'Short.'))
+    const nfc = 'Configuración del clúster'
+    assert.ok(nfc.length >= 24)
+    assert.ok(quotes(`see ${nfc.normalize('NFD')} now`, nfc, 'Short.'))
+  })
 })
