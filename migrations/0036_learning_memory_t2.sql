@@ -13,7 +13,10 @@ CREATE FUNCTION public.evidence_append_only() RETURNS trigger
       IF pg_catalog.current_setting('rsc.purge', true) IS DISTINCT FROM 'on' THEN
         RAISE EXCEPTION 'the evidence register is append-only: its lines cannot be edited or deleted';
       END IF;
-      RETURN COALESCE(OLD, NEW);
+      -- A purge that empties a note keeps the new row; one that deletes, the old (a BEFORE trigger answering OLD to
+      -- an UPDATE would silently keep the line as it was).
+      IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+      RETURN NEW;
     END
   $$;
 

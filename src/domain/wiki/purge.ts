@@ -223,6 +223,23 @@ async function scrubWiki(
       if (rows.length < 500) break
     }
   }
+  // A misleading note can quote the page it is about (spec learning-memory C2): one that holds the text is emptied,
+  // not edited, with the register opened for that statement only.
+  const emptied: unknown[] = []
+  for (const r of await db.query<{ id: string; note: string }>(
+    "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+    [brainId],
+  )) {
+    const found = r.note.normalize('NFC').match(re)
+    if (!found) continue
+    count(total, found, needles)
+    emptied.push(r.id)
+  }
+  if (!dry && emptied.length > 0) {
+    await db.query("SET LOCAL rsc.purge = 'on'")
+    await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [emptied])
+    await db.query("SET LOCAL rsc.purge = 'off'")
+  }
   return total
 }
 

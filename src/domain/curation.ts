@@ -312,6 +312,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
     brainId,
   ])
   await c.db.query('DELETE FROM request_keys WHERE receipt::text LIKE $1', [`%${id}%`])
+  await scrubUse(c.db, id)
   await audit(c.db, {
     at: now,
     actorId: c.who.accountId,
@@ -322,6 +323,32 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
     outcome: 'ok',
     detail: why,
   })
+}
+
+// The memory of use of a purged entry (spec learning-memory C2, CA-C17): its evidence lines (and their notes), slots,
+// guards, session marks, snapshot rows, «written by», every retrieval row (served but not shown included) and the
+// declarations it carries or is named in go; its counts start again and its keys of «almost the same» are cleared. The
+// register is opened for this statement only, and closed again before anything else runs in the transaction.
+async function scrubUse(db: Db, id: string): Promise<void> {
+  await db.query("SET LOCAL rsc.purge = 'on'")
+  await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
+  await db.query("SET LOCAL rsc.purge = 'off'")
+  for (const t of [
+    'evidence_slots',
+    'evidence_guards',
+    'session_marks',
+    'session_items',
+    'session_writes',
+    'trail_items',
+  ])
+    await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
+  await db.query('DELETE FROM entry_declarations WHERE entry_id = $1', [id])
+  await db.query('UPDATE entry_declarations SET used = array_remove(used, $1) WHERE $1 = ANY(used)', [id])
+  await db.query(
+    `UPDATE entries SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0,
+            near_hash = NULL, norm_hash = '' WHERE id = $1`,
+    [id],
+  )
 }
 
 export async function purgeEntry(
