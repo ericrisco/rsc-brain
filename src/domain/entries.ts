@@ -9,6 +9,7 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { normalize, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
+import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { recordFacts } from './evidence.ts'
@@ -865,16 +866,79 @@ export const entryOf = (r: Row): Entry => ({
 
 // Closing a session with its summary: a `summary` entry in that session, then the session is closed
 // and points at it (spec B1 «Sesiones», CA8).
+export type Lesson = { type?: string; title: string; content: string; appliesTo?: string; tags?: string[] }
+export type CloseInput = {
+  title?: string
+  content: string
+  requestKey?: string
+  // Spec learning-memory B3: the lessons the session takes, what it used, what misled it (with a note).
+  learnings?: Lesson[]
+  used?: string[]
+  misleading?: { id: string; note?: string }[]
+}
+export type Closed = {
+  declared: boolean
+  summary: string
+  learnings: { index: number; status: 'saved' | 'absorbed' | 'rejected'; entryId?: string; reason?: string }[]
+  used: ItemOutcome[]
+  misleading: ItemOutcome[]
+  unused: number
+}
+
+// Closing a session with its summary: a `summary` entry in that session, then the session is closed
+// and points at it (spec B1 «Sesiones», CA8). With spec learning-memory B3, in the same transaction and accepting what
+// is right: the lessons (each through the filter of B1), what it used, what misled it, «unused» when it declared, and
+// the snapshot for Memory health. The answer keeps the summary's receipt on top, as before, and adds «closed» (R3).
 export async function summarizeSession(
   ctx: Ctx,
   sessionId: string,
-  input: { title?: string; content: string; requestKey?: string },
-): Promise<Receipt> {
+  input: CloseInput,
+): Promise<Receipt & { closed?: Closed }> {
   const p = prepare({
     type: 'summary',
     title: input.title?.trim() || 'Session summary',
     content: input.content,
   })
+  // Each lesson checked and redacted first; one that is wrong is rejected with its reason (partial acceptance).
+  const lessons = (input.learnings ?? []).map((l, index) => {
+    try {
+      if (l.type === 'correction' || l.type === 'summary')
+        throw invalid(
+          `A lesson cannot be a ${l.type}.`,
+          'Save it as a learning; only people write corrections.',
+        )
+      return {
+        index,
+        p: prepare({
+          type: l.type ?? 'learning',
+          title: l.title,
+          content: l.content,
+          ...(l.appliesTo !== undefined ? { appliesTo: l.appliesTo } : {}),
+          ...(l.tags !== undefined ? { tags: l.tags } : {}),
+        }),
+      }
+    } catch (err) {
+      return { index, error: err instanceof Error ? err.message : 'invalid lesson' }
+    }
+  })
+  // H7 for lessons: the role and the meaning of each, outside the transaction, on the redacted text.
+  const near = new Map<number, NearMeaning>()
+  const pre = await ctx.db.one('SELECT brain_id FROM sessions WHERE id = $1', [sessionId])
+  if (pre && lessons.some((l) => l.p)) {
+    const { brain, role } = await inBrain(ctx, { id: String(pre.brain_id) }).catch(() => {
+      throw notFound('session')
+    })
+    await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    for (const l of lessons) {
+      if (!l.p) continue
+      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'])
+      near.set(l.index, {
+        status: m.status,
+        candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),
+        ...(m.vector ? { vector: m.vector } : {}),
+      })
+    }
+  }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [sessionId])
@@ -884,13 +948,17 @@ export async function summarizeSession(
     })
     await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     if (s.status !== 'open') {
-      // A retry of the summary that closed it gets the same receipt back (CA5).
+      // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
-        const seen = await db.one<{ receipt: Receipt }>(
+        const seen = await db.one<{ receipt: Receipt & { closed?: Closed } }>(
           'SELECT receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
           [ctx.who.credential.id, sha(input.requestKey)],
         )
-        if (seen && seen.receipt.entryId === s.summary_entry_id) return canonical(seen.receipt)
+        if (seen && seen.receipt.entryId === s.summary_entry_id)
+          return {
+            ...canonical(seen.receipt),
+            ...(seen.receipt.closed ? { closed: canonicalClosed(seen.receipt.closed) } : {}),
+          }
       }
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
@@ -898,13 +966,70 @@ export async function summarizeSession(
       sessionId,
       ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
     })
+    const learnings: Closed['learnings'] = []
+    for (const l of lessons) {
+      if (!l.p) {
+        learnings.push({ index: l.index, status: 'rejected', reason: l.error ?? 'invalid lesson' })
+        continue
+      }
+      const n = near.get(l.index)
+      const r = await write(ctx, db, brain.id, l.p, agentWriter(ctx), {
+        sessionId,
+        ...(n ? { near: n } : {}),
+      })
+      learnings.push({ index: l.index, status: r.deduplicated ? 'absorbed' : 'saved', entryId: r.entryId })
+    }
+    const declared = input.used !== undefined
+    const facts = await declareAtClose(c, db, s, {
+      ...(input.used !== undefined ? { used: input.used } : {}),
+      ...(input.misleading !== undefined ? { misleading: input.misleading } : {}),
+    })
+    const now = ctx.clock()
     await db.query(
-      "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3 WHERE id = $1",
-      [sessionId, receipt.entryId, ctx.clock()],
+      "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3, declared = $4 WHERE id = $1",
+      [sessionId, receipt.entryId, now, declared],
     )
+    if (declared)
+      await snapshot(
+        c,
+        db,
+        s,
+        facts.used.filter((u) => u.status !== 'rejected').map((u) => u.id),
+        now,
+      )
     await emit(db, c, { brainId: brain.id, kind: 'session.closed', targetId: sessionId, label: p.title })
-    return receipt
+    const closed: Closed = { declared, summary: receipt.entryId, learnings, ...facts }
+    // The whole answer is what a retry gets back (CA-C15): ids, statuses and reasons, never notes.
+    if (input.requestKey !== undefined)
+      await db.query('UPDATE request_keys SET receipt = $3 WHERE credential_id = $1 AND key = $2', [
+        ctx.who.credential.id,
+        sha(input.requestKey),
+        JSON.stringify({ ...receipt, closed }),
+      ])
+    return { ...receipt, closed: canonicalClosed(closed) }
   })
+}
+
+// The same «closed», field for field and in the same order, fresh or replayed (stored as jsonb, which sorts keys).
+function canonicalClosed(c: Closed): Closed {
+  const item = (u: ItemOutcome): ItemOutcome => ({
+    id: u.id,
+    status: u.status,
+    ...(u.reason ? { reason: u.reason } : {}),
+  })
+  return {
+    declared: c.declared,
+    summary: c.summary,
+    learnings: c.learnings.map((l) => ({
+      index: l.index,
+      status: l.status,
+      ...(l.entryId ? { entryId: l.entryId } : {}),
+      ...(l.reason ? { reason: l.reason } : {}),
+    })),
+    used: c.used.map(item),
+    misleading: c.misleading.map(item),
+    unused: c.unused,
+  }
 }
 
 export type Revision = {
