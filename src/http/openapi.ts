@@ -298,7 +298,16 @@ const BYLINE = {
 }
 const ENTRY_READ = {
   ...ENTRY,
-  properties: { ...(ENTRY.properties as Schema), ...BYLINE },
+  properties: {
+    ...(ENTRY.properties as Schema),
+    ...BYLINE,
+    usedDeclared: nul(
+      list(
+        s('An id.'),
+        'What the last write declared it used (null: it did not declare). Only for curators and for whoever declared it.',
+      ),
+    ),
+  },
   required: [...(ENTRY.required as string[]), ...Object.keys(BYLINE)],
 }
 const RELATION = obj({
@@ -388,18 +397,43 @@ const ENTRY_IN = obj(
     expiresAt: s('A day after which it no longer holds.', { format: 'date' }),
     sessionId: s('The session it belongs to.'),
     requestKey: s('Repeating the request with the same key returns the same receipt.'),
+    used: list(
+      s('An entry or page id.'),
+      'What the session used, from what it was shown (up to 100 ids); [] for «I used nothing». Ids it was not shown are rejected one by one; the entry is saved anyway.',
+    ),
   },
-  ['topic', 'appliesTo', 'tags', 'refs', 'reviewAfter', 'expiresAt', 'sessionId', 'requestKey'],
+  ['topic', 'appliesTo', 'tags', 'refs', 'reviewAfter', 'expiresAt', 'sessionId', 'requestKey', 'used'],
 )
-const RECEIPT = obj({
-  entryId: s('The entry written or revised.'),
-  revision: n('Its revision.'),
-  at: s('When.', { format: 'date-time' }),
-  deduplicated: b('The same entry was already there: nothing new was written.'),
-  repeatCount: n('How many times it was saved.'),
-  redactions: n('How many secrets were struck out.'),
-  similar: list({ type: 'object' }, 'Similar entries to look at.'),
-})
+// What became of each id declared used (spec learning-memory C4).
+const USED_OUTCOMES = list(
+  obj(
+    {
+      id: s('The id declared.'),
+      status: s('counted, no_evidence or rejected.', { enum: ['counted', 'no_evidence', 'rejected'] }),
+      reason: s(
+        'Why not counted (not shown in this session, already counted today, written in this session…).',
+      ),
+    },
+    ['reason'],
+  ),
+)
+const RECEIPT = obj(
+  {
+    entryId: s('The entry written or revised.'),
+    revision: n('Its revision.'),
+    at: s('When.', { format: 'date-time' }),
+    deduplicated: b('The same entry was already there: nothing new was written.'),
+    repeatCount: n('How many times it was saved.'),
+    redactions: n('How many secrets were struck out.'),
+    similar: list({ type: 'object' }, 'Similar entries to look at.'),
+    topicNote: s('A note about the topic it was saved under.'),
+    used: USED_OUTCOMES,
+    reason: s('near-duplicate: absorbed by an entry almost the same.'),
+    evidence: s('Whether the absorbed save counted as a reinforcement, or why not.'),
+    meaning: s('unavailable: meaning search did not answer; compared by text only.'),
+  },
+  ['topicNote', 'used', 'reason', 'evidence', 'meaning'],
+)
 const HIT = obj(
   {
     kind: s('entry or page.'),
@@ -449,7 +483,6 @@ export const EVENT = obj(
   },
   [],
 )
-const PAGE = obj({ items: list({ type: 'object' }), next: NEXT })
 
 // Proposals as the inbox of the web reads and decides them (spec B2 «Revisar una propuesta», B6 PR21).
 // Spec learning-memory (plan §8.3 M2): applied — every part applied at once; partially_applied — some applied, some wait
@@ -1032,6 +1065,7 @@ const HAND: Record<string, Op> = {
       revision: 'One revision.',
       compare: 'Two revisions, e.g. 3,5.',
       include: '"history" for the page and its revisions in one read.',
+      session: 'The session this read belongs to.',
     },
     reply: obj(
       {
@@ -1634,8 +1668,15 @@ const HAND: Record<string, Op> = {
     summary: 'Open a session (a service: for one of its short keys, with forKey).',
     status: 201,
     body: obj(
-      { purpose: s('What it is for.'), ref: s('External reference.'), forKey: s('A short key id.') },
-      ['purpose', 'ref', 'forKey'],
+      {
+        purpose: s('What it is for.'),
+        ref: s('External reference.'),
+        forKey: s('A short key id.'),
+        work: s('task (ordinary work, counts as evidence), compile or sleep (maintenance, never counts).', {
+          enum: ['task', 'compile', 'sleep'],
+        }),
+      },
+      ['purpose', 'ref', 'forKey', 'work'],
     ),
     reply: obj({ session: SESSION }),
   },
@@ -1686,6 +1727,75 @@ const HAND: Record<string, Op> = {
       },
       ['facets'],
     ),
+  },
+  'POST /v1/sessions/{id}/summary': {
+    summary:
+      'Close your session with its summary, and optionally the lessons you take, what you used and what misled you (with a note). Accepted item by item: what fails is said, the rest stands. With "used" (even []), what it was shown and did not use counts as unused.',
+    status: 201,
+    body: obj(
+      {
+        title: s('Optional title.'),
+        content: s('The summary.', { maxLength: 32000 }),
+        requestKey: s('Repeating the request with the same key returns the same answer.'),
+        learnings: list(
+          obj(
+            {
+              type: s('An entry type (learning by default; never correction).'),
+              title: s('Title.'),
+              content: s('The lesson.'),
+            },
+            ['type'],
+          ),
+          'Up to 20 lessons, each saved as an entry.',
+        ),
+        used: list(s('An entry or page id.'), 'What the session used; [] for «nothing».'),
+        misleading: list(
+          obj({ id: s('The entry or page id.'), note: s('Why it misled.') }),
+          'What misled it.',
+        ),
+      },
+      ['title', 'requestKey', 'learnings', 'used', 'misleading'],
+    ),
+    reply: obj(
+      {
+        receipt: RECEIPT,
+        closed: obj({
+          declared: b('Whether the close brought "used".'),
+          summary: s('The summary entry.'),
+          learnings: list(
+            { type: 'object' },
+            '{index, status: saved | absorbed | rejected, entryId?, reason?}.',
+          ),
+          used: USED_OUTCOMES,
+          misleading: USED_OUTCOMES,
+          unused: n('How many shown items counted as unused.'),
+        }),
+      },
+      ['closed'],
+    ),
+  },
+  'POST /v1/keys/short': {
+    summary:
+      'Mint a short key for one agent step (a service, with its main key): one brain to write in, brains it may only read (on behalf of a person), a lifetime, and optionally the run it belongs to and its kind of work.',
+    status: 201,
+    body: obj(
+      {
+        writeBrain: s('The brain it writes in.'),
+        readBrains: list(s('A brain.'), 'Brains it may read but not write (needs "onBehalf").'),
+        perm: s('read or write.', { enum: ['read', 'write'] }),
+        ref: s('The external reference stamped on what it writes (a run and step).', { maxLength: 200 }),
+        agent: s('The agent it is for.'),
+        onBehalf: s('The account id or email of the person who launched the job.'),
+        ttlMinutes: n('Minutes it lives.'),
+        name: s('A name for it.'),
+        run: s('The run it belongs to: the steps of one run count once as evidence.'),
+        work: s('task, compile or sleep: maintenance runs never count as evidence.', {
+          enum: ['task', 'compile', 'sleep'],
+        }),
+      },
+      ['readBrains', 'perm', 'agent', 'onBehalf', 'name', 'run', 'work'],
+    ),
+    reply: obj({ key: obj({ id: s('Key id.'), secret: s('The key, shown once.'), expiresAt: DATE }) }),
   },
   'GET /v1/sessions/{id}': {
     summary: 'One session, with its client, author, entries and summary.',
@@ -1791,7 +1901,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/entries/{id}': {
     summary: 'One entry with who wrote it and its relations (history=1 for its revisions).',
-    query: { history: '1 for its revisions.' },
+    query: { history: '1 for its revisions.', session: 'The session this read belongs to.' },
     reply: obj(
       {
         entry: ENTRY_READ,
@@ -1956,7 +2066,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/context': {
     summary: 'The start context of a brain, for a task and size.',
-    query: { task: 'What you are about to do.', max: 'Characters (4000–128000).' },
+    query: {
+      task: 'What you are about to do.',
+      max: 'Characters (4000–128000).',
+      session:
+        'The session this retrieval belongs to (yours, open, in this brain); what it shows counts for it.',
+    },
     reply: obj(
       {
         text: s('The context.'),
@@ -2257,9 +2372,25 @@ const HAND: Record<string, Op> = {
     }),
   },
   'GET /v1/brains/{slug}/trail': {
-    summary: 'What was searched and read, by ref, session or page.',
+    summary: 'What was searched and read, by ref, session or page, with each item it served.',
     query: { ref: 'External reference.', session: 'Session id.', page: 'Page address.', after: 'Line id.' },
-    reply: PAGE,
+    reply: obj({
+      items: list(
+        obj({
+          items: list(
+            obj({
+              position: n('Its place in the answer.'),
+              kind: s('entry or page.'),
+              id: s('Its id.'),
+              via: s('How it was found: words, meaning, words+meaning, link, recent, priority or direct.'),
+              shown: b('Whether it reached the agent (what did not fit was served, not shown).'),
+            }),
+            'Each item the retrieval served.',
+          ),
+        }),
+      ),
+      next: NEXT,
+    }),
   },
   'GET /v1/brains/{slug}/events': {
     summary:

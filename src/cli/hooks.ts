@@ -204,7 +204,7 @@ export async function stop(o: {
   const list = unasked.map((s) => `session "${String(s.id)}" in the brain "${String(s.brain)}"`).join('; ')
   const reason =
     `Before you finish: your rsc-brain work has no summary yet (${list}). ` +
-    'Call mem_session_summary with that session and a short summary: goal, done, discovered, decided, pending. ' +
+    'Call mem_session_summary with that session and a short summary: goal, done, discovered, decided, pending; and the lists: the lessons you take, what you used, what misled you; empty lists are fine. ' +
     'If nothing in it is worth keeping, call mem_session_end instead. ' +
     'If the work is not finished, say so, carry on, and summarise when it is: this is asked once. ' +
     'Only close sessions this conversation worked in.'

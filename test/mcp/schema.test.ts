@@ -81,6 +81,16 @@ describe('E2: the types an agent may save', () => {
     assert.doesNotMatch(INSTRUCTIONS, /each discovery/)
     assert.doesNotMatch(tool('mem_save').description, /discovery/)
   })
+
+  it('spec learning-memory B3: closing asks for the lists — in the instructions, the close prompt and the summary tool', async () => {
+    const LISTS = /the lessons you take, what you used, what misled you; empty lists are fine/
+    assert.match(INSTRUCTIONS, LISTS)
+    assert.ok(INSTRUCTIONS.length <= 2000, `${INSTRUCTIONS.length} characters`)
+    const { PROMPTS } = await import('../../src/mcp/instructions.ts')
+    assert.match(PROMPTS.find((p) => p.name === 'close_session')?.text({}) ?? '', LISTS)
+    assert.match(tool('mem_session_summary').description, /Empty lists are fine/)
+    assert.ok(tool('mem_rate').writes, 'mem_rate is not listed for a read-only key')
+  })
 })
 
 describe('the operation schema and the domain agree', () => {

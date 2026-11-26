@@ -289,6 +289,10 @@ describe('the connection kit', { skip: skipPg }, () => {
       assert.equal(rem.kind, 'instructions')
       assert.equal(rem.prompt, 'close_session')
       assert.match(String(rem.blocks[0]?.text), /mem_session_summary/)
+      assert.match(
+        String(rem.blocks[0]?.text),
+        /the lessons you take, what you used, what misled you; empty lists are fine/,
+      )
     })
 
     it('?agent= picks one; an unknown agent is refused with the list', async () => {
@@ -649,6 +653,7 @@ describe('the connection kit', { skip: skipPg }, () => {
       const out = JSON.parse(r.stdout) as { decision: string; reason: string }
       assert.equal(out.decision, 'block')
       assert.match(out.reason, /mem_session_summary/)
+      assert.match(out.reason, /the lessons you take, what you used, what misled you; empty lists are fine/)
       assert.ok(out.reason.includes(sid), 'names the session to close')
       // Asked once in this Claude Code session; the next stop lets it go.
       const again = await stop({ RSC_BRAIN_TOKEN: token }, { session_id: 'cc-1', stop_hook_active: false })
