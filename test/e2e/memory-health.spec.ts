@@ -37,11 +37,15 @@ async function signedInAdmin(page: Page, baseURL: string): Promise<void> {
 
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return
+  // The sheet scrolls inside the frame: a tall window shows the whole panel in one picture.
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 1280, height: 2600 })
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
     await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png`, fullPage: true })
   }
   await page.emulateMedia({ colorScheme: 'light' })
+  if (size) await page.setViewportSize(size)
 }
 
 type Health = {
