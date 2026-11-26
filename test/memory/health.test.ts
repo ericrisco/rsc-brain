@@ -53,6 +53,17 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
 
   it('every figure but the most used is the hand count', () => {
     const got = named(health) as Json
+    // Who marked each misleading item and whether it was acted on came after the hand count (usability T2, U-4):
+    // checked on their own, then left out of the comparison with the frozen figures.
+    const mis = got.misleading as Json[]
+    assert.deepEqual(
+      mis.map((x) => [x.state, (x.by as Json)?.name]),
+      [['open', 'Cora']],
+    )
+    for (const x of mis) {
+      delete x.by
+      delete x.state
+    }
     for (const k of Object.keys(expected.health)) {
       if (k === 'mostUsed') continue
       assert.deepEqual(got[k], expected.health[k], k)

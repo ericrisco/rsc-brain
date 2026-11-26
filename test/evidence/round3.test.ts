@@ -80,4 +80,33 @@ describe('review round 3 (spec learning-memory C2, rules 2 and 7)', { skip: skip
     // A curator still reads it.
     assert.equal((await w.call(cur.key, 'GET', `/v1/brains/r3/items/${x}/evidence`)).status, 200)
   })
+
+  it('U-4: a misleading item says who marked it, and turns «corrected» after a correction about it, «forgotten» once forgotten', async () => {
+    const [c1, c2] = [
+      await save({ type: 'fact', title: 'C one', content: 'First claim.' }),
+      await save({ type: 'fact', title: 'C two', content: 'Second claim.' }),
+    ]
+    w.advance(DAY)
+    await misleadingNote(c1, 'Wrong claim one.')
+    await misleadingNote(c2, 'Wrong claim two.')
+    const web = await w.web(cur.id)
+    const fix = await w.callWeb(web, 'POST', '/v1/brains/r3/corrections', {
+      title: 'Right claim',
+      content: 'The first claim is wrong.',
+      entry: c1,
+    })
+    assert.equal(fix.status, 201, fix.text)
+    assert.equal((await w.call(cur.key, 'POST', `/v1/entries/${c2}/forget`, { reason: 'wrong' })).status, 200)
+    const h = await w.callWeb(web, 'GET', '/v1/brains/r3/memory/health')
+    const mis = (h.body.misleading as { id: string; state: string; by: { name: string } }[]).filter((x) =>
+      [c1, c2].includes(x.id),
+    )
+    assert.deepEqual(
+      mis.map((x) => [x.id, x.state, x.by.name]),
+      [
+        [c1, 'corrected', 'Cole'],
+        [c2, 'forgotten', 'Cole'],
+      ],
+    )
+  })
 })

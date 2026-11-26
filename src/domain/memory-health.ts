@@ -32,6 +32,9 @@ export type MemoryHealth = {
     note: string
     at: string
     links: { correct: string; edit: string; forget: string }
+    // Who marked it (the account, and the session or run), and what became of it since (usability T2, U-4).
+    by: { name: string; session: string }
+    state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
   awaitingReview: number
@@ -153,8 +156,13 @@ export async function memoryHealth(
   )
   const misleading = (
     await db.query<Row>(
-      `SELECT e.item_kind, e.item_id, e.note, e.at, coalesce(n.title, g.title) AS title, g.address
+      `SELECT e.item_kind, e.item_id, e.note, e.at, coalesce(n.title, g.title) AS title, g.address, a.name AS by_name,
+              e.evidence_key, n.state AS entry_state,
+              EXISTS (SELECT 1 FROM entries c WHERE c.brain_id = e.brain_id AND c.type = 'correction' AND c.state = 'active'
+                       AND c.created_at >= e.at
+                       AND (c.refs @> ARRAY['entry:' || e.item_id] OR (g.address IS NOT NULL AND c.refs @> ARRAY['page:' || g.address]))) AS corrected
          FROM evidence e
+         JOIN accounts a ON a.id = e.account_id
          LEFT JOIN entries n ON e.item_kind = 'entry' AND n.id = e.item_id
          LEFT JOIN pages g ON e.item_kind = 'page' AND g.id = e.item_id
         WHERE e.brain_id = $1 AND e.fact = 'misleading'
@@ -178,7 +186,18 @@ export async function memoryHealth(
             edit: `${base}/pages/${String(r.address)}`,
             forget: `${base}/pages/${String(r.address)}`,
           }
-    return { kind, id, title: String(r.title ?? ''), note: String(r.note ?? ''), at: iso(r.at), links }
+    const state: 'open' | 'corrected' | 'forgotten' =
+      r.entry_state === 'forgotten' ? 'forgotten' : r.corrected ? 'corrected' : 'open'
+    return {
+      kind,
+      id,
+      title: String(r.title ?? ''),
+      note: String(r.note ?? ''),
+      at: iso(r.at),
+      links,
+      by: { name: String(r.by_name), session: String(r.evidence_key) },
+      state,
+    }
   })
   const expiringSoon = (
     await db.query<Row>(
