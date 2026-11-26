@@ -100,6 +100,17 @@ describe('the permission matrix of tranche 2 (plan §11.X H4)', { skip: skipPg }
         id: string
       }
     ).id
+    // A page of mx, for the reads of a page with a session (round 3, H-4).
+    const made = await w.callWeb(await w.web(cur.id), 'POST', '/v1/brains/mx/wiki/changes', {
+      op: 'create',
+      address: 'runbook',
+      type: 'topic',
+      title: 'Runbook',
+      summary: '',
+      body: 'How to run it.',
+      links: [],
+    })
+    assert.equal(made.status, 201, made.text)
     const k = await w.call(svc.key, 'POST', '/v1/keys/short', {
       writeBrain: 'wb',
       readBrains: ['mx'],
@@ -141,6 +152,71 @@ describe('the permission matrix of tranche 2 (plan §11.X H4)', { skip: skipPg }
     call: (a: Actor) => Promise<[string, string, Json?]>
     want: Record<Actor, number>
   }[] = [
+    // Round 3 (H-4): reads tied to a session of Cole's, and the close with the lists.
+    {
+      what: 'GET a page with a session of Cole’s',
+      call: async () => ['GET', `/v1/brains/mx/pages/runbook?session=${otherSession}`],
+      want: {
+        curator: 404,
+        contributor: 200,
+        reader: 404,
+        outsider: NOT,
+        admin: NOT,
+        revoked: 401,
+        short: 404,
+      },
+    },
+    {
+      what: 'GET an entry with a session of Cole’s',
+      call: async () => ['GET', `/v1/entries/${item}?session=${otherSession}`],
+      want: {
+        curator: 404,
+        contributor: 200,
+        reader: 404,
+        outsider: NOT,
+        admin: NOT,
+        revoked: 401,
+        short: 404,
+      },
+    },
+    {
+      what: 'GET search with its own session (a filter by the session that wrote)',
+      call: async (a) => [
+        'GET',
+        `/v1/search?q=Item&brains=mx${(await shownSession(a)) ? `&session=${await shownSession(a)}` : ''}`,
+      ],
+      want: {
+        curator: 200,
+        contributor: 200,
+        reader: 200,
+        outsider: NOT,
+        admin: NOT,
+        revoked: 401,
+        short: 200,
+      },
+    },
+    {
+      what: 'POST summary with the three lists (its own session; else one of Cole’s)',
+      call: async (a) => [
+        'POST',
+        `/v1/sessions/${(await shownSession(a)) ?? otherSession}/summary`,
+        {
+          content: 'Done.',
+          learnings: [{ title: `Lesson of ${a}`, content: `What ${a} learned.` }],
+          used: [item],
+          misleading: [],
+        },
+      ],
+      want: {
+        curator: 201,
+        contributor: 201,
+        reader: 404,
+        outsider: 404,
+        admin: 404,
+        revoked: 401,
+        short: 404,
+      },
+    },
     {
       what: 'POST ratings (useful, on what its session was shown)',
       call: async (a) => [
@@ -253,7 +329,7 @@ describe('the permission matrix of tranche 2 (plan §11.X H4)', { skip: skipPg }
         const r = await w.call(key[a], m, p, b)
         got[a] = r.status
         // Not a member: the very bytes of a brain that does not exist.
-        if (r.status === 404 && p.includes('/brains/mx/'))
+        if (r.status === 404 && p.includes('/brains/mx/') && (a === 'outsider' || a === 'admin'))
           assert.equal(r.text, await missing(key[a], m, p, b), `${op.what}: ${a}`)
       }
       assert.deepEqual(got, op.want)
@@ -303,6 +379,52 @@ describe('the permission matrix of tranche 2 (plan §11.X H4)', { skip: skipPg }
 
   // The same through MCP: the outcome, as its code.
   const MCP: { tool: string; args: (a: Actor) => Promise<Json>; want: Record<Actor, string> }[] = [
+    // Round 3 (H-4): the same reads tied to a session of Cole's, and the close with the lists.
+    {
+      tool: 'brain_page',
+      args: async () => ({ brain: 'mx', address: 'runbook', session: otherSession }),
+      want: {
+        curator: 'not_found',
+        contributor: 'ok',
+        reader: 'not_found',
+        outsider: 'brain_not_found',
+        admin: 'brain_not_found',
+        revoked: 'http_401',
+        short: 'not_found',
+      },
+    },
+    {
+      tool: 'mem_context',
+      args: async () => ({ brain: 'mx', session: otherSession }),
+      want: {
+        curator: 'not_found',
+        contributor: 'ok',
+        reader: 'not_found',
+        outsider: 'brain_not_found',
+        admin: 'brain_not_found',
+        revoked: 'http_401',
+        short: 'not_found',
+      },
+    },
+    {
+      tool: 'mem_session_summary',
+      args: async (a) => ({
+        session: (await shownSession(a)) ?? otherSession,
+        content: 'Done by MCP.',
+        learnings: [{ title: `MCP lesson of ${a}`, content: `What ${a} learned by MCP.` }],
+        used: [],
+        misleading: [],
+      }),
+      want: {
+        curator: 'ok',
+        contributor: 'ok',
+        reader: 'not_found',
+        outsider: 'not_found',
+        admin: 'not_found',
+        revoked: 'http_401',
+        short: 'not_found',
+      },
+    },
     {
       tool: 'mem_rate',
       args: async (a) => ({
