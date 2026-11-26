@@ -320,6 +320,14 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "work": {
+                "$comment": "Added in rsc-brain 0.9 (spec learning-memory C2). Optional: an older rsc-brain answers without it.",
+                "enum": ["task", "compile", "sleep"]
+              },
+              "evidenceKey": {
+                "$comment": "Added in rsc-brain 0.9: rsc-factory reads it as «this rsc-brain asks each step record for its usage declaration» (C4). Optional: an older rsc-brain answers without it.",
+                "type": "string"
               }
             }
           }
@@ -425,6 +433,13 @@
                 },
                 "createdAt": {
                   "type": "string"
+                },
+                "usedDeclared": {
+                  "$comment": "Added in rsc-brain 0.9 (spec learning-memory C4): the ids its last write declared it used, [] for none. Only for curators (null: nothing declared) and the key or account that declared it; absent otherwise and in an older rsc-brain.",
+                  "type": ["array", "null"],
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -606,6 +621,14 @@
         },
         "ttlMinutes": {
           "type": "integer"
+        },
+        "run": {
+          "$comment": "Added in rsc-brain 0.9 (spec learning-memory C2): the rsc-factory run the step belongs to; a whole run is one session for the evidence.",
+          "type": "string"
+        },
+        "work": {
+          "$comment": "Added in rsc-brain 0.9: task for a step, compile for the brain compiler (it gives no evidence).",
+          "enum": ["task", "compile", "sleep"]
         }
       }
     },
