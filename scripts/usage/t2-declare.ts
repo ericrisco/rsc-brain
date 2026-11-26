@@ -97,8 +97,7 @@ try {
   )
   check(
     'the entry keeps its declaration (usedDeclared), with only what was accepted',
-    JSON.stringify((e.body.entry as { usedDeclared: string[] }).usedDeclared) ===
-      JSON.stringify([ids.a]),
+    JSON.stringify((e.body.entry as { usedDeclared: string[] }).usedDeclared) === JSON.stringify([ids.a]),
   )
   const hidden = await call(rita, 'GET', `/v1/entries/${r.entryId}`, undefined, (b) =>
     Object.keys(b.entry as object).includes('usedDeclared'),
