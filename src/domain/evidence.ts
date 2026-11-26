@@ -115,6 +115,13 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
     [f.itemId, f.brainId],
   )
   if (!item) return out('rejected', 'not found')
+  // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
+  // when the day's slot adds nothing more. A date set by hand still wins (it is read first).
+  if (f.kind === 'entry' && (f.fact === 'used' || f.fact === 'useful'))
+    await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [
+      f.itemId,
+      ctx.clock(),
+    ])
   const done = await db.one('SELECT 1 FROM evidence WHERE item_id = $1 AND fact = $2 AND cause = $3', [
     f.itemId,
     f.fact,

@@ -28,6 +28,7 @@ function entryFields(b: Obj) {
     expiresAt: str(b, 'expiresAt', { max: 40 }),
     sessionId: str(b, 'sessionId', { max: 40 }),
     requestKey: str(b, 'requestKey'),
+    used: strList(b, 'used', { maxItems: 100, maxLen: 40 }),
   })
 }
 

@@ -11,9 +11,12 @@ import { normalize, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
+import { recordFacts } from './evidence.ts'
+import type { Work } from './keys.ts'
 import { lapsesAt } from './lapse.ts'
 import { nearHash } from './near.ts'
 import { dayText, noteWrite, ownsSession, sessionFor, touch } from './sessions.ts'
+import { acceptable, classifyDeclared, NOT_SHOWN } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -46,6 +49,8 @@ export type EntryInput = {
   expiresAt?: string
   sessionId?: string
   requestKey?: string
+  // The entries and pages of the brain this session used (spec learning-memory C4): checked against what was shown.
+  used?: string[]
 }
 
 export type Similar = { entryId: string; title: string; why: 'topic' | 'words' }
@@ -59,7 +64,11 @@ export type Receipt = {
   redactions: number
   topicNote?: string
   similar: Similar[]
+  // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
+  used?: UsedOutcome[]
 }
+
+export type UsedOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
 
 function date(v: string | undefined, field: string): Date | null {
   if (v === undefined) return null
@@ -198,6 +207,8 @@ function canonical(r: Receipt): Receipt {
     similar: r.similar.map((s) => ({ entryId: s.entryId, title: s.title, why: s.why })),
   }
   if (r.topicNote) out.topicNote = r.topicNote
+  if (r.used)
+    out.used = r.used.map((u) => ({ id: u.id, status: u.status, ...(u.reason ? { reason: u.reason } : {}) }))
   return out
 }
 
@@ -267,7 +278,7 @@ async function write(
   brainId: string,
   p: Prepared,
   w: Writer,
-  o: { sessionId?: string; requestKey?: string },
+  o: { sessionId?: string; requestKey?: string; used?: string[] },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -282,7 +293,7 @@ async function write(
       )
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
-    requestHash = sha(JSON.stringify([brainId, p, w.onBehalfId, o.sessionId ?? null]))
+    requestHash = sha(JSON.stringify([brainId, p, w.onBehalfId, o.sessionId ?? null, o.used ?? null]))
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -457,6 +468,9 @@ async function write(
     sessionId,
   ])
   if (ek) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
+  // The declaration of this write, kept with the entry (null: none; empty: «I used nothing»), then counted.
+  await db.query('UPDATE entries SET used_declared = $2 WHERE id = $1', [receipt.entryId, o.used ?? null])
+  if (o.used !== undefined) receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
   receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
@@ -517,10 +531,80 @@ export async function saveEntry(ctx: Ctx, slug: string, input: EntryInput): Prom
   })
 }
 
-const compactO = (i: { sessionId?: string; requestKey?: string }) => ({
+const compactO = (i: { sessionId?: string; requestKey?: string; used?: string[] }) => ({
   ...(i.sessionId !== undefined ? { sessionId: i.sessionId } : {}),
   ...(i.requestKey !== undefined ? { requestKey: i.requestKey } : {}),
+  ...(i.used !== undefined ? { used: i.used } : {}),
 })
+
+// A usage declaration made when saving (spec learning-memory C4, C2): each id checked against what was shown to this
+// account in the session (or the 24 hours before it opened), then counted through the one door of the evidence.
+async function declareUse(
+  ctx: Ctx,
+  db: Db,
+  brainId: string,
+  sessionId: string,
+  used: string[],
+  receipt: Receipt,
+): Promise<UsedOutcome[]> {
+  const s = (await db.one('SELECT id, evidence_key, work, opened_at, closed_at FROM sessions WHERE id = $1', [
+    sessionId,
+  ])) as Row
+  const ids = [...new Set(used)]
+  const shown = await acceptable(
+    db,
+    {
+      brainId,
+      accountId: ctx.who.accountId,
+      openedAt: s.opened_at as Date,
+      closedAt: (s.closed_at as Date) ?? null,
+    },
+    ids,
+  )
+  const written = new Set(
+    (
+      await db.query<{ item_id: string }>(
+        'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
+        [brainId, s.evidence_key, ids],
+      )
+    ).map((r) => r.item_id),
+  )
+  const c = classifyDeclared(ids, { acceptable: shown, written, work: String(s.work) })
+  const kinds = new Map(
+    (
+      await db.query<{ id: string; kind: 'entry' | 'page' }>(
+        `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[])
+         UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
+        [brainId, c.counted],
+      )
+    ).map((r) => [r.id, r.kind]),
+  )
+  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
+  const facts = c.counted
+    .filter((id) => kinds.has(id))
+    .map((id) => ({
+      brainId,
+      kind: kinds.get(id) as 'entry' | 'page',
+      itemId: id,
+      fact: 'used' as const,
+      session,
+      cause: `save:${receipt.entryId}:${receipt.revision}`,
+    }))
+  const outcomes = new Map((await recordFacts(db, ctx, facts)).map((o) => [o.itemId, o]))
+  const reasons = new Map([...c.rejected, ...c.noEvidence].map((x) => [x.id, x]))
+  return ids.map((id): UsedOutcome => {
+    const o = outcomes.get(id)
+    if (o) return { id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) }
+    const r = reasons.get(id)
+    if (r)
+      return {
+        id,
+        status: c.rejected.some((x) => x.id === id) ? 'rejected' : 'no_evidence',
+        reason: r.reason,
+      }
+    return { id, status: 'rejected', reason: NOT_SHOWN }
+  })
+}
 
 // A person's correction written in the web, inside a transaction the caller holds: a curator returning
 // a wiki proposal leaves the reason as a correction for the agent that proposed (spec B2 «Devolver»); so does
@@ -665,7 +749,15 @@ export type Entry = {
   compiled: boolean
   createdAt: string
   updatedAt: string
+  // The usage declaration of its last write (spec learning-memory C4): only for the curators and its writer (rule 7).
+  usedDeclared?: string[] | null
 }
+
+// Who may see what an entry declared it used (pack rule 7, analyze H5): the curators, and the account that wrote it.
+export const usedFor = (r: Row, role: string, accountId: string): { usedDeclared?: string[] | null } =>
+  role === 'curator' || r.author_id === accountId
+    ? { usedDeclared: (r.used_declared as string[] | null) ?? null }
+    : {}
 
 const iso = (v: unknown) => (v == null ? null : (v as Date).toISOString())
 
@@ -890,7 +982,7 @@ export async function getEntry(
   })
   if (row.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const entry = withByline(
-    { ...entryOf(row), lapsesAt: iso(row.lapses_at) },
+    { ...entryOf(row), lapsesAt: iso(row.lapses_at), ...usedFor(row, role, ctx.who.accountId) },
     (await bylines(ctx.db, [id])).get(id),
   )
   const relations = row.state === 'purged' ? [] : await relationsOf(ctx.db, id, role === 'curator')
