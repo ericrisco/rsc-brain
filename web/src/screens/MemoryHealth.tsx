@@ -44,6 +44,7 @@ export type MemoryHealth = {
     kind: 'entry' | 'page'
     id: string
     title: string
+    address?: string
     note: string
     at: string
     links: { correct: string; edit: string; forget: string }

@@ -1875,7 +1875,7 @@ const HAND: Record<string, Op> = {
     reply: {
       type: 'object',
       description:
-        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links; expiringSoon[]; awaitingReview; candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
+        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview; candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
     },
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {

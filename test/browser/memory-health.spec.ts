@@ -90,6 +90,20 @@ test('an item acted on says so instead of offering the links again', async ({ pa
   await expect(done.getByRole('link', { name: /^Correct:/ })).toHaveCount(0)
 })
 
+// Closing review T2-R4: a page that misled opens the page itself, not a journal entry.
+test('a page that misled opens the page, at how agents rated it', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in', { memory: 'much-data' })
+  await page.goto(M)
+  const link = page
+    .getByRole('region', { name: 'What misled agents' })
+    .getByRole('link', { name: 'Retention', exact: true })
+  await expect(link).toHaveAttribute('href', '/b/growth/pages/audience/retention#evidence')
+  await link.click()
+  await expect(page).toHaveURL(/\/b\/growth\/pages\/audience\/retention#evidence$/)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByText('Page not found')).toHaveCount(0)
+})
+
 test('an entry says how agents rated it; Memory use links to it', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto(M)

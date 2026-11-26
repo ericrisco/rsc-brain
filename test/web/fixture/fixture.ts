@@ -2909,20 +2909,42 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           for: i === 0 ? '2.00' : '1.50',
           against: '1.25',
         })),
-    misleading: misled.map((e, i) => ({
-      kind: 'entry' as const,
-      id: e.id,
-      title: e.title,
-      note: i === 0 ? 'This is out of date since October.' : `Misleading note ${i + 1}.`,
-      at: new Date(Date.now() - (i + 1) * DAY).toISOString(),
-      links: {
-        correct: `/b/${slug}/journal/correct?entry=${e.id}`,
-        edit: `/b/${slug}/journal/entries/${e.id}`,
-        forget: `/b/${slug}/journal/entries/${e.id}`,
-      },
-      by: { name: 'Cole', session: 'ses_fixture_c' },
-      state: i === 1 ? ('corrected' as const) : ('open' as const),
-    })),
+    misleading: [
+      ...misled.map((e, i) => ({
+        kind: 'entry' as const,
+        id: e.id,
+        title: e.title,
+        note: i === 0 ? 'This is out of date since October.' : `Misleading note ${i + 1}.`,
+        at: new Date(Date.now() - (i + 1) * DAY).toISOString(),
+        links: {
+          correct: `/b/${slug}/journal/correct?entry=${e.id}`,
+          edit: `/b/${slug}/journal/entries/${e.id}`,
+          forget: `/b/${slug}/journal/entries/${e.id}`,
+        },
+        by: { name: 'Cole', session: 'ses_fixture_c' },
+        state: i === 1 ? ('corrected' as const) : ('open' as const),
+      })),
+      // A page that misled (closing review T2-R4).
+      ...(many
+        ? [
+            {
+              kind: 'page' as const,
+              id: 'pg_fixture_retention',
+              title: 'Retention',
+              address: 'audience/retention',
+              note: 'The retention page still says 30 days.',
+              at: new Date(Date.now() - 40 * DAY).toISOString(),
+              links: {
+                correct: `/b/${slug}/journal/correct?page=${encodeURIComponent('audience/retention')}`,
+                edit: `/b/${slug}/pages/audience/retention`,
+                forget: `/b/${slug}/pages/audience/retention`,
+              },
+              by: { name: 'Cole', session: 'ses_fixture_c' },
+              state: 'open' as const,
+            },
+          ]
+        : []),
+    ],
     expiringSoon: empty
       ? []
       : live.slice(1, 2).map((e) => ({
