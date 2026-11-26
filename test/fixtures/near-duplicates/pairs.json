@@ -1,0 +1,1415 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "id": "p001",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Retry the flaky upload test",
+        "content": "Run the upload test twice before calling it broken; the first run warms the cache."
+      },
+      "b": {
+        "title": "retry the flaky upload test.",
+        "content": "- Run the upload test twice before calling it broken;  the first run warms the cache"
+      }
+    },
+    {
+      "id": "p002",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Use UTC in every log line",
+        "content": "All services write timestamps in UTC, so traces from different regions line up."
+      },
+      "b": {
+        "title": "USE UTC IN EVERY LOG LINE",
+        "content": "All services write timestamps in UTC so traces from different regions line up."
+      }
+    },
+    {
+      "id": "p003",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "El servidor de staging se reinicia cada noche",
+        "content": "A las 03:00 se reinicia el servidor de staging y se pierden las sesiones abiertas."
+      },
+      "b": {
+        "title": "El servidor de staging se reinicia cada noche.",
+        "content": "* A las 03:00 se reinicia el servidor de staging, y se pierden las sesiones abiertas"
+      }
+    },
+    {
+      "id": "p004",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Invoice export lives in the admin menu",
+        "content": "The CSV export of invoices is under Admin, Billing, Export."
+      },
+      "b": {
+        "title": "Invoice export lives in the admin menu",
+        "content": "The CSV export of invoices is under Admin  Billing  Export"
+      }
+    },
+    {
+      "id": "p005",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Rebuilt the search index",
+        "content": "Dropped and rebuilt the search index after the schema change; it took four minutes."
+      },
+      "b": {
+        "title": "rebuilt the search index",
+        "content": "1. Dropped and rebuilt the search index after the schema change - it took four minutes."
+      }
+    },
+    {
+      "id": "p006",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Las migraciones largas necesitan un lock timeout",
+        "content": "Sin lock_timeout, una migración que espera un bloqueo deja colgadas todas las consultas detrás."
+      },
+      "b": {
+        "title": "las migraciones largas necesitan un lock timeout",
+        "content": "Sin lock_timeout una migración que espera un bloqueo deja colgadas todas las consultas detrás!"
+      }
+    },
+    {
+      "id": "p007",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Feature flags live in the config service",
+        "content": "We keep feature flags in the config service, not in environment variables."
+      },
+      "b": {
+        "title": "Feature Flags Live In The Config Service",
+        "content": "• We keep feature flags in the config service, not in environment variables."
+      }
+    },
+    {
+      "id": "p008",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "The mobile app reads the same API as the web",
+        "content": "There is no separate backend for the mobile app: it calls the public API."
+      },
+      "b": {
+        "title": "The mobile app reads the same API as the web.",
+        "content": "There is no separate backend for the mobile app -- it calls the public API"
+      }
+    },
+    {
+      "id": "p009",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Contacto de soporte del proveedor de correo",
+        "content": "Para incidencias de entrega, escribir al soporte del proveedor desde la cuenta de facturación."
+      },
+      "b": {
+        "title": "Contacto de soporte del proveedor de correo:",
+        "content": "Para incidencias de entrega escribir al soporte del proveedor desde la cuenta de facturación"
+      }
+    },
+    {
+      "id": "p010",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": "normalized-equal",
+      "a": {
+        "title": "Rotated the deploy key",
+        "content": "Rotated the deploy key of the main repository and updated the CI secret."
+      },
+      "b": {
+        "title": "Rotated the deploy key...",
+        "content": "Rotated the deploy key of the main repository, and updated the CI secret."
+      }
+    },
+    {
+      "id": "p011",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Close database connections in tests",
+        "content": "Tests that leave database connections open make the suite hang at the end; close the pool in an after hook."
+      },
+      "b": {
+        "title": "Tests must close their database pool",
+        "content": "If a test leaves the database connections open, the suite hangs when it finishes; close the pool in the after hook."
+      }
+    },
+    {
+      "id": "p012",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Prices are stored in cents",
+        "content": "We store every price as an integer number of cents to avoid rounding errors."
+      },
+      "b": {
+        "title": "Store prices as integer cents",
+        "content": "Every price is kept as an integer amount of cents so that rounding errors cannot happen."
+      }
+    },
+    {
+      "id": "p013",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The cron runs in the server time zone",
+        "content": "Scheduled jobs use the time zone of the server, which is Europe/Madrid, not UTC."
+      },
+      "b": {
+        "title": "Scheduled jobs follow the server time zone",
+        "content": "The cron jobs run in the server time zone (Europe/Madrid), not in UTC."
+      }
+    },
+    {
+      "id": "p014",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Design files are in the shared drive",
+        "content": "The latest design files for the landing page are in the shared drive under Marketing."
+      },
+      "b": {
+        "title": "Landing page designs: shared drive",
+        "content": "You can find the most recent landing page design files in the shared drive, inside Marketing."
+      }
+    },
+    {
+      "id": "p015",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Cleared the CDN cache after the release",
+        "content": "After publishing the release I purged the CDN cache so the new assets load."
+      },
+      "b": {
+        "title": "Purged the CDN cache once the release was out",
+        "content": "Once the release was published I cleared the CDN cache so that the new assets are served."
+      }
+    },
+    {
+      "id": "p016",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los webhooks llegan duplicados",
+        "content": "El proveedor de pagos a veces envía el mismo webhook dos veces; hay que guardar el id del evento y descartar los repetidos."
+      },
+      "b": {
+        "title": "Webhooks de pagos repetidos",
+        "content": "A veces el proveedor de pagos manda dos veces el mismo webhook, así que guardamos el id del evento y descartamos los repetidos."
+      }
+    },
+    {
+      "id": "p017",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Elegimos PostgreSQL para las colas",
+        "content": "Las colas de trabajos usan una tabla de PostgreSQL con SKIP LOCKED en lugar de un broker aparte."
+      },
+      "b": {
+        "title": "Colas de trabajos en PostgreSQL",
+        "content": "En lugar de un broker aparte, las colas de trabajos van en una tabla de PostgreSQL con SKIP LOCKED."
+      }
+    },
+    {
+      "id": "p018",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El cliente principal factura en euros",
+        "content": "Toda la facturación del cliente principal se hace en euros, aunque la empresa esté en Suiza."
+      },
+      "b": {
+        "title": "Facturación del cliente principal en euros",
+        "content": "Aunque la empresa está en Suiza, el cliente principal factura todo en euros."
+      }
+    },
+    {
+      "id": "p019",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Reunión semanal con el equipo de datos",
+        "content": "Los martes por la mañana hay reunión con el equipo de datos para revisar los informes."
+      },
+      "b": {
+        "title": "Revisión de informes con datos los martes",
+        "content": "Cada martes por la mañana nos reunimos con el equipo de datos para revisar los informes."
+      }
+    },
+    {
+      "id": "p020",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Actualicé las dependencias del frontend",
+        "content": "Subí las dependencias del frontend a sus últimas versiones menores y pasé todos los tests."
+      },
+      "b": {
+        "title": "Dependencias del frontend actualizadas",
+        "content": "He actualizado las dependencias del frontend a las últimas versiones menores y todos los tests pasan."
+      }
+    },
+    {
+      "id": "p021",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Escape user input in search queries",
+        "content": "Raw user input in the search query broke the parser on quotes; it must be escaped before building the query."
+      },
+      "b": {
+        "title": "Search queries need escaped user input",
+        "content": "The query parser broke on quotes because the user input went in raw; escape it before you build the query."
+      }
+    },
+    {
+      "id": "p022",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "One repository per service",
+        "content": "Each service has its own repository; shared code goes into a versioned package."
+      },
+      "b": {
+        "title": "Every service gets its own repo",
+        "content": "We keep one repository for each service and put shared code in a versioned package."
+      }
+    },
+    {
+      "id": "p023",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The staging database is a nightly copy of production",
+        "content": "Staging uses a copy of the production database taken every night, with emails scrambled."
+      },
+      "b": {
+        "title": "Staging data comes from production every night",
+        "content": "Every night the production database is copied to staging, and the emails are scrambled."
+      }
+    },
+    {
+      "id": "p024",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Ask Marta before touching the billing module",
+        "content": "Marta owns the billing module and wants to review any change to it."
+      },
+      "b": {
+        "title": "Billing module changes go through Marta",
+        "content": "Any change to the billing module should be reviewed by Marta, who owns it."
+      }
+    },
+    {
+      "id": "p025",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Fixed the broken link in the onboarding email",
+        "content": "The onboarding email pointed to an old help page; I changed the link to the new guide."
+      },
+      "b": {
+        "title": "Onboarding email link updated",
+        "content": "I replaced the link in the onboarding email, which pointed to an old help page, with the new guide."
+      }
+    },
+    {
+      "id": "p026",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los PDFs grandes agotan la memoria del worker",
+        "content": "Procesar PDFs de más de cien páginas en memoria tumba el worker; hay que leerlos por páginas."
+      },
+      "b": {
+        "title": "Leer los PDFs grandes por páginas",
+        "content": "El worker se queda sin memoria si procesa en memoria PDFs de más de cien páginas; hay que leerlos página a página."
+      }
+    },
+    {
+      "id": "p027",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Las ramas se fusionan con squash",
+        "content": "Todas las pull requests se fusionan con squash para que main tenga un commit por cambio."
+      },
+      "b": {
+        "title": "Fusionar las pull requests con squash",
+        "content": "Para que main tenga un commit por cambio, cada pull request se fusiona con squash."
+      }
+    },
+    {
+      "id": "p028",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El almacén cierra en agosto",
+        "content": "El almacén de Valencia no envía pedidos durante agosto."
+      },
+      "b": {
+        "title": "Sin envíos del almacén en agosto",
+        "content": "Durante el mes de agosto el almacén de Valencia no hace envíos de pedidos."
+      }
+    },
+    {
+      "id": "p029",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Las credenciales de la API de mapas están en el gestor",
+        "content": "La clave de la API de mapas se guarda en el gestor de secretos del equipo, en la carpeta de integraciones."
+      },
+      "b": {
+        "title": "Clave de la API de mapas en el gestor de secretos",
+        "content": "En el gestor de secretos del equipo, carpeta de integraciones, está la clave de la API de mapas."
+      }
+    },
+    {
+      "id": "p030",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Migré los usuarios antiguos al nuevo plan",
+        "content": "Pasé a todos los usuarios del plan antiguo al plan nuevo sin cambiarles el precio."
+      },
+      "b": {
+        "title": "Usuarios del plan antiguo migrados",
+        "content": "Todos los usuarios que estaban en el plan antiguo están ya en el plan nuevo, con el mismo precio."
+      }
+    },
+    {
+      "id": "p031",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Pagination needs a stable sort key",
+        "content": "Paginating by created_at alone skipped rows created in the same millisecond; add the id as a tie-breaker."
+      },
+      "b": {
+        "title": "Add a tie-breaker to paginated queries",
+        "content": "Rows created in the same millisecond were skipped when paginating only by created_at; use the id as a tie-breaker."
+      }
+    },
+    {
+      "id": "p032",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Errors are reported with a code and a hint",
+        "content": "Every API error carries a stable code and a sentence that says how to proceed."
+      },
+      "b": {
+        "title": "API errors have a code and a way forward",
+        "content": "Each error the API returns has a stable code plus a sentence telling the client how to proceed."
+      }
+    },
+    {
+      "id": "p033",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Support works from 9 to 18 on weekdays",
+        "content": "The support team answers tickets on weekdays between 9:00 and 18:00 Madrid time."
+      },
+      "b": {
+        "title": "Support hours are weekdays 9 to 18",
+        "content": "Tickets are answered by support on weekdays from 9:00 to 18:00, Madrid time."
+      }
+    },
+    {
+      "id": "p034",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The style guide prefers short sentences",
+        "content": "Our writing style guide asks for short sentences and active voice in all customer emails."
+      },
+      "b": {
+        "title": "Short sentences in customer emails",
+        "content": "In customer emails the style guide wants short sentences written in the active voice."
+      }
+    },
+    {
+      "id": "p035",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Added an index on orders by customer",
+        "content": "Created an index on orders(customer_id) because the customer page was doing a full scan."
+      },
+      "b": {
+        "title": "Index on orders.customer_id created",
+        "content": "The customer page did a full scan of orders, so I added an index on orders(customer_id)."
+      }
+    },
+    {
+      "id": "p036",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El correo de bienvenida va a spam sin DKIM",
+        "content": "Mientras no configuramos DKIM, los correos de bienvenida acababan en la carpeta de spam."
+      },
+      "b": {
+        "title": "Sin DKIM los correos acaban en spam",
+        "content": "Los correos de bienvenida iban a spam hasta que configuramos DKIM en el dominio."
+      }
+    },
+    {
+      "id": "p037",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los textos de la web se traducen con un archivo por idioma",
+        "content": "Cada idioma de la web tiene su propio archivo de textos; nada se traduce en el código."
+      },
+      "b": {
+        "title": "Un archivo de textos por idioma",
+        "content": "Los textos de la web están en un archivo por idioma y ninguno se traduce dentro del código."
+      }
+    },
+    {
+      "id": "p038",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "La tienda online acepta Bizum",
+        "content": "Desde este trimestre la tienda online acepta pagos con Bizum además de tarjeta."
+      },
+      "b": {
+        "title": "Pagos con Bizum en la tienda",
+        "content": "Además de con tarjeta, la tienda online acepta Bizum desde este trimestre."
+      }
+    },
+    {
+      "id": "p039",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Pedir acceso al panel de analítica a Jorge",
+        "content": "Jorge da de alta a la gente en el panel de analítica; hay que escribirle con el correo de empresa."
+      },
+      "b": {
+        "title": "Acceso a analítica: escribir a Jorge",
+        "content": "Para entrar en el panel de analítica hay que escribir a Jorge desde el correo de empresa."
+      }
+    },
+    {
+      "id": "p040",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Revisé los permisos del bucket de imágenes",
+        "content": "Comprobé que el bucket de imágenes no es público y quité el acceso de lectura anónimo."
+      },
+      "b": {
+        "title": "Bucket de imágenes ya no es público",
+        "content": "He quitado el acceso de lectura anónimo del bucket de imágenes después de comprobar sus permisos."
+      }
+    },
+    {
+      "id": "p041",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Time out calls to the shipping API",
+        "content": "The shipping API sometimes hangs for minutes; every call needs a timeout and a retry."
+      },
+      "b": {
+        "title": "The shipping API hangs: use timeouts",
+        "content": "Calls to the shipping API can hang for minutes, so each one needs a timeout and a retry."
+      }
+    },
+    {
+      "id": "p042",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Customer data stays in the EU region",
+        "content": "All customer data is stored in the EU region of the cloud provider, backups included."
+      },
+      "b": {
+        "title": "Keep customer data in the EU",
+        "content": "We store every piece of customer data, including backups, in the cloud provider EU region."
+      }
+    },
+    {
+      "id": "p043",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The warehouse API returns stock per location",
+        "content": "Stock from the warehouse API comes broken down by location, not as one total."
+      },
+      "b": {
+        "title": "Warehouse stock is per location",
+        "content": "The warehouse API gives stock split by location rather than as a single total."
+      }
+    },
+    {
+      "id": "p044",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The demo account resets on Mondays",
+        "content": "The public demo account is wiped and filled with sample data every Monday morning."
+      },
+      "b": {
+        "title": "Demo account is wiped every Monday",
+        "content": "Every Monday morning the public demo account is reset and refilled with sample data."
+      }
+    },
+    {
+      "id": "p045",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Disabled the old signup form",
+        "content": "Turned off the old signup form and redirected its URL to the new one."
+      },
+      "b": {
+        "title": "Old signup form turned off",
+        "content": "The old signup form is disabled now and its URL redirects to the new form."
+      }
+    },
+    {
+      "id": "p046",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Las imágenes sin tamaño mueven la página",
+        "content": "Las imágenes sin ancho y alto declarados hacían saltar el contenido al cargar; hay que fijar sus dimensiones."
+      },
+      "b": {
+        "title": "Fijar el tamaño de las imágenes",
+        "content": "El contenido saltaba al cargar porque las imágenes no declaraban ancho y alto; hay que fijarles las dimensiones."
+      }
+    },
+    {
+      "id": "p047",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los logs se guardan treinta días",
+        "content": "Guardamos los logs de aplicación durante treinta días y después se borran solos."
+      },
+      "b": {
+        "title": "Retención de logs de treinta días",
+        "content": "Los logs de la aplicación se conservan treinta días y luego se eliminan automáticamente."
+      }
+    },
+    {
+      "id": "p048",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El proveedor de SMS no llega a Andorra",
+        "content": "Los SMS de verificación no se entregan a números de Andorra con el proveedor actual."
+      },
+      "b": {
+        "title": "Sin SMS a números de Andorra",
+        "content": "Con el proveedor actual, los SMS de verificación no llegan a los números de Andorra."
+      }
+    },
+    {
+      "id": "p049",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El contrato con la agencia vence en marzo",
+        "content": "El contrato de mantenimiento con la agencia de diseño vence en marzo y hay que decidir si se renueva."
+      },
+      "b": {
+        "title": "Renovación del contrato de la agencia en marzo",
+        "content": "En marzo vence el contrato de mantenimiento con la agencia de diseño; hay que decidir la renovación."
+      }
+    },
+    {
+      "id": "p050",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Configuré las alertas de disco",
+        "content": "Añadí una alerta cuando el disco del servidor de base de datos pasa del ochenta por ciento."
+      },
+      "b": {
+        "title": "Alerta de disco del servidor de base de datos",
+        "content": "Ahora salta una alerta si el disco del servidor de base de datos supera el ochenta por ciento."
+      }
+    },
+    {
+      "id": "p051",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "number",
+      "a": {
+        "title": "API rate limit per key",
+        "content": "The public API allows 100 requests per minute for each key."
+      },
+      "b": {
+        "title": "API rate limit per key",
+        "content": "The public API allows 1000 requests per minute for each key."
+      }
+    },
+    {
+      "id": "p052",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "number",
+      "a": {
+        "title": "Backup retention",
+        "content": "Database backups are kept for 14 days and then deleted."
+      },
+      "b": {
+        "title": "Backup retention",
+        "content": "Database backups are kept for 30 days and then deleted."
+      }
+    },
+    {
+      "id": "p053",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "number",
+      "a": {
+        "title": "Caducidad de la sesión web",
+        "content": "La sesión de la web caduca a los 15 minutos sin actividad."
+      },
+      "b": {
+        "title": "Caducidad de la sesión web",
+        "content": "La sesión de la web caduca a los 45 minutos sin actividad."
+      }
+    },
+    {
+      "id": "p054",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "number",
+      "a": {
+        "title": "Worker pool size on the build machine",
+        "content": "The build machine is fastest with the worker pool set to 4 threads."
+      },
+      "b": {
+        "title": "Worker pool size on the build machine",
+        "content": "The build machine is fastest with the worker pool set to 8 threads."
+      }
+    },
+    {
+      "id": "p055",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "version",
+      "a": {
+        "title": "Pin the pg driver",
+        "content": "Pin the pg driver to 8.11.3; newer releases change how dates are parsed."
+      },
+      "b": {
+        "title": "Pin the pg driver",
+        "content": "Pin the pg driver to 8.12.0; newer releases change how dates are parsed."
+      }
+    },
+    {
+      "id": "p056",
+      "type": "step",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "version",
+      "a": {
+        "title": "Imagen base del despliegue",
+        "content": "El despliegue usa ahora la imagen node:22.4-alpine en todos los entornos."
+      },
+      "b": {
+        "title": "Imagen base del despliegue",
+        "content": "El despliegue usa ahora la imagen node:22.11-alpine en todos los entornos."
+      }
+    },
+    {
+      "id": "p057",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "version",
+      "a": {
+        "title": "Linter version for the monorepo",
+        "content": "The monorepo lints with biome v2.6 and the old config file is gone."
+      },
+      "b": {
+        "title": "Linter version for the monorepo",
+        "content": "The monorepo lints with biome v2.4 and the old config file is gone."
+      }
+    },
+    {
+      "id": "p058",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "negation",
+      "a": {
+        "title": "Migrations and the deploy transaction",
+        "content": "Run the migrations inside the deploy transaction so a failure rolls everything back."
+      },
+      "b": {
+        "title": "Migrations and the deploy transaction",
+        "content": "Do not run the migrations inside the deploy transaction so a failure rolls everything back."
+      }
+    },
+    {
+      "id": "p059",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "negation",
+      "a": {
+        "title": "Tests de navegador en CI",
+        "content": "Los tests de navegador se ejecutan en CI en cada pull request."
+      },
+      "b": {
+        "title": "Tests de navegador en CI",
+        "content": "Los tests de navegador no se ejecutan en CI en cada pull request."
+      }
+    },
+    {
+      "id": "p060",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "decisive",
+      "decisive": "negation",
+      "a": {
+        "title": "Cache sharing between workers",
+        "content": "The image cache is shared between workers on the same host."
+      },
+      "b": {
+        "title": "Cache sharing between workers",
+        "content": "The image cache is never shared between workers on the same host."
+      }
+    },
+    {
+      "id": "p061",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "How we deploy",
+        "content": "Deploys are blue-green: the new version starts next to the old one and traffic switches at once."
+      },
+      "b": {
+        "title": "Deploy order",
+        "content": "Each deploy runs the database migrations first and only then restarts the application servers."
+      }
+    },
+    {
+      "id": "p062",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Flaky end-to-end tests",
+        "content": "Most flaky end-to-end tests came from animations; disabling them in test mode fixed it."
+      },
+      "b": {
+        "title": "Flaky end-to-end tests",
+        "content": "The end-to-end tests failed at random because two of them shared the same test user."
+      }
+    },
+    {
+      "id": "p063",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Facturas a clientes de Canarias",
+        "content": "Las facturas a clientes de Canarias no llevan IVA sino IGIC."
+      },
+      "b": {
+        "title": "Facturas a clientes de Canarias",
+        "content": "Los clientes de Canarias reciben la factura en papel además de por correo."
+      }
+    },
+    {
+      "id": "p064",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Onboarding of new developers",
+        "content": "New developers get a laptop with the dev tools preinstalled on their first day."
+      },
+      "b": {
+        "title": "Onboarding of new developers",
+        "content": "New developers pair with a senior colleague during their first two weeks."
+      }
+    },
+    {
+      "id": "p065",
+      "type": "step",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Trabajo en el buscador",
+        "content": "Añadí sinónimos al buscador para que «zapatilla» encuentre «deportiva»."
+      },
+      "b": {
+        "title": "Trabajo en el buscador",
+        "content": "Corregí el orden del buscador para que los productos agotados salgan al final."
+      }
+    },
+    {
+      "id": "p066",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Email deliverability",
+        "content": "Sending from a fresh domain landed in spam until we warmed it up for two weeks."
+      },
+      "b": {
+        "title": "Email deliverability",
+        "content": "Messages with only an image and no text were filtered as spam by most providers."
+      }
+    },
+    {
+      "id": "p067",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Autenticación de la API",
+        "content": "La API se autentica con tokens de portador que caducan a los noventa días."
+      },
+      "b": {
+        "title": "Autenticación de la API",
+        "content": "La API rechaza cualquier token enviado como parámetro de la URL."
+      }
+    },
+    {
+      "id": "p068",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "The mobile app release cycle",
+        "content": "The mobile app ships a new version every second Thursday."
+      },
+      "b": {
+        "title": "The mobile app release cycle",
+        "content": "Mobile releases need the approval of the product owner before they are submitted."
+      }
+    },
+    {
+      "id": "p069",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Oficina de Barcelona",
+        "content": "La oficina de Barcelona abre a las ocho y la llave la tiene recepción."
+      },
+      "b": {
+        "title": "Oficina de Barcelona",
+        "content": "En la oficina de Barcelona hay una sala reservada para llamadas con clientes."
+      }
+    },
+    {
+      "id": "p070",
+      "type": "step",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Work on the checkout page",
+        "content": "Moved the coupon field below the order summary on the checkout page."
+      },
+      "b": {
+        "title": "Work on the checkout page",
+        "content": "Fixed the checkout page so the shipping cost updates when the country changes."
+      }
+    },
+    {
+      "id": "p071",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Use transactions for multi-row updates",
+        "content": "Updating the order and its lines in two statements left half-written orders after a crash."
+      },
+      "b": {
+        "title": "Customers read the FAQ before writing",
+        "content": "Most support tickets dropped after the FAQ link was added to the contact form."
+      }
+    },
+    {
+      "id": "p072",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "The design system uses an 8 pixel grid",
+        "content": "Spacing in every component is a multiple of eight pixels."
+      },
+      "b": {
+        "title": "Refunds are approved by finance",
+        "content": "Any refund above the order value needs the approval of the finance team."
+      }
+    },
+    {
+      "id": "p073",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "The office printer is on the second floor",
+        "content": "There is a single printer, next to the meeting room on the second floor."
+      },
+      "b": {
+        "title": "The search service is written in Go",
+        "content": "The search service is a separate Go program that the API calls over HTTP."
+      }
+    },
+    {
+      "id": "p074",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Holiday calendar for the team",
+        "content": "The shared calendar lists the holidays of each person on the team."
+      },
+      "b": {
+        "title": "Logo files for partners",
+        "content": "Partners who ask for our logo get the press kit, not the source files."
+      }
+    },
+    {
+      "id": "p075",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Wrote the release notes for the app",
+        "content": "Drafted the release notes of the mobile app and sent them to the product owner."
+      },
+      "b": {
+        "title": "Renewed the TLS certificate",
+        "content": "Renewed the TLS certificate of the status page by hand because the automatic renewal failed."
+      }
+    },
+    {
+      "id": "p076",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Los usuarios no encuentran el botón de exportar",
+        "content": "En las pruebas de usabilidad nadie encontró el botón de exportar escondido en el menú."
+      },
+      "b": {
+        "title": "El caché del navegador guarda el JavaScript viejo",
+        "content": "Tras cada despliegue algunos usuarios veían errores porque el navegador servía el JavaScript anterior."
+      }
+    },
+    {
+      "id": "p077",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Las reuniones de equipo duran treinta minutos",
+        "content": "Ninguna reunión interna pasa de media hora salvo la planificación trimestral."
+      },
+      "b": {
+        "title": "Los proveedores se pagan a sesenta días",
+        "content": "Todas las facturas de proveedores se pagan a sesenta días de la fecha de emisión."
+      }
+    },
+    {
+      "id": "p078",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "La web recibe más visitas los lunes",
+        "content": "El tráfico de la web sube los lunes por la mañana por el boletín semanal."
+      },
+      "b": {
+        "title": "El almacén usa lectores de código de barras",
+        "content": "Cada pedido se comprueba en el almacén con un lector de código de barras antes de salir."
+      }
+    },
+    {
+      "id": "p079",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Contraseña de la wifi de invitados",
+        "content": "La contraseña de la wifi de invitados la cambia recepción cada mes."
+      },
+      "b": {
+        "title": "Material para la feria de mayo",
+        "content": "Para la feria de mayo hay que preparar folletos, una pantalla y muestras de producto."
+      }
+    },
+    {
+      "id": "p080",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Limpié las ramas antiguas del repositorio",
+        "content": "Borré las ramas fusionadas hace más de seis meses en el repositorio principal."
+      },
+      "b": {
+        "title": "Envié el informe mensual a dirección",
+        "content": "Mandé a dirección el informe de ventas del mes con los gráficos por región."
+      }
+    },
+    {
+      "id": "p081",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Large CSV imports need streaming",
+        "content": "Loading a whole CSV file into memory crashed the import for files above a few hundred megabytes."
+      },
+      "b": {
+        "title": "Users skip long onboarding tours",
+        "content": "Analytics show that almost nobody finishes an onboarding tour longer than three screens."
+      }
+    },
+    {
+      "id": "p082",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "All dates in the API are ISO 8601",
+        "content": "The API accepts and returns dates only in ISO 8601 format with a time zone."
+      },
+      "b": {
+        "title": "Interns get a mentor",
+        "content": "Every intern is assigned a mentor from another team for the whole internship."
+      }
+    },
+    {
+      "id": "p083",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "The help center runs on a hosted platform",
+        "content": "Help articles are written and published in a hosted help center, not in our own code."
+      },
+      "b": {
+        "title": "The factory works in two shifts",
+        "content": "Production runs in two shifts, from six to two and from two to ten."
+      }
+    },
+    {
+      "id": "p084",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Parking for visitors",
+        "content": "Visitors can park in the two spaces marked with a V in front of the building."
+      },
+      "b": {
+        "title": "Quarterly goals document",
+        "content": "The goals for the quarter are in a shared document that each team updates."
+      }
+    },
+    {
+      "id": "p085",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Translated the pricing page into French",
+        "content": "Added the French version of the pricing page and linked it from the language menu."
+      },
+      "b": {
+        "title": "Archived the old support inbox",
+        "content": "Exported and archived the old support inbox after moving to the new ticket tool."
+      }
+    },
+    {
+      "id": "p086",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Las notificaciones push se desactivan si molestan",
+        "content": "Cuando mandamos más de una notificación al día, muchos usuarios las desactivaron."
+      },
+      "b": {
+        "title": "Las consultas con OR no usan el índice",
+        "content": "Una consulta con varias condiciones OR hacía un recorrido completo; separarla en UNION la aceleró."
+      }
+    },
+    {
+      "id": "p087",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "El blog se publica los jueves",
+        "content": "Los artículos del blog salen siempre los jueves a las diez de la mañana."
+      },
+      "b": {
+        "title": "Las contraseñas se guardan con un hash lento",
+        "content": "Las contraseñas de los usuarios se guardan con un algoritmo de hash lento y sal propia."
+      }
+    },
+    {
+      "id": "p088",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "La empresa tiene tres almacenes",
+        "content": "Hay almacenes en Valencia, Zaragoza y Sevilla."
+      },
+      "b": {
+        "title": "El chat de soporte usa un bot de primeras respuestas",
+        "content": "Un bot responde primero en el chat de soporte y pasa a una persona si no sabe."
+      }
+    },
+    {
+      "id": "p089",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Formación en seguridad obligatoria",
+        "content": "Cada persona nueva tiene que hacer el curso de seguridad en su primer mes."
+      },
+      "b": {
+        "title": "Proveedor de café de la oficina",
+        "content": "El café de la oficina lo trae un proveedor local cada dos semanas."
+      }
+    },
+    {
+      "id": "p090",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Preparé el entorno de pruebas para el cliente",
+        "content": "Monté un entorno de pruebas con datos ficticios para que el cliente revise la nueva versión."
+      },
+      "b": {
+        "title": "Actualicé el certificado de firma de la app",
+        "content": "Renové el certificado de firma de la aplicación de Android antes de que caducara."
+      }
+    },
+    {
+      "id": "p091",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Feature names confuse support",
+        "content": "Support could not help users because the internal feature names differ from the labels in the app."
+      },
+      "b": {
+        "title": "Retries without backoff overload the database",
+        "content": "Clients retrying instantly after an error turned a short outage into a long one."
+      }
+    },
+    {
+      "id": "p092",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Code review needs one approval",
+        "content": "A pull request can be merged after one approval from someone other than the author."
+      },
+      "b": {
+        "title": "The newsletter is opt-in only",
+        "content": "Nobody receives the newsletter unless they ticked the box themselves."
+      }
+    },
+    {
+      "id": "p093",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Our cloud bill peaks at month end",
+        "content": "The cloud bill grows at the end of each month because of the reporting jobs."
+      },
+      "b": {
+        "title": "The legal team is in Lisbon",
+        "content": "Contracts are reviewed by the legal team, which works from the Lisbon office."
+      }
+    },
+    {
+      "id": "p094",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Team lunch on Fridays",
+        "content": "The team has lunch together every Friday at the place across the street."
+      },
+      "b": {
+        "title": "Old laptops go to the IT room",
+        "content": "Laptops that are replaced must be handed in to the IT room to be wiped."
+      }
+    },
+    {
+      "id": "p095",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Set up uptime checks for the API",
+        "content": "Added external uptime checks for the API health endpoint every minute."
+      },
+      "b": {
+        "title": "Reviewed the cookie banner text",
+        "content": "Rewrote the cookie banner so it names each kind of cookie in plain words."
+      }
+    },
+    {
+      "id": "p096",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Los clientes prefieren el pago a plazos",
+        "content": "Al ofrecer el pago en tres plazos subieron las ventas de los productos caros."
+      },
+      "b": {
+        "title": "El modo oscuro necesita otros grises",
+        "content": "Los grises del modo claro quedaban sin contraste en el modo oscuro y hubo que redefinirlos."
+      }
+    },
+    {
+      "id": "p097",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Los pedidos se envían en veinticuatro horas",
+        "content": "Todo pedido hecho antes de las dos sale el mismo día laborable."
+      },
+      "b": {
+        "title": "El código se documenta en inglés",
+        "content": "Los comentarios y la documentación del código se escriben en inglés."
+      }
+    },
+    {
+      "id": "p098",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "La mitad de las visitas llegan desde el móvil",
+        "content": "Más de la mitad del tráfico de la tienda viene de teléfonos móviles."
+      },
+      "b": {
+        "title": "El servidor de correo es de un proveedor externo",
+        "content": "El correo de la empresa no está en servidores propios sino en un proveedor externo."
+      }
+    },
+    {
+      "id": "p099",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Libro de estilo de las redes sociales",
+        "content": "Las publicaciones en redes siguen el libro de estilo que mantiene marketing."
+      },
+      "b": {
+        "title": "Revisión anual de salarios",
+        "content": "La revisión de salarios se hace una vez al año, en enero."
+      }
+    },
+    {
+      "id": "p100",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Exporté los contactos del CRM antiguo",
+        "content": "Saqué todos los contactos del CRM antiguo en un archivo para importarlos en el nuevo."
+      },
+      "b": {
+        "title": "Cambié el horario del boletín",
+        "content": "Moví el envío del boletín semanal del viernes al martes por la mañana."
+      }
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+{
+  "version": 1,
+  "query": {
+    "weeks": 3
+  },
+  "now": "2026-11-20T12:00:00.000Z",
+  "note": "Items are named as in build.ts (E1…E12, P1…P3, SumA…); {slug} and {X} in links are the brain slug and the id of X. mostUsed: equal \"for\" values are ordered by id in the product, so each run of equal \"for\" compares as a set.",
+  "health": {
+    "window": {
+      "from": "2026-11-02",
+      "to": "2026-11-22",
+      "weeks": 3
+    },
+    "usage": {
+      "rate": 0.36,
+      "used": 9,
+      "shown": 25,
+      "byType": [
+        {
+          "key": "decision",
+          "used": 2,
+          "shown": 4,
+          "rate": 0.5
+        },
+        {
+          "key": "fact",
+          "used": 2,
+          "shown": 7,
+          "rate": 0.2857142857142857
+        },
+        {
+          "key": "guide",
+          "used": 1,
+          "shown": 2,
+          "rate": 0.5
+        },
+        {
+          "key": "learning",
+          "used": 3,
+          "shown": 7,
+          "rate": 0.42857142857142855
+        },
+        {
+          "key": "note",
+          "used": 1,
+          "shown": 4,
+          "rate": 0.25
+        },
+        {
+          "key": "summary",
+          "used": 0,
+          "shown": 1,
+          "rate": 0
+        }
+      ],
+      "byVia": [
+        {
+          "key": "direct",
+          "used": 3,
+          "shown": 5,
+          "rate": 0.6
+        },
+        {
+          "key": "priority",
+          "used": 0,
+          "shown": 1,
+          "rate": 0
+        },
+        {
+          "key": "recent",
+          "used": 5,
+          "shown": 18,
+          "rate": 0.2777777777777778
+        },
+        {
+          "key": "words",
+          "used": 1,
+          "shown": 1,
+          "rate": 1
+        }
+      ],
+      "byOrigin": [
+        {
+          "key": "entry",
+          "used": 8,
+          "shown": 23,
+          "rate": 0.34782608695652173
+        },
+        {
+          "key": "page_reviewed",
+          "used": 1,
+          "shown": 1,
+          "rate": 1
+        },
+        {
+          "key": "page_unreviewed",
+          "used": 0,
+          "shown": 1,
+          "rate": 0
+        }
+      ]
+    },
+    "sessions": {
+      "declared": 5,
+      "undeclared": 2
+    },
+    "weeks": [
+      {
+        "week": "2026-11-02",
+        "used": 5,
+        "shown": 19,
+        "rate": 0.2631578947368421,
+        "declared": 2,
+        "undeclared": 0,
+        "facts": 19
+      },
+      {
+        "week": "2026-11-09",
+        "used": 2,
+        "shown": 3,
+        "rate": 0.6666666666666666,
+        "declared": 2,
+        "undeclared": 1,
+        "facts": 4
+      },
+      {
+        "week": "2026-11-16",
+        "used": 2,
+        "shown": 3,
+        "rate": 0.6666666666666666,
+        "declared": 1,
+        "undeclared": 1,
+        "facts": 3
+      }
+    ],
+    "moved": {
+      "entries": 10,
+      "pages": 2
+    },
+    "mostUsed": [
+      {
+        "kind": "entry",
+        "item": "E4",
+        "title": "Kestrel runs in Frankfurt",
+        "for": "2.00",
+        "against": "1.25"
+      },
+      {
+        "kind": "entry",
+        "item": "E7",
+        "title": "Osprey needs a warm cache",
+        "for": "2.00",
+        "against": "1.25"
+      },
+      {
+        "kind": "entry",
+        "item": "E1",
+        "title": "Heron releases ship on Tuesdays",
+        "for": "1.50",
+        "against": "1.25"
+      },
+      {
+        "kind": "entry",
+        "item": "E2",
+        "title": "Otter reviews need two people",
+        "for": "1.50",
+        "against": "1.25"
+      },
+      {
+        "kind": "entry",
+        "item": "E8",
+        "title": "Puffin retries twice",
+        "for": "1.50",
+        "against": "1.50"
+      },
+      {
+        "kind": "entry",
+        "item": "E10",
+        "title": "Tern owner is Marta",
+        "for": "1.50",
+        "against": "1.25"
+      },
+      {
+        "kind": "page",
+        "item": "P1",
+        "title": "Ibex guide",
+        "for": "1.50",
+        "against": "1.00"
+      }
+    ],
+    "misleading": [
+      {
+        "kind": "entry",
+        "item": "E5",
+        "title": "Lynx has no staging",
+        "note": "Lynx has had a staging environment since October.",
+        "at": "2026-11-05T10:30:00.000Z",
+        "links": {
+          "correct": "/b/{slug}/journal/correct?entry={E5}",
+          "edit": "/b/{slug}/journal/entries/{E5}",
+          "forget": "/b/{slug}/journal/entries/{E5}"
+        }
+      }
+    ],
+    "expiringSoon": [
+      {
+        "item": "E6",
+        "title": "Marten certificate until the 24th",
+        "type": "fact",
+        "lapsesAt": "2026-11-24T00:00:00.000Z"
+      }
+    ],
+    "awaitingReview": 1,
+    "candidates": null,
+    "sleep": null,
+    "availableFrom": {
+      "candidates": "tranche 3",
+      "sleep": "tranche 4"
+    },
+    "silence": {
+      "lastFactAt": "2026-11-17T10:40:00.000Z",
+      "alert": false
+    }
+  },
+  "counts": {
+    "E1": {
+      "for": "1.50",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "E2": {
+      "for": "1.50",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "E3": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "E4": {
+      "for": "2.00",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "E5": {
+      "for": "1.00",
+      "against": "2.25",
+      "againstError": "2.00"
+    },
+    "E6": {
+      "for": "1.00",
+      "against": "1.50",
+      "againstError": "1.00"
+    },
+    "E7": {
+      "for": "2.00",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "E8": {
+      "for": "1.50",
+      "against": "1.50",
+      "againstError": "1.00"
+    },
+    "E9": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "E10": {
+      "for": "1.50",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "E11": {
+      "for": "1.00",
+      "against": "1.50",
+      "againstError": "1.00"
+    },
+    "E12": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumA": {
+      "for": "1.00",
+      "against": "1.25",
+      "againstError": "1.00"
+    },
+    "SumB": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumC": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumR1a": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumR1b": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumR2a": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumR2b": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "SumD": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "ST1": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "ST2": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "P1": {
+      "for": "1.50",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "P2": {
+      "for": "1.00",
+      "against": "1.00",
+      "againstError": "1.00"
+    },
+    "P3": {
+      "for": "1.00",
+      "against": "1.25",
+      "againstError": "1.00"
+    }
+  },
+  "lines": 26
+}
