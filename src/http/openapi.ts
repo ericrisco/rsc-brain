@@ -2376,18 +2376,21 @@ const HAND: Record<string, Op> = {
     query: { ref: 'External reference.', session: 'Session id.', page: 'Page address.', after: 'Line id.' },
     reply: obj({
       items: list(
-        obj({
-          items: list(
-            obj({
-              position: n('Its place in the answer.'),
-              kind: s('entry or page.'),
-              id: s('Its id.'),
-              via: s('How it was found: words, meaning, words+meaning, link, recent, priority or direct.'),
-              shown: b('Whether it reached the agent (what did not fit was served, not shown).'),
-            }),
-            'Each item the retrieval served.',
-          ),
-        }),
+        obj(
+          {
+            items: list(
+              obj({
+                position: n('Its place in the answer.'),
+                kind: s('entry or page.'),
+                id: s('Its id.'),
+                via: s('How it was found: words, meaning, words+meaning, link, recent, priority or direct.'),
+                shown: b('Whether it reached the agent (what did not fit was served, not shown).'),
+              }),
+              'Each item the retrieval served.',
+            ),
+          },
+          ['items'],
+        ),
       ),
       next: NEXT,
     }),
