@@ -104,6 +104,50 @@ describe('the journal', { skip: skipPg }, () => {
     )
   })
 
+  it('queues a compiled topic again when its text changes, preserving its state on metadata edits', async () => {
+    const initial = {
+      type: 'fact',
+      title: 'Timetable',
+      content: 'Departure at eleven.',
+      topic: 'train/timetable',
+    }
+    const { entryId } = (await save(ana.key, initial)).receipt
+    const queued = async () => {
+      const r = await w.call(ana.key, 'GET', '/v1/brains/yt/wiki/compile')
+      assert.equal(r.status, 200, r.text)
+      return (r.body.entries as { id: string }[]).some((e) => e.id === entryId)
+    }
+    assert.equal(await queued(), true)
+    const proposal = await w.call(ana.key, 'POST', '/v1/brains/yt/proposals', {
+      title: 'Timetable',
+      reason: 'Record the timetable.',
+      collected: [entryId],
+      ops: [
+        {
+          op: 'create',
+          address: 'train-timetable',
+          type: 'topic',
+          title: 'Timetable',
+          summary: initial.content,
+          body: initial.content,
+          sources: [{ entryId }],
+          reason: 'From the timetable.',
+        },
+      ],
+    })
+    assert.equal(proposal.status, 201, proposal.text)
+    assert.equal(await queued(), false)
+    await save(ana.key, { ...initial, tags: ['transport'] })
+    assert.equal(await queued(), false)
+    const changed = { ...initial, content: 'Departure at fourteen.' }
+    const { receipt } = await save(ana.key, changed)
+    assert.equal(receipt.entryId, entryId)
+    assert.equal(receipt.revision, 3)
+    assert.equal(await queued(), true)
+    await save(ana.key, { ...changed, tags: ['rail'] })
+    assert.equal(await queued(), true)
+  })
+
   it('CA26: a topic revision replaces the whole entry, it does not merge fields', async () => {
     const a = await save(ana.key, {
       type: 'fact',
