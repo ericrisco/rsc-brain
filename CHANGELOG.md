@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.8.1
+
+- Requeue compiled entries when their topic content changes (#75)
+
 ## v0.8.0
 
 - **Agents' changes apply at once, with an undo.** A proposal no longer waits by default: each part applies as soon as
