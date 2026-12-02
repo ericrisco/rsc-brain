@@ -330,6 +330,7 @@ async function write(
     const revision = Number(existingTopic.revision) + 1
     await db.query(
       `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
+              compiled = compiled AND norm_hash IS NOT DISTINCT FROM $9,
               revision = $8, norm_hash = $9, review_after = $10, expires_at = $11, updated_at = $12, lapse_from = $12,
               session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17
         WHERE id = $1`,
