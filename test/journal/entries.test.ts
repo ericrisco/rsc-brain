@@ -144,7 +144,8 @@ describe('the journal', { skip: skipPg }, () => {
     assert.equal(receipt.entryId, entryId)
     assert.equal(receipt.revision, 3)
     assert.equal(await queued(), true)
-    await save(ana.key, { ...changed, tags: ['rail'] })
+    const metadata = await save(ana.key, { ...changed, tags: ['rail'] })
+    assert.equal(metadata.receipt.revision, 4)
     assert.equal(await queued(), true)
   })
 
