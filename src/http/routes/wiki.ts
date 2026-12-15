@@ -40,6 +40,9 @@ const STATUSES = [
   'returned',
   'withdrawn',
   'superseded',
+  'applied',
+  'partially_applied',
+  'stale',
   'all',
 ] as const
 

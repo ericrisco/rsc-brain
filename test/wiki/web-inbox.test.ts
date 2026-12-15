@@ -146,6 +146,15 @@ describe('the proposals inbox of the web (PR21)', { skip: skipPg }, () => {
     assert.equal(counts.returned, 1)
     assert.ok((counts.pending ?? 0) >= 1)
     for (const k of ['partially_approved', 'withdrawn', 'superseded']) assert.equal(counts[k], 0, k)
+    for (const st of ['applied', 'partially_applied', 'stale']) {
+      const r = await w.callWeb(
+        ritaWeb,
+        'GET',
+        `/v1/brains/inbox/proposals?status=${st}&limit=20&order=newest`,
+      )
+      assert.equal(r.status, 200, `${st}: ${r.text}`)
+      assert.ok(Array.isArray(r.body.items), st)
+    }
     const pending = await w.callWeb(ritaWeb, 'GET', '/v1/brains/inbox/proposals?limit=1')
     assert.equal((pending.body.items as Named[])[0]?.decidedByName, null)
     assert.ok(pending.body.next, 'more than one pending')
