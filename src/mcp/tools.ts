@@ -615,13 +615,24 @@ export const TOOLS: Tool[] = [
     name: 'brain_proposals',
     title: 'My proposals',
     description:
-      'Your proposals in a brain and what became of them: pending (and whether old), approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
+      'Your proposals in a brain and what became of them: pending (and whether old), applied or partially_applied at once, stale (came back to redo), approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       status: {
         type: 'string',
-        enum: ['all', 'pending', 'approved', 'partially_approved', 'returned', 'withdrawn', 'superseded'],
+        enum: [
+          'all',
+          'pending',
+          'approved',
+          'partially_approved',
+          'returned',
+          'withdrawn',
+          'superseded',
+          'applied',
+          'partially_applied',
+          'stale',
+        ],
       },
       mine: { type: 'boolean', description: "Only yours (the default); false for everyone's." },
       cursor: str('The "next" value of the previous page.'),
