@@ -134,6 +134,41 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
     assert.deepEqual(md.result, ad.body)
   })
 
+  it('the inbox and brain_proposals filter applied, partially applied and stale proposals', async () => {
+    const path = '/v1/brains/mc/proposals'
+    const propose = async (title: string, ops: Json[]) => {
+      const r = await w.call(cole.key, 'POST', path, { title, ops })
+      assert.equal(r.status, 201, r.text)
+      return (r.body.proposal as { id: string }).id
+    }
+    const edit = { op: 'edit', address: 'first', baseRevision: 1, body: 'Updated.', reason: 'R.' }
+    const applied = await propose('Update', [edit])
+    const stale = await propose('Old revision', [{ ...edit, body: 'Late.' }])
+    await w.callWeb(coraWeb, 'PUT', '/v1/brains/mc/protection/first', { protected: true })
+    const partial = await propose('Mixed', [{ ...edit, baseRevision: 2, body: 'Held.' }, create('second')])
+
+    for (const [status, id] of Object.entries({ applied, partially_applied: partial, stale })) {
+      const order = status === 'partially_applied' ? 'oldest' : 'newest'
+      const r = await w.callWeb(coraWeb, 'GET', `${path}?status=${status}&limit=20&order=${order}`)
+      assert.equal(r.status, 200, r.text)
+      const items = r.body.items as Array<{ id: string; status: string }>
+      assert.ok(
+        items.some((p) => p.id === id),
+        status,
+      )
+      assert.ok(
+        items.every((p) => p.status === status),
+        status,
+      )
+      const m = await tool(cole.key, 'brain_proposals', { brain: 'mc', status })
+      assert.equal(m.error, undefined, m.error)
+      assert.deepEqual(m.result?.items, items)
+    }
+    const bad = await w.callWeb(coraWeb, 'GET', `${path}?status=unknown`)
+    assert.equal(bad.status, 400)
+    assert.equal(bad.body.error?.code, 'invalid_request')
+  })
+
   it('brain_decide decides a part that waits; brain_undo undoes, with a comment, and twice says it is undone', async () => {
     await w.callWeb(coraWeb, 'POST', '/v1/brains/mc/wiki/changes', {
       op: 'create',

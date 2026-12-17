@@ -7,6 +7,7 @@ import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
+import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
 
 type Json = Record<string, unknown>
@@ -615,13 +616,13 @@ export const TOOLS: Tool[] = [
     name: 'brain_proposals',
     title: 'My proposals',
     description:
-      'Your proposals in a brain and what became of them: pending (and whether old), approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
+      'Your proposals in a brain and what became of them: applied, partially_applied (some parts still wait), stale (redo on the current revision), pending (and whether old), approved, partially_approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       status: {
         type: 'string',
-        enum: ['all', 'pending', 'approved', 'partially_approved', 'returned', 'withdrawn', 'superseded'],
+        enum: ['all', ...PROPOSAL_STATUSES],
       },
       mine: { type: 'boolean', description: "Only yours (the default); false for everyone's." },
       cursor: str('The "next" value of the previous page.'),

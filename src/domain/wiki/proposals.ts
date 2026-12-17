@@ -28,16 +28,18 @@ export type Warning = { op: number | null; code: string; message: string }
 // Spec learning-memory A1 (plan §8.3 M2): «applied», every part applied at once; «partially_applied», some parts wait for
 // a person; «stale», every part came back to redo. «pending» is all of it waiting (or a brain that asks first);
 // approved, returned and partially_approved come after a person decides what waits, as before.
-export type ProposalStatus =
-  | 'pending'
-  | 'approved'
-  | 'partially_approved'
-  | 'returned'
-  | 'withdrawn'
-  | 'superseded'
-  | 'applied'
-  | 'partially_applied'
-  | 'stale'
+export const PROPOSAL_STATUSES = [
+  'pending',
+  'approved',
+  'partially_approved',
+  'returned',
+  'withdrawn',
+  'superseded',
+  'applied',
+  'partially_applied',
+  'stale',
+] as const
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number]
 
 export type ProposalOp = {
   index: number
@@ -870,18 +872,6 @@ export async function getProposal(
 
 export type InboxItem = NamedProposal & { opCount: number }
 
-const STATUSES: ProposalStatus[] = [
-  'pending',
-  'approved',
-  'partially_approved',
-  'returned',
-  'withdrawn',
-  'superseded',
-  'applied',
-  'partially_applied',
-  'stale',
-]
-
 // `counts`: how many proposals of the brain are in each status (mine=1: of mine), on the first page only.
 export async function listProposals(
   ctx: Ctx,
@@ -953,7 +943,7 @@ export async function listProposals(
       o.mine ? [brain.id, ctx.who.accountId] : [brain.id],
     )
     out.counts = Object.fromEntries(
-      STATUSES.map((st) => [st, by.find((r) => r.status === st)?.n ?? 0]),
+      PROPOSAL_STATUSES.map((st) => [st, by.find((r) => r.status === st)?.n ?? 0]),
     ) as Record<ProposalStatus, number>
   }
   return out

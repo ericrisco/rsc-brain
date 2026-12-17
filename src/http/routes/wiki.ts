@@ -19,7 +19,7 @@ import {
 import {
   getProposal,
   listProposals,
-  type ProposalStatus,
+  PROPOSAL_STATUSES,
   submitProposal,
   withdrawProposal,
 } from '../../domain/wiki/proposals.ts'
@@ -33,15 +33,7 @@ import { ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
-const STATUSES = [
-  'pending',
-  'approved',
-  'partially_approved',
-  'returned',
-  'withdrawn',
-  'superseded',
-  'all',
-] as const
+const STATUSES = [...PROPOSAL_STATUSES, 'all'] as const
 
 function whole(v: string | null, name: string, min: number, max: number): number | undefined {
   if (v === null || v === '') return undefined
@@ -257,10 +249,7 @@ export const wikiRoutes: Route[] = [
       ctxOf(r),
       r.params.slug as string,
       compact({
-        status: oneOf({ status: q(r.query.get('status')) }, 'status', STATUSES) as
-          | ProposalStatus
-          | 'all'
-          | undefined,
+        status: oneOf({ status: q(r.query.get('status')) }, 'status', STATUSES),
         cursor: q(r.query.get('cursor')),
         limit: limitOf(r.query.get('limit')),
         mine: r.query.get('mine') === '1' || r.query.get('mine') === 'true',
