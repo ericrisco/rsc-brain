@@ -2,6 +2,7 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
+import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import type { Route } from './router.ts'
 
 type Schema = Record<string, unknown>
@@ -459,19 +460,7 @@ const PAGE = obj({ items: list({ type: 'object' }), next: NEXT })
 // parts that came back to redo.
 const PROPOSAL_STATUS = s(
   'pending (all of it waits for a person, or the brain asks first), applied (every part applied at once), partially_applied (some applied at once, some wait), stale (every part came back to redo on the current page), approved, partially_approved or returned (decided by a person or a key with the permission: returned is a curator returning it, not the "returned" list of an answer), withdrawn or superseded.',
-  {
-    enum: [
-      'pending',
-      'approved',
-      'partially_approved',
-      'returned',
-      'withdrawn',
-      'superseded',
-      'applied',
-      'partially_applied',
-      'stale',
-    ],
-  },
+  { enum: [...PROPOSAL_STATUSES] },
 )
 const PROPOSAL = obj(
   {
@@ -502,19 +491,7 @@ const PROPOSAL_NAMED = {
   required: [...(PROPOSAL.required as string[]), 'authorName', 'decidedByName'],
 }
 const PROPOSAL_COUNTS = obj(
-  Object.fromEntries(
-    [
-      'pending',
-      'approved',
-      'partially_approved',
-      'returned',
-      'withdrawn',
-      'superseded',
-      'applied',
-      'partially_applied',
-      'stale',
-    ].map((k) => [k, n(`Proposals ${k.replace('_', ' ')}.`)]),
-  ),
+  Object.fromEntries(PROPOSAL_STATUSES.map((k) => [k, n(`Proposals ${k.replace('_', ' ')}.`)])),
 )
 // A change for review (spec learning-memory A2).
 const CHANGE = obj({

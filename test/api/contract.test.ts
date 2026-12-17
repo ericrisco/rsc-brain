@@ -300,7 +300,17 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'createdAt',
       'opCount',
     ],
-    counts: ['pending', 'approved', 'partially_approved', 'returned', 'withdrawn', 'superseded'],
+    counts: [
+      'pending',
+      'approved',
+      'partially_approved',
+      'returned',
+      'withdrawn',
+      'superseded',
+      'applied',
+      'partially_applied',
+      'stale',
+    ],
   },
   'GET /v1/proposals/{id}/review': {
     '': ['proposal', 'fingerprint', 'ops', 'warnings', 'canDecide', 'purges', 'sourceEntries'],
