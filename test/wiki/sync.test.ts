@@ -162,3 +162,48 @@ describe('a copy of a wiki kept up to date', { skip: skipPg }, () => {
       assert.equal((await w.call(eric.key, 'POST', '/v1/brains/wk/wiki/read', { addresses })).status, 400)
   })
 })
+
+describe('a purge reaches the copies', { skip: skipPg }, () => {
+  let w: World
+  after(async () => w?.close())
+  it('purging the current revision changes the stamp and the item', async () => {
+    w = await world()
+    const owner = await w.person('Eric')
+    const admin = await w.person('Admin', { isAdmin: true })
+    await w.call(owner.key, 'POST', '/v1/brains', { slug: 'pg', purpose: 'P.' })
+    const web = await w.web(owner.id)
+    const adminWeb = await w.web(admin.id)
+    const secret = 'Paco Perez, DNI 12345678Z'
+    let r = await w.callWeb(web, 'POST', '/v1/brains/pg/wiki/changes', {
+      reason: 'x',
+      op: 'create',
+      address: 'contacts',
+      type: 'topic',
+      title: 'Contacts',
+      summary: 'S',
+      body: 'Ask the team.',
+    })
+    assert.equal(r.status, 201, r.text)
+    r = await w.callWeb(web, 'PATCH', '/v1/brains/pg/pages/contacts', {
+      baseRevision: 1,
+      body: `Call ${secret}`,
+    })
+    assert.ok(r.status < 300, r.text)
+    const before = (await w.call(owner.key, 'GET', '/v1/brains/pg/wiki/index')).body as Index
+    w.now = new Date(w.now.getTime() + 60_000) // the purge comes later
+    r = await w.callWeb(adminWeb, 'POST', '/v1/brains/pg/wiki/purge', {
+      address: 'contacts',
+      revision: 2,
+      text: [secret],
+      reason: 'Personal data.',
+    })
+    assert.equal(r.status, 200, r.text)
+    const now = (await w.call(owner.key, 'GET', `/v1/brains/pg/wiki/index?stamp=${before.stamp}`))
+      .body as Index
+    assert.notEqual(now.stamp, before.stamp)
+    assert.ok(!now.unchanged)
+    const was = before.items?.find((i) => i.address === 'contacts')
+    const is = now.items?.find((i) => i.address === 'contacts')
+    assert.ok(was && is && is.updatedAt !== was.updatedAt, 'a client sees the page changed')
+  })
+})
