@@ -418,6 +418,20 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
 
+### Keeping a copy of the wiki
+
+A program that keeps the wiki somewhere else (a folder, a site) asks for what changed instead of reading it all:
+
+- `GET /v1/brains/:slug/wiki/index` lists every page with its `id`, `address`, `revision`, `status` and
+  `updatedAt`, in parts (`next` goes in `cursor`), and a `stamp` of the whole. Asked again with `?stamp=`, it
+  answers `unchanged: true` when nothing moved.
+- `POST /v1/brains/:slug/wiki/read` with `{"addresses": [...]}` (up to 200) returns those pages whole. What did
+  not fit comes in `rest`, to ask again; what does not exist, in `missing`.
+
+Both need only to read the brain. To write back, send the `revision` the copy started from as `baseRevision`.
+[RSC Harness](https://github.com/ericrisco/rsc-harness) keeps a project's `02-DOCS/wiki/` this way
+(`rsc brain connect`).
+
 ### Deciding proposals with a key
 
 The same permission lets a key decide the proposals of that brain, as a curator does in the web. It lists them

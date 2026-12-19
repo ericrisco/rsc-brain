@@ -83,20 +83,41 @@ export async function readPages(
     )
   const { brain } = await inBrain(ctx, { slug })
   const asked = [...new Set(raw as string[])]
-  const rows = await ctx.db.query(
-    `SELECT a.address AS asked, p.* FROM page_addresses a JOIN pages p ON p.id = a.page_id
+  // Which ones fit is decided by their size, so no more is read than what is answered.
+  const sizes = await ctx.db.query(
+    `SELECT a.address AS asked, p.id, octet_length(p.body) AS size FROM page_addresses a JOIN pages p ON p.id = a.page_id
       WHERE a.brain_id = $1 AND a.address = ANY($2)`,
     [brain.id, asked],
   )
-  const byAddress = new Map(rows.map((r) => [String(r.asked), r]))
+  const found = new Map(sizes.map((r) => [String(r.asked), { id: String(r.id), size: Number(r.size) }]))
+  const fits: string[] = []
+  let bytes = 0
+  for (const a of asked) {
+    const p = found.get(a)
+    if (!p) continue
+    bytes += p.size
+    if (fits.length && bytes > SYNC.replyChars) break
+    fits.push(p.id)
+  }
+  const rows = await ctx.db.query('SELECT * FROM pages WHERE brain_id = $1 AND id = ANY($2)', [
+    brain.id,
+    fits,
+  ])
+  const byId = new Map(rows.map((r) => [String(r.id), r]))
   const pages: SyncPage[] = []
   const missing: string[] = []
   const rest: string[] = []
   let chars = 0
   for (const a of asked) {
-    const row = byAddress.get(a)
-    if (!row) {
+    const p = found.get(a)
+    if (!p) {
       missing.push(a)
+      continue
+    }
+    const row = byId.get(p.id)
+    if (!row) {
+      // Left out for its size; or purged in between, and then asking again says so.
+      rest.push(a)
       continue
     }
     const { brainId: _, ...page } = pageOf(row)

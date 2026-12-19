@@ -154,7 +154,7 @@ describe('a copy of a wiki kept up to date', { skip: skipPg }, () => {
       before + 1,
     )
     assert.equal(rows[0]?.kind, 'read')
-    assert.equal((rows[0]?.result_ids as string[]).length, 2)
+    assert.equal((rows[0]?.result_ids as string[] | undefined)?.length, 2)
   })
 
   it('refuses a list that is empty, too long or not of addresses', async () => {
