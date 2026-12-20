@@ -148,7 +148,7 @@ test('a status change that was not saved says so in Spanish, with no English wor
 // name, a refusal) reads in Spanish too.
 test('server texts the web shows as they come read in Spanish: log lines, notes, refusals', () => {
   const server = [
-    connectKit({ mcpUrl: 'https://brain.example.com/mcp' }).agents[0]?.check ?? '',
+    connectKit({ mcpUrl: 'https://brain.example.com/mcp', brain: null }).agents[0]?.check ?? '',
     NAME_NOTE,
     ...REVIEW_LATER_IS_FOR_CURATORS,
     // Every kind of line the wiki log writes (src/domain/wiki: proposals, decide, undo, write, direct, purge,
