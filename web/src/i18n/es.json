@@ -466,7 +466,6 @@
     "No repositories linked yet.": "Todavía no hay repositorios vinculados.",
     "Repository address": "Dirección del repositorio",
     "Its remote, such as the output of \"git remote get-url origin\".": "Su remoto, por ejemplo la salida de «git remote get-url origin».",
-    "That is a folder on your machine. Give the remote of the repository instead.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio.",
     "That is not a full repository address: use the full address, e.g. github.com/org/repo.": "Esa no es una dirección de repositorio completa: usa la dirección completa, p. ej. github.com/org/repo.",
     "Link repository": "Vincular repositorio",
     "Linking…": "Vinculando…",
@@ -1827,7 +1826,6 @@
     "All your brains, including ones you create or join later": "Todos tus cerebros, también los que crees o a los que te unas más adelante",
     "Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):": "¿Ya conectaste un agente antes de que existiera este cerebro? No lo ve, salvo que al aprobarlo eligieras «Todos mis cerebros». Vuelve a iniciar sesión y marca este cerebro (o «Todos mis cerebros»):",
     "Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.": "Codex: codex mcp login rsc-brain. Otros agentes: su propio comando para iniciar sesión, o /mcp.",
-    "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio. Si el repositorio no tiene remoto, escribe el nombre de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán ahí.",
     "Pages arrive in three ways: an agent compiles the journal into pages (ask yours to compile this brain), a curator imports a documentation folder, or a person writes one here with «New page».": "Las páginas llegan de tres maneras: un agente compila el diario en páginas (pídeselo al tuyo para este cerebro), un curador importa una carpeta de documentación, o alguien escribe una aquí con «Nueva página».",
     "Readers read the wiki; a curator or a contributor of this brain can add pages.": "Los lectores leen la wiki; un curador o un colaborador de este cerebro puede añadir páginas.",
     "Write a page by hand: a process, a convention, a decision. Agents read it like any other page.": "Escribe una página a mano: un proceso, una convención, una decisión. Los agentes la leen como cualquier otra.",
@@ -1936,7 +1934,9 @@
     "«Review later» is for the curators of the brain and the keys they let write to its wiki.": "«Revisar después» es para los curadores del cerebro y las claves a las que dejan escribir en su wiki.",
     "Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo revise o que dé a tu clave permiso para escribir en la wiki.",
     "entries not compiled yet": "entradas sin compilar todavía",
-    "Only with entries not compiled yet": "Solo con entradas sin compilar todavía"
+    "Only with entries not compiled yet": "Solo con entradas sin compilar todavía",
+    "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's address in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Da en su lugar el remoto del repositorio. Si un repositorio no tiene remoto, escribe la dirección de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán desde ahí.",
+    "That is a folder on your machine. Give the remote of the repository instead.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio."
   },
   "functions": {
     "shell.yourRole": {
@@ -6839,6 +6839,15 @@
         {
           "from": "status → ⟦a0⟧",
           "to": "estado → ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.noRemote": {
+      "args": ["slug"],
+      "entries": [
+        {
+          "from": "A repository with no remote: put a file .rsc-brain at its root that holds ⟦a0⟧, this brain's address, and agents find it from there. The file counts only when the repository has no remote; with one, the linked remote decides.",
+          "to": "Un repositorio sin remoto: pon en su raíz un archivo .rsc-brain que contenga ⟦a0⟧, la dirección de este cerebro, y los agentes lo encontrarán desde ahí. El archivo solo cuenta cuando el repositorio no tiene remoto; si lo tiene, decide el remoto vinculado."
         }
       ]
     }

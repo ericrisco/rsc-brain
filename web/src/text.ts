@@ -907,8 +907,10 @@ const english = {
     repo: 'Repository address',
     repoHint: 'Its remote, such as the output of "git remote get-url origin".',
     matches: (key: string) => `Matches ${key}, by any of its remotes (https or ssh).`,
+    noRemote: (slug: string) =>
+      `A repository with no remote: put a file .rsc-brain at its root that holds ${slug}, this brain's address, and agents find it from there. The file counts only when the repository has no remote; with one, the linked remote decides.`,
     folder:
-      "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.",
+      "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's address in a file .rsc-brain at its root, and agents find it from there.",
     notRepo: 'That is not a full repository address: use the full address, e.g. github.com/org/repo.',
     link: 'Link repository',
     linking: 'Linking…',
