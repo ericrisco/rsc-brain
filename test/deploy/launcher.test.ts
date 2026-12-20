@@ -1572,7 +1572,9 @@ describe('the launcher: one at a time, and the rest (second pass on PR #35)', ()
     )
     assert.ok(
       r.calls.some((l) =>
-        / exec -T app rsc-brain restore --check --file \/backups\/brought\.rscb --confirm wrong/.test(l),
+        / exec -T -e RSC_BRAIN_INSTALL_NAME=rsc-brain app rsc-brain restore --check --file \/backups\/brought\.rscb --confirm wrong$/.test(
+          l,
+        ),
       ),
     )
     assert.equal(existsSync(join(c.dir, 'backups', 'brought.rscb')), false)

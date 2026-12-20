@@ -1478,11 +1478,13 @@ restore() {
   fi
   # The name, the key and the version, checked by rsc-brain itself before anything stops.
   step "Checking $base"
-  if running; then set -- exec -T app; else set -- run --rm -T --no-deps app; fi
+  # The install name travels in the environment, not as an option: an image older than this launcher ignores it
+  # instead of refusing an option it does not know (--confirm then takes only the name the web shows).
+  if running; then set -- exec -T -e "RSC_BRAIN_INSTALL_NAME=$NAME" app; else set -- run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app; fi
   if [ -n "$KEY_FILE" ]; then
-    dc "$@" rsc-brain restore --check --file "/backups/$base" --confirm "$CONFIRM" --install-name "$NAME" <"$KEY_FILE" >&2
+    dc "$@" rsc-brain restore --check --file "/backups/$base" --confirm "$CONFIRM" <"$KEY_FILE" >&2
   else
-    dc "$@" rsc-brain restore --check --file "/backups/$base" --confirm "$CONFIRM" --install-name "$NAME" </dev/null >&2
+    dc "$@" rsc-brain restore --check --file "/backups/$base" --confirm "$CONFIRM" </dev/null >&2
   fi
   code=$?
   if [ "$code" != 0 ]; then
@@ -1497,9 +1499,9 @@ restore() {
   set --
   [ "$JSON" = 1 ] && set -- --json
   if [ -n "$KEY_FILE" ]; then
-    dc run --rm -T --no-deps app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" --install-name "$NAME" "$@" <"$KEY_FILE"
+    dc run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" <"$KEY_FILE"
   else
-    dc run --rm -T --no-deps app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" --install-name "$NAME" "$@" </dev/null
+    dc run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" </dev/null
   fi
   code=$?
   # A copy brought in only for a restore that did not happen is not left among the copies.

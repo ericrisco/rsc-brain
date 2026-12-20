@@ -682,6 +682,8 @@ async function restoreCommand(args: string[]): Promise<number> {
       'Pass --confirm with the name of this installation (on a new installation, the name in the copy).',
     )
   const keepKeys = Boolean(values['keep-keys'])
+  // The launcher passes the install name in RSC_BRAIN_INSTALL_NAME, which an older image ignores (e2e Alex F34).
+  const installName = values['install-name'] ?? process.env.RSC_BRAIN_INSTALL_NAME
   const cfg = readConfig()
   let key: string | undefined
   try {
@@ -704,7 +706,7 @@ async function restoreCommand(args: string[]): Promise<number> {
         keepKeys,
         clock: systemClock,
         ...(values.confirm === undefined ? {} : { confirm: values.confirm }),
-        ...(values['install-name'] === undefined ? {} : { installName: values['install-name'] }),
+        ...(installName ? { installName } : {}),
         check,
         ...(dir
           ? {
