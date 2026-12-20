@@ -3,9 +3,9 @@
 // brains (each team links its own); a key is only told about the ones it can see.
 import { atLeast, type Role } from '../auth/can.ts'
 import { roleIn } from '../auth/principal.ts'
-import { brainNotInKey, denied, invalid, notFound } from '../core/errors.ts'
+import { BRAIN_NOT_FOUND_HOW, denied, invalid, notFound } from '../core/errors.ts'
 import { listBrains } from './brains.ts'
-import { type Ctx, inBrain, keyLacks, ok } from './context.ts'
+import { type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
 
 // The port of a server tells servers on one host apart; the usual port of the scheme says nothing.
@@ -157,19 +157,11 @@ async function resolveNamed(ctx: Ctx, name: string) {
       candidates,
     }
   }
-  // A brain the person is in, that this key or connection was not given (e2e Alex B01).
-  const b = await ctx.db.one<{ id: string; slug: string }>(
-    'SELECT id, slug FROM brains WHERE lower(slug) = $1',
-    [want],
-  )
-  if (b && (await keyLacks(ctx, b.id))) {
-    const e = brainNotInKey(b.slug)
-    return { brain: null, message: e.message, howToProceed: e.howToProceed, candidates }
-  }
+  // The same answer whether the brain does not exist, the person is not in it, or this key was not given it (P4).
   return {
     brain: null,
     message: `No brain named "${name.trim().slice(0, 64)}" that you can use.`,
-    howToProceed: `Check the address in ${BRAIN_FILE} (one of the candidates below), or ask a curator of that brain to add you.`,
+    howToProceed: `Check the address in ${BRAIN_FILE} (one of the candidates below). ${BRAIN_NOT_FOUND_HOW.replace(/^Check the address with GET \/v1\/brains\. /, '')}`,
     candidates,
   }
 }

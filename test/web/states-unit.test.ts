@@ -72,7 +72,7 @@ describe('what a state says', () => {
         404,
         'brain_not_found',
         'No brain with that address or name is available to you.',
-        'Check the address with GET /v1/brains, or ask a curator of that brain to add you.',
+        "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you.",
       ),
     )
     assert.equal(v.kind, 'forbidden')

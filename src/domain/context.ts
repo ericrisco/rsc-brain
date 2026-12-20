@@ -5,7 +5,7 @@
 import { type Action, can, type Facts, type Role } from '../auth/can.ts'
 import { actorOf, memberRole, type Principal, roleIn } from '../auth/principal.ts'
 import type { Clock } from '../core/clock.ts'
-import { brainNotFound, brainNotInKey, denied } from '../core/errors.ts'
+import { brainNotFound, denied } from '../core/errors.ts'
 import { type Log, stdoutLog } from '../core/log.ts'
 import type { Db } from '../db/db.ts'
 import type { Outbox } from '../mail/mail.ts'
@@ -69,15 +69,8 @@ export async function inBrain(
   ])
   if (!row) throw brainNotFound()
   const role = await roleIn(ctx.db, ctx.who, String(row.id))
-  if (!role) throw (await keyLacks(ctx, String(row.id))) ? brainNotInKey(String(row.slug)) : brainNotFound()
+  if (!role) throw brainNotFound()
   return { brain: brainOf(row), role }
-}
-
-// A person who is a member of the brain, through a token or a connected app that was not given it.
-export async function keyLacks(ctx: Ctx, brainId: string): Promise<boolean> {
-  const c = ctx.who.credential
-  if (ctx.who.kind !== 'person' || (c.kind !== 'token' && c.kind !== 'app')) return false
-  return (await memberRole(ctx.db, brainId, ctx.who.accountId)) !== null
 }
 
 // Asks `can` and, on a refusal, writes the denial to the audit trail and throws it.

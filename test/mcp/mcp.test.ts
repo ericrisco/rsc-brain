@@ -423,24 +423,21 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     assert.match(b.howToProceed, /only in a repository with no remote/)
   })
 
-  it('B01: a member whose key was not given the brain is told to sign in again, not to ask a curator', async () => {
+  it('B01: a member whose key was not given the brain is told to sign in again, in the one answer a stranger also gets', async () => {
     const betaId = (await w.db.one<{ id: string }>("SELECT id FROM brains WHERE slug = 'beta'"))?.id as string
     const narrow = await w.token(eric.id, { brainIds: [betaId] })
     const save = await call(narrow, 'mem_save', { brain: 'alpha', type: 'note', title: 'x', content: 'y' })
     assert.equal(save.isError, true)
-    assert.match(
-      save.text,
-      /You are a member of "alpha", but the key or connection your agent uses does not include it/,
-    )
-    assert.match(save.text, /claude mcp login rsc-brain/)
-    assert.doesNotMatch(save.text, /ask a curator/)
+    assert.match(save.text, /sign in again \(claude mcp login rsc-brain\) and tick it or «All my brains»/)
     const resolved = (await call(narrow, 'brain_resolve', { brain: 'alpha' })).structuredContent as {
       brain: unknown
       message: string
+      howToProceed: string
     }
     assert.equal(resolved.brain, null)
-    assert.match(resolved.message, /You are a member of "alpha"/)
-    // Someone who is not a member still cannot tell the brain exists.
+    assert.match(resolved.howToProceed, /claude mcp login rsc-brain/)
+    assert.doesNotMatch(resolved.message, /member/)
+    // Someone who is not a member gets the very same answer: nobody can tell the brain exists (P4).
     const stranger = await w.person('Outsider')
     const theirs = await call(stranger.key, 'mem_save', {
       brain: 'alpha',
@@ -448,7 +445,16 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
       title: 'x',
       content: 'y',
     })
-    assert.match(theirs.text, /No brain with that address or name is available to you/)
+    assert.equal(theirs.text, save.text)
+    const theirResolve = (await call(stranger.key, 'brain_resolve', { brain: 'alpha' }))
+      .structuredContent as {
+      message: string
+      howToProceed: string
+    }
+    assert.deepEqual(
+      [theirResolve.message, theirResolve.howToProceed],
+      [resolved.message, resolved.howToProceed],
+    )
   })
 
   it('CA17 and CA19: an agent sees its proposals returned with the comment, and a replaced one as superseded', async () => {
