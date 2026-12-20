@@ -5,6 +5,7 @@
 // link to it (never loaded into the page). A [[mention]] links to the page it names; one that names no
 // page, or a retired or superseded one, looks different and says so in words, not only in colour.
 import MarkdownIt from 'markdown-it'
+import { localizeMessage } from '../text.ts'
 
 // The same rule as the server's (src/domain/wiki/model.ts): lowercase words, hyphens, levels split by "/".
 export const ADDRESS = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
@@ -26,6 +27,27 @@ const leaves = (href: string) => /^(https?:|mailto:)/i.test(href)
 
 export const pageHref = (slug: string, address: string) =>
   `/b/${encodeURIComponent(slug)}/pages/${address.split('/').map(encodeURIComponent).join('/')}`
+
+// A plain text (a line of a diff) with its [[mentions]] taken out as the pages they name, for the web to show
+// as links instead of raw brackets. Anything that is not an address stays as written.
+export type MentionPart = string | { address: string; text: string }
+export function mentionParts(text: string): MentionPart[] {
+  const out: MentionPart[] = []
+  let rest = ''
+  let at = 0
+  for (const m of text.matchAll(/\[\[([^\]\n|]{1,200})(?:\|([^\]\n]{1,300}))?\]\]/g)) {
+    const address = (m[1] ?? '').trim()
+    if (!isAddress(address)) continue
+    rest += text.slice(at, m.index)
+    if (rest) out.push(rest)
+    rest = ''
+    out.push({ address, text: m[2]?.trim() || address })
+    at = (m.index ?? 0) + m[0].length
+  }
+  rest += text.slice(at)
+  if (rest) out.push(rest)
+  return out
+}
 
 // A title up to its first ": " (the whole title when it has none, or when the head is under 3 characters, as in "Re: …").
 export function headOfTitle(title: string): string {
@@ -75,7 +97,7 @@ function build(): Parser {
     // An address the page does not list resolved to a page under its current address: it works.
     const state = env.states.get(address) ?? 'ok'
     const cls = state === 'ok' ? 'wikilink' : `wikilink ${state}`
-    const note = state === 'ok' ? '' : `<span class="link-note"> (${NOTE[state]})</span>`
+    const note = state === 'ok' ? '' : `<span class="link-note"> (${localizeMessage(NOTE[state])})</span>`
     // The page's title reads better than its address, but only its head: a paper's title runs on after a colon
     // ("AWQ: Activation-aware Weight Quantization …") and would swallow the sentence. The full title (or else
     // the address) shows on hover. An alias the author wrote always wins.

@@ -1683,7 +1683,8 @@ const english = {
     readTimes: (n: number) => (n === 1 ? 'once' : `${fmt(n)} times`),
     lastRead: (d: string) => `last ${d}`,
     recent: 'Recent changes',
-    allHistory: (n: number) => `All ${plural(n, 'revision')} and their differences`,
+    allHistory: (n: number) =>
+      n === 1 ? 'The revision and its differences' : `All ${fmt(n)} revisions and their differences`,
     // Page that does not exist.
     noPageTitle: (address: string) => `No page at ${address}`,
     noPageLead:
@@ -1694,6 +1695,16 @@ const english = {
     revisions: 'Revisions',
     revisionBy: (n: number, kind: string, who: string) =>
       `Revision ${fmt(n)} · ${kind} by ${who || 'someone'}`,
+    // What a revision changed (lib/wiki.ts changeLabel).
+    changeWords: {
+      created: 'page created',
+      edited: 'page edited',
+      linked: 'links changed',
+      moved: 'page moved',
+      restored: 'restored',
+      restoredRevision: (n: number) => `restored revision ${fmt(n)}`,
+      status: (status: string) => `status → ${status}`,
+    },
     revisionKinds: {
       proposal: 'approved proposal',
       write: 'written directly',
@@ -2355,7 +2366,9 @@ const english = {
     addressTaken: (address: string, page: string) => `${address} is now the address of ${page}`,
     addressHow: 'An address another page took stays with it. Move or retire that page by hand first.',
     cancel: 'Cancel',
-    readOnly: 'Only curators review changes here.',
+    curatorsOnlyTitle: 'Only curators review changes here',
+    curatorsOnlyLead:
+      'A curator of this brain checks here every change that went into the wiki at once, yours included, and keeps it or undoes it. You can follow your changes in the wiki log.',
     since: 'Since',
     sinceOptions: { all: 'Any time', today: 'Today', '7d': 'The last 7 days' } as Record<string, string>,
     applied: (when: string) => `applied ${when}`,
@@ -2723,6 +2736,10 @@ const english = {
       changed: 'changed the wiki',
       purged: 'purged text from the wiki',
       applied: 'applied to the wiki:',
+      undone: 'undid a change to the wiki:',
+      written: 'wrote to the wiki:',
+      debate: 'marked as a known debate:',
+      undebate: 'unmarked the known debate:',
       op: {
         create: 'created the page',
         edit: 'edited the page',

@@ -1854,13 +1854,13 @@
     "Not in the wiki yet: a curator approves or returns them.": "Aún no están en la wiki: un curador las aprueba o las devuelve.",
     "change to review later": "cambio para revisar después",
     "changes to review later": "cambios para revisar después",
-    "Already in the wiki: a curator keeps or undoes them.": "Ya están en la wiki: un curador los mantiene o los deshace.",
+    "Already in the wiki: a curator keeps or undoes them.": "Ya están en la wiki: un curador los conserva o los deshace.",
     "Proposals waiting for approval": "Propuestas esperando aprobación",
     "No proposal waits for approval.": "Ninguna propuesta espera aprobación.",
     "No proposal waits for approval": "Ninguna propuesta espera aprobación",
     "not in the wiki until a curator approves them": "no entran en la wiki hasta que un curador las aprueba",
     "Changes to review later": "Cambios para revisar después",
-    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Mantenlo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas.",
+    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Consérvalo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas.",
     "decisions": "decisiones",
     "learnings": "aprendizajes",
     "attempts": "intentos",
@@ -1909,7 +1909,7 @@
     "Knowledge compiled from the journal, one page per topic. Agents read it first; every change keeps its history.": "Conocimiento compilado a partir del diario, una página por tema. Los agentes la leen primero; cada cambio guarda su historial.",
     "Proposal": "Propuesta",
     "Changes to the wiki that wait for a curator. They are not in the wiki until a curator approves them; a curator can also return them with a comment.": "Cambios en la wiki que esperan a un curador. No entran en la wiki hasta que un curador los aprueba; también puede devolverlos con un comentario.",
-    "Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.": "Cambios que los agentes ya hicieron en la wiki, en un cerebro que los aplica al momento. Ya están en la wiki; un curador los mantiene o los deshace.",
+    "Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.": "Cambios que los agentes ya hicieron en la wiki, en un cerebro que los aplica al momento. Ya están en la wiki; un curador los conserva o los deshace.",
     "Roles": "Roles",
     "Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, reviews changes and changes the settings of the brain.": "Lector: lee. Colaborador: además escribe en el diario y propone cambios. Curador: además aprueba propuestas, revisa cambios y cambia los ajustes del cerebro.",
     "A note from a person that says something an agent did or wrote is wrong. Agents get it first when they work on that subject.": "Una nota de una persona que dice que algo que hizo o escribió un agente está mal. Los agentes la reciben primero cuando trabajan en ese tema.",
@@ -1921,7 +1921,22 @@
     "How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.": "Cómo llega un agente a rsc-brain: un token que pegas o una aplicación que apruebas en el navegador. Puedes revocar cualquiera de los dos en Perfil.",
     "A guide to each screen of the web": "Una guía de cada pantalla de la web",
     "A brain": "Un cerebro",
-    "The page was not created: fix what is listed below. Nothing was saved.": "La página no se ha creado: corrige lo que aparece abajo. No se ha guardado nada."
+    "The page was not created: fix what is listed below. Nothing was saved.": "La página no se ha creado: corrige lo que aparece abajo. No se ha guardado nada.",
+    "The revision and its differences": "La revisión y sus diferencias",
+    "page created": "página creada",
+    "page edited": "página editada",
+    "links changed": "enlaces cambiados",
+    "page moved": "página movida",
+    "undid a change to the wiki:": "deshizo un cambio en la wiki:",
+    "wrote to the wiki:": "escribió en la wiki:",
+    "marked as a known debate:": "marcó como debate conocido:",
+    "unmarked the known debate:": "desmarcó el debate conocido:",
+    "Only curators review changes here": "Aquí solo revisan los curadores",
+    "A curator of this brain checks here every change that went into the wiki at once, yours included, and keeps it or undoes it. You can follow your changes in the wiki log.": "Un curador de este cerebro revisa aquí cada cambio que entró en la wiki al momento, también los tuyos, y lo conserva o lo deshace. Puedes seguir tus cambios en el registro de la wiki.",
+    "Declared by the app, not verified.": "Lo declara la aplicación; no está verificado.",
+    "Ask your agent: \"What does this brain know about X?\"": "Pregunta a tu agente: «¿Qué sabe este cerebro sobre X?».",
+    "«Review later» is for the curators of the brain and the keys they let write to its wiki.": "«Revisar después» es para los curadores del cerebro y las claves a las que dejan escribir en su wiki.",
+    "Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo revise o que dé a tu clave permiso para escribir en la wiki."
   },
   "functions": {
     "shell.yourRole": {
@@ -5030,6 +5045,10 @@
       "args": ["n"],
       "entries": [
         {
+          "from": "1 forgotten",
+          "to": "1 olvidada"
+        },
+        {
           "from": "⟦a0⟧ forgotten",
           "to": "⟦a0⟧ olvidadas"
         }
@@ -5038,6 +5057,10 @@
     "journal.forgottenSee": {
       "args": ["n"],
       "entries": [
+        {
+          "from": "1 forgotten — see Forgotten",
+          "to": "1 olvidada: ver Olvidadas"
+        },
         {
           "from": "⟦a0⟧ forgotten — see Forgotten",
           "to": "⟦a0⟧ olvidadas: ver Olvidadas"
@@ -5689,6 +5712,10 @@
       "args": ["n"],
       "entries": [
         {
+          "from": "Resume (1 new)",
+          "to": "Reanudar (1 nuevo)"
+        },
+        {
           "from": "Resume (⟦a0⟧ new)",
           "to": "Reanudar (⟦a0⟧ nuevos)"
         }
@@ -6229,6 +6256,118 @@
         {
           "from": "Try again after ⟦a0⟧, or update on the server: ⟦a1⟧",
           "to": "Vuelve a intentarlo después de ⟦a0⟧ o actualiza desde el servidor: ⟦a1⟧"
+        },
+        {
+          "from": "Ask your agent: \"What does this brain know about X?\" It should answer from the brain \"⟦a0⟧\".",
+          "to": "Pregunta a tu agente: «¿Qué sabe este cerebro sobre X?». Debería responder desde el cerebro «⟦a0⟧»."
+        },
+        {
+          "from": "Applied at once: ⟦a0⟧",
+          "to": "Aplicado al momento: ⟦a0⟧"
+        },
+        {
+          "from": "Approved: ⟦a0⟧",
+          "to": "Aprobada: ⟦a0⟧"
+        },
+        {
+          "from": "Partly approved: ⟦a0⟧",
+          "to": "Aprobada en parte: ⟦a0⟧"
+        },
+        {
+          "from": "Approved by ⟦a0⟧ with the key ⟦a1⟧: ⟦a2⟧",
+          "to": "Aprobada por ⟦a0⟧ con la clave ⟦a1⟧: ⟦a2⟧"
+        },
+        {
+          "from": "Partly approved by ⟦a0⟧ with the key ⟦a1⟧: ⟦a2⟧",
+          "to": "Aprobada en parte por ⟦a0⟧ con la clave ⟦a1⟧: ⟦a2⟧"
+        },
+        {
+          "from": "Undone: ⟦a0⟧",
+          "to": "Deshecho: ⟦a0⟧"
+        },
+        {
+          "from": "Partly undone: ⟦a0⟧",
+          "to": "Deshecho en parte: ⟦a0⟧"
+        },
+        {
+          "from": "Undone: ⟦a0⟧ (1 waiting part discarded)",
+          "to": "Deshecho: ⟦a0⟧ (1 parte en espera descartada)"
+        },
+        {
+          "from": "Undone: ⟦a0⟧ (⟦a1⟧ waiting parts discarded)",
+          "to": "Deshecho: ⟦a0⟧ (⟦a1⟧ partes en espera descartadas)"
+        },
+        {
+          "from": "Partly undone: ⟦a0⟧ (1 waiting part discarded)",
+          "to": "Deshecho en parte: ⟦a0⟧ (1 parte en espera descartada)"
+        },
+        {
+          "from": "Partly undone: ⟦a0⟧ (⟦a1⟧ waiting parts discarded)",
+          "to": "Deshecho en parte: ⟦a0⟧ (⟦a1⟧ partes en espera descartadas)"
+        },
+        {
+          "from": "Written directly by ⟦a0⟧: ⟦a1⟧",
+          "to": "Escrito directamente por ⟦a0⟧: ⟦a1⟧"
+        },
+        {
+          "from": "Direct create: ⟦a0⟧",
+          "to": "Creada a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct edit: ⟦a0⟧",
+          "to": "Editada a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct move: ⟦a0⟧",
+          "to": "Movida a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct link: ⟦a0⟧",
+          "to": "Enlazada a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct unlink: ⟦a0⟧",
+          "to": "Enlace quitado a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct merge: ⟦a0⟧",
+          "to": "Fusionada a mano: ⟦a0⟧"
+        },
+        {
+          "from": "Direct status → current: ⟦a0⟧",
+          "to": "Estado cambiado a mano → vigente: ⟦a0⟧"
+        },
+        {
+          "from": "Direct status → stale: ⟦a0⟧",
+          "to": "Estado cambiado a mano → desactualizada: ⟦a0⟧"
+        },
+        {
+          "from": "Direct status → superseded: ⟦a0⟧",
+          "to": "Estado cambiado a mano → sustituida: ⟦a0⟧"
+        },
+        {
+          "from": "Direct status → retired: ⟦a0⟧",
+          "to": "Estado cambiado a mano → retirada: ⟦a0⟧"
+        },
+        {
+          "from": "Back to revision ⟦a0⟧: ⟦a1⟧",
+          "to": "Vuelta a la revisión ⟦a0⟧: ⟦a1⟧"
+        },
+        {
+          "from": "Purged revision ⟦a0⟧ of ⟦a1⟧",
+          "to": "Purgada la revisión ⟦a0⟧ de ⟦a1⟧"
+        },
+        {
+          "from": "Protected: ⟦a0⟧",
+          "to": "Protegida: ⟦a0⟧"
+        },
+        {
+          "from": "Unprotected: ⟦a0⟧",
+          "to": "Desprotegida: ⟦a0⟧"
+        },
+        {
+          "from": "Imported from ⟦a0⟧",
+          "to": "Importado desde ⟦a0⟧"
         }
       ]
     },
@@ -6682,6 +6821,24 @@
         {
           "from": "⟦a0⟧ of ⟦a1⟧⟦a2⟧",
           "to": "⟦a0⟧ de ⟦a1⟧⟦a2⟧"
+        }
+      ]
+    },
+    "wiki.changeWords.restoredRevision": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "restored revision ⟦a0⟧",
+          "to": "restaurada desde la revisión ⟦a0⟧"
+        }
+      ]
+    },
+    "wiki.changeWords.status": {
+      "args": ["status"],
+      "entries": [
+        {
+          "from": "status → ⟦a0⟧",
+          "to": "estado → ⟦a0⟧"
         }
       ]
     }

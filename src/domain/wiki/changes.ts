@@ -227,16 +227,17 @@ const viewOf = (r: Row): ChangeView => ({
 
 // Who sees «Review later» (plan §2.5): the curators, in the web and through their keys, and the keys a curator let write
 // to the wiki. A reader, and a contributor without the permission, are told no; outside the brain, it does not exist.
+export const REVIEW_LATER_IS_FOR_CURATORS = [
+  '«Review later» is for the curators of the brain and the keys they let write to its wiki.',
+  'Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.',
+] as const
 async function mayRead(ctx: Ctx, brain: Brain, role: string): Promise<void> {
   if (role === 'curator') return
   if (ctx.who.credential.kind !== 'web' && (await hasPermission(ctx.db, brain.id, ctx.who.credential))) {
     await allow(ctx, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
     return
   }
-  throw denied(
-    '«Review later» is for the curators of the brain and the keys they let write to its wiki.',
-    'Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.',
-  )
+  throw denied(...REVIEW_LATER_IS_FOR_CURATORS)
 }
 
 // A change by its id: the brain it belongs to is resolved first, and someone outside it gets the same 404 as for an id

@@ -601,6 +601,9 @@ export async function endGrant(db: Db, id: string, now: Date) {
   ])
 }
 
+// What the web shows under an app's name: the app chose it itself (OAuth dynamic registration).
+export const NAME_NOTE = 'Declared by the app, not verified.'
+
 // RFC 7009: a client gives back a token. The answer is the same whether it was known or not.
 export async function revokeByToken(db: Db, clock: Clock, b: Record<string, unknown>): Promise<void> {
   const token = typeof b.token === 'string' ? b.token : ''
@@ -643,7 +646,7 @@ const appView = async (db: Db, r: Row, now: Date) => {
   return {
     id: String(r.id),
     name: String(r.client_name),
-    nameNote: 'Declared by the app, not verified.',
+    nameNote: NAME_NOTE,
     returnsTo: String(r.redirect_host),
     brains: slugs.map((s) => String(s.slug)),
     allBrains: Boolean(r.all_brains),

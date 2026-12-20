@@ -3,8 +3,11 @@
 // the same in both languages. The connection kit the server sends and the journal byline are checked too.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import { NAME_NOTE } from '../../src/domain/connections.ts'
+import { REVIEW_LATER_IS_FOR_CURATORS } from '../../src/domain/wiki/changes.ts'
 import { connectKit } from '../../src/mcp/kit.ts'
 import { byline } from '../../web/src/lib/journal.ts'
+import { changeLabel } from '../../web/src/lib/wiki.ts'
 import { setLocale } from '../../web/src/locale.ts'
 import { localizeMessage, T } from '../../web/src/text.ts'
 
@@ -108,7 +111,7 @@ test('the connection kit the server sends reads in Spanish: every note and every
   const kit = connectKit({ mcpUrl: 'https://brain.example.com/mcp', brain: 'growth' })
   const texts = new Set<string>()
   const walk = (v: unknown, key = '') => {
-    if (typeof v === 'string' && (key === 'note' || key === 'title')) texts.add(v)
+    if (typeof v === 'string' && (key === 'note' || key === 'title' || key === 'check')) texts.add(v)
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k)
   }
   walk(kit)
@@ -139,4 +142,99 @@ test('a status change that was not saved says so in Spanish, with no English wor
     'No se ha guardado el cambio de estado: Not allowed. Tus otros cambios están guardados como revisión 4.',
   )
   assert.match(T.wiki.notSaved('move', 'x', 4, true), /^No se ha guardado el traslado: x\. Tampoco/)
+})
+
+// Round 2 of e2e Alex: what the server sends and the web shows as it came (a log line, a note under an app's
+// name, a refusal) reads in Spanish too.
+test('server texts the web shows as they come read in Spanish: log lines, notes, refusals', () => {
+  const server = [
+    connectKit({ mcpUrl: 'https://brain.example.com/mcp' }).agents[0]?.check ?? '',
+    NAME_NOTE,
+    ...REVIEW_LATER_IS_FOR_CURATORS,
+    // Every kind of line the wiki log writes (src/domain/wiki: proposals, decide, undo, write, direct, purge,
+    // protect; src/ops/import).
+    'Applied at once: Tarifas 2026',
+    'Approved: Tarifas 2026',
+    'Partly approved: Tarifas 2026',
+    'Approved by Ana with the key ci: Tarifas 2026',
+    'Undone: Tarifas 2026',
+    'Partly undone: Tarifas 2026 (1 waiting part discarded)',
+    'Undone: Tarifas 2026 (3 waiting parts discarded)',
+    'Written directly by Ana: Tarifas 2026',
+    'Direct create: procesos/tarifas-2026',
+    'Direct edit: procesos/tarifas-2026',
+    'Direct move: procesos/tarifas-2026',
+    'Direct status → retired: procesos/tarifas-2026',
+    'Back to revision 3: procesos/tarifas-2026',
+    'Purged revision 2, 3 of procesos/tarifas-2026',
+    'Protected: procesos/tarifas-2026',
+    'Imported from vault.zip',
+  ]
+  setLocale('es')
+  const english = server.filter((t) => !t || localizeMessage(t) === t)
+  assert.deepEqual(english, [])
+  assert.equal(localizeMessage('Applied at once: Tarifas 2026'), 'Aplicado al momento: Tarifas 2026')
+})
+
+test('what a revision changed reads in Spanish in the page history', () => {
+  setLocale('es')
+  const r = { status: 'stale' }
+  assert.equal(changeLabel({ ...r, change: 'created' }), 'página creada')
+  assert.equal(changeLabel({ ...r, change: 'status' }), 'estado → desactualizada')
+  assert.equal(changeLabel({ ...r, change: 'restored', restoredFrom: 2 }), 'restaurada desde la revisión 2')
+  assert.equal(
+    T.wiki.revisionBy(1, changeLabel({ ...r, change: 'created' }), 'Ana'),
+    'Revisión 1 · página creada por Ana',
+  )
+})
+
+// «Las 1 revisiones»: a text that says one thing in English must not say several in Spanish. Each text is called
+// with 1; when the English is singular, the Spanish must not put a plural word after the 1.
+const PLURAL_AFTER_ONE =
+  /(?:^|[^\d.,])1 (?!más\b|mientras\b|después\b)[a-záéíóúñ]*(?:[^aeiouáéíóú\s]es|[aeiouáéíóú]s)\b|\b(?:Las|Los|las|los) 1\b/u
+// Texts only ever called with a number above one (a cap, «show all» of a list longer than a page), a size, an
+// hour («a las 1»), or where the plural is right («1 de 3 elegidos»). activity.newWaiting takes the count as
+// text and is checked with '1' below.
+const MANY_ONLY = new Set([
+  'overview.todayCapped',
+  'settings.exportWorking',
+  'admin.streamsOpen',
+  'proposals.chosen',
+  'profile.showAll',
+  'wiki.showAll',
+  'health.showAll',
+  'proposals.approveAllIgnoring',
+  'admin.scheduleText',
+  'admin.noCopiesHow',
+  'activity.quietSince',
+  'activity.newWaiting',
+])
+
+test('no Spanish text says several when the English says one', () => {
+  const found: string[] = []
+  const walk = (path: string, get: Getter) => {
+    setLocale('en')
+    const v = get()
+    if (typeof v === 'function') {
+      if (MANY_ONLY.has(path)) return
+      for (const args of [[1], [1, 'Ana'], ['Ana', 1]]) {
+        setLocale('en')
+        const e = call(get, args)
+        if (typeof e !== 'string' || /(?:^|[^\d.,])1 [a-z]+s\b/i.test(e)) continue
+        setLocale('es')
+        const s = call(get, args)
+        if (typeof s === 'string' && PLURAL_AFTER_ONE.test(s)) found.push(`${path}: ${s}`)
+      }
+      return
+    }
+    if (v && typeof v === 'object')
+      for (const k of Object.keys(v as object))
+        walk(path ? `${path}.${k}` : k, () => (get() as Record<string, unknown>)[k])
+  }
+  walk('', () => T)
+  assert.deepEqual([...new Set(found)], [])
+  setLocale('es')
+  assert.equal(T.wiki.allHistory(1), 'La revisión y sus diferencias')
+  assert.equal(T.activity.resumeWith('1'), 'Reanudar (1 nuevo)')
+  assert.match(T.activity.newWaiting('1'), /^Hay 1 evento nuevo\./)
 })

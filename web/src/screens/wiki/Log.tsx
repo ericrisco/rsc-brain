@@ -8,7 +8,7 @@ import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { useOnChange } from '../../lib/follow.ts'
 import { online } from '../../session.ts'
-import { T } from '../../text.ts'
+import { localizeMessage, T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { pageHref, useBrain, useFilters, WikiHead } from './common.tsx'
@@ -137,7 +137,7 @@ export function WikiLog({ slug }: { slug: string }) {
             {lines.map((l) => (
               <li key={l.id}>
                 <p class="list-title">
-                  {l.summary}
+                  {localizeMessage(l.summary)}
                   {l.kind === 'write' ? <span class="tag">{w.writtenDirectly}</span> : null}
                   {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
                 </p>

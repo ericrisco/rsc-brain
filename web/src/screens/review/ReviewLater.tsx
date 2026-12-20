@@ -80,8 +80,24 @@ function useListKeys(ref: { current: HTMLElement | null }) {
   }, [ref.current])
 }
 
+// «Review later» is the curators' tray: anyone else is told why, and what happens to their own changes,
+// instead of an error from the server (e2e Alex, round 2).
 export function ReviewList({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
+  if (!brain) return gate
+  if (brain.role !== 'curator')
+    return (
+      <>
+        <WikiHead title={w.title} lead={w.lead} />
+        <Empty title={w.curatorsOnlyTitle}>
+          <p>{w.curatorsOnlyLead}</p>
+        </Empty>
+      </>
+    )
+  return <CuratorList slug={slug} />
+}
+
+function CuratorList({ slug }: { slug: string }) {
   const { query, route } = useLocation()
   const state = (STATES as readonly string[]).includes(query.state ?? '')
     ? (query.state as State)
@@ -100,7 +116,6 @@ export function ReviewList({ slug }: { slug: string }) {
   )
   const list = useRef<HTMLUListElement>(null)
   useListKeys(list)
-  if (!brain) return gate
   const label = w.states[state] ?? state
   return (
     <>
@@ -112,7 +127,6 @@ export function ReviewList({ slug }: { slug: string }) {
           </a>
         ))}
       </nav>
-      {brain.role !== 'curator' ? <p class="muted small">{w.readOnly}</p> : null}
       <form class="filters" onSubmit={(e) => e.preventDefault()}>
         <div class="field">
           <label for="review-since">{w.since}</label>

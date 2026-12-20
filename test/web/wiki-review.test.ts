@@ -221,8 +221,8 @@ describe('what a revision was', () => {
     const r = { change: 'status', status: 'stale', restoredFrom: null }
     assert.equal(changeLabel(r), 'status → stale')
     assert.equal(changeLabel({ ...r, change: 'restored', restoredFrom: 2 }), 'restored revision 2')
-    assert.equal(changeLabel({ ...r, change: 'linked' }), 'linked')
-    assert.equal(changeLabel({ ...r, change: 'created' }), 'created')
+    assert.equal(changeLabel({ ...r, change: 'linked' }), 'links changed')
+    assert.equal(changeLabel({ ...r, change: 'created' }), 'page created')
   })
 })
 

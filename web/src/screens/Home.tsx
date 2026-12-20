@@ -15,7 +15,7 @@ import { formatNumber } from '../locale.ts'
 import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
 import { connectHref, createOpen } from '../shell/dialogs.ts'
 import { useSignOut } from '../shell/signOut.ts'
-import { T } from '../text.ts'
+import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { LocalOnly } from '../ui/LocalOnly.tsx'
@@ -88,7 +88,7 @@ function ConnectCommand() {
             {T.home.otherAgents}
           </a>
         </div>
-        <p class="how">{signIn.note}</p>
+        <p class="how">{localizeMessage(signIn.note)}</p>
       </>
     )
   }

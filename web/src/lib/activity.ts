@@ -54,7 +54,17 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (status) return { did: d.status(status[1] as string), what: status[2] ?? null }
   const back = /^Back to revision (\d+): (.+)$/.exec(label)
   if (back) return { did: d.back(back[1] as string), what: back[2] ?? null }
-  return { did: d.applied, what: label.replace(/^Approved: /, '') }
+  const undone = /^(?:Undone|Partly undone): (.+?)(?: \(\d+ waiting parts? discarded\))?$/.exec(label)
+  if (undone) return { did: d.undone, what: undone[1] ?? null }
+  const written = /^Written directly by .+?: (.+)$/.exec(label)
+  if (written) return { did: d.written, what: written[1] ?? null }
+  const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
+  if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
+  // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.
+  return {
+    did: d.applied,
+    what: label.replace(/^(?:Approved|Partly approved|Applied at once)(?: by .+? with the key [^:]+)?: /, ''),
+  }
 }
 
 export function describeEvent(e: LiveEvent): Said {

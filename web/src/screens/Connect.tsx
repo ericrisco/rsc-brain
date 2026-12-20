@@ -375,7 +375,7 @@ function Panel({
         <h3 id={`check-${agent.id}`} class="part-title">
           {c.check}
         </h3>
-        <p>{agent.check}</p>
+        <p>{localizeMessage(agent.check)}</p>
       </section>
     </div>
   )
