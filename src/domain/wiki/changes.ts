@@ -5,7 +5,7 @@
 import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { allow, type Brain, type Ctx, inBrain, personInWeb } from '../context.ts'
+import { allow, type Brain, type Ctx, inBrain, personInWeb, reviewedAsWritten } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
@@ -20,14 +20,15 @@ export const isUnreviewed = (row: Row): boolean =>
 // SQL of the same, for a page alias.
 export const unreviewedSql = (p: string) => `(${p}.revision > ${p}.reviewed_revision)`
 
-// Records a change for review, inside the caller's transaction, right after the writer applied it. A person in the web
-// records nothing (their own gesture is reviewed): null. Otherwise the change's id, for the answer's «undo».
+// Records a change for review, inside the caller's transaction, right after the writer applied it. A curator in the web
+// records nothing (their own gesture is reviewed): null. Otherwise (an agent, a key, a contributor in the web) the
+// change's id, for the answer's «undo».
 export async function recordChange(
   db: Db,
   ctx: Ctx,
   c: { brainId: string; logId: string; proposalId?: string | null; before: PageBefore[]; revised: Revised[] },
 ): Promise<string | null> {
-  if (personInWeb(ctx) || c.revised.length === 0) return null
+  if (c.revised.length === 0 || (await reviewedAsWritten(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
   await db.query(

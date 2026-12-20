@@ -1559,6 +1559,7 @@ const english = {
     newProposeNote:
       'As a contributor, your text is saved in the journal as a note of yours and the page applies at once; in a brain that asks first, it waits in Proposals for a curator.',
     newCreate: 'Create the page',
+    newRefused: 'The page was not created: fix what is listed below. Nothing was saved.',
     newCreating: 'Creating…',
     newCancel: 'Cancel',
     newCreated: 'Created. Agents read it from now on.',

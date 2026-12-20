@@ -1,7 +1,7 @@
 // e2e findings F25/F42: a person in the web (a PM without an agent, say) creates a wiki page with «New page». The same
 // rules as every other change: a curator writes it directly, as an edit by hand; a contributor sends it as a
-// proposal citing a note of theirs in the journal, which applies at once (a person in the web saw what they wrote, so
-// nothing waits in «Review later») or waits in Proposals when the brain asks first; a
+// proposal citing a note of theirs in the journal, which applies at once and waits in «Review later» for a curator
+// (e2e Alex B02), or waits in Proposals when the brain asks first; a
 // reader cannot. These are the two routes the web's button calls.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -41,12 +41,15 @@ describe('a page made by a person in the web (F25, F42)', { skip: skipPg }, () =
     const web = await w.web(cora.id)
     const r = await w.callWeb(web, 'POST', '/v1/brains/np/wiki/changes', page('processes/conventions'))
     assert.equal(r.status, 201, r.text)
+    // A curator's own gesture is reviewed: nothing for anyone to look at again.
+    const later = await w.call(cora.key, 'GET', '/v1/brains/np/wiki/changes')
+    assert.ok(!JSON.stringify(later.body).includes('processes/conventions'), later.text)
     const read = await w.call(cora.key, 'GET', '/v1/brains/np/pages/processes/conventions')
     assert.equal(read.status, 200, read.text)
     assert.equal((read.body.page as { title: string }).title, 'Page processes/conventions')
   })
 
-  it('a contributor sends it as a proposal: it applies at once and waits in Review later', async () => {
+  it("a contributor sends it as a proposal: it applies at once and waits in the curators' Review later", async () => {
     const web = await w.web(cole.id)
     // A contributor cannot write by hand…
     const direct = await w.callWeb(web, 'POST', '/v1/brains/np/wiki/changes', page('processes/rates'))
@@ -67,11 +70,12 @@ describe('a page made by a person in the web (F25, F42)', { skip: skipPg }, () =
     assert.equal(r.status, 201, r.text)
     assert.equal(r.body.status, 'applied', r.text)
     assert.equal((await w.call(cole.key, 'GET', '/v1/brains/np/pages/processes/rates')).status, 200)
-    // A person in the web saw what they wrote (spec learning-memory CA-A9): nothing waits in Review later; the log
-    // says who wrote it.
+    // The curators learn of it (e2e Alex B02): a contributor's page waits in Review later, as an agent's change does.
     const later = await w.call(cora.key, 'GET', '/v1/brains/np/wiki/changes')
     assert.equal(later.status, 200, later.text)
-    assert.ok(!JSON.stringify(later.body).includes('processes/rates'))
+    assert.ok(JSON.stringify(later.body).includes('processes/rates'), later.text)
+    const unreviewed = await w.call(cora.key, 'GET', '/v1/brains/np/pages/processes/rates')
+    assert.equal((unreviewed.body.page as { unreviewed?: boolean }).unreviewed, true, unreviewed.text)
     const log = await w.call(cora.key, 'GET', '/v1/brains/np/wiki/log')
     assert.ok(JSON.stringify(log.body).includes('processes/rates'), log.text)
   })

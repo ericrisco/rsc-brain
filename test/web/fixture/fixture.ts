@@ -32,6 +32,7 @@ import * as P from './proposals.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
+  checkCreate,
   createPage,
   decisionsOf,
   editBehind,
@@ -2543,6 +2544,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
     },
   },
+  'POST /v1/brains/{slug}/wiki/check': {
+    run: (c) => inWiki(c, (w) => checkCreate(w, c.body)),
+  },
   'POST /v1/brains/{slug}/proposals': {
     run: (c) =>
       inWiki(c, (w) => {
@@ -2956,6 +2960,7 @@ const PRIVATE = new Set([
   'POST /v1/brains/{slug}/corrections',
   'POST /v1/brains/{slug}/entries',
   'POST /v1/brains/{slug}/proposals',
+  'POST /v1/brains/{slug}/wiki/check',
   'GET /v1/brains/{slug}/proposals',
   'GET /v1/proposals/{id}/review',
   'POST /v1/proposals/{id}/approve',

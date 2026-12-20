@@ -1661,6 +1661,19 @@ describe('the fixture API', () => {
   it('a contributor proposes a new page: a note first, then a proposal that cites it (e2e Alex F25)', async () => {
     const member = fx.scenario('member')
     const o = { scenario: member.id, cookie: 'rscb_session=fx.acc_ana' }
+    // Checked first: the only problem of a new page from the web is the source the note will give it.
+    const checked = await call('POST', '/v1/brains/growth/wiki/check', {
+      ...o,
+      body: {
+        ops: [{ op: 'create', address: 'onboarding', type: 'guide', title: 'Onboarding', sources: [] }],
+      },
+    })
+    assert.deepEqual(
+      (checked.body as { problems: { message: string }[] }).problems.map((p) =>
+        /cites no sources/.test(p.message),
+      ),
+      [true],
+    )
     const note = await call('POST', '/v1/brains/growth/entries', {
       ...o,
       body: { type: 'note', title: 'Onboarding', content: 'How a new person starts.' },

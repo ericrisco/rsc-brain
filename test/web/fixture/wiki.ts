@@ -776,6 +776,22 @@ const bad = (message: string) =>
   }) as Answer
 
 // A new page (F25): by hand (a curator, kind direct) or proposed from the web (a contributor, kind proposal).
+// A check of a new page, as the server answers it: what would block it (the address taken; no sources from anyone
+// who is not a curator in the web), nothing written.
+export function checkCreate(w: Wiki, b: Record<string, unknown>): Answer {
+  const op = (Array.isArray(b.ops) ? b.ops[0] : null) as Record<string, unknown> | null
+  const address = String(op?.address ?? '')
+  const problems: { op: number | null; message: string }[] = []
+  if (find(w, address))
+    problems.push({ op: 0, message: `the address "${address}" is taken or reserved by another page.` })
+  if (!Array.isArray(op?.sources) || op.sources.length === 0)
+    problems.push({
+      op: 0,
+      message: `The new page "${address}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
+    })
+  return { status: 200, body: { problems, coherence: [], neighbours: [] } }
+}
+
 export function createPage(
   w: Wiki,
   who: Who,

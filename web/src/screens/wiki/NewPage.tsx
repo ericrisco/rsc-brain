@@ -5,7 +5,7 @@
 // Proposals for a curator. Done when: the new page is open with «Created», or the proposal says it waits.
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
-import type { ApiError } from '../../api/client.ts'
+import { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { slugOf } from '../../lib/brains.ts'
 import { PAGE_TYPES } from '../../lib/wiki.ts'
@@ -28,6 +28,10 @@ export function newPageWay(brain: Pick<BrainOne, 'role' | 'status'>): 'direct' |
   if (brain.role === 'contributor') return 'propose'
   return null
 }
+
+// The problems of a check, as a refusal the form shows like any other (nothing was written).
+const checkRefusal = (problems: { op: number | null; message: string }[]) =>
+  new ApiError(400, 'proposal_invalid', T.wiki.newRefused, '', undefined, { problems })
 
 type Problems = { title?: string | undefined; address?: string | undefined }
 type Proposed = { status: string; proposal: { id: string; status: string } }
@@ -70,6 +74,20 @@ function Form({ slug, way }: { slug: string; way: 'direct' | 'propose' }) {
       if (way === 'direct') {
         await api.call('wikiChange', { path: { slug }, body: { ...op, sources: [] } })
       } else {
+        // Checked before anything is written (round 2): a refused page must not leave a note behind in the journal.
+        // The only problem expected here is the missing source, which the note below provides.
+        const checked = await api.call<{ problems: { op: number | null; message: string }[] }>('wikiCheck', {
+          path: { slug },
+          body: { title: w.newPageProposal(title.trim()), ops: [{ ...op, sources: [] }] },
+        })
+        const blocking = checked.problems.filter((x) => !/cites no sources/.test(x.message))
+        if (blocking.length > 0) {
+          if (blocking.some((x) => /address/i.test(x.message) && /taken|exists|reserved/i.test(x.message))) {
+            setProblems({ address: w.newAddressTaken })
+            document.getElementById('new-address')?.focus()
+          } else setError(checkRefusal(blocking))
+          return
+        }
         // What the person wrote is theirs in the journal first; the page cites it, as every proposed page does.
         const note = await api.call<{ receipt: { entryId: string } }>('createEntry', {
           path: { slug },

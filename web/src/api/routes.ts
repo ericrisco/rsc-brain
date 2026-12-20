@@ -64,6 +64,7 @@ export const ROUTE_TABLE = {
   // «New page» from the web (F25): a contributor's text goes to the journal, and the page is proposed citing it.
   createEntry: { route: 'POST /v1/brains/{slug}/entries' },
   propose: { route: 'POST /v1/brains/{slug}/proposals' },
+  wikiCheck: { route: 'POST /v1/brains/{slug}/wiki/check' },
   trail: { route: 'GET /v1/brains/{slug}/trail' },
   entry: { route: 'GET /v1/entries/{id}' },
   // The journal (PR20).

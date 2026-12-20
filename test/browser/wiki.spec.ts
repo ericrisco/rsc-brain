@@ -146,6 +146,16 @@ test.describe('a new page from the web (F25, F42)', () => {
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'member')
+    // Nothing goes to the journal while the page would be refused (round 2): no note left behind.
+    const notes: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /\/v1\/brains\/growth\/entries$/.test(r.url())) notes.push(r.url())
+    })
+    // A contributor never writes straight to the wiki: only the check, the note and the proposal.
+    const direct: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /\/wiki\/(changes|write)$/.test(r.url())) direct.push(r.url())
+    })
     await page.goto('/b/growth/wiki/new')
     await expect(page.getByText('As a contributor, your text is saved in the journal')).toBeVisible()
     await page.getByRole('button', { name: 'Create the page' }).click()
@@ -154,11 +164,16 @@ test.describe('a new page from the web (F25, F42)', () => {
     await page.getByLabel('Address').fill('audience/retention')
     await page.getByRole('button', { name: 'Create the page' }).click()
     await expect(page.getByText('Another page has this address. Choose another one.')).toBeVisible()
+    expect(notes, 'no note for a refused page').toEqual([])
+    // What was typed stays.
+    await expect(page.getByLabel('Title')).toHaveValue('Rates 2026')
     await page.getByLabel('Address').fill('processes/rates-2026')
     await page.getByLabel('Text', { exact: true }).fill('65 € an hour.')
     await page.getByRole('button', { name: 'Create the page' }).click()
     await expect(page).toHaveURL(/\/b\/growth\/pages\/processes\/rates-2026$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Rates 2026' })).toBeVisible()
+    expect(notes).toHaveLength(1)
+    expect(direct, 'never a direct write').toEqual([])
   })
 
   test('a reader is told who adds pages, and sees no button', async ({ page, context, baseURL }) => {
