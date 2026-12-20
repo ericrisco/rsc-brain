@@ -528,4 +528,23 @@ test.describe('a date-only value in New York', () => {
     await expect(page.locator('dl.facts')).not.toContainText('30 Nov 2026')
     await expect(page.getByLabel('Review after')).toHaveValue('2026-12-01')
   })
+
+  test('an expiry saved as 1 March reads 1 Mar 2026 in its field and in the expired banner', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/entries/ent_fx_plain`)
+    await page.getByLabel('Expires on').fill('2026-03-01')
+    await page.getByRole('button', { name: 'Save dates' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Dates saved.' })).toBeVisible()
+    await page.reload()
+    await expect(page.locator('dl.facts')).toContainText('1 Mar 2026')
+    await expect(page.locator('dl.facts')).not.toContainText('28 Feb 2026')
+    await expect(page.getByRole('note').filter({ hasText: 'Expired on' })).toHaveText(
+      'Expired on 1 Mar 2026: no longer in the agents’ context',
+    )
+    await expect(page.getByLabel('Expires on')).toHaveValue('2026-03-01')
+  })
 })

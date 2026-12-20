@@ -253,6 +253,24 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     const zoe = await w.person('Zoe')
     await w.call(zoe.key, 'POST', '/v1/brains', { slug: 'zoes-own' })
     assert.equal(await reach(all.tok.access_token, 'zoes-own'), 404)
+    // A brain where the person is a contributor: the flag reaches it with that role, never a curator's powers.
+    await w.call(zoe.key, 'POST', '/v1/brains', { slug: 'zoes-shared' })
+    await w.member('zoes-shared', eric.id, 'contributor')
+    assert.equal(await reach(all.tok.access_token, 'zoes-shared'), 200)
+    const asContributor = await w.call(all.tok.access_token, 'POST', '/v1/brains/zoes-shared/entries', {
+      type: 'learning',
+      title: 'As a contributor',
+      content: 'Reached.',
+    })
+    assert.equal(asContributor.status, 201, asContributor.text)
+    const archived = await w.call(all.tok.access_token, 'POST', '/v1/brains/zoes-shared/archive')
+    assert.equal(archived.status, 403, archived.text)
+    const exported = await w.call(
+      all.tok.access_token,
+      'GET',
+      '/v1/brains/zoes-shared/export?format=faithful',
+    )
+    assert.equal(exported.status, 403, exported.text)
     // A refresh keeps the flag.
     const refreshed = await form('/oauth/token', {
       grant_type: 'refresh_token',
@@ -268,7 +286,12 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
       allBrains: boolean
       brains: string[]
     }>
-    assert.ok(apps.some((a) => a.allBrains === true))
+    // The all-brains connection lists the brains it reaches today: every membership, none of another person's.
+    const wide = apps.find((a) => a.allBrains === true)?.brains ?? []
+    for (const slug of ['alpha', 'beta', 'later-one', 'later-two', 'zoes-shared'])
+      assert.ok(wide.includes(slug), slug)
+    assert.ok(!wide.includes('zoes-own'))
+    assert.deepEqual(wide, [...wide].sort())
     assert.ok(apps.some((a) => a.allBrains === false && a.brains.includes('alpha')))
     // Leaving a brain takes it out of reach at once.
     await w.db.query(

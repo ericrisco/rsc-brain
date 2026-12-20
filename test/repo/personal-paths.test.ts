@@ -2,7 +2,7 @@
 // and its files, the source, the web, the image recipe and the migrations. The repository's own address
 // (github.com/ericrisco/rsc-brain, its release badge, the package @ericrisco/rsc-brain) is not a personal path, nor
 // the public address of the rsc harness the README presents (github.com/ericrisco/rsc-harness, @ericrisco/rsc;
-// e2e Alex F01). Tests may use made-up
+// e2e Alex F01): those exactly, never a longer name that starts like them. Tests may use made-up
 // paths as data; they do not ship.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -23,7 +23,7 @@ const SHIPPED = [
 ]
 const PERSONAL = /\/Users\/[^/\s'"`]+|\/Volumes\/[^/\s'"`]+|\/home\/(?!node\b)[a-z][^/\s'"`]*|[A-Z]:\\Users\\/
 const REPO =
-  /(github\.com|githubusercontent\.com\/|api\.github\.com\/repos|img\.shields\.io\/github\/v\/release)[/:]?ericrisco\/rsc-(brain|harness)\b|@ericrisco\/rsc(-brain)?\b/g
+  /(github\.com|githubusercontent\.com\/|api\.github\.com\/repos|img\.shields\.io\/github\/v\/release)[/:]?ericrisco\/rsc-(brain|harness)(?![\w-])|@ericrisco\/rsc(-brain)?(?![\w-])/g
 
 export function personalPaths(text: string): string[] {
   const hits: string[] = []
@@ -55,6 +55,12 @@ describe('personal paths', () => {
       'cd /Users/ericrisco/dev/rsc-brain',
       'git clone https://github.com/ericrisco/rsc-brain.git /Users/someone/code/rsc-brain',
       'npm i @ericrisco/rsc-brain --prefix /Volumes/DISK/dev',
+      // Only the two public packages and repositories are allowed, not a longer name that starts like them.
+      'npm i @ericrisco/rsc-factory',
+      'npm i @ericrisco/rsc-private-tool',
+      'https://github.com/ericrisco/rsc-harness-secret',
+      'https://github.com/ericrisco/rsc-brain-notes',
+      'https://github.com/ericrisco/rsc-brainstorm',
     ])
       assert.equal(personalPaths(bad).length, 1, bad)
     for (const fine of [

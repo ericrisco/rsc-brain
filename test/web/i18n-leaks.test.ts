@@ -290,7 +290,12 @@ test('an audit detail that lists several grants reads in Spanish, part by part (
   )
   assert.equal(
     auditDetail('web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091'),
-    'desde la web, desde 127.0.0.1: Pixel&Pan rsc-brain en http://localhost:18091',
+    'desde la web (127.0.0.1): Pixel&Pan rsc-brain en http://localhost:18091',
+  )
+  // Once «desde», the address in brackets (e2e Alex: «desde la web, desde 127.0.0.1» said it twice).
+  assert.equal(
+    auditDetail('companion from 10.0.0.2: Pixel&Pan rsc-brain at https://brain.example.com'),
+    'desde rsc-factory (10.0.0.2): Pixel&Pan rsc-brain en https://brain.example.com',
   )
   assert.match(
     auditDetail('Claude Code (127.0.0.1:43123 (this computer)), write, 1 brain'),

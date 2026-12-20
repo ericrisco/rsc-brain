@@ -411,6 +411,31 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     assert.equal(none.isError, true)
   })
 
+  it('F22: .rsc-brain may hold a brain’s name when only one has it; a name several share is refused, with the addresses', async () => {
+    const namer = await w.person('Namer')
+    for (const [slug, name] of [
+      ['side-one', 'Side Project'],
+      ['twin-a', 'Twin'],
+      ['twin-b', 'twin'],
+    ]) {
+      assert.equal((await w.call(namer.key, 'POST', '/v1/brains', { slug, name })).status, 201)
+    }
+    const unique = await call(namer.key, 'brain_resolve', { brain: '  side project ' })
+    assert.equal(unique.isError, false, unique.text)
+    const u = unique.structuredContent as { brain: { slug: string }; via: string }
+    assert.deepEqual([u.brain.slug, u.via], ['side-one', 'file'])
+    const shared = (await call(namer.key, 'brain_resolve', { brain: 'Twin' })).structuredContent as {
+      brain: unknown
+      message: string
+      howToProceed: string
+      candidates: { slug: string }[]
+    }
+    assert.equal(shared.brain, null)
+    assert.equal(shared.message, 'Several of your brains are named "Twin".')
+    assert.match(shared.howToProceed, /address in \.rsc-brain instead of its name/)
+    assert.deepEqual(shared.candidates.map((c) => c.slug).sort(), ['side-one', 'twin-a', 'twin-b'])
+  })
+
   it('review round 2: with a remote, "brain" from .rsc-brain is ignored; the remote decides', async () => {
     const r = await call(eric.key, 'brain_resolve', {
       repos: ['https://github.com/someone/unlinked'],

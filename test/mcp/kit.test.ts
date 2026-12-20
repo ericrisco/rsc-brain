@@ -646,6 +646,15 @@ describe('the connection kit', { skip: skipPg }, () => {
         const ctx = String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext)
         assert.match(ctx, /the brain "alpha" \(named in \.rsc-brain\)/)
         assert.match(ctx, /Retention first/)
+        // The file sits at the root of the repository; a session that starts in a subfolder finds it there.
+        const sub = join(side, 'src', 'deep')
+        await mkdir(sub, { recursive: true })
+        const below = await start({ RSC_BRAIN_TOKEN: token }, sub)
+        assert.equal(below.code, 0, below.stderr)
+        assert.match(
+          String(JSON.parse(below.stdout).hookSpecificOutput.additionalContext),
+          /the brain "alpha" \(named in \.rsc-brain\)/,
+        )
       } finally {
         await rm(side, { recursive: true, force: true })
       }

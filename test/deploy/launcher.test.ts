@@ -1593,6 +1593,31 @@ describe('the launcher: one at a time, and the rest (second pass on PR #35)', ()
     const check = ok.calls.findIndex((l) => / restore --check /.test(l))
     const stop = ok.calls.findIndex((l) => / stop app/.test(l))
     assert.ok(check >= 0 && check < stop, 'checked before stopping')
+    // The restore itself carries the install name too, with or without a key file (round 4, mutation review).
+    const real =
+      / run --rm -T --no-deps -e RSC_BRAIN_INSTALL_NAME=rsc-brain app rsc-brain restore --file \/backups\/brought\.rscb --confirm right$/
+    assert.ok(
+      ok.calls.some((l) => real.test(l)),
+      ok.calls.join('\n'),
+    )
+    const keyFile = join(c.state, 'key.txt')
+    writeFileSync(keyFile, 'k')
+    const withKey = launch(c, [
+      'restore',
+      '--dir',
+      c.dir,
+      '--file',
+      'brought.rscb',
+      '--confirm',
+      'right',
+      '--key-file',
+      keyFile,
+    ])
+    assert.equal(withKey.code, 0, withKey.stderr)
+    assert.ok(
+      withKey.calls.some((l) => real.test(l)),
+      withKey.calls.join('\n'),
+    )
   })
 })
 

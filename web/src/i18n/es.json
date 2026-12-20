@@ -6545,7 +6545,7 @@
         },
         {
           "from": "web from ⟦a0⟧: ⟦a1⟧ at ⟦a2⟧",
-          "to": "desde la web, desde ⟦a0⟧: ⟦a1⟧ en ⟦a2⟧"
+          "to": "desde la web (⟦a0⟧): ⟦a1⟧ en ⟦a2⟧"
         },
         {
           "from": "web: ⟦a0⟧ at ⟦a1⟧",
@@ -6553,7 +6553,7 @@
         },
         {
           "from": "companion from ⟦a0⟧: ⟦a1⟧ at ⟦a2⟧",
-          "to": "desde rsc-factory, desde ⟦a0⟧: ⟦a1⟧ en ⟦a2⟧"
+          "to": "desde rsc-factory (⟦a0⟧): ⟦a1⟧ en ⟦a2⟧"
         },
         {
           "from": "companion: ⟦a0⟧ at ⟦a1⟧",

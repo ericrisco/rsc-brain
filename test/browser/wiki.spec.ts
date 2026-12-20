@@ -156,6 +156,17 @@ test.describe('a new page from the web (F25, F42)', () => {
     page.on('request', (r) => {
       if (r.method() === 'POST' && /\/wiki\/(changes|write)$/.test(r.url())) direct.push(r.url())
     })
+    // The proposal cites the note just saved (round 4, mutation review): what the server requires.
+    let noteId = ''
+    const cited: unknown[] = []
+    page.on('response', async (r) => {
+      if (r.request().method() === 'POST' && /\/v1\/brains\/growth\/entries$/.test(r.url()))
+        noteId = String(((await r.json()) as { receipt?: { entryId?: string } }).receipt?.entryId ?? '')
+    })
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /\/v1\/brains\/growth\/proposals$/.test(r.url()))
+        cited.push((r.postDataJSON() as { ops: Array<{ sources?: unknown }> }).ops[0]?.sources)
+    })
     await page.goto('/b/growth/wiki/new')
     await expect(page.getByText('As a contributor, your text is saved in the journal')).toBeVisible()
     await page.getByRole('button', { name: 'Create the page' }).click()
@@ -174,6 +185,25 @@ test.describe('a new page from the web (F25, F42)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Rates 2026' })).toBeVisible()
     expect(notes).toHaveLength(1)
     expect(direct, 'never a direct write').toEqual([])
+    expect(noteId).not.toBe('')
+    expect(cited).toEqual([[{ entryId: noteId }]])
+  })
+
+  test('in a brain that asks first, a contributor lands on the waiting proposal, never on «Created»', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'member', {}, { askFirst: ['growth'] })
+    await page.goto('/b/growth/wiki/new')
+    await page.getByLabel('Title').fill('Rates 2027')
+    await page.getByLabel('Address').fill('processes/rates-2027')
+    await page.getByLabel('Text', { exact: true }).fill('70 € an hour.')
+    await page.getByRole('button', { name: 'Create the page' }).click()
+    await expect(page).toHaveURL(/\/b\/growth\/proposals\/prp_fx_new_\w+$/)
+    await expect(page.getByText('Created. Agents read it from now on.')).toHaveCount(0)
+    const res = await page.request.get('/v1/brains/growth/pages/processes/rates-2027')
+    expect(res.status(), 'not in the wiki while it waits').toBe(404)
   })
 
   test('a reader is told who adds pages, and sees no button', async ({ page, context, baseURL }) => {

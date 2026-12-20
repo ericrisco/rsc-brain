@@ -173,6 +173,8 @@ type Scen = {
   streamsDown: boolean
   // The address of RSC Factory the administration set (G4, PR25); null when none.
   factoryUrl: string | null
+  // Entries saved through the API in this scenario (they are not added to the seeded journal).
+  saved?: string[]
   seq: number
   // Every event of the scenario, so a stream that comes back with Last-Event-ID gets what it missed.
   log: Array<{ seq: number; brain: string; frame: string; kind: string; who: string | null }>
@@ -2528,6 +2530,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask a curator.',
         )
       c.s.seq += 1
+      c.s.saved = [...(c.s.saved ?? []), `ent_fx_new_${c.s.seq}`]
       return {
         status: 201,
         body: {
@@ -2561,13 +2564,43 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         const op = (Array.isArray(c.body.ops) ? c.body.ops[0] : null) as Record<string, unknown> | null
         if (op?.op !== 'create')
           return err(400, 'proposal_invalid', 'The proposal has 1 problem; nothing was saved.', 'Fix it.')
-        const made = createPage(w, c.who as Account, op, 'proposal')
-        if (made.status !== 201) return made
+        // As the server: a new page cites what it comes from, entries of this brain's journal.
+        const sources = Array.isArray(op.sources) ? (op.sources as Array<{ entryId?: unknown }>) : []
+        const journal = journalOf(c.s, String(c.params.slug))
+        if (
+          !sources.length ||
+          !sources.every(
+            (x) =>
+              journal.entries.some((e) => e.id === x.entryId) ||
+              (c.s.saved ?? []).includes(String(x.entryId)),
+          )
+        )
+          return {
+            status: 400,
+            body: {
+              error: {
+                code: 'proposal_invalid',
+                message: 'The proposal has 1 problem; nothing was saved.',
+                howToProceed: 'Fix it.',
+                problems: [
+                  {
+                    message: `The new page "${String(op.address)}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
+                  },
+                ],
+              },
+            },
+          }
+        // A brain that asks first keeps it waiting for a curator; otherwise it applies at once.
+        const waits = settingsOf(c.s, String(c.params.slug)).writeMode === 'ask_first'
+        if (!waits) {
+          const made = createPage(w, c.who as Account, op, 'proposal')
+          if (made.status !== 201) return made
+        }
         const id = `prp_fx_new_${w.seq}`
         return {
           status: 201,
           body: {
-            status: 'applied',
+            status: waits ? 'held' : 'applied',
             proposal: {
               id,
               brainId: `brn_${String(c.params.slug).replace(/-/g, '')}`,
@@ -2575,7 +2608,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               reason: typeof c.body.reason === 'string' ? c.body.reason : null,
               authorId: (c.who as Account).id,
               agent: null,
-              status: 'applied',
+              status: waits ? 'pending' : 'applied',
               old: false,
               supersedes: null,
               supersededBy: null,
@@ -2588,10 +2621,18 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               purged: false,
               opCount: 1,
             },
-            ops: [{ index: 0, op, status: 'applied', holdReason: null, staleCurrent: null }],
+            ops: [
+              {
+                index: 0,
+                op,
+                status: waits ? 'held' : 'applied',
+                holdReason: waits ? 'ask_first' : null,
+                staleCurrent: null,
+              },
+            ],
             review: null,
             undo: null,
-            pages: [{ page: String(op.address), revision: 1, change: 'created' }],
+            pages: waits ? [] : [{ page: String(op.address), revision: 1, change: 'created' }],
             held: [],
             returned: [],
             warnings: [],
@@ -3632,6 +3673,10 @@ export async function startFixture(
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
+        // Brains set to Ask first: a proposal waits there for a curator.
+        if (Array.isArray(b.askFirst))
+          for (const slug of b.askFirst)
+            if (typeof slug === 'string') settingsOf(s, slug).writeMode = 'ask_first'
         return send(res, { status: 201, body: { id: s.id } })
       }
       const control = /^\/__fixture\/scenarios\/([\w]+)\/state$/.exec(url.pathname)
