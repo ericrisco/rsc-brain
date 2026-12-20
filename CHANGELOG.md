@@ -4,6 +4,30 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.9.0
+
+- **Connect once for all your brains.** The sign-in page has **All my brains, including ones I create or join
+  later** (off by default): the connection then reaches every brain you are a member of, now and later, never more
+  than your role in each. Leaving a brain or a removed account takes it out of reach at once. The sign-in and
+  consent pages speak Spanish. The standard sign-in never creates brains: `brain_create` needs a personal token.
+- **New page in the web.** Write a wiki page by hand. A curator's goes straight in. A contributor's goes in as a
+  proposal: in a brain that applies changes at once it is in the wiki and waits in the curators' Review later; with
+  Ask first it waits in Proposals. The page is checked before anything is saved.
+- **What the words mean.** One screen, from the side bar and the keyboard help, says what journal, proposal, Review
+  later and the other words are, with a link to a guide of the web, now also in Spanish.
+- **A repository with no remote finds its brain** through a `.rsc-brain` file at its root holding the brain's
+  address. The file counts only when the repository has no remote; with one, the linked remote decides.
+  `brain_resolve` takes the address in any case, or the name when only one of your brains has it.
+- **The Spanish web is Spanish throughout**: log lines, the connection kit, audit details, page history, plurals,
+  and messages from the server. Review later says a change came from the web, or with which key.
+- **One rule for times.** Every screen shows times in your browser's time zone, as the audit does; dates without a
+  time (review, expiry) keep their day everywhere.
+- A local install warns, where you invite people, that its links reach nobody else, and says how to move to a server.
+  Settings › Repositories explains `.rsc-brain`. Review later explains itself to people who are not curators.
+- After a failed rollback, the launcher tells you to confirm a restore with the name the web shows, which an older
+  image also accepts. An unknown brain, a brain you are not in, and a brain your key was not given get one answer,
+  which says to sign in again first.
+
 ## v0.8.2
 
 - Fix proposal filters for applied, partially applied and stale changes in HTTP and MCP (#78)
