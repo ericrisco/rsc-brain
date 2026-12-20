@@ -23,6 +23,7 @@ import {
   submitProposal,
   withdrawProposal,
 } from '../../domain/wiki/proposals.ts'
+import { readPages, SYNC, wikiIndex } from '../../domain/wiki/sync.ts'
 import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
@@ -102,6 +103,26 @@ export const wikiRoutes: Route[] = [
       }),
     ),
   })),
+  // Keeping a copy up to date: what changed, in one short answer, and many pages at once.
+  route('GET /v1/brains/:slug/wiki/index', async (r) => ({
+    body: await wikiIndex(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        stamp: q(r.query.get('stamp')),
+        cursor: q(r.query.get('cursor')),
+        limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
+      }),
+    ),
+    compress: true,
+  })),
+  {
+    ...route('POST /v1/brains/:slug/wiki/read', async (r) => ({
+      body: await readPages(ctxOf(r), r.params.slug as string, obj(r.body).addresses),
+      compress: true,
+    })),
+    maintenance: 'reads',
+  },
   // The graph, whole or one group (plan §3.5 G10).
   route('GET /v1/brains/:slug/wiki/graph', async (r) => {
     // The graph takes the list's filters only; anything else (a sort, a cursor) is a mistake worth saying.
