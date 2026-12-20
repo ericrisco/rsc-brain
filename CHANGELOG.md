@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.8.3
+
+- ✨ feat(wiki): an index and a batch read to keep a copy of the wiki (#79)
+
 ## v0.8.2
 
 - Fix proposal filters for applied, partially applied and stale changes in HTTP and MCP (#78)
