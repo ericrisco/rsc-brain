@@ -6502,6 +6502,62 @@
         {
           "from": "⟦a0⟧, read, ⟦a1⟧ brains",
           "to": "⟦a0⟧, solo lectura, ⟦a1⟧ cerebros"
+        },
+        {
+          "from": "curator of ⟦a0⟧",
+          "to": "curador de ⟦a0⟧"
+        },
+        {
+          "from": "contributor of ⟦a0⟧",
+          "to": "colaborador de ⟦a0⟧"
+        },
+        {
+          "from": "reader of ⟦a0⟧",
+          "to": "lector de ⟦a0⟧"
+        },
+        {
+          "from": "administrator",
+          "to": "administrador"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), write, all brains, later ones too",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), lectura y escritura, todos los cerebros, también los futuros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), write, 1 brain",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), lectura y escritura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), write, ⟦a2⟧ brains",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), lectura y escritura, ⟦a2⟧ cerebros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), read, all brains, later ones too",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), solo lectura, todos los cerebros, también los futuros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), read, 1 brain",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), solo lectura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧ (this computer)), read, ⟦a2⟧ brains",
+          "to": "⟦a0⟧ (⟦a1⟧ (este ordenador)), solo lectura, ⟦a2⟧ cerebros"
+        },
+        {
+          "from": "web from ⟦a0⟧: ⟦a1⟧ at ⟦a2⟧",
+          "to": "desde la web, desde ⟦a0⟧: ⟦a1⟧ en ⟦a2⟧"
+        },
+        {
+          "from": "web: ⟦a0⟧ at ⟦a1⟧",
+          "to": "desde la web: ⟦a0⟧ en ⟦a1⟧"
+        },
+        {
+          "from": "companion from ⟦a0⟧: ⟦a1⟧ at ⟦a2⟧",
+          "to": "desde rsc-factory, desde ⟦a0⟧: ⟦a1⟧ en ⟦a2⟧"
+        },
+        {
+          "from": "companion: ⟦a0⟧ at ⟦a1⟧",
+          "to": "desde rsc-factory: ⟦a0⟧ en ⟦a1⟧"
         }
       ]
     },

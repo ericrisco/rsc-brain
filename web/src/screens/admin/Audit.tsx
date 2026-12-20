@@ -7,9 +7,16 @@ import { useEffect, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { resource } from '../../api/resource.ts'
-import { type AuditFilters, auditExportHref, auditQuery, localWhen, localZone } from '../../lib/admin.ts'
+import {
+  type AuditFilters,
+  auditDetail,
+  auditExportHref,
+  auditQuery,
+  localWhen,
+  localZone,
+} from '../../lib/admin.ts'
 import type { AdminAccount } from '../../lib/settings.ts'
-import { localizeMessage, T } from '../../text.ts'
+import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dash } from '../../ui/Dash.tsx'
 import { Field } from '../../ui/Field.tsx'
@@ -247,7 +254,7 @@ function Screen() {
                     <td>{r.brain ?? <Dash />}</td>
                     <td class="mono">{r.target ?? <Dash />}</td>
                     <td>{A.outcomes[r.outcome] ?? r.outcome}</td>
-                    <td>{localizeMessage(r.detail)}</td>
+                    <td>{auditDetail(r.detail)}</td>
                   </tr>
                 ))}
               </tbody>

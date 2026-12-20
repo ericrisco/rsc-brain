@@ -194,6 +194,10 @@ const AUDIT_DETAILS: Record<number, string> = {
   4: 'Laptop, write, 1 brain',
   6: 'Ci, read, 2 brains',
   8: 'wrong password from 127.0.0.1',
+  9: 'contributor of growth',
+  10: 'Claude Code (127.0.0.1:43123 (this computer)), write, 1 brain',
+  14: 'web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091',
+  15: 'curator of growth, reader of support, administrator',
 }
 
 function seedAudit(s: AdminScen): Row[] {

@@ -198,6 +198,18 @@ export function auditExportHref(q: AuditQuery & { before?: string }, upTo: strin
   return `/v1/admin/audit/export${s ? `?${s}` : ''}`
 }
 
+// An audit detail as the server wrote it, in the reader's language. A list («curator of growth, reader of support,
+// administrator») reads part by part when the web knows every part, so a combination it never saw is translated
+// whole; anything else as one message.
+export function auditDetail(detail: string): string {
+  const parts = detail.split(', ')
+  if (parts.length > 1) {
+    const each = parts.map((part) => localizeMessage(part))
+    if (each.every((x, i) => x !== parts[i])) return each.join(', ')
+  }
+  return localizeMessage(detail)
+}
+
 export function secretLabel(set: boolean): string {
   return localizeMessage(set ? 'Set' : 'Not set')
 }

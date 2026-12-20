@@ -440,7 +440,7 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
         as: admin ? 'admin' : 'curator',
       })
       out.push({ email, stored })
-      await ok({ ...ctx, db }, 'invitation.create', null, email, describe(grants, isAdmin))
+      await ok({ ...ctx, db }, 'invitation.create', null, email, await describe(db, grants, isAdmin))
     }
     return out
   })
@@ -468,8 +468,19 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
   return result
 }
 
-const describe = (grants: Grant[], isAdmin: boolean) =>
-  [...grants.map((g) => `${g.role} of ${g.brainId}`), ...(isAdmin ? ['administrator'] : [])].join(', ')
+// What an invitation gives, for the audit: each brain by its address, as people know it (e2e Alex B10), not its id.
+async function describe(db: Db, grants: Grant[], isAdmin: boolean): Promise<string> {
+  const slugs = new Map<string, string>()
+  if (grants.length)
+    for (const r of await db.query('SELECT id, slug FROM brains WHERE id = ANY($1)', [
+      grants.map((g) => g.brainId),
+    ]))
+      slugs.set(String(r.id), String(r.slug))
+  return [
+    ...grants.map((g) => `${g.role} of ${slugs.get(g.brainId) ?? g.brainId}`),
+    ...(isAdmin ? ['administrator'] : []),
+  ].join(', ')
+}
 
 export type InvitationListed = {
   id: string

@@ -6,6 +6,7 @@ import { afterEach, test } from 'node:test'
 import { NAME_NOTE } from '../../src/domain/connections.ts'
 import { REVIEW_LATER_IS_FOR_CURATORS } from '../../src/domain/wiki/changes.ts'
 import { connectKit } from '../../src/mcp/kit.ts'
+import { auditDetail } from '../../web/src/lib/admin.ts'
 import { byline } from '../../web/src/lib/journal.ts'
 import { changeLabel } from '../../web/src/lib/wiki.ts'
 import { setLocale } from '../../web/src/locale.ts'
@@ -179,6 +180,12 @@ test('server texts the web shows as they come read in Spanish: log lines, notes,
     'wrong password from 127.0.0.1',
     '1 session',
     '2 other sessions ended',
+    // Round 4 (B10).
+    'contributor of growth',
+    'Claude Code (127.0.0.1:43123 (this computer)), write, 1 brain',
+    'Claude Code (127.0.0.1:43123 (this computer)), read, all brains, later ones too',
+    'web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091',
+    'companion: Pixel&Pan rsc-brain at https://brain.example.com',
   ]
   setLocale('es')
   const english = server.filter((t) => !t || localizeMessage(t) === t)
@@ -273,4 +280,20 @@ test('a change from the web says so, in Spanish too, and a key is called a key (
   setLocale('es')
   assert.equal(T.review.by('Marta Soler', 'the web'), 'de Marta Soler, desde la web')
   assert.equal(T.review.by('Ana', 'ci'), 'de Ana con la clave ci')
+})
+
+test('an audit detail that lists several grants reads in Spanish, part by part (round 4, B10)', () => {
+  setLocale('es')
+  assert.equal(
+    auditDetail('curator of growth, reader of support, administrator'),
+    'curador de growth, lector de support, administrador',
+  )
+  assert.equal(
+    auditDetail('web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091'),
+    'desde la web, desde 127.0.0.1: Pixel&Pan rsc-brain en http://localhost:18091',
+  )
+  assert.match(
+    auditDetail('Claude Code (127.0.0.1:43123 (this computer)), write, 1 brain'),
+    /\(este ordenador\)\), lectura y escritura, 1 cerebro$/,
+  )
 })

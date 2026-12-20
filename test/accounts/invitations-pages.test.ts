@@ -65,6 +65,16 @@ describe('invitations by pages', { skip: skipPg }, () => {
   })
   after(async () => w.close())
 
+  it('round 4 (B10): the audit names the brain an invitation gives by its address, never its internal id', async () => {
+    const rows = await w.db.query(
+      "SELECT detail FROM audit WHERE action = 'invitation.create' AND target = 's0@example.com'",
+    )
+    assert.deepEqual(
+      rows.map((r) => r.detail),
+      ['curator of secret'],
+    )
+  })
+
   it('pages with a cursor: every invitation once, newest first, and the last page says so', async () => {
     const got = await all(adminWeb)
     assert.equal(got.length, 42)
