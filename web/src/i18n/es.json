@@ -5810,8 +5810,8 @@
       "args": ["hhmm"],
       "entries": [
         {
-          "from": "Quiet since ⟦a0⟧ UTC",
-          "to": "Sin actividad desde las ⟦a0⟧ UTC"
+          "from": "Quiet since ⟦a0⟧",
+          "to": "Sin actividad desde las ⟦a0⟧"
         }
       ]
     },

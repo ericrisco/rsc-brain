@@ -37,7 +37,7 @@ test('formats Spanish counts, grammatical branches and dates without breaking En
   assert.equal(T.graph.count(5000, 5000), '5.000 páginas')
   assert.equal(T.search.results(2, false), '2 resultados')
   assert.match(T.activity.newWaiting('24'), /24 eventos nuevos/)
-  assert.equal(T.dateTime(''), 'Fecha no válida UTC')
+  assert.equal(T.dateTime(''), 'Fecha no válida')
   setLocale('en')
   assert.equal(T.home.size(1, 1), '1 page · 1 entry')
 })

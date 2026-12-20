@@ -209,7 +209,8 @@ export function mergeById<T extends { id: string }>(first: T[], more: T[]): T[] 
   return [...first, ...more.filter((x) => !seen.has(x.id))]
 }
 
-// The day of an instant, for a date field (UTC, as every date of the web).
+// The day of an instant, for a date field. The journal's date filters count whole days in UTC, as the server
+// does; the times shown on screen are in the person's zone (B04).
 export const dayOf = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : '')
 
 // A draft of the journal, per person, brain and thing, in hex: a name made of letters could spell a word

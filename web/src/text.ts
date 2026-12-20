@@ -135,14 +135,10 @@ function localized<T>(value: T, path = ''): T {
       if (formatter) return formatter(...args)
       if (path === 'date' || path === 'dateTime') {
         const date = new Date(String(args[0]))
-        if (Number.isNaN(date.getTime()))
-          return path === 'dateTime' ? 'Fecha no válida UTC' : 'Fecha no válida'
-        const options: Intl.DateTimeFormatOptions =
-          path === 'date'
-            ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }
-            : { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }
-        const formatted = new Intl.DateTimeFormat('es-ES', options).format(date)
-        return path === 'dateTime' ? `${formatted} UTC` : formatted
+        if (Number.isNaN(date.getTime())) return 'Fecha no válida'
+        const day = date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+        if (path === 'date') return day
+        return `${day}, ${date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false })}`
       }
       const output = original(...args)
       if (typeof output === 'string') return translateDynamic(path, output, args)
@@ -2758,7 +2754,7 @@ const english = {
     times: (n: number) => `${n} times`,
     retryNow: 'Retry now',
     quietTitle: 'Quiet sessions',
-    quietSince: (hhmm: string) => `Quiet since ${hhmm} UTC`,
+    quietSince: (hhmm: string) => `Quiet since ${hhmm}`,
   },
 
   health: {
@@ -2921,17 +2917,14 @@ const english = {
     home: 'Go home',
   },
 
+  // One rule for every time of the web (e2e Alex B04): the person's own time zone, as the audit shows it.
   date: (iso: string) =>
-    new Date(iso).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }),
+    new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
 
   dateTime: (iso: string) =>
-    new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) +
-    ' UTC',
+    `${new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${new Date(
+      iso,
+    ).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
 } as const
 
 const welcome: typeof english.home.welcome = (brains) => {

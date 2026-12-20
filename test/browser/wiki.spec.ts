@@ -376,9 +376,9 @@ test.describe('the history of a page', () => {
     await expect(page).toHaveURL(new RegExp(`${RETENTION}\\?view=history$`))
     const list = page.getByRole('region', { name: 'Revisions' })
     await expect(list.getByRole('listitem')).toHaveCount(3)
-    await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 3 · edited by Eric')
-    await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 2 · edited by Ana')
-    await expect(list.getByRole('listitem').nth(2)).toContainText('Revision 1 · created by Eric')
+    await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 3 · page edited by Eric')
+    await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 2 · page edited by Ana')
+    await expect(list.getByRole('listitem').nth(2)).toContainText('Revision 1 · page created by Eric')
   })
 
   test('the differences between any two revisions, word by word, kept in the address', async ({

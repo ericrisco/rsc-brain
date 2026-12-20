@@ -368,7 +368,7 @@ test('sessions quiet for 30 minutes are apart, with since when', async ({ page, 
   await page.goto(A)
   const quiet = page.getByRole('region', { name: 'Quiet sessions' })
   await expect(quiet.getByRole('listitem').filter({ hasText: 'Fix the onboarding emails' })).toContainText(
-    /Quiet since \d\d:\d\d UTC/,
+    /Quiet since \d\d:\d\d(?! UTC)/,
   )
   await expect(
     page
