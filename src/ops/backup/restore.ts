@@ -56,6 +56,9 @@ export type RestoreOptions = {
   by?: string | null
   // When given, the name of this installation, or of the copy when this one has none yet (a new installation).
   confirm?: string
+  // The install name on this machine (the launcher's --name, default rsc-brain): it confirms too (F34), so a person
+  // who types the name they installed with is not refused for not typing the name the web shows.
+  installName?: string
   // Runs once every check passed, under maintenance, before anything is replaced: the copy of what is there now.
   before?: () => Promise<void>
   // Only the checks (key, version, the copy itself, the name, --keep-keys): nothing is changed (the launcher asks
@@ -83,12 +86,14 @@ export const newerCopy = (release: string) => {
   return e
 }
 
-const confirmMismatch = (expected: string) =>
+const confirmMismatch = (expected: string, installName?: string) =>
   new AppError(
     400,
     'confirm_mismatch',
     'The name given to confirm does not match this installation. Nothing was changed.',
-    `Confirm with the name of this installation, exactly: "${expected}".`,
+    installName && installName !== expected
+      ? `Confirm with the installation's name as the web shows it, "${expected}", or its install name on this machine, "${installName}".`
+      : `Confirm with the name of this installation, exactly: "${expected}".`,
   )
 
 const keepKeysRefused = () =>
@@ -360,7 +365,8 @@ export async function restore(db: Pool, o: RestoreOptions): Promise<RestoreResul
     if (now.tables.length > 0 && !now.tables.includes('schema_migrations')) throw notRscBrain()
     if (o.confirm !== undefined) {
       const expected = now.name || h.installation.name
-      if (o.confirm !== expected) throw confirmMismatch(expected)
+      const machine = o.installName?.trim() || undefined
+      if (o.confirm !== expected && o.confirm !== machine) throw confirmMismatch(expected, machine)
     }
     // Keeping keys is the rollback of an update only: the copy this installation made before it, with its key.
     if (
