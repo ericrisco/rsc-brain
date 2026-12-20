@@ -26,7 +26,7 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
     'Te damos la bienvenida. Formas parte de Sales como lector y Home como curador.',
   )
   assert.equal(T.home.welcome([]), 'Te damos la bienvenida. Tu cuenta está lista.')
-  assert.equal(T.settings.removeFrom('One from Two', 'Home'), 'Eliminar One from Two de Home')
+  assert.equal(T.settings.removeFrom('One from Two', 'Home'), 'Quitar a One from Two de Home')
   assert.match(T.health.maintenanceAsk('Home'), /brain_health.*brain_propose.*brain_write/)
 })
 
