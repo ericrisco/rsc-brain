@@ -178,6 +178,28 @@ test.describe('invite people from home', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'People' })).toBeVisible()
   })
 
+  test('B05: on the first start at localhost, the step that invites people says the links reach nobody else', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'alone', {}, { publicUrl: 'http://localhost:8090' })
+    await page.goto('/')
+    const step = page.locator('[data-state="empty"] .steps li').filter({ hasText: /invite/i })
+    await expect(step.locator('.local-only')).toContainText('This installation runs on this machine only')
+  })
+
+  test('B05: on a server with a domain, the first start invites with no such warning', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'alone')
+    await page.goto('/')
+    await expect(page.locator('[data-state="empty"]')).toBeVisible()
+    await expect(page.locator('[data-state="empty"] .local-only')).toHaveCount(0)
+  })
+
   test('someone joins while the web is open: back on home (no reload) the panel is gone', async ({
     page,
     context,

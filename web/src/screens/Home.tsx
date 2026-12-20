@@ -120,6 +120,7 @@ function GetStarted({ who }: { who: Me }) {
             <a class="button" href="/people">
               {T.home.invite}
             </a>
+            {branding().data.value?.localOnly ? <LocalOnly /> : null}
           </li>
         ) : null}
         <li>
