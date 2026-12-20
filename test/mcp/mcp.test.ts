@@ -388,8 +388,12 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     assert.equal(folder.isError, true)
     assert.match(folder.text, /no remote/i)
     assert.match(folder.text, /\.rsc-brain/)
-    // The file holds the brain's name: passed as "brain", with or without the folder.
-    for (const args of [{ brain: 'alpha' }, { repos: ['/Users/alex/code/side-project'], brain: 'alpha' }]) {
+    // The file holds the brain's address (any case) or its name: passed as "brain", with or without the folder.
+    for (const args of [
+      { brain: 'alpha' },
+      { brain: 'ALPHA' },
+      { repos: ['/Users/alex/code/side-project'], brain: 'alpha' },
+    ]) {
       const named = await call(eric.key, 'brain_resolve', args)
       assert.equal(named.isError, false, named.text)
       const b = named.structuredContent as { brain: { slug: string }; via: string }
@@ -405,6 +409,46 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     // Neither a remote nor a brain: the answer names both ways.
     const none = await call(eric.key, 'brain_resolve', {})
     assert.equal(none.isError, true)
+  })
+
+  it('review round 2: with a remote, "brain" from .rsc-brain is ignored; the remote decides', async () => {
+    const r = await call(eric.key, 'brain_resolve', {
+      repos: ['https://github.com/someone/unlinked'],
+      brain: 'alpha',
+    })
+    assert.equal(r.isError, false, r.text)
+    const b = r.structuredContent as { brain: unknown; howToProceed: string; via?: string }
+    assert.equal(b.brain, null)
+    assert.equal(b.via, undefined)
+    assert.match(b.howToProceed, /only in a repository with no remote/)
+  })
+
+  it('B01: a member whose key was not given the brain is told to sign in again, not to ask a curator', async () => {
+    const betaId = (await w.db.one<{ id: string }>("SELECT id FROM brains WHERE slug = 'beta'"))?.id as string
+    const narrow = await w.token(eric.id, { brainIds: [betaId] })
+    const save = await call(narrow, 'mem_save', { brain: 'alpha', type: 'note', title: 'x', content: 'y' })
+    assert.equal(save.isError, true)
+    assert.match(
+      save.text,
+      /You are a member of "alpha", but the key or connection your agent uses does not include it/,
+    )
+    assert.match(save.text, /claude mcp login rsc-brain/)
+    assert.doesNotMatch(save.text, /ask a curator/)
+    const resolved = (await call(narrow, 'brain_resolve', { brain: 'alpha' })).structuredContent as {
+      brain: unknown
+      message: string
+    }
+    assert.equal(resolved.brain, null)
+    assert.match(resolved.message, /You are a member of "alpha"/)
+    // Someone who is not a member still cannot tell the brain exists.
+    const stranger = await w.person('Outsider')
+    const theirs = await call(stranger.key, 'mem_save', {
+      brain: 'alpha',
+      type: 'note',
+      title: 'x',
+      content: 'y',
+    })
+    assert.match(theirs.text, /No brain with that name is available to you/)
   })
 
   it('CA17 and CA19: an agent sees its proposals returned with the comment, and a replaced one as superseded', async () => {

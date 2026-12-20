@@ -69,6 +69,16 @@ async function originOf(cwd: string): Promise<string | null> {
   }
 }
 
+// Any remote at all, not only origin: a repository with one is matched by its remote, never by .rsc-brain.
+async function hasRemote(cwd: string): Promise<boolean> {
+  try {
+    const { stdout } = await promisify(execFile)('git', ['-C', cwd, 'remote'], { timeout: 3_000 })
+    return stdout.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
 // The first line of .rsc-brain at the root of the repository (or the folder the session works in): a brain's name.
 function brainFileOf(cwd: string): string | null {
   for (const dir of [rootOf(cwd), cwd]) {
@@ -123,9 +133,11 @@ export async function sessionStart(o: {
       }`
     }
   }
-  // F22: a repository with no remote (or one no brain is linked to) can name its brain in a .rsc-brain file.
+  // F22: a repository with no remote names its brain in a .rsc-brain file. Only with no remote at all: a cloned
+  // repository must not choose which of your brains the session reads and writes (review round 2). With a remote,
+  // its link wins, then --brain.
   let fromFile = false
-  if (!slug) {
+  if (!slug && !origin && !(await hasRemote(cwd))) {
     const named = brainFileOf(cwd)
     if (named) {
       const r = await api(base, o.token, 'POST', '/v1/resolve', { brain: named }).catch(() => ({}) as Json)

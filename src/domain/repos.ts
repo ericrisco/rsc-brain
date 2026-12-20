@@ -3,9 +3,9 @@
 // brains (each team links its own); a key is only told about the ones it can see.
 import { atLeast, type Role } from '../auth/can.ts'
 import { roleIn } from '../auth/principal.ts'
-import { denied, invalid, notFound } from '../core/errors.ts'
+import { brainNotInKey, denied, invalid, notFound } from '../core/errors.ts'
 import { listBrains } from './brains.ts'
-import { type Ctx, inBrain, ok } from './context.ts'
+import { type Ctx, inBrain, keyLacks, ok } from './context.ts'
 import { inWeb } from './guards.ts'
 
 // The port of a server tells servers on one host apart; the usual port of the scheme says nothing.
@@ -122,50 +122,84 @@ const HOW_TO_LINK =
   'A curator can link this repository to a brain in the rsc-brain web (the brain’s settings, Repositories); until then, name the brain in each call.'
 
 // F22: a repository with no remote (a side project, a folder not pushed yet) names its brain in a file of its own.
-// The file is ".rsc-brain" at the root of the repository, one line: the brain's name (its address, as in
-// /b/<name>). The server cannot read the person's disk: the agent reads the file and passes its line as "brain".
+// The file is ".rsc-brain" at the root of the repository, one line: the brain's address (as in /b/<address>); its
+// name works too when only one of your brains has it. The server cannot read the person's disk: the agent reads the
+// file and passes its line as "brain". Only without a remote: a repository with a remote is matched by its remote, so
+// a cloned repository cannot choose which of your brains a session reads and writes (review round 2).
 export const BRAIN_FILE = '.rsc-brain'
-const HOW_TO_NAME = `Write the brain's name (one line, such as "my-brain") in a file named ${BRAIN_FILE} at the root of the repository, then pass that line as "brain" to brain_resolve (or name the brain in each call). With a remote, pass the output of "git remote get-url origin" instead.`
+const HOW_TO_NAME = `Write the brain's address (one line, such as "my-brain", as in /b/my-brain) in a file named ${BRAIN_FILE} at the root of the repository, then pass that line as "brain" to brain_resolve (or name the brain in each call). With a remote, pass the output of "git remote get-url origin" instead.`
 
 const asCandidates = async (ctx: Ctx) =>
   (await listBrains(ctx)).map((b) => ({ slug: b.slug, name: b.name, purpose: b.purpose, role: b.role }))
 
-// The brain named by the repository's .rsc-brain file, when the key can use it; otherwise the brains it can use.
+// The brain named by the repository's .rsc-brain file, when the key can use it: its address in any case, or its
+// name when only one of the brains the key reaches has it. Otherwise the brains it can use.
 async function resolveNamed(ctx: Ctx, name: string) {
-  const b = await ctx.db.one('SELECT id, slug, name, purpose FROM brains WHERE slug = $1', [name.trim()])
-  const role = b ? await roleIn(ctx.db, ctx.who, String(b.id)) : null
-  if (b && role) {
+  const want = name.trim().toLowerCase()
+  const usable = await listBrains(ctx)
+  const bySlug = usable.filter((b) => b.slug.toLowerCase() === want)
+  const byName = usable.filter((b) => b.name.trim().toLowerCase() === want)
+  const hit =
+    bySlug.length === 1 ? bySlug[0] : bySlug.length === 0 && byName.length === 1 ? byName[0] : undefined
+  if (hit) {
     return {
-      brain: { slug: String(b.slug), name: String(b.name), purpose: String(b.purpose), role },
+      brain: { slug: hit.slug, name: hit.name, purpose: hit.purpose, role: hit.role },
       repo: null,
       via: 'file' as const,
     }
   }
+  const candidates = usable.map((b) => ({ slug: b.slug, name: b.name, purpose: b.purpose, role: b.role }))
+  if (byName.length > 1) {
+    return {
+      brain: null,
+      message: `Several of your brains are named "${name.trim().slice(0, 64)}".`,
+      howToProceed: `Write the brain's address in ${BRAIN_FILE} instead of its name (one of the candidates below).`,
+      candidates,
+    }
+  }
+  // A brain the person is in, that this key or connection was not given (e2e Alex B01).
+  const b = await ctx.db.one<{ id: string; slug: string }>(
+    'SELECT id, slug FROM brains WHERE lower(slug) = $1',
+    [want],
+  )
+  if (b && (await keyLacks(ctx, b.id))) {
+    const e = brainNotInKey(b.slug)
+    return { brain: null, message: e.message, howToProceed: e.howToProceed, candidates }
+  }
   return {
     brain: null,
     message: `No brain named "${name.trim().slice(0, 64)}" that you can use.`,
-    howToProceed: `Check the name in ${BRAIN_FILE} (one of the candidates below), or ask a curator of that brain to add you.`,
-    candidates: await asCandidates(ctx),
+    howToProceed: `Check the address in ${BRAIN_FILE} (one of the candidates below), or ask a curator of that brain to add you.`,
+    candidates,
   }
 }
 
+const isFolder = (x: unknown) => /^(\/|~|[a-z]:\\|\.)/i.test(String(x).trim())
+
 // Which brain is this repository's: the brains linked to the first address that has any the key can
 // see. One is the answer; several are listed for the agent to choose. A folder on the agent's machine
-// is not something the server can read.
+// is not something the server can read. The brain of a .rsc-brain file counts only when no remote is given.
 export async function resolveRepo(ctx: Ctx, repos: unknown, brain?: unknown) {
-  if (brain !== undefined && brain !== null) {
-    if (typeof brain !== 'string' || !brain.trim() || brain.length > 200)
-      throw invalid(`"brain" is the one line of the ${BRAIN_FILE} file: a brain's name.`, HOW_TO_NAME)
-    return resolveNamed(ctx, brain)
-  }
-  const list = Array.isArray(repos) ? repos : repos === undefined ? [] : [repos]
-  if (list.length === 0 || list.length > 20 || list.some((x) => typeof x !== 'string')) {
+  const list = Array.isArray(repos) ? repos : repos === undefined || repos === null ? [] : [repos]
+  if (list.length > 20 || list.some((x) => typeof x !== 'string')) {
     throw invalid(
       `Give 1 to 20 repository addresses ("repos"), or the brain named in the repository's ${BRAIN_FILE} file ("brain").`,
       HOW_TO_NAME,
     )
   }
-  if (list.every((x) => /^(\/|~|[a-z]:\\|\.)/i.test(String(x).trim()))) {
+  const remote = list.some((x) => !isFolder(x))
+  if (brain !== undefined && brain !== null) {
+    if (typeof brain !== 'string' || !brain.trim() || brain.length > 200)
+      throw invalid(`"brain" is the one line of the ${BRAIN_FILE} file: a brain's address.`, HOW_TO_NAME)
+    if (!remote) return resolveNamed(ctx, brain)
+  }
+  if (list.length === 0) {
+    throw invalid(
+      `Give 1 to 20 repository addresses ("repos"), or the brain named in the repository's ${BRAIN_FILE} file ("brain").`,
+      HOW_TO_NAME,
+    )
+  }
+  if (!remote) {
     throw invalid(
       'That is a folder on your machine, and a folder has no remote that rsc-brain can match.',
       `If the repository has a remote, run "git remote get-url origin" in that folder and pass its output. If it has no remote: ${HOW_TO_NAME}`,
@@ -213,7 +247,7 @@ export async function resolveRepo(ctx: Ctx, repos: unknown, brain?: unknown) {
     brain: null,
     repos: keys,
     message: 'No brain you can use is linked to this repository.',
-    howToProceed: `${HOW_TO_LINK} Or write the brain's name in a ${BRAIN_FILE} file at the root of the repository and pass it as "brain" here.`,
+    howToProceed: `${HOW_TO_LINK} A ${BRAIN_FILE} file counts only in a repository with no remote: this one has a remote, so it is matched by it.`,
     candidates: await asCandidates(ctx),
   }
 }

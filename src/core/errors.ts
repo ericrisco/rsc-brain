@@ -48,6 +48,16 @@ export const brainNotFound = () =>
     'Check the name with GET /v1/brains, or ask a curator of that brain to add you.',
   )
 
+// The person is a member of the brain, but the key or connection their agent uses was not given it (e2e Alex B01):
+// telling them to ask a curator would send a curator to themselves. Same code, so agents handle it alike.
+export const brainNotInKey = (slug: string) =>
+  new AppError(
+    404,
+    'brain_not_found',
+    `You are a member of "${slug}", but the key or connection your agent uses does not include it.`,
+    'Sign in again (claude mcp login rsc-brain) and tick this brain or «All my brains», or use a token from your profile that includes it.',
+  )
+
 export const notFound = (what: string) =>
   new AppError(404, 'not_found', `No ${what} with that id is available to you.`, `Check the ${what} id.`)
 
