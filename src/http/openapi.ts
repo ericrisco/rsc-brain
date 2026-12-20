@@ -806,6 +806,33 @@ const HAND: Record<string, Op> = {
       total: n('Pages that match, on every page of the answer.'),
     }),
   },
+  'GET /v1/brains/{slug}/wiki/index': {
+    summary:
+      'Where every page of the wiki is, whatever its status, for a client that keeps a copy. With the stamp of the last index read it answers only "unchanged": true when nothing changed. A part asked for after the wiki changed gets 409 index_changed: start again.',
+    query: {
+      stamp: 'The stamp of the last index read; with "cursor", the stamp of its first part.',
+      cursor: 'The "next" of the previous part.',
+      limit: 'Pages per part (1000 by default, at most 1500).',
+    },
+    reply: obj(
+      {
+        stamp: s('Changes whenever any page is made, changed, moved, given a status or purged.'),
+        count: n('Pages in the wiki.'),
+        unchanged: b('Only when true: the wiki is as it was at the stamp sent; no items come.'),
+        items: list(
+          obj({
+            id: s('Page id; it stays when the page moves.'),
+            address: s('Address.'),
+            revision: n('Revision.'),
+            status: PAGE_STATUS,
+            updatedAt: s('When it last changed.', { format: 'date-time' }),
+          }),
+        ),
+        next: NEXT,
+      },
+      ['unchanged', 'items', 'next'],
+    ),
+  },
   'GET /v1/brains/{slug}/wiki/graph': {
     summary:
       'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
@@ -2158,6 +2185,33 @@ const HAND: Record<string, Op> = {
         obj({ op: nul(n('The operation, or null for the whole.')), message: s('What to fix.') }),
       ),
       ...CHECKED,
+    }),
+  },
+  'POST /v1/brains/{slug}/wiki/read': {
+    summary:
+      'Read many pages at once, whole, by any address they have had. Pages that do not fit in the answer come in "rest": ask for those again. It writes nothing but one line in the trail.',
+    body: obj({ addresses: list(s('Address.'), 'From 1 to 200.') }),
+    reply: obj({
+      pages: list(
+        obj({
+          id: s('Page id.'),
+          address: s('Its address now.'),
+          type: PAGE_TYPE,
+          title: s('Title.'),
+          summary: s('Summary.'),
+          body: s('Body in markdown.'),
+          tags: list(s('Tag.')),
+          status: PAGE_STATUS,
+          supersededBy: nul(s('Id of the page that replaces it.')),
+          revision: n('Revision.'),
+          createdAt: s('When it was made.', { format: 'date-time' }),
+          updatedAt: s('When it last changed.', { format: 'date-time' }),
+          protected: b('Only a person or a key with the wiki write permission changes it.'),
+          unreviewed: b('A change no person saw left it as it is («Review later»).'),
+        }),
+      ),
+      missing: list(s('Address with no page.')),
+      rest: list(s('Address that did not fit.')),
     }),
   },
   'POST /v1/brains/{slug}/wiki/write': {

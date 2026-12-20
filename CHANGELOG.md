@@ -28,6 +28,10 @@ forward.
   image also accepts. An unknown brain, a brain you are not in, and a brain your key was not given get one answer,
   which says to sign in again first.
 
+## v0.8.3
+
+- ✨ feat(wiki): an index and a batch read to keep a copy of the wiki (#79)
+
 ## v0.8.2
 
 - Fix proposal filters for applied, partially applied and stale changes in HTTP and MCP (#78)
