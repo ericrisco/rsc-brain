@@ -208,7 +208,14 @@ const PLURAL_AFTER_ONE = new RegExp(
 )
 
 test('the plural check knows Spanish: «1 mes» and «1 análisis» are right, «1 Páginas» is not', () => {
-  for (const right of ['Hace 1 mes', '1 análisis', 'el 1 lunes', '1 página', 'Revisión 1 creada', '1 cerebro'])
+  for (const right of [
+    'Hace 1 mes',
+    '1 análisis',
+    'el 1 lunes',
+    '1 página',
+    'Revisión 1 creada',
+    '1 cerebro',
+  ])
     assert.doesNotMatch(right, PLURAL_AFTER_ONE, right)
   for (const wrong of ['1 Páginas', 'Las 1 revisiones', '1 olvidadas', 'Reanudar (1 nuevos)', '1 canciones'])
     assert.match(wrong, PLURAL_AFTER_ONE, wrong)
