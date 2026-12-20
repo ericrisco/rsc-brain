@@ -5392,8 +5392,9 @@ input[type="file"]:focus-visible {
 /* What the words mean (e2e Alex F41): a term, and under it what it is. */
 .glossary {
   display: grid;
-  gap: 18px;
-  max-width: 72ch;
+  /* Terms side by side on a wide screen, each still a short line to read; one column on a phone. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34ch), 1fr));
+  gap: 18px 32px;
   margin: 0;
 }
 

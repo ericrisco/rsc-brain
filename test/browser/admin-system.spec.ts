@@ -279,7 +279,8 @@ test.describe('administration: audit', () => {
     expect(href.pathname).toBe('/v1/admin/audit/export')
     expect(href.searchParams.get('actor')).toBe('acc_ana')
     expect(href.searchParams.get('action')).toBe('member.')
-    expect(href.searchParams.get('to')).toBe(new Date(2026, 10, 1).toISOString())
+    // The browser runs in UTC (playwright.config.ts): the end of the 31st there.
+    expect(href.searchParams.get('to')).toBe(new Date(Date.UTC(2026, 10, 1)).toISOString())
     // The file holds exactly the lines on the screen.
     const csv = await (await page.request.get(href.pathname + href.search)).text()
     expect(csv.trim().split('\r\n').length - 1).toBe(n - 1)
