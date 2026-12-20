@@ -360,7 +360,6 @@
     "pages": "páginas",
     "entry": "entrada",
     "entries": "entradas",
-    "not in the wiki yet": "todavía no en la wiki",
     "conflict": "conflicto",
     "conflicts": "conflictos",
     "waiting for review": "propuestas esperando revisión",
@@ -1091,7 +1090,6 @@
     "Part of it is enough, like r_77 or a branch name.": "Basta con una parte, como r_77 o el nombre de una rama.",
     "Active from": "Activa desde",
     "Active until": "Activa hasta",
-    "Only with entries not in the wiki yet": "Solo con entradas que todavía no están en la wiki",
     "Nothing written in this journal yet": "Todavía no hay nada escrito en este diario",
     "Agents write here as they work: a session opens, entries arrive, a summary closes it. Connect an agent from the overview of this brain, then ask it to save what it learns.": "Los agentes escriben aquí mientras trabajan: se abre una sesión, llegan entradas y un resumen la cierra. Conecta un agente desde la descripción general de este cerebro y pídele que guarde lo que aprende.",
     "Go to the overview": "Ir a la descripción general",
@@ -1936,7 +1934,9 @@
     "Declared by the app, not verified.": "Lo declara la aplicación; no está verificado.",
     "Ask your agent: \"What does this brain know about X?\"": "Pregunta a tu agente: «¿Qué sabe este cerebro sobre X?».",
     "«Review later» is for the curators of the brain and the keys they let write to its wiki.": "«Revisar después» es para los curadores del cerebro y las claves a las que dejan escribir en su wiki.",
-    "Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo revise o que dé a tu clave permiso para escribir en la wiki."
+    "Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo revise o que dé a tu clave permiso para escribir en la wiki.",
+    "entries not compiled yet": "entradas sin compilar todavía",
+    "Only with entries not compiled yet": "Solo con entradas sin compilar todavía"
   },
   "functions": {
     "shell.yourRole": {

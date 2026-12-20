@@ -702,7 +702,8 @@ const english = {
     healthMeta: (n: number) => (n ? `${plural(n, 'thing', 'things')} to look at` : 'healthy'),
     pages: (n: number) => [fmt(n), n === 1 ? 'page' : 'pages'] as const,
     entries: (n: number) => [fmt(n), n === 1 ? 'entry' : 'entries'] as const,
-    uncompiled: (n: number) => [fmt(n), 'not in the wiki yet'] as const,
+    // Entries no agent has compiled yet; «not in the wiki yet» is how Proposals says what awaits approval.
+    uncompiled: (n: number) => [fmt(n), 'entries not compiled yet'] as const,
     conflicts: (n: number) => [fmt(n), n === 1 ? 'conflict' : 'conflicts'] as const,
     // Two different queues, each with a line that says which (e2e Alex F26): proposals are not in the
     // wiki yet; «Review later» holds what agents already changed and no person looked at.
@@ -2065,7 +2066,7 @@ const english = {
     refHint: 'Part of it is enough, like r_77 or a branch name.',
     from: 'Active from',
     to: 'Active until',
-    uncompiled: 'Only with entries not in the wiki yet',
+    uncompiled: 'Only with entries not compiled yet',
     apply: 'Apply filters',
     clear: 'Clear filters',
     sessionsCount: (n: number) => plural(n, 'session'),
