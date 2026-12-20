@@ -497,7 +497,7 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
       action: 'connection.create',
       target: id,
       outcome: 'ok',
-      detail: `${g.client_name} (${hostOf(String(c.redirect_uri))}), ${g.perm}, ${g.all_brains ? 'all brains, later ones too' : `${g.brain_ids.length} brain(s)`}`,
+      detail: `${g.client_name} (${hostOf(String(c.redirect_uri))}), ${g.perm}, ${g.all_brains ? 'all brains, later ones too' : `${g.brain_ids.length} ${g.brain_ids.length === 1 ? 'brain' : 'brains'}`}`,
     })
     return tokens(access, refresh, g.perm)
   })

@@ -133,9 +133,16 @@ function localized<T>(value: T, path = ''): T {
       if (locale.value !== 'es') return original(...args)
       const formatter = spanishFormatters.get(value) as ((...values: unknown[]) => string) | undefined
       if (formatter) return formatter(...args)
-      if (path === 'date' || path === 'dateTime') {
+      if (path === 'date' || path === 'dateTime' || path === 'day') {
         const date = new Date(String(args[0]))
         if (Number.isNaN(date.getTime())) return 'Fecha no válida'
+        if (path === 'day')
+          return date.toLocaleDateString('es-ES', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })
         const day = date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
         if (path === 'date') return day
         return `${day}, ${date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false })}`
@@ -2322,7 +2329,8 @@ const english = {
       all: 'All',
     } as Record<string, string>,
     nav: 'Changes by state',
-    by: (who: string, key: string | null) => (key ? `by ${who} with ${key}` : `by ${who}`),
+    by: (who: string, key: string | null) =>
+      key === 'the web' ? `by ${who}, from the web` : key ? `by ${who} with the key ${key}` : `by ${who}`,
     run: (ref: string) => `run ${ref}`,
     parts: (n: number) => plural(n, 'part'),
     ago: (when: string) => `applied ${when}`,
@@ -2925,6 +2933,16 @@ const english = {
   // One rule for every time of the web (e2e Alex B04): the person's own time zone, as the audit shows it.
   date: (iso: string) =>
     new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+
+  // A date-only value (a review date, an expiry): kept as midnight UTC of that day, so read in UTC, or a person
+  // west of UTC would see the day before.
+  day: (iso: string) =>
+    new Date(iso).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }),
 
   dateTime: (iso: string) =>
     `${new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${new Date(

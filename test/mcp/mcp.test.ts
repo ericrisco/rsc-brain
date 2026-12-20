@@ -404,7 +404,7 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     const theirs = await call(stranger.key, 'brain_resolve', { brain: 'alpha' })
     const t = theirs.structuredContent as { brain: unknown; message: string; howToProceed: string }
     assert.equal(t.brain, null)
-    assert.match(t.message, /No brain named "alpha"/)
+    assert.match(t.message, /No brain with the address or name "alpha"/)
     assert.match(t.howToProceed, /\.rsc-brain/)
     // Neither a remote nor a brain: the answer names both ways.
     const none = await call(eric.key, 'brain_resolve', {})

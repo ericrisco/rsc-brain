@@ -160,7 +160,7 @@ async function resolveNamed(ctx: Ctx, name: string) {
   // The same answer whether the brain does not exist, the person is not in it, or this key was not given it (P4).
   return {
     brain: null,
-    message: `No brain named "${name.trim().slice(0, 64)}" that you can use.`,
+    message: `No brain with the address or name "${name.trim().slice(0, 64)}" that you can use.`,
     howToProceed: `Check the address in ${BRAIN_FILE} (one of the candidates below). ${BRAIN_NOT_FOUND_HOW.replace(/^Check the address with GET \/v1\/brains\. /, '')}`,
     candidates,
   }

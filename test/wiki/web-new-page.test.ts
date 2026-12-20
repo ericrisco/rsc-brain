@@ -74,6 +74,10 @@ describe('a page made by a person in the web (F25, F42)', { skip: skipPg }, () =
     const later = await w.call(cora.key, 'GET', '/v1/brains/np/wiki/changes')
     assert.equal(later.status, 200, later.text)
     assert.ok(JSON.stringify(later.body).includes('processes/rates'), later.text)
+    // Round 3 (B09): it says where it came from, the web, never «a key».
+    const items = later.body.items as Array<{ keyName: string | null; pages?: unknown }>
+    const mine = items.find((x) => JSON.stringify(x).includes('processes/rates'))
+    assert.equal(mine?.keyName, 'the web', later.text)
     const unreviewed = await w.call(cora.key, 'GET', '/v1/brains/np/pages/processes/rates')
     assert.equal((unreviewed.body.page as { unreviewed?: boolean }).unreviewed, true, unreviewed.text)
     const log = await w.call(cora.key, 'GET', '/v1/brains/np/wiki/log')

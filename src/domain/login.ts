@@ -276,7 +276,7 @@ export async function signOut(ctx: Ctx, everywhere: boolean): Promise<number> {
     credentialId: ctx.who.credential.id,
     action: everywhere ? 'auth.signout_everywhere' : 'auth.signout',
     outcome: 'ok',
-    detail: `${r.length} session(s)`,
+    detail: `${r.length} ${r.length === 1 ? 'session' : 'sessions'}`,
   })
   return r.length
 }
@@ -624,7 +624,7 @@ export async function changePassword(
       credentialId: ctx.who.credential.id,
       action: 'auth.password_change',
       outcome: 'ok',
-      detail: `${ended.length} other session(s) ended`,
+      detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
     })
   })
 }

@@ -169,6 +169,16 @@ test('server texts the web shows as they come read in Spanish: log lines, notes,
     'Purged revision 2, 3 of procesos/tarifas-2026',
     'Protected: procesos/tarifas-2026',
     'Imported from vault.zip',
+    // Audit details (round 3, B10).
+    'from 127.0.0.1',
+    'contributor, by invitation',
+    'Claude Code (127.0.0.1:43123), write, all brains, later ones too',
+    'Claude Code (127.0.0.1:43123), read, 1 brain',
+    'Laptop, write, 3 brains',
+    'Ci, read, all brains',
+    'wrong password from 127.0.0.1',
+    '1 session',
+    '2 other sessions ended',
   ]
   setLocale('es')
   const english = server.filter((t) => !t || localizeMessage(t) === t)
@@ -190,8 +200,20 @@ test('what a revision changed reads in Spanish in the page history', () => {
 
 // «Las 1 revisiones»: a text that says one thing in English must not say several in Spanish. Each text is called
 // with 1; when the English is singular, the Spanish must not put a plural word after the 1.
-const PLURAL_AFTER_ONE =
-  /(?:^|[^\d.,])1 (?!más\b|mientras\b|después\b)[a-záéíóúñ]*(?:[^aeiouáéíóú\s]es|[aeiouáéíóú]s)\b|\b(?:Las|Los|las|los) 1\b/u
+// Words that end in s and are singular too (or are not nouns), so «1 mes» or «1 análisis» is right.
+const INVARIANT = 'más|mientras|después|mes|análisis|lunes|martes|miércoles|jueves|viernes|crisis|tesis|virus'
+const PLURAL_AFTER_ONE = new RegExp(
+  `(?:^|[^\\d.,])1 (?!(?:${INVARIANT})(?!\\p{L}))\\p{L}*(?:[^aeiouáéíóú\\s\\P{L}]es|[aeiouáéíóú]s)(?!\\p{L})|(?<!\\p{L})(?:las|los) 1(?![\\d\\p{L}])`,
+  'iu',
+)
+
+test('the plural check knows Spanish: «1 mes» and «1 análisis» are right, «1 Páginas» is not', () => {
+  for (const right of ['Hace 1 mes', '1 análisis', 'el 1 lunes', '1 página', 'Revisión 1 creada', '1 cerebro'])
+    assert.doesNotMatch(right, PLURAL_AFTER_ONE, right)
+  for (const wrong of ['1 Páginas', 'Las 1 revisiones', '1 olvidadas', 'Reanudar (1 nuevos)', '1 canciones'])
+    assert.match(wrong, PLURAL_AFTER_ONE, wrong)
+})
+
 // Texts only ever called with a number above one (a cap, «show all» of a list longer than a page), a size, an
 // hour («a las 1»), or where the plural is right («1 de 3 elegidos»). activity.newWaiting takes the count as
 // text and is checked with '1' below.
@@ -237,4 +259,11 @@ test('no Spanish text says several when the English says one', () => {
   assert.equal(T.wiki.allHistory(1), 'La revisión y sus diferencias')
   assert.equal(T.activity.resumeWith('1'), 'Reanudar (1 nuevo)')
   assert.match(T.activity.newWaiting('1'), /^Hay 1 evento nuevo\./)
+})
+
+test('a change from the web says so, in Spanish too, and a key is called a key (round 3, B09)', () => {
+  assert.equal(T.review.by('Marta Soler', 'the web'), 'by Marta Soler, from the web')
+  setLocale('es')
+  assert.equal(T.review.by('Marta Soler', 'the web'), 'de Marta Soler, desde la web')
+  assert.equal(T.review.by('Ana', 'ci'), 'de Ana con la clave ci')
 })

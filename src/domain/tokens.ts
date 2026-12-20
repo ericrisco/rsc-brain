@@ -83,7 +83,7 @@ export async function createToken(
       'token.create',
       null,
       k.id,
-      `${name}, ${perm}, ${all ? 'all brains' : `${brainIds.length} brain(s)`}`,
+      `${name}, ${perm}, ${all ? 'all brains' : `${brainIds.length} ${brainIds.length === 1 ? 'brain' : 'brains'}`}`,
     )
     await grantOnCreate(c, db, k.id, [...new Set(wikiWrite as string[])], { allBrains: all, brainIds, perm })
     return k

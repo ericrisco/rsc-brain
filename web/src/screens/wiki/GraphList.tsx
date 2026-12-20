@@ -455,7 +455,7 @@ function PagesTable({
                 </td>
                 <td class="num">{p.in}</td>
                 <td class="num">{p.out}</td>
-                <td class="nowrap">{p.updatedAt.slice(0, 10)}</td>
+                <td class="nowrap">{T.date(p.updatedAt)}</td>
                 <td>
                   <RowActions label={g.rowActions(p.title)}>
                     <button

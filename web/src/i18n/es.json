@@ -6370,6 +6370,138 @@
         {
           "from": "Imported from ⟦a0⟧",
           "to": "Importado desde ⟦a0⟧"
+        },
+        {
+          "from": "from ⟦a0⟧",
+          "to": "desde ⟦a0⟧"
+        },
+        {
+          "from": "wrong key from ⟦a0⟧",
+          "to": "clave incorrecta desde ⟦a0⟧"
+        },
+        {
+          "from": "not an administrator, from ⟦a0⟧",
+          "to": "no es administrador, desde ⟦a0⟧"
+        },
+        {
+          "from": "service removed, from ⟦a0⟧",
+          "to": "servicio eliminado, desde ⟦a0⟧"
+        },
+        {
+          "from": "to ⟦a0⟧",
+          "to": "a ⟦a0⟧"
+        },
+        {
+          "from": "by the app",
+          "to": "por la aplicación"
+        },
+        {
+          "from": "an old refresh token was used again; the connection was ended",
+          "to": "se volvió a usar un token de renovación antiguo; se terminó la conexión"
+        },
+        {
+          "from": "1 session",
+          "to": "1 sesión"
+        },
+        {
+          "from": "⟦a0⟧ sessions",
+          "to": "⟦a0⟧ sesiones"
+        },
+        {
+          "from": "1 other session ended",
+          "to": "se terminó 1 otra sesión"
+        },
+        {
+          "from": "⟦a0⟧ other sessions ended",
+          "to": "se terminaron otras ⟦a0⟧ sesiones"
+        },
+        {
+          "from": "⟦a0⟧ row(s)",
+          "to": "⟦a0⟧ filas"
+        },
+        {
+          "from": "unknown account from ⟦a0⟧",
+          "to": "cuenta desconocida desde ⟦a0⟧"
+        },
+        {
+          "from": "wrong password from ⟦a0⟧",
+          "to": "contraseña incorrecta desde ⟦a0⟧"
+        },
+        {
+          "from": "wrong code from ⟦a0⟧",
+          "to": "código incorrecto desde ⟦a0⟧"
+        },
+        {
+          "from": "no code from ⟦a0⟧",
+          "to": "sin código desde ⟦a0⟧"
+        },
+        {
+          "from": "wrong password to confirm from ⟦a0⟧",
+          "to": "contraseña incorrecta al confirmar desde ⟦a0⟧"
+        },
+        {
+          "from": "wrong current password from ⟦a0⟧",
+          "to": "contraseña actual incorrecta desde ⟦a0⟧"
+        },
+        {
+          "from": "curator, by invitation",
+          "to": "curador, por invitación"
+        },
+        {
+          "from": "contributor, by invitation",
+          "to": "colaborador, por invitación"
+        },
+        {
+          "from": "reader, by invitation",
+          "to": "lector, por invitación"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), write, all brains, later ones too",
+          "to": "⟦a0⟧ (⟦a1⟧), lectura y escritura, todos los cerebros, también los futuros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), write, 1 brain",
+          "to": "⟦a0⟧ (⟦a1⟧), lectura y escritura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), write, ⟦a2⟧ brains",
+          "to": "⟦a0⟧ (⟦a1⟧), lectura y escritura, ⟦a2⟧ cerebros"
+        },
+        {
+          "from": "⟦a0⟧, write, all brains",
+          "to": "⟦a0⟧, lectura y escritura, todos los cerebros"
+        },
+        {
+          "from": "⟦a0⟧, write, 1 brain",
+          "to": "⟦a0⟧, lectura y escritura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧, write, ⟦a1⟧ brains",
+          "to": "⟦a0⟧, lectura y escritura, ⟦a1⟧ cerebros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), read, all brains, later ones too",
+          "to": "⟦a0⟧ (⟦a1⟧), solo lectura, todos los cerebros, también los futuros"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), read, 1 brain",
+          "to": "⟦a0⟧ (⟦a1⟧), solo lectura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧ (⟦a1⟧), read, ⟦a2⟧ brains",
+          "to": "⟦a0⟧ (⟦a1⟧), solo lectura, ⟦a2⟧ cerebros"
+        },
+        {
+          "from": "⟦a0⟧, read, all brains",
+          "to": "⟦a0⟧, solo lectura, todos los cerebros"
+        },
+        {
+          "from": "⟦a0⟧, read, 1 brain",
+          "to": "⟦a0⟧, solo lectura, 1 cerebro"
+        },
+        {
+          "from": "⟦a0⟧, read, ⟦a1⟧ brains",
+          "to": "⟦a0⟧, solo lectura, ⟦a1⟧ cerebros"
         }
       ]
     },
@@ -6461,8 +6593,12 @@
       "args": ["who", "key"],
       "entries": [
         {
-          "from": "by ⟦a0⟧ with ⟦a1⟧",
-          "to": "de ⟦a0⟧ con ⟦a1⟧"
+          "from": "by ⟦a0⟧, from the web",
+          "to": "de ⟦a0⟧, desde la web"
+        },
+        {
+          "from": "by ⟦a0⟧ with the key ⟦a1⟧",
+          "to": "de ⟦a0⟧ con la clave ⟦a1⟧"
         },
         {
           "from": "by ⟦a0⟧",
