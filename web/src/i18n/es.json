@@ -1829,7 +1829,8 @@
     "Undoing over it replaces what came after; it stays in the history and can be brought back.": "Deshacer encima sustituye lo que vino después; queda en el historial y se puede recuperar.",
     "All your brains, including ones you create or join later": "Todos tus cerebros, también los que crees o a los que te unas más adelante",
     "Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):": "¿Ya conectaste un agente antes de que existiera este cerebro? No lo ve, salvo que al aprobarlo eligieras «Todos mis cerebros». Vuelve a iniciar sesión y marca este cerebro (o «Todos mis cerebros»):",
-    "Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.": "Codex: codex mcp login rsc-brain. Otros agentes: su propio comando para iniciar sesión, o /mcp."
+    "Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.": "Codex: codex mcp login rsc-brain. Otros agentes: su propio comando para iniciar sesión, o /mcp.",
+    "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio. Si el repositorio no tiene remoto, escribe el nombre de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán ahí."
   },
   "functions": {
     "shell.yourRole": {

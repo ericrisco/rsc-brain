@@ -383,6 +383,30 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
     )
   })
 
+  it('F22: a repository with no remote resolves by the brain named in its .rsc-brain file; a folder alone says how', async () => {
+    const folder = await call(eric.key, 'brain_resolve', { repos: ['/Users/alex/code/side-project'] })
+    assert.equal(folder.isError, true)
+    assert.match(folder.text, /no remote/i)
+    assert.match(folder.text, /\.rsc-brain/)
+    // The file holds the brain's name: passed as "brain", with or without the folder.
+    for (const args of [{ brain: 'alpha' }, { repos: ['/Users/alex/code/side-project'], brain: 'alpha' }]) {
+      const named = await call(eric.key, 'brain_resolve', args)
+      assert.equal(named.isError, false, named.text)
+      const b = named.structuredContent as { brain: { slug: string }; via: string }
+      assert.deepEqual([b.brain.slug, b.via], ['alpha', 'file'])
+    }
+    // A name the key cannot use answers as if it did not exist, with the brains it can use.
+    const stranger = await w.person('Stranger')
+    const theirs = await call(stranger.key, 'brain_resolve', { brain: 'alpha' })
+    const t = theirs.structuredContent as { brain: unknown; message: string; howToProceed: string }
+    assert.equal(t.brain, null)
+    assert.match(t.message, /No brain named "alpha"/)
+    assert.match(t.howToProceed, /\.rsc-brain/)
+    // Neither a remote nor a brain: the answer names both ways.
+    const none = await call(eric.key, 'brain_resolve', {})
+    assert.equal(none.isError, true)
+  })
+
   it('CA17 and CA19: an agent sees its proposals returned with the comment, and a replaced one as superseded', async () => {
     const e = await call(eric.key, 'mem_save', {
       brain: 'beta',

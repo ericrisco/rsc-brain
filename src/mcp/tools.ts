@@ -126,13 +126,16 @@ export const TOOLS: Tool[] = [
     name: 'brain_resolve',
     title: 'Which brain is this repository',
     description:
-      'Given the remote of the repository you work in (git remote get-url origin), says which brain is its. Call it first.',
-    inputSchema: obj({ repos: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 } }, [
-      'repos',
-    ]),
+      'Given the remote of the repository you work in (git remote get-url origin), says which brain is its. Call it first. A repository with no remote: pass "brain" with the line of its .rsc-brain file.',
+    inputSchema: obj({
+      repos: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 },
+      brain: str(
+        'The brain named in the .rsc-brain file at the root of the repository (for one with no remote).',
+      ),
+    }),
     writes: false,
     annotations: { readOnlyHint: true },
-    call: async (a) => ({ method: 'POST', path: '/v1/resolve', body: pick(a, ['repos']) }),
+    call: async (a) => ({ method: 'POST', path: '/v1/resolve', body: pick(a, ['repos', 'brain']) }),
   },
   {
     name: 'mem_context',

@@ -635,6 +635,22 @@ describe('the connection kit', { skip: skipPg }, () => {
       }
     })
 
+    it('session-start (F22): a repository with no remote brings the brain named in its .rsc-brain file', async () => {
+      const token = await w.token(eric.id)
+      const side = await mkdtemp(join(tmpdir(), 'rsc-brain-side-'))
+      try {
+        execFileSync('git', ['init', '-q', side])
+        await writeFile(join(side, '.rsc-brain'), 'alpha\n')
+        const r = await start({ RSC_BRAIN_TOKEN: token }, side)
+        assert.equal(r.code, 0, r.stderr)
+        const ctx = String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext)
+        assert.match(ctx, /the brain "alpha" \(named in \.rsc-brain\)/)
+        assert.match(ctx, /Retention first/)
+      } finally {
+        await rm(side, { recursive: true, force: true })
+      }
+    })
+
     it('stop: a session without summary blocks once, asking for mem_session_summary', async () => {
       const p = await w.person('Stopper')
       await w.member('alpha', p.id, 'contributor')

@@ -4,7 +4,7 @@ import { AGENT_ENTRY_TYPES } from './tools.ts'
 
 export const INSTRUCTIONS = `rsc-brain is a shared memory for you and the people you work with. Use it like this:
 
-1. Start: if you work in a repository, call brain_resolve with its remote (git remote get-url origin), then mem_context for that brain. Read it before you plan.
+1. Start: if you work in a repository, call brain_resolve with its remote (git remote get-url origin), or with the brain in its .rsc-brain file when it has no remote, then mem_context for that brain. Read it before you plan.
 2. Search before you decide: mem_search. The brain knows things you do not: past decisions, failed attempts, the person's preferences.
 3. Write while you work: mem_save each decision with its why, each learning, each failed attempt, and anything the person corrects (as a "learning"; "correction" is only for people). Types: ${AGENT_ENTRY_TYPES.join(', ')}. Use a topic for what evolves, so it is revised instead of duplicated. Start with mem_session_start and pass its session to later calls.
 4. Never save secrets: no keys, passwords or tokens. Wrap anything private in <private>...</private>.

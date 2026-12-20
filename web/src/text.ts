@@ -673,7 +673,8 @@ const english = {
     step1Reconnect:
       'Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):',
     step1ReconnectCommand: 'claude mcp login rsc-brain',
-    step1ReconnectOthers: 'Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.',
+    step1ReconnectOthers:
+      'Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.',
     step2: 'Ask it to save its first entry',
     step2Lead: 'Paste this to your agent:',
     step2Ask: (slug: string) =>
@@ -892,7 +893,8 @@ const english = {
     repo: 'Repository address',
     repoHint: 'Its remote, such as the output of "git remote get-url origin".',
     matches: (key: string) => `Matches ${key}, by any of its remotes (https or ssh).`,
-    folder: 'That is a folder on your machine. Give the remote of the repository instead.',
+    folder:
+      "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.",
     notRepo: 'That is not a full repository address: use the full address, e.g. github.com/org/repo.',
     link: 'Link repository',
     linking: 'Linking…',
