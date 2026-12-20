@@ -1490,6 +1490,9 @@ restore() {
   if [ "$code" != 0 ]; then
     [ "$brought" = 1 ] && rm -f "${target:?}"
     say 'Nothing was changed: rsc-brain kept running.'
+    # An image older than this launcher ignores the install name: it takes only the name the web shows.
+    [ "$code" = 2 ] && [ "$CONFIRM" = "$NAME" ] &&
+      say "If this rsc-brain is older than the launcher, it takes only the installation's name as the web shows it (Administration): pass that to --confirm."
     [ "$code" = 2 ] && exit 2
     exit 1
   fi
@@ -1689,7 +1692,7 @@ rollback() {
       say_env RSC_BRAIN_ROLLBACK_FROM "$UPDATE_FROM"
       say_env RSC_BRAIN_ROLLBACK_TO "$UPDATE_TO"
       say_env RSC_BRAIN_ROLLBACK_COPY "$PRE_COPY"
-      say_env RSC_BRAIN_ROLLBACK_RESTORE "sh $PROG restore --file $PRE_COPY --confirm $NAME --dir \"$DIR\""
+      say_env RSC_BRAIN_ROLLBACK_RESTORE "sh $PROG restore --file $PRE_COPY --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
     } >"$DIR/$STATE/rollback.failed.new" && mv -f "$DIR/$STATE/rollback.failed.new" "$DIR/$STATE/rollback.failed"
   fi
   step "Starting rsc-brain $UPDATE_FROM"
@@ -1718,7 +1721,7 @@ rollback() {
     say "Then start it with: sh $PROG install --dir \"$DIR\""
   else
     say "rsc-brain could not go back to $UPDATE_FROM by itself. Everything up to the update is in the copy $PRE_COPY."
-    say "Restore it by hand (everyone signs in again afterwards): sh $PROG restore --file $PRE_COPY --confirm $NAME --dir \"$DIR\""
+    say "Restore it by hand (everyone signs in again afterwards): sh $PROG restore --file $PRE_COPY --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
     say "What the update printed is kept in \"$UPDATE_LOG\"."
   fi
   [ -n "$FAILURE_LOG" ] && say "The last lines of the service are in \"$FAILURE_LOG\"."
@@ -1751,7 +1754,7 @@ interrupted_work() {
     rsc-brain-*-pre-update.rscb) ;;
     *)
       say "An update in \"$DIR\" was interrupted, and its journal \"$journal\" cannot be read. Restore the copy made"
-      say "before it by hand (the newest *-pre-update.rscb in \"$DIR/backups\"): sh $PROG restore --file F --confirm $NAME --dir \"$DIR\""
+      say "before it by hand (the newest *-pre-update.rscb in \"$DIR/backups\"): sh $PROG restore --file F --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
       exit 1
       ;;
     esac

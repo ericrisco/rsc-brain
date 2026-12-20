@@ -1578,6 +1578,16 @@ describe('the launcher: one at a time, and the rest (second pass on PR #35)', ()
       ),
     )
     assert.equal(existsSync(join(c.dir, 'backups', 'brought.rscb')), false)
+    assert.doesNotMatch(r.stderr, /older than the launcher/, 'a wrong name is not blamed on the version')
+    // The install name refused: an image older than the launcher ignores it, and the launcher says which name works.
+    const byInstallName = launch(c, ['restore', '--dir', c.dir, '--file', copy, '--confirm', 'rsc-brain'], {
+      env: { FAKE_RESTORE_CHECK_EXIT: '2' },
+    })
+    assert.equal(byInstallName.code, 2, byInstallName.stderr)
+    assert.match(
+      byInstallName.stderr,
+      /older than the launcher, it takes only the installation's name as the web shows it/,
+    )
     const ok = launch(c, ['restore', '--dir', c.dir, '--file', copy, '--confirm', 'right'])
     assert.equal(ok.code, 0, ok.stderr)
     const check = ok.calls.findIndex((l) => / restore --check /.test(l))
