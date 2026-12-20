@@ -5390,23 +5390,23 @@ input[type="file"]:focus-visible {
 }
 
 /* What the words mean (e2e Alex F41): a term, and under it what it is. */
-.words {
+.glossary {
   display: grid;
   gap: 18px;
   max-width: 72ch;
   margin: 0;
 }
 
-.words .word {
+.glossary-item {
   display: grid;
   gap: 4px;
 }
 
-.words dt {
+.glossary dt {
   font-weight: 600;
 }
 
-.words dd {
+.glossary dd {
   margin: 0;
   color: var(--text);
   line-height: 1.5;

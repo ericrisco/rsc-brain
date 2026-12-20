@@ -13,7 +13,7 @@ test('the side bar opens what the words mean; proposals and Review later are tol
   await page.getByRole('link', { name: 'What the words mean' }).click()
   await expect(page).toHaveURL(/\/words$/)
   await expect(page.getByRole('heading', { level: 1, name: 'What the words mean' })).toBeVisible()
-  const words = page.locator('dl.words')
+  const words = page.locator('dl.glossary')
   for (const term of [
     'Brain',
     'Journal',
@@ -49,7 +49,7 @@ test('in Spanish, on a phone, every word reads in Spanish', async ({ context, ba
   await page.getByRole('button', { name: 'Spanish' }).click()
   await page.goto('/words')
   await expect(page.getByRole('heading', { level: 1, name: 'Qué significa cada palabra' })).toBeVisible()
-  const words = page.locator('dl.words')
+  const words = page.locator('dl.glossary')
   for (const term of ['Cerebro', 'Diario', 'Propuesta', 'Revisar después', 'Corrección', 'Debate conocido'])
     await expect(words.getByRole('term').filter({ hasText: new RegExp(`^${term}$`) })).toBeVisible()
   await expect(words).toContainText('No entran en la wiki hasta que un curador los aprueba')

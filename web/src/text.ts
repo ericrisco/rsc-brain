@@ -2891,6 +2891,7 @@ const english = {
       },
     ],
     open: 'What the words mean',
+    guide: 'A guide to each screen of the web',
   },
 
   notFound: {

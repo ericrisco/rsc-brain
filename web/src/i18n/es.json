@@ -1919,7 +1919,8 @@
     "Known debate": "Debate conocido",
     "Two wiki pages that disagree on purpose. A curator marked it, so Health no longer counts it as a problem.": "Dos páginas de la wiki que discrepan a propósito. Un curador lo marcó, así que Salud ya no lo cuenta como un problema.",
     "Token or connected app": "Token o aplicación conectada",
-    "How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.": "Cómo llega un agente a rsc-brain: un token que pegas o una aplicación que apruebas en el navegador. Puedes revocar cualquiera de los dos en Perfil."
+    "How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.": "Cómo llega un agente a rsc-brain: un token que pegas o una aplicación que apruebas en el navegador. Puedes revocar cualquiera de los dos en Perfil.",
+    "A guide to each screen of the web": "Una guía de cada pantalla de la web"
   },
   "functions": {
     "shell.yourRole": {
