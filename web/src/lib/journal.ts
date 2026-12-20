@@ -17,11 +17,12 @@ export function byline(e: {
   ref: string | null
 }) {
   const ref = e.ref ? ` (${e.ref})` : ''
-  if (e.onBehalf) return `${e.author.name}${ref} on behalf of ${e.onBehalf.name}`
-  if (e.client === 'web') return `${e.author.name}, in the web`
+  const j = T.journal
+  if (e.onBehalf) return j.onBehalf(e.author.name, ref, e.onBehalf.name)
+  if (e.client === 'web') return j.inTheWeb(e.author.name)
   // The client as Activity and «Who read this» say it (one name everywhere).
   const client = clientLabel(e.client)
-  if (client) return `${client} of ${e.author.name}${ref}`
+  if (client) return j.clientOf(client, e.author.name, ref)
   return `${e.author.name}${ref}`
 }
 

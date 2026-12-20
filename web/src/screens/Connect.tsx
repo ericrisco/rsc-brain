@@ -27,7 +27,7 @@ import {
 } from '../lib/connect.ts'
 import { locale } from '../locale.ts'
 import { online } from '../session.ts'
-import { T } from '../text.ts'
+import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CommandBlock } from '../ui/CommandBlock.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
@@ -288,7 +288,7 @@ function TokenConnection({
           <p class="meta">{c.tokenUntil(T.date(made.token.expiresAt))}</p>
           {made.note ? <p class="meta">{made.note}</p> : null}
           <CopyButton text={made.token.secret} label={c.copyToken} id="copy-new-token" />
-          <p class="how">{agent.token.note}</p>
+          <p class="how">{localizeMessage(agent.token.note)}</p>
           {fillToken(agent.token.blocks, placeholder, made.token.secret).map((b) => (
             <CommandBlock key={b.title} block={b} />
           ))}
@@ -315,7 +315,7 @@ function TokenConnection({
               {c.createToken}
             </Button>
           </div>
-          <p class="how">{agent.token.note}</p>
+          <p class="how">{localizeMessage(agent.token.note)}</p>
           {agent.token.blocks.map((b) => (
             <CommandBlock key={b.title} block={b} />
           ))}
@@ -349,7 +349,7 @@ function Panel({
             {agent.signIn.blocks.map((b) => (
               <CommandBlock key={b.title} block={b} onCopy={() => hintConsent(slug)} />
             ))}
-            <p class="how">{agent.signIn.note}</p>
+            <p class="how">{localizeMessage(agent.signIn.note)}</p>
           </>
         ) : (
           <>
@@ -364,7 +364,7 @@ function Panel({
           <h3 id={`reminder-${agent.id}`} class="part-title">
             {c.reminder}
           </h3>
-          <p class="how">{agent.reminder.note}</p>
+          <p class="how">{localizeMessage(agent.reminder.note)}</p>
           {agent.reminder.prompt ? <p class="meta">{c.reminderPrompt(agent.reminder.prompt)}</p> : null}
           {agent.reminder.blocks.map((b) => (
             <CommandBlock key={b.title} block={b} />

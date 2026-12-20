@@ -327,7 +327,7 @@
     "Sign out of every device now?": "¿Cerrar sesión en todos los dispositivos ahora?",
     "Yes, sign out everywhere": "Sí, cerrar sesión en todas partes",
     "Create a brain": "Crear un cerebro",
-    "Create brain": "Crear cerebro",
+    "Create brain": "Crear un cerebro",
     "What people see. For example \"Onboarding emails\".": "Lo que ve la gente. Por ejemplo, «Correos de bienvenida».",
     "Address": "Dirección",
     "Lowercase letters, digits and hyphens. It goes in links and in what agents type.": "Letras minúsculas, dígitos y guiones. Aparece en los enlaces y en lo que escriben los agentes.",
@@ -1251,7 +1251,6 @@
     "This brain is archived: its proposals can be read, not decided.": "Este cerebro está archivado: sus propuestas se pueden leer, no decidir.",
     "Nothing waits for review": "Ninguna propuesta espera revisión",
     "A proposal arrives when an agent compiles the journal into the wiki. Ask your agent: “compile this brain’s journal into the wiki”.": "Una propuesta llega cuando un agente compila el diario en la wiki. Pide a tu agente: «compila el diario de este cerebro en la wiki».",
-    "No qzxarg0zxq proposals.": "No hay propuestas qzxarg0zxq.",
     "Show the pending ones": "Mostrar las pendientes",
     "You are offline: more cannot load until the connection is back.": "No tienes conexión: no se puede cargar más hasta que vuelva la conexión.",
     "← All proposals": "← Todas las propuestas",
@@ -1861,7 +1860,45 @@
     "No proposal waits for approval": "Ninguna propuesta espera aprobación",
     "not in the wiki until a curator approves them": "no entran en la wiki hasta que un curador las aprueba",
     "Changes to review later": "Cambios para revisar después",
-    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Mantenlo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas."
+    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Mantenlo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas.",
+    "decisions": "decisiones",
+    "learnings": "aprendizajes",
+    "attempts": "intentos",
+    "corrections": "correcciones",
+    "preferences": "preferencias",
+    "facts": "hechos",
+    "steps": "pasos",
+    "summaries": "resúmenes",
+    "notes": "notas",
+    "default: never": "por defecto: nunca",
+    "applied": "aplicada",
+    "partly applied": "aplicada en parte",
+    "came back": "ha vuelto",
+    "This change is not here": "Este cambio no está aquí",
+    "Undoing over it puts back its own text, status, addresses and links out; links into it from other pages stay as they are.": "Al deshacer por encima, recupera su propio texto, su estado, sus direcciones y sus enlaces salientes; los enlaces que llegan desde otras páginas se quedan como están.",
+    "Paste it in a terminal and press Enter: it adds rsc-brain and opens your browser to approve. Then start Claude Code. (Inside Claude Code, /mcp signs in too.)": "Pégalo en un terminal y pulsa Intro: añade rsc-brain y abre el navegador para que lo apruebes. Después, abre Claude Code. (Dentro de Claude Code, /mcp también inicia sesión).",
+    "Add rsc-brain for all your projects and sign in": "Añade rsc-brain para todos tus proyectos e inicia sesión",
+    "Claude Code reads ${RSC_BRAIN_TOKEN_CLAUDE_CODE} from your environment when it starts the connection.": "Claude Code lee ${RSC_BRAIN_TOKEN_CLAUDE_CODE} de tu entorno cuando abre la conexión.",
+    "Save the token in a file only you can read: run this, paste the token at the hidden prompt and press Enter (it never lands in your shell history)": "Guarda el token en un archivo que solo tú puedas leer: ejecuta esto, pega el token en la petición oculta y pulsa Intro (nunca queda en el historial del terminal)",
+    "Load it in your shell: add this line to your shell profile (~/.zshrc or ~/.bashrc), then open a new terminal": "Cárgalo en tu terminal: añade esta línea a tu perfil (~/.zshrc o ~/.bashrc) y abre un terminal nuevo",
+    "Add rsc-brain to a project (the file can be shared: it holds no token)": "Añade rsc-brain a un proyecto (el archivo se puede compartir: no contiene ningún token)",
+    "At the start of a session the hook brings the context of the brain linked to the repository; when Claude stops with a brain session still open, it asks once for the summary. The hooks need the rsc-brain command and a token in ~/.config/rsc-brain/claude-code.token (the token connection saves it there). They never block your work when rsc-brain does not answer. The rsc-brain command is not published yet: it comes with the installation release; until then it runs only from a copy of rsc-brain's source (node dist/cli/main.js). Claude Code connects without it, by the standard connection above.": "Al empezar una sesión, el hook trae el contexto del cerebro vinculado al repositorio; cuando Claude se detiene con una sesión del cerebro aún abierta, pide el resumen una vez. Los hooks necesitan el comando rsc-brain y un token en ~/.config/rsc-brain/claude-code.token (la conexión con token lo guarda ahí). Nunca bloquean tu trabajo si rsc-brain no responde. El comando rsc-brain aún no está publicado: llega con la versión de instalación; hasta entonces solo funciona desde una copia del código de rsc-brain (node dist/cli/main.js). Claude Code se conecta sin él, con la conexión estándar de arriba.",
+    "Add to ~/.claude/settings.json (or .claude/settings.json in a project)": "Añádelo a ~/.claude/settings.json (o a .claude/settings.json en un proyecto)",
+    "Add the address, then sign in; your browser opens to accept.": "Añade la dirección y luego inicia sesión; el navegador se abre para que aceptes.",
+    "Add rsc-brain and sign in": "Añade rsc-brain e inicia sesión",
+    "Codex sends the value of RSC_BRAIN_TOKEN_CODEX as the bearer token.": "Codex envía el valor de RSC_BRAIN_TOKEN_CODEX como token de portador.",
+    "Add to ~/.codex/config.toml": "Añádelo a ~/.codex/config.toml",
+    "This agent has no start and stop hooks for rsc-brain. Add this text to its instructions file, and use the \"close_session\" prompt of the server (\"Close my session\") when you finish.": "Este agente no tiene hooks de inicio y fin para rsc-brain. Añade este texto a su archivo de instrucciones y usa el prompt «close_session» del servidor («Close my session») cuando termines.",
+    "Add to the instructions file": "Añádelo al archivo de instrucciones",
+    "Add the address; OpenCode opens your browser to sign in (or run \"opencode mcp auth rsc-brain\").": "Añade la dirección; OpenCode abre el navegador para iniciar sesión (o ejecuta «opencode mcp auth rsc-brain»).",
+    "Add to opencode.json": "Añádelo a opencode.json",
+    "OpenCode reads {env:RSC_BRAIN_TOKEN_OPENCODE} from your environment.": "OpenCode lee {env:RSC_BRAIN_TOKEN_OPENCODE} de tu entorno.",
+    "Add the address; Cursor asks you to sign in and opens your browser.": "Añade la dirección; Cursor te pide iniciar sesión y abre el navegador.",
+    "Add to ~/.cursor/mcp.json (or .cursor/mcp.json in a project)": "Añádelo a ~/.cursor/mcp.json (o a .cursor/mcp.json en un proyecto)",
+    "Cursor reads ${env:RSC_BRAIN_TOKEN_CURSOR} from your environment.": "Cursor lee ${env:RSC_BRAIN_TOKEN_CURSOR} de tu entorno.",
+    "If your agent speaks MCP over HTTP, give it the address and the header \"Authorization: Bearer <token>\". If it only starts local MCP programs, use the bridge: it runs on your machine and connects to rsc-brain with your token (from ~/.config/rsc-brain/token, or RSC_BRAIN_TOKEN when no file is given). The bridge is the rsc-brain command, which is not published yet (it comes with the installation release); an agent that speaks HTTP connects without it, by \"Remote MCP over HTTP\" below.": "Si tu agente habla MCP por HTTP, dale la dirección y la cabecera «Authorization: Bearer <token>». Si solo arranca programas MCP locales, usa el puente: se ejecuta en tu máquina y se conecta a rsc-brain con tu token (desde ~/.config/rsc-brain/token, o RSC_BRAIN_TOKEN si no hay archivo). El puente es el comando rsc-brain, que aún no está publicado (llega con la versión de instalación); un agente que habla HTTP se conecta sin él, con «MCP remoto por HTTP», más abajo.",
+    "Local MCP through the bridge": "MCP local a través del puente",
+    "Remote MCP over HTTP": "MCP remoto por HTTP"
   },
   "functions": {
     "shell.yourRole": {
@@ -4273,12 +4310,20 @@
       "args": ["step", "why", "n", "moveToo"],
       "entries": [
         {
-          "from": "The ⟦a0⟧ was not saved: ⟦a1⟧. The address was not changed either. Your other changes are saved as revision ⟦a2⟧.",
-          "to": "No se ha guardado ⟦a0⟧: ⟦a1⟧. Tampoco ha cambiado la dirección. Tus otros cambios están guardados como revisión ⟦a2⟧."
+          "from": "The move was not saved: ⟦a1⟧. The address was not changed either. Your other changes are saved as revision ⟦a2⟧.",
+          "to": "No se ha guardado el traslado: ⟦a1⟧. Tampoco ha cambiado la dirección. Tus otros cambios están guardados como revisión ⟦a2⟧."
         },
         {
-          "from": "The ⟦a0⟧ was not saved: ⟦a1⟧. Your other changes are saved as revision ⟦a2⟧.",
-          "to": "No se ha guardado ⟦a0⟧: ⟦a1⟧. Tus otros cambios están guardados como revisión ⟦a2⟧."
+          "from": "The move was not saved: ⟦a1⟧. Your other changes are saved as revision ⟦a2⟧.",
+          "to": "No se ha guardado el traslado: ⟦a1⟧. Tus otros cambios están guardados como revisión ⟦a2⟧."
+        },
+        {
+          "from": "The status change was not saved: ⟦a1⟧. The address was not changed either. Your other changes are saved as revision ⟦a2⟧.",
+          "to": "No se ha guardado el cambio de estado: ⟦a1⟧. Tampoco ha cambiado la dirección. Tus otros cambios están guardados como revisión ⟦a2⟧."
+        },
+        {
+          "from": "The status change was not saved: ⟦a1⟧. Your other changes are saved as revision ⟦a2⟧.",
+          "to": "No se ha guardado el cambio de estado: ⟦a1⟧. Tus otros cambios están guardados como revisión ⟦a2⟧."
         }
       ]
     },
@@ -6214,6 +6259,406 @@
         {
           "from": "⟦a0⟧ changes to review later (already in the wiki)",
           "to": "⟦a0⟧ cambios para revisar después (ya en la wiki)"
+        }
+      ]
+    },
+    "settings.lifetimeType": {
+      "args": ["type"],
+      "entries": [
+        {
+          "from": "Days for ⟦a0⟧",
+          "to": "Días para ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.lifetimeDefault": {
+      "args": ["d"],
+      "entries": [
+        {
+          "from": "default: ⟦a0⟧",
+          "to": "por defecto: ⟦a0⟧"
+        }
+      ]
+    },
+    "review.count": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change",
+          "to": "⟦a0⟧ cambio"
+        },
+        {
+          "from": "⟦a0⟧ changes",
+          "to": "⟦a0⟧ cambios"
+        }
+      ]
+    },
+    "review.by": {
+      "args": ["who", "key"],
+      "entries": [
+        {
+          "from": "by ⟦a0⟧ with ⟦a1⟧",
+          "to": "de ⟦a0⟧ con ⟦a1⟧"
+        },
+        {
+          "from": "by ⟦a0⟧",
+          "to": "de ⟦a0⟧"
+        }
+      ]
+    },
+    "review.run": {
+      "args": ["ref"],
+      "entries": [
+        {
+          "from": "run ⟦a0⟧",
+          "to": "ejecución ⟦a0⟧"
+        }
+      ]
+    },
+    "review.parts": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ part",
+          "to": "⟦a0⟧ parte"
+        },
+        {
+          "from": "⟦a0⟧ parts",
+          "to": "⟦a0⟧ partes"
+        }
+      ]
+    },
+    "review.ago": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "applied ⟦a0⟧",
+          "to": "aplicado ⟦a0⟧"
+        }
+      ]
+    },
+    "review.applied": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "applied ⟦a0⟧",
+          "to": "aplicado ⟦a0⟧"
+        }
+      ]
+    },
+    "review.noneIn": {
+      "args": ["label"],
+      "entries": [
+        {
+          "from": "No changes: ⟦a0⟧.",
+          "to": "Ningún cambio: ⟦a0⟧."
+        }
+      ]
+    },
+    "review.part": {
+      "args": ["n", "address"],
+      "entries": [
+        {
+          "from": "Part ⟦a5⟧: ⟦a1⟧",
+          "to": "Parte ⟦a5⟧: ⟦a1⟧"
+        }
+      ]
+    },
+    "review.undoPart": {
+      "args": ["n", "address"],
+      "entries": [
+        {
+          "from": "Part ⟦a5⟧: ⟦a1⟧",
+          "to": "Parte ⟦a5⟧: ⟦a1⟧"
+        }
+      ]
+    },
+    "review.revisions": {
+      "args": ["before", "after"],
+      "entries": [
+        {
+          "from": "created at revision ⟦a1⟧",
+          "to": "creada en la revisión ⟦a1⟧"
+        },
+        {
+          "from": "revision ⟦a0⟧ → ⟦a1⟧",
+          "to": "revisión ⟦a0⟧ → ⟦a1⟧"
+        }
+      ]
+    },
+    "review.needs": {
+      "args": ["parts"],
+      "entries": [
+        {
+          "from": "goes with part ⟦a5⟧",
+          "to": "va con la parte ⟦a5⟧"
+        }
+      ]
+    },
+    "review.undoNeeds": {
+      "args": ["parts"],
+      "entries": [
+        {
+          "from": "Comes with part ⟦a5⟧, which needs it.",
+          "to": "Va con la parte ⟦a5⟧, que la necesita."
+        }
+      ]
+    },
+    "review.undone": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Undone: ⟦a0⟧ page back as they were.",
+          "to": "Deshecho: ⟦a0⟧ página vuelve a estar como estaba."
+        },
+        {
+          "from": "Undone: ⟦a0⟧ pages back as they were.",
+          "to": "Deshecho: ⟦a0⟧ páginas vuelven a estar como estaban."
+        }
+      ]
+    },
+    "review.discarded": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ waiting part of its proposal went with it.",
+          "to": "También se descartó ⟦a0⟧ parte pendiente de su propuesta."
+        },
+        {
+          "from": "⟦a0⟧ waiting parts of its proposal went with it.",
+          "to": "También se descartaron ⟦a0⟧ partes pendientes de su propuesta."
+        }
+      ]
+    },
+    "review.conflictPage": {
+      "args": ["address", "change", "now"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ — this change left revision ⟦a1⟧; it is at ⟦a2⟧ now",
+          "to": "⟦a0⟧: este cambio la dejó en la revisión ⟦a1⟧; ahora está en la ⟦a2⟧"
+        }
+      ]
+    },
+    "review.overwrite": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "Undo over the later changes of ⟦a0⟧",
+          "to": "Deshacer por encima de los cambios posteriores de ⟦a0⟧"
+        }
+      ]
+    },
+    "review.addressTaken": {
+      "args": ["address", "page"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is now the address of ⟦a1⟧",
+          "to": "⟦a0⟧ es ahora la dirección de ⟦a1⟧"
+        }
+      ]
+    },
+    "review.touched": {
+      "args": ["op", "address"],
+      "entries": [
+        {
+          "from": "New page ⟦a1⟧",
+          "to": "Página nueva ⟦a1⟧"
+        },
+        {
+          "from": "Link ⟦a1⟧",
+          "to": "Enlace en ⟦a1⟧"
+        },
+        {
+          "from": "Unlink ⟦a1⟧",
+          "to": "Enlace quitado en ⟦a1⟧"
+        },
+        {
+          "from": "Move ⟦a1⟧",
+          "to": "Mover ⟦a1⟧"
+        },
+        {
+          "from": "Merge into ⟦a1⟧",
+          "to": "Fusionar en ⟦a1⟧"
+        },
+        {
+          "from": "Status of ⟦a1⟧",
+          "to": "Estado de ⟦a1⟧"
+        },
+        {
+          "from": "Edit ⟦a1⟧",
+          "to": "Editar ⟦a1⟧"
+        }
+      ]
+    },
+    "review.why": {
+      "args": ["reason"],
+      "entries": [
+        {
+          "from": "Why: ⟦a0⟧",
+          "to": "Por qué: ⟦a0⟧"
+        }
+      ]
+    },
+    "review.linkedTo": {
+      "args": ["to", "kind"],
+      "entries": [
+        {
+          "from": "Linked to ⟦a0⟧ (⟦a1⟧)",
+          "to": "Enlazada con ⟦a0⟧ (⟦a1⟧)"
+        }
+      ]
+    },
+    "review.unlinkedFrom": {
+      "args": ["to", "kind"],
+      "entries": [
+        {
+          "from": "Took away the link to ⟦a0⟧ (⟦a1⟧)",
+          "to": "Quitó el enlace a ⟦a0⟧ (⟦a1⟧)"
+        }
+      ]
+    },
+    "review.movedFrom": {
+      "args": ["from", "to"],
+      "entries": [
+        {
+          "from": "Moved from ⟦a0⟧ to ⟦a1⟧",
+          "to": "Movida de ⟦a0⟧ a ⟦a1⟧"
+        }
+      ]
+    },
+    "review.mergedFrom": {
+      "args": ["from", "into"],
+      "entries": [
+        {
+          "from": "Merged ⟦a0⟧ into ⟦a1⟧",
+          "to": "Fusionó ⟦a0⟧ en ⟦a1⟧"
+        }
+      ]
+    },
+    "review.statusSet": {
+      "args": ["status"],
+      "entries": [
+        {
+          "from": "Set the status to ⟦a0⟧",
+          "to": "Cambió el estado a ⟦a0⟧"
+        }
+      ]
+    },
+    "review.editedAfter": {
+      "args": ["who", "address", "when"],
+      "entries": [
+        {
+          "from": "Someone edited ⟦a1⟧ after this change, on ⟦a2⟧.",
+          "to": "Alguien editó ⟦a1⟧ después de este cambio, el ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ edited ⟦a1⟧ after this change, on ⟦a2⟧.",
+          "to": "⟦a0⟧ editó ⟦a1⟧ después de este cambio, el ⟦a2⟧."
+        }
+      ]
+    },
+    "review.linkChanged": {
+      "args": ["from", "kind", "now"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ linked to it (⟦a1⟧) after this change.",
+          "to": "⟦a0⟧ la enlazó (⟦a1⟧) después de este cambio."
+        },
+        {
+          "from": "⟦a0⟧ took away its link (⟦a1⟧) after this change.",
+          "to": "⟦a0⟧ quitó su enlace (⟦a1⟧) después de este cambio."
+        }
+      ]
+    },
+    "review.linkedPageChanged": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "⟦a0⟧, a page of this change that links to it, was written since.",
+          "to": "⟦a0⟧, una página de este cambio que la enlaza, se ha escrito desde entonces."
+        }
+      ]
+    },
+    "review.otherChanged": {
+      "args": ["what"],
+      "entries": [
+        {
+          "from": "Its status changed since.",
+          "to": "Su estado ha cambiado desde entonces."
+        },
+        {
+          "from": "Its addresses changed since.",
+          "to": "Sus direcciones han cambiado desde entonces."
+        },
+        {
+          "from": "Its links out changed since.",
+          "to": "Sus enlaces salientes han cambiado desde entonces."
+        }
+      ]
+    },
+    "review.leftAsIs": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "Links into ⟦a0⟧ from other pages were left as they are.",
+          "to": "Los enlaces que llegan a ⟦a0⟧ desde otras páginas se han dejado como estaban."
+        }
+      ]
+    },
+    "review.replaced": {
+      "args": ["revisions", "address", "who"],
+      "entries": [
+        {
+          "from": "Replaced revision ⟦a5⟧ of ⟦a1⟧ (by ⟦a6⟧).",
+          "to": "Sustituida la revisión ⟦a5⟧ de ⟦a1⟧ (de ⟦a6⟧)."
+        },
+        {
+          "from": "Replaced revisions ⟦a5⟧ of ⟦a1⟧ (by ⟦a6⟧).",
+          "to": "Sustituidas las revisiones ⟦a5⟧ de ⟦a1⟧ (de ⟦a6⟧)."
+        },
+        {
+          "from": "Replaced revision ⟦a5⟧ of ⟦a1⟧.",
+          "to": "Sustituida la revisión ⟦a5⟧ de ⟦a1⟧."
+        },
+        {
+          "from": "Replaced revisions ⟦a5⟧ of ⟦a1⟧.",
+          "to": "Sustituidas las revisiones ⟦a5⟧ de ⟦a1⟧."
+        }
+      ]
+    },
+    "review.undoneWhy": {
+      "args": ["comment"],
+      "entries": [
+        {
+          "from": "Why it was undone: ⟦a0⟧",
+          "to": "Por qué se deshizo: ⟦a0⟧"
+        }
+      ]
+    },
+    "journal.onBehalf": {
+      "args": ["author", "ref", "who"],
+      "entries": [
+        {
+          "from": "⟦a0⟧⟦a1⟧ on behalf of ⟦a2⟧",
+          "to": "⟦a0⟧⟦a1⟧ en nombre de ⟦a2⟧"
+        }
+      ]
+    },
+    "journal.inTheWeb": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧, in the web",
+          "to": "⟦a0⟧, en la web"
+        }
+      ]
+    },
+    "journal.clientOf": {
+      "args": ["client", "name", "ref"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of ⟦a1⟧⟦a2⟧",
+          "to": "⟦a0⟧ de ⟦a1⟧⟦a2⟧"
         }
       ]
     }

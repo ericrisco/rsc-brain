@@ -2005,6 +2005,10 @@ const english = {
   },
 
   journal: {
+    // Who wrote an entry (spec B6 «Entry»): «Claude Code of Eric», «RSC Factory (run r_x) on behalf of Eric».
+    onBehalf: (author: string, ref: string, who: string) => `${author}${ref} on behalf of ${who}`,
+    inTheWeb: (name: string) => `${name}, in the web`,
+    clientOf: (client: string, name: string, ref: string) => `${client} of ${name}${ref}`,
     title: 'Journal',
     nav: 'Journal sections',
     sessions: 'Sessions',

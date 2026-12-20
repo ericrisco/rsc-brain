@@ -24,7 +24,12 @@ export function localOnly(publicUrl: string | null): boolean {
   if (!publicUrl) return false
   try {
     const host = new URL(publicUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return host === 'localhost' || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '::1'
+    return (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      /^127\.\d+\.\d+\.\d+$/.test(host) ||
+      host === '::1'
+    )
   } catch {
     return false
   }
@@ -44,7 +49,13 @@ export const brandingRoutes: Route[] = [
       // link; it says nothing about any account. Whether the address people open is this machine only (F37) lets
       // the invitation screens say that a link to localhost reaches nobody else.
       return {
-        body: { name: i.name, logo, setupRequired: !done, canSendMail: mail, localOnly: localOnly(i.publicUrl) },
+        body: {
+          name: i.name,
+          logo,
+          setupRequired: !done,
+          canSendMail: mail,
+          localOnly: localOnly(i.publicUrl),
+        },
       }
     },
     { beforeSetup: true },

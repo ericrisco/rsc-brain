@@ -22,14 +22,26 @@ describe('branding of the installation', { skip: skipPg }, () => {
   it('G1: before the setup, it answers without a key and says the setup is pending', async () => {
     const r = await fresh.raw('GET', '/v1/branding')
     assert.equal(r.status, 200, r.text)
-    assert.deepEqual(r.body, { name: '', logo: null, setupRequired: true, canSendMail: false, localOnly: false })
+    assert.deepEqual(r.body, {
+      name: '',
+      logo: null,
+      setupRequired: true,
+      canSendMail: false,
+      localOnly: false,
+    })
     assert.equal(r.headers.get('cache-control'), 'no-store')
   })
 
   it('G1: once set up, it gives the name of the installation', async () => {
     const r = await ready.raw('GET', '/v1/branding')
     assert.equal(r.status, 200, r.text)
-    assert.deepEqual(r.body, { name: 'Test', logo: null, setupRequired: false, canSendMail: false, localOnly: true })
+    assert.deepEqual(r.body, {
+      name: 'Test',
+      logo: null,
+      setupRequired: false,
+      canSendMail: false,
+      localOnly: true,
+    })
   })
 
   it('F37: says whether the address people open is this machine only, so invitations can warn they reach nobody else', async () => {

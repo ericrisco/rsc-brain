@@ -2527,7 +2527,20 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask a curator.',
         )
       c.s.seq += 1
-      return { status: 201, body: { receipt: { entryId: `ent_fx_new_${c.s.seq}`, revised: false } } }
+      return {
+        status: 201,
+        body: {
+          receipt: {
+            entryId: `ent_fx_new_${c.s.seq}`,
+            revision: 1,
+            at: new Date().toISOString(),
+            deduplicated: false,
+            repeatCount: 1,
+            redactions: 0,
+            similar: [],
+          },
+        },
+      }
     },
   },
   'POST /v1/brains/{slug}/proposals': {
@@ -2551,8 +2564,29 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           status: 201,
           body: {
             status: 'applied',
-            proposal: { id, status: 'applied' },
-            ops: [{ index: 0, status: 'applied', holdReason: null, staleCurrent: null }],
+            proposal: {
+              id,
+              brainId: `brn_${String(c.params.slug).replace(/-/g, '')}`,
+              title: String(c.body.title ?? ''),
+              reason: typeof c.body.reason === 'string' ? c.body.reason : null,
+              authorId: (c.who as Account).id,
+              agent: null,
+              status: 'applied',
+              old: false,
+              supersedes: null,
+              supersededBy: null,
+              collected: [],
+              comment: null,
+              decidedBy: null,
+              decidedAt: null,
+              lastError: null,
+              createdAt: new Date().toISOString(),
+              purged: false,
+              opCount: 1,
+            },
+            ops: [{ index: 0, op, status: 'applied', holdReason: null, staleCurrent: null }],
+            review: null,
+            undo: null,
             pages: [{ page: String(op.address), revision: 1, change: 'created' }],
             held: [],
             returned: [],
