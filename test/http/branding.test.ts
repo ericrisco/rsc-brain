@@ -50,6 +50,12 @@ describe('branding of the installation', { skip: skipPg }, () => {
       ['http://127.0.0.1:18090', true],
       ['http://[::1]:8090', true],
       ['http://brain.localhost', true],
+      ['http://localhost.:8090', true],
+      ['http://[::ffff:127.0.0.1]:8090', true],
+      ['http://[0:0:0:0:0:0:0:1]:8090', true],
+      ['http://0.0.0.0:8090', true],
+      ['http://[::ffff:192.168.1.20]:8090', false],
+      ['http://localhost.example.com', false],
       ['https://brain.example.com', false],
       ['http://192.168.1.20:8090', false],
     ] as const) {

@@ -19,17 +19,21 @@ export function etagMatches(header: string | undefined, sha: string): boolean {
   })
 }
 
-// An address only this machine opens: localhost (and *.localhost), 127.0.0.0/8 or ::1.
+// An address only this machine opens: localhost (and *.localhost, with or without the final dot), 127.0.0.0/8 (also
+// written as IPv4-mapped IPv6), ::1, or 0.0.0.0 (which browsers send to this machine).
 export function localOnly(publicUrl: string | null): boolean {
   if (!publicUrl) return false
   try {
-    const host = new URL(publicUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return (
-      host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      /^127\.\d+\.\d+\.\d+$/.test(host) ||
-      host === '::1'
-    )
+    const host = new URL(publicUrl).hostname
+      .replace(/^\[|\]$/g, '')
+      .toLowerCase()
+      .replace(/\.$/, '')
+    if (host === 'localhost' || host.endsWith('.localhost')) return true
+    if (/^127\.\d+\.\d+\.\d+$/.test(host) || host === '0.0.0.0' || host === '::1' || host === '::')
+      return true
+    // ::ffff:7f00:1 is 127.0.0.1 (URL writes IPv4-mapped addresses in hex).
+    const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(host)
+    return mapped !== null && Number.parseInt(mapped[1] as string, 16) >> 8 === 127
   } catch {
     return false
   }
