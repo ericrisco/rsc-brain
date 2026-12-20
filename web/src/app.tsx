@@ -34,6 +34,7 @@ import { ChangeScreen, ReviewList } from './screens/review/ReviewLater.tsx'
 import { BrainSettings } from './screens/Settings.tsx'
 import { Setup } from './screens/Setup.tsx'
 import { SignIn } from './screens/SignIn.tsx'
+import { Words } from './screens/Words.tsx'
 import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
 import { WikiLog } from './screens/wiki/Log.tsx'
@@ -255,6 +256,7 @@ function SignedIn() {
           <Route path="/profile" component={Profile} />
           <Route path="/profile/tokens" component={Profile} />
           <Route path="/connect" component={Connect} />
+          <Route path="/words" component={Words} />
           <Route default component={NotFound} />
         </Router>
       )}

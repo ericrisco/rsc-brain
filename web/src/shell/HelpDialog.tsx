@@ -50,6 +50,13 @@ export function HelpDialog({
           ))}
         </tbody>
       </table>
+      {signedIn ? (
+        <p>
+          <a href="/words" onClick={() => (helpOpen.value = false)}>
+            {T.words.open} →
+          </a>
+        </p>
+      ) : null}
     </Dialog>
   )
 }

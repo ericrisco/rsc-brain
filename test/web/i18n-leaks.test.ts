@@ -26,6 +26,8 @@ const SAME_IN_BOTH = new Set([
   'activity.installation',
   // Called here with a number; the web only ever passes status, addresses or links out, all translated.
   'review.otherChanged',
+  // «Roles» is the same word in Spanish.
+  'words.items.7.term',
 ])
 
 const ARGSETS: unknown[][] = [

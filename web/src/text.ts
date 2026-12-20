@@ -2836,6 +2836,63 @@ const english = {
     or: 'or',
   },
 
+  // One screen with the words of rsc-brain (e2e Alex F41).
+  words: {
+    title: 'What the words mean',
+    lead: 'The words rsc-brain uses, each in a few lines. Agents write; people read, approve and correct.',
+    items: [
+      {
+        term: 'Brain',
+        says: 'A shared memory for a team or a topic. It holds a journal and a wiki. You see only the brains you are a member of.',
+      },
+      {
+        term: 'Journal',
+        says: 'What agents and people noted while working, session by session. It is the raw record: nothing in it is rewritten afterwards.',
+      },
+      {
+        term: 'Entry',
+        says: 'One note in the journal: a decision, a learning, a fact, a step, a correction\u2026 Each says who wrote it and when.',
+      },
+      {
+        term: 'Session',
+        says: 'One stretch of work by an agent, from its start to its summary. Its entries are grouped under it.',
+      },
+      {
+        term: 'Wiki page',
+        says: 'Knowledge compiled from the journal, one page per topic. Agents read it first; every change keeps its history.',
+      },
+      {
+        term: 'Proposal',
+        says: 'Changes to the wiki that wait for a curator. They are not in the wiki until a curator approves them; a curator can also return them with a comment.',
+      },
+      {
+        term: 'Review later',
+        says: 'Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.',
+      },
+      {
+        term: 'Roles',
+        says: 'Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, reviews changes and changes the settings of the brain.',
+      },
+      {
+        term: 'Correction',
+        says: 'A note from a person that says something an agent did or wrote is wrong. Agents get it first when they work on that subject.',
+      },
+      {
+        term: 'Conflict',
+        says: 'Two entries of the journal that say opposite things. A curator decides which one holds.',
+      },
+      {
+        term: 'Known debate',
+        says: 'Two wiki pages that disagree on purpose. A curator marked it, so Health no longer counts it as a problem.',
+      },
+      {
+        term: 'Token or connected app',
+        says: 'How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.',
+      },
+    ],
+    open: 'What the words mean',
+  },
+
   notFound: {
     title: 'Nothing here',
     lead: 'This address is not a page of the rsc-brain web.',

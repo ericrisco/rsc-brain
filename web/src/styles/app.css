@@ -5388,3 +5388,26 @@ input[type="file"]:focus-visible {
   margin: 0;
   padding-left: 1.25rem;
 }
+
+/* What the words mean (e2e Alex F41): a term, and under it what it is. */
+.words {
+  display: grid;
+  gap: 18px;
+  max-width: 72ch;
+  margin: 0;
+}
+
+.words .word {
+  display: grid;
+  gap: 4px;
+}
+
+.words dt {
+  font-weight: 600;
+}
+
+.words dd {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
