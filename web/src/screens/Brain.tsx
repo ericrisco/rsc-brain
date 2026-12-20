@@ -148,26 +148,28 @@ function FirstSteps({
 // it, the conflicts to Conflicts, what waits for review to the proposals inbox.
 function Numbers({ slug, stats, curator }: { slug: string; stats: Stats; curator: boolean }) {
   const o = T.overview
-  const items: Array<readonly [string, string, string?]> = [
+  // [number, words, where it leads, the line that says what it is]
+  const items: Array<readonly [string, string, string?, string?]> = [
     o.pages(stats.pages),
     o.entries(stats.entries),
     [...o.uncompiled(stats.uncompiled), `${sessionsHref(slug)}?uncompiled=1`],
     [...o.conflicts(stats.conflicts), conflictsHref(slug)],
-    [...o.pending(stats.pendingProposals), inboxHref(slug)],
+    [...o.pending(stats.pendingProposals), inboxHref(slug), o.pendingHint],
     // What agents changed and nobody looked at yet, for those who review it (usability T1, M1).
     ...(curator && stats.pendingReview
-      ? [[...o.awaitingReview(stats.pendingReview), reviewHref(slug)] as const]
+      ? [[...o.awaitingReview(stats.pendingReview), reviewHref(slug), o.awaitingReviewHint] as const]
       : []),
   ]
   return (
     <section class="card pad" aria-labelledby="numbers-title">
       <SectionHead id="numbers-title" title={o.numbers} about={o.numbersAbout} />
       <ul class="tiles">
-        {items.map(([n, label, href]) => (
+        {items.map(([n, label, href, hint]) => (
           <li key={label}>
             {href ? (
               <a class="tile" href={href}>
                 <strong class="tile-n">{n}</strong> <span class="tile-label">{label}</span>
+                {hint ? <span class="tile-hint">{hint}</span> : null}
               </a>
             ) : (
               <span class="tile">

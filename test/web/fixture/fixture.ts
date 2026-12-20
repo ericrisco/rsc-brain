@@ -680,7 +680,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     screen: 'branding',
     run: ({ s }) => ({
       status: 200,
-      body: { name: s.name, logo: brandingLogo(s), setupRequired: !s.setupDone, canSendMail: s.mail },
+      body: {
+        name: s.name,
+        logo: brandingLogo(s),
+        setupRequired: !s.setupDone,
+        canSendMail: s.mail,
+        localOnly: /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/.test(s.publicUrl),
+      },
     }),
   },
   'GET /v1/branding/logo': {

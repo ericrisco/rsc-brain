@@ -1138,6 +1138,14 @@ dialog::backdrop {
   text-decoration: none;
 }
 
+/* What a number is, when two of them could be mistaken (e2e Alex F26). */
+.tiles .tile-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .tiles a:hover .tile-label {
   color: var(--text);
   text-decoration: underline;

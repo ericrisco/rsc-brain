@@ -12,6 +12,7 @@ import { invalidate, resource } from '../api/resource.ts'
 import { emailsOf } from '../lib/people.ts'
 import { branding, type Me, me, online } from '../session.ts'
 import { T } from '../text.ts'
+import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
@@ -235,6 +236,7 @@ function InviteForm({ who, links }: { who: Me; links: Links }) {
       <h2 tabIndex={-1} data-start>
         {T.people.formTitle}
       </h2>
+      {branding().data.value?.localOnly ? <LocalOnly /> : null}
       {!mail ? (
         <p class="alert warn">
           <span class="kind">{T.kind.warning}</span>

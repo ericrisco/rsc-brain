@@ -1074,6 +1074,9 @@ const HAND: Record<string, Op> = {
       canSendMail: b(
         'The installation can send email (reset links, invitations); without it an administrator makes reset links by hand.',
       ),
+      localOnly: b(
+        'The address people open is this machine only (localhost, 127.0.0.1, ::1): invitation links reach nobody else. A team needs a server with a domain.',
+      ),
     }),
   },
   'GET /v1/branding/logo': {

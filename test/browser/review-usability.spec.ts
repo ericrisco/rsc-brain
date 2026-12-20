@@ -97,12 +97,18 @@ test.describe('Review later, as people use it', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/b/growth')
-    await expect(page.getByRole('link', { name: /2 changes awaiting review/ })).toHaveAttribute('href', LIST)
-    await page.goto('/')
-    await expect(page.getByRole('link', { name: /2 changes awaiting review/ }).first()).toHaveAttribute(
-      'href',
-      LIST,
+    await expect(page.getByRole('link', { name: /2 changes to review later/ })).toHaveAttribute('href', LIST)
+    // Two queues that read alike say which is which (e2e Alex F26).
+    await expect(page.getByRole('link', { name: /2 changes to review later/ })).toContainText(
+      'Already in the wiki: a curator keeps or undoes them.',
     )
+    await expect(page.getByRole('link', { name: /proposals? waiting for approval/ })).toContainText(
+      'Not in the wiki yet: a curator approves or returns them.',
+    )
+    await page.goto('/')
+    await expect(
+      page.getByRole('link', { name: /2 changes to review later \(already in the wiki\)/ }).first(),
+    ).toHaveAttribute('href', LIST)
     await page.goto(LIST)
     const second = page.locator('[data-review-list] > li').nth(1)
     await expect(second).toContainText('New page people/ana')

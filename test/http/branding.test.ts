@@ -22,14 +22,29 @@ describe('branding of the installation', { skip: skipPg }, () => {
   it('G1: before the setup, it answers without a key and says the setup is pending', async () => {
     const r = await fresh.raw('GET', '/v1/branding')
     assert.equal(r.status, 200, r.text)
-    assert.deepEqual(r.body, { name: '', logo: null, setupRequired: true, canSendMail: false })
+    assert.deepEqual(r.body, { name: '', logo: null, setupRequired: true, canSendMail: false, localOnly: false })
     assert.equal(r.headers.get('cache-control'), 'no-store')
   })
 
   it('G1: once set up, it gives the name of the installation', async () => {
     const r = await ready.raw('GET', '/v1/branding')
     assert.equal(r.status, 200, r.text)
-    assert.deepEqual(r.body, { name: 'Test', logo: null, setupRequired: false, canSendMail: false })
+    assert.deepEqual(r.body, { name: 'Test', logo: null, setupRequired: false, canSendMail: false, localOnly: true })
+  })
+
+  it('F37: says whether the address people open is this machine only, so invitations can warn they reach nobody else', async () => {
+    for (const [url, local] of [
+      ['http://localhost:8090', true],
+      ['http://127.0.0.1:18090', true],
+      ['http://[::1]:8090', true],
+      ['http://brain.localhost', true],
+      ['https://brain.example.com', false],
+      ['http://192.168.1.20:8090', false],
+    ] as const) {
+      await ready.db.query('UPDATE installation SET public_url = $1 WHERE id = 1', [url])
+      assert.equal((await ready.raw('GET', '/v1/branding')).body.localOnly, local, url)
+    }
+    await ready.db.query("UPDATE installation SET public_url = 'http://localhost' WHERE id = 1")
   })
 
   it('U3: says whether the installation can send email, so the reset page can say to ask an administrator', async () => {

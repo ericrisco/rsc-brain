@@ -451,7 +451,11 @@ const english = {
     waiting: (n: number) =>
       n === 1 ? '1 proposal waiting for a curator' : `${n} proposals waiting for a curator`,
     nothingToReview: 'Nothing to review',
-    awaitingReview: (n: number) => (n === 1 ? '1 change awaiting review' : `${n} changes awaiting review`),
+    // Changes already in the wiki that no person looked at yet: not proposals (e2e Alex F26).
+    awaitingReview: (n: number) =>
+      n === 1
+        ? '1 change to review later (already in the wiki)'
+        : `${n} changes to review later (already in the wiki)`,
     lastActivity: (when: string) => `Last activity ${when}`,
     noActivity: 'No activity yet',
     inviteTitle: 'Invite people',
@@ -692,7 +696,7 @@ const english = {
     numbersAbout: 'this brain at a glance',
     todayAbout: 'what agents did',
     sessionsMeta: (n: number) => plural(n, 'session'),
-    waitingAbout: 'proposals for the wiki',
+    waitingAbout: 'not in the wiki until a curator approves them',
     waitingMeta: (n: number) => `${fmt(n)} waiting`,
     healthAbout: 'what the wiki needs',
     healthMeta: (n: number) => (n ? `${plural(n, 'thing', 'things')} to look at` : 'healthy'),
@@ -700,10 +704,14 @@ const english = {
     entries: (n: number) => [fmt(n), n === 1 ? 'entry' : 'entries'] as const,
     uncompiled: (n: number) => [fmt(n), 'not in the wiki yet'] as const,
     conflicts: (n: number) => [fmt(n), n === 1 ? 'conflict' : 'conflicts'] as const,
-    pending: (n: number) => [fmt(n), 'waiting for review'] as const,
-    // What agents changed and no person looked at yet («Review later»).
+    // Two different queues, each with a line that says which (e2e Alex F26): proposals are not in the
+    // wiki yet; «Review later» holds what agents already changed and no person looked at.
+    pending: (n: number) =>
+      [fmt(n), n === 1 ? 'proposal waiting for approval' : 'proposals waiting for approval'] as const,
+    pendingHint: 'Not in the wiki yet: a curator approves or returns them.',
     awaitingReview: (n: number) =>
-      [fmt(n), n === 1 ? 'change awaiting review' : 'changes awaiting review'] as const,
+      [fmt(n), n === 1 ? 'change to review later' : 'changes to review later'] as const,
+    awaitingReviewHint: 'Already in the wiki: a curator keeps or undoes them.',
     today: "Today's sessions",
     noToday: 'No sessions today.',
     noTodayHow: 'Sessions appear here as soon as an agent works in this brain.',
@@ -716,8 +724,8 @@ const english = {
     >,
     stillOpen: 'Still open: the summary comes when it closes.',
     noSummary: 'Closed without a summary.',
-    waitingTitle: 'Waiting for review',
-    noneWaiting: 'Nothing waits for review.',
+    waitingTitle: 'Proposals waiting for approval',
+    noneWaiting: 'No proposal waits for approval.',
     ops: (n: number) => plural(n, 'change'),
     old: 'old',
     by: (agent: string) => `from ${agent}`,
@@ -757,6 +765,11 @@ const english = {
     isAdmin: 'Also an administrator',
     canCreate: 'Can create brains',
     noMail: 'This installation cannot send email: you get a link to send them yourself.',
+    // F37: an installation on this machine only.
+    localOnlyTitle: 'This installation runs on this machine only',
+    localOnly:
+      'Its address is localhost, so invitation links point to localhost and open for nobody else. A local install is for you alone; a team needs rsc-brain on a server with a domain (install --domain). Your brains move there with an export and an import.',
+    localOnlyHow: 'How to move to a server',
     send: 'Send invitations',
     create: (n: number) => (n > 1 ? 'Create invitation links' : 'Create invitation link'),
     sending: 'Inviting…',
@@ -2278,11 +2291,11 @@ const english = {
   // «Review later» (spec learning-memory A2).
   review: {
     title: 'Review later',
-    lead: 'What agents changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts.',
-    list: 'Changes awaiting review',
+    lead: 'What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.',
+    list: 'Changes to review later',
     count: (n: number) => plural(n, 'change'),
     states: {
-      pending_review: 'Awaiting review',
+      pending_review: 'To review',
       kept: 'Kept',
       undone: 'Undone',
       partly_undone: 'Partly undone',
@@ -2422,7 +2435,7 @@ const english = {
     readOnly: (brain: string, curators: string) =>
       `You can read the proposals. To approve or return them, ask ${curators ? `a curator of ${brain} (${curators})` : `a curator of ${brain}`} for the curator role.`,
     archived: 'This brain is archived: its proposals can be read, not decided.',
-    noneTitle: 'Nothing waits for review',
+    noneTitle: 'No proposal waits for approval',
     noneLead:
       'A proposal arrives when an agent compiles the journal into the wiki. Ask your agent: “compile this brain’s journal into the wiki”.',
     noneIn: (status: string) => `No ${status.toLowerCase()} proposals.`,

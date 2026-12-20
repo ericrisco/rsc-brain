@@ -51,7 +51,7 @@ test('the overview leads to what it counts', async ({ page, context, baseURL }) 
     `${J}?uncompiled=1`,
   )
   // What waits for review leads to the proposals inbox (it exists since PR21).
-  await expect(numbers.getByRole('link', { name: /waiting for review/ })).toHaveAttribute(
+  await expect(numbers.getByRole('link', { name: /waiting for approval/ })).toHaveAttribute(
     'href',
     '/b/growth/proposals',
   )

@@ -1846,7 +1846,22 @@
     "Use lowercase words with hyphens, levels split by \"/\", such as processes/rates.": "Usa palabras en minúscula con guiones y separa los niveles con «/», por ejemplo procesos/tarifas.",
     "Another page has this address. Choose another one.": "Otra página ya tiene esta dirección. Elige otra.",
     "Only curators and contributors of this brain add pages. Ask a curator for the contributor role.": "Solo los curadores y colaboradores de este cerebro añaden páginas. Pide a un curador el rol de colaborador.",
-    "This brain is archived, so no page can be added. A curator can unarchive it first.": "Este cerebro está archivado, así que no se pueden añadir páginas. Un curador puede desarchivarlo antes."
+    "This brain is archived, so no page can be added. A curator can unarchive it first.": "Este cerebro está archivado, así que no se pueden añadir páginas. Un curador puede desarchivarlo antes.",
+    "This installation runs on this machine only": "Esta instalación solo funciona en esta máquina",
+    "Its address is localhost, so invitation links point to localhost and open for nobody else. A local install is for you alone; a team needs rsc-brain on a server with a domain (install --domain). Your brains move there with an export and an import.": "Su dirección es localhost, así que los enlaces de invitación apuntan a localhost y no se abren para nadie más. Una instalación local es solo para ti; un equipo necesita rsc-brain en un servidor con dominio (install --domain). Tus cerebros se mueven allí con una exportación y una importación.",
+    "How to move to a server": "Cómo pasar a un servidor",
+    "proposal waiting for approval": "propuesta esperando aprobación",
+    "proposals waiting for approval": "propuestas esperando aprobación",
+    "Not in the wiki yet: a curator approves or returns them.": "Aún no están en la wiki: un curador las aprueba o las devuelve.",
+    "change to review later": "cambio para revisar después",
+    "changes to review later": "cambios para revisar después",
+    "Already in the wiki: a curator keeps or undoes them.": "Ya están en la wiki: un curador los mantiene o los deshace.",
+    "Proposals waiting for approval": "Propuestas esperando aprobación",
+    "No proposal waits for approval.": "Ninguna propuesta espera aprobación.",
+    "No proposal waits for approval": "Ninguna propuesta espera aprobación",
+    "not in the wiki until a curator approves them": "no entran en la wiki hasta que un curador las aprueba",
+    "Changes to review later": "Cambios para revisar después",
+    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Mantenlo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas."
   },
   "functions": {
     "shell.yourRole": {
@@ -6186,6 +6201,19 @@
         {
           "from": "New page: ⟦a0⟧",
           "to": "Nueva página: ⟦a0⟧"
+        }
+      ]
+    },
+    "home.awaitingReview": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change to review later (already in the wiki)",
+          "to": "⟦a0⟧ cambio para revisar después (ya en la wiki)"
+        },
+        {
+          "from": "⟦a0⟧ changes to review later (already in the wiki)",
+          "to": "⟦a0⟧ cambios para revisar después (ya en la wiki)"
         }
       ]
     }

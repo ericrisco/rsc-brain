@@ -18,6 +18,7 @@ import { useSignOut } from '../shell/signOut.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
+import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
@@ -170,6 +171,7 @@ function InvitePanel() {
       <div>
         <h2>{T.home.inviteTitle}</h2>
         <p class="muted">{T.home.inviteLead(branding().data.value?.canSendMail !== false)}</p>
+        {branding().data.value?.localOnly ? <LocalOnly /> : null}
       </div>
       <a class="button" href="/people">
         {T.home.invite}

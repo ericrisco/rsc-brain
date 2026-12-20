@@ -19,6 +19,17 @@ export function etagMatches(header: string | undefined, sha: string): boolean {
   })
 }
 
+// An address only this machine opens: localhost (and *.localhost), 127.0.0.0/8 or ::1.
+export function localOnly(publicUrl: string | null): boolean {
+  if (!publicUrl) return false
+  try {
+    const host = new URL(publicUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    return host === 'localhost' || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '::1'
+  } catch {
+    return false
+  }
+}
+
 export const brandingRoutes: Route[] = [
   publicRoute(
     'GET /v1/branding',
@@ -30,8 +41,11 @@ export const brandingRoutes: Route[] = [
         logoRef(r.db),
       ])
       // Whether it can send email lets the reset page say to ask an administrator instead of promising a
-      // link; it says nothing about any account.
-      return { body: { name: i.name, logo, setupRequired: !done, canSendMail: mail } }
+      // link; it says nothing about any account. Whether the address people open is this machine only (F37) lets
+      // the invitation screens say that a link to localhost reaches nobody else.
+      return {
+        body: { name: i.name, logo, setupRequired: !done, canSendMail: mail, localOnly: localOnly(i.publicUrl) },
+      }
     },
     { beforeSetup: true },
   ),
