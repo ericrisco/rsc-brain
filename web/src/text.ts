@@ -1529,7 +1529,34 @@ const english = {
     showFewer: 'Show fewer',
     emptyTitle: 'This wiki has no pages yet',
     emptyLead:
-      'Pages arrive when a curator approves a proposal: an agent reads the journal and proposes what to write. Ask your agent to compile this brain’s journal into the wiki.',
+      'Pages arrive in three ways: an agent compiles the journal into pages (ask yours to compile this brain), a curator imports a documentation folder, or a person writes one here with «New page».',
+    emptyReader: 'Readers read the wiki; a curator or a contributor of this brain can add pages.',
+    newPage: 'New page',
+    newPageLead:
+      'Write a page by hand: a process, a convention, a decision. Agents read it like any other page.',
+    newTitle: 'Title',
+    newAddress: 'Address',
+    newAddressHint:
+      'Lowercase words with hyphens; levels split by "/", such as processes/rates. It goes in links and in what agents type.',
+    newSummary: 'Summary',
+    newSummaryHint: 'One sentence: what the page is about. Search and the map show it.',
+    newBody: 'Text',
+    newBodyHint: 'Markdown. Link another page with [[its/address]].',
+    newDirectNote: 'As a curator, the page is written at once, like an edit by hand.',
+    newProposeNote:
+      'As a contributor, your text is saved in the journal as a note of yours and the page applies at once; in a brain that asks first, it waits in Proposals for a curator.',
+    newCreate: 'Create the page',
+    newCreating: 'Creating…',
+    newCancel: 'Cancel',
+    newCreated: 'Created. Agents read it from now on.',
+    newPageReason: 'Written by hand in the web.',
+    newPageProposal: (title: string) => `New page: ${title}`,
+    newNeedTitle: 'Enter a title.',
+    newNeedAddress: 'Use lowercase words with hyphens, levels split by "/", such as processes/rates.',
+    newAddressTaken: 'Another page has this address. Choose another one.',
+    newReader:
+      'Only curators and contributors of this brain add pages. Ask a curator for the contributor role.',
+    newArchived: 'This brain is archived, so no page can be added. A curator can unarchive it first.',
     types: {
       topic: 'Topic',
       entity: 'Entity',

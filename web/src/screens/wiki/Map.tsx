@@ -13,6 +13,7 @@ import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { pageHref, StatusTag, UnreviewedTag, useBrain, useFilters, WikiHead } from './common.tsx'
 import { mapResource } from './data.ts'
+import { newPageHref, newPageWay } from './NewPage.tsx'
 
 const FEW = 12
 
@@ -88,6 +89,11 @@ export function WikiMap({ slug }: { slug: string }) {
     <>
       <WikiHead title={w.map} lead={data?.intro || w.noIntro}>
         {data?.count ? <span class="tag">{w.pages(f.active ? count : data.count)}</span> : null}
+        {newPageWay(brain) ? (
+          <a class="button secondary new-page-link" href={newPageHref(slug)}>
+            {w.newPage}
+          </a>
+        ) : null}
       </WikiHead>
       {data?.count ? (
         <search aria-label={w.filters}>
@@ -178,6 +184,13 @@ export function WikiMap({ slug }: { slug: string }) {
       ) : state === 'empty' ? (
         <Empty title={w.emptyTitle}>
           <p>{w.emptyLead}</p>
+          {newPageWay(brain) ? (
+            <a class="button primary" href={newPageHref(slug)}>
+              {w.newPage}
+            </a>
+          ) : (
+            <p class="meta">{w.emptyReader}</p>
+          )}
         </Empty>
       ) : state === 'filtered-empty' ? (
         <Empty title={w.emptyTitle} filtered onClear={f.clear} />

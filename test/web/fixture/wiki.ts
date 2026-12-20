@@ -775,8 +775,52 @@ const bad = (message: string) =>
     },
   }) as Answer
 
+// A new page (F25): by hand (a curator, kind direct) or proposed from the web (a contributor, kind proposal).
+export function createPage(
+  w: Wiki,
+  who: Who,
+  b: Record<string, unknown>,
+  kind: 'direct' | 'proposal',
+): Answer {
+  const address = String(b.address ?? '')
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/.test(address))
+    return bad('"address" is not a valid address: lowercase words with hyphens, levels split by "/".')
+  if (find(w, address)) return bad(`the address "${address}" is taken or reserved by another page.`)
+  const title = typeof b.title === 'string' ? b.title.trim() : ''
+  if (!title) return bad('A page needs a title.')
+  w.seq += 1
+  const id = `pg_fx_new_${w.seq}`
+  const p = page(id, address, String(b.type ?? 'topic'), title, String(b.summary ?? ''), {
+    body: String(b.body ?? ''),
+    sources: Array.isArray(b.sources) ? (b.sources as Src[]) : [],
+  })
+  const r = p.revs[0] as Rev
+  Object.assign(r, {
+    kind,
+    reason: typeof b.reason === 'string' ? b.reason : null,
+    authorId: who.id,
+    authorName: who.name,
+    proposalId: kind === 'proposal' ? `prp_fx_new_${w.seq}` : null,
+    createdAt: AT,
+  })
+  w.pages.push(p)
+  w.log.unshift({
+    id: `log_fx_${w.seq}`,
+    at: AT,
+    actorId: who.id,
+    actorName: who.name,
+    kind,
+    proposalId: r.proposalId,
+    summary: `${kind === 'direct' ? 'Direct create' : 'New page'}: ${address}`,
+    reason: r.reason,
+    pages: [address],
+  })
+  return { status: 201, body: changed(w, { pageId: id, address, revision: 1 }) }
+}
+
 export function changeWiki(w: Wiki, who: Who, curator: boolean, b: Record<string, unknown>): Answer {
   if (!curator) return notCurator
+  if (b.op === 'create') return createPage(w, who, b, 'direct')
   const address = String(b.address ?? '')
   const p = find(w, address)
   if (!p) return bad(`There is no page at "${address}".`)

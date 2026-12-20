@@ -38,6 +38,7 @@ import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
 import { WikiLog } from './screens/wiki/Log.tsx'
 import { WikiMap } from './screens/wiki/Map.tsx'
+import { WikiNewPage } from './screens/wiki/NewPage.tsx'
 import { screenKey, WikiPage } from './screens/wiki/Page.tsx'
 import { branding, installationName, isSignedOut, keyPending, type Me, me } from './session.ts'
 import { Door } from './shell/Door.tsx'
@@ -76,6 +77,9 @@ function BrainPage({ slug }: { slug?: string }) {
 // to the one it shows).
 function MapPage({ slug }: { slug?: string }) {
   return <WikiMap key={slug} slug={slug ?? ''} />
+}
+function NewWikiPage({ slug }: { slug?: string }) {
+  return <WikiNewPage key={slug} slug={slug ?? ''} />
 }
 function DecisionsPage({ slug }: { slug?: string }) {
   return <WikiDecisions key={slug} slug={slug ?? ''} />
@@ -216,6 +220,7 @@ function SignedIn() {
           <Route path="/b/:slug/review-later" component={ReviewPage} />
           <Route path="/b/:slug/review-later/:id" component={ChangePage} />
           <Route path="/b/:slug/wiki" component={MapPage} />
+          <Route path="/b/:slug/wiki/new" component={NewWikiPage} />
           <Route path="/b/:slug/wiki/decisions" component={DecisionsPage} />
           <Route path="/b/:slug/wiki/log" component={LogPage} />
           <Route path="/b/:slug/wiki/graph" component={GraphPage} />

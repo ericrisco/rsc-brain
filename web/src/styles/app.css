@@ -5364,3 +5364,19 @@ input[type="file"]:focus-visible {
   width: auto;
   margin: 2px 0;
 }
+
+/* «New page» (F25): at the end of the wiki's title row; the form is the width of the other forms. */
+.title-row .new-page-link {
+  margin-left: auto;
+}
+
+.new-page textarea {
+  width: 100%;
+  min-height: 12rem;
+  font: var(--fs-body) / 1.5 var(--font-mono);
+}
+
+.new-page ul.problems {
+  margin: 0;
+  padding-left: 1.25rem;
+}

@@ -64,7 +64,10 @@ test.describe('the map', () => {
     await scenario(context, baseURL as string, 'signed-in', { map: 'empty' })
     await page.goto('/b/growth/wiki')
     await expect(page.getByRole('heading', { name: 'This wiki has no pages yet' })).toBeVisible()
-    await expect(page.getByText('Pages arrive when a curator approves a proposal')).toBeVisible()
+    await expect(page.getByText('Pages arrive in three ways')).toBeVisible()
+    // F25: the way a person adds one is right there.
+    await page.getByRole('main').getByRole('link', { name: 'New page' }).first().click()
+    await expect(page).toHaveURL(/\/b\/growth\/wiki\/new$/)
   })
 
   test('loading shows its shape; an error says what happened and recovers', async ({
@@ -111,6 +114,69 @@ test.describe('the map', () => {
     await scenario(context, baseURL as string, 'signed-in', { brain: 'forbidden' })
     await page.goto('/b/growth/wiki')
     await expect(page.getByRole('alert')).toContainText('Ask a curator of that brain to add you')
+  })
+})
+
+test.describe('a new page from the web (F25, F42)', () => {
+  test('a curator writes one from the map: it opens with what was written', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/b/growth/wiki')
+    await page.getByRole('link', { name: 'New page' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'New page' })).toBeVisible()
+    await page.getByLabel('Title').fill('Conventions')
+    await expect(page.getByLabel('Address')).toHaveValue('conventions')
+    await page.getByLabel('Address').fill('processes/conventions')
+    await page.getByLabel('Summary').fill('How we name things.')
+    await page.getByLabel('Text', { exact: true }).fill('Branches are named after the issue.')
+    await expect(page.getByText('As a curator, the page is written at once')).toBeVisible()
+    await page.getByRole('button', { name: 'Create the page' }).click()
+    await expect(page).toHaveURL(/\/b\/growth\/pages\/processes\/conventions$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Conventions' })).toBeVisible()
+    await expect(page.getByText('Created. Agents read it from now on.')).toBeVisible()
+    await expect(page.getByText('Branches are named after the issue.')).toBeVisible()
+  })
+
+  test('a contributor adds one too; a taken address or no title is said next to the field', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'member')
+    await page.goto('/b/growth/wiki/new')
+    await expect(page.getByText('As a contributor, your text is saved in the journal')).toBeVisible()
+    await page.getByRole('button', { name: 'Create the page' }).click()
+    await expect(page.getByText('Enter a title.')).toBeVisible()
+    await page.getByLabel('Title').fill('Rates 2026')
+    await page.getByLabel('Address').fill('audience/retention')
+    await page.getByRole('button', { name: 'Create the page' }).click()
+    await expect(page.getByText('Another page has this address. Choose another one.')).toBeVisible()
+    await page.getByLabel('Address').fill('processes/rates-2026')
+    await page.getByLabel('Text', { exact: true }).fill('65 € an hour.')
+    await page.getByRole('button', { name: 'Create the page' }).click()
+    await expect(page).toHaveURL(/\/b\/growth\/pages\/processes\/rates-2026$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Rates 2026' })).toBeVisible()
+  })
+
+  test('a reader is told who adds pages, and sees no button', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'member')
+    await page.goto('/b/support/wiki')
+    await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'New page' })).toHaveCount(0)
+    await page.goto('/b/support/wiki/new')
+    await expect(page.getByText('Only curators and contributors of this brain add pages.')).toBeVisible()
+  })
+
+  test('in Spanish', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.addInitScript(() => localStorage.setItem('rscb.locale', 'es'))
+    await page.goto('/b/growth/wiki')
+    await page.getByRole('link', { name: 'Nueva página' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Nueva página' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Crear la página' })).toBeVisible()
   })
 })
 

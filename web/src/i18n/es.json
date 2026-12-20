@@ -1301,7 +1301,7 @@
     "brain log": "registro del cerebro",
     "What the page will be after approval": "Cómo será la página después de la aprobación",
     "Lines marked removed are newer changes that approving replaces.": "Las líneas marcadas como quitadas son cambios más nuevos que la aprobación sustituye.",
-    "New page": "Página nueva",
+    "New page": "Nueva página",
     "Show the whole text": "Mostrar el texto completo",
     "Approved. These pages changed:": "Aprobada. Han cambiado estas páginas:",
     "Approved in part; the rest went back with your comment. These pages changed:": "Aprobada en parte; el resto se devolvió con tu comentario. Han cambiado estas páginas:",
@@ -1830,7 +1830,23 @@
     "All your brains, including ones you create or join later": "Todos tus cerebros, también los que crees o a los que te unas más adelante",
     "Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):": "¿Ya conectaste un agente antes de que existiera este cerebro? No lo ve, salvo que al aprobarlo eligieras «Todos mis cerebros». Vuelve a iniciar sesión y marca este cerebro (o «Todos mis cerebros»):",
     "Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.": "Codex: codex mcp login rsc-brain. Otros agentes: su propio comando para iniciar sesión, o /mcp.",
-    "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio. Si el repositorio no tiene remoto, escribe el nombre de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán ahí."
+    "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's name in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio. Si el repositorio no tiene remoto, escribe el nombre de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán ahí.",
+    "Pages arrive in three ways: an agent compiles the journal into pages (ask yours to compile this brain), a curator imports a documentation folder, or a person writes one here with «New page».": "Las páginas llegan de tres maneras: un agente compila el diario en páginas (pídeselo al tuyo para este cerebro), un curador importa una carpeta de documentación, o alguien escribe una aquí con «Nueva página».",
+    "Readers read the wiki; a curator or a contributor of this brain can add pages.": "Los lectores leen la wiki; un curador o un colaborador de este cerebro puede añadir páginas.",
+    "Write a page by hand: a process, a convention, a decision. Agents read it like any other page.": "Escribe una página a mano: un proceso, una convención, una decisión. Los agentes la leen como cualquier otra.",
+    "Lowercase words with hyphens; levels split by \"/\", such as processes/rates. It goes in links and in what agents type.": "Palabras en minúscula con guiones; los niveles se separan con «/», por ejemplo procesos/tarifas. Aparece en los enlaces y en lo que escriben los agentes.",
+    "One sentence: what the page is about. Search and the map show it.": "Una frase: de qué trata la página. La muestran la búsqueda y el mapa.",
+    "Markdown. Link another page with [[its/address]].": "Markdown. Enlaza otra página con [[su/direccion]].",
+    "As a curator, the page is written at once, like an edit by hand.": "Como curador, la página se escribe al momento, como una edición a mano.",
+    "As a contributor, your text is saved in the journal as a note of yours and the page applies at once; in a brain that asks first, it waits in Proposals for a curator.": "Como colaborador, tu texto se guarda en el diario como una nota tuya y la página se aplica al momento; en un cerebro que pide aprobación antes, espera en Propuestas a que la revise un curador.",
+    "Create the page": "Crear la página",
+    "Created. Agents read it from now on.": "Creada. Desde ahora la leen los agentes.",
+    "Written by hand in the web.": "Escrita a mano en la web.",
+    "Enter a title.": "Escribe un título.",
+    "Use lowercase words with hyphens, levels split by \"/\", such as processes/rates.": "Usa palabras en minúscula con guiones y separa los niveles con «/», por ejemplo procesos/tarifas.",
+    "Another page has this address. Choose another one.": "Otra página ya tiene esta dirección. Elige otra.",
+    "Only curators and contributors of this brain add pages. Ask a curator for the contributor role.": "Solo los curadores y colaboradores de este cerebro añaden páginas. Pide a un curador el rol de colaborador.",
+    "This brain is archived, so no page can be added. A curator can unarchive it first.": "Este cerebro está archivado, así que no se pueden añadir páginas. Un curador puede desarchivarlo antes."
   },
   "functions": {
     "shell.yourRole": {
@@ -6161,6 +6177,15 @@
         {
           "from": "Show ⟦a0⟧ unchanged lines",
           "to": "Mostrar ⟦a0⟧ líneas sin cambios"
+        }
+      ]
+    },
+    "wiki.newPageProposal": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "New page: ⟦a0⟧",
+          "to": "Nueva página: ⟦a0⟧"
         }
       ]
     }

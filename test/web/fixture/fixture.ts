@@ -32,6 +32,7 @@ import * as P from './proposals.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
+  createPage,
   decisionsOf,
   editBehind,
   editPage,
@@ -2507,6 +2508,55 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           : J.toReviewOf(j, c.query),
       ),
   },
+  // «New page» of a contributor (F25): the note in the journal, then the proposal that cites it.
+  'POST /v1/brains/{slug}/entries': {
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      if (b.role === 'reader')
+        return err(
+          403,
+          'forbidden',
+          'Your role in this brain does not allow this: it needs contributor.',
+          'Ask a curator.',
+        )
+      c.s.seq += 1
+      return { status: 201, body: { receipt: { entryId: `ent_fx_new_${c.s.seq}`, revised: false } } }
+    },
+  },
+  'POST /v1/brains/{slug}/proposals': {
+    run: (c) =>
+      inWiki(c, (w) => {
+        const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+        if (b?.role === 'reader')
+          return err(
+            403,
+            'forbidden',
+            'Your role in this brain does not allow this: it needs contributor.',
+            'Ask a curator.',
+          )
+        const op = (Array.isArray(c.body.ops) ? c.body.ops[0] : null) as Record<string, unknown> | null
+        if (op?.op !== 'create')
+          return err(400, 'proposal_invalid', 'The proposal has 1 problem; nothing was saved.', 'Fix it.')
+        const made = createPage(w, c.who as Account, op, 'proposal')
+        if (made.status !== 201) return made
+        const id = `prp_fx_new_${w.seq}`
+        return {
+          status: 201,
+          body: {
+            status: 'applied',
+            proposal: { id, status: 'applied' },
+            ops: [{ index: 0, status: 'applied', holdReason: null, staleCurrent: null }],
+            pages: [{ page: String(op.address), revision: 1, change: 'created' }],
+            held: [],
+            returned: [],
+            warnings: [],
+            coherence: [],
+            neighbours: [],
+          },
+        }
+      }),
+  },
   'POST /v1/brains/{slug}/corrections': {
     run: (c) =>
       inJournal(c, null, (j, w) => {
@@ -2864,6 +2914,8 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/forgotten',
   'GET /v1/brains/{slug}/to-review',
   'POST /v1/brains/{slug}/corrections',
+  'POST /v1/brains/{slug}/entries',
+  'POST /v1/brains/{slug}/proposals',
   'GET /v1/brains/{slug}/proposals',
   'GET /v1/proposals/{id}/review',
   'POST /v1/proposals/{id}/approve',
