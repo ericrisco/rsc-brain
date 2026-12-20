@@ -2842,7 +2842,7 @@ const english = {
     lead: 'The words rsc-brain uses, each in a few lines. Agents write; people read, approve and correct.',
     items: [
       {
-        term: 'Brain',
+        term: 'A brain',
         says: 'A shared memory for a team or a topic. It holds a journal and a wiki. You see only the brains you are a member of.',
       },
       {

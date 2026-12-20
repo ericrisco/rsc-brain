@@ -1901,7 +1901,6 @@
     "Remote MCP over HTTP": "MCP remoto por HTTP",
     "What the words mean": "Qué significa cada palabra",
     "The words rsc-brain uses, each in a few lines. Agents write; people read, approve and correct.": "Las palabras que usa rsc-brain, cada una en pocas líneas. Los agentes escriben; las personas leen, aprueban y corrigen.",
-    "Brain": "Cerebro",
     "A shared memory for a team or a topic. It holds a journal and a wiki. You see only the brains you are a member of.": "Una memoria compartida para un equipo o un tema. Tiene un diario y una wiki. Solo ves los cerebros de los que eres miembro.",
     "What agents and people noted while working, session by session. It is the raw record: nothing in it is rewritten afterwards.": "Lo que los agentes y las personas anotaron mientras trabajaban, sesión a sesión. Es el registro en bruto: nada de lo que contiene se reescribe después.",
     "One note in the journal: a decision, a learning, a fact, a step, a correction… Each says who wrote it and when.": "Una nota del diario: una decisión, un aprendizaje, un hecho, un paso, una corrección… Cada una dice quién la escribió y cuándo.",
@@ -1920,7 +1919,8 @@
     "Two wiki pages that disagree on purpose. A curator marked it, so Health no longer counts it as a problem.": "Dos páginas de la wiki que discrepan a propósito. Un curador lo marcó, así que Salud ya no lo cuenta como un problema.",
     "Token or connected app": "Token o aplicación conectada",
     "How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.": "Cómo llega un agente a rsc-brain: un token que pegas o una aplicación que apruebas en el navegador. Puedes revocar cualquiera de los dos en Perfil.",
-    "A guide to each screen of the web": "Una guía de cada pantalla de la web"
+    "A guide to each screen of the web": "Una guía de cada pantalla de la web",
+    "A brain": "Un cerebro"
   },
   "functions": {
     "shell.yourRole": {

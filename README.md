@@ -268,7 +268,7 @@ rsc-brain is one of three projects that work together:
 | **rsc-brain** (this repository) | The memory several agents and people share across projects, on your server, curated by people. |
 | **rsc-factory** | Not public yet, private beta. |
 
-### Brain and rsc together
+### rsc-brain and the rsc harness together
 
 They keep different things. What belongs to one project (its decisions, specs, how it is built) lives in that
 repository's `02-DOCS/`, where the harness puts it and the code review sees it. What crosses projects or is about
