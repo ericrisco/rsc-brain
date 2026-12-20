@@ -35,7 +35,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'oauth_grants',
     `id client_id client_name redirect_host account_id brain_ids perm refresh_hash epoch created_at last_used_at
-     expires_max revoked_at`,
+     expires_max revoked_at all_brains`,
   ),
   t(
     'credentials',

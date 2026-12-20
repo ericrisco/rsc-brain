@@ -1471,6 +1471,24 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+/* F38: agents connected before this brain existed do not see it until they sign in again. */
+.step-body .reconnect {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding-top: 8px;
+  border-top: var(--line) solid var(--rule);
+}
+
+.step-body .reconnect p {
+  margin: 0;
+}
+
+.step-body .reconnect code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 blockquote.ask {
   margin: 0;
   width: 100%;

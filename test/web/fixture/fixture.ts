@@ -264,6 +264,7 @@ type FxApp = {
   nameNote: string
   returnsTo: string
   brains: string[]
+  allBrains?: boolean
   perm: string
   createdAt: string
   lastUsedAt: string
@@ -272,7 +273,7 @@ type FxApp = {
   ended: boolean
 }
 const tokenView = ({ account: _a, ...t }: FxToken) => ({ ...t, wikiWrite: t.wikiWrite ?? [] })
-const appView = ({ account: _a, ...a }: FxApp) => a
+const appView = ({ account: _a, ...a }: FxApp) => ({ ...a, allBrains: a.allBrains ?? false })
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DP'
 
 type Follower = { brain: string; res: ServerResponse; viewer: { id: string; curator: boolean } }

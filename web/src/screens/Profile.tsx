@@ -57,6 +57,7 @@ type App = {
   name: string
   nameNote: string
   brains: string[]
+  allBrains?: boolean
   perm: string
   lastUsedAt: string
   endsAt: string
@@ -654,7 +655,8 @@ function Apps() {
               >
                 <p class="list-title">{a.name}</p>
                 <p class="meta">
-                  {permLabel(a.perm)} · {a.brains.map((x) => names.get(x) ?? x).join(', ')}
+                  {permLabel(a.perm)} ·{' '}
+                  {a.allBrains ? P.appAllBrains : a.brains.map((x) => names.get(x) ?? x).join(', ')}
                 </p>
                 <p class="meta">
                   {P.lastUsed(ago(a.lastUsedAt) ?? '')} · {P.appEnds(T.date(a.endsAt))}

@@ -574,6 +574,7 @@ const english = {
     showAll: (n: number) => `Show all ${n}`,
     apps: 'Connected apps',
     appsLead: 'Agents you connected with the standard sign-in. They act as you, in the brains you chose.',
+    appAllBrains: 'All your brains, including ones you create or join later',
     noApps: 'No connected apps',
     noAppsLead: 'Connect one from',
     lastUsed: (when: string) => `Last used ${when}`,
@@ -668,6 +669,11 @@ const english = {
     step1: 'Connect your agent',
     step1Lead:
       'Add this installation to your coding agent; it takes one command. This step marks itself when your agent opens a session, searches, reads or saves in this brain.',
+    // F38: a connection made with the standard sign-in reaches the brains ticked when it was made.
+    step1Reconnect:
+      'Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):',
+    step1ReconnectCommand: 'claude mcp login rsc-brain',
+    step1ReconnectOthers: 'Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.',
     step2: 'Ask it to save its first entry',
     step2Lead: 'Paste this to your agent:',
     step2Ask: (slug: string) =>

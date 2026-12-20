@@ -107,6 +107,16 @@ function FirstSteps({
           <a class={`button ${steps.agentConnected ? 'secondary' : 'primary'}`} href={connectHref(slug)}>
             {T.connect.open}
           </a>
+          {steps.agentConnected ? null : (
+            <div class="reconnect">
+              <p>{o.step1Reconnect}</p>
+              <p>
+                <code>{o.step1ReconnectCommand}</code>{' '}
+                <CopyButton text={o.step1ReconnectCommand} label={T.home.copyCommand} />
+              </p>
+              <p class="meta">{o.step1ReconnectOthers}</p>
+            </div>
+          )}
         </Step>
         <Step n={2} done={steps.firstEntry} title={o.step2}>
           <p>{o.step2Lead}</p>

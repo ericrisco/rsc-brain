@@ -1346,6 +1346,9 @@ const HAND: Record<string, Op> = {
           nameNote: s('That name is not verified.'),
           returnsTo: s('Where its sign-in returned to.'),
           brains: list(s('The name of a brain.'), 'The brains it reaches.'),
+          allBrains: b(
+            'It reaches every brain you are a member of, including ones you create or join later (brains then lists them today).',
+          ),
           perm: s('read, or write (read + write).'),
           createdAt: s('When it was connected.', { format: 'date-time' }),
           lastUsedAt: s('Its last request, or its sign-in when it made none yet.', { format: 'date-time' }),

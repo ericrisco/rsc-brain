@@ -120,7 +120,7 @@ async function keyFor(db: Db, brainId: string, keyId: string, now: Date): Promis
   const g = c
     ? undefined
     : await db.one(
-        'SELECT account_id, perm, brain_ids, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
+        'SELECT account_id, perm, brain_ids, all_brains, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
         [keyId],
       )
   const k = c ?? g
