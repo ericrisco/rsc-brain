@@ -2,8 +2,8 @@
 // raw HTML off and links checked — nothing in a body can run in the web session (which can approve). A
 // [[mention]] leads to the page it names; one that names no page looks different and says so.
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
-import { renderMarkdown } from '../../web/src/lib/markdown.ts'
+import { describe, it, test } from 'node:test'
+import { mentionParts, renderMarkdown } from '../../web/src/lib/markdown.ts'
 
 const links = [
   { kind: 'mentions', address: 'audience/intros', state: 'ok' },
@@ -142,4 +142,17 @@ describe('a page body', () => {
     const html = md('[[audience/intros|<b>bold</b>]]')
     assert.match(html, />&lt;b&gt;bold&lt;\/b&gt;</)
   })
+})
+
+test('a diff shows a [[mention]] as the page it names, not as raw brackets (e2e Alex round 2)', () => {
+  assert.deepEqual(mentionParts('See [[procesos/tarifas-2026]] and [[a/b|the b page]].'), [
+    'See ',
+    { address: 'procesos/tarifas-2026', text: 'procesos/tarifas-2026' },
+    ' and ',
+    { address: 'a/b', text: 'the b page' },
+    '.',
+  ])
+  // Not an address: the text stays as it is.
+  assert.deepEqual(mentionParts('[[Not An Address]] x'), ['[[Not An Address]] x'])
+  assert.deepEqual(mentionParts('no mention'), ['no mention'])
 })

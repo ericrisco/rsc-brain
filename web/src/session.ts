@@ -12,6 +12,8 @@ export type Branding = {
   setupRequired: boolean
   // The installation can send email (reset links, invitations).
   canSendMail: boolean
+  // The address people open is this machine only (F37): invitation links reach nobody else.
+  localOnly?: boolean
 }
 export type Me = {
   account: {

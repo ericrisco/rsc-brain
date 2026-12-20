@@ -15,6 +15,7 @@ import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
+import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { writeBlocked } from '../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { TextArea } from '../ui/TextArea.tsx'
@@ -235,6 +236,7 @@ function InviteForm({ who, links }: { who: Me; links: Links }) {
       <h2 tabIndex={-1} data-start>
         {T.people.formTitle}
       </h2>
+      {branding().data.value?.localOnly ? <LocalOnly /> : null}
       {!mail ? (
         <p class="alert warn">
           <span class="kind">{T.kind.warning}</span>

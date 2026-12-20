@@ -1138,6 +1138,14 @@ dialog::backdrop {
   text-decoration: none;
 }
 
+/* What a number is, when two of them could be mistaken (e2e Alex F26). */
+.tiles .tile-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .tiles a:hover .tile-label {
   color: var(--text);
   text-decoration: underline;
@@ -1469,6 +1477,24 @@ dialog::backdrop {
 
 .first-steps li.done h3 {
   color: var(--muted);
+}
+
+/* F38: agents connected before this brain existed do not see it until they sign in again. */
+.step-body .reconnect {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding-top: 8px;
+  border-top: var(--line) solid var(--rule);
+}
+
+.step-body .reconnect p {
+  margin: 0;
+}
+
+.step-body .reconnect code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
 }
 
 blockquote.ask {
@@ -5345,4 +5371,44 @@ input[type="file"]:focus-visible {
   justify-self: start;
   width: auto;
   margin: 2px 0;
+}
+
+/* «New page» (F25): at the end of the wiki's title row; the form is the width of the other forms. */
+.title-row .new-page-link {
+  margin-left: auto;
+}
+
+.new-page textarea {
+  width: 100%;
+  min-height: 12rem;
+  font: var(--fs-body) / 1.5 var(--font-mono);
+}
+
+.new-page ul.problems {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+/* What the words mean (e2e Alex F41): a term, and under it what it is. */
+.glossary {
+  display: grid;
+  /* Terms side by side on a wide screen, each still a short line to read; one column on a phone. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34ch), 1fr));
+  gap: 18px 32px;
+  margin: 0;
+}
+
+.glossary-item {
+  display: grid;
+  gap: 4px;
+}
+
+.glossary dt {
+  font-weight: 600;
+}
+
+.glossary dd {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
 }

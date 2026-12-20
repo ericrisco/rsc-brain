@@ -5,7 +5,7 @@
 // current brain or all of them, with its filters, and says what to try when nothing is found.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { describe, it } from 'node:test'
+import { describe, it, test } from 'node:test'
 import { SAFE_URL as SERVER_SAFE_URL } from '../../src/core/urls.ts'
 import { SEARCH_TYPES } from '../../src/domain/search.ts'
 import {
@@ -459,4 +459,25 @@ describe('names', () => {
       assert.doesNotMatch(src, /'Brain\b|"Brain\b| Brain /, f)
     }
   })
+})
+
+test('a wiki change in the feed names the page, not the words the server used for how it went in', () => {
+  const ev = (label: string) =>
+    ({
+      id: 1,
+      at: '2026-01-01T00:00:00Z',
+      kind: 'wiki.changed',
+      brain: 'b',
+      target: { id: null, label },
+    }) as never
+  assert.deepEqual(
+    [
+      describeEvent(ev('Applied at once: Tarifas')).what,
+      describeEvent(ev('Approved by Ana with the key ci: X')).what,
+    ],
+    ['Tarifas', 'X'],
+  )
+  const undone = describeEvent(ev('Partly undone: Tarifas (2 waiting parts discarded)'))
+  assert.deepEqual([undone.did, undone.what], ['undid a change to the wiki:', 'Tarifas'])
+  assert.equal(describeEvent(ev('Written directly by Ana: Tarifas')).what, 'Tarifas')
 })

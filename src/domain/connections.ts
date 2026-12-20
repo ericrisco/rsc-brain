@@ -348,9 +348,12 @@ export async function issueCode(
   clock: Clock,
   r: AuthzRequest,
   accountId: string,
-  choice: { brainIds: string[]; perm: 'read' | 'write' },
+  choice: { brainIds: string[]; perm: 'read' | 'write'; allBrains?: boolean },
 ): Promise<string> {
-  if (choice.brainIds.length === 0) throw bad('invalid_request', 'Choose at least one brain.')
+  // «All my brains, including later ones» (F38) is an explicit choice of the person: the connection then reaches
+  // the brains they are an active member of at each request, through that membership and never above it.
+  const allBrains = choice.allBrains === true
+  if (choice.brainIds.length === 0 && !allBrains) throw bad('invalid_request', 'Choose at least one brain.')
   for (const id of choice.brainIds) {
     if (!(await memberRole(db, id, accountId)))
       throw bad('invalid_request', 'A chosen brain is not one of yours.')
@@ -358,18 +361,19 @@ export async function issueCode(
   const code = newSecret()
   const now = clock()
   await db.query(
-    `INSERT INTO oauth_codes (code_hash, client_id, account_id, brain_ids, perm, challenge, redirect_uri, resource, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    `INSERT INTO oauth_codes (code_hash, client_id, account_id, brain_ids, perm, challenge, redirect_uri, resource, expires_at, all_brains)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       hashSecret(code),
       r.client.clientId,
       accountId,
-      choice.brainIds,
+      allBrains ? [] : choice.brainIds,
       choice.perm,
       r.challenge,
       r.redirectUri,
       r.resource,
       new Date(now.getTime() + CODE_SECONDS * 1000),
+      allBrains,
     ],
   )
   return code
@@ -385,12 +389,19 @@ const same = (a: string, b: string) => {
 async function mintAccess(
   db: Db,
   now: Date,
-  g: { id: string; account_id: string; brain_ids: string[]; perm: string; client_name: string },
+  g: {
+    id: string
+    account_id: string
+    brain_ids: string[]
+    all_brains: boolean
+    perm: string
+    client_name: string
+  },
 ) {
   const secret = newSecret()
   await db.query(
     `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, brain_ids, grant_id, created_at, expires_at, epoch)
-     VALUES ($1, $2, 'app', $3, $4, $5, $6, false, $7, $8, $9, $10, (SELECT key_epoch FROM installation WHERE id = 1))`,
+     VALUES ($1, $2, 'app', $3, $4, $5, $6, $11, $7, $8, $9, $10, (SELECT key_epoch FROM installation WHERE id = 1))`,
     [
       newId('crd'),
       g.account_id,
@@ -402,6 +413,7 @@ async function mintAccess(
       g.id,
       now,
       new Date(now.getTime() + ACCESS_SECONDS * 1000),
+      g.all_brains,
     ],
   )
   return secret
@@ -454,14 +466,15 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
       id,
       account_id: String(c.account_id),
       brain_ids: c.brain_ids as string[],
+      all_brains: Boolean(c.all_brains),
       perm: String(c.perm),
       // An app stored before names were redacted is named clean all the same.
       client_name: clientName(client?.name, 'app'),
     }
     await tx.query(
       `INSERT INTO oauth_grants (id, client_id, client_name, redirect_host, account_id, brain_ids, perm, refresh_hash, epoch,
-         created_at, last_used_at, expires_max)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT key_epoch FROM installation WHERE id = 1), $9, $9, $10)`,
+         created_at, last_used_at, expires_max, all_brains)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT key_epoch FROM installation WHERE id = 1), $9, $9, $10, $11)`,
       [
         id,
         c.client_id,
@@ -473,6 +486,7 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
         hashSecret(refresh),
         now,
         new Date(now.getTime() + MAX_DAYS * 86_400_000),
+        g.all_brains,
       ],
     )
     const access = await mintAccess(tx, now, g)
@@ -483,7 +497,7 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
       action: 'connection.create',
       target: id,
       outcome: 'ok',
-      detail: `${g.client_name} (${hostOf(String(c.redirect_uri))}), ${g.perm}, ${g.brain_ids.length} brain(s)`,
+      detail: `${g.client_name} (${hostOf(String(c.redirect_uri))}), ${g.perm}, ${g.all_brains ? 'all brains, later ones too' : `${g.brain_ids.length} ${g.brain_ids.length === 1 ? 'brain' : 'brains'}`}`,
     })
     return tokens(access, refresh, g.perm)
   })
@@ -571,6 +585,7 @@ export async function refreshGrant(db: Db, clock: Clock, b: Record<string, unkno
       id: String(g.id),
       account_id: String(g.account_id),
       brain_ids: g.brain_ids as string[],
+      all_brains: Boolean(g.all_brains),
       perm: String(g.perm),
       client_name: String(g.client_name),
     })
@@ -585,6 +600,9 @@ export async function endGrant(db: Db, id: string, now: Date) {
     now,
   ])
 }
+
+// What the web shows under an app's name: the app chose it itself (OAuth dynamic registration).
+export const NAME_NOTE = 'Declared by the app, not verified.'
 
 // RFC 7009: a client gives back a token. The answer is the same whether it was known or not.
 export async function revokeByToken(db: Db, clock: Clock, b: Record<string, unknown>): Promise<void> {
@@ -613,7 +631,13 @@ export async function revokeByToken(db: Db, clock: Clock, b: Record<string, unkn
 }
 
 const appView = async (db: Db, r: Row, now: Date) => {
-  const slugs = await db.query('SELECT slug FROM brains WHERE id = ANY($1) ORDER BY slug', [r.brain_ids])
+  // A connection to every brain lists the brains it reaches today: the person's active memberships.
+  const slugs = r.all_brains
+    ? await db.query(
+        `SELECT b.slug FROM memberships m JOIN brains b ON b.id = m.brain_id WHERE m.account_id = $1 ORDER BY b.slug`,
+        [r.account_id],
+      )
+    : await db.query('SELECT slug FROM brains WHERE id = ANY($1) ORDER BY slug', [r.brain_ids])
   // The grant counts as used from the code exchange; its keys say when it really reached rsc-brain.
   const used = await db.one<{ at: Date | null }>(
     'SELECT max(last_used_at) AS at FROM credentials WHERE grant_id = $1',
@@ -622,9 +646,10 @@ const appView = async (db: Db, r: Row, now: Date) => {
   return {
     id: String(r.id),
     name: String(r.client_name),
-    nameNote: 'Declared by the app, not verified.',
+    nameNote: NAME_NOTE,
     returnsTo: String(r.redirect_host),
     brains: slugs.map((s) => String(s.slug)),
+    allBrains: Boolean(r.all_brains),
     perm: String(r.perm),
     createdAt: (r.created_at as Date).toISOString(),
     lastUsedAt: (r.last_used_at as Date).toISOString(),

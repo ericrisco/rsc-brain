@@ -57,6 +57,8 @@ export async function scenario(
     companion?: boolean
     // The installation's public address (its kit's commands use it).
     publicUrl?: string
+    // Brains set to Ask first.
+    askFirst?: string[]
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -70,6 +72,7 @@ export async function scenario(
       ...(o.factoryUrl ? { factoryUrl: o.factoryUrl } : {}),
       ...(o.companion ? { companion: true } : {}),
       ...(o.publicUrl ? { publicUrl: o.publicUrl } : {}),
+      ...(o.askFirst ? { askFirst: o.askFirst } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }

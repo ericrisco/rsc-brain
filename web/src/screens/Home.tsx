@@ -15,9 +15,10 @@ import { formatNumber } from '../locale.ts'
 import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
 import { connectHref, createOpen } from '../shell/dialogs.ts'
 import { useSignOut } from '../shell/signOut.ts'
-import { T } from '../text.ts'
+import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
+import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
@@ -87,7 +88,7 @@ function ConnectCommand() {
             {T.home.otherAgents}
           </a>
         </div>
-        <p class="how">{signIn.note}</p>
+        <p class="how">{localizeMessage(signIn.note)}</p>
       </>
     )
   }
@@ -119,6 +120,7 @@ function GetStarted({ who }: { who: Me }) {
             <a class="button" href="/people">
               {T.home.invite}
             </a>
+            {branding().data.value?.localOnly ? <LocalOnly /> : null}
           </li>
         ) : null}
         <li>
@@ -170,6 +172,7 @@ function InvitePanel() {
       <div>
         <h2>{T.home.inviteTitle}</h2>
         <p class="muted">{T.home.inviteLead(branding().data.value?.canSendMail !== false)}</p>
+        {branding().data.value?.localOnly ? <LocalOnly /> : null}
       </div>
       <a class="button" href="/people">
         {T.home.invite}

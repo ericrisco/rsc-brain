@@ -483,6 +483,11 @@ export function Rail({
           <span class="rail-label">{T.shell.help}</span>
           <kbd class="rail-end">?</kbd>
         </button>
+        {/* What the words mean, on every device (e2e Alex F41). */}
+        <a class="rail-item" href="/words" aria-current={path === '/words' ? 'page' : undefined}>
+          <Icon name="info" />
+          <span class="rail-label">{T.words.open}</span>
+        </a>
         <AccountMenu me={me} />
         <button
           type="button"

@@ -70,7 +70,7 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     clientId: string,
     redirect: string,
     verifier: string,
-    o: { brains: string[]; perm: 'read' | 'write' },
+    o: { brains: string[]; perm: 'read' | 'write'; all?: boolean },
   ) {
     const q = authzQuery(clientId, redirect, s256(verifier))
     const login = await get(`/oauth/authorize?${q}`)
@@ -108,6 +108,7 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
       const id = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
       fields[`brain_${id}`] = 'on'
     }
+    if (o.all) fields.all_brains = 'on'
     const done = await form(
       '/oauth/authorize',
       { ...fields, csrf: field(page.text, 'csrf'), decision: 'approve', perm: o.perm },
@@ -209,6 +210,178 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     await w.db.query("UPDATE memberships SET role = 'curator' WHERE account_id = $1", [eric.id])
     // An access key is not a web session and manages nothing.
     assert.equal((await w.call(tok.access_token, 'GET', '/v1/me/tokens')).status, 403)
+  })
+
+  it('F38: "all my brains, also later ones" reaches a brain made after the consent; without it, it does not; never a brain of someone else', async () => {
+    const redirect = 'http://127.0.0.1:43130/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const take = async (o: { brains: string[]; all?: boolean }) => {
+      const verifier = randomBytes(40).toString('base64url')
+      const r = await consent(client, redirect, verifier, { ...o, perm: 'write' })
+      const t = await exchange({
+        code: r.code,
+        code_verifier: verifier,
+        redirect_uri: redirect,
+        client_id: client,
+      })
+      assert.equal(t.status, 200, t.text)
+      return { ...r, tok: t.json() as { access_token: string; refresh_token: string } }
+    }
+    const all = await take({ brains: [], all: true })
+    assert.match(all.page, /name="all_brains"/, 'the consent page offers every brain, later ones too')
+    const one = await take({ brains: ['alpha'] })
+    // A brain made after both consents.
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'later-one' })
+    const reach = async (key: string, slug: string) => (await w.call(key, 'GET', `/v1/brains/${slug}`)).status
+    assert.equal(await reach(all.tok.access_token, 'later-one'), 200, 'the flag reaches a later brain')
+    const wrote = await w.call(all.tok.access_token, 'POST', '/v1/brains/later-one/entries', {
+      type: 'learning',
+      title: 'In a later brain',
+      content: 'Reached.',
+    })
+    assert.equal(wrote.status, 201, wrote.text)
+    assert.equal(
+      await reach(one.tok.access_token, 'later-one'),
+      404,
+      'without the flag, a later brain is not reached',
+    )
+    const listed = (await w.call(all.tok.access_token, 'GET', '/v1/brains')).body.brains as Array<{
+      slug: string
+    }>
+    assert.ok(listed.some((b) => b.slug === 'later-one'))
+    // A brain of another person: never, flag or not.
+    const zoe = await w.person('Zoe')
+    await w.call(zoe.key, 'POST', '/v1/brains', { slug: 'zoes-own' })
+    assert.equal(await reach(all.tok.access_token, 'zoes-own'), 404)
+    // A brain where the person is a contributor: the flag reaches it with that role, never a curator's powers.
+    await w.call(zoe.key, 'POST', '/v1/brains', { slug: 'zoes-shared' })
+    await w.member('zoes-shared', eric.id, 'contributor')
+    assert.equal(await reach(all.tok.access_token, 'zoes-shared'), 200)
+    const asContributor = await w.call(all.tok.access_token, 'POST', '/v1/brains/zoes-shared/entries', {
+      type: 'learning',
+      title: 'As a contributor',
+      content: 'Reached.',
+    })
+    assert.equal(asContributor.status, 201, asContributor.text)
+    const archived = await w.call(all.tok.access_token, 'POST', '/v1/brains/zoes-shared/archive')
+    assert.equal(archived.status, 403, archived.text)
+    const exported = await w.call(
+      all.tok.access_token,
+      'GET',
+      '/v1/brains/zoes-shared/export?format=faithful',
+    )
+    assert.equal(exported.status, 403, exported.text)
+    // A refresh keeps the flag.
+    const refreshed = await form('/oauth/token', {
+      grant_type: 'refresh_token',
+      refresh_token: all.tok.refresh_token,
+      client_id: client,
+    })
+    assert.equal(refreshed.status, 200, refreshed.text)
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'later-two' })
+    assert.equal(await reach(refreshed.json().access_token, 'later-two'), 200)
+    // The person sees what the connection reaches.
+    const apps = (await w.callWeb(all.session, 'GET', '/v1/me/apps')).body.apps as Array<{
+      id: string
+      allBrains: boolean
+      brains: string[]
+    }>
+    // The all-brains connection lists the brains it reaches today: every membership, none of another person's.
+    const wide = apps.find((a) => a.allBrains === true)?.brains ?? []
+    for (const slug of ['alpha', 'beta', 'later-one', 'later-two', 'zoes-shared'])
+      assert.ok(wide.includes(slug), slug)
+    assert.ok(!wide.includes('zoes-own'))
+    assert.deepEqual(wide, [...wide].sort())
+    assert.ok(apps.some((a) => a.allBrains === false && a.brains.includes('alpha')))
+    // Leaving a brain takes it out of reach at once.
+    await w.db.query(
+      "DELETE FROM memberships WHERE account_id = $1 AND brain_id = (SELECT id FROM brains WHERE slug = 'later-two')",
+      [eric.id],
+    )
+    assert.equal(await reach(refreshed.json().access_token, 'later-two'), 404)
+  })
+
+  it('round 2: an all-brains connection loses a brain the moment its membership goes, and everything when the account is removed', async () => {
+    const redirect = 'http://127.0.0.1:43132/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const verifier = randomBytes(40).toString('base64url')
+    const r = await consent(client, redirect, verifier, { brains: [], all: true, perm: 'write' })
+    const t = await exchange({
+      code: r.code,
+      code_verifier: verifier,
+      redirect_uri: redirect,
+      client_id: client,
+    })
+    assert.equal(t.status, 200, t.text)
+    const tok = t.json() as { access_token: string; refresh_token: string }
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'mid-session' })
+    const save = () =>
+      w.call(tok.access_token, 'POST', '/v1/brains/mid-session/entries', {
+        type: 'learning',
+        title: 'While connected',
+        content: 'Saved.',
+      })
+    assert.equal((await save()).status, 201)
+    // The membership goes while the connection is in use: the very next call is refused, as for a stranger.
+    const gone = await w.db.query(
+      "DELETE FROM memberships WHERE account_id = $1 AND brain_id = (SELECT id FROM brains WHERE slug = 'mid-session') RETURNING role",
+      [eric.id],
+    )
+    assert.equal(gone.length, 1)
+    assert.equal((await save()).status, 404)
+    assert.equal((await w.call(tok.access_token, 'GET', '/v1/brains/mid-session')).status, 404)
+    const listed = (await w.call(tok.access_token, 'GET', '/v1/brains')).body.brains as Array<{
+      slug: string
+    }>
+    assert.ok(!listed.some((b) => b.slug === 'mid-session'))
+    // The account is removed (deactivated): the connection reaches nothing, and its refresh token gives nothing.
+    await w.db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [eric.id])
+    try {
+      const refused = await w.call(tok.access_token, 'GET', '/v1/brains')
+      assert.equal(refused.status, 401, refused.text)
+      const refreshed = await form('/oauth/token', {
+        grant_type: 'refresh_token',
+        refresh_token: tok.refresh_token,
+        client_id: client,
+      })
+      assert.notEqual(refreshed.status, 200, refreshed.text)
+    } finally {
+      await w.db.query("UPDATE accounts SET status = 'active' WHERE id = $1", [eric.id])
+    }
+  })
+
+  it('F19: the sign-in and consent pages speak Spanish when the web or the browser asks for it; the all-brains box is never ticked for the person', async () => {
+    const redirect = 'http://127.0.0.1:43131/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const q = authzQuery(client, redirect, s256('w'.repeat(43)))
+    const at = async (headers: Record<string, string>) =>
+      (await fetch(`${w.base}/oauth/authorize?${q}`, { redirect: 'manual', headers })).text()
+    const signIn = await at({ 'accept-language': 'es-ES,es;q=0.9,en;q=0.8' })
+    assert.match(signIn, /<html lang="es">/)
+    assert.match(signIn, /Inicia sesión para conectar/)
+    assert.match(signIn, /Contraseña/)
+    assert.doesNotMatch(signIn, /Sign in to connect/)
+    // English stays the default, and the web's choice wins over the browser's.
+    assert.match(await at({}), /Sign in to connect/)
+    assert.match(await at({ 'accept-language': 'es', cookie: 'rscb_locale=en' }), /Sign in to connect/)
+    const web = await w.web(eric.id)
+    const consentEs = await at({ cookie: `rscb_session=${web}; rscb_locale=es` })
+    assert.match(consentEs, /¿Conectar «Claude Code»\?/)
+    assert.match(consentEs, /Cerebros a los que llega/)
+    assert.match(consentEs, /eres curador/)
+    assert.match(consentEs, /Todos mis cerebros, también los que cree/)
+    assert.match(consentEs, /\(este ordenador\)/)
+    for (const english of [
+      'Brains it can reach',
+      'Permission',
+      'Approve',
+      'Deny',
+      'Signed in as',
+      'you are curator',
+    ])
+      assert.ok(!consentEs.includes(english), english)
+    assert.match(consentEs, /name="all_brains" value="on" aria-describedby/)
+    assert.doesNotMatch(consentEs, /name="all_brains" value="on" checked/)
   })
 
   it('CA27: without the proof, with another return address, or a second time, the code gives nothing', async () => {

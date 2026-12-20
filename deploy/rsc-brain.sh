@@ -51,9 +51,11 @@ Commands:
   backup [--json]   make an encrypted copy of everything now
   backups [--json]  list the copies
   restore --file F --confirm NAME [--key-file K]
-                    replace everything with the copy F (a copy of what is there is made first). NAME is the
-                    installation's name as the web shows it; K holds the key the copy was made with (default: this
-                    installation's). Everyone signs in again afterwards
+                    replace everything with the copy F (a copy of what is there is made first). NAME is either
+                    the installation's name as the web shows it (Administration, on a new installation the name
+                    in the copy) or its install name on this machine (--name at install, default rsc-brain);
+                    K holds the key the copy was made with (default: this installation's). Everyone signs in
+                    again afterwards
   web-updates enable [--repo-key F | --repo-token-file F]
                     let an administrator update rsc-brain from its web: a container of its own runs update when
                     asked. It has full control of Docker on this machine, so whoever controls it controls this
@@ -69,8 +71,9 @@ Commands:
                     Copies made before need the previous key: it is kept in installation-key-<id>.txt.
                     A rotation stopped halfway is finished by running key rotate again
   uninstall         stop rsc-brain and remove its containers; the data, the copies and the key are kept
-    --delete-data --confirm NAME [--db-admin-url-file F]
-                    also remove the database and the copies (NAME: the name given at install, default rsc-brain)
+    --delete-data --confirm INSTALL_NAME [--db-admin-url-file F]
+                    also remove the database and the copies (INSTALL_NAME: the install name on this machine,
+                    --name at install, default rsc-brain; not the name the web shows)
 
 Install options:
   --local | --domain D      this machine only (http://localhost:PORT), or a server with HTTPS for the domain D
@@ -1456,8 +1459,8 @@ restore() {
   case $COPY_FILE in */*) ;; *) [ -f "$DIR/backups/$COPY_FILE" ] && COPY_FILE=$DIR/backups/$COPY_FILE ;; esac
   [ -f "$COPY_FILE" ] && [ -r "$COPY_FILE" ] || usage "The copy \"$COPY_FILE\" cannot be read."
   if [ "$CONFIRM_SET" = 0 ]; then
-    can_ask || usage "Pass --confirm with the installation's name (as the web shows it; on a new installation, the name in the copy)."
-    ask "Restoring replaces everything in rsc-brain with the copy. Type the installation's name to go on: "
+    can_ask || usage "Pass --confirm with the installation's name as the web shows it (on a new installation, the name in the copy) or its install name on this machine ($NAME)."
+    ask "Restoring replaces everything in rsc-brain with the copy. Type the installation's name (as the web shows it, or $NAME) to go on: "
     CONFIRM=$ANSWER
   fi
   take_lock
@@ -1475,7 +1478,9 @@ restore() {
   fi
   # The name, the key and the version, checked by rsc-brain itself before anything stops.
   step "Checking $base"
-  if running; then set -- exec -T app; else set -- run --rm -T --no-deps app; fi
+  # The install name travels in the environment, not as an option: an image older than this launcher ignores it
+  # instead of refusing an option it does not know (--confirm then takes only the name the web shows).
+  if running; then set -- exec -T -e "RSC_BRAIN_INSTALL_NAME=$NAME" app; else set -- run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app; fi
   if [ -n "$KEY_FILE" ]; then
     dc "$@" rsc-brain restore --check --file "/backups/$base" --confirm "$CONFIRM" <"$KEY_FILE" >&2
   else
@@ -1485,6 +1490,9 @@ restore() {
   if [ "$code" != 0 ]; then
     [ "$brought" = 1 ] && rm -f "${target:?}"
     say 'Nothing was changed: rsc-brain kept running.'
+    # An image older than this launcher ignores the install name: it takes only the name the web shows.
+    [ "$code" = 2 ] && [ "$CONFIRM" = "$NAME" ] &&
+      say "If this rsc-brain is older than the launcher, it takes only the installation's name as the web shows it (Administration): pass that to --confirm."
     [ "$code" = 2 ] && exit 2
     exit 1
   fi
@@ -1494,9 +1502,9 @@ restore() {
   set --
   [ "$JSON" = 1 ] && set -- --json
   if [ -n "$KEY_FILE" ]; then
-    dc run --rm -T --no-deps app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" <"$KEY_FILE"
+    dc run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" <"$KEY_FILE"
   else
-    dc run --rm -T --no-deps app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" </dev/null
+    dc run --rm -T --no-deps -e "RSC_BRAIN_INSTALL_NAME=$NAME" app rsc-brain restore --file "/backups/$base" --confirm "$CONFIRM" "$@" </dev/null
   fi
   code=$?
   # A copy brought in only for a restore that did not happen is not left among the copies.
@@ -1684,7 +1692,7 @@ rollback() {
       say_env RSC_BRAIN_ROLLBACK_FROM "$UPDATE_FROM"
       say_env RSC_BRAIN_ROLLBACK_TO "$UPDATE_TO"
       say_env RSC_BRAIN_ROLLBACK_COPY "$PRE_COPY"
-      say_env RSC_BRAIN_ROLLBACK_RESTORE "sh $PROG restore --file $PRE_COPY --confirm <the installation's name> --dir \"$DIR\""
+      say_env RSC_BRAIN_ROLLBACK_RESTORE "sh $PROG restore --file $PRE_COPY --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
     } >"$DIR/$STATE/rollback.failed.new" && mv -f "$DIR/$STATE/rollback.failed.new" "$DIR/$STATE/rollback.failed"
   fi
   step "Starting rsc-brain $UPDATE_FROM"
@@ -1713,7 +1721,7 @@ rollback() {
     say "Then start it with: sh $PROG install --dir \"$DIR\""
   else
     say "rsc-brain could not go back to $UPDATE_FROM by itself. Everything up to the update is in the copy $PRE_COPY."
-    say "Restore it by hand (everyone signs in again afterwards): sh $PROG restore --file $PRE_COPY --confirm <the installation's name> --dir \"$DIR\""
+    say "Restore it by hand (everyone signs in again afterwards): sh $PROG restore --file $PRE_COPY --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
     say "What the update printed is kept in \"$UPDATE_LOG\"."
   fi
   [ -n "$FAILURE_LOG" ] && say "The last lines of the service are in \"$FAILURE_LOG\"."
@@ -1746,7 +1754,7 @@ interrupted_work() {
     rsc-brain-*-pre-update.rscb) ;;
     *)
       say "An update in \"$DIR\" was interrupted, and its journal \"$journal\" cannot be read. Restore the copy made"
-      say "before it by hand (the newest *-pre-update.rscb in \"$DIR/backups\"): sh $PROG restore --file F --confirm <the installation's name> --dir \"$DIR\""
+      say "before it by hand (the newest *-pre-update.rscb in \"$DIR/backups\"): sh $PROG restore --file F --confirm \"<the name the web shows in Administration>\" --dir \"$DIR\""
       exit 1
       ;;
     esac
@@ -2613,11 +2621,11 @@ uninstall() {
   take_lock
   if [ "$DELETE_DATA" = 1 ]; then
     if [ "$CONFIRM_SET" = 0 ]; then
-      can_ask || usage "Deleting the data needs --confirm $NAME (the installation's name). Nothing was deleted."
-      ask "This deletes the database and the copies of $NAME for good. Type its name ($NAME) to go on: "
+      can_ask || usage "Deleting the data needs --confirm $NAME (the install name on this machine, given with --name at install; not the name the web shows). Nothing was deleted."
+      ask "This deletes the database and the copies of $NAME for good. Type its install name ($NAME) to go on: "
       CONFIRM=$ANSWER
     fi
-    [ "$CONFIRM" = "$NAME" ] || usage "That is not the installation's name ($NAME). Nothing was deleted."
+    [ "$CONFIRM" = "$NAME" ] || usage "That is not the install name on this machine ($NAME, given with --name at install; the name the web shows does not count here). Nothing was deleted."
   fi
   need_docker
   interrupted_work

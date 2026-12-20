@@ -534,7 +534,7 @@ export function JournalToReview({ slug }: { slug: string }) {
               <li key={e.id} class="with-actions">
                 <div>
                   <EntryLine slug={slug} e={e} />
-                  {e.reviewAfter ? <p class="why">{j.reviewDue(T.date(e.reviewAfter))}</p> : null}
+                  {e.reviewAfter ? <p class="why">{j.reviewDue(T.day(e.reviewAfter))}</p> : null}
                 </div>
                 {entryPowers(e, who).schedule ? (
                   <p class="actions">

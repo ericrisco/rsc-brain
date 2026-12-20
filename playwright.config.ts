@@ -19,6 +19,8 @@ export default defineConfig({
     // 2026-11-09, CA12), so checks that read where a page is drawn and then click it run on the still view.
     // The tests of motion (the turn, the pulses, CA5 to CA7) ask for 'no-preference' themselves.
     reducedMotion: 'reduce',
+    // The web shows times in the browser's zone (B04): the same zone on every machine, unless a test sets its own.
+    timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
   // The timing tests (CA5 to CA7) run on their own, after every other test: measured while other browsers load

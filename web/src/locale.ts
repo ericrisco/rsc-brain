@@ -36,8 +36,16 @@ export function formatNumber(value: number, options: Intl.NumberFormatOptions = 
 }
 
 function syncDocumentLanguage(value: Locale): void {
-  const doc = (globalThis as { document?: { documentElement: { lang: string } } }).document
-  if (doc) doc.documentElement.lang = value
+  const doc = (globalThis as { document?: { documentElement: { lang: string }; cookie: string } }).document
+  if (!doc) return
+  doc.documentElement.lang = value
+  // The pages the server draws without this script (the sign-in and consent of connected agents) read the same
+  // choice from this cookie. Not a secret, and only the language.
+  try {
+    doc.cookie = `rscb_locale=${value}; Path=/; Max-Age=31536000; SameSite=Lax`
+  } catch {
+    // A page without cookies keeps its language for this visit.
+  }
 }
 
 syncDocumentLanguage(locale.value)

@@ -133,16 +133,19 @@ function localized<T>(value: T, path = ''): T {
       if (locale.value !== 'es') return original(...args)
       const formatter = spanishFormatters.get(value) as ((...values: unknown[]) => string) | undefined
       if (formatter) return formatter(...args)
-      if (path === 'date' || path === 'dateTime') {
+      if (path === 'date' || path === 'dateTime' || path === 'day') {
         const date = new Date(String(args[0]))
-        if (Number.isNaN(date.getTime()))
-          return path === 'dateTime' ? 'Fecha no válida UTC' : 'Fecha no válida'
-        const options: Intl.DateTimeFormatOptions =
-          path === 'date'
-            ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }
-            : { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }
-        const formatted = new Intl.DateTimeFormat('es-ES', options).format(date)
-        return path === 'dateTime' ? `${formatted} UTC` : formatted
+        if (Number.isNaN(date.getTime())) return 'Fecha no válida'
+        if (path === 'day')
+          return date.toLocaleDateString('es-ES', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })
+        const day = date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+        if (path === 'date') return day
+        return `${day}, ${date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false })}`
       }
       const output = original(...args)
       if (typeof output === 'string') return translateDynamic(path, output, args)
@@ -168,6 +171,11 @@ function localized<T>(value: T, path = ''): T {
 // Every word of the web, in one place. Screens import from here; they do not hold sentences of their own.
 const english = {
   product: 'rsc-brain',
+  // The guides the web links to, in the reader's language (e2e Alex B07): Spanish has its own page.
+  guides: {
+    web: 'https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#using-the-web',
+    server: 'https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#from-this-machine-to-a-server',
+  },
   brandFallback: 'rsc-brain',
   skip: 'Skip to content',
 
@@ -451,7 +459,11 @@ const english = {
     waiting: (n: number) =>
       n === 1 ? '1 proposal waiting for a curator' : `${n} proposals waiting for a curator`,
     nothingToReview: 'Nothing to review',
-    awaitingReview: (n: number) => (n === 1 ? '1 change awaiting review' : `${n} changes awaiting review`),
+    // Changes already in the wiki that no person looked at yet: not proposals (e2e Alex F26).
+    awaitingReview: (n: number) =>
+      n === 1
+        ? '1 change to review later (already in the wiki)'
+        : `${n} changes to review later (already in the wiki)`,
     lastActivity: (when: string) => `Last activity ${when}`,
     noActivity: 'No activity yet',
     inviteTitle: 'Invite people',
@@ -574,6 +586,7 @@ const english = {
     showAll: (n: number) => `Show all ${n}`,
     apps: 'Connected apps',
     appsLead: 'Agents you connected with the standard sign-in. They act as you, in the brains you chose.',
+    appAllBrains: 'All your brains, including ones you create or join later',
     noApps: 'No connected apps',
     noAppsLead: 'Connect one from',
     lastUsed: (when: string) => `Last used ${when}`,
@@ -668,6 +681,12 @@ const english = {
     step1: 'Connect your agent',
     step1Lead:
       'Add this installation to your coding agent; it takes one command. This step marks itself when your agent opens a session, searches, reads or saves in this brain.',
+    // F38: a connection made with the standard sign-in reaches the brains ticked when it was made.
+    step1Reconnect:
+      'Already connected an agent before this brain existed? It does not see this brain unless you chose «All my brains» when you approved it. Sign in again and tick this brain (or «All my brains»):',
+    step1ReconnectCommand: 'claude mcp login rsc-brain',
+    step1ReconnectOthers:
+      'Codex: codex mcp login rsc-brain. Other agents: their own sign-in command, or /mcp.',
     step2: 'Ask it to save its first entry',
     step2Lead: 'Paste this to your agent:',
     step2Ask: (slug: string) =>
@@ -685,18 +704,23 @@ const english = {
     numbersAbout: 'this brain at a glance',
     todayAbout: 'what agents did',
     sessionsMeta: (n: number) => plural(n, 'session'),
-    waitingAbout: 'proposals for the wiki',
+    waitingAbout: 'not in the wiki until a curator approves them',
     waitingMeta: (n: number) => `${fmt(n)} waiting`,
     healthAbout: 'what the wiki needs',
     healthMeta: (n: number) => (n ? `${plural(n, 'thing', 'things')} to look at` : 'healthy'),
     pages: (n: number) => [fmt(n), n === 1 ? 'page' : 'pages'] as const,
     entries: (n: number) => [fmt(n), n === 1 ? 'entry' : 'entries'] as const,
-    uncompiled: (n: number) => [fmt(n), 'not in the wiki yet'] as const,
+    // Entries no agent has compiled yet; «not in the wiki yet» is how Proposals says what awaits approval.
+    uncompiled: (n: number) => [fmt(n), 'entries not compiled yet'] as const,
     conflicts: (n: number) => [fmt(n), n === 1 ? 'conflict' : 'conflicts'] as const,
-    pending: (n: number) => [fmt(n), 'waiting for review'] as const,
-    // What agents changed and no person looked at yet («Review later»).
+    // Two different queues, each with a line that says which (e2e Alex F26): proposals are not in the
+    // wiki yet; «Review later» holds what agents already changed and no person looked at.
+    pending: (n: number) =>
+      [fmt(n), n === 1 ? 'proposal waiting for approval' : 'proposals waiting for approval'] as const,
+    pendingHint: 'Not in the wiki yet: a curator approves or returns them.',
     awaitingReview: (n: number) =>
-      [fmt(n), n === 1 ? 'change awaiting review' : 'changes awaiting review'] as const,
+      [fmt(n), n === 1 ? 'change to review later' : 'changes to review later'] as const,
+    awaitingReviewHint: 'Already in the wiki: a curator keeps or undoes them.',
     today: "Today's sessions",
     noToday: 'No sessions today.',
     noTodayHow: 'Sessions appear here as soon as an agent works in this brain.',
@@ -709,8 +733,8 @@ const english = {
     >,
     stillOpen: 'Still open: the summary comes when it closes.',
     noSummary: 'Closed without a summary.',
-    waitingTitle: 'Waiting for review',
-    noneWaiting: 'Nothing waits for review.',
+    waitingTitle: 'Proposals waiting for approval',
+    noneWaiting: 'No proposal waits for approval.',
     ops: (n: number) => plural(n, 'change'),
     old: 'old',
     by: (agent: string) => `from ${agent}`,
@@ -750,6 +774,11 @@ const english = {
     isAdmin: 'Also an administrator',
     canCreate: 'Can create brains',
     noMail: 'This installation cannot send email: you get a link to send them yourself.',
+    // F37: an installation on this machine only.
+    localOnlyTitle: 'This installation runs on this machine only',
+    localOnly:
+      'Its address is localhost, so invitation links point to localhost and open for nobody else. A local install is for you alone; a team needs rsc-brain on a server with a domain (install --domain). Your brains move there with an export and an import.',
+    localOnlyHow: 'How to move to a server',
     send: 'Send invitations',
     create: (n: number) => (n > 1 ? 'Create invitation links' : 'Create invitation link'),
     sending: 'Inviting…',
@@ -886,7 +915,10 @@ const english = {
     repo: 'Repository address',
     repoHint: 'Its remote, such as the output of "git remote get-url origin".',
     matches: (key: string) => `Matches ${key}, by any of its remotes (https or ssh).`,
-    folder: 'That is a folder on your machine. Give the remote of the repository instead.',
+    noRemote: (slug: string) =>
+      `A repository with no remote: put a file .rsc-brain at its root that holds ${slug}, this brain's address, and agents find it from there. The file counts only when the repository has no remote; with one, the linked remote decides.`,
+    folder:
+      "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's address in a file .rsc-brain at its root, and agents find it from there.",
     notRepo: 'That is not a full repository address: use the full address, e.g. github.com/org/repo.',
     link: 'Link repository',
     linking: 'Linking…',
@@ -1521,7 +1553,35 @@ const english = {
     showFewer: 'Show fewer',
     emptyTitle: 'This wiki has no pages yet',
     emptyLead:
-      'Pages arrive when a curator approves a proposal: an agent reads the journal and proposes what to write. Ask your agent to compile this brain’s journal into the wiki.',
+      'Pages arrive in three ways: an agent compiles the journal into pages (ask yours to compile this brain), a curator imports a documentation folder, or a person writes one here with «New page».',
+    emptyReader: 'Readers read the wiki; a curator or a contributor of this brain can add pages.',
+    newPage: 'New page',
+    newPageLead:
+      'Write a page by hand: a process, a convention, a decision. Agents read it like any other page.',
+    newTitle: 'Title',
+    newAddress: 'Address',
+    newAddressHint:
+      'Lowercase words with hyphens; levels split by "/", such as processes/rates. It goes in links and in what agents type.',
+    newSummary: 'Summary',
+    newSummaryHint: 'One sentence: what the page is about. Search and the map show it.',
+    newBody: 'Text',
+    newBodyHint: 'Markdown. Link another page with [[its/address]].',
+    newDirectNote: 'As a curator, the page is written at once, like an edit by hand.',
+    newProposeNote:
+      'As a contributor, your text is saved in the journal as a note of yours and the page applies at once; in a brain that asks first, it waits in Proposals for a curator.',
+    newCreate: 'Create the page',
+    newRefused: 'The page was not created: fix what is listed below. Nothing was saved.',
+    newCreating: 'Creating…',
+    newCancel: 'Cancel',
+    newCreated: 'Created. Agents read it from now on.',
+    newPageReason: 'Written by hand in the web.',
+    newPageProposal: (title: string) => `New page: ${title}`,
+    newNeedTitle: 'Enter a title.',
+    newNeedAddress: 'Use lowercase words with hyphens, levels split by "/", such as processes/rates.',
+    newAddressTaken: 'Another page has this address. Choose another one.',
+    newReader:
+      'Only curators and contributors of this brain add pages. Ask a curator for the contributor role.',
+    newArchived: 'This brain is archived, so no page can be added. A curator can unarchive it first.',
     types: {
       topic: 'Topic',
       entity: 'Entity',
@@ -1634,7 +1694,8 @@ const english = {
     readTimes: (n: number) => (n === 1 ? 'once' : `${fmt(n)} times`),
     lastRead: (d: string) => `last ${d}`,
     recent: 'Recent changes',
-    allHistory: (n: number) => `All ${plural(n, 'revision')} and their differences`,
+    allHistory: (n: number) =>
+      n === 1 ? 'The revision and its differences' : `All ${fmt(n)} revisions and their differences`,
     // Page that does not exist.
     noPageTitle: (address: string) => `No page at ${address}`,
     noPageLead:
@@ -1645,6 +1706,16 @@ const english = {
     revisions: 'Revisions',
     revisionBy: (n: number, kind: string, who: string) =>
       `Revision ${fmt(n)} · ${kind} by ${who || 'someone'}`,
+    // What a revision changed (lib/wiki.ts changeLabel).
+    changeWords: {
+      created: 'page created',
+      edited: 'page edited',
+      linked: 'links changed',
+      moved: 'page moved',
+      restored: 'restored',
+      restoredRevision: (n: number) => `restored revision ${fmt(n)}`,
+      status: (status: string) => `status → ${status}`,
+    },
     revisionKinds: {
       proposal: 'approved proposal',
       write: 'written directly',
@@ -1957,6 +2028,10 @@ const english = {
   },
 
   journal: {
+    // Who wrote an entry (spec B6 «Entry»): «Claude Code of Eric», «RSC Factory (run r_x) on behalf of Eric».
+    onBehalf: (author: string, ref: string, who: string) => `${author}${ref} on behalf of ${who}`,
+    inTheWeb: (name: string) => `${name}, in the web`,
+    clientOf: (client: string, name: string, ref: string) => `${client} of ${name}${ref}`,
     title: 'Journal',
     nav: 'Journal sections',
     sessions: 'Sessions',
@@ -2001,7 +2076,7 @@ const english = {
     refHint: 'Part of it is enough, like r_77 or a branch name.',
     from: 'Active from',
     to: 'Active until',
-    uncompiled: 'Only with entries not in the wiki yet',
+    uncompiled: 'Only with entries not compiled yet',
     apply: 'Apply filters',
     clear: 'Clear filters',
     sessionsCount: (n: number) => plural(n, 'session'),
@@ -2243,18 +2318,19 @@ const english = {
   // «Review later» (spec learning-memory A2).
   review: {
     title: 'Review later',
-    lead: 'What agents changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts.',
-    list: 'Changes awaiting review',
+    lead: 'What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.',
+    list: 'Changes to review later',
     count: (n: number) => plural(n, 'change'),
     states: {
-      pending_review: 'Awaiting review',
+      pending_review: 'To review',
       kept: 'Kept',
       undone: 'Undone',
       partly_undone: 'Partly undone',
       all: 'All',
     } as Record<string, string>,
     nav: 'Changes by state',
-    by: (who: string, key: string | null) => (key ? `by ${who} with ${key}` : `by ${who}`),
+    by: (who: string, key: string | null) =>
+      key === 'the web' ? `by ${who}, from the web` : key ? `by ${who} with the key ${key}` : `by ${who}`,
     run: (ref: string) => `run ${ref}`,
     parts: (n: number) => plural(n, 'part'),
     ago: (when: string) => `applied ${when}`,
@@ -2302,7 +2378,9 @@ const english = {
     addressTaken: (address: string, page: string) => `${address} is now the address of ${page}`,
     addressHow: 'An address another page took stays with it. Move or retire that page by hand first.',
     cancel: 'Cancel',
-    readOnly: 'Only curators review changes here.',
+    curatorsOnlyTitle: 'Only curators review changes here',
+    curatorsOnlyLead:
+      'A curator of this brain checks here every change that went into the wiki at once, yours included, and keeps it or undoes it. You can follow your changes in the wiki log.',
     since: 'Since',
     sinceOptions: { all: 'Any time', today: 'Today', '7d': 'The last 7 days' } as Record<string, string>,
     applied: (when: string) => `applied ${when}`,
@@ -2387,7 +2465,7 @@ const english = {
     readOnly: (brain: string, curators: string) =>
       `You can read the proposals. To approve or return them, ask ${curators ? `a curator of ${brain} (${curators})` : `a curator of ${brain}`} for the curator role.`,
     archived: 'This brain is archived: its proposals can be read, not decided.',
-    noneTitle: 'Nothing waits for review',
+    noneTitle: 'No proposal waits for approval',
     noneLead:
       'A proposal arrives when an agent compiles the journal into the wiki. Ask your agent: “compile this brain’s journal into the wiki”.',
     noneIn: (status: string) => `No ${status.toLowerCase()} proposals.`,
@@ -2670,6 +2748,10 @@ const english = {
       changed: 'changed the wiki',
       purged: 'purged text from the wiki',
       applied: 'applied to the wiki:',
+      undone: 'undid a change to the wiki:',
+      written: 'wrote to the wiki:',
+      debate: 'marked as a known debate:',
+      undebate: 'unmarked the known debate:',
       op: {
         create: 'created the page',
         edit: 'edited the page',
@@ -2685,7 +2767,7 @@ const english = {
     times: (n: number) => `${n} times`,
     retryNow: 'Retry now',
     quietTitle: 'Quiet sessions',
-    quietSince: (hhmm: string) => `Quiet since ${hhmm} UTC`,
+    quietSince: (hhmm: string) => `Quiet since ${hhmm}`,
   },
 
   health: {
@@ -2784,13 +2866,77 @@ const english = {
     or: 'or',
   },
 
+  // One screen with the words of rsc-brain (e2e Alex F41).
+  words: {
+    title: 'What the words mean',
+    lead: 'The words rsc-brain uses, each in a few lines. Agents write; people read, approve and correct.',
+    items: [
+      {
+        term: 'A brain',
+        says: 'A shared memory for a team or a topic. It holds a journal and a wiki. You see only the brains you are a member of.',
+      },
+      {
+        term: 'Journal',
+        says: 'What agents and people noted while working, session by session. It is the raw record: nothing in it is rewritten afterwards.',
+      },
+      {
+        term: 'Entry',
+        says: 'One note in the journal: a decision, a learning, a fact, a step, a correction\u2026 Each says who wrote it and when.',
+      },
+      {
+        term: 'Session',
+        says: 'One stretch of work by an agent, from its start to its summary. Its entries are grouped under it.',
+      },
+      {
+        term: 'Wiki page',
+        says: 'Knowledge compiled from the journal, one page per topic. Agents read it first; every change keeps its history.',
+      },
+      {
+        term: 'Proposal',
+        says: 'Changes to the wiki that wait for a curator. They are not in the wiki until a curator approves them; a curator can also return them with a comment.',
+      },
+      {
+        term: 'Review later',
+        says: 'Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.',
+      },
+      {
+        term: 'Roles',
+        says: 'Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, reviews changes and changes the settings of the brain.',
+      },
+      {
+        term: 'Correction',
+        says: 'A note from a person that says something an agent did or wrote is wrong. Agents get it first when they work on that subject.',
+      },
+      {
+        term: 'Conflict',
+        says: 'Two entries of the journal that say opposite things. A curator decides which one holds.',
+      },
+      {
+        term: 'Known debate',
+        says: 'Two wiki pages that disagree on purpose. A curator marked it, so Health no longer counts it as a problem.',
+      },
+      {
+        term: 'Token or connected app',
+        says: 'How an agent reaches rsc-brain: a token you paste, or an app you approve in the browser. You can revoke either in Profile.',
+      },
+    ],
+    open: 'What the words mean',
+    guide: 'A guide to each screen of the web',
+  },
+
   notFound: {
     title: 'Nothing here',
     lead: 'This address is not a page of the rsc-brain web.',
     home: 'Go home',
   },
 
+  // One rule for every time of the web (e2e Alex B04): the person's own time zone, as the audit shows it.
   date: (iso: string) =>
+    new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+
+  // A date-only value (a review date, an expiry): kept as midnight UTC of that day, so read in UTC, or a person
+  // west of UTC would see the day before.
+  day: (iso: string) =>
     new Date(iso).toLocaleDateString('en-GB', {
       day: 'numeric',
       month: 'short',
@@ -2799,8 +2945,9 @@ const english = {
     }),
 
   dateTime: (iso: string) =>
-    new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) +
-    ' UTC',
+    `${new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${new Date(
+      iso,
+    ).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}`,
 } as const
 
 const welcome: typeof english.home.welcome = (brains) => {

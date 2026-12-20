@@ -179,4 +179,26 @@ describe('the permission to write to the wiki (v0.6)', { skip: skipPg }, () => {
     assert.equal((await w.callWeb(anaWeb, 'DELETE', `/v1/me/apps/${g?.grant_id}`)).status, 200)
     assert.equal(await rows(g?.grant_id as string), 0)
   })
+
+  it('round 4: an all-brains connection of a contributor reaches the brain, so a curator can let it write', async () => {
+    const grantOf = async (secret: string) =>
+      (
+        await w.db.one<{ grant_id: string }>(
+          "SELECT grant_id FROM credentials WHERE kind = 'app' AND last4 = $1",
+          [secret.slice(-4)],
+        )
+      )?.grant_id as string
+    // Its own person, so the app rows the other tests look up for Ana stay one.
+    const zoe = await w.person('Zoe')
+    await w.member('yt', zoe.id, 'contributor')
+    const wide = await grantOf(await w.app(zoe.id, []))
+    await w.db.query('UPDATE oauth_grants SET all_brains = true WHERE id = $1', [wide])
+    const r = await grant(ericWeb, 'yt', wide)
+    assert.equal(r.status, 200, r.text)
+    assert.equal((await writers('yt')).find((x) => x.keyId === wide)?.kind, 'app')
+    // Without the flag, a connection that was not given the brain does not reach it.
+    const narrow = await grantOf(await w.app(zoe.id, []))
+    assert.equal((await grant(ericWeb, 'yt', narrow)).status, 400)
+    await w.callWeb(ericWeb, 'DELETE', `/v1/brains/yt/wiki/writers/${wide}`)
+  })
 })

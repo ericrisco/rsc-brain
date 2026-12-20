@@ -5,7 +5,7 @@
 import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { allow, type Brain, type Ctx, inBrain, personInWeb } from '../context.ts'
+import { allow, type Brain, type Ctx, inBrain, personInWeb, reviewedAsWritten } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
@@ -20,14 +20,15 @@ export const isUnreviewed = (row: Row): boolean =>
 // SQL of the same, for a page alias.
 export const unreviewedSql = (p: string) => `(${p}.revision > ${p}.reviewed_revision)`
 
-// Records a change for review, inside the caller's transaction, right after the writer applied it. A person in the web
-// records nothing (their own gesture is reviewed): null. Otherwise the change's id, for the answer's «undo».
+// Records a change for review, inside the caller's transaction, right after the writer applied it. A curator in the web
+// records nothing (their own gesture is reviewed): null. Otherwise (an agent, a key, a contributor in the web) the
+// change's id, for the answer's «undo».
 export async function recordChange(
   db: Db,
   ctx: Ctx,
   c: { brainId: string; logId: string; proposalId?: string | null; before: PageBefore[]; revised: Revised[] },
 ): Promise<string | null> {
-  if (personInWeb(ctx) || c.revised.length === 0) return null
+  if (c.revised.length === 0 || (await reviewedAsWritten(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
   await db.query(
@@ -226,16 +227,17 @@ const viewOf = (r: Row): ChangeView => ({
 
 // Who sees «Review later» (plan §2.5): the curators, in the web and through their keys, and the keys a curator let write
 // to the wiki. A reader, and a contributor without the permission, are told no; outside the brain, it does not exist.
+export const REVIEW_LATER_IS_FOR_CURATORS = [
+  '«Review later» is for the curators of the brain and the keys they let write to its wiki.',
+  'Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.',
+] as const
 async function mayRead(ctx: Ctx, brain: Brain, role: string): Promise<void> {
   if (role === 'curator') return
   if (ctx.who.credential.kind !== 'web' && (await hasPermission(ctx.db, brain.id, ctx.who.credential))) {
     await allow(ctx, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
     return
   }
-  throw denied(
-    '«Review later» is for the curators of the brain and the keys they let write to its wiki.',
-    'Ask a curator of the brain to review it, or to give your key the permission to write to the wiki.',
-  )
+  throw denied(...REVIEW_LATER_IS_FOR_CURATORS)
 }
 
 // A change by its id: the brain it belongs to is resolved first, and someone outside it gets the same 404 as for an id

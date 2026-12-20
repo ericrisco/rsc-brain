@@ -3,7 +3,7 @@
 // through the key, and answers "not found" for anyone without access (constitution P4).
 
 import { type Action, can, type Facts, type Role } from '../auth/can.ts'
-import { actorOf, type Principal, roleIn } from '../auth/principal.ts'
+import { actorOf, memberRole, type Principal, roleIn } from '../auth/principal.ts'
 import type { Clock } from '../core/clock.ts'
 import { brainNotFound, denied } from '../core/errors.ts'
 import { type Log, stdoutLog } from '../core/log.ts'
@@ -132,3 +132,10 @@ export async function ok(ctx: Ctx, action: string, brainId: string | null, targe
 // key — is an agent's (spec B1: corrections are changed and settled by a person, in the web).
 export const personInWeb = (ctx: Ctx): boolean =>
   ctx.who.kind === 'person' && ctx.who.credential.kind === 'web'
+
+// A change that needs no one's review: a curator of the brain made it by hand in the web. What a contributor writes in
+// the web is applied too, but goes to «Review later» like an agent's, so the curators learn of it (e2e Alex B02).
+export async function reviewedAsWritten(db: Db, ctx: Ctx, brainId: string): Promise<boolean> {
+  if (!personInWeb(ctx)) return false
+  return (await memberRole(db, brainId, ctx.who.accountId)) === 'curator'
+}

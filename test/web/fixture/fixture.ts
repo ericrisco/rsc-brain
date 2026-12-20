@@ -32,6 +32,8 @@ import * as P from './proposals.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
+  checkCreate,
+  createPage,
   decisionsOf,
   editBehind,
   editPage,
@@ -171,6 +173,8 @@ type Scen = {
   streamsDown: boolean
   // The address of RSC Factory the administration set (G4, PR25); null when none.
   factoryUrl: string | null
+  // Entries saved through the API in this scenario (they are not added to the seeded journal).
+  saved?: string[]
   seq: number
   // Every event of the scenario, so a stream that comes back with Last-Event-ID gets what it missed.
   log: Array<{ seq: number; brain: string; frame: string; kind: string; who: string | null }>
@@ -264,6 +268,7 @@ type FxApp = {
   nameNote: string
   returnsTo: string
   brains: string[]
+  allBrains?: boolean
   perm: string
   createdAt: string
   lastUsedAt: string
@@ -272,7 +277,7 @@ type FxApp = {
   ended: boolean
 }
 const tokenView = ({ account: _a, ...t }: FxToken) => ({ ...t, wikiWrite: t.wikiWrite ?? [] })
-const appView = ({ account: _a, ...a }: FxApp) => a
+const appView = ({ account: _a, ...a }: FxApp) => ({ ...a, allBrains: a.allBrains ?? false })
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DP'
 
 type Follower = { brain: string; res: ServerResponse; viewer: { id: string; curator: boolean } }
@@ -329,8 +334,8 @@ const UNAUTHORIZED = err(
 const NO_BRAIN = err(
   404,
   'brain_not_found',
-  'No brain with that name is available to you.',
-  'Check the name with GET /v1/brains, or ask a curator of that brain to add you.',
+  'No brain with that address or name is available to you.',
+  "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you.",
 )
 const INTERNAL = err(
   500,
@@ -678,7 +683,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     screen: 'branding',
     run: ({ s }) => ({
       status: 200,
-      body: { name: s.name, logo: brandingLogo(s), setupRequired: !s.setupDone, canSendMail: s.mail },
+      body: {
+        name: s.name,
+        logo: brandingLogo(s),
+        setupRequired: !s.setupDone,
+        canSendMail: s.mail,
+        localOnly: /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/.test(s.publicUrl),
+      },
     }),
   },
   'GET /v1/branding/logo': {
@@ -2506,6 +2517,131 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           : J.toReviewOf(j, c.query),
       ),
   },
+  // «New page» of a contributor (F25): the note in the journal, then the proposal that cites it.
+  'POST /v1/brains/{slug}/entries': {
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      if (b.role === 'reader')
+        return err(
+          403,
+          'forbidden',
+          'Your role in this brain does not allow this: it needs contributor.',
+          'Ask a curator.',
+        )
+      c.s.seq += 1
+      c.s.saved = [...(c.s.saved ?? []), `ent_fx_new_${c.s.seq}`]
+      return {
+        status: 201,
+        body: {
+          receipt: {
+            entryId: `ent_fx_new_${c.s.seq}`,
+            revision: 1,
+            at: new Date().toISOString(),
+            deduplicated: false,
+            repeatCount: 1,
+            redactions: 0,
+            similar: [],
+          },
+        },
+      }
+    },
+  },
+  'POST /v1/brains/{slug}/wiki/check': {
+    run: (c) => inWiki(c, (w) => checkCreate(w, c.body)),
+  },
+  'POST /v1/brains/{slug}/proposals': {
+    run: (c) =>
+      inWiki(c, (w) => {
+        const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+        if (b?.role === 'reader')
+          return err(
+            403,
+            'forbidden',
+            'Your role in this brain does not allow this: it needs contributor.',
+            'Ask a curator.',
+          )
+        const op = (Array.isArray(c.body.ops) ? c.body.ops[0] : null) as Record<string, unknown> | null
+        if (op?.op !== 'create')
+          return err(400, 'proposal_invalid', 'The proposal has 1 problem; nothing was saved.', 'Fix it.')
+        // As the server: a new page cites what it comes from, entries of this brain's journal.
+        const sources = Array.isArray(op.sources) ? (op.sources as Array<{ entryId?: unknown }>) : []
+        const journal = journalOf(c.s, String(c.params.slug))
+        if (
+          !sources.length ||
+          !sources.every(
+            (x) =>
+              journal.entries.some((e) => e.id === x.entryId) ||
+              (c.s.saved ?? []).includes(String(x.entryId)),
+          )
+        )
+          return {
+            status: 400,
+            body: {
+              error: {
+                code: 'proposal_invalid',
+                message: 'The proposal has 1 problem; nothing was saved.',
+                howToProceed: 'Fix it.',
+                problems: [
+                  {
+                    message: `The new page "${String(op.address)}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
+                  },
+                ],
+              },
+            },
+          }
+        // A brain that asks first keeps it waiting for a curator; otherwise it applies at once.
+        const waits = settingsOf(c.s, String(c.params.slug)).writeMode === 'ask_first'
+        if (!waits) {
+          const made = createPage(w, c.who as Account, op, 'proposal')
+          if (made.status !== 201) return made
+        }
+        const id = `prp_fx_new_${w.seq}`
+        return {
+          status: 201,
+          body: {
+            status: waits ? 'held' : 'applied',
+            proposal: {
+              id,
+              brainId: `brn_${String(c.params.slug).replace(/-/g, '')}`,
+              title: String(c.body.title ?? ''),
+              reason: typeof c.body.reason === 'string' ? c.body.reason : null,
+              authorId: (c.who as Account).id,
+              agent: null,
+              status: waits ? 'pending' : 'applied',
+              old: false,
+              supersedes: null,
+              supersededBy: null,
+              collected: [],
+              comment: null,
+              decidedBy: null,
+              decidedAt: null,
+              lastError: null,
+              createdAt: new Date().toISOString(),
+              purged: false,
+              opCount: 1,
+            },
+            ops: [
+              {
+                index: 0,
+                op,
+                status: waits ? 'held' : 'applied',
+                holdReason: waits ? 'ask_first' : null,
+                staleCurrent: null,
+              },
+            ],
+            review: null,
+            undo: null,
+            pages: waits ? [] : [{ page: String(op.address), revision: 1, change: 'created' }],
+            held: [],
+            returned: [],
+            warnings: [],
+            coherence: [],
+            neighbours: [],
+          },
+        }
+      }),
+  },
   'POST /v1/brains/{slug}/corrections': {
     run: (c) =>
       inJournal(c, null, (j, w) => {
@@ -2863,6 +2999,9 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/forgotten',
   'GET /v1/brains/{slug}/to-review',
   'POST /v1/brains/{slug}/corrections',
+  'POST /v1/brains/{slug}/entries',
+  'POST /v1/brains/{slug}/proposals',
+  'POST /v1/brains/{slug}/wiki/check',
   'GET /v1/brains/{slug}/proposals',
   'GET /v1/proposals/{id}/review',
   'POST /v1/proposals/{id}/approve',
@@ -3534,6 +3673,10 @@ export async function startFixture(
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
+        // Brains set to Ask first: a proposal waits there for a curator.
+        if (Array.isArray(b.askFirst))
+          for (const slug of b.askFirst)
+            if (typeof slug === 'string') settingsOf(s, slug).writeMode = 'ask_first'
         return send(res, { status: 201, body: { id: s.id } })
       }
       const control = /^\/__fixture\/scenarios\/([\w]+)\/state$/.exec(url.pathname)

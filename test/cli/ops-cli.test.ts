@@ -224,13 +224,41 @@ describe('rsc-brain restore and key reseal', { skip: skipPg }, () => {
       env,
     )
     assert.equal(wrongName.code, 2)
+    // The install name on this machine counts too, from --install-name or the launcher's environment (e2e Alex F34).
+    const byInstallName = await run(
+      ['restore', '--check', '--file', copy, '--key-file', keyFile(SOURCE_KEY), '--confirm', 'brain-on-disk'],
+      { ...env, RSC_BRAIN_INSTALL_NAME: 'brain-on-disk' },
+    )
+    assert.equal(byInstallName.code, 0, byInstallName.err)
+    const byOption = await run(
+      [
+        'restore',
+        '--check',
+        '--file',
+        copy,
+        '--key-file',
+        keyFile(SOURCE_KEY),
+        '--confirm',
+        'brain-on-disk',
+        '--install-name',
+        'brain-on-disk',
+      ],
+      env,
+    )
+    assert.equal(byOption.code, 0, byOption.err)
+    const neither = await run(
+      ['restore', '--check', '--file', copy, '--key-file', keyFile(SOURCE_KEY), '--confirm', 'brain-on-disk'],
+      env,
+    )
+    assert.equal(neither.code, 2)
+    assert.match(neither.err, /"Target"/)
     const wrongKey = await run(
       ['restore', '--check', '--file', copy, '--key-file', keyFile(NEW_KEY), '--confirm', 'Target'],
       env,
     )
     assert.equal(wrongKey.code, 1)
     assert.match(wrongKey.err, new RegExp(keyId(SOURCE_KEY)))
-    for (const r of [ok, wrongName, wrongKey]) noKeyIn(r)
+    for (const r of [ok, wrongName, byInstallName, byOption, neither, wrongKey]) noKeyIn(r)
     assert.deepEqual(await state(target.db), before)
     assert.deepEqual(await readdir(copies).catch(() => []), [], 'no pre-restore copy')
   })

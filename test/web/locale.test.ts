@@ -26,7 +26,7 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
     'Te damos la bienvenida. Formas parte de Sales como lector y Home como curador.',
   )
   assert.equal(T.home.welcome([]), 'Te damos la bienvenida. Tu cuenta está lista.')
-  assert.equal(T.settings.removeFrom('One from Two', 'Home'), 'Eliminar One from Two de Home')
+  assert.equal(T.settings.removeFrom('One from Two', 'Home'), 'Quitar a One from Two de Home')
   assert.match(T.health.maintenanceAsk('Home'), /brain_health.*brain_propose.*brain_write/)
 })
 
@@ -37,7 +37,7 @@ test('formats Spanish counts, grammatical branches and dates without breaking En
   assert.equal(T.graph.count(5000, 5000), '5.000 páginas')
   assert.equal(T.search.results(2, false), '2 resultados')
   assert.match(T.activity.newWaiting('24'), /24 eventos nuevos/)
-  assert.equal(T.dateTime(''), 'Fecha no válida UTC')
+  assert.equal(T.dateTime(''), 'Fecha no válida')
   setLocale('en')
   assert.equal(T.home.size(1, 1), '1 page · 1 entry')
 })

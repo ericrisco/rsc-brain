@@ -99,7 +99,7 @@ test.describe('the list', () => {
     await tabs.getByRole('link', { name: /Replaced/ }).click()
     await expect(page.getByRole('list', { name: 'Replaced proposals' })).toContainText('New page: hooks')
     await page.goto('/b/growth')
-    await page.getByRole('link', { name: /3 waiting for review/ }).click()
+    await page.getByRole('link', { name: /3 proposals waiting for approval/ }).click()
     await expect(page).toHaveURL(new RegExp(`${INBOX}$`))
   })
 
@@ -131,7 +131,7 @@ test.describe('the list', () => {
     await expect(page.locator('[data-state="loading"]').first()).toBeVisible()
     await s.state('proposals', 'empty')
     await page.goto(INBOX)
-    await expect(page.getByRole('heading', { name: 'Nothing waits for review' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No proposal waits for approval' })).toBeVisible()
     await s.state('proposals', 'error')
     await page.goto(INBOX)
     await expect(page.locator('[data-state="error"]')).toBeVisible()

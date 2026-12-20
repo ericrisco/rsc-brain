@@ -77,7 +77,7 @@ test.describe('a brain at work', () => {
     await expect(third).toContainText('an API client')
     await expect(today).not.toContainText('curl/')
     await expect(today).not.toContainText('Session without a purpose')
-    const waiting = page.getByRole('region', { name: 'Waiting for review' })
+    const waiting = page.getByRole('region', { name: 'Proposals waiting for approval' })
     await expect(waiting.getByRole('listitem')).toHaveCount(3)
     await expect(waiting).toContainText('Intros: keep them under 10 seconds')
     await expect(waiting).toContainText('old')
@@ -91,8 +91,8 @@ test.describe('a brain at work', () => {
     await page.goto('/b/legal-archive')
     await expect(page.getByRole('heading', { level: 1, name: 'Legal archive' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Health' })).toContainText('Nothing to fix')
-    await expect(page.getByRole('region', { name: 'Waiting for review' })).toContainText(
-      'Nothing waits for review',
+    await expect(page.getByRole('region', { name: 'Proposals waiting for approval' })).toContainText(
+      'No proposal waits for approval',
     )
   })
 

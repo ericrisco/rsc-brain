@@ -38,14 +38,17 @@ export class AppError extends Error {
   }
 }
 
-// One answer for "does not exist" and "you are not a member": revealing which would leak that a
-// brain exists (constitution P4).
+// One answer for "does not exist", "you are not a member" and "your key was not given it": revealing which would
+// leak that a brain exists (constitution P4), even to a narrowed key of a member. So the one answer names every way
+// out, signing in again first (e2e Alex B01: a member was sent to ask a curator, who was themselves).
+export const BRAIN_NOT_FOUND_HOW =
+  "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you."
 export const brainNotFound = () =>
   new AppError(
     404,
     'brain_not_found',
-    'No brain with that name is available to you.',
-    'Check the name with GET /v1/brains, or ask a curator of that brain to add you.',
+    'No brain with that address or name is available to you.',
+    BRAIN_NOT_FOUND_HOW,
   )
 
 export const notFound = (what: string) =>

@@ -76,10 +76,12 @@ Usage:
                                                       RSC_BRAIN_BACKUPS; R is manual (default), pre-update
                                                       (under maintenance) or pre-restore
   rsc-brain backups list [--json]                     the copies, newest first, and whether the last failed
-  rsc-brain restore --file F --confirm NAME [--key-file K] [--keep-keys] [--check] [--json]
+  rsc-brain restore --file F --confirm NAME [--install-name N] [--key-file K] [--keep-keys] [--check] [--json]
                                                       replace everything with the copy F, after a copy of what
                                                       is there (pre-restore). NAME is this installation's name
-                                                      (or the copy's, on a new installation). The key the copy
+                                                      as the web shows it (or the copy's, on a new
+                                                      installation), or N, its install name on this machine
+                                                      (the launcher passes it). The key the copy
                                                       was made with comes from K or the standard input
                                                       (default: RSC_BRAIN_SECRET). Every key, session,
                                                       pending invitation and password link ends, but with
@@ -650,7 +652,7 @@ function strictArgs<T>(
 // rollback of an update, which restores the copy it made moments before.
 async function restoreCommand(args: string[]): Promise<number> {
   const USAGE =
-    'Usage: rsc-brain restore --file <copy> --confirm <installation name> [--key-file <file>] [--keep-keys] [--check] [--json]'
+    "Usage: rsc-brain restore --file <copy> --confirm <the installation's name as the web shows it, or its install name> [--install-name <install name on this machine>] [--key-file <file>] [--keep-keys] [--check] [--json]"
   const usage = (why: string) => {
     process.stderr.write(`${why} ${USAGE}; ${KEY_RULE}.\n`)
     return 2
@@ -659,6 +661,7 @@ async function restoreCommand(args: string[]): Promise<number> {
     file?: string
     'key-file'?: string
     confirm?: string
+    'install-name'?: string
     'keep-keys'?: boolean
     check?: boolean
     json?: boolean
@@ -666,6 +669,7 @@ async function restoreCommand(args: string[]): Promise<number> {
     file: { type: 'string' },
     'key-file': { type: 'string' },
     confirm: { type: 'string' },
+    'install-name': { type: 'string' },
     'keep-keys': { type: 'boolean' },
     check: { type: 'boolean' },
     json: { type: 'boolean' },
@@ -678,6 +682,8 @@ async function restoreCommand(args: string[]): Promise<number> {
       'Pass --confirm with the name of this installation (on a new installation, the name in the copy).',
     )
   const keepKeys = Boolean(values['keep-keys'])
+  // The launcher passes the install name in RSC_BRAIN_INSTALL_NAME, which an older image ignores (e2e Alex F34).
+  const installName = values['install-name'] ?? process.env.RSC_BRAIN_INSTALL_NAME
   const cfg = readConfig()
   let key: string | undefined
   try {
@@ -700,6 +706,7 @@ async function restoreCommand(args: string[]): Promise<number> {
         keepKeys,
         clock: systemClock,
         ...(values.confirm === undefined ? {} : { confirm: values.confirm }),
+        ...(installName ? { installName } : {}),
         check,
         ...(dir
           ? {

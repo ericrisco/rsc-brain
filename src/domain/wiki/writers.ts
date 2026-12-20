@@ -51,8 +51,12 @@ export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<type
 
 // The key's name as the log keeps it: a token's or main key's name, an app's name; a short key's main key, with
 // the job it was made for.
+// A change a person made in the web has no key: it came from the web (e2e Alex B09), which the web says in words.
+export const FROM_THE_WEB = 'the web'
+
 export async function keyName(db: Db, ctx: Ctx): Promise<string> {
   const c = ctx.who.credential
+  if (c.kind === 'web') return FROM_THE_WEB
   const id = keyIdOf(c)
   const r = id
     ? await db.one<{ name: string }>(
@@ -120,7 +124,7 @@ async function keyFor(db: Db, brainId: string, keyId: string, now: Date): Promis
   const g = c
     ? undefined
     : await db.one(
-        'SELECT account_id, perm, brain_ids, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
+        'SELECT account_id, perm, brain_ids, all_brains, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
         [keyId],
       )
   const k = c ?? g

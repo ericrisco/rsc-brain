@@ -6,6 +6,7 @@ import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
+import { mentionParts } from '../../lib/markdown.ts'
 import {
   bodyDiff,
   changeLabel,
@@ -77,6 +78,27 @@ export function RecentHistory({ slug, address }: { slug: string; address: string
   )
 }
 
+// A line of a diff with its [[mentions]] shown as links to the pages they name (e2e Alex round 2).
+function Mentioned({ text }: { text: string }) {
+  const { path } = useLocation()
+  const slug = /^\/b\/([^/]+)/.exec(path)?.[1]
+  const parts = mentionParts(text)
+  if (!slug || parts.length === 1) return <>{text}</>
+  return (
+    <>
+      {parts.map((p, i) =>
+        typeof p === 'string' ? (
+          p
+        ) : (
+          <a key={i} href={pageHref(decodeURIComponent(slug), p.address)}>
+            {p.text}
+          </a>
+        ),
+      )}
+    </>
+  )
+}
+
 export function Words({ segments, as = 'p' }: { segments: Segment[]; as?: 'p' | 'span' }) {
   const w = T.wiki
   const Tag = as
@@ -86,15 +108,17 @@ export function Words({ segments, as = 'p' }: { segments: Segment[]; as?: 'p' | 
         s.kind === 'added' ? (
           <ins key={i}>
             <span class="sr-only">{w.added}:</span>
-            {s.text}
+            <Mentioned text={s.text} />
           </ins>
         ) : s.kind === 'removed' ? (
           <del key={i}>
             <span class="sr-only">{w.removed}:</span>
-            {s.text}
+            <Mentioned text={s.text} />
           </del>
         ) : (
-          <span key={i}>{s.text}</span>
+          <span key={i}>
+            <Mentioned text={s.text} />
+          </span>
         ),
       )}
     </Tag>
@@ -184,20 +208,20 @@ function DiffRows({ lines }: { lines: DiffLine[] }) {
           </p>
         ) : l.kind === 'same' ? (
           <p key={i} class="diff-line">
-            {l.text || '\u00a0'}
+            {l.text ? <Mentioned text={l.text} /> : '\u00a0'}
           </p>
         ) : l.kind === 'added' ? (
           <p key={i} class="diff-line">
             <ins class={l.text ? undefined : 'blank'}>
               <span class="sr-only">{w.added}:</span>
-              {l.text || '\u00a0'}
+              {l.text ? <Mentioned text={l.text} /> : '\u00a0'}
             </ins>
           </p>
         ) : (
           <p key={i} class="diff-line">
             <del class={l.text ? undefined : 'blank'}>
               <span class="sr-only">{w.removed}:</span>
-              {l.text || '\u00a0'}
+              {l.text ? <Mentioned text={l.text} /> : '\u00a0'}
             </del>
           </p>
         ),

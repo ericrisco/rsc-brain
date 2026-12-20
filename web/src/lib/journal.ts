@@ -17,11 +17,12 @@ export function byline(e: {
   ref: string | null
 }) {
   const ref = e.ref ? ` (${e.ref})` : ''
-  if (e.onBehalf) return `${e.author.name}${ref} on behalf of ${e.onBehalf.name}`
-  if (e.client === 'web') return `${e.author.name}, in the web`
+  const j = T.journal
+  if (e.onBehalf) return j.onBehalf(e.author.name, ref, e.onBehalf.name)
+  if (e.client === 'web') return j.inTheWeb(e.author.name)
   // The client as Activity and «Who read this» say it (one name everywhere).
   const client = clientLabel(e.client)
-  if (client) return `${client} of ${e.author.name}${ref}`
+  if (client) return j.clientOf(client, e.author.name, ref)
   return `${e.author.name}${ref}`
 }
 
@@ -197,9 +198,18 @@ export function sessionQuery(f: SessionFilters): Record<string, string> {
   for (const k of SESSION_FILTERS) {
     const v = (f[k] ?? '').trim()
     if (!v) continue
-    out[k] = k === 'uncompiled' ? '1' : v
+    out[k] = k === 'uncompiled' ? '1' : k === 'from' ? localDay(v) : k === 'to' ? localDay(v, true) : v
   }
   return out
+}
+
+// A day typed in a date field, as the instant it starts (or, with `end`, the last millisecond of it) where the person
+// is: the same days the times on screen are shown in, as the audit filters them (round 3). Anything else goes as typed.
+function localDay(ymd: string, end = false): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
+  if (!m) return ymd
+  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + (end ? 1 : 0))
+  return new Date(start.getTime() - (end ? 1 : 0)).toISOString()
 }
 
 // A later page of a list, added after what the first page holds (a fresh first page may already have it).
@@ -208,7 +218,8 @@ export function mergeById<T extends { id: string }>(first: T[], more: T[]): T[] 
   return [...first, ...more.filter((x) => !seen.has(x.id))]
 }
 
-// The day of an instant, for a date field (UTC, as every date of the web).
+// The day of a date-only value (a review date, an expiry), for its date field. Such a value is kept as midnight UTC of
+// its day and shown with T.day in UTC, so the field and the text agree wherever the person is.
 export const dayOf = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : '')
 
 // A draft of the journal, per person, brain and thing, in hex: a name made of letters could spell a word

@@ -908,7 +908,7 @@ describe('the updater: what a refusal and a way back that failed say (closing re
         "RSC_BRAIN_ROLLBACK_FROM='0.2.0'",
         "RSC_BRAIN_ROLLBACK_TO='0.3.0'",
         "RSC_BRAIN_ROLLBACK_COPY='rsc-brain-1-pre-update.rscb'",
-        `RSC_BRAIN_ROLLBACK_RESTORE='sh rsc-brain.sh restore --file rsc-brain-1-pre-update.rscb --confirm <the installation's name> --dir "${c.dir}"'`,
+        `RSC_BRAIN_ROLLBACK_RESTORE='sh rsc-brain.sh restore --file rsc-brain-1-pre-update.rscb --confirm rsc-brain --dir "${c.dir}"'`,
         '',
       ].join('\n'),
     )

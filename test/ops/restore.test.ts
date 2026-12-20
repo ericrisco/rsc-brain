@@ -781,6 +781,28 @@ describe('restore on PostgreSQL', { skip: skipPg }, () => {
       await empty.drop()
     }
   })
+
+  it('F34: the install name on this machine (--name of the launcher) confirms too; any other name does not', async () => {
+    const check = (confirm: string, installName?: string) =>
+      restore(source.db, {
+        file: copy,
+        key: TEST_SECRET,
+        targetSecret: TEST_SECRET,
+        keepKeys: false,
+        clock: source.clock,
+        confirm,
+        ...(installName === undefined ? {} : { installName }),
+        check: true,
+      })
+    await check('alex-brain', 'alex-brain')
+    await check('Test', 'alex-brain')
+    await assert.rejects(check('other-name', 'alex-brain'), (err: Error & { howToProceed?: string }) => {
+      assert.match(err.howToProceed ?? '', /"Test"/)
+      assert.match(err.howToProceed ?? '', /"alex-brain"/)
+      return true
+    })
+    await assert.rejects(check('alex-brain'), isCode('confirm_mismatch'))
+  })
 })
 
 // Review of PR #30 (blocker): rows go in by batches and a link to the same table is checked per statement, so a row

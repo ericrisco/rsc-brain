@@ -186,6 +186,20 @@ const ACTIONS = [
   'brain.archive',
 ]
 
+// Details as the server writes them (round 3, B10): the Spanish web must translate each.
+const AUDIT_DETAILS: Record<number, string> = {
+  1: 'from 127.0.0.1',
+  2: 'contributor, by invitation',
+  3: 'Claude Code (127.0.0.1:43123), write, all brains, later ones too',
+  4: 'Laptop, write, 1 brain',
+  6: 'Ci, read, 2 brains',
+  8: 'wrong password from 127.0.0.1',
+  9: 'contributor of growth',
+  10: 'Claude Code (127.0.0.1:43123 (this computer)), write, 1 brain',
+  14: 'web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091',
+  15: 'curator of growth, reader of support, administrator',
+}
+
 function seedAudit(s: AdminScen): Row[] {
   const people = s.accounts.length ? s.accounts : [{ id: 'acc_eric', name: 'Eric', email: '' }]
   const brains = s.brains.length ? s.brains.map((b) => b.slug) : ['growth']
@@ -208,7 +222,7 @@ function seedAudit(s: AdminScen): Row[] {
           : null,
       target: i === 7 ? '=HYPERLINK("http://evil.example")' : `t_${i}`,
       outcome: i % 17 === 0 ? 'denied' : 'ok',
-      detail: i % 13 === 5 ? '+1 from a formula' : `line ${i}`,
+      detail: i % 13 === 5 ? '+1 from a formula' : (AUDIT_DETAILS[i] ?? `line ${i}`),
     }
   })
 }
