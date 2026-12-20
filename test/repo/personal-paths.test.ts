@@ -51,6 +51,10 @@ describe('personal paths', () => {
       'home is /home/alice/rsc',
       'by ericrisco',
       'https://github.com/ericrisco/other-thing',
+      // The allowed addresses are taken out of a line, never the rest of it (round 2, tests lens).
+      'cd /Users/ericrisco/dev/rsc-brain',
+      'git clone https://github.com/ericrisco/rsc-brain.git /Users/someone/code/rsc-brain',
+      'npm i @ericrisco/rsc-brain --prefix /Volumes/DISK/dev',
     ])
       assert.equal(personalPaths(bad).length, 1, bad)
     for (const fine of [

@@ -278,6 +278,55 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     assert.equal(await reach(refreshed.json().access_token, 'later-two'), 404)
   })
 
+  it('round 2: an all-brains connection loses a brain the moment its membership goes, and everything when the account is removed', async () => {
+    const redirect = 'http://127.0.0.1:43132/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const verifier = randomBytes(40).toString('base64url')
+    const r = await consent(client, redirect, verifier, { brains: [], all: true, perm: 'write' })
+    const t = await exchange({
+      code: r.code,
+      code_verifier: verifier,
+      redirect_uri: redirect,
+      client_id: client,
+    })
+    assert.equal(t.status, 200, t.text)
+    const tok = t.json() as { access_token: string; refresh_token: string }
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'mid-session' })
+    const save = () =>
+      w.call(tok.access_token, 'POST', '/v1/brains/mid-session/entries', {
+        type: 'learning',
+        title: 'While connected',
+        content: 'Saved.',
+      })
+    assert.equal((await save()).status, 201)
+    // The membership goes while the connection is in use: the very next call is refused, as for a stranger.
+    const gone = await w.db.query(
+      "DELETE FROM memberships WHERE account_id = $1 AND brain_id = (SELECT id FROM brains WHERE slug = 'mid-session') RETURNING role",
+      [eric.id],
+    )
+    assert.equal(gone.length, 1)
+    assert.equal((await save()).status, 404)
+    assert.equal((await w.call(tok.access_token, 'GET', '/v1/brains/mid-session')).status, 404)
+    const listed = (await w.call(tok.access_token, 'GET', '/v1/brains')).body.brains as Array<{
+      slug: string
+    }>
+    assert.ok(!listed.some((b) => b.slug === 'mid-session'))
+    // The account is removed (deactivated): the connection reaches nothing, and its refresh token gives nothing.
+    await w.db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [eric.id])
+    try {
+      const refused = await w.call(tok.access_token, 'GET', '/v1/brains')
+      assert.equal(refused.status, 401, refused.text)
+      const refreshed = await form('/oauth/token', {
+        grant_type: 'refresh_token',
+        refresh_token: tok.refresh_token,
+        client_id: client,
+      })
+      assert.notEqual(refreshed.status, 200, refreshed.text)
+    } finally {
+      await w.db.query("UPDATE accounts SET status = 'active' WHERE id = $1", [eric.id])
+    }
+  })
+
   it('F19: the sign-in and consent pages speak Spanish when the web or the browser asks for it; the all-brains box is never ticked for the person', async () => {
     const redirect = 'http://127.0.0.1:43131/cb'
     const client = String((await register(redirect)).body.client_id)
