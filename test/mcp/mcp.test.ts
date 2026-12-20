@@ -448,7 +448,7 @@ describe('the MCP endpoint', { skip: skipPg }, () => {
       title: 'x',
       content: 'y',
     })
-    assert.match(theirs.text, /No brain with that name is available to you/)
+    assert.match(theirs.text, /No brain with that address or name is available to you/)
   })
 
   it('CA17 and CA19: an agent sees its proposals returned with the comment, and a replaced one as superseded', async () => {

@@ -71,8 +71,8 @@ describe('what a state says', () => {
       new ApiError(
         404,
         'brain_not_found',
-        'No brain with that name is available to you.',
-        'Check the name with GET /v1/brains, or ask a curator of that brain to add you.',
+        'No brain with that address or name is available to you.',
+        'Check the address with GET /v1/brains, or ask a curator of that brain to add you.',
       ),
     )
     assert.equal(v.kind, 'forbidden')

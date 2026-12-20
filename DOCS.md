@@ -350,6 +350,8 @@ ports»): an installation on one of them answers `curl` but not the web, the bri
 
 ## Using the web
 
+[En español](docs/es/usar-la-web.md)
+
 A short guide for curators and anyone who works with the web rather than with an agent. The side bar's
 **What the words mean** says what each word is, in one screen.
 
@@ -359,12 +361,14 @@ A short guide for curators and anyone who works with the web rather than with an
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
 - **Wiki** is the compiled knowledge: the map of pages, the decisions, the log and the graph. **New page**
-  writes a page by hand: a curator's goes straight into the wiki, a contributor's goes as a proposal. Each page
-  keeps its history; a curator can protect it.
+  writes a page by hand. A curator's goes straight into the wiki. A contributor's goes in as a proposal: in a
+  brain that applies changes at once (the default) it is in the wiki at once and waits in the curators' Review
+  later; with Ask first it waits in Proposals. Each page keeps its history; a curator can protect it.
 - **Proposals** are changes that are not in the wiki yet. A curator approves them, all or by parts, or returns
   them with a comment.
-- **Review later** holds what agents already changed in a brain that applies changes at once. A curator keeps
-  each change or undoes it, whole or by parts.
+- **Review later** (curators) holds what agents, and contributors from the web, already changed in a brain that
+  applies changes at once. A curator keeps each change or undoes it, whole or by parts. Only a curator's own
+  changes from the web count as reviewed when written.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
 - **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
@@ -506,6 +510,9 @@ default: with it, the connection reaches every brain the person is a member of, 
 their role in each. Without it, a brain created after connecting needs a new sign-in: `claude mcp login rsc-brain`
 (the overview of a new brain says so).
 
+The standard sign-in never creates brains: `brain_create` needs a personal token from the profile, even for a
+person allowed to create brains. So a curator signed in with read + write sees 24 tools, and 25 only with a token.
+
 - An access key lasts an hour. The refresh token changes on every use, and using an old one again
   ends the connection.
 - A connection ends after 90 days without use, or a year in all. Connections show in the profile
@@ -531,7 +538,8 @@ works, never save secrets, close with a summary.
   - `brain_write`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to the wiki.
 
   So a read key sees 14 (15 for a curator), a read + write key 23 (24 for a curator, 25 when the person may
-  also create brains), and all 29 only with the wiki write permission.
+  also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
+  29 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -545,7 +553,10 @@ works, never save secrets, close with a summary.
   and results.
 - Curators link repositories to their brain, so an agent finds it with `brain_resolve`. A repository with no
   remote (or a plain folder) cannot be matched: put a `.rsc-brain` file at its root with the brain's address
-  (`growth`), and `brain_resolve` and the start hook use it.
+  (`growth`), and `brain_resolve` and the start hook use it. The file counts only when the repository has no
+  remote; with one, the linked remote decides, so a file someone committed cannot send an agent elsewhere.
+- `brain_resolve` takes a brain by its address (`growth`, any case) or, when only one of your brains has it, by
+  its name (`Growth`). The error for an unknown one says "address", as here.
 
 Large proposal reviews are returned in bounded parts, including when a single operation is large.
 `brain_review` and `GET /v1/proposals/:id/review` return `reviewChunk` instead of a cut reply:

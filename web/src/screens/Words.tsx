@@ -3,8 +3,6 @@
 // the side bar and from the keyboard help, in both languages.
 import { T } from '../text.ts'
 
-export const WEB_GUIDE = 'https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#using-the-web'
-
 export function Words() {
   const w = T.words
   return (
@@ -22,7 +20,7 @@ export function Words() {
         ))}
       </dl>
       <p>
-        <a href={WEB_GUIDE} target="_blank" rel="noreferrer">
+        <a href={T.guides.web} target="_blank" rel="noreferrer">
           {w.guide} →
         </a>
       </p>

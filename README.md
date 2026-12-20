@@ -204,7 +204,8 @@ Then ask your agent: *"What does this brain know about X?"* At the end of the se
 
 The sign-in shares the brains you tick. Tick **All my brains, including ones I create or join later** to not sign in
 again when a new brain appears; otherwise run `claude mcp login rsc-brain` after creating one. A repository with no
-remote finds its brain through a `.rsc-brain` file at its root holding the brain's address.
+remote finds its brain through a `.rsc-brain` file at its root holding the brain's address (the file counts only
+when there is no remote).
 
 > **Tokens kept out of shared files, the bridge, and the Claude Code reminder hooks: [Connect your agent →](DOCS.md#connect-your-agent)**
 
@@ -217,7 +218,8 @@ remote finds its brain through a `.rsc-brain` file at its root holding the brain
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
 save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 14 to read
 for every key; 23 with read + write (24 for a curator, who also sees `brain_changes`; 25 when the person may create
-brains); all 29 only when a curator let the key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
+brains and uses a personal token: the standard sign-in never creates brains); all 29 only when a curator let the
+key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
 | --- | --- |
@@ -229,7 +231,7 @@ brains); all 29 only when a curator let the key write to the wiki. [The rule, to
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |
 | Review what applied | `brain_changes` · `brain_undo` (with the permission) |
 | Decide proposals | `brain_review` · `brain_decide` (with the permission) |
-| Make a new brain | `brain_create` |
+| Make a new brain | `brain_create` (with a personal token) |
 
 **A useful entry is specific.** What was decided and why, what was tried and failed, the fact and where it came
 from, with a topic (`billing/stripe`) so the next save on the same subject revises it instead of repeating it.

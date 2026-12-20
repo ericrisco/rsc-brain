@@ -1569,8 +1569,8 @@
     "Start it first.": "Inicia primero la configuración.",
     "Something went wrong.": "Se ha producido un error.",
     "Try again; if it keeps failing, give the reference to an administrator.": "Vuelve a intentarlo. Si sigue fallando, comunica la referencia a un administrador.",
-    "No brain with that name is available to you.": "No tienes acceso a ningún cerebro con ese nombre.",
-    "Check the name with GET /v1/brains, or ask a curator of that brain to add you.": "Comprueba el nombre en la lista de cerebros o pide a un curador que te añada.",
+    "No brain with that address or name is available to you.": "No tienes acceso a ningún cerebro con esa dirección o ese nombre.",
+    "Check the address with GET /v1/brains, or ask a curator of that brain to add you.": "Comprueba la dirección en la lista de cerebros o pide a un curador que te añada.",
     "An account name has 1 to 80 characters.": "El nombre de la cuenta debe tener entre 1 y 80 caracteres.",
     "Shorten the name.": "Acorta el nombre.",
     "A person needs a valid email.": "Introduce una dirección de correo válida para esta persona.",
@@ -1936,7 +1936,9 @@
     "entries not compiled yet": "entradas sin compilar todavía",
     "Only with entries not compiled yet": "Solo con entradas sin compilar todavía",
     "That is a folder on your machine. Give the remote of the repository instead. A repository with no remote: write this brain's address in a file .rsc-brain at its root, and agents find it from there.": "Eso es una carpeta de tu máquina. Da en su lugar el remoto del repositorio. Si un repositorio no tiene remoto, escribe la dirección de este cerebro en un archivo .rsc-brain en su raíz y los agentes lo encontrarán desde ahí.",
-    "That is a folder on your machine. Give the remote of the repository instead.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio."
+    "That is a folder on your machine. Give the remote of the repository instead.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio.",
+    "https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#using-the-web": "https://github.com/ericrisco/rsc-brain/blob/main/docs/es/usar-la-web.md",
+    "https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#from-this-machine-to-a-server": "https://github.com/ericrisco/rsc-brain/blob/main/docs/es/usar-la-web.md#de-esta-máquina-a-un-servidor"
   },
   "functions": {
     "shell.yourRole": {

@@ -44,8 +44,8 @@ export const brainNotFound = () =>
   new AppError(
     404,
     'brain_not_found',
-    'No brain with that name is available to you.',
-    'Check the name with GET /v1/brains, or ask a curator of that brain to add you.',
+    'No brain with that address or name is available to you.',
+    'Check the address with GET /v1/brains, or ask a curator of that brain to add you.',
   )
 
 // The person is a member of the brain, but the key or connection their agent uses was not given it (e2e Alex B01):

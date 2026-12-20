@@ -24,6 +24,11 @@ test.describe('invite', () => {
     await page.getByRole('button', { name: 'Spanish' }).click()
     await page.keyboard.press('Escape')
     await expect(warn).toContainText('Esta instalación solo funciona en esta máquina')
+    // B07: in Spanish the link opens the Spanish guide.
+    await expect(warn.getByRole('link')).toHaveAttribute(
+      'href',
+      /docs\/es\/usar-la-web\.md#de-esta-máquina-a-un-servidor$/,
+    )
   })
 
   test('F37: on a server with a domain, no such warning', async ({ page, context, baseURL }) => {

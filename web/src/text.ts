@@ -164,6 +164,11 @@ function localized<T>(value: T, path = ''): T {
 // Every word of the web, in one place. Screens import from here; they do not hold sentences of their own.
 const english = {
   product: 'rsc-brain',
+  // The guides the web links to, in the reader's language (e2e Alex B07): Spanish has its own page.
+  guides: {
+    web: 'https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#using-the-web',
+    server: 'https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#from-this-machine-to-a-server',
+  },
   brandFallback: 'rsc-brain',
   skip: 'Skip to content',
 
