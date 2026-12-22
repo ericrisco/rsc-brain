@@ -2,15 +2,17 @@
 // — a proposal applied at once, a key's direct write, a key's decision on parts that waited — is recorded as one change
 // with its parts, one per page it touched, and what each page was before (the snapshot of the one writer of pages).
 // Its pages stay «unreviewed» while their revision is past the last one a person saw (pages.reviewed_revision).
-import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
+import { createHash } from 'node:crypto'
+import { denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { allow, type Brain, type Ctx, inBrain, personInWeb, reviewedAsWritten } from '../context.ts'
+import { allow, type Brain, type Ctx, inBrain, reviewedAsWritten } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
+import { AWAITING } from './agent-reviews.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import type { Op, Source } from './model.ts'
-import { bodyDiff, dependencies } from './review.ts'
+import { bodyDiff, dependencies, wikiPurges } from './review.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A page is unreviewed while a change no person saw left it at a newer revision (CA-A9).
@@ -173,8 +175,16 @@ export async function teach(
   )
 }
 
-export type ChangeState = 'pending_review' | 'kept' | 'undone' | 'partly_undone'
-export const CHANGE_STATES: readonly ChangeState[] = ['pending_review', 'kept', 'undone', 'partly_undone']
+// «kept» is a person's; what a key kept has a state of its own, so one is never listed or counted as the other (spec
+// rsc-brain-agent-review).
+export type ChangeState = 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
+export const CHANGE_STATES: readonly ChangeState[] = [
+  'pending_review',
+  'kept',
+  'kept_by_agent',
+  'undone',
+  'partly_undone',
+]
 
 export type ChangeView = {
   id: string
@@ -193,12 +203,17 @@ export type ChangeView = {
   // Why it was undone, and the correction that became (usability T1, M5); null otherwise or once purged.
   comment: string | null
   correction: string | null
+  // The agent that kept it: whose key, its name then, why (null once purged) and when. It stays as history when a person
+  // reviews the change later or undoes it; null when no agent did.
+  agentReview: {
+    account: { id: string; name: string }
+    keyName: string
+    reason: string | null
+    at: string
+  } | null
 }
 
-// The states still awaiting a person: a change partly undone waits until it is kept or wholly undone (usability T1, B2).
-export const AWAITING: readonly ChangeState[] = ['pending_review', 'partly_undone']
-
-const VIEW = `SELECT c.*, a.name AS actor_name, coalesce(p.title, l.summary) AS title,
+const VIEW = `SELECT c.*, a.name AS actor_name, ra.name AS agent_reviewed_name, coalesce(p.title, l.summary) AS title,
        (SELECT count(*)::int FROM wiki_change_parts x WHERE x.change_id = c.id) AS part_count,
        (SELECT coalesce(json_agg(json_build_object('address', pg.address,
                  'op', coalesce(po.op->>'op', CASE WHEN x.created THEN 'create' END)) ORDER BY x.part), '[]')
@@ -206,6 +221,7 @@ const VIEW = `SELECT c.*, a.name AS actor_name, coalesce(p.title, l.summary) AS 
           LEFT JOIN proposal_ops po ON po.proposal_id = c.proposal_id AND po.idx = x.op_index
          WHERE x.change_id = c.id) AS touched
   FROM wiki_changes c JOIN accounts a ON a.id = c.actor_id JOIN wiki_log l ON l.id = c.log_id
+  LEFT JOIN accounts ra ON ra.id = c.agent_reviewed_by
   LEFT JOIN proposals p ON p.id = c.proposal_id`
 
 const viewOf = (r: Row): ChangeView => ({
@@ -223,6 +239,15 @@ const viewOf = (r: Row): ChangeView => ({
   pages: (r.touched as { address: string; op: string | null }[]) ?? [],
   comment: r.comment == null ? null : String(r.comment),
   correction: r.correction_id == null ? null : String(r.correction_id),
+  agentReview:
+    r.agent_reviewed_at == null
+      ? null
+      : {
+          account: { id: String(r.agent_reviewed_by), name: String(r.agent_reviewed_name) },
+          keyName: String(r.agent_reviewed_key),
+          reason: r.agent_reviewed_reason == null ? null : String(r.agent_reviewed_reason),
+          at: (r.agent_reviewed_at as Date).toISOString(),
+        },
 })
 
 // Who sees «Review later» (plan §2.5): the curators, in the web and through their keys, and the keys a curator let write
@@ -421,43 +446,40 @@ export async function viewOfChange(db: Db, id: string): Promise<ChangeView> {
   return viewOf((await db.one(`${VIEW} WHERE c.id = $1`, [id])) as Row)
 }
 
-export async function getChange(ctx: Ctx, id: string): Promise<{ change: ChangeView; parts: ChangePart[] }> {
-  const { row, brain, role } = await changeOf(ctx, id)
-  await mayRead(ctx, brain, role)
-  const view = (await ctx.db.one(`${VIEW} WHERE c.id = $1`, [id])) as Row
+// Everything that, if it changed, changes what is kept: the state of the change and of its parts, each page as it is now
+// (its revision, addresses, status and links out) and the purges of the wiki. A link into a page from elsewhere is a
+// change of the page it comes from, not of this one.
+export async function changeFingerprint(db: Db, row: Row): Promise<string> {
+  const now = await db.one<{ state: string }>('SELECT state FROM wiki_changes WHERE id = $1', [row.id])
+  const parts = await db.query(
+    `SELECT x.part, x.state, x.page_id, p.revision, p.address
+       FROM wiki_change_parts x JOIN pages p ON p.id = x.page_id WHERE x.change_id = $1 ORDER BY x.part`,
+    [row.id],
+  )
+  const seen: unknown[] = []
+  for (const x of parts)
+    seen.push([x.part, x.state, x.page_id, x.revision, x.address, await afterState(db, String(x.page_id))])
+  const purges = await wikiPurges(db, String(row.brain_id))
+  return createHash('sha256')
+    .update(JSON.stringify({ id: row.id, state: now?.state, purges, parts: seen }))
+    .digest('hex')
+}
+
+export type ChangeDetail = { change: ChangeView; parts: ChangePart[]; fingerprint: string }
+
+// The change as it is read. The fingerprint comes first: whatever changes while the rest is read leaves it old, and
+// keeping with it is refused, never the other way round.
+export async function changeDetail(db: Db, row: Row): Promise<ChangeDetail> {
+  const fingerprint = await changeFingerprint(db, row)
   return {
-    change: viewOf(view),
-    parts: (await partsOf(ctx.db, row)).map(({ pageId: _p, opIndex: _o, ...p }) => p),
+    change: await viewOfChange(db, String(row.id)),
+    parts: (await partsOf(db, row)).map(({ pageId: _p, opIndex: _o, ...p }) => p),
+    fingerprint,
   }
 }
 
-// Keep (spec A2): a person curator, in the web, has seen the change. Its pages count as reviewed up to the revision that
-// change left in each (a later change no person saw keeps its mark). Keeping again changes nothing.
-export async function keepChange(ctx: Ctx, id: string): Promise<{ change: ChangeView }> {
-  return ctx.db.tx(async (db) => {
-    const c = { ...ctx, db }
-    const { row, brain, role } = await changeOf(c, id, true)
-    if (!personInWeb(c))
-      throw new AppError(
-        403,
-        'web_only',
-        'Keep is a person’s, in the web.',
-        'Open «Review later» in the rsc-brain web, signed in as a curator. A key may undo a change with the permission to write to the wiki, not keep it.',
-      )
-    await allow(c, 'wiki.decide', { role: role as 'curator', brainStatus: brain.status }, brain.id)
-    if (row.state === 'undone')
-      throw conflict('already_undone', 'This change was undone; there is nothing to keep.', 'Nothing to do.')
-    if (row.state !== 'kept') {
-      await db.query(
-        `UPDATE pages p SET reviewed_revision = greatest(p.reviewed_revision, x.revision_after)
-           FROM wiki_change_parts x WHERE x.change_id = $1 AND x.state = 'applied' AND p.id = x.page_id`,
-        [id],
-      )
-      await db.query(
-        "UPDATE wiki_changes SET state = 'kept', decided_by = $2, decided_at = $3 WHERE id = $1",
-        [id, ctx.who.accountId, ctx.clock()],
-      )
-    }
-    return { change: viewOf((await db.one(`${VIEW} WHERE c.id = $1`, [id])) as Row) }
-  })
+export async function getChange(ctx: Ctx, id: string): Promise<ChangeDetail> {
+  const { row, brain, role } = await changeOf(ctx, id)
+  await mayRead(ctx, brain, role)
+  return changeDetail(ctx.db, row)
 }

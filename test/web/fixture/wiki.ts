@@ -100,6 +100,8 @@ export type FxChange = {
   answers?: Map<string, Answer>
   comment?: string | null
   correction?: string | null
+  // What a key kept (spec rsc-brain-agent-review): whose, which, why and when.
+  agentReview?: { account: Who; keyName: string; reason: string | null; at: string }
 }
 export type Who = { id: string; name: string }
 
@@ -1073,7 +1075,7 @@ function seededChanges(): FxChange[] {
 }
 
 function changeView(w: Wiki, c: FxChange) {
-  const { parts, answers: _a, comment, correction, ...rest } = c
+  const { parts, answers: _a, comment, correction, agentReview, ...rest } = c
   return {
     ...rest,
     parts: parts.length,
@@ -1083,6 +1085,7 @@ function changeView(w: Wiki, c: FxChange) {
     }),
     comment: comment ?? null,
     correction: correction ?? null,
+    agentReview: agentReview ?? null,
   }
 }
 const AWAITING = ['pending_review', 'partly_undone']
@@ -1183,7 +1186,8 @@ export function changeOf(w: Wiki, id: string): Answer {
       operation: x.operation ?? null,
     }
   })
-  return { status: 200, body: { change: changeView(w, c), parts } }
+  const fingerprint = `fx-${c.id}-${c.state}-${parts.map((x) => x.state).join('-')}`
+  return { status: 200, body: { change: changeView(w, c), parts, fingerprint } }
 }
 
 export function keepChange(w: Wiki, id: string, who: Who, curator: boolean): Answer {

@@ -6,13 +6,7 @@
 import { invalid } from '../../core/errors.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
 import { limitOf } from '../../domain/listing.ts'
-import {
-  CHANGE_STATES,
-  type ChangeState,
-  getChange,
-  keepChange,
-  listChanges,
-} from '../../domain/wiki/changes.ts'
+import { CHANGE_STATES, type ChangeState, getChange, listChanges } from '../../domain/wiki/changes.ts'
 import { setDebate } from '../../domain/wiki/debates.ts'
 import { approveProposal, returnProposal, reviewProposal } from '../../domain/wiki/decide.ts'
 import {
@@ -23,6 +17,7 @@ import {
   type SettingsField,
   setWikiSettings,
 } from '../../domain/wiki/direct.ts'
+import { keepChange } from '../../domain/wiki/keep.ts'
 import type { WriteMode } from '../../domain/wiki/pages.ts'
 import { setProtection } from '../../domain/wiki/protect.ts'
 import { purgePageRevisions, purgeProposal } from '../../domain/wiki/purge.ts'
@@ -53,7 +48,8 @@ function sinceOf(v: string | null): string | undefined {
 }
 
 export const decideRoutes: Route[] = [
-  // «Review later» (spec learning-memory A2): what agents changed, oldest first; the detail; Keep (a person, in the web).
+  // «Review later» (spec learning-memory A2): what agents changed, oldest first; the detail; Keep (a person, in
+  // the web; or a key that may write to the wiki, with what it read and why: spec rsc-brain-agent-review).
   route('GET /v1/brains/:slug/wiki/changes', async (r) => ({
     body: await listChanges(
       ctxOf(r),
@@ -72,9 +68,20 @@ export const decideRoutes: Route[] = [
   route('GET /v1/wiki/changes/:id', async (r) => ({
     body: await getChange(ctxOf(r), r.params.id as string),
   })),
-  route('POST /v1/wiki/changes/:id/keep', async (r) => ({
-    body: await keepChange(ctxOf(r), r.params.id as string),
-  })),
+  route('POST /v1/wiki/changes/:id/keep', async (r) => {
+    const b = obj(r.body ?? {})
+    return {
+      body: await keepChange(
+        ctxOf(r),
+        r.params.id as string,
+        compact({
+          fingerprint: str(b, 'fingerprint', { max: 64 }),
+          reason: str(b, 'reason'),
+          requestKey: str(b, 'requestKey', { max: 200 }),
+        }),
+      ),
+    }
+  }),
   // Undo (spec learning-memory A2): whole or by parts, with a comment that teaches, over a conflict only when told.
   route('POST /v1/wiki/changes/:id/undo', async (r) => {
     const b = obj(r.body)

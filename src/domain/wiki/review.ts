@@ -42,7 +42,8 @@ export function uses(o: Op): string[] {
   if (o.op === 'move' || o.op === 'link' || o.op === 'unlink') out.push(o.to)
   if (o.op === 'status' && o.supersededBy) out.push(o.supersededBy)
   if (o.op === 'merge') out.push(o.from)
-  if (o.op === 'create') for (const l of o.links) out.push(l.to)
+  // A purged operation keeps only its kind and address (purge.ts scrubOp).
+  if (o.op === 'create') for (const l of o.links ?? []) out.push(l.to)
   return out
 }
 

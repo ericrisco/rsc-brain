@@ -267,6 +267,10 @@ export const ERROR_STATUS: Record<string, number> = {
   // «Review later» and the protect switch (spec learning-memory A2, A4): an undo over pages written since; keeping
   // an undone change; protecting with a key.
   undo_conflict: 409,
+  // A key keeping a change (spec rsc-brain-agent-review): its own account's; not as it was read; kept already.
+  own_change: 403,
+  change_changed: 409,
+  already_kept: 409,
   already_undone: 409,
   protect_web_only: 403,
   // An undo over a revision purged since; approving a part whose dependency was undone; deciding a part that does not

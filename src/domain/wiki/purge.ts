@@ -50,7 +50,7 @@ const TARGETS: Target[] = [
   {
     table: 'pages',
     scope: 'brain_id = $1',
-    text: { title: 260, summary: 400, body: 120_000 },
+    text: { title: 260, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
     arrays: ['tags'],
     json: [],
   },
@@ -83,8 +83,14 @@ const TARGETS: Target[] = [
     json: ['op'],
   },
   { table: 'wiki_log', scope: 'brain_id = $1', text: { summary: 500, reason: null }, arrays: [], json: [] },
-  // The comment of an undo (spec learning-memory A2; plan §8.3 H4).
-  { table: 'wiki_changes', scope: 'brain_id = $1', text: { comment: null }, arrays: [], json: [] },
+  // The comment of an undo (spec learning-memory A2; plan §8.3 H4), and why an agent kept the change.
+  {
+    table: 'wiki_changes',
+    scope: 'brain_id = $1',
+    text: { comment: null, agent_reviewed_reason: 2600 },
+    arrays: [],
+    json: [],
+  },
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',
@@ -502,9 +508,17 @@ export async function purgeProposal(
              OR id IN (SELECT c.undo_log_id FROM wiki_changes c WHERE c.proposal_id = $1)`,
         [id],
       )
-      await db.query('UPDATE wiki_changes SET comment = NULL, correction_id = NULL WHERE proposal_id = $1', [
-        id,
-      ])
+      // Why an agent kept what it applied may quote it: from the change, and from the pages it reviewed with it.
+      await db.query(
+        `UPDATE pages p SET agent_reviewed_reason = NULL FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id
+          WHERE c.proposal_id = $1 AND p.id = x.page_id AND p.agent_reviewed_revision = x.revision_after`,
+        [id],
+      )
+      await db.query(
+        `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL
+          WHERE proposal_id = $1`,
+        [id],
+      )
       // The revisions an undo of it made keep the comment as their reason.
       await db.query("UPDATE page_revisions SET reason = NULL WHERE proposal_id = $1 AND kind = 'undo'", [id])
       // The corrections a return left in the journal quote it: they go too.

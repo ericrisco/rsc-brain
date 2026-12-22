@@ -503,7 +503,9 @@ const CHANGE = obj({
   proposalId: nul(s('The proposal it applied, if any.')),
   title: s('What it changed.'),
   parts: n('How many pages it touched.'),
-  state: s('pending_review, kept, undone or partly_undone (a partly undone change still awaits review).'),
+  state: s(
+    'pending_review, kept (a person did), kept_by_agent (a key did, and no person yet), undone or partly_undone (a partly undone change still awaits review).',
+  ),
   decidedBy: nul(s('Who kept or undid it.')),
   decidedAt: nul(DATE),
   pages: list(
@@ -515,6 +517,14 @@ const CHANGE = obj({
   ),
   comment: nul(s('Why it was undone; null otherwise, or once its proposal was purged.')),
   correction: nul(s('The correction (an entry id) the comment of its undo became.')),
+  agentReview: nul(
+    obj({
+      account: obj({ id: s('Whose key it was.'), name: s('Its name.') }),
+      keyName: s('The key, by its name then.'),
+      reason: nul(s('Why it kept it; null once purged.')),
+      at: DATE,
+    }),
+  ),
 })
 
 const INBOX = obj(
@@ -1967,7 +1977,7 @@ const HAND: Record<string, Op> = {
       '«Review later» (spec learning-memory A2): the changes to the wiki a person in the web did not make, oldest first, with who, which key, from which session or run and how many parts. For the curators of the brain and the keys with the permission to write to its wiki (403 otherwise).',
     query: {
       state:
-        'pending_review (the default: awaiting review, partly undone changes included), kept, undone, partly_undone, or all.',
+        'pending_review (the default: awaiting review, partly undone changes included), kept (by a person), kept_by_agent (by a key, and by no person yet), undone, partly_undone, or all.',
       since: 'Only changes made from this date and time on (ISO 8601).',
       cursor: 'The next page.',
       limit: 'How many (1–200).',
@@ -1976,9 +1986,10 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
-      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, and the difference of the body ("purged" when a revision was purged).',
+      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, and the difference of the body ("purged" when a revision was purged). A key that keeps it sends back its "fingerprint".',
     reply: obj({
       change: CHANGE,
+      fingerprint: s('What was read: the change, its parts and the pages it touched, as they are now.'),
       parts: list(
         obj({
           part: n('Its number.'),
@@ -2009,7 +2020,15 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/wiki/changes/{id}/keep': {
     summary:
-      'Keep a change (curators, in the rsc-brain web): its pages count as reviewed up to the revisions it left. Keeping again changes nothing. 403 web_only with a key; 409 already_undone for an undone change.',
+      'Keep a change. A curator in the web sends nothing: its pages count as reviewed by a person up to the revisions it left, over an agent’s review too, and keeping again changes nothing. A key with the permission to write to the wiki (403 web_only without it) sends the "fingerprint" of the change it read and a "reason": the change becomes kept_by_agent and its pages count as reviewed by an agent, never by a person. 403 own_change when the change was made or proposed by the account of the key, through any key, or for the person the key acts for; 409 change_changed when the change or a page it touched is not as it was read, with what is there now in "current"; 409 already_kept; 409 already_undone for an undone change.',
+    body: obj(
+      {
+        fingerprint: s('Required from a key: the "fingerprint" of the change it read.'),
+        reason: s('Required from a key: why it keeps it (1–2000 characters).'),
+        requestKey: s('Any unique text: a retry with it returns the same answer.'),
+      },
+      ['fingerprint', 'reason', 'requestKey'],
+    ),
     reply: obj({ change: CHANGE }),
   },
   'POST /v1/wiki/changes/{id}/undo': {
