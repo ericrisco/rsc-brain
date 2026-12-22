@@ -4,9 +4,10 @@
 // And the two waits that have an end: for the turn, and for a free connection.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import pg from 'pg'
 import { denied } from '../../src/core/errors.ts'
 import { makeLog } from '../../src/core/log.ts'
-import { openPool } from '../../src/db/db.ts'
+import { CONNECTION_WAIT_MS, openPool } from '../../src/db/db.ts'
 import { forgetEntry } from '../../src/domain/curation.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { foldTrail } from '../../src/domain/trail.ts'
@@ -270,6 +271,56 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
     }
     assert.equal((await w.db.one("SELECT count(*)::int AS n FROM proposals WHERE title = 'Late'"))?.n, 0)
     assert.equal((await w.callWeb(coleWeb, 'GET', '/v1/brains/ar')).status, 200)
+  })
+})
+
+describe('the waits have an end', { skip: skipPg }, () => {
+  let w: World
+  before(async () => {
+    w = await world()
+  })
+  after(async () => w.close())
+
+  // DOCS.md says both: 15 seconds for the turn, 20 for a connection.
+  it('as they are documented, and a pool opened without saying one has it', async () => {
+    assert.deepEqual([TURN.waitMs, CONNECTION_WAIT_MS], [15_000, 20_000])
+    const Real = pg.Pool
+    const waits: unknown[] = []
+    pg.Pool = class extends Real {
+      constructor(o?: pg.PoolConfig) {
+        super(o)
+        waits.push(o?.connectionTimeoutMillis)
+      }
+    } as typeof pg.Pool
+    try {
+      await openPool(w.url).close()
+      await openPool(w.url, { waitMs: 300 }).close()
+    } finally {
+      pg.Pool = Real
+    }
+    assert.deepEqual(waits, [CONNECTION_WAIT_MS, 300])
+  })
+
+  it('the one for the turn ends with its transaction: whoever takes the connection next has none', async () => {
+    const db = openPool(w.url, { max: 1, strict: true })
+    const limit = async (d: { one: typeof db.one }) => (await d.one('SHOW lock_timeout'))?.lock_timeout
+    try {
+      const was = await limit(db)
+      const inside = await db.tx(async (tx) => {
+        await wikiTurn(tx, 'brn_none')
+        return limit(tx)
+      })
+      assert.deepEqual([inside, await limit(db)], ['15s', was])
+      await assert.rejects(() =>
+        db.tx(async (tx) => {
+          await wikiTurn(tx, 'brn_none')
+          throw new Error('no')
+        }),
+      )
+      assert.equal(await limit(db), was)
+    } finally {
+      await db.close()
+    }
   })
 })
 

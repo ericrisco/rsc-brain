@@ -309,13 +309,53 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
         [`chg_${i}`, created, before, after, undone],
       )
     }
+    // Purges of the last revision: of the last two at once, and of the last one and then the one before.
+    for (const [page, two, three] of [
+      ['pg_b', 1, 1],
+      ['pg_c', 2, 1],
+    ] as const) {
+      await t.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, revision, created_at, updated_at)
+         VALUES ($2, 'brn_a', $2, 'topic', 'A', 3, $1, $1)`,
+        [now, page],
+      )
+      for (const [n, purged] of [
+        [1, null],
+        [2, two],
+        [3, three],
+      ] as const)
+        await t.db.query(
+          `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
+             kind, author_id, credential_id, created_at, purged_at, purged_by, purged_reason)
+           VALUES ($1, $2, $1, 'topic', 'A', '', '', '{}', 'current', '[]', '[]', 'direct', 'acc_p', 'crd_x', $3::timestamptz,
+             $3::timestamptz + make_interval(hours => $4::int), $5, $6)`,
+          [page, n, now, purged, purged && 'acc_p', purged && 'R'],
+        )
+    }
     await migrate(t.db)
   })
   after(async () => t.drop())
 
+  it('a purge of the last revision put back the last one that stayed, not one purged with it', async () => {
+    const r = await t.db.query(
+      "SELECT page_id, restores FROM page_revisions WHERE page_id IN ('pg_b', 'pg_c') ORDER BY page_id, revision",
+    )
+    assert.deepEqual(
+      r.map((x) => [x.page_id, x.restores]),
+      [
+        ['pg_b', null],
+        ['pg_b', null],
+        ['pg_b', 1],
+        ['pg_c', null],
+        ['pg_c', null],
+        ['pg_c', 2],
+      ],
+    )
+  })
+
   it('those of before say it too; what puts nothing back says nothing', async () => {
     const r = await t.db.query(
-      'SELECT revision, restores FROM page_revisions WHERE revision BETWEEN 1 AND 6 ORDER BY revision',
+      "SELECT revision, restores FROM page_revisions WHERE page_id = 'pg_a' AND revision BETWEEN 1 AND 6 ORDER BY revision",
     )
     assert.deepEqual(
       r.map((x) => x.restores),
@@ -325,7 +365,7 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
 
   it('odd history never stops the update: what is no earlier revision says nothing', async () => {
     const r = await t.db.query(
-      'SELECT revision, restores FROM page_revisions WHERE revision NOT BETWEEN 1 AND 6 ORDER BY revision',
+      "SELECT revision, restores FROM page_revisions WHERE page_id = 'pg_a' AND revision NOT BETWEEN 1 AND 6 ORDER BY revision",
     )
     assert.deepEqual(
       r.map((x) => [x.revision, x.restores]),
@@ -338,5 +378,81 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
       await assert.rejects(() =>
         t.db.query('UPDATE page_revisions SET restores = $1 WHERE revision = 6', [n]),
       )
+  })
+})
+
+// Migration 0040 (spec rsc-brain-agent-review): the activity of before did not say which proposal an undo was of. It is
+// told by the line of the log nearest to it with its words; nothing else of the same account gets a proposal.
+describe('schema 0040: the activity of an undo, and what is near it', { skip: skipPg }, () => {
+  let t: TestDb
+  const at = (seconds: number) => new Date(Date.parse('2026-12-22T10:00:00Z') + seconds * 1000)
+  before(async () => {
+    t = await freshDatabase()
+    const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
+    const until = [...files, ...STEPS.map((x) => x.id)].filter((id) => id < '0040').sort()
+    await migrate(t.db, MIGRATIONS_DIR, { until })
+    const q = (sql: string, ...p: unknown[]) => t.db.query(sql, p)
+    await q(
+      "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', $1)",
+      at(0),
+    )
+    await q(
+      "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', $1, $1)",
+      at(0),
+    )
+    const log = (id: string, s: number, kind: string, summary: string, change: string | null = null) =>
+      q(
+        `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, change_id) VALUES ($1, 'brn_a', $2, 'acc_p', $3, $4, $5)`,
+        id,
+        at(s),
+        kind,
+        summary,
+        change,
+      )
+    const event = (s: number, label: string) =>
+      q(
+        "INSERT INTO events (brain_id, at, kind, account_id, label) VALUES ('brn_a', $1, 'wiki.changed', 'acc_p', $2)",
+        at(s),
+        label,
+      )
+    // Two proposals with one title, undone in the web 5 seconds apart, and between them something written directly.
+    for (const [n, s] of [
+      [1, 100],
+      [2, 105],
+    ] as const) {
+      await q(
+        `INSERT INTO proposals (id, brain_id, title, author_id, credential_id, status, created_at)
+         VALUES ($1, 'brn_a', 'The same', 'acc_p', 'crd_x', 'approved', $2)`,
+        `prp_${n}`,
+        at(n),
+      )
+      await log(`wlg_${n}`, n, 'proposal', 'The same')
+      await q(
+        `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, created_at)
+         VALUES ($1, 'brn_a', $2, $3, 'acc_p', 'crd_x', $4)`,
+        `chg_${n}`,
+        `wlg_${n}`,
+        `prp_${n}`,
+        at(n),
+      )
+      await log(`wlg_u${n}`, s, 'undo', 'Undone: The same', `chg_${n}`)
+      await event(s, 'Undone: The same')
+    }
+    await log('wlg_d', 101, 'direct', 'Direct edit: another')
+    await event(101, 'Direct edit: another')
+    await migrate(t.db)
+  })
+  after(async () => t.drop())
+
+  it('each undo has its own proposal, and a direct write a second later has none', async () => {
+    const r = await t.db.query('SELECT label, target_id FROM events ORDER BY at')
+    assert.deepEqual(
+      r.map((x) => [x.label, x.target_id]),
+      [
+        ['Undone: The same', 'prp_1'],
+        ['Direct edit: another', null],
+        ['Undone: The same', 'prp_2'],
+      ],
+    )
   })
 })

@@ -148,6 +148,26 @@ describe('a change shows every field it changed', { skip: skipPg }, () => {
     assert.deepEqual(moved.fields, [{ field: 'address', before: by, after: `${by}/moved` }])
   })
 
+  it('what supersedes it, from one page to another', async () => {
+    const [address, first, second] = [await page(), await page(), await page()]
+    const by = (x: string) => [
+      { op: 'link', address: x, kind: 'supersedes', to: address },
+      { op: 'status', address, status: 'superseded', supersededBy: x },
+    ]
+    await propose(by(first))
+    const id = await propose(by(second))
+    const gone = (await read(id)).parts.find((p) => p.address === address)
+    assert.deepEqual(gone?.fields, [{ field: 'supersededBy', before: first, after: second }])
+    // And its undo puts the first back.
+    const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${id}/undo`, {})
+    assert.equal(r.status, 200, r.text)
+    const now = await w.db.one(
+      'SELECT s.address FROM pages p JOIN pages s ON s.id = p.superseded_by WHERE p.address = $1',
+      [address],
+    )
+    assert.equal(now?.address, first)
+  })
+
   it('only the body: no field; several at once, written directly: each of them', async () => {
     const address = await page()
     const body = await only(await propose([{ op: 'edit', address, baseRevision: 1, body: 'Another.' }]))
