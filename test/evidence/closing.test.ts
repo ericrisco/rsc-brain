@@ -171,4 +171,31 @@ describe('closing review of tranche 2 (spec learning-memory C2, C17, C19, E5)', 
     )
     assert.deepEqual(await states([both, pid]), { [both]: 'forgotten', [pid]: 'corrected' })
   })
+
+  it('T2-T2: only a correction, and only of this brain; marked again after it, the new mark is open', async () => {
+    const x = await save({ type: 'fact', title: 'Again', content: 'Again claim.' })
+    w.advance(DAY)
+    await mislead(x, 'Wrong.')
+    w.advance(60_000)
+    await save({ type: 'note', title: 'About it', content: 'A note about it.', refs: [`entry:${x}`] })
+    // The same reference in a correction of another brain.
+    await w.call(cur.key, 'POST', '/v1/brains', { slug: 'cl2', purpose: 'Another.' })
+    const web = await w.web(cur.id)
+    const there = await w.callWeb(web, 'POST', '/v1/brains/cl2/corrections', { title: 'R', content: 'C.' })
+    assert.equal(there.status, 201, there.text)
+    await w.db.query('UPDATE entries SET refs = ARRAY[$2] WHERE id = $1', [
+      (there.body.receipt as { entryId: string }).entryId,
+      `entry:${x}`,
+    ])
+    assert.deepEqual(await states([x]), { [x]: 'open' })
+    await correct({ entry: x })
+    assert.deepEqual(await states([x]), { [x]: 'corrected' })
+    w.advance(DAY)
+    await mislead(x, 'Wrong again.')
+    const h = await w.call(cur.key, 'GET', '/v1/brains/cl/memory/health')
+    assert.deepEqual(
+      (h.body.misleading as Mis[]).filter((m) => m.id === x).map((m) => m.state),
+      ['corrected', 'open'],
+    )
+  })
 })

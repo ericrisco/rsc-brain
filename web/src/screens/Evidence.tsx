@@ -4,20 +4,12 @@
 // (when, which session or run, what happened, how much it weighed).
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
+import { type EvidenceLine, summary } from '../lib/evidence.ts'
 import { T } from '../text.ts'
 import { SectionHead } from '../ui/Section.tsx'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
 import { sessionHref } from './journal/common.tsx'
 
-export type EvidenceLine = {
-  fact: string
-  side: 'for' | 'against'
-  weight: string
-  error: boolean
-  at: string
-  session: string
-  note?: string
-}
 export type ItemEvidence = {
   counts: { for: string; against: string; againstError: string } | null
   facts: EvidenceLine[]
@@ -27,23 +19,6 @@ export const evidenceResource = (slug: string, id: string) =>
   resource<ItemEvidence>(`brain:${slug}:evidence:${id}`, () =>
     api.call<ItemEvidence>('itemEvidence', { path: { slug, id } }),
   )
-
-// The lines summed up in plain words: how many sessions used it, left it unused (a use later in the same run takes
-// that back) and flagged it misleading, and how many times agents repeated it.
-export function summary(facts: EvidenceLine[]): {
-  used: number
-  unused: number
-  misleading: number
-  repeated: number
-} {
-  const n = (f: string) => facts.filter((x) => x.fact === f).length
-  return {
-    used: facts.filter((x) => (x.fact === 'used' || x.fact === 'useful') && Number(x.weight) > 0).length,
-    unused: Math.max(0, n('unused') - n('unused_retracted')),
-    misleading: n('misleading'),
-    repeated: n('reinforced'),
-  }
-}
 
 function sentence(s: ReturnType<typeof summary>): string {
   const e = T.evidence
