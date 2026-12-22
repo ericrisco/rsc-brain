@@ -503,7 +503,8 @@ moves it:
   and a reinforcement when another key than the writer's sends it (once per account and day). Any other sign counts, a
   comma or a dash too. It lasts at least as long as the new save would (its days start again, and of two dates by hand
   the later stays), and the receipt says until when (`lapsesAt`). A date by hand is moved only by who may change it, the
-  author or a curator: the same text saved by anybody else is an entry of its own.
+  author or a curator: the same text saved by anybody else is an entry of its own, and a revision of its topic by
+  anybody else changes the text and leaves the date as it was (the receipt of a revision says `lapsesAt` too).
 - **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
   that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
   there. Nothing is merged nor counted for it.

@@ -443,7 +443,7 @@ const RECEIPT = obj(
     ),
     evidence: s('Whether the absorbed save counted as a reinforcement, or why not.'),
     lapsesAt: nul(
-      s('Absorbed: when the entry lapses now that it was said again (null: it does not).', {
+      s('Absorbed, or a revision of a topic: when the entry lapses now (null: it does not).', {
         format: 'date-time',
       }),
     ),

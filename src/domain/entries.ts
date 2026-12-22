@@ -417,13 +417,18 @@ async function write(
 
   if (existingTopic) {
     const revision = Number(existingTopic.revision) + 1
-    await db.query(
-      `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
+    // Who may not change its date (as in scheduleEntry) revises the text and leaves the date as it is.
+    const role = await roleIn(db, who, brainId)
+    const isOwner = existingTopic.author_id === who.accountId
+    const dates = can(actorOf(who), 'entry.edit', { role, isOwner }).ok
+    const kept = await db.one<{ lapses: Date | null }>(
+      `UPDATE entries e SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
               compiled = compiled AND norm_hash IS NOT DISTINCT FROM $9,
-              revision = $8, norm_hash = $9, review_after = $10, expires_at = $11, updated_at = $12, lapse_from = $12,
+              revision = $8, norm_hash = $9, review_after = $10, expires_at = CASE WHEN $19 THEN $11::timestamptz ELSE expires_at END,
+              updated_at = $12, lapse_from = $12,
               session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17,
               near_hash = $18
-        WHERE id = $1`,
+        WHERE id = $1 RETURNING ${lapsesAt('e')} AS lapses`,
       [
         existingTopic.id,
         p.type,
@@ -443,6 +448,7 @@ async function write(
         stampedRef,
         client,
         near,
+        dates,
       ],
     )
     await revisionRow(db, String(existingTopic.id), revision, p, by, now, sessionId)
@@ -455,6 +461,7 @@ async function write(
       repeatCount: Number(existingTopic.repeat_count),
       redactions: p.redactions,
       similar: [],
+      lapsesAt: iso(kept?.lapses),
     }
   } else {
     // Almost the same (spec learning-memory B1): an active entry of the same type, of any author and any day, equal once
