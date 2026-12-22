@@ -500,8 +500,9 @@ moves it:
 - **Almost the same.** A save equal to an active entry of the same type but for case, repeated spaces, the marks of a
   list or of emphasis and the full stop that ends a line is absorbed (`reason: near-duplicate`): one more repetition,
   and a reinforcement when another key than the writer's sends it (once per account and day). Any other sign counts, a
-  comma or a dash too. It lasts at least as long as the new save would: its days start again, and of two dates by hand
-  the later stays.
+  comma or a dash too. It lasts at least as long as the new save would (its days start again, and of two dates by hand
+  the later stays), and the receipt says until when (`lapsesAt`). A date by hand is moved only by who may change it, the
+  author or a curator: the same text saved by anybody else is an entry of its own.
 - **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
   that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
   there. Nothing is merged nor counted for it.

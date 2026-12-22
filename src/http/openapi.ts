@@ -442,9 +442,14 @@ const RECEIPT = obj(
       'near-duplicate: absorbed by an entry that says the same but for case, repeated spaces, list or emphasis marks and the last full stop.',
     ),
     evidence: s('Whether the absorbed save counted as a reinforcement, or why not.'),
+    lapsesAt: nul(
+      s('Absorbed: when the entry lapses now that it was said again (null: it does not).', {
+        format: 'date-time',
+      }),
+    ),
     meaning: s('unavailable: meaning search did not answer, so nothing close in meaning is named.'),
   },
-  ['topicNote', 'used', 'reason', 'evidence', 'meaning'],
+  ['topicNote', 'used', 'reason', 'evidence', 'lapsesAt', 'meaning'],
 )
 const HIT = obj(
   {
