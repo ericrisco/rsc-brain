@@ -744,7 +744,8 @@ export async function acceptInvitation(
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
     const grants = r.grants as Grant[]
     const alive = await brainNames(tx, grants)
-    for (const g of grants) {
+    // In the order of the ids, as whoever takes several brains.
+    for (const g of [...grants].sort((a, b) => (a.brainId < b.brainId ? -1 : 1))) {
       if (!alive.has(g.brainId)) continue
       await addMember(tx, g.brainId, id, g.role, now)
       if (g.role === 'curator') {

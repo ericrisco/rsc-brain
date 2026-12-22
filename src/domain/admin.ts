@@ -190,17 +190,17 @@ export async function removeAccount(ctx: Ctx, id: string) {
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
+    // Its connections end first, and then the keys, those of the connections too: the order of endGrant.
+    await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
+      id,
+      now,
+    ])
     const keys = await db.query(
       `UPDATE credentials SET revoked_at = $2
         WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
         RETURNING id`,
       [id, now],
     )
-    // Its connections end too.
-    await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
-      id,
-      now,
-    ])
     const orphan = await db.query(
       `SELECT b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id AND m.account_id = $1 AND m.role = 'curator'
         WHERE NOT EXISTS (SELECT 1 FROM memberships o JOIN accounts x ON x.id = o.account_id
@@ -439,9 +439,13 @@ export async function createService(
       }
       const b = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
       if (!b) throw brainNotFound()
-      await addMember(db, b.id, id, role, ctx.clock())
-      await ok({ ...ctx, db }, 'member.add', b.id, id, `none -> ${role}, by the administration`)
       added.push({ brainId: b.id, slug, role })
+    }
+    // A brain takes a member in the order of the ids, as whoever takes several of them.
+    added.sort((x, y) => (x.brainId < y.brainId ? -1 : 1))
+    for (const b of added) {
+      await addMember(db, b.brainId, id, b.role, ctx.clock())
+      await ok({ ...ctx, db }, 'member.add', b.brainId, id, `none -> ${b.role}, by the administration`)
     }
     const key = await mintMainKey(db, ctx.clock, { accountId: id, name: 'main' })
     await ok({ ...ctx, db }, 'service.create', null, id, name.trim())

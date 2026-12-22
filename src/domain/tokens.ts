@@ -147,14 +147,15 @@ export async function revokeAll(ctx: Ctx): Promise<{ tokens: number; apps: numbe
   inWeb(ctx, 'Revoking your tokens and apps')
   const now = ctx.clock()
   return ctx.db.tx(async (tx) => {
+    // The connections first, as endGrant.
+    const grants = await tx.query(
+      'SELECT id FROM oauth_grants WHERE account_id = $1 AND revoked_at IS NULL ORDER BY id FOR UPDATE',
+      [ctx.who.accountId],
+    )
     const tokens = await tx.query(
       `UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'token' AND revoked_at IS NULL
         RETURNING id`,
       [ctx.who.accountId, now],
-    )
-    const grants = await tx.query(
-      'SELECT id FROM oauth_grants WHERE account_id = $1 AND revoked_at IS NULL',
-      [ctx.who.accountId],
     )
     for (const g of grants) await endGrant(tx, String(g.id), now)
     await ok(

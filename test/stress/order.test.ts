@@ -275,6 +275,71 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
   })
 })
 
+// Whoever takes several things takes them in one order, so two of them never wait for each other: a connected app before
+// its keys, and brains by their id. Somebody has the first one; the other waits for it with nothing in its hands.
+describe('one order for the keys and apps of a person, and for brains', {
+  skip: skipPg,
+  timeout: 60_000,
+}, () => {
+  let w: World
+  let boss: { id: string; key: string }
+  let web: string
+  before(async () => {
+    w = await world()
+    boss = await w.person('Bruna', { isAdmin: true })
+    web = await w.web(boss.id)
+  })
+  after(async () => w.close())
+  const waits = async (first: string, second: string, other: () => Promise<Call>) => {
+    let going: Promise<Call> | undefined
+    await w.db.tx(async (db) => {
+      await db.query(first)
+      going = outside(other)
+      going.catch(() => {})
+      await pause(300)
+      await db.query(second)
+    })
+    const r = (await going) as Call
+    assert.ok(r.status < 300, `${r.status} ${r.text}`)
+  }
+  const free = (what: string, of: string) => `SELECT 1 FROM ${what} WHERE ${of} FOR NO KEY UPDATE NOWAIT`
+
+  it('an account removed, all its keys and apps revoked, one app ended', async () => {
+    const setUp = async (name: string) => {
+      const p = await w.person(name)
+      await w.app(p.id, [])
+      const grant = String((await w.db.one('SELECT id FROM oauth_grants WHERE account_id = $1', [p.id]))?.id)
+      return { ...p, grant, web: await w.web(p.id) }
+    }
+    const has = (grant: string) => `SELECT 1 FROM oauth_grants WHERE id = '${grant}' FOR UPDATE`
+    const keys = (id: string) => free('credentials', `account_id = '${id}' AND kind <> 'web'`)
+    const a = await setUp('Ana')
+    await waits(has(a.grant), keys(a.id), () => w.callWeb(web, 'POST', `/v1/admin/accounts/${a.id}/remove`))
+    const b = await setUp('Bea')
+    await waits(has(b.grant), keys(b.id), () => w.callWeb(b.web, 'POST', '/v1/me/revoke-all'))
+    const c = await setUp('Cata')
+    await waits(has(c.grant), keys(c.id), () => w.callWeb(c.web, 'DELETE', `/v1/me/apps/${c.grant}`))
+  })
+
+  it('a service added to two brains, and somebody who accepts an invitation to them', async () => {
+    for (const slug of ['aa', 'bb']) await w.call(boss.key, 'POST', '/v1/brains', { slug, purpose: 'P.' })
+    const [low, high] = await w.db.query("SELECT id, slug FROM brains WHERE slug IN ('aa', 'bb') ORDER BY id")
+    const brains = [high, low].map((x) => ({ slug: String(x?.slug), role: 'reader' }))
+    const has = `SELECT 1 FROM brains WHERE id = '${low?.id}' FOR UPDATE`
+    // Whoever adds a member keeps the brain from going away: a lock only this one refuses.
+    const other = `SELECT 1 FROM brains WHERE id = '${high?.id}' FOR UPDATE NOWAIT`
+    await waits(has, other, () => w.callWeb(web, 'POST', '/v1/admin/services', { name: 'Bot', brains }))
+    const i = await w.callWeb(web, 'POST', '/v1/invitations', { emails: ['new@example.com'], brains })
+    const [{ link }] = i.body.invitations as [{ link: string }]
+    await waits(has, other, () =>
+      w.raw('POST', '/v1/invitations/accept', {
+        body: { token: link.split('token=')[1], name: 'New', password: 'a long enough password' },
+        headers: { 'x-requested-with': 'rsc-brain-web' },
+      }),
+    )
+  })
+})
+
 describe('the waits have an end', { skip: skipPg }, () => {
   let w: World
   before(async () => {

@@ -599,7 +599,8 @@ export async function refreshGrant(db: Db, clock: Clock, b: Record<string, unkno
   })
 }
 
-// Inside the caller's transaction, with its line in the audit.
+// Inside the caller's transaction, with its line in the audit. The connection first and then its keys: whoever takes
+// both takes them in this order (removing an account, revoking everything), so two of them never wait for each other.
 export async function endGrant(db: Db, id: string, now: Date) {
   await db.query('UPDATE oauth_grants SET revoked_at = coalesce(revoked_at, $2) WHERE id = $1', [id, now])
   await db.query('UPDATE credentials SET revoked_at = coalesce(revoked_at, $2) WHERE grant_id = $1', [
