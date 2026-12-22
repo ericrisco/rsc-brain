@@ -2,6 +2,7 @@
 //   S3 a short key reads the facts and the declarations of its own credential, not those of the other short keys of its
 //      service, the ones of its run included (plan §11.2.8).
 //   S4 why a lesson was rejected never repeats a secret written as its type: the answer is kept for retries.
+//   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
@@ -124,5 +125,46 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     const saved = await w.call(con.key, 'POST', `${B}/entries`, { type: token, title: 'a', content: 'b' })
     assert.equal(saved.status, 400)
     assert.ok(!saved.text.includes(token), saved.text)
+  })
+  it('S6: rating what was forgotten since it was shown answers, byte for byte, as what was purged or invented', async () => {
+    const admin = await w.person('Ada', { isAdmin: true })
+    const gone = (await save(cur.key, { title: 'Gone', content: 'Gone item.' })).entryId
+    const wiped = (await save(cur.key, { title: 'Wiped', content: 'Wiped item.' })).entryId
+    const s = await open(con.key)
+    await see(con.key, gone, s)
+    await see(con.key, wiped, s)
+    assert.equal((await w.call(cur.key, 'POST', `/v1/entries/${gone}/forget`, { reason: 'x' })).status, 200)
+    assert.equal((await w.call(admin.key, 'POST', `/v1/entries/${wiped}/purge`, { reason: 'x' })).status, 200)
+    for (const verdict of ['useful', 'misleading']) {
+      const answers = []
+      for (const item of [gone, wiped, 'ent_0123456789ab'])
+        answers.push(await rate(con.key, { item, verdict, session: s, note: 'Why.' }))
+      assert.deepEqual(
+        answers.map((r) => [r.status, r.body.error?.code]),
+        [
+          [400, 'not_shown'],
+          [400, 'not_shown'],
+          [400, 'not_shown'],
+        ],
+      )
+      assert.equal(new Set(answers.map((r) => r.text)).size, 1)
+    }
+    // Marked at the close, by the same steps.
+    const r = await w.call(con.key, 'POST', `/v1/sessions/${s}/summary`, {
+      content: 'Done.',
+      misleading: [gone, wiped].map((id) => ({ id, note: 'Why.' })),
+    })
+    assert.deepEqual(
+      (r.body.closed as { misleading: Json[] }).misleading.map((x) => [x.status, x.reason]),
+      [
+        ['rejected', 'not shown in this session'],
+        ['rejected', 'not shown in this session'],
+      ],
+    )
+    // Brought back, it is rated as before.
+    assert.equal((await w.call(cur.key, 'POST', `/v1/entries/${gone}/recover`, {})).status, 200)
+    const t = await open(con.key)
+    await see(con.key, gone, t)
+    assert.equal((await rate(con.key, { item: gone, verdict: 'useful', session: t })).status, 201)
   })
 })

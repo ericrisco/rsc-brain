@@ -13,9 +13,15 @@ export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rej
 const outcomeOf = (id: string, o: FactOutcome | undefined, fallback: ItemOutcome): ItemOutcome =>
   o ? { id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) } : fallback
 
-async function kindsOf(db: Db, brainId: string, ids: string[]): Promise<Map<string, 'entry' | 'page'>> {
+// `rated`: to rate them, which what was forgotten since no longer is (as rate.ts says).
+async function kindsOf(
+  db: Db,
+  brainId: string,
+  ids: string[],
+  o: { rated?: boolean } = {},
+): Promise<Map<string, 'entry' | 'page'>> {
   const rows = await db.query<{ id: string; kind: 'entry' | 'page' }>(
-    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state <> 'purged'
+    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state ${o.rated ? "= 'active'" : "<> 'purged'"}
      UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
     [brainId, ids],
   )
@@ -105,6 +111,7 @@ export async function declareAtClose(
     db,
     brainId,
     marks.map((m) => m.id),
+    { rated: true },
   )
   for (const m of marks) {
     if (!m.note?.trim()) misleading.push({ id: m.id, status: 'rejected', reason: 'a note is required' })

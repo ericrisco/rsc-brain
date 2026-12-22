@@ -87,8 +87,9 @@ export async function rate(ctx: Ctx, slug: string, input: RateInput): Promise<Ra
     if (purged) throw purgedMeanwhile()
     const s = await evidenceSessionOf(db, c, brain.id, input.session)
     const there = await lockItems(db, brain.id, [input.item])
+    // What was forgotten since answers as what was purged: nobody learns which of the two an id is.
     const kind = await db.one<{ kind: 'entry' | 'page' }>(
-      `SELECT 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = $2
+      `SELECT 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = $2 AND state = 'active'
        UNION ALL SELECT 'page' FROM pages WHERE brain_id = $1 AND id = $2`,
       [brain.id, input.item],
     )
