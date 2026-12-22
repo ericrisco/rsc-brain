@@ -1,6 +1,7 @@
 // The last review of spec learning-memory tranche 2 before it is published: each finding as the requests that showed it.
 //   S3 a short key reads the facts and the declarations of its own credential, not those of the other short keys of its
 //      service, the ones of its run included (plan §11.2.8).
+//   S4 why a lesson was rejected never repeats a secret written as its type: the answer is kept for retries.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
@@ -98,5 +99,30 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
       (await ofY(svc.key)).map((f) => f.fact),
       ['unused', 'unused_retracted', 'used'],
     )
+  })
+  it('S4: a secret written as the type of a lesson is not repeated, nor kept with the answer', async () => {
+    const token = `ghp_${'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1cD3eF5'}`
+    const s = await open(con.key)
+    const r = await w.call(con.key, 'POST', `/v1/sessions/${s}/summary`, {
+      content: 'Done.',
+      requestKey: 's4',
+      learnings: [
+        { type: token, title: 'a', content: 'b' },
+        { type: 'poem', title: 'a', content: 'b' },
+      ],
+    })
+    assert.equal(r.status, 201, r.text)
+    const said = (r.body.closed as { learnings: { status: string; reason: string }[] }).learnings
+    assert.deepEqual(
+      said.map((l) => l.status),
+      ['rejected', 'rejected'],
+    )
+    assert.match(said[1]?.reason ?? '', /Unknown entry type "poem"/)
+    assert.ok(!r.text.includes(token), r.text)
+    const kept = await w.db.query('SELECT 1 FROM request_keys WHERE receipt::text LIKE $1', [`%${token}%`])
+    assert.equal(kept.length, 0)
+    const saved = await w.call(con.key, 'POST', `${B}/entries`, { type: token, title: 'a', content: 'b' })
+    assert.equal(saved.status, 400)
+    assert.ok(!saved.text.includes(token), saved.text)
   })
 })

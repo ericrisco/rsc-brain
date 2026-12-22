@@ -96,7 +96,7 @@ function date(v: string | undefined, field: string): Date | null {
 // The checks that say exactly what is wrong (spec B1 «Bordes y errores»).
 export function validate(i: EntryInput): void {
   if (!(ENTRY_TYPES as readonly string[]).includes(i.type)) {
-    throw invalid(`Unknown entry type "${i.type}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
+    throw invalid(`Unknown entry type "${redact(i.type).text}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
   }
   const title = i.title.trim()
   if (!title) throw invalid('An entry needs a title.', 'Give it a one-line title.')
