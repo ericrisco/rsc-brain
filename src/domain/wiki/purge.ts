@@ -235,12 +235,15 @@ async function scrubWiki(
   return total
 }
 
-// These revisions and every other that says the same words: the ones an undo or a revert put back, and any that kept the
-// words and changed something else (the status, a link). What a purge took the words of is known by which one it put
-// back (`restores`), and so are the copies of it. A page has as many revisions as an import brought: each one, and each
-// group that says the same, is gone through once.
-function sayingTheSame(rows: Map<number, Row>, wanted: Iterable<number>): Set<number> {
+// These revisions, and with each one:
+//   - What puts it back (an undo, a revert, an earlier purge: `restores`), whatever it held.
+//   - Every other that says the same words, if what must go (`re`) is in them, found as the scrub finds it. If it is not,
+//     it was somewhere else (a tag, a source, a reason), and the words are good text nobody asked to lose.
+// A page has as many revisions as an import brought: each one, and each group that says the same, is gone through once.
+function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp): Set<number> {
   const words = (r: Row) => JSON.stringify([r.title, r.summary, r.body])
+  const one = new RegExp(re.source, 'iu')
+  const holds = (r: Row) => [r.title, r.summary, r.body].some((x) => one.test(String(x).normalize('NFC')))
   const by = new Map<string | number, number[]>()
   const add = (key: string | number, n: number) => {
     const all = by.get(key)
@@ -260,7 +263,7 @@ function sayingTheSame(rows: Map<number, Row>, wanted: Iterable<number>): Set<nu
   for (const n of gone) {
     const r = rows.get(n) as Row
     take(n)
-    if (!r.purged_at) take(words(r))
+    if (!r.purged_at && holds(r)) take(words(r))
   }
   return gone
 }
@@ -391,7 +394,7 @@ export async function purgePageRevisions(
     }
     const now = ctx.clock()
     const proposalIds = new Set<string>()
-    const gone = sayingTheSame(rows, wanted)
+    const gone = goneWith(rows, wanted, re)
     const named = new Set(wanted)
     const purged = [...rows.keys()].filter((n) => gone.has(n) && (!rows.get(n)?.purged_at || named.has(n)))
     // The revision whose words the page shows: the last one, or, if that was purged before, the one it fell back to.

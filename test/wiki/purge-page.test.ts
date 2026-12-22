@@ -183,4 +183,127 @@ describe('a purged revision is not on the page', { skip: skipPg }, () => {
     assert.deepEqual((await purge(a, [1], word(1))).revisions, [1, 6])
     assert.deepEqual((await shows(a)).slice(0, 3), ['Title 1', 'Summary 1.', 'Five.'])
   })
+
+  // Final check of v0.10.0: a revision that only says the same goes when what must go is in those words. Otherwise what
+  // was purged was somewhere else (a tag, a source, a reason), and the words are good text nobody asked to lose.
+  describe('the same words, and what must go was not in them', () => {
+    // What the answer says was purged, the line of the log about it, and the page.
+    const after = async (address: string, revisions: number[], text: string) => {
+      const said = await purge(address, revisions, text)
+      const line = await w.db.one(
+        "SELECT summary FROM wiki_log WHERE kind = 'purge' AND $1 = ANY(pages) ORDER BY at DESC, id DESC LIMIT 1",
+        [address],
+      )
+      assert.equal(line?.summary, `Purged revision ${said.revisions.join(', ')} of ${address}`)
+      const kept = await w.db.query(
+        `SELECT r.revision FROM page_revisions r JOIN pages p ON p.id = r.page_id
+          WHERE p.address = $1 AND r.purged_at IS NULL ORDER BY 1`,
+        [address],
+      )
+      const p = await w.db.one('SELECT status FROM pages WHERE address = $1', [address])
+      w.advance(1000)
+      return {
+        purged: said.revisions,
+        kept: kept.map((x) => Number(x.revision)),
+        says: (await shows(address)).slice(0, 3),
+        status: p?.status,
+      }
+    }
+    const edit = (address: string, baseRevision: number, change: Json, reason = 'R.') =>
+      act({ op: 'edit', address, baseRevision, reason, ...change })
+
+    it('it was in a tag, a source, or the reason of a change of the tags or of the status: the page stays', async () => {
+      const ways: Array<[string, string, (a: string) => Promise<void>]> = [
+        ['a tag', 'juan-perez', (a) => edit(a, 1, { tags: ['juan-perez'] })],
+        [
+          'a source',
+          'example.com/juan-gil',
+          (a) => edit(a, 1, { sources: [{ url: 'https://example.com/juan-gil' }] }),
+        ],
+        ['the reason of a tag', 'Juan Mata', (a) => edit(a, 1, { tags: ['new'] }, 'Juan Mata asked.')],
+        [
+          'the reason of a status',
+          'Juan Roig',
+          (a) => act({ op: 'status', address: a, status: 'stale', reason: 'Juan Roig asked.' }),
+        ],
+      ]
+      for (const [where, name, change] of ways) {
+        const a = await pageOf(1)
+        await change(a)
+        const got = await after(a, [2], name)
+        assert.deepEqual(
+          got,
+          {
+            purged: [2],
+            kept: [1],
+            says: like(1).slice(0, 3),
+            status: where === 'the reason of a status' ? 'stale' : 'current',
+          },
+          where,
+        )
+      }
+    })
+
+    it('the page goes back to what it said now, not to what it said before', async () => {
+      const a = await pageOf(2)
+      await edit(a, 2, { tags: ['ana-ruiz'] })
+      assert.deepEqual(await after(a, [3], 'ana-ruiz'), {
+        purged: [3],
+        kept: [1, 2],
+        says: like(2).slice(0, 3),
+        status: 'current',
+      })
+    })
+
+    it('what puts it back goes with it all the same', async () => {
+      const a = await pageOf(1)
+      await edit(a, 1, { tags: ['eva-sanz'] })
+      await edit(a, 2, { body: 'Three.', tags: [] })
+      await revert(a, 2)
+      assert.deepEqual(await after(a, [2], 'eva-sanz'), {
+        purged: [2, 4],
+        kept: [1, 3],
+        says: ['Title 1', 'Summary 1.', 'Three.'],
+        status: 'current',
+      })
+    })
+
+    it('it was in the words, written in other letters: all that say them go', async () => {
+      const a = await pageOf(1)
+      await edit(a, 1, { body: 'Said by JOSE\u0301 Pla.' })
+      await edit(a, 2, { tags: ['x'] })
+      assert.deepEqual(await after(a, [3], 'jos\u00e9 pla'), {
+        purged: [2, 3],
+        kept: [1],
+        says: like(1).slice(0, 3),
+        status: 'current',
+      })
+    })
+
+    it('one that says it with another title, or parted in another way, is not the same: it stays, with a mark', async () => {
+      const a = await pageOf(1)
+      await edit(a, 1, { title: 'One', summary: 'Leo', body: 'Vidal is here.' })
+      await edit(a, 2, { title: 'Two' })
+      await edit(a, 3, { title: 'One', summary: 'LeoVidal', body: ' is here.' })
+      await edit(a, 4, { title: 'OneLeo', summary: 'Vidal is', body: ' here.' })
+      assert.deepEqual(await after(a, [2], 'Vidal'), {
+        purged: [2],
+        kept: [1, 3, 4, 5],
+        says: ['OneLeo', '[purged] is', ' here.'],
+        status: 'current',
+      })
+    })
+
+    it('one named again is in the answer again, and nothing else is', async () => {
+      const a = await pageOf(4)
+      await purge(a, [2], word(2))
+      w.advance(1000)
+      assert.deepEqual(await after(a, [2, 3], word(3)), {
+        purged: [2, 3],
+        kept: [1, 4],
+        says: like(4).slice(0, 3),
+        status: 'current',
+      })
+    })
+  })
 })
