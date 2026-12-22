@@ -104,6 +104,21 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
     assert.notEqual(b.entryId, a.entryId)
   })
 
+  it('an entry another one supersedes takes in nothing: the same text is an entry again', async () => {
+    const old = await save(cur.key, { type: 'fact', title: 'Old port', content: 'It listens on 7071.' })
+    const now = await save(cur.key, { type: 'fact', title: 'New port', content: 'It listens on 9090.' })
+    const r = await w.call(cur.key, 'POST', '/v1/brains/nd/relations', {
+      from: now.entryId,
+      to: old.entryId,
+      kind: 'supersedes',
+      reason: 'It moved.',
+    })
+    assert.equal(r.status, 201, r.text)
+    const again = await save(con.key, { type: 'fact', title: 'Old port', content: 'It listens on 7071.' })
+    assert.equal(again.deduplicated, false)
+    assert.notEqual(again.entryId, old.entryId)
+  })
+
   it('a different type is not the same entry', async () => {
     const a = await save(cur.key, { type: 'note', title: 'Same words', content: 'Exactly these words here.' })
     const b = await save(con.key, { type: 'fact', title: 'Same words', content: 'Exactly these words here.' })

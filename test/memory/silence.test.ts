@@ -120,6 +120,19 @@ describe('the silence notice (spec learning-memory E, CA-E4)', { skip: skipPg },
     assert.ok(!(await silences(cur.id)).includes('newborn'), 'six days old: still nothing')
   })
 
+  it('a brain where only Sleep and the compiler closed sessions is not silent: they never say what they use', async () => {
+    await w.call(cur.key, 'POST', '/v1/brains', { slug: 'tidied', purpose: 'Tidied.' })
+    w.advance(8 * DAY)
+    for (const work of ['sleep', 'compile']) {
+      const r = await w.call(cur.key, 'POST', '/v1/brains/tidied/sessions', { purpose: 'tidy', work })
+      const { id } = r.body.session as { id: string }
+      const closed = await w.call(cur.key, 'POST', `/v1/sessions/${id}/summary`, { content: 'Tidied.' })
+      assert.equal(closed.status, 201, closed.text)
+    }
+    await sweep()
+    assert.ok(!(await silences(cur.id)).includes('tidied'))
+  })
+
   it('a notice that could not be stored is not lost: the next round gives it', async () => {
     w.advance(8 * DAY)
     await closeEmpty('quiet')

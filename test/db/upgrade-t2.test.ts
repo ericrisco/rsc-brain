@@ -276,3 +276,36 @@ describe('a new installation (0041)', { skip: skipPg }, () => {
     assert.deepEqual({ ...e }, { ev_for: '1.00', ev_against: '1.00', near_hash: null })
   })
 })
+
+describe('the step 0042 on many entries (spec learning-memory B1)', { skip: skipPg }, () => {
+  it('fills the key of every entry, in more than one batch', async () => {
+    const t = await freshDatabase()
+    try {
+      await migrate(t.db, MIGRATIONS_DIR, { until: await upToRelease('0041') })
+      await t.db.query(
+        "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@example.com', 'P', now())",
+      )
+      await t.db.query(
+        "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', now(), now())",
+      )
+      await t.db.query(
+        `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, created_at, expires_at)
+         VALUES ('crd_p', 'acc_p', 'token', 't', 'h', 'abcd', 'write', true, now(), now())`,
+      )
+      await t.db.query(
+        `INSERT INTO sessions (id, brain_id, account_id, credential_id, opened_at, last_activity_at)
+         VALUES ('ses_n', 'brn_a', 'acc_p', 'crd_p', now(), now())`,
+      )
+      await t.db.query(
+        `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, norm_hash, created_at, updated_at)
+         SELECT 'ent_' || g, 'brn_a', 'ses_n', 'note', 'T' || g, 'C', 'acc_p', 'h', now(), now()
+           FROM generate_series(1, 2100) g`,
+      )
+      await migrate(t.db)
+      const left = await t.db.one('SELECT count(*)::int AS n FROM entries WHERE near_hash IS NULL')
+      assert.equal(left?.n, 0)
+    } finally {
+      await t.drop()
+    }
+  })
+})

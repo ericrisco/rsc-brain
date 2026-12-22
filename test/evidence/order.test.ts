@@ -98,6 +98,24 @@ describe('the order of the facts of a day changes nothing (spec learning-memory 
       assert.deepEqual(await play([first, [n(A)]]), ['1.00/1.25', '1.00/1.25'])
       assert.deepEqual(await play([first, [u(A)]]), ['1.00/1.25', '1.50/1.00'])
     }
+    // A's «unused» was taken back when B used it; another day C's stands for A too, so A using it later takes that back.
+    const C = 2
+    for (const third of [
+      [n(C), n(A)],
+      [n(A), n(C)],
+    ])
+      assert.deepEqual(await play([[n(A), n(B)], [u(B)], third, [u(A)]]), [
+        '1.00/1.25',
+        '1.50/1.00',
+        '1.50/1.25',
+        '2.00/1.00',
+      ])
+    // Only the «unused» of its own day stands for a key: B, that did not use it a day C did, takes nothing off A's.
+    for (const second of [
+      [u(C), n(B)],
+      [n(B), u(C)],
+    ])
+      assert.deepEqual(await play([[n(A)], second, [u(B)]]), ['1.00/1.25', '1.50/1.25', '2.00/1.25'])
     // The same for what repeats it.
     const r = (k: number): Step => ({ key: k, fact: 'reinforced' })
     assert.deepEqual(await play([[r(A), r(B)], [r(A)]]), ['2.00/1.00', '2.00/1.00'])

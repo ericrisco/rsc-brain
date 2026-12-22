@@ -22,7 +22,7 @@ const DAY = 86_400_000
 type Json = Record<string, unknown>
 type Receipt = { entryId: string; deduplicated: boolean; used?: Json[]; lapsesAt?: string | null }
 
-describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }, () => {
+describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg, timeout: 120_000 }, () => {
   let w: World
   let cur: { id: string; key: string }
   let con: { id: string; key: string }

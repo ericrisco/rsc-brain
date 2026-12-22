@@ -154,6 +154,36 @@ describe('surviving mutants of round 2', { skip: skipPg }, () => {
     })
   })
 
+  it('used again the same day, it adds nothing and is used in the snapshot of both closes', async () => {
+    const x = await fact('twice a day')
+    w.advance(DAY)
+    for (const status of ['counted', 'no_evidence']) {
+      const s = await open(con.key)
+      await show(con.key, s, x)
+      const r = await w.call(con.key, 'POST', `/v1/sessions/${s}/summary`, { content: 'Done.', used: [x] })
+      assert.equal((r.body.closed as { used: { status: string }[] }).used[0]?.status, status, r.text)
+      const row = await w.db.one('SELECT used FROM session_items WHERE session_id = $1 AND item_id = $2', [
+        s,
+        x,
+      ])
+      assert.equal(row?.used, true, status)
+    }
+  })
+
+  it('a note of 900 characters at a close is taken, and kept to 500', async () => {
+    const x = await fact('long note')
+    w.advance(DAY)
+    const s = await open(con.key)
+    await show(con.key, s, x)
+    const r = await w.call(con.key, 'POST', `/v1/sessions/${s}/summary`, {
+      content: 'Done.',
+      misleading: [{ id: x, note: 'n'.repeat(900) }],
+    })
+    assert.equal(r.status, 201, r.text)
+    const line = await w.db.one("SELECT note FROM evidence WHERE item_id = $1 AND fact = 'misleading'", [x])
+    assert.equal(line?.note, 'n'.repeat(500))
+  })
+
   it('purging x alone takes x out of the declaration of the entry that used it; that entry keeps its row', async () => {
     const x = await fact('to purge')
     w.advance(DAY)
@@ -202,6 +232,29 @@ describe('surviving mutants of round 2', { skip: skipPg }, () => {
     })
     assert.equal(r.status, 409)
     assert.equal((r.body.error as Json).code, 'request_key_reused')
+  })
+
+  it('a rating request key reused with another verdict, note or session → 409 too, each by itself', async () => {
+    const other = await open(con.key)
+    for (const change of [{ verdict: 'useful' }, { note: 'It is the other way.' }, { session: other }]) {
+      const what = Object.keys(change)[0]
+      const x = await fact(`rk ${what}`)
+      const s = await open(con.key)
+      await show(con.key, s, x)
+      const first = {
+        item: x,
+        verdict: 'misleading',
+        note: 'It is not so.',
+        session: s,
+        requestKey: `rk ${what}`,
+      }
+      const rate = (body: Json) => w.call(con.key, 'POST', '/v1/brains/mu/ratings', body)
+      assert.equal((await rate(first)).status, 201)
+      assert.equal((await rate(first)).status, 201)
+      const r = await rate({ ...first, ...change })
+      assert.equal(r.status, 409, what)
+      assert.equal((r.body.error as Json).code, 'request_key_reused', what)
+    }
   })
 
   it('a lapsed entry does not absorb the same text: a new entry is written', async () => {
