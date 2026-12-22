@@ -10,17 +10,18 @@ import type { Db, Row } from '../db/db.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
 import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
-import { allow, brainWith, type Ctx, inBrain } from './context.ts'
+import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
-import { recordFacts } from './evidence.ts'
+import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch } from './sessions.ts'
-import { acceptable, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
+import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
+import { sharedTurn } from './wiki/turn.ts'
 
 export const ENTRY_TYPES = [
   'decision',
@@ -288,6 +289,36 @@ type Writer = { onBehalfId: string | null }
 // Factory (run r_x, step 3) on behalf of Eric»); any other key speaks for nobody else.
 const agentWriter = (ctx: Ctx): Writer => ({ onBehalfId: ctx.who.credential.onBehalfId ?? null })
 
+// Everything some saves and a declaration may lock, before the first of them: the locks every save of those texts takes
+// (they are taken again by write(), which is allowed), and then the items — what is declared, the entry of a topic, what
+// a text may be almost the same as — all together (lockItems). Answers the items that are there.
+async function lockAll(
+  db: Db,
+  brainId: string,
+  saves: { p: Prepared; near: NearMeaning | undefined }[],
+  items: string[],
+): Promise<Set<string>> {
+  const texts = saves
+    .filter(({ p }) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
+    .map(({ p, near }) => ({ p, near, hash: nearHash(p.title, p.content) }))
+  const names = texts.map(({ p, hash }) =>
+    p.topic ? `topic:${brainId}:${p.topic}` : `near:${brainId}:${p.type}:${hash}`,
+  )
+  for (const name of [...new Set(names)].sort())
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [name])
+  const ids = new Set(items)
+  for (const { p, near, hash } of texts) {
+    for (const r of await db.query<{ id: string }>(
+      `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
+          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
+      [brainId, p.topic, p.type, hash],
+    ))
+      ids.add(r.id)
+    for (const x of near?.candidates ?? []) if (x.sim >= NEAR_SIMILARITY) ids.add(x.id)
+  }
+  return lockItems(db, brainId, ids)
+}
+
 // The heart of saving, shared by agents (`saveEntry`) and by the correction relay.
 async function write(
   ctx: Ctx,
@@ -349,31 +380,7 @@ async function write(
   // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
   // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
   // saves that declare each other's entries cannot wait on each other (review round 1, E7).
-  if (o.used?.length) {
-    // The advisory locks every save of this text takes come first (they are taken again below, which is allowed).
-    if (p.topic)
-      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`topic:${brainId}:${p.topic}`])
-    else if (p.type !== 'summary' && p.type !== 'correction')
-      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `near:${brainId}:${p.type}:${near}`,
-      ])
-    const own = await db.query<{ id: string }>(
-      `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
-          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
-      [brainId, p.topic, p.type, near],
-    )
-    const ids = [
-      ...new Set([...o.used, ...own.map((r) => r.id), ...(o.near?.candidates ?? []).map((x) => x.id)]),
-    ].sort()
-    await db.query(
-      'SELECT id FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
-      [brainId, ids],
-    )
-    await db.query(
-      'SELECT id FROM pages WHERE brain_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
-      [brainId, ids],
-    )
-  }
+  if (o.used?.length) await lockAll(db, brainId, [{ p, near: o.near }], o.used)
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -441,7 +448,7 @@ async function write(
             AND (e.type <> 'step' OR e.stamped_ref IS NOT DISTINCT FROM $4)`
       dup = await db.one(
         `SELECT e.id, e.revision, e.repeat_count FROM entries e WHERE ${same} AND e.near_hash = $5
-          ORDER BY e.created_at, e.id LIMIT 1 FOR UPDATE`,
+          ORDER BY e.created_at, e.id LIMIT 1 FOR NO KEY UPDATE`,
         [brainId, p.type, now, stampedRef, near],
       )
       const fingerprint = decisive(`${p.title}\n${p.content}`).join(' ')
@@ -449,12 +456,14 @@ async function write(
       // Locked in id order before comparing, as the declaring path does: two saves with the same candidates in another
       // order of meaning never wait on each other (review round 2, G7).
       if (close.length > 0)
-        await db.query('SELECT id FROM entries WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [
+        await lockItems(
+          db,
+          brainId,
           close.map((x) => x.id),
-        ])
+        )
       for (const c of close) {
         const r = await db.one(
-          `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR UPDATE`,
+          `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR NO KEY UPDATE`,
           [brainId, p.type, now, stampedRef, c.id],
         )
         if (r && decisive(`${r.title}\n${r.content}`).join(' ') === fingerprint) {
@@ -654,11 +663,22 @@ export async function saveEntry(ctx: Ctx, slug: string, input: EntryInput): Prom
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const { brain } = await toWrite(c, input, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     return write(ctx, db, brain.id, p, agentWriter(ctx), { ...compactO(input), ...(near ? { near } : {}) })
   })
 }
+
+// Whether they may save, and where. One that declares what it used counts on pages too, so it shares the turn of the
+// wiki (wiki/turn.ts).
+const toWrite = <T extends InBrain>(
+  c: Ctx,
+  input: { used?: string[] },
+  may: (lock: boolean) => Promise<T>,
+): Promise<T> => (input.used?.length ? sharedTurn(c, may, { notes: false }) : may(true))
 
 const compactO = (i: { sessionId?: string; requestKey?: string; used?: string[] }) => ({
   ...(i.sessionId !== undefined ? { sessionId: i.sessionId } : {}),
@@ -702,7 +722,7 @@ async function declareUse(
   const kinds = new Map(
     (
       await db.query<{ id: string; kind: 'entry' | 'page' }>(
-        `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[])
+        `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state <> 'purged'
          UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
         [brainId, c.counted],
       )
@@ -822,13 +842,16 @@ export async function relayCorrection(
   const p = prepare({ ...input, type: 'correction' })
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    const person = await db.one<{ id: string }>(
-      `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
-      [input.onBehalf.trim()],
-    )
-    const onBehalfRole = person ? await memberRole(db, brain.id, person.id) : null
-    await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
+    const { brain, person } = await toWrite(c, input, async (lock) => {
+      const { brain, role } = await inBrain(c, { slug }, lock ? 'share' : null)
+      const person = await db.one<{ id: string }>(
+        `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
+        [input.onBehalf.trim()],
+      )
+      const onBehalfRole = person ? await memberRole(db, brain.id, person.id) : null
+      await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
+      return { brain, role, person }
+    })
     return write(ctx, db, brain.id, p, { onBehalfId: person?.id ?? null }, compactO(input))
   })
 }
@@ -1020,8 +1043,16 @@ export async function summarizeSession(
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { s, brain, role } = await ownSession(c, sessionId)
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const may = async (lock: boolean) => {
+      const at = await ownSession(c, sessionId, lock)
+      await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    }
+    // What it used and what misled it are pages too: a close that says so shares the turn of the wiki (wiki/turn.ts).
+    const says = input.used !== undefined || Boolean(input.misleading?.length)
+    const { s, brain, purged } = says
+      ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
+      : { ...(await may(true)), purged: false }
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
@@ -1037,6 +1068,16 @@ export async function summarizeSession(
       }
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
+    if (purged) throw purgedMeanwhile()
+    // Every item its lessons, its declaration and its «unused» may count on, locked before the first of them.
+    const counts = input.used === undefined ? [] : await counted(db, sessionId)
+    const there = await lockAll(
+      db,
+      brain.id,
+      lessons.flatMap((l) => (l.p ? [{ p: l.p, near: near.get(l.index) }] : [])),
+      [...(input.used ?? []), ...(input.misleading ?? []).map((m) => m.id), ...counts.map((x) => x.id)],
+    )
+    const shown = counts.filter((x) => there.has(x.id))
     const receipt = await write(ctx, db, brain.id, p, agentWriter(ctx), {
       sessionId,
       ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
@@ -1056,6 +1097,7 @@ export async function summarizeSession(
     }
     const declared = input.used !== undefined
     const facts = await declareAtClose(c, db, s, {
+      shown,
       ...(input.used !== undefined ? { used: input.used } : {}),
       ...(input.misleading !== undefined ? { misleading: input.misleading } : {}),
     })
@@ -1069,6 +1111,7 @@ export async function summarizeSession(
         c,
         db,
         s,
+        shown,
         facts.used.filter((u) => u.status !== 'rejected').map((u) => u.id),
         now,
       )

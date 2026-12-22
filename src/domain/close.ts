@@ -6,7 +6,7 @@ import type { Ctx } from './context.ts'
 import { type FactOutcome, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { dayIn } from './sessions.ts'
-import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
+import { acceptable, type CountedItem, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
 
 export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
 
@@ -15,7 +15,7 @@ const outcomeOf = (id: string, o: FactOutcome | undefined, fallback: ItemOutcome
 
 async function kindsOf(db: Db, brainId: string, ids: string[]): Promise<Map<string, 'entry' | 'page'>> {
   const rows = await db.query<{ id: string; kind: 'entry' | 'page' }>(
-    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[])
+    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state <> 'purged'
      UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
     [brainId, ids],
   )
@@ -33,7 +33,8 @@ export async function declareAtClose(
   ctx: Ctx,
   db: Db,
   s: Row,
-  o: { used?: string[]; misleading?: { id: string; note?: string }[] },
+  // `shown`: what the session was counted as shown, locked with what it declares.
+  o: { used?: string[]; misleading?: { id: string; note?: string }[]; shown: CountedItem[] },
 ): Promise<{ used: ItemOutcome[]; misleading: ItemOutcome[]; unused: number }> {
   const brainId = String(s.brain_id)
   const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
@@ -140,7 +141,7 @@ export async function declareAtClose(
   // when saving in this session), rated or marked, or wrote (CA-C4, C5, C26).
   let unused = 0
   if (o.used !== undefined) {
-    const shown = await counted(db, session.id)
+    const { shown } = o
     const declaredAtSave = await usedAtSave(db, session.id)
     const marked = new Set(
       (
@@ -175,8 +176,14 @@ async function usedAtSave(db: Db, sessionId: string): Promise<Set<string>> {
 // The snapshot of a declared close (spec E, plan §11.2.8): one row per item the session was counted as shown and did
 // not write, with its type, the way of the first time, its origin, and whether it was used (declared, at close or when
 // saving, or rated useful).
-export async function snapshot(ctx: Ctx, db: Db, s: Row, usedNow: string[], closedAt: Date): Promise<void> {
-  const shown = await counted(db, String(s.id))
+export async function snapshot(
+  ctx: Ctx,
+  db: Db,
+  s: Row,
+  shown: CountedItem[],
+  usedNow: string[],
+  closedAt: Date,
+): Promise<void> {
   if (shown.length === 0) return
   const written = new Set(
     (

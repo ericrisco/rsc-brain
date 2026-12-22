@@ -1,8 +1,10 @@
 // The evidence register (spec learning-memory C2, plan §11.2.4): the one door every fact goes through. Each fact leaves a
 // line in a register that is never edited (a trigger refuses it outside the purge), and the count of its item moves in
 // the same transaction, so «for = 1 + Σ for» and «against = 1 + Σ against» hold for every item (CA-C14). Weights are exact
-// decimals: two facts at once give the same in any order. Items are locked in the order of their ids (no deadlocks).
+// decimals: two facts at once give the same in any order. Items are locked pages first, then entries, each in the order of
+// their ids (no deadlocks: wiki/turn.ts).
 // recount() reads the register and says where a count, or a slot, parts from it; it fixes nothing (plan §11.0).
+import { conflict } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
@@ -90,6 +92,30 @@ async function writeLines(db: Db, ctx: Ctx, f: FactInput, day: string, lines: Li
   return ids
 }
 
+// A note written before a purge may quote what it took away (as the comment of an undo: wiki/undo.ts).
+export const purgedMeanwhile = () =>
+  conflict(
+    'purged_meanwhile',
+    'Text was purged from this brain while your note waited; nothing was stored.',
+    'Look at the item again if it is still there, write the note anew, and send it.',
+  )
+
+// The entries and pages a request is about to count on, locked all together before the first of them: pages first, then
+// entries, each in the order of their ids, as everyone (wiki/turn.ts). Whoever only cites one of them does not wait.
+// Answers those that are there: nothing is counted on what was purged.
+export async function lockItems(db: Db, brainId: string, ids: Iterable<string>): Promise<Set<string>> {
+  const all = [...new Set(ids)]
+  const live = new Set<string>()
+  if (all.length === 0) return live
+  for (const from of ['pages WHERE', "entries WHERE state <> 'purged' AND"])
+    for (const r of await db.query<{ id: string }>(
+      `SELECT id FROM ${from} brain_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR NO KEY UPDATE`,
+      [brainId, all],
+    ))
+      live.add(r.id)
+  return live
+}
+
 type Slot = { state: string; unused_line: string | null }
 
 // A slot (account, item, real day, lane) and a guard (evidence key, item, lane), both created empty and locked.
@@ -131,11 +157,7 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   )
   if (written) return out('no_evidence', 'written in this session')
   // The item's row, locked: facts on one item go one at a time.
-  const item = await db.one(
-    `SELECT id FROM ${f.kind === 'entry' ? 'entries' : 'pages'} WHERE id = $1 AND brain_id = $2 FOR UPDATE`,
-    [f.itemId, f.brainId],
-  )
-  if (!item) return out('rejected', 'not found')
+  if (!(await lockItems(db, f.brainId, [f.itemId])).has(f.itemId)) return out('rejected', 'not found')
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
   // when the caps add nothing more. A date set by hand still wins (it is read first).
   if (f.kind === 'entry' && (f.fact === 'used' || f.fact === 'useful'))
@@ -266,12 +288,22 @@ async function setGuard(db: Db, key: string, itemId: string, state: string, line
   )
 }
 
-// Every fact of a request, inside the caller's transaction, items in the order of their ids. Refusals by policy come
+// Every fact of a request, inside the caller's transaction, items in the order they are locked. Refusals by policy come
 // back with their reason; nothing is thrown for them.
 export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutcome[]> {
   const order = facts
     .map((f, i) => ({ f, i }))
-    .sort((a, b) => (a.f.itemId < b.f.itemId ? -1 : a.f.itemId > b.f.itemId ? 1 : a.i - b.i))
+    .sort((a, b) =>
+      a.f.kind !== b.f.kind
+        ? a.f.kind === 'page'
+          ? -1
+          : 1
+        : a.f.itemId < b.f.itemId
+          ? -1
+          : a.f.itemId > b.f.itemId
+            ? 1
+            : a.i - b.i,
+    )
   const out: FactOutcome[] = new Array(facts.length)
   for (const { f, i } of order) out[i] = await one(tx, ctx, f)
   return out

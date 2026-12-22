@@ -189,6 +189,36 @@ describe('a change that was saved is answered as saved, with no connection left'
     await byWeb('PUT', '/v1/brains/sv/protection/by-hand', { protected: true })
   })
 
+  it('what a session used: with a save, rated, at the close with its lists', async () => {
+    const made = await w.call(boss.key, 'POST', '/v1/brains/sv/entries', {
+      type: 'fact',
+      title: 'Known',
+      content: 'It is known.',
+    })
+    const id = (made.body.receipt as { entryId: string }).entryId
+    const by = await w.person('Ulla')
+    await w.member('sv', by.id, 'contributor')
+    const s = await byKey('POST', '/v1/brains/sv/sessions', { purpose: 'S' }, by.key)
+    const session = (s.body.session as { id: string }).id
+    assert.equal((await w.call(by.key, 'GET', `/v1/entries/${id}?session=${session}`)).status, 200)
+    await byKey(
+      'POST',
+      '/v1/brains/sv/entries',
+      { type: 'learning', title: 'Learnt', content: 'L.', sessionId: session, used: [id] },
+      by.key,
+    )
+    await byKey('POST', '/v1/brains/sv/ratings', { item: id, verdict: 'useful', session }, by.key)
+    const closed = await byKey(
+      'POST',
+      `/v1/sessions/${session}/summary`,
+      { content: 'Done.', used: [id], learnings: [{ title: 'Another', content: 'A.' }], misleading: [] },
+      by.key,
+    )
+    assert.equal((closed.body.closed as { declared: boolean }).declared, true)
+    const facts = await w.db.one('SELECT count(*)::int AS n FROM evidence WHERE item_id = $1', [id])
+    assert.equal(facts?.n, 1, 'once')
+  })
+
   it('who writes the wiki', async () => {
     const id = String((await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [boss.id]))?.id)
     const path = `/v1/brains/sv/wiki/writers/${id}`

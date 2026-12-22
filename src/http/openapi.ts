@@ -1775,7 +1775,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/sessions/{id}/summary': {
     summary:
-      'Close your session with its summary, and optionally the lessons you take, what you used and what misled you (with a note). Accepted item by item: what fails is said, the rest stands. With "used" (even []), what it was shown and did not use counts as unused.',
+      'Close your session with its summary, and optionally the lessons you take, what you used and what misled you (with a note). Accepted item by item: what fails is said, the rest stands. With "used" (even []), what it was shown and did not use counts as unused. 409 purged_meanwhile when text was purged from the brain while a note of it waited: nothing is stored, write the note again.',
     status: 201,
     body: obj(
       {
@@ -1894,7 +1894,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/ratings': {
     summary:
-      'Rate an item this session was shown as useful or misleading (contributor or more); once per item and session.',
+      'Rate an item this session was shown as useful or misleading (contributor or more); once per item and session (409 already_rated). 409 purged_meanwhile when text was purged from the brain while its note waited: nothing is stored, write the note again.',
     status: 201,
     body: obj(
       {

@@ -334,13 +334,13 @@ export async function endSession(ctx: Ctx, id: string): Promise<Session> {
 export { owns as ownsSession }
 
 // A session the caller may write in or close, locked, with its brain: the brain first, as everyone (the order of locks:
-// wiki/turn.ts).
-export async function ownSession(ctx: Ctx, id: string): Promise<InBrain & { s: Row }> {
+// wiki/turn.ts). `lock`: false to ask whether they may, before a wait.
+export async function ownSession(ctx: Ctx, id: string, lock = true): Promise<InBrain & { s: Row }> {
   const { db } = ctx
   const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM sessions WHERE id = $1', [id])
   if (!of) throw notFound('session')
-  const at = await brainWith(ctx, 'session', of.brain_id, 'share')
-  const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [id])
+  const at = await brainWith(ctx, 'session', of.brain_id, lock ? 'share' : null)
+  const s = await db.one(`SELECT * FROM sessions WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])
   if (!s || !(await owns(db, ctx.who, s))) throw notFound('session')
   return { ...at, s }
 }

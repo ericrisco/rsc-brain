@@ -6,9 +6,10 @@ import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../core/errors.ts'
 import { redact } from '../privacy/redact.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
-import { recordFacts } from './evidence.ts'
+import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import { evidenceSessionOf, touch } from './sessions.ts'
 import { acceptable, NOT_SHOWN } from './shown.ts'
+import { sharedTurn } from './wiki/turn.ts'
 
 export type Verdict = 'useful' | 'misleading'
 export type RateInput = {
@@ -34,16 +35,24 @@ export async function rate(ctx: Ctx, slug: string, input: RateInput): Promise<Ra
     throw invalid('"verdict" is useful or misleading.', 'Send {"item": "…", "verdict": "useful"}.')
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     const note = input.note?.trim() ? redact(input.note).text.slice(0, 500) : undefined
-    if (input.verdict === 'misleading' && !note)
-      throw new AppError(
-        400,
-        'note_required',
-        'a note is required',
-        'Say in a note why it misled you, then rate it again.',
-      )
+    // It counts on a page or an entry, so it shares the turn of the wiki; nobody waits to be told no (wiki/turn.ts).
+    const { brain, purged } = await sharedTurn(
+      c,
+      async (lock) => {
+        const at = await inBrain(c, { slug }, lock ? 'share' : null)
+        await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+        if (input.verdict === 'misleading' && !note)
+          throw new AppError(
+            400,
+            'note_required',
+            'a note is required',
+            'Say in a note why it misled you, then rate it again.',
+          )
+        return at
+      },
+      { notes: note !== undefined },
+    )
 
     // Same key, same request: the same answer (only the key's hash is kept, as when saving).
     let keyHash: string | null = null
@@ -75,7 +84,9 @@ export async function rate(ctx: Ctx, slug: string, input: RateInput): Promise<Ra
       }
     }
 
+    if (purged) throw purgedMeanwhile()
     const s = await evidenceSessionOf(db, c, brain.id, input.session)
+    const there = await lockItems(db, brain.id, [input.item])
     const kind = await db.one<{ kind: 'entry' | 'page' }>(
       `SELECT 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = $2
        UNION ALL SELECT 'page' FROM pages WHERE brain_id = $1 AND id = $2`,
@@ -86,7 +97,7 @@ export async function rate(ctx: Ctx, slug: string, input: RateInput): Promise<Ra
       { brainId: brain.id, accountId: ctx.who.accountId, openedAt: s.openedAt, closedAt: s.closedAt },
       [input.item],
     )
-    if (!kind || !shown.has(input.item))
+    if (!kind || !there.has(input.item) || !shown.has(input.item))
       throw new AppError(
         400,
         'not_shown',

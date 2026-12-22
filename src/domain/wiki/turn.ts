@@ -8,6 +8,10 @@
 //   2. Then the brain, and after it whatever is of it: the change or the proposal, the permission of the key, the
 //      request key, the pages, the entries, the sessions, the trail. A change or a proposal may be locked just before the
 //      brain, but only with the turn, which nobody else has.
+// Whoever says what a session used or misled it (spec learning-memory C2) moves the counts of several pages and entries
+// and writes nothing in the wiki: it shares the turn (sharedTurn). They go on side by side, the pages first and then the
+// entries, each in the order of their ids (lockItems, in evidence.ts); who writes the wiki waits for them, and they for
+// it, because it takes its pages and what they cite as it goes, in no order.
 // What takes no turn (the settings of the wiki, the journal, the members, the sessions, the sweeps) locks the brain
 // before what is under it. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
 // (purgeTurn): whoever has the brain ends first, and whoever comes later waits. It takes it the way that lets others
@@ -39,6 +43,31 @@ export async function inTurn<T extends { brain: Brain }>(
   await wikiTurn(ctx.db, brain.id)
   const at = await may(true)
   return { ...at, purged: (await wikiPurges(ctx.db, brain.id)) !== before }
+}
+
+// The same for whoever shares the turn. `notes`: what they send holds words of theirs, which may quote what was purged
+// while it waited, a page or an entry.
+export async function sharedTurn<T extends { brain: Brain }>(
+  ctx: Ctx,
+  may: (lock: boolean) => Promise<T>,
+  o: { notes: boolean },
+): Promise<T & { purged: boolean }> {
+  const { brain } = await may(false)
+  const purges = async () =>
+    o.notes
+      ? (
+          await ctx.db.one<{ n: string }>(
+            `SELECT wiki_purges + (SELECT count(*) FROM entries WHERE brain_id = $1 AND state = 'purged') AS n
+               FROM brains WHERE id = $1`,
+            [brain.id],
+          )
+        )?.n
+      : null
+  const before = await purges()
+  await ctx.db.query("SELECT set_config('lock_timeout', $1, true)", [String(TURN.waitMs)])
+  await ctx.db.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))', [`wiki:${brain.id}`])
+  const at = await may(true)
+  return { ...at, purged: (await purges()) !== before }
 }
 
 // How many times text was purged from a brain's wiki, a page or a proposal: whoever wrote something before one of them
