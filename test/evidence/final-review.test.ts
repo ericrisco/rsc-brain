@@ -5,6 +5,7 @@
 //   S5 a page a key wrote with no session of its own open is written by that key: none of its sessions gives it evidence.
 //   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
 //   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
+//   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
@@ -276,5 +277,47 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     const other = await w.call(con.key, 'POST', `${B}/entries`, { ...body, used: [] })
     assert.equal(other.status, 409)
     assert.equal(other.body.error?.code, 'request_key_reused')
+  })
+  it('C4: a run that used it yesterday uses it again today: another run that did not use it takes nothing off', async () => {
+    const counts = async (id: string) => {
+      const r = await w.db.one('SELECT ev_for::text AS f, ev_against::text AS a FROM entries WHERE id = $1', [
+        id,
+      ])
+      return `${r?.f}/${r?.a}`
+    }
+    for (const order of ['use first', 'unused first', 'unused, used by a third run after'] as const) {
+      const x = (await save(cur.key, { title: `Across midnight, ${order}`, content: `Item ${order}.` }))
+        .entryId
+      const step = async (run: string, n: number) => {
+        const k = await mint(`${order} ${run} ${n}`, `${run} ${order}`)
+        const s = await open(svc.key, { forKey: k.id })
+        await see(k.secret, x, s)
+        return async (used: string[]) => {
+          const r = await w.call(k.secret, 'POST', `/v1/sessions/${s}/summary`, { content: 'Done.', used })
+          assert.equal(r.status, 201, r.text)
+        }
+      }
+      await (await step('A', 1))([x])
+      assert.equal(await counts(x), '1.50/1.00')
+      w.advance(DAY)
+      const [a, b] = [await step('A', 2), await step('B', 1)]
+      if (order === 'use first') {
+        await a([x])
+        await b([])
+      } else {
+        await b([])
+        assert.equal(await counts(x), '1.50/1.25')
+        await a([x])
+      }
+      assert.equal(await counts(x), '1.50/1.00', order)
+      assert.deepEqual(await recount(w.db), [])
+      // The day still has its one use to count, by a run that had not counted.
+      if (order === 'unused, used by a third run after') {
+        await (await step('C', 1))([x])
+        assert.equal(await counts(x), '2.00/1.00')
+        await (await step('D', 1))([])
+        assert.equal(await counts(x), '2.00/1.00')
+      }
+    }
   })
 })

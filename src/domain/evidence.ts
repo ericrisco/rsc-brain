@@ -214,7 +214,9 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   const guard = await guardOf(db, f, 'use')
   // used or useful.
   if (slot.state === 'used') return out('no_evidence', TODAY)
-  if (guard.state === 'used') return out('no_evidence', ONCE)
+  // The key gave its use on another day: it adds nothing more, but the account used it today, so today is not «unused»
+  // either (the slot is «done»), whichever of the two comes first.
+  const counts = guard.state !== 'used'
   const lines: Line[] = []
   // Retract the «unused» of this day's slot, and the one this key gave on another day: what was used is not unused.
   const retract = new Set<string>()
@@ -234,8 +236,8 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
       evidenceKey: String(l.evidence_key),
     })
   }
-  lines.push({ fact: f.fact, side: 'for', weight: USE })
-  await writeLines(db, ctx, f, day, lines)
+  if (counts) lines.push({ fact: f.fact, side: 'for', weight: USE })
+  if (lines.length > 0) await writeLines(db, ctx, f, day, lines)
   for (const id of retract) {
     // The slot and the guard of the line taken back fall back: its slot empties, its key is «retracted».
     await db.query(
@@ -250,14 +252,14 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
     )
   }
   await db.query(
-    "UPDATE evidence_slots SET state = 'used', unused_line = NULL WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
-    [account, f.itemId, day],
+    "UPDATE evidence_slots SET state = $4, unused_line = NULL WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
+    [account, f.itemId, day, counts ? 'used' : 'done'],
   )
   await db.query(
     "UPDATE evidence_guards SET state = 'used', unused_line = NULL WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
     [f.session.evidenceKey, f.itemId],
   )
-  return out('counted')
+  return counts ? out('counted') : out('no_evidence', ONCE)
 }
 
 const TODAY = 'already counted today'
@@ -457,7 +459,7 @@ export async function recount(db: Db, brainId?: string): Promise<Difference[]> {
   const and = where ? `${where} AND` : 'WHERE'
   const ok = (state: string) => `((${state} = 'used' AND coalesce(n.f, 0) = 0.5 AND coalesce(n.a, 0) = 0)
        OR (${state} = 'unused' AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0.25)
-       OR (${state} IN ('empty', 'retracted') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
+       OR (${state} IN ('empty', 'retracted', 'done') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
   const USE_FACTS = "fact IN ('used', 'useful', 'unused', 'unused_retracted')"
   const slots = await db.query(
     `WITH n AS (

@@ -141,7 +141,8 @@ CREATE TRIGGER evidence_append_only BEFORE UPDATE OR DELETE ON evidence
   FOR EACH ROW EXECUTE FUNCTION public.evidence_append_only();
 
 -- The daily slot of an account on an item (spec C2, «one fact of use a day, the same for and against»), on the real day
--- of the fact: the use lane goes empty → unused → used; the reinforce lane empty → done. The line an «unused» would
+-- of the fact: the use lane goes empty → unused → used, or done when the account used it that day and its use was
+-- counted on another; the reinforce lane empty → done. The line an «unused» would
 -- retract is kept.
 CREATE TABLE evidence_slots (
   account_id text NOT NULL,
