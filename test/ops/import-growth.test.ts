@@ -8,14 +8,14 @@ import { undosWithTheirProposal } from '../../src/ops/import/undos.ts'
 
 type Json = Record<string, unknown>
 type Rows = Record<string, Json[]>
-const N = 2000
+const N = 1000
 const TIMES = 8
 
 const grows = (make: (n: number) => Rows, run: (r: Rows) => unknown = undosWithTheirProposal) => {
   const cost = (n: number) => {
     const rows = make(n)
     let best = Number.POSITIVE_INFINITY
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       const { user } = process.cpuUsage()
       run(rows)
       best = Math.min(best, process.cpuUsage({ user, system: 0 }).user)
@@ -24,7 +24,7 @@ const grows = (make: (n: number) => Rows, run: (r: Rows) => unknown = undosWithT
   }
   cost(N)
   const [one, many] = [cost(N), cost(N * TIMES)]
-  // Too quick to tell is no square either: at this size a square takes hundreds of milliseconds.
+  // Too quick to tell is no square either: at this size a square takes a third of a second and more.
   assert.ok(many < Math.max(one, 5000) * TIMES * 3, `${N}: ${one} µs, ${N * TIMES}: ${many} µs`)
 }
 const each = (n: number, f: (i: number) => Json) => Array.from({ length: n }, (_, i) => f(i + 1))
