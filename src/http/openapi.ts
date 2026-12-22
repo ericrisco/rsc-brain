@@ -439,7 +439,7 @@ const RECEIPT = obj(
     topicNote: s('A note about the topic it was saved under.'),
     used: USED_OUTCOMES,
     reason: s(
-      'near-duplicate: absorbed by an entry that says the same but for case, repeated spaces, list or emphasis marks and the last full stop.',
+      'near-duplicate: absorbed by an entry that says the same but for case, repeated spaces, list marks and the last full stop.',
     ),
     evidence: s('Whether the absorbed save counted as a reinforcement, or why not.'),
     lapsesAt: nul(
