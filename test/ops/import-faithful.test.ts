@@ -413,25 +413,27 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
     }
   })
 
+  // The export with the rows of one of its files changed.
+  const tamper = (name: string, f: (rows: Json[]) => Json[]) => {
+    const m = new Map<string, Buffer | string>(readZip(exported).map((e) => [e.name, e.data]))
+    const rows = String(m.get(name))
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Json)
+    m.set(
+      name,
+      `${f(rows)
+        .map((r) => JSON.stringify(r))
+        .join('\n')}\n`,
+    )
+    return m
+  }
+
   it('refuses, and writes nothing, a file pointing outside itself, with columns of its own, or from a newer release', async () => {
     const files = new Map(readZip(exported).map((e) => [e.name, e.data]))
     const other = await b.db.one(
       "SELECT p.id FROM pages p JOIN brains x ON x.id = p.brain_id WHERE x.slug = 'copy-two' LIMIT 1",
     )
-    const tamper = (name: string, f: (rows: Json[]) => Json[]) => {
-      const m = new Map<string, Buffer | string>(files)
-      const rows = String(m.get(name))
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(l) as Json)
-      m.set(
-        name,
-        `${f(rows)
-          .map((r) => JSON.stringify(r))
-          .join('\n')}\n`,
-      )
-      return m
-    }
     const cases: Array<[string, Map<string, Buffer | string>]> = [
       // A link to a page of another brain of this installation.
       [
@@ -464,6 +466,29 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
           `a date: ${v}`,
           tamper('pages.ndjson', (r) => r.map((x) => ({ ...x, updated_at: v }))),
         ],
+      ),
+      // Every date of every table, whatever its column is called.
+      ...(
+        [
+          ['wiki_log', 'at'],
+          ['entries', 'review_after'],
+          ['entries', 'lapse_from'],
+          ['entries', 'expires_at'],
+          ['sessions', 'day'],
+          ['sessions', 'opened_at'],
+        ] as const
+      ).flatMap(([file, column]) =>
+        [
+          'infinity',
+          '-infinity',
+          '0000-12-31T23:59:59.999Z',
+          '+010000-01-01T00:00:00.000Z',
+          '10000-01-01T00:00:00Z',
+          'J1', // the first day of the database, thousands of years before year 1
+        ].map((v): [string, Map<string, Buffer | string>] => [
+          `${file}.${column}: ${v}`,
+          tamper(`${file}.ndjson`, (r) => r.map((x) => ({ ...x, [column]: v }))),
+        ]),
       ),
       ['purged', tamper('entries.ndjson', (r) => r.map((x) => ({ ...x, state: 'purged' })))],
       // Lifetimes of entries that are not whole days from 1 to 3650, or not of a type (review round 1, R1).
@@ -514,6 +539,34 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
         )
       )?.n,
       0,
+    )
+  })
+
+  it('the first and the last day it can show come in, and every screen answers', async () => {
+    const limits = ['0001-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z']
+    const files = tamper('entries.ndjson', (r) =>
+      r.map((x, i) => ({ ...x, review_after: limits[i % 2], lapse_from: limits[i % 2] })),
+    )
+    files.set(
+      'wiki_log.ndjson',
+      String(
+        tamper('wiki_log.ndjson', (r) => r.map((x, i) => ({ ...x, at: limits[i % 2] }))).get(
+          'wiki_log.ndjson',
+        ),
+      ),
+    )
+    await b.call(P('beric').key, 'POST', '/v1/brains', { slug: 'limits', purpose: 'Dates.' })
+    await imp(b, bWeb, 'limits', await zipOf(files))
+    for (const path of ['entries', 'wiki/log', 'sessions', 'wiki/map']) {
+      const r = await b.call(P('beric').key, 'GET', `/v1/brains/limits/${path}`)
+      assert.equal(r.status, 200, `${path}: ${r.text}`)
+    }
+    const kept = await b.db.query(
+      "SELECT DISTINCT e.review_after AS at FROM entries e JOIN brains x ON x.id = e.brain_id WHERE x.slug = 'limits' ORDER BY 1",
+    )
+    assert.deepEqual(
+      kept.map((r) => (r.at as Date).toISOString()),
+      limits,
     )
   })
 

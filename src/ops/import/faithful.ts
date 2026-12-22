@@ -18,7 +18,7 @@ import type { Ctx } from '../../domain/context.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
 import { isAddress } from '../../domain/wiki/model.ts'
 import { FAITHFUL_FORMAT, FAITHFUL_VERSION } from '../export/faithful.ts'
-import { addressOf, redactText, storable } from './markdown.ts'
+import { addressOf, redactText } from './markdown.ts'
 import type { FileTree, TreeFile } from './tree.ts'
 import { undosWithTheirProposal } from './undos.ts'
 
@@ -340,6 +340,42 @@ export async function importOrderProblems(db: Db): Promise<string[]> {
   return out.sort()
 }
 
+// The columns that hold a date in each table an import fills, by their type and read from the database: one a later
+// migration adds is checked too, whatever its name. Each as the instant to compare: a day starts at midnight UTC.
+type DateColumns = Map<string, Array<{ col: string; instant: string }>>
+async function dateColumns(db: Db): Promise<DateColumns> {
+  const rows = await db.query<{ t: string; col: string; type: string }>(
+    `SELECT c.relname::text AS t, a.attname::text AS col, a.atttypid::regtype::text AS type
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped
+        AND a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype)`,
+    [Object.values(FILES).map((f) => f.table)],
+  )
+  const out: DateColumns = new Map()
+  for (const r of rows) {
+    const instant = /with time zone/.test(r.type) ? `r.${r.col}` : `r.${r.col}::timestamp AT TIME ZONE 'UTC'`
+    out.set(r.t, [...(out.get(r.t) ?? []), { col: r.col, instant }])
+  }
+  return out
+}
+
+// Every date of these rows is of the years 1 to 9999: the database keeps an endless one, or one far beyond, and then no
+// screen can show the row. The database reads them here as it will when it stores them.
+async function datesFit(db: Db, dates: DateColumns, table: string, rows: Array<Record<string, unknown>>) {
+  const cols = (dates.get(table) ?? []).filter((d) => rows.some((r) => r[d.col] != null))
+  if (cols.length === 0) return
+  const only = rows.map((r) => Object.fromEntries(cols.map((d) => [d.col, r[d.col]])))
+  const off = await fits(table, () =>
+    db.one<{ col: string }>(
+      `SELECT d.col FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb) r
+         CROSS JOIN LATERAL (VALUES ${cols.map((d) => `('${d.col}', ${d.instant})`).join(', ')}) d(col, at)
+        WHERE d.at < '0001-01-01 00:00:00+00' OR d.at >= '10000-01-01 00:00:00+00' LIMIT 1`,
+      [JSON.stringify(only)],
+    ),
+  )
+  if (off) throw bad(`${table} has a "${off.col}" that is not a date of the years 1 to 9999`)
+}
+
 // Addresses that are not addresses (a file made by hand, another release): made into one, each the same everywhere it
 // is named, and said in the report.
 function addressFixes(plan: FaithfulPlan): Map<string, string> {
@@ -505,6 +541,7 @@ export async function writeFaithful(
   const credential = ctx.who.credential.id
   const later: Array<{ table: string; key: Record<string, unknown>; sets: Record<string, unknown> }> = []
   const rows = undosWithTheirProposal(plan.rows)
+  const dates = await dateColumns(db)
   for (const name of ORDER) {
     const spec = FILES[name] as Spec
     const out: Array<Record<string, unknown>> = []
@@ -534,9 +571,7 @@ export async function writeFaithful(
         else if (c === 'collected') {
           if (!Array.isArray(v)) throw bad('a proposal has no list of entries it collected')
           row[c] = v.map((x) => ref('entry', x, name))
-        } else if (c.endsWith('_at') && v != null && !storable(new Date(String(v))))
-          throw bad(`${name} has a "${c}" that is not a date of the years 1 to 9999`)
-        else if (c === 'sources' || c === 'op') row[c] = inner(v, name)
+        } else if (c === 'sources' || c === 'op') row[c] = inner(v, name)
         // A correction refers to its proposal, which a purge follows: also under the new id.
         else if (c === 'refs' && Array.isArray(v)) row[c] = v.map((x) => map.proposal.get(x as string) ?? x)
         else row[c] = v
@@ -586,6 +621,7 @@ export async function writeFaithful(
         }
       }
       const cols = spec.columns.filter((c) => c in (out[0] as object))
+      await datesFit(db, dates, spec.table, out)
       await fits('wiki_settings', () =>
         db.query(
           `INSERT INTO wiki_settings (brain_id, ${cols.join(', ')})
@@ -598,6 +634,7 @@ export async function writeFaithful(
     }
     for (let i = 0; i < out.length; i += 500) {
       const batch = out.slice(i, i + 500)
+      await datesFit(db, dates, spec.table, batch)
       const cols = [...new Set(batch.flatMap((r) => Object.keys(r)))]
       await fits(spec.table, () =>
         db.query(
