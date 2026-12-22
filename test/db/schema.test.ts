@@ -182,3 +182,61 @@ describe('schema 0032 constraints', { skip: skipPg }, () => {
     )
   })
 })
+
+// Migration 0037 (spec rsc-brain-agent-review): what an agent reviewed is stored apart from what a person did.
+describe('schema 0037: an agent’s review', { skip: skipPg }, () => {
+  let t: TestDb
+  const now = new Date('2026-12-22T10:00:00Z')
+  before(async () => {
+    t = await freshDatabase()
+    await migrate(t.db)
+    await t.db.query(
+      "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', $1)",
+      [now],
+    )
+    await t.db.query(
+      "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', $1, $1)",
+      [now],
+    )
+    await t.db.query(
+      "INSERT INTO pages (id, brain_id, address, type, title, created_at, updated_at) VALUES ('pg_a', 'brn_a', 'a', 'topic', 'A', $1, $1)",
+      [now],
+    )
+    await t.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary) VALUES ('wlg_1', 'brn_a', $1, 'acc_p', 'write', 'W')`,
+      [now],
+    )
+    await t.db.query(
+      `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, created_at)
+       VALUES ('chg_1', 'brn_a', 'wlg_1', 'acc_p', 'crd_x', $1)`,
+      [now],
+    )
+  })
+  after(async () => t.drop())
+  const rejects = (sql: string, params: unknown[] = []) => assert.rejects(() => t.db.query(sql, params))
+
+  it('a page starts with no agent’s review; one names who, with which key and when', async () => {
+    const p = await t.db.one("SELECT * FROM pages WHERE id = 'pg_a'")
+    assert.deepEqual([p?.agent_reviewed_revision, p?.agent_reviewed_by], [0, null])
+    await rejects("UPDATE pages SET agent_reviewed_revision = 1 WHERE id = 'pg_a'")
+    await t.db.query(
+      `UPDATE pages SET agent_reviewed_revision = 1, agent_reviewed_by = 'acc_p', agent_reviewed_key = 'K',
+         agent_reviewed_reason = 'R', agent_reviewed_at = $1 WHERE id = 'pg_a'`,
+      [now],
+    )
+    await rejects("UPDATE pages SET agent_reviewed_by = 'acc_nobody' WHERE id = 'pg_a'")
+    // A purge takes the reason away, never who and when.
+    await t.db.query("UPDATE pages SET agent_reviewed_reason = NULL WHERE id = 'pg_a'")
+  })
+
+  it('a change kept by an agent has a state of its own, and names who, with which key and when', async () => {
+    await rejects("UPDATE wiki_changes SET state = 'kept_by_agent' WHERE id = 'chg_1'")
+    await t.db.query(
+      `UPDATE wiki_changes SET state = 'kept_by_agent', agent_reviewed_by = 'acc_p', agent_reviewed_key = 'K',
+         agent_reviewed_at = $1 WHERE id = 'chg_1'`,
+      [now],
+    )
+    await t.db.query("UPDATE wiki_changes SET state = 'kept' WHERE id = 'chg_1'")
+    await rejects("UPDATE wiki_changes SET agent_reviewed_reason = repeat('x', 2601) WHERE id = 'chg_1'")
+  })
+})

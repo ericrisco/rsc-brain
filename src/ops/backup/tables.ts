@@ -79,7 +79,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'pages',
     `id brain_id address type title summary body tags status superseded_by revision created_at updated_at protected
-     protected_by protected_at reviewed_revision`,
+     protected_by protected_at reviewed_revision agent_reviewed_revision agent_reviewed_by agent_reviewed_key
+     agent_reviewed_reason agent_reviewed_at`,
   ),
   t('page_addresses', 'brain_id address page_id created_at', 'brain_id address'),
   t(
@@ -111,7 +112,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_changes',
     `id brain_id log_id proposal_id actor_id credential_id key_name ref session_id created_at state decided_by
-     decided_at comment undo_log_id correction_id`,
+     decided_at comment undo_log_id correction_id agent_reviewed_by agent_reviewed_key agent_reviewed_reason
+     agent_reviewed_at`,
   ),
   t(
     'wiki_change_parts',
