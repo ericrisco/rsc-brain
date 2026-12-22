@@ -372,6 +372,8 @@ A short guide for curators and anyone who works with the web rather than with an
   kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Memory use** (curators) shows how much of what agents are shown they use, what misled them, with its links to
+  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
   repositories linked to the brain, how agents write to the wiki, how long entries last, import and export,
   and archive.
@@ -510,7 +512,12 @@ moves it:
   notice, at most once a week, never in the brain's first 7 days.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six
   words in a row of its text, its whole title when that is long, or a short title or text between quotation marks.
-  A note that only uses one of its words stays.
+  A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no
+  revision left loses its lines too. A rating or a close with a note that waited for a purge is refused
+  (`409 purged_meanwhile`), so the note does not bring the text back: write it again. Deleting a brain removes it all.
+- **Reviewing is not using.** What an agent keeps with `brain_keep` says that a change is right, not that it was used:
+  it moves no count, and the page still counts as one no person has reviewed.
+- **Copies and exports.** A backup keeps all of this. An export does not: the counts of an imported brain start again.
 
 Nothing ranks by these counts yet; they are gathered for the next releases.
 
@@ -726,7 +733,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   429 `rate_limited`, with `Retry-After` and `retryAfter` in seconds; over MCP the same refusal comes
   as a JSON-RPC error. The administration changes the limit with `PUT /v1/admin/settings`
   (`{ "rateLimit": 1200 }`). The count lives in the memory of the server process.
-- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most. Any request waits 20
+- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most, and so do a rating and a
+  save or a close that say what was used. Any request waits 20
   seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.

@@ -32,6 +32,9 @@ Una guía corta para curadores y para quien trabaja con la web en lugar de con u
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas
   discrepan a propósito.
+- **Uso de la memoria** (curadores) enseña cuánto usan los agentes de lo que se les muestra, qué los confundió, con
+  enlaces para corregirlo, editarlo u olvidarlo, y qué caduca pronto. Cada entrada y cada página dicen **Cómo lo
+  valoraron los agentes**.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
   repositorios vinculados al cerebro, cómo escriben los agentes en la wiki, cuánto duran las entradas, importar
   y exportar, y archivar.
