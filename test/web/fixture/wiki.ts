@@ -94,6 +94,8 @@ export type FxChange = {
   proposalId: string | null
   title: string
   state: 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
+  // A person kept it before undoing some of it: what stays, they saw.
+  seen?: boolean
   decidedBy: string | null
   decidedAt: string | null
   parts: FxPart[]
@@ -1139,9 +1141,21 @@ function changeAt(w: Wiki, p: FxPage, states: readonly string[]): FxChange | und
       ),
   )
 }
-// A page is unreviewed while a change no person saw left it at the revision it is at; an agent may have reviewed it.
-const byAgentAt = (w: Wiki, p: FxPage) => !changeAt(w, p, AWAITING) && !!changeAt(w, p, ['kept_by_agent'])
-const unreviewedAt = (w: Wiki, p: FxPage) => !!changeAt(w, p, [...AWAITING, 'kept_by_agent'])
+// The revisions of the page its changes left, by whether a person saw them (also when they undid the rest after).
+const leftAt = (p: FxPage, c: FxChange) =>
+  c.parts.filter((x) => x.state === 'applied' && p.addresses.includes(x.address)).map((x) => x.revisionAfter)
+const seenUpTo = (w: Wiki, p: FxPage) =>
+  Math.max(0, ...(w.changes ?? []).filter((c) => c.state === 'kept' || c.seen).flatMap((c) => leftAt(p, c)))
+// A page is unreviewed while a change no person saw left it at the revision it is at; an agent may have reviewed it,
+// while nothing under it still waits. As the server (domain/wiki/agent-reviews.ts).
+const unreviewedAt = (w: Wiki, p: FxPage) =>
+  !!changeAt(w, p, [...AWAITING, 'kept_by_agent']) && last(p).revision > seenUpTo(w, p)
+const waitsOn = (w: Wiki, p: FxPage) =>
+  (w.changes ?? [])
+    .filter((c) => AWAITING.includes(c.state))
+    .some((c) => leftAt(p, c).some((n) => n > seenUpTo(w, p)))
+const byAgentAt = (w: Wiki, p: FxPage) =>
+  unreviewedAt(w, p) && !waitsOn(w, p) && !!changeAt(w, p, ['kept_by_agent'])
 function agentReviewAt(w: Wiki, p: FxPage) {
   const c = byAgentAt(w, p) ? changeAt(w, p, ['kept_by_agent']) : undefined
   if (!c?.agentReview) return null
@@ -1368,6 +1382,7 @@ export function undoChange(
     x.state = 'undone'
     undone.push({ address: r.address, revision: r.revision })
   }
+  if (c.state === 'kept') c.seen = true
   c.state = c.parts.every((x) => x.state === 'undone') ? 'undone' : 'partly_undone'
   c.decidedBy = who.name
   c.decidedAt = AT

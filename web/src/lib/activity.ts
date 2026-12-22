@@ -58,8 +58,9 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (undone) return { did: d.undone, what: undone[1] ?? null }
   const written = /^Written directly by .+?: (.+)$/.exec(label)
   if (written) return { did: d.written, what: written[1] ?? null }
-  const kept = /^Kept by .+? with the key ([^:]+): (.+)$/.exec(label)
-  if (kept) return { did: d.keptByAgent, what: d.withKey(kept[2] as string, kept[1] as string) }
+  // The name of the key comes in quotes, as JSON: it may hold a colon.
+  const kept = /^Kept by .+? with the key ("(?:[^"\\]|\\.)*"): (.+)$/.exec(label)
+  if (kept) return { did: d.keptByAgent, what: d.withKey(kept[2] as string, JSON.parse(kept[1] as string)) }
   const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
   if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
   // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.

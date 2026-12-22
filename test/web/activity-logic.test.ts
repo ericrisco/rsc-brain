@@ -78,12 +78,21 @@ describe('activity in words', () => {
     assert.equal(describeEvent(ev('wiki.changed')).did, 'applied to the wiki:')
     // Spec rsc-brain-agent-review: a key kept a change; it says it was an agent, and with which key.
     const kept = describeEvent(
-      ev('wiki.changed', { target: { id: 'p', label: 'Kept by Ana with the key Ana_agent: Prices: 2027' } }),
+      ev('wiki.changed', {
+        target: { id: 'p', label: 'Kept by Ana with the key "Ana_agent": Prices: 2027' },
+      }),
     )
     assert.deepEqual(
       [kept.did, kept.what],
       ['reviewed as an agent, and kept:', 'Prices: 2027 (with the key Ana_agent)'],
     )
+    const named = 'Claude: "home" \\ laptop: 2'
+    const colon = describeEvent(
+      ev('wiki.changed', {
+        target: { id: 'p', label: `Kept by Ana with the key ${JSON.stringify(named)}: Prices: 2027` },
+      }),
+    )
+    assert.equal(colon.what, `Prices: 2027 (with the key ${named})`)
     assert.equal(describeEvent(ev('wiki.changed', { target: null })).did, 'changed the wiki')
     // The installation itself (a session closed for being idle).
     assert.equal(describeEvent(ev('session.closed', { who: null, client: null })).who, 'rsc-brain')
