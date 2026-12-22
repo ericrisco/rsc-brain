@@ -497,7 +497,7 @@ export async function meaningMatches(
   // A vector whose text changed since (an edit, a purge) is not used: it speaks of the old text. Vectors are
   // normalised, so closeness is their inner product: pgvector's operator when it is installed (spec v0.6),
   // the sum of products otherwise.
-  const { vector } = await searchFeatures(ctx.root ?? ctx.db)
+  const { vector } = await searchFeatures(ctx.db)
   const scan = (closeness: string) =>
     ctx.db.tx(async (tx) => {
       await tx.query(`SET LOCAL statement_timeout = ${SCAN_TIMEOUT_MS}`)

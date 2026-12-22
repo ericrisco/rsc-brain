@@ -246,14 +246,13 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   ]
   // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking
   // of PostgreSQL's own text search, so a search never fails because of the extension.
-  const root = ctx.root ?? ctx.db
-  const features: SearchFeatures = await searchFeatures(root)
+  const features: SearchFeatures = await searchFeatures(ctx.db)
   let candidates: Candidate[]
   try {
     candidates = await gather(features.bm25)
   } catch (err) {
     if (!features.bm25) throw err
-    forgetSearchFeatures(root)
+    forgetSearchFeatures(ctx.db)
     candidates = await gather(false)
   }
   if (candidates.some((c) => c.sim !== null)) fuse(candidates)
@@ -277,7 +276,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     ).filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
   }
   for (const t of targets) {
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: t.id,
       kind: 'search',
       query: r.q,

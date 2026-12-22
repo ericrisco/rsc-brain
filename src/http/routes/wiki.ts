@@ -198,7 +198,7 @@ export const wikiRoutes: Route[] = [
       throw invalid('"include" is "history", or left out.', 'Fix "include".')
     const ctx = ctxOf(r)
     const reading = await getPage(ctx, slug, address)
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: reading.page.brainId,
       kind: 'read',
       resultIds: [reading.page.id],

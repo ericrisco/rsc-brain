@@ -2,7 +2,7 @@
 // total and gives a cursor for the next page. Forgotten and purged entries stay out of ordinary lists.
 import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
-import { type Ctx, inBrain } from './context.ts'
+import { brainWith, type Ctx, inBrain } from './context.ts'
 import { type Byline, bylines, ENTRY_TYPES, type Entry, entryOf, withByline } from './entries.ts'
 import { lastSeq } from './events.ts'
 import { inConflict } from './relations.ts'
@@ -193,9 +193,7 @@ async function facetsOf(ctx: Ctx, brainId: string): Promise<SessionFacets> {
 export async function sessionView(ctx: Ctx, id: string): Promise<SessionView> {
   const row = await ctx.db.one(`${SESSION_SELECT} WHERE s.id = $1`, [id])
   if (!row) throw notFound('session')
-  await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFound('session')
-  })
+  await brainWith(ctx, 'session', row.brain_id)
   return sessionViewOf(row)
 }
 
@@ -355,9 +353,7 @@ export async function around(
 ): Promise<{ before: Entry[]; entry: Entry; after: Entry[] }> {
   const row = await ctx.db.one('SELECT * FROM entries WHERE id = $1', [id])
   if (!row) throw notFoundEntry()
-  await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFoundEntry()
-  })
+  await brainWith(ctx, 'entry', row.brain_id)
   if (row.state !== 'active') throw notFoundEntry()
   const before = await ctx.db.query(
     `SELECT * FROM entries WHERE session_id = $1 AND state = 'active' AND (created_at, id) < ($2, $3)

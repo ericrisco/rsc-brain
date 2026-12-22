@@ -8,10 +8,11 @@ import type { Db, Row } from '../db/db.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
-import { allow, type Ctx, type InBrain, inBrain, ok, personInWeb } from './context.ts'
+import { allow, brainWith, type Ctx, type InBrain, ok, personInWeb } from './context.ts'
 import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
+import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
   invalid(
@@ -20,11 +21,12 @@ const PERSONS_ONLY = () =>
   )
 
 async function load(ctx: Ctx, db: Db, id: string): Promise<{ row: Row; at: InBrain }> {
+  // The brain before what is under it, as everyone (the order of locks: wiki/turn.ts).
+  const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM entries WHERE id = $1', [id])
+  if (!of) throw notFound('entry')
+  const at = await brainWith({ ...ctx, db }, 'entry', of.brain_id, 'share')
   const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
   if (!row) throw notFound('entry')
-  const at = await inBrain({ ...ctx, db }, { id: String(row.brain_id) }, 'share').catch(() => {
-    throw notFound('entry')
-  })
   if (row.state === 'purged') throw notFound('entry')
   if (row.state === 'forgotten' && at.role !== 'curator') throw notFound('entry')
   return { row, at }
@@ -322,9 +324,13 @@ export async function purgeEntry(
     throw invalid('Write why it is purged, in 1 to 500 characters.', 'Add the reason.')
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM entries WHERE id = $1', [id])
+    if (!of) throw notFound('entry')
+    // It writes in the proposals that cite it, so it takes the turn of the wiki (wiki/turn.ts).
+    const brainId = of.brain_id
+    await wikiTurn(db, brainId)
     const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
     if (!row) throw notFound('entry')
-    const brainId = String(row.brain_id)
     const joined = await joinAsAdmin(c, brainId, 'joined to purge an entry')
     if (row.state !== 'purged') await scrubEntry(c, id, why)
     const out = await db.one('SELECT * FROM entries WHERE id = $1', [id])

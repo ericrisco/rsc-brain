@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
 import { markAgentReviewed } from '../../src/domain/wiki/agent-reviews.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { outside, skipPg } from '../helpers/pg.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
@@ -495,6 +495,44 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       await refused(await keep(hermes.key, again), 403, 'own_change', again)
     })
 
+    it('nor its own words that nobody kept, though a curator wrote the page after them', async () => {
+      await letWrite(await keyIdOf(factory.id))
+      const a = fresh()
+      await byCora(a)
+      await propose(factory.key, [edit(a, 1, 'By Factory.')])
+      await propose(hermes.key, [
+        { op: 'edit', address: a, baseRevision: 2, title: 'A title by Hermes', reason: 'Better.' },
+      ])
+      const hand = await w.callWeb(coraWeb, 'POST', '/v1/brains/ar/wiki/changes', {
+        ...edit(a, 3, 'Written by Cora.'),
+      })
+      assert.equal(hand.status, 201, hand.text)
+      assert.equal((await page(a))?.reviewed, 4, 'the page is reviewed past them')
+      const back = await propose(cole.key, [
+        { op: 'revert', address: a, toRevision: 3, reason: 'As it was.' },
+      ])
+      assert.equal(await bodyOf(a), 'By Factory.')
+      await refused(await keep(factory.key, back), 403, 'own_change', back)
+    })
+
+    it('nor its own words in a history no person has seen, as an import can leave it', async () => {
+      const a = fresh()
+      await byCora(a)
+      const hand = await w.callWeb(coraWeb, 'POST', '/v1/brains/ar/wiki/changes', edit(a, 1, 'Twice.'))
+      assert.equal(hand.status, 201, hand.text)
+      const id = (await w.db.one('SELECT id FROM pages WHERE address = $1', [a]))?.id
+      await w.db.query('UPDATE page_revisions SET author_id = $2 WHERE page_id = $1 AND revision = 1', [
+        id,
+        cole.id,
+      ])
+      await w.db.query('UPDATE pages SET reviewed_revision = 0 WHERE id = $1', [id])
+      await propose(factory.key, [edit(a, 2, 'By Factory.')])
+      const back = await propose(factory.key, [
+        { op: 'revert', address: a, toRevision: 2, reason: 'As it was.' },
+      ])
+      await refused(await keep(one.secret, back), 403, 'own_change', back)
+    })
+
     it('nor its own words that a purge of the last revision left on the page', async () => {
       const a = fresh()
       await byCora(a)
@@ -786,6 +824,64 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       )
     })
 
+    // The turn of the wiki, held while `during` runs.
+    const holding = async (during: () => Promise<void>) => {
+      await w.db.tx(async (db) => {
+        await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
+        await outside(during)
+      })
+    }
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+    it('protecting a page waits for whoever is writing the wiki', async () => {
+      const a = fresh()
+      await byCora(a)
+      let protecting: Promise<Call> | undefined
+      let ended = false
+      await holding(async () => {
+        protecting = w.callWeb(coraWeb, 'PUT', `/v1/brains/ar/protection/${a}`, { protected: true })
+        void protecting.then(() => {
+          ended = true
+        })
+        await pause(300)
+        assert.equal(ended, false)
+      })
+      assert.equal((await protecting)?.status, 200)
+    })
+
+    it('whoever may not do it is told at once, without waiting: an outsider learns nothing from the wait', async () => {
+      const outsider = await w.person('Otto')
+      const reader = await w.person('Rita')
+      await w.member('ar', reader.id, 'reader')
+      const ottoWeb = await w.web(outsider.id)
+      const a = fresh()
+      const id = await propose(factory.key, [create(a)])
+      const pid = (await w.db.one('SELECT proposal_id AS id FROM wiki_changes WHERE id = $1', [id]))?.id
+      const brain = '/v1/brains/ar'
+      const body = { title: 'P', ops: [create(fresh())] }
+      await holding(async () => {
+        const all = Promise.all([
+          send(outsider.key, id, { fingerprint: 'x', reason: 'x' }),
+          w.callWeb(ottoWeb, 'POST', `/v1/wiki/changes/${id}/undo`, {}),
+          w.call(outsider.key, 'POST', `${brain}/proposals`, body),
+          w.call(outsider.key, 'POST', `${brain}/wiki/write`, body),
+          w.call(outsider.key, 'POST', `/v1/proposals/${pid}/withdraw`),
+          w.callWeb(ottoWeb, 'POST', `/v1/proposals/${pid}/approve`, { fingerprint: 'x' }),
+          w.callWeb(ottoWeb, 'PUT', `${brain}/protection/${a}`, { protected: true }),
+          w.callWeb(ottoWeb, 'POST', `${brain}/wiki/changes`, edit(a, 1, 'x')),
+          w.callWeb(ottoWeb, 'PUT', `${brain}/wiki/debates`, { a, b: 'x', known: true }),
+          w.call(reader.key, 'POST', `${brain}/proposals`, body),
+          w.call(reader.key, 'POST', `${brain}/wiki/write`, body),
+          send(cole.key, id, { fingerprint: 'x', reason: 'x' }),
+        ])
+        const said = await Promise.race([all, pause(5000).then(() => null)])
+        assert.deepEqual(
+          said?.map((r) => r.status),
+          [...Array(9).fill(404), 403, 403, 403],
+        )
+      })
+    })
+
     it('a keep and an undo of the same change: one, then the other finds it', async () => {
       for (let i = 0; i < ROUNDS; i++) {
         const a = fresh()
@@ -1060,9 +1156,9 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
         let both: Promise<[unknown, Call]> | undefined
         await w.db.tx(async (db) => {
           await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
-          const p = purging()
+          const p = outside<Promise<unknown>>(purging)
           await new Promise((r) => setTimeout(r, 300))
-          both = Promise.all([p, undoing(change, body)])
+          both = Promise.all([p, outside(() => undoing(change, body))])
           await new Promise((r) => setTimeout(r, 300))
         })
         const [, r] = (await both) as [unknown, Call]
@@ -1188,7 +1284,7 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
         await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
         await db.query("UPDATE wiki_changes SET state = 'kept' WHERE id = $1", [under])
         await markAgentReviewed(db, under)
-        purging = purge(id)
+        purging = outside(() => purge(id))
         await new Promise((r) => setTimeout(r, 400))
       })
       await purging

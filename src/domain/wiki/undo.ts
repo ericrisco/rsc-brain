@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
-import { allow, type Ctx, personInWeb } from '../context.ts'
+import { type Ctx, personInWeb } from '../context.ts'
 import { reviewsStandAgain } from './agent-reviews.ts'
 import { type ApplyItem, applyOps, type RestoreOp } from './apply.ts'
 import { rootProposal } from './chain.ts'
@@ -22,7 +22,7 @@ import {
   afterState,
   type ChangeView,
   changedSince,
-  changeOf,
+  mayDecideChange,
   partsOf,
   recordChange,
   teach,
@@ -31,8 +31,7 @@ import {
 } from './changes.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
 import { dependencies } from './review.ts'
-import { takeWikiTurn } from './turn.ts'
-import { hasPermission } from './writers.ts'
+import { inTurn } from './turn.ts'
 
 export type UndoInput = { parts?: number[]; comment?: string; overwrite?: string[]; requestKey?: string }
 export type Undone =
@@ -97,22 +96,13 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const c = { ...ctx, db }
     const answer = (s: Exclude<Stored, { alreadyUndone: true }>) => answerOf(db, s)
     // The conflict check and the restore see the same pages.
-    const waited = await takeWikiTurn(c, 'change', id)
-    const { row, brain, role } = await changeOf(c, id, true)
-    // A curator in the web, or a key a curator let write to the wiki (asked inside, so a revoke counts at once).
+    const {
+      row,
+      brain,
+      role,
+      purged: waited,
+    } = await inTurn(c, (lock) => mayDecideChange(c, id, lock, 'Undoing'))
     const byKey = !personInWeb(c)
-    if (!byKey)
-      await allow(c, 'wiki.decide', { role: role as 'curator', brainStatus: brain.status }, brain.id)
-    else {
-      if (!(await hasPermission(db, brain.id, ctx.who.credential, true)))
-        throw new AppError(
-          403,
-          'web_only',
-          'Undoing a change happens in the web, or with a key that may write to the wiki.',
-          'Open «Review later» in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
-        )
-      await allow(c, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
-    }
     let keep = async (_s: Stored) => {}
     if (input.requestKey !== undefined) {
       const key = sha(input.requestKey)
@@ -150,7 +140,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     }
     if (row.state === 'undone') return done({ alreadyUndone: true })
     // Its comment was written before the purge, and would put back what it took away.
-    if (waited.purged)
+    if (waited)
       throw await changedSince(
         db,
         row,

@@ -8,7 +8,6 @@ import { type Req, type Route, route } from '../router.ts'
 
 export const ctxOf = (r: Req): Ctx => ({
   db: r.db,
-  root: r.db,
   clock: r.clock,
   who: r.who,
   tz: r.tz,

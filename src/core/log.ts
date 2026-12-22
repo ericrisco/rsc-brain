@@ -21,6 +21,8 @@ export const LOG_EVENTS = [
   'sweep_failed',
   // A refusal during maintenance: the audit is not written then, so it is said here (action, account, brain).
   'access_denied',
+  // A request answered 503: no free connection or no turn in time, or two that waited for each other (their code).
+  'busy',
   // The daily copy: made (milliseconds, how many old copies were removed), or failed (its code).
   'backup_done',
   'backup_failed',

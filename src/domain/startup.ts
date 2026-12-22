@@ -326,7 +326,7 @@ export async function startContext(
   const text = parts.join('')
   // A service's main key may name the job it asks for (Factory, spec F1), so its request joins that trail.
   const ref = ctx.who.credential.kind === 'main' && o.ref ? o.ref.slice(0, 200) : null
-  await track(ctx.root ?? ctx.db, ctx, {
+  await track(ctx.db, ctx, {
     brainId: brain.id,
     kind: 'context',
     query: o.task ?? null,

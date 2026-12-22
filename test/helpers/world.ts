@@ -105,9 +105,11 @@ export async function world(
     askFirst?: boolean
     // Fills the database before it is migrated: the tests of an update start from what an older version left.
     from?: (db: TestDb['db']) => Promise<void>
+    // The connections of the server's pool (4 in the tests; 10 in an installation).
+    pool?: number
   } = {},
 ): Promise<World> {
-  const t = await freshDatabase()
+  const t = await freshDatabase(o.pool ? { max: o.pool } : {})
   await o.from?.(t.db)
   await migrate(t.db)
   if (o.askFirst)

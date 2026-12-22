@@ -10,14 +10,15 @@ import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
-import { allow, type Brain, type Ctx, ok, personInWeb } from '../context.ts'
+import { type Brain, type Ctx, ok, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { accountsBehind, markAgentReviewed } from './agent-reviews.ts'
 import { rootProposal } from './chain.ts'
-import { type ChangeView, changedSince, changeFingerprint, changeOf, viewOfChange } from './changes.ts'
+import { type ChangeView, changedSince, changeFingerprint, mayDecideChange, viewOfChange } from './changes.ts'
+import { byKeyLabel } from './labels.ts'
 import { WIKI_LIMITS } from './model.ts'
-import { takeWikiTurn } from './turn.ts'
-import { hasPermission, keyName } from './writers.ts'
+import { inTurn } from './turn.ts'
+import { keyName } from './writers.ts'
 
 export type KeepInput = { fingerprint?: string; reason?: string; requestKey?: string }
 export type Kept = { change: ChangeView }
@@ -26,10 +27,8 @@ export async function keepChange(ctx: Ctx, id: string, input: KeepInput = {}): P
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     // What is checked is what is marked.
-    await takeWikiTurn(c, 'change', id)
-    const { row, brain, role } = await changeOf(c, id, true)
+    const { row, brain, role } = await inTurn(c, (lock) => mayDecideChange(c, id, lock, 'Keeping'))
     if (!personInWeb(c)) return keepWithKey(c, row, brain, role, input)
-    await allow(c, 'wiki.decide', { role: role as 'curator', brainStatus: brain.status }, brain.id)
     if (row.state === 'undone') throw alreadyUndone()
     if (row.state !== 'kept') {
       await db.query(
@@ -57,14 +56,6 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
   const { db } = ctx
   const { credential, accountId } = ctx.who
   const id = String(row.id)
-  if (!(await hasPermission(db, brain.id, credential, true)))
-    throw new AppError(
-      403,
-      'web_only',
-      'Keeping a change happens in the web, or with a key that may write to the wiki.',
-      'Open «Review later» in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
-    )
-  await allow(ctx, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
   if ((await accountsBehind(db, id)).has(accountId))
     throw new AppError(
       403,
@@ -136,8 +127,7 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
     brainId: brain.id,
     kind: 'wiki.changed',
     targetId: await rootProposal(db, id),
-    // The name in quotes, as JSON: it may hold a colon, and what follows it is the title.
-    label: `Kept by ${owner} with the key ${JSON.stringify(name.slice(0, 80))}: ${change.title}`,
+    label: byKeyLabel('Kept', { owner, key: name }, change.title),
   })
   if (key !== null)
     await db.query(

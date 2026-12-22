@@ -3,39 +3,42 @@
 // THE ORDER of locks, for everyone (review of v0.10.0, F1). Two that lock the same things in different orders wait for
 // each other for ever, and PostgreSQL ends one of them with an error:
 //   1. The turn, before any row. Everything that writes the wiki takes it first: keeping, undoing, proposing, deciding,
-//      withdrawing, writing with a key or by hand, protecting, debates, both purges.
-//   2. Then the change or the proposal, the brain, the permission of the key, the request key and the pages.
-// What takes no turn (the settings of the wiki, the journal, the members) locks the brain before what is under it. The
-// purges write the row of the brain itself, so they do it right after the turn, while they hold nothing else (purgeTurn):
-// whoever has the brain ends first, and whoever comes later waits.
-import { roleIn } from '../../auth/principal.ts'
+//      withdrawing, writing with a key or by hand, protecting, debates, the purges (an entry's too: it writes in the
+//      proposals that cite it) and deleting the brain.
+//   2. Then the brain, and after it whatever is of it: the change or the proposal, the permission of the key, the
+//      request key, the pages, the entries, the sessions, the trail. A change or a proposal may be locked just before the
+//      brain, but only with the turn, which nobody else has.
+// What takes no turn (the settings of the wiki, the journal, the members, the sessions, the sweeps) locks the brain
+// before what is under it. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
+// (purgeTurn): whoever has the brain ends first, and whoever comes later waits. It takes it the way that lets others
+// go on adding rows of the brain — the trail of a read, a vector of meaning — so a purge never stops the reads.
+//
+// Nobody waits for the turn to be told no: who may do it is asked before, and asked again inside, because it may have
+// been taken back meanwhile. And nobody waits for ever: past TURN.waitMs the answer is «busy» (db.ts).
 import type { Db } from '../../db/db.ts'
-import type { Ctx } from '../context.ts'
+import type { Brain, Ctx } from '../context.ts'
 
-export const wikiTurn = (db: Db, brainId: string) =>
-  db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brainId}`])
+// Tests make it shorter.
+export const TURN = { waitMs: 15_000 }
 
-const BRAIN_OF = {
-  slug: 'SELECT id FROM brains WHERE slug = $1',
-  change: 'SELECT brain_id AS id FROM wiki_changes WHERE id = $1',
-  proposal: 'SELECT brain_id AS id FROM proposals WHERE id = $1',
+export async function wikiTurn(db: Db, brainId: string): Promise<void> {
+  // For the rest of the transaction: with the turn, no other lock is waited for longer either.
+  await db.query("SELECT set_config('lock_timeout', $1, true)", [String(TURN.waitMs)])
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brainId}`])
 }
 
-// The turn of the brain that has this address, this change or this proposal. Someone outside it takes none, so they
-// never wait for it nor learn from the wait that it exists; what they asked for refuses them right after, as always.
-// It says whether something was purged from this wiki while it waited: what they send was written before that, and may
-// quote what is gone.
-export async function takeWikiTurn(
+// Whether the caller may do it, and what they do it on: asked first with no lock, so a refusal takes no turn and an
+// outsider learns nothing from the wait; then the turn; then again, locking what it reads. It says too whether something
+// was purged from this wiki while it waited: what they send was written before that, and may quote what is gone.
+export async function inTurn<T extends { brain: Brain }>(
   ctx: Ctx,
-  by: keyof typeof BRAIN_OF,
-  value: string,
-): Promise<{ purged: boolean }> {
-  const { db } = ctx
-  const brain = await db.one<{ id: string }>(BRAIN_OF[by], [value])
-  if (!brain || !(await roleIn(db, ctx.who, brain.id))) return { purged: false }
-  const before = await wikiPurges(db, brain.id)
-  await wikiTurn(db, brain.id)
-  return { purged: (await wikiPurges(db, brain.id)) !== before }
+  may: (lock: boolean) => Promise<T>,
+): Promise<T & { purged: boolean }> {
+  const { brain } = await may(false)
+  const before = await wikiPurges(ctx.db, brain.id)
+  await wikiTurn(ctx.db, brain.id)
+  const at = await may(true)
+  return { ...at, purged: (await wikiPurges(ctx.db, brain.id)) !== before }
 }
 
 // How many times text was purged from a brain's wiki, a page or a proposal: whoever wrote something before one of them

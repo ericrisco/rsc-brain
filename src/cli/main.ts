@@ -967,7 +967,7 @@ async function importCommand(args: string[]): Promise<number> {
           rateLimit: 0,
           client: 'rsc-brain import',
         }
-        return importTree({ db: tx, root: db, clock: systemClock, who }, brain, tree, {
+        return importTree({ db: tx, clock: systemClock, who }, brain, tree, {
           from: basename(from),
         })
       })

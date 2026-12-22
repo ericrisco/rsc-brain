@@ -21,7 +21,7 @@ import {
 } from './pages.ts'
 import { problemsOf } from './proposals.ts'
 import { webOnly } from './review.ts'
-import { takeWikiTurn } from './turn.ts'
+import { inTurn } from './turn.ts'
 
 export async function directChange(
   ctx: Ctx,
@@ -32,10 +32,12 @@ export async function directChange(
   const op = readOp(raw, 0, problems)
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    await takeWikiTurn(c, 'slug', slug)
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    webOnly(c)
-    await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      webOnly(c)
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     if (op) problems.push(...(await problemsOf(db, brain.id, [op], [], false)))
     if (!op || problems.length > 0) {
       const err = invalid('The change has problems; nothing was saved.', 'Fix each one listed in "problems".')

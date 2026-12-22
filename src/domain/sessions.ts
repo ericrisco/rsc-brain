@@ -7,7 +7,7 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
-import { allow, type Ctx, inBrain } from './context.ts'
+import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
 
 export const IDLE_MS = 24 * 60 * 60 * 1000
@@ -63,6 +63,13 @@ export function dayIn(tz: string, at: Date): string {
 // brain learns it (an event by the installation itself, with no account or key).
 export async function closeIdle(db: Db, now: Date): Promise<number> {
   return db.tx(async (tx) => {
+    // The brains before what is under them, as everyone (the order of locks: wiki/turn.ts).
+    await tx.query(
+      `SELECT 1 FROM brains WHERE id IN (SELECT brain_id FROM sessions
+          WHERE status = 'open' AND last_activity_at <= $1::timestamptz - interval '24 hours')
+        ORDER BY id FOR KEY SHARE`,
+      [now],
+    )
     const rows = await tx.query(
       `UPDATE sessions SET status = 'closed_no_summary', closed_at = $1
         WHERE status = 'open' AND last_activity_at <= $1::timestamptz - interval '24 hours'
@@ -205,9 +212,7 @@ export async function touch(db: Db, sessionId: string, at: Date): Promise<void> 
 export async function loadSession(ctx: Ctx, id: string): Promise<{ session: Session; row: Row }> {
   const row = await ctx.db.one('SELECT * FROM sessions WHERE id = $1', [id])
   if (!row) throw notFound('session')
-  await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFound('session')
-  })
+  await brainWith(ctx, 'session', row.brain_id)
   return { session: sessionOf(row), row }
 }
 
@@ -215,11 +220,7 @@ export async function loadSession(ctx: Ctx, id: string): Promise<{ session: Sess
 export async function endSession(ctx: Ctx, id: string): Promise<Session> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [id])
-    if (!s || !(await owns(db, ctx.who, s))) throw notFound('session')
-    const { brain, role } = await inBrain(c, { id: String(s.brain_id) }).catch(() => {
-      throw notFound('session')
-    })
+    const { s, brain, role } = await ownSession(c, id)
     await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     if (s.status !== 'open') return sessionOf(s)
     const row = await db.one(
@@ -236,7 +237,17 @@ export async function endSession(ctx: Ctx, id: string): Promise<Session> {
   })
 }
 
-export { owns as ownsSession }
+// A session the caller may write in or close, locked, with its brain: the brain first, as everyone (the order of locks:
+// wiki/turn.ts).
+export async function ownSession(ctx: Ctx, id: string): Promise<InBrain & { s: Row }> {
+  const { db } = ctx
+  const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM sessions WHERE id = $1', [id])
+  if (!of) throw notFound('session')
+  const at = await brainWith(ctx, 'session', of.brain_id, 'share')
+  const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [id])
+  if (!s || !(await owns(db, ctx.who, s))) throw notFound('session')
+  return { ...at, s }
+}
 
 // The open sessions behind the asking key, with the brain each is in (spec B5, the reminder at the end
 // of an agent's session: is there work without a summary?). A person's key sees all of that person's

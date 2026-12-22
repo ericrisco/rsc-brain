@@ -13,8 +13,11 @@ import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
 
-const oneFile = (path: string, text: string): FileTree => ({
-  files: [{ path, size: text.length, tooLarge: false, read: async () => Buffer.from(text) }],
+const treeOf = (files: Iterable<[string, string | Buffer]>): FileTree => ({
+  files: [...files].map(([path, data]) => {
+    const buf = Buffer.from(data)
+    return { path, size: buf.length, tooLarge: false, read: async () => buf }
+  }),
   skipped: [],
 })
 
@@ -159,6 +162,59 @@ describe('an agent’s review in the exports and the import (CA5)', { skip: skip
       }
   }
 
+  it('the faithful export says which revision one puts back, and the import keeps it', async () => {
+    const hand = await a.callWeb(web, 'POST', '/v1/brains/out/wiki/changes', {
+      op: 'edit',
+      address: 'nobody',
+      baseRevision: 1,
+      body: 'By hand.',
+      reason: 'R.',
+    })
+    assert.equal(hand.status, 201, hand.text)
+    const back = await a.callWeb(web, 'POST', '/v1/brains/out/wiki/changes', {
+      op: 'revert',
+      address: 'nobody',
+      toRevision: 1,
+      reason: 'R.',
+    })
+    assert.equal(back.status, 201, back.text)
+    await importInto('restores', 'faithful')
+    const r = await b.db.query(
+      `SELECT r.revision, r.restores FROM page_revisions r JOIN pages p ON p.id = r.page_id JOIN brains x ON x.id = p.brain_id
+        WHERE x.slug = 'restores' AND p.address = 'nobody' ORDER BY 1`,
+    )
+    assert.deepEqual(
+      r.map((x) => [x.revision, x.restores]),
+      [
+        [1, null],
+        [2, null],
+        [3, 1],
+      ],
+    )
+    // Said by its own column, not only by the note of the revert.
+    const rows = String(filesOf(await get('faithful')).get('page_revisions.ndjson'))
+    assert.match(rows, /"restores":1[,}]/)
+  })
+
+  it('a service is the agent itself, also when the file names its key: whose review it is does not depend on it', async () => {
+    const files = new Map<string, string | Buffer>(filesOf(await get('faithful')))
+    const rows = String(files.get('pages.ndjson'))
+    assert.match(rows, /"agent_reviewed_key":"Hermes"/)
+    files.set('pages.ndjson', rows.replaceAll('"agent_reviewed_key":"Hermes"', '"agent_reviewed_key":"main"'))
+    const erin = await b.person('Erin')
+    await b.call(erin.key, 'POST', '/v1/brains', { slug: 'key', purpose: 'Arrives.' })
+    await importTree(
+      { db: b.db, clock: b.clock, who: await principalOfSession(b, await b.web(erin.id)) },
+      'key',
+      treeOf(files),
+      { from: 'out.zip' },
+    )
+    const { agentReview } = (await b.call(erin.key, 'GET', '/v1/brains/key/pages/agent')).body as {
+      agentReview?: { agent: string }
+    }
+    assert.equal(agentReview?.agent, 'Hermes (imported)')
+  })
+
   it('the readable export, imported again: an agent’s review stays an agent’s', async () => {
     const page = await importInto('again', 'readable')
     const { page: p, agentReview: r } = await page('agent')
@@ -185,7 +241,7 @@ describe('an agent’s review in the exports and the import (CA5)', { skip: skip
       await b.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Arrives.' })
       const page = `---\naddress: "old"\ntitle: "Old"\nreview: "agent"\nreviewed-by-agent: "H"\nagent-review-date: "${date}"\n---\nB.\n`
       await assert.rejects(
-        importTree({ db: b.db, clock: b.clock, who }, slug, oneFile('old.md', page), { from: 'x.zip' }),
+        importTree({ db: b.db, clock: b.clock, who }, slug, treeOf([['old.md', page]]), { from: 'x.zip' }),
         (e: { status?: number; message: string }) => {
           assert.equal(e.status, 400, `${date}: ${e.message}`)
           assert.match(e.message, /"old\.md" says an agent reviewed it on .* years 1 to 9999/)

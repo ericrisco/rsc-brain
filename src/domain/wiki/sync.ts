@@ -134,7 +134,7 @@ export async function readPages(
   }
   // Who read these pages joins the trail in one line («who read this page», spec B3).
   if (pages.length)
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: brain.id,
       kind: 'read',
       resultIds: pages.map((p) => p.id),

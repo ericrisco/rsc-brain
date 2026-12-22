@@ -38,9 +38,9 @@ export const hasPermission = async (
 // Every write of a key to the wiki asks here first: the bar of proposing (a contributor or more through this
 // key, read + write, the brain not archived), then the permission a curator gave this key. Without it, the
 // answer says what is missing and how to propose instead (CA2).
-export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<typeof atLeast>[0]) {
+export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<typeof atLeast>[0], lock = true) {
   await allow(ctx, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
-  if (await hasPermission(ctx.db, brain.id, ctx.who.credential, true)) return
+  if (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock)) return
   throw new AppError(
     403,
     'wiki_write_not_allowed',

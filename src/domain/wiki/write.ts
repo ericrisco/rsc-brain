@@ -10,10 +10,11 @@ import type { Db } from '../../db/db.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
+import { writtenLabel } from './labels.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
 import { knownAddresses, type ProposalInput, problemsOf, readPackage } from './proposals.ts'
-import { takeWikiTurn } from './turn.ts'
+import { inTurn } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: string }
@@ -55,9 +56,11 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    await takeWikiTurn(c, 'slug', slug)
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await mayWriteWiki(c, brain, role)
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await mayWriteWiki(c, at.brain, at.role, lock)
+      return at
+    })
     // Same key, same request: the same receipt. Two retries racing are serialised here (as the journal does).
     let keyHash: string | null = null
     let requestHash: string | null = null
@@ -129,7 +132,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       keep: true,
       meta: {
         kind: 'write',
-        summary: `Written directly by ${name}: ${pkg.title}`,
+        summary: writtenLabel(name, pkg.title),
         reason: pkg.reason || (ops.length === 1 ? (ops[0]?.reason ?? '') : ''),
         keyName: name,
         maintenance: Boolean(input.maintenance),

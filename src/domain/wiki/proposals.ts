@@ -8,7 +8,7 @@ import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { send } from '../../mail/mail.ts'
 import { redact } from '../../privacy/redact.ts'
-import { allow, type Ctx, inBrain, personInWeb } from '../context.ts'
+import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
 import { vigentEntry } from '../lapse.ts'
@@ -19,7 +19,7 @@ import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { mentionsOf, nearlySame, type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { getPage, settingsOf, type WikiPage } from './pages.ts'
 import { classify, type Facts, type Held, type HoldReason, holdDetail, type Returned } from './parts.ts'
-import { takeWikiTurn } from './turn.ts'
+import { inTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 export const OLD_AFTER_MS = 30 * 24 * 60 * 60 * 1000
@@ -549,9 +549,11 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
   }
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    await takeWikiTurn(c, 'slug', slug)
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await allow(c, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     // Same key, same request: the same receipt (CA-A11). Two retries racing are serialised here, as a write's are.
     let keyHash: string | null = null
     let requestHash: string | null = null
@@ -843,9 +845,7 @@ async function proposalNotice(
 async function loadProposal(ctx: Ctx, id: string, lock = false): Promise<{ row: Row; slug: string }> {
   const row = await ctx.db.one(`SELECT * FROM proposals WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])
   if (!row) throw notFound('proposal')
-  const { brain } = await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFound('proposal')
-  })
+  const { brain } = await brainWith(ctx, 'proposal', row.brain_id)
   return { row, slug: brain.slug }
 }
 
@@ -953,19 +953,21 @@ export async function listProposals(
 export async function withdrawProposal(ctx: Ctx, id: string): Promise<Proposal> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    await takeWikiTurn(c, 'proposal', id)
-    const { row } = await loadProposal(c, id, true)
-    // Withdrawing is a write: the same bar as proposing (a read-only key or an archived brain cannot).
-    const { brain, role } = await inBrain(c, { id: String(row.brain_id) }, 'share')
-    await allow(c, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
-    if (row.author_id !== ctx.who.accountId) {
-      throw new AppError(
-        403,
-        'forbidden',
-        'Only the author of a proposal can withdraw it.',
-        'Ask its author.',
-      )
-    }
+    const { row } = await inTurn(c, async (lock) => {
+      const { row } = await loadProposal(c, id, lock)
+      // Withdrawing is a write: the same bar as proposing (a read-only key or an archived brain cannot).
+      const { brain, role } = await inBrain(c, { id: String(row.brain_id) }, lock ? 'share' : null)
+      await allow(c, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
+      if (row.author_id !== ctx.who.accountId) {
+        throw new AppError(
+          403,
+          'forbidden',
+          'Only the author of a proposal can withdraw it.',
+          'Ask its author.',
+        )
+      }
+      return { row, brain }
+    })
     if (row.status !== 'pending') {
       throw conflict(
         'proposal_decided',

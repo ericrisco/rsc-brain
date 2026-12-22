@@ -24,6 +24,7 @@ const noDb: Db = {
   query: () => Promise.reject(new Error('the web touched the database')),
   one: () => Promise.reject(new Error('the web touched the database')),
   tx: () => Promise.reject(new Error('the web touched the database')),
+  after: () => Promise.reject(new Error('the web touched the database')),
 }
 
 async function builtWeb(): Promise<string> {

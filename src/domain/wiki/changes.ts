@@ -3,10 +3,18 @@
 // with its parts, one per page it touched, and what each page was before (the snapshot of the one writer of pages).
 // Its pages stay «unreviewed» while their revision is past the last one a person saw (pages.reviewed_revision).
 import { createHash } from 'node:crypto'
-import { type AppError, conflict, denied, notFound } from '../../core/errors.ts'
+import { AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { allow, type Brain, type Ctx, inBrain, reviewedAsWritten } from '../context.ts'
+import {
+  allow,
+  type Brain,
+  brainWith,
+  type Ctx,
+  inBrain,
+  personInWeb,
+  reviewedAsWritten,
+} from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { AWAITING, agentNameSql } from './agent-reviews.ts'
@@ -308,12 +316,34 @@ export async function changeOf(
 ): Promise<{ row: Row; brain: Brain; role: string }> {
   const row = await ctx.db.one(`SELECT * FROM wiki_changes WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])
   if (!row) throw notFound('change')
-  const { brain, role } = await inBrain(ctx, { id: String(row.brain_id) }, lock ? 'share' : null).catch(
-    () => {
-      throw notFound('change')
-    },
-  )
+  const { brain, role } = await brainWith(ctx, 'change', row.brain_id, lock ? 'share' : null)
   return { row, brain, role }
+}
+
+// Who decides on a change, keeping or undoing it: a curator in the web, or a key a curator let write to the wiki. The
+// permission is held until the transaction ends (`lock`), so taking it back counts at once.
+export async function mayDecideChange(
+  ctx: Ctx,
+  id: string,
+  lock: boolean,
+  doing: 'Keeping' | 'Undoing',
+): Promise<{ row: Row; brain: Brain; role: string }> {
+  const at = await changeOf(ctx, id, lock)
+  const byKey = !personInWeb(ctx)
+  if (byKey && !(await hasPermission(ctx.db, at.brain.id, ctx.who.credential, lock)))
+    throw new AppError(
+      403,
+      'web_only',
+      `${doing} a change happens in the web, or with a key that may write to the wiki.`,
+      'Open «Review later» in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
+    )
+  await allow(
+    ctx,
+    byKey ? 'wiki.propose' : 'wiki.decide',
+    { role: at.role as 'curator', brainStatus: at.brain.status },
+    at.brain.id,
+  )
+  return at
 }
 
 export async function listChanges(
