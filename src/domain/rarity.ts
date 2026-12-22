@@ -82,21 +82,25 @@ export async function rankingOf(
   return out
 }
 
-// The score of a row whose search column is `v`, as SQL.
-export function scoreSql(v: string, r: Ranking, p: (v: unknown) => string): string {
+// The score of a row, `k.score`, and what it is worked out on, to go after the tables of a query: the words of the row
+// (`column`) and those of its title, each read from where they are stored once, not once per word of the search.
+export function scoring(column: string, r: Ranking, p: (v: unknown) => string): string {
+  const [v, title] = ['kv.v', 'kt.v']
   const adds = r.words.map(
     (w) => `${w.weight.toFixed(4)} * ts_rank('{${PLACES}}', ${v}, brain_word(${p(w.word)}))`,
   )
   for (const x of r.pairs) {
     const q = `brain_phrase(${p(x.pair)})`
     adds.push(
-      `${x.weight.toFixed(4)} * CASE WHEN NOT ${v} @@ ${q} THEN 0 WHEN ts_filter(${v}, '{a}') @@ ${q} THEN ${ONCE * (PLACES[3] as number)} ELSE ${ONCE * (PLACES[0] as number)} END`,
+      `${x.weight.toFixed(4)} * CASE WHEN NOT ${v} @@ ${q} THEN 0 WHEN ${title} @@ ${q} THEN ${ONCE * (PLACES[3] as number)} ELSE ${ONCE * (PLACES[0] as number)} END`,
     )
   }
   // Every result has the phrases asked for: what differs is where, and how many times.
   for (const x of r.phrases) adds.push(`${PHRASE} * ts_rank('{${PLACES}}', ${v}, brain_phrase(${p(x)}))`)
   // Of two titles with the same words, the one that says nothing else is the page asked for.
-  return `(${adds.join(' + ') || '0'}) * (1 + 5.0 / (10 + length(ts_filter(${v}, '{a}'))))`
+  return `CROSS JOIN LATERAL (SELECT ${column} || ''::tsvector AS v OFFSET 0) kv
+          CROSS JOIN LATERAL (SELECT ts_filter(${v}, '{a}') AS v OFFSET 0) kt
+          CROSS JOIN LATERAL (SELECT (${adds.join(' + ') || '0'}) * (1 + 5.0 / (10 + length(${title}))) AS score OFFSET 0) k`
 }
 
 // Inside a transaction: the text index and never a walk through the table. The planner does not know what it costs to
@@ -130,10 +134,10 @@ export async function rowsAbout(
       }
       const match = (ws: string[]) => `${x}.search @@ brain_query(${p(ws)}::text[], '{}', '{}')`
       const rows = await tx.query<{ id: string }>(
-        `SELECT ${x}.id FROM ${table} ${x} CROSS JOIN LATERAL (SELECT ${x}.search || ''::tsvector AS v OFFSET 0) t
+        `SELECT ${x}.id FROM ${table} ${x} ${scoring(`${x}.search`, r, p)}
           WHERE ${x}.brain_id = ${p(brainId)} AND ${o.where} AND ${match(having)}
             ${not.length > 0 ? `AND NOT ${match(not)}` : ''}
-          ORDER BY ${scoreSql('t.v', r, p)} DESC, ${x}.updated_at DESC, ${x}.id LIMIT ${p(o.limit - ids.length)}`,
+          ORDER BY k.score DESC, ${x}.updated_at DESC, ${x}.id LIMIT ${p(o.limit - ids.length)}`,
         params,
       )
       ids.push(...rows.map((r) => r.id))

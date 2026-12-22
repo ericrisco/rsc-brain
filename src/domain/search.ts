@@ -16,7 +16,7 @@ import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
-import { type Ranking, rankingOf, scoreSql, type Table, textIndexOnly } from './rarity.ts'
+import { type Ranking, rankingOf, scoring, type Table, textIndexOnly } from './rarity.ts'
 import { kept, partsOf, searchWords, withSigns } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
@@ -562,9 +562,7 @@ function textConditions(
                                WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
     rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}), 0)`
   } else {
-    // The words of the row are read from where they are stored once, not once per word of the search.
-    from = `CROSS JOIN LATERAL (SELECT ${col} || ''::tsvector AS v OFFSET 0) t
-            CROSS JOIN LATERAL (SELECT ${scoreSql('t.v', ranked, p)} AS score OFFSET 0) k`
+    from = scoring(col, ranked, p)
     if (part === 'rest') {
       if (ranked.rest.length === 0) conditions.push('false')
       conditions.push(matching(ranked.rest.length > 0 ? ranked.rest : ['']), `NOT ${first}`)
@@ -668,7 +666,7 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     chosen(
       x.with,
       `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `0 AS depth, array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : `${depthOf('entries', 'e')} AS depth`}, ${band} AS band, ${x.byWords} AS by_words, ${x.tier} AS tier,
-              ${x.word} AS word, ${x.sim} AS sim, row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
+              ${x.word} AS word, ${x.sim} AS sim, ${placed(x, near)} AS wr
          FROM entries e JOIN brains b ON b.id = e.brain_id ${x.from}
         WHERE ${conditions.join(' AND ')}`,
       'depth, tier DESC, band DESC, at DESC, id',
@@ -733,7 +731,7 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       x.with,
       `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? '0 AS depth, ARRAY[p.status] AS needs' : `${depthOf('pages', 'p')} AS depth`}, ${band} AS band, ${first} AS first,
               ${x.byWords} AS by_words, ${x.tier} AS tier, ${x.word} AS word, ${x.sim} AS sim,
-              row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
+              ${placed(x, near)} AS wr
          FROM pages p JOIN brains b ON b.id = p.brain_id ${x.from}
         WHERE ${conditions.join(' AND ')}`,
       'depth, tier DESC, band DESC, first DESC, at DESC, id',
@@ -758,6 +756,11 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     needs: (x.needs as Unasked[] | undefined) ?? [],
   }))
 }
+
+// The place of a row by words, which only counts when meaning is mixed in: numbering every row costs as much as scoring
+// it.
+const placed = (x: Text, near: Near) =>
+  near.ids.length > 0 ? `row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST)` : 'NULL'
 
 // The candidates of one kind. By words alone: the first `want` in the order shown. With meaning: the first
 // `want` by words and every one close in meaning, so the mix (fuse) can put a close one before them.
@@ -790,18 +793,22 @@ const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,
 // parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
 const APART = "E'\\uE000'"
-const headline = (text: string, tsq: string) =>
-  `(SELECT replace(replace(regexp_replace(h, '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
+const headline = (text: string, tsq: string) => {
+  const read = (as: string, q = 'w.q') => `ts_headline('${as}', w.t, ${q}, ${HEADLINE})`
+  // One way of reading after another, and only until something is marked.
+  return `(SELECT replace(replace(regexp_replace(
+              coalesce((SELECT h FROM (SELECT ${read('simple')} AS h
+                                       UNION ALL SELECT ${read('spanish')}
+                                       UNION ALL SELECT ${read('english')}
+                                       UNION ALL SELECT ${read('catalan', "replace(w.q::text, '''~', '''')::tsquery")}) v
+                         WHERE position('«' IN h) > 0 LIMIT 1), ${read('simple')}),
+              '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
             ' ' || ${APART}, ''), ${APART} || ' ', '')
       FROM (SELECT replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
                      '([0-9])([-/.:,_])(?=[0-9a-zA-Z])|([a-zA-Z])([-/.:,_])(?=[0-9])',
                      '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' ') AS t,
-                   ${tsq} AS q) w,
-     LATERAL (SELECT 1 AS o, ts_headline('simple', w.t, w.q, ${HEADLINE}) AS h
-              UNION ALL SELECT 2, ts_headline('spanish', w.t, w.q, ${HEADLINE})
-              UNION ALL SELECT 3, ts_headline('english', w.t, w.q, ${HEADLINE})
-              UNION ALL SELECT 4, ts_headline('catalan', w.t, replace(w.q::text, '''~', '''')::tsquery, ${HEADLINE})) v
-     ORDER BY position('«' IN h) > 0 DESC, o LIMIT 1)`
+                   ${tsq} AS q OFFSET 0) w)`
+}
 
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so
 // the costly part runs on ten rows, not on every candidate.
