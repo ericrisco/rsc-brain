@@ -6,10 +6,16 @@ measure fails, it is written down and parked in the decision queue; the set is n
 ## pairs.json — the 100 pairs of gate B
 
 - 50 `paraphrase`: the same claim said twice.
-  - 10 `normalized-equal`: only case, spaces, punctuation or list signs differ. All 10 must merge, with meaning search
-    on or off (CA-B3).
-  - 40 with other wording. None may merge. With meaning search on, the receipt of at least 30 must name the other text
-    as close in meaning (with the 10 that merge, the 40 of 50 of CA-B3).
+  - 2 `normalized-equal` (p001, p007): only case, repeated spaces, the mark of a list and the full stop at the end
+    differ. Both must merge, with meaning search on or off (CA-B3).
+  - 8 `punctuation`: another sign differs too. None may merge. They were `normalized-equal` until 2026-12-23: the last
+    review showed that a comma, a dash or a separator can be what a text says («No, use it» and «No use it»), and
+    nothing tells those apart from these, so the key counts every sign. What parts each: p002, p003 and p004 commas;
+    p005 a dash for a semicolon; p006 a comma and an exclamation mark; p008 a dash for a colon; p009 a comma and a
+    colon; p010 a comma and an ellipsis. Their texts did not change.
+  - 40 with other wording. None may merge.
+  - With meaning search on, the receipt of at least 38 of these 48 must name the other text as close in meaning (with the
+    2 that merge, the 40 of 50 of CA-B3).
 - 50 `distinct`: none may merge, with meaning search on or off (CA-B2).
   - 10 `decisive`: the same wording and one decisive datum changed — 4 numbers, 3 versions, 3 negations (field
     `decisive`). CA-B15.
@@ -40,6 +46,6 @@ NEAR_SIMILARITY = 0.87
   separable, so the threshold is the midpoint rounded to two decimals. 10/10 paraphrases at or above it, 0/10 distinct.
 - With another model the threshold may not hold: the receipt then names more entries, or fewer. Nothing is lost by it.
 
-Gate B (`scripts/usage/t2-pairs.ts`), with meaning off and on: 10/10 `normalized-equal` merge and nothing else does, so
-no text is lost (0/40 other paraphrases, 0/50 `distinct`, 0/12 opposites). With meaning on and this model, at least 30 of
-the 40 other paraphrases are named in the receipt.
+Gate B (`scripts/usage/t2-pairs.ts`), with meaning off and on: 2/2 `normalized-equal` merge and nothing else does, so
+no text is lost (0/48 other paraphrases, 0/50 `distinct`, 0/12 opposites). With meaning on and this model, at least 38 of
+the 48 other paraphrases are named in the receipt.

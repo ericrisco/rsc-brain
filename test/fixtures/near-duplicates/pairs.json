@@ -19,7 +19,7 @@
       "id": "p002",
       "type": "decision",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Use UTC in every log line",
         "content": "All services write timestamps in UTC, so traces from different regions line up."
@@ -33,7 +33,7 @@
       "id": "p003",
       "type": "fact",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "El servidor de staging se reinicia cada noche",
         "content": "A las 03:00 se reinicia el servidor de staging y se pierden las sesiones abiertas."
@@ -47,7 +47,7 @@
       "id": "p004",
       "type": "note",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Invoice export lives in the admin menu",
         "content": "The CSV export of invoices is under Admin, Billing, Export."
@@ -61,7 +61,7 @@
       "id": "p005",
       "type": "step",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Rebuilt the search index",
         "content": "Dropped and rebuilt the search index after the schema change; it took four minutes."
@@ -75,7 +75,7 @@
       "id": "p006",
       "type": "learning",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Las migraciones largas necesitan un lock timeout",
         "content": "Sin lock_timeout, una migración que espera un bloqueo deja colgadas todas las consultas detrás."
@@ -103,7 +103,7 @@
       "id": "p008",
       "type": "fact",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "The mobile app reads the same API as the web",
         "content": "There is no separate backend for the mobile app: it calls the public API."
@@ -117,7 +117,7 @@
       "id": "p009",
       "type": "note",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Contacto de soporte del proveedor de correo",
         "content": "Para incidencias de entrega, escribir al soporte del proveedor desde la cuenta de facturación."
@@ -131,7 +131,7 @@
       "id": "p010",
       "type": "step",
       "kind": "paraphrase",
-      "sub": "normalized-equal",
+      "sub": "punctuation",
       "a": {
         "title": "Rotated the deploy key",
         "content": "Rotated the deploy key of the main repository and updated the CI secret."

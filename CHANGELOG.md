@@ -18,11 +18,11 @@ forward.
 - **Rating while working.** `mem_rate` and `POST /v1/brains/:slug/ratings` rate one item the session was shown as
   useful or misleading (a misleading rating needs a note; secrets in it are struck out). What was
   forgotten since answers as what was never shown.
-- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, the
-  punctuation of sentences and the marks of lists and Markdown go (numbers, versions and any other sign stay: `-5` is
-  not `+5`, nor `C#` `C++`), is absorbed: the existing entry counts one more repetition, and a reinforcement when it
-  comes from another key than the one that wrote it (once per account and day). Its days start again, as those of
-  the new save would.
+- **The same is the same.** A save equal to an active entry of the same type but for case, repeated spaces, the marks of
+  a list or of emphasis and the full stop that ends a line is absorbed: the existing entry counts one more repetition,
+  and a reinforcement when it comes from another key than the one that wrote it (once per account and day). Any other
+  sign makes another entry: `No, use it` is not `No use it`, nor `C#` `C++`. Its days start again, as those of the new
+  save would.
 - **Close in meaning is told, never merged.** With search by meaning on, a save that looks like an entry is saved all
   the same and its receipt names that entry (`similar`, `why: meaning`; a lesson of a close says it too): it may say
   the same or the opposite, so the agent relates them, corrects one or uses it.

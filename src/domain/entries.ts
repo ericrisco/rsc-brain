@@ -69,7 +69,7 @@ export type Receipt = {
   similar: Similar[]
   // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
   used?: UsedOutcome[]
-  // Absorbed by an entry that says the same, but for case, spaces and punctuation (spec learning-memory B1, R2): why, and
+  // Absorbed by an entry that says the same, but for what near.ts passes over (spec learning-memory B1, R2): why, and
   // whether it counted as evidence.
   reason?: 'near-duplicate'
   evidence?: string
