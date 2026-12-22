@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { importTree } from '../../src/ops/import/import.ts'
-import { treeFromZip } from '../../src/ops/import/tree.ts'
+import { type FileTree, treeFromZip } from '../../src/ops/import/tree.ts'
 import { download } from '../helpers/download.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
@@ -12,6 +12,11 @@ import { filesOf } from '../helpers/unzip.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
+
+const oneFile = (path: string, text: string): FileTree => ({
+  files: [{ path, size: text.length, tooLarge: false, read: async () => Buffer.from(text) }],
+  skipped: [],
+})
 
 describe('an agent’s review in the exports and the import (CA5)', { skip: skipPg }, () => {
   let a: World
@@ -165,6 +170,37 @@ describe('an agent’s review in the exports and the import (CA5)', { skip: skip
     for (const address of ['person', 'nobody']) {
       const x = await page(address)
       assert.deepEqual([x.page.unreviewed, x.page.reviewedByAgent, x.agentReview], [false, false, null])
+    }
+  })
+
+  it('a date no database keeps is refused, and says which page; nothing comes in', async () => {
+    const eric = await b.person('Erica')
+    const who = await principalOfSession(b, await b.web(eric.id))
+    for (const [i, date] of [
+      '+275760-09-13T00:00:00.000Z',
+      '-000044-03-15T00:00:00.000Z',
+      '0000-01-01',
+    ].entries()) {
+      const slug = `date-${i}`
+      await b.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Arrives.' })
+      const page = `---\naddress: "old"\ntitle: "Old"\nreview: "agent"\nreviewed-by-agent: "H"\nagent-review-date: "${date}"\n---\nB.\n`
+      await assert.rejects(
+        importTree({ db: b.db, clock: b.clock, who }, slug, oneFile('old.md', page), { from: 'x.zip' }),
+        (e: { status?: number; message: string }) => {
+          assert.equal(e.status, 400, `${date}: ${e.message}`)
+          assert.match(e.message, /"old\.md" says an agent reviewed it on .* years 1 to 9999/)
+          return true
+        },
+      )
+      assert.equal(
+        (
+          await b.db.one(
+            'SELECT count(*)::int AS n FROM pages p JOIN brains x ON x.id = p.brain_id WHERE x.slug = $1',
+            [slug],
+          )
+        )?.n,
+        0,
+      )
     }
   })
 

@@ -459,6 +459,12 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
       ],
       // A value the schema refuses.
       ['bad value', tamper('pages.ndjson', (r) => r.map((x) => ({ ...x, type: 'weapon' })))],
+      ...['infinity', '+275760-09-13T00:00:00.000Z', 'soon'].map(
+        (v): [string, Map<string, Buffer | string>] => [
+          `a date: ${v}`,
+          tamper('pages.ndjson', (r) => r.map((x) => ({ ...x, updated_at: v }))),
+        ],
+      ),
       ['purged', tamper('entries.ndjson', (r) => r.map((x) => ({ ...x, state: 'purged' })))],
       // Lifetimes of entries that are not whole days from 1 to 3650, or not of a type (review round 1, R1).
       ...[{ step: 7.5 }, { step: 'x' }, { note: 1e300 }, { step: 0 }, { weapon: 5 }, []].map(
@@ -586,6 +592,41 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
 
   // Second pass on PR32: the folder around the export is the one that holds its manifest, whatever comes first in the
   // zip (a Mac adds __MACOSX/ and .DS_Store), and __MACOSX/ is never read.
+  it('an export of before v0.10 does not say which revision one puts back: a revert says it in its note', async () => {
+    const files = new Map<string, Buffer | string>(readZip(exported).map((e) => [e.name, e.data]))
+    const rows = String(files.get('page_revisions.ndjson'))
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Json)
+    const first = rows[0] as Json
+    const { restores: _r, ...old } = first
+    const more = (revision: number, note: string | null) => ({ ...old, revision: 100 + revision, note })
+    files.set(
+      'page_revisions.ndjson',
+      [
+        ...rows,
+        more(1, 'back to revision 1'),
+        more(2, 'back to revision 0'),
+        more(3, 'back to revision 103'),
+        more(4, null),
+        // One of v0.10 says it itself, also that it puts nothing back.
+        { ...more(5, 'back to revision 1'), restores: null },
+      ]
+        .map((x) => `${JSON.stringify(x)}\n`)
+        .join(''),
+    )
+    await b.call(P('beric').key, 'POST', '/v1/brains', { slug: 'before-ten', name: 'Before ten' })
+    await imp(b, bWeb, 'before-ten', await zipOf(files))
+    const r = await b.db.query(
+      `SELECT r.restores FROM page_revisions r JOIN pages p ON p.id = r.page_id JOIN brains x ON x.id = p.brain_id
+        WHERE x.slug = 'before-ten' AND r.revision > 100 ORDER BY r.revision`,
+    )
+    assert.deepEqual(
+      r.map((x) => x.restores),
+      [1, null, null, null, null],
+    )
+  })
+
   it('a zip of the folder of the export, with what a Mac adds first', async () => {
     const inner = readZip(exported)
     const files = new Map<string, Buffer | string>([

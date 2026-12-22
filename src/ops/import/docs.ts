@@ -13,6 +13,7 @@
 //     and, in a 02-DOCS folder, everything outside wiki/ and raw/ are left out, each with why.
 // Everything is redacted (pack rule 1) on the way.
 
+import { invalid } from '../../core/errors.ts'
 import { LIMITS as ENTRY_LIMITS } from '../../domain/entries.ts'
 import {
   isAddress,
@@ -39,6 +40,7 @@ import {
   rewriteLinks,
   sections,
   splitFrontmatter,
+  storable,
   stripGenerated,
 } from './markdown.ts'
 import type { FileTree, Ignored, TreeFile } from './tree.ts'
@@ -69,9 +71,15 @@ export type PlannedNote = {
   tags: string[]
 }
 // Never more than the file says of itself: an agent's review, which counts for less than the person's who imports.
-function agentReviewOf(fm: Fields): PlannedPage['agentReview'] {
+function agentReviewOf(fm: Fields, path: string): PlannedPage['agentReview'] {
   if (field(fm, 'review') !== 'agent') return null
-  const at = new Date(field(fm, 'agent-review-date') ?? '')
+  const said = field(fm, 'agent-review-date')
+  const at = new Date(said ?? '')
+  if (!Number.isNaN(at.getTime()) && !storable(at))
+    throw invalid(
+      `"${path}" says an agent reviewed it on ${said?.slice(0, 60)}, which is not a date of the years 1 to 9999.`,
+      'Correct "agent-review-date" in its header, or take it off, and import again.',
+    )
   const reason = field(fm, 'agent-review-reason')
   return {
     agent: field(fm, 'reviewed-by-agent') ?? '',
@@ -409,7 +417,7 @@ export async function planDocs(tree: FileTree): Promise<DocsPlan> {
       tags: tagsOf(d.fm, WIKI_LIMITS.tags, WIKI_LIMITS.tag),
       sources: dedupeSources(sources).slice(0, WIKI_LIMITS.sources),
       links: links.slice(0, WIKI_LIMITS.links),
-      agentReview: agentReviewOf(d.fm),
+      agentReview: agentReviewOf(d.fm, d.path),
     })
   }
   // A page still too long once its links are written as the wiki's: left out after all.
