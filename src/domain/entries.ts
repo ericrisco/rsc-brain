@@ -909,13 +909,14 @@ export type Entry = {
 }
 
 // What entries declared they used, for one caller (pack rule 7, analyze H5, review round 1 E4): the curators see the
-// newest declaration of each entry's current revision; anyone else only one made with its own key or account. An entry
+// newest declaration of each entry's current revision; anyone else only one made with its own key or account, and a short
+// key only its own (the account of its service has the keys of every step). An entry
 // with nothing the caller may see has no field.
 export async function declarationsFor(
   db: Db,
   rows: Row[],
   role: string | null,
-  who: { accountId: string; credential: { id: string } },
+  who: { accountId: string; credential: { id: string; kind: string } },
 ): Promise<Map<string, { usedDeclared: string[] | null }>> {
   const out = new Map<string, { usedDeclared: string[] | null }>()
   if (rows.length === 0) return out
@@ -928,9 +929,15 @@ export async function declarationsFor(
   }>(
     `SELECT DISTINCT ON (d.entry_id) d.entry_id, d.used, d.account_id, d.credential_id
        FROM entry_declarations d JOIN entries e ON e.id = d.entry_id AND e.revision = d.revision
-      WHERE d.entry_id = ANY($1::text[]) AND ($2 OR d.credential_id = $3 OR d.account_id = $4)
+      WHERE d.entry_id = ANY($1::text[]) AND ($2 OR d.credential_id = $3 OR (d.account_id = $4 AND NOT $5))
       ORDER BY d.entry_id, (d.credential_id = $3) DESC, d.at DESC`,
-    [rows.map((r) => String(r.id)), curator, who.credential.id, who.accountId],
+    [
+      rows.map((r) => String(r.id)),
+      curator,
+      who.credential.id,
+      who.accountId,
+      who.credential.kind === 'short',
+    ],
   )
   for (const f of found) out.set(f.entry_id, { usedDeclared: f.used })
   if (curator) for (const r of rows) if (!out.has(String(r.id))) out.set(String(r.id), { usedDeclared: null })

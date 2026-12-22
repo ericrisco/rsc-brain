@@ -507,8 +507,8 @@ moves it:
   moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
   it; what lapses soon and what waits for review.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
-  A curator sees every line and the counts; anyone else only the lines of their own sessions, and a forgotten entry
-  is `404` for them.
+  A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
+  own), and a forgotten entry is `404` for them.
 - **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
   notice, at most once a week, never in the brain's first 7 days.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six

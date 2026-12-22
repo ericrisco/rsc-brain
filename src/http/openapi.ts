@@ -1925,7 +1925,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {
     summary:
-      'The evidence of an entry or page: every line and the counts for a curator; for anyone else only the lines of their own sessions and counts null.',
+      'The evidence of an entry or page: every line and the counts for a curator; for anyone else only the lines of their own sessions (a short key: its own, not those of the other keys of its service) and counts null.',
     reply: obj({
       counts: nul({ type: 'object', description: 'for, against and againstError (curators only).' }),
       facts: list(
