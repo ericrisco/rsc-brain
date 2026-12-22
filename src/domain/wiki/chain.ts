@@ -37,6 +37,18 @@ export async function changesOfProposal(db: Db, id: string): Promise<string[]> {
   return rows.map((r) => r.id)
 }
 
+// The changes of a proposal that its undos name in the notes of their revisions. In a brain that was imported there are
+// no changes, and this is all that says which they were. Only for what is looked up inside this brain: the same ids may
+// be those of the brain it came from, when it is here too.
+export async function changesInNotes(db: Db, id: string): Promise<string[]> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT DISTINCT substring(note FROM '^undo of change (chg_[0-9a-f]{12})$') AS id
+       FROM page_revisions WHERE proposal_id = $1 AND kind = 'undo'`,
+    [id],
+  )
+  return rows.flatMap((r) => (r.id === null ? [] : [r.id]))
+}
+
 // The lines of the log of those changes: each one's own and those of its undos, also one made in the web, which is no
 // change of its own.
 export async function logOfProposal(db: Db, id: string, changes: string[]): Promise<string[]> {

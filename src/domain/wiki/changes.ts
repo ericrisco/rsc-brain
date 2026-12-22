@@ -19,6 +19,7 @@ import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { AWAITING, agentNameSql } from './agent-reviews.ts'
 import type { PageBefore, Revised } from './apply.ts'
+import { changesInNotes } from './chain.ts'
 import type { Op, Source } from './model.ts'
 import {
   bodyDiff,
@@ -170,8 +171,10 @@ export const RETURNED = (proposalId: string) => `Returned operations of proposal
 export const UNDONE = (changeId: string) => `Undone parts of change ${changeId}: `
 
 // The corrections the returns of a proposal and the undos of its changes left, told by how they were written, whatever
-// anyone edited since: they refer to it and say it in teach()'s words. Any other that only names the proposal or a
-// change of it, written by a person or relayed by a service, is somebody else's, and is not here.
+// anyone edited since: they refer to the proposal or to a change of it, and say it in teach()'s words, whatever ids those
+// hold (an import may have given the proposal another, and brings no changes). Any other that only names the proposal or
+// a change of it, written by a person or relayed by a service, is somebody else's, and is not here.
+const TAUGHT = `\n\n(${RETURNED('prp_[0-9a-f]{12}')}|${UNDONE('chg_[0-9a-f]{12}')})`
 export async function taughtBy(
   db: Db,
   brainId: string,
@@ -181,8 +184,8 @@ export async function taughtBy(
   const rows = await db.query<{ id: string }>(
     `SELECT e.id FROM entries e JOIN entry_revisions r ON r.entry_id = e.id AND r.revision = 1
       WHERE e.brain_id = $1 AND e.type = 'correction' AND e.state <> 'purged' AND r.refs <@ $2::text[] AND r.refs <> '{}'
-        AND EXISTS (SELECT 1 FROM unnest($3::text[]) said WHERE strpos(r.content, E'\n\n' || said) > 0)`,
-    [brainId, [proposalId, ...changes], [RETURNED(proposalId), ...changes.map(UNDONE)]],
+        AND r.content ~ $3`,
+    [brainId, [proposalId, ...changes, ...(await changesInNotes(db, proposalId))], TAUGHT],
   )
   return rows.map((r) => r.id)
 }

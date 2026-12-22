@@ -360,7 +360,15 @@ export async function purgePageRevisions(
     }
     const now = ctx.clock()
     const proposalIds = new Set<string>()
-    for (const n of wanted) {
+    // What an undo or a revert put back is the same words: a copy of a purged revision goes with it, and a copy of that.
+    const gone = new Set(wanted)
+    for (const r of revs)
+      if (!r.purged_at && r.restores != null && gone.has(Number(r.restores))) gone.add(Number(r.revision))
+    const purged = [...gone].sort((a, b) => a - b)
+    // The revision whose words the page shows: the last one, or, if that was purged before, the one it fell back to.
+    const latest = revs.at(-1) as Row
+    const shown = latest.purged_at ? latest.restores : latest.revision
+    for (const n of purged) {
       const r = revs.find((x) => Number(x.revision) === n) as Row
       if (r.purged_at) continue
       await db.query(
@@ -373,9 +381,8 @@ export async function purgePageRevisions(
       if (r.kind !== 'undo') await scrubOp(db, r.proposal_id, r.op_index)
       if (r.proposal_id != null) proposalIds.add(String(r.proposal_id))
     }
-    // The current text was a purged revision's: the page goes back to the last revision left.
-    const latest = revs.at(-1) as Row
-    if (wanted.includes(Number(latest.revision))) {
+    // The page shows words of a purged revision: it goes back to the last revision left.
+    if (shown != null && gone.has(Number(shown))) {
       const left = (
         await db.query(
           'SELECT * FROM page_revisions WHERE page_id = $1 AND purged_at IS NULL ORDER BY revision DESC LIMIT 1',
@@ -396,12 +403,6 @@ export async function purgePageRevisions(
             now,
           ],
         )
-        // As with an undo, the words on the page are those of that revision: a key of its account does not keep them.
-        await db.query('UPDATE page_revisions SET restores = $3 WHERE page_id = $1 AND revision = $2', [
-          page.id,
-          latest.revision,
-          left.revision,
-        ])
         await db.query('DELETE FROM page_sources WHERE page_id = $1 AND url IS NOT NULL', [page.id])
         for (const x of (left.sources as Source[]) ?? []) {
           if ('url' in x) {
@@ -418,6 +419,13 @@ export async function purgePageRevisions(
         )
         await db.query('DELETE FROM page_sources WHERE page_id = $1 AND url IS NOT NULL', [page.id])
       }
+      // As with an undo, the words on the page are those of that revision: a key of its account does not keep them, and
+      // purging it later takes them off.
+      await db.query('UPDATE page_revisions SET restores = $3 WHERE page_id = $1 AND revision = $2', [
+        page.id,
+        latest.revision,
+        left?.revision ?? null,
+      ])
     }
     // Mentions follow the body as it now stands.
     const body = String(
@@ -448,7 +456,7 @@ export async function purgePageRevisions(
       credentialId: ctx.who.credential.id,
       action: 'wiki.purge',
       brainId,
-      target: `${page.id}#${wanted.join(',')}`,
+      target: `${page.id}#${purged.join(',')}`,
       outcome: 'ok',
       detail: why,
     })
@@ -458,14 +466,14 @@ export async function purgePageRevisions(
         brainId,
         now,
         ctx.who.accountId,
-        `Purged revision ${wanted.join(', ')} of ${page.address}`,
+        `Purged revision ${purged.join(', ')} of ${page.address}`.slice(0, 500),
         [String(page.address)],
         newId('wlg'),
       ],
     )
     return {
       address: String(page.address),
-      revisions: wanted,
+      revisions: purged,
       scrubbed: Object.fromEntries(found),
       // The proposals that wrote them keep their reasons for the record; their titles and operations were
       // scrubbed of the text. Purge those proposals too if they should not stay at all.
