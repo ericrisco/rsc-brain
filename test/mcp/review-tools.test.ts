@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { INSTRUCTIONS } from '../../src/mcp/instructions.ts'
-import { currentOf, MAX_REPLY_CHARS, MODERN, toolResult } from '../../src/mcp/server.ts'
+import { currentOf, MAX_REPLY_CHARS, MODERN } from '../../src/mcp/server.ts'
 import { TOOLS } from '../../src/mcp/tools.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -149,6 +149,7 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       assert.match(say('brain_keep'), /fingerprint/)
       assert.match(say('brain_keep'), /own account/)
       assert.match(say('brain_changes'), /brain_keep/)
+      assert.match(say('brain_changes'), /changeChunk/)
       assert.doesNotMatch(say('brain_changes'), /is a person's, in the web/)
       assert.match(say('brain_page'), /reviewedByAgent/)
       assert.match(INSTRUCTIONS, /brain_keep/)
@@ -208,14 +209,76 @@ describe('Review later over MCP and in OpenAPI (spec learning-memory)', { skip: 
       )
     })
 
-    it('CA4: a change too long to come whole comes cut without its fingerprint, so it is not kept unread', () => {
-      const parts = [{ part: 0, diff: `+${'long '.repeat(MAX_REPLY_CHARS / 5)}` }]
-      const body = { change: { id: 'chg_1' }, parts, fingerprint: 'f1n6e4' }
-      const sent = JSON.stringify(toolResult(body))
-      assert.match(sent, /cut at/)
-      assert.ok(!sent.includes('f1n6e4'))
-      const failed = JSON.stringify(currentOf({ change: { id: 'chg_1' }, parts, fingerprint: 'f1n6e4' }))
-      assert.ok(failed.length < 1000 && !failed.includes('f1n6e4'), 'nor with a conflict')
+    // Lines that JSON escapes twice, so the change passes what one answer holds.
+    const long = (last: string) => `${'😀"\\\n'.repeat(19_000)}${last}`
+    type Part = { text: string; offset: number; next: number | null; total: number; snapshot: string }
+
+    it('CA4: a change too long for one answer comes in parts; joined, it is what the API reads, and it is kept', async () => {
+      const made = await w.call(cole.key, 'POST', '/v1/brains/mc/proposals', {
+        title: 'Long',
+        ops: [{ ...create('keep/long'), body: long('End.') }],
+      })
+      const id = String(made.body.undo)
+      const parts: Part[] = []
+      let next: number | null = 0
+      while (next !== null) {
+        const more: Json = next === 0 ? {} : { offset: next, snapshot: parts[0]?.snapshot }
+        const r = await tool(hermes.key, 'brain_changes', { id, ...more })
+        assert.equal(r.error, undefined, r.error)
+        assert.equal(
+          r.result?.fingerprint,
+          undefined,
+          'the fingerprint comes only inside the text, at its end',
+        )
+        const part = r.result?.changeChunk as Part
+        assert.ok(part, 'a part, never a cut text')
+        assert.equal(part.offset, next)
+        parts.push(part)
+        next = part.next
+      }
+      assert.ok(parts.length > 1)
+      for (const p of parts.slice(0, -1)) assert.ok(!p.text.includes('"fingerprint"'))
+      const whole = JSON.parse(parts.map((p) => p.text).join('')) as Json
+      assert.equal(
+        whole.fingerprint,
+        (await w.call(hermes.key, 'GET', `/v1/wiki/changes/${id}`)).body.fingerprint,
+      )
+      assert.ok(String((whole.parts as Array<{ diff: string }>)[0]?.diff).includes('\n+End.'))
+      const k = await tool(hermes.key, 'brain_keep', {
+        id,
+        fingerprint: whole.fingerprint as string,
+        reason: 'Read to the end.',
+      })
+      assert.equal((k.result?.change as Json)?.state, 'kept_by_agent', k.error)
+    })
+
+    it('CA4: parts of two versions are never joined: a page written in between is change_changed; and so is a conflict too long to bring', async () => {
+      const ops = [{ ...create('keep/parts'), body: 'Some words. '.repeat(200) }]
+      const made = await tool(cole.key, 'brain_propose', { brain: 'mc', title: 'Parts', ops })
+      const id = String(made.result?.undo)
+      const first = (await tool(hermes.key, 'brain_changes', { id, offset: 0, max: 1024 })).result
+      const part = first?.changeChunk as Part
+      assert.ok(part.next, 'parts can be asked for, also of a short change')
+      const rest = { id, offset: part.next as number, snapshot: part.snapshot }
+      const oi = await tool(otto.key, 'brain_changes', rest)
+      assert.ok(oi.error && !oi.error.includes('changeChunk'), 'each part checks access again')
+      await tool(cole.key, 'brain_propose', {
+        brain: 'mc',
+        title: 'Again',
+        ops: [{ op: 'edit', address: 'keep/parts', baseRevision: 1, body: 'Again.', reason: 'R.' }],
+      })
+      assert.match(String((await tool(hermes.key, 'brain_changes', rest)).error), /change_changed/)
+      assert.match(
+        String((await tool(hermes.key, 'brain_changes', { id, offset: 1 })).error),
+        /invalid_request.*snapshot/s,
+      )
+      const tooLong = {
+        change: { id: 'chg_1' },
+        parts: [{ diff: 'long '.repeat(MAX_REPLY_CHARS / 5) }],
+        fingerprint: 'f1n6e4',
+      }
+      const failed = JSON.stringify(currentOf(tooLong))
+      assert.ok(failed.length < 1000 && !failed.includes('f1n6e4'), 'a conflict brings all of it or none')
     })
   })
 

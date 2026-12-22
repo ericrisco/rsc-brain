@@ -20,6 +20,10 @@ forward.
   `kept_by_agent`). `unreviewed` still means no person has seen the page. A curator can keep the change as well, and
   then it counts as a person's, or undo it as before.
 - Over MCP, a conflict now brings what is there now with the error, as the API does, when it fits in the answer.
+- **A long change can be read whole.** A change longer than one answer comes in parts (`changeChunk`), as large reviews
+  and maps do, over MCP and the API, and the web puts them together. Before, it came cut and the web could not open it.
+- The comment of an undo can have the 4000 characters the API says. Over about 2600 it failed. A purge no longer fails
+  either when its mark makes a stored reason or comment longer than it may be.
 - Reading a change whose text was purged no longer fails.
 
 ## v0.9.0

@@ -598,6 +598,10 @@ A change to the proposal or page states returns `409 review_changed`; restart fr
 Every part checks access again. Small reviews keep their ordinary response. The web assembles parts
 automatically and only enables decisions after the complete review has loaded.
 
+Large changes of Review later work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
+return `changeChunk` with the same paging parameters. The `fingerprint` that `brain_keep` needs is at the end of the
+joined text, so an agent has it only after the rest. On `409 change_changed`, start again from the first part.
+
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
 every part. On `409 map_changed`, request the first part again. The web loads the complete map

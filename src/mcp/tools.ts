@@ -11,6 +11,7 @@ import { WIKI_LIMITS } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
+import type { ChunkKind } from '../http/chunked-reply.ts'
 
 type Json = Record<string, unknown>
 export type Call = {
@@ -49,7 +50,7 @@ const obj = (properties: Json, required: string[] = []) => ({
   ...(required.length ? { required } : {}),
   additionalProperties: false,
 })
-const chunkArgs = (kind: 'review' | 'map') => ({
+const chunkArgs = (kind: ChunkKind) => ({
   offset: { type: 'integer', minimum: 0, description: `The next text offset returned by ${kind}Chunk.` },
   snapshot: str(`The snapshot from the preceding ${kind}Chunk; required after offset 0.`),
   max: { type: 'integer', minimum: 1024, maximum: 120000, description: 'Maximum characters per chunk.' },
@@ -506,20 +507,21 @@ export const TOOLS: Tool[] = [
     name: 'brain_changes',
     title: 'Review later',
     description:
-      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference, and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
+      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference, and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       id: str('A change id (chg_…): its parts instead of the list.'),
       state: { type: 'string', enum: [...CHANGE_STATES, 'all'] },
       cursor: str('The "next" of the page before.'),
+      ...chunkArgs('change'),
     }),
     reviewer: true,
     writes: false,
     annotations: { readOnlyHint: true },
     call: async (a, k) => {
       const id = text(a, 'id')
-      if (id) return { method: 'GET', path: `/v1/wiki/changes/${enc(id)}` }
+      if (id) return { method: 'GET', path: `/v1/wiki/changes/${enc(id)}`, query: query(a, chunkQuery) }
       return {
         method: 'GET',
         path: `/v1/brains/${enc(await k.brain(a))}/wiki/changes`,

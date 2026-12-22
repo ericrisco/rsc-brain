@@ -65,8 +65,14 @@ export const decideRoutes: Route[] = [
       }),
     ),
   })),
+  // Whole, or in parts when it is longer than an answer: its fingerprint comes last, once the rest was read.
   route('GET /v1/wiki/changes/:id', async (r) => ({
-    body: await getChange(ctxOf(r), r.params.id as string),
+    body: chunkedReply(
+      'change',
+      await getChange(ctxOf(r), r.params.id as string),
+      r.query,
+      r.viaMcp === true,
+    ),
   })),
   route('POST /v1/wiki/changes/:id/keep', async (r) => {
     const b = obj(r.body ?? {})

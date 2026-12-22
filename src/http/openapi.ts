@@ -3,6 +3,7 @@
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
+import type { ChunkKind } from './chunked-reply.ts'
 import type { Route } from './router.ts'
 
 type Schema = Record<string, unknown>
@@ -586,12 +587,12 @@ const PAGE_STATE = {
   description:
     'The page: address, revision, type, title, summary, body, tags, status, sources, links, mentions.',
 }
-const chunkQuery = (kind: 'map' | 'review') => ({
+const chunkQuery = (kind: ChunkKind) => ({
   offset: `Text offset from ${kind}Chunk.next; 0 starts explicit chunking.`,
   snapshot: `The preceding ${kind}Chunk.snapshot, required for a nonzero offset. On 409 ${kind}_changed restart with the same filters.`,
   max: 'Characters per JSON text chunk (1024–120000; default 120000).',
 })
-const chunkSchema = (kind: 'map' | 'review') =>
+const chunkSchema = (kind: ChunkKind) =>
   obj({
     [`${kind}Chunk`]: obj({
       text: s('Append these JSON characters in offset order; parse only after next is null.'),
@@ -2009,37 +2010,43 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
-      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, and the difference of the body ("purged" when a revision was purged). A key that keeps it sends back its "fingerprint".',
-    reply: obj({
-      change: CHANGE,
-      fingerprint: s('What was read: the change, its parts and the pages it touched, as they are now.'),
-      parts: list(
+      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, and the difference of the body ("purged" when a revision was purged). A key that keeps it sends back its "fingerprint". A change longer than one answer comes in parts (changeChunk), its fingerprint at the end of the text.',
+    query: chunkQuery('change'),
+    reply: {
+      oneOf: [
         obj({
-          part: n('Its number.'),
-          op: nul(s('The operation that made it, when known (a proposal).')),
-          address: s('The page, at its address now.'),
-          revisionBefore: nul(n('The revision before; null for a page it created.')),
-          revisionAfter: n('The revision it left.'),
-          created: b('It created the page.'),
-          dependsOn: list(n('Part.'), 'Parts that cannot be undone while this one stays.'),
-          diff: s('A unified diff of the body, or "purged".'),
-          state: s('applied or undone.'),
-          operation: nul(
-            obj(
-              {
-                op: s('create, edit, move, link, unlink, status, merge or revert.'),
-                reason: nul(s('Why, as the agent wrote it.')),
-                kind: s('The kind of link (link, unlink).'),
-                to: s('The page linked (link, unlink) or the new address (move).'),
-                from: s('The old address (move) or the page taken in (merge).'),
-                status: s('The status set (status).'),
-              },
-              ['kind', 'to', 'from', 'status'],
-            ),
+          change: CHANGE,
+          fingerprint: s('What was read: the change, its parts and the pages it touched, as they are now.'),
+          parts: list(
+            obj({
+              part: n('Its number.'),
+              op: nul(s('The operation that made it, when known (a proposal).')),
+              address: s('The page, at its address now.'),
+              revisionBefore: nul(n('The revision before; null for a page it created.')),
+              revisionAfter: n('The revision it left.'),
+              created: b('It created the page.'),
+              dependsOn: list(n('Part.'), 'Parts that cannot be undone while this one stays.'),
+              diff: s('A unified diff of the body, or "purged".'),
+              state: s('applied or undone.'),
+              operation: nul(
+                obj(
+                  {
+                    op: s('create, edit, move, link, unlink, status, merge or revert.'),
+                    reason: nul(s('Why, as the agent wrote it.')),
+                    kind: s('The kind of link (link, unlink).'),
+                    to: s('The page linked (link, unlink) or the new address (move).'),
+                    from: s('The old address (move) or the page taken in (merge).'),
+                    status: s('The status set (status).'),
+                  },
+                  ['kind', 'to', 'from', 'status'],
+                ),
+              ),
+            }),
           ),
         }),
-      ),
-    }),
+        chunkSchema('change'),
+      ],
+    },
   },
   'POST /v1/wiki/changes/{id}/keep': {
     summary:

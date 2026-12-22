@@ -1520,6 +1520,8 @@
     "Reload and try again. If it keeps failing, ask an administrator to update rsc-brain.": "Recarga la página e inténtalo de nuevo. Si sigue fallando, pide a una persona administradora que actualice rsc-brain.",
     "The review could not be loaded completely.": "No se pudo cargar la revisión completa.",
     "Reload the review and try again.": "Recarga la revisión e inténtalo de nuevo.",
+    "The change could not be loaded completely.": "No se pudo cargar el cambio completo.",
+    "Reload the change and try again.": "Recarga el cambio e inténtalo de nuevo.",
     "The server refused the upload; reload to see why.": "El servidor rechazó la carga; recarga la página para ver el motivo.",
     "Reload the page: it shows whether this brain can still be imported into.": "Recarga la página para comprobar si todavía se puede importar contenido en este cerebro.",
     "The download stopped before the end.": "La descarga se interrumpió antes de terminar.",
