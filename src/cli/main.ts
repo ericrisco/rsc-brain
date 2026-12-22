@@ -265,7 +265,7 @@ async function main(argv: string[]): Promise<number> {
     const embed = setInterval(() => {
       if (embedding) return
       embedding = true
-      whenOpen(db, systemClock, () => embedRound(db, meaning, systemClock))
+      whenOpen(db, systemClock, () => embedRound(db, meaning, systemClock, cfg.secret))
         .catch((err: unknown) => log.warn('sweep_failed', failureFields(err)))
         .finally(() => {
           embedding = false

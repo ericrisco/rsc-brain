@@ -48,18 +48,42 @@ export function keyOpens(secret: string | undefined, sealed: string | null): boo
   }
 }
 
-// Makes the live set what the environment and the settings say now: what the web set wins over the
-// environment. A stored key that cannot be opened leaves the environment's provider in place (the screen says
-// the stored key cannot be read) rather than failing the server.
-export async function applyStored(db: Db, live: Providers, secret: string | undefined): Promise<void> {
+// The providers the environment and the settings say now: what the web set wins over the environment. A stored key that
+// cannot be opened leaves the environment's provider in place (the screen says the stored key cannot be read) rather than
+// failing the server. Nothing is in use yet: `follow` puts them in use, once what this read is saved.
+export async function storedProviders(
+  db: Db,
+  live: Providers,
+  secret: string | undefined,
+): Promise<Providers> {
   const env = environmentOf(live)
   const s = await stored(db)
-  for (const k of Object.keys(live)) delete live[k]
-  Object.assign(live, env)
+  const next: Providers = { ...env }
   if (s.openaiKey && keyOpens(secret, s.openaiKey))
-    live.openai = openai(unseal(secret, s.openaiKey, 'meaning.openai'))
-  if (s.ollamaUrl) live.ollama = ollama(s.ollamaUrl)
-  await checkDestination(db, live, secret)
+    next.openai = openai(unseal(secret, s.openaiKey, 'meaning.openai'))
+  if (s.ollamaUrl) next.ollama = ollama(s.ollamaUrl)
+  started.set(next, env)
+  return next
+}
+
+// Puts them in use. It reads nothing, so it cannot fail halfway.
+export function follow(live: Providers, next: Providers): void {
+  for (const k of Object.keys(live)) delete live[k]
+  Object.assign(live, next)
+}
+
+// Changes of the settings take turns, so the one saved last is the one in use.
+export const lockSettings = (db: Db) => db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
+
+// Makes the live set what the environment and the settings say now.
+export async function applyStored(db: Db, live: Providers, secret: string | undefined): Promise<void> {
+  const next = await db.tx(async (tx) => {
+    await lockSettings(tx)
+    const next = await storedProviders(tx, live, secret)
+    await checkDestination(tx, next, secret)
+    return next
+  })
+  follow(live, next)
 }
 
 // Where a provider sends text, without its key: the provider, and a keyed hash of its key, or the origin of
