@@ -31,18 +31,32 @@ forward.
 - Purging a proposal now reaches the undos of its undos: their comments, their corrections, their lines in the log and
   the activity, and why an agent kept them. The update also joins the undos made before it to their proposal. **If you
   purged a proposal with an earlier version and its change had been undone more than once, purge it again**: v0.9 could
-  leave its title and the comments of those undos, and a second purge now takes them away.
+  leave its title and the comments of those undos, and a second purge now takes them away. Importing an export of an
+  earlier version joins them too, when the export leaves no doubt about which proposal an undo comes from. A brain you
+  had already imported before this update is not joined, and a second purge does not reach those undos there: import its
+  export again into a new brain, and purge there.
 - A purge of a proposal takes away only the corrections its return and its undos wrote. One a person wrote by hand that
   just names it among its references stays.
+- **Purging a revision takes it off the page, wherever it came from.** If an earlier purge had left the page with that
+  revision, the page kept showing it. Now it goes back to the one before. And the revisions an undo or a revert made by
+  putting it back are the same words, so they go with it: the answer lists every revision purged.
 - An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
 - Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
 - Importing a folder with a review date no database can keep says which page has it, instead of failing.
 - **Many refusals at once no longer stop the server.** Ten or more refused requests at the same time could leave every
-  request unanswered until a restart. Whoever may not do something is now told at once, without waiting for others. And
-  if the server cannot take a change in 15 to 20 seconds, it says so (`503 busy`, with `Retry-After`) and nothing is
-  done.
-- A purge no longer makes the reading of pages wait, and deleting a brain, editing entries or closing sessions while
-  others write no longer fails now and then.
+  request unanswered until a restart. Whoever may not do something is now told at once, without waiting for others.
+- **When the server is too busy it says so, and `busy` means nothing was saved.** A change that waits 15 seconds for its
+  turn to write in a wiki, or any request that waits 20 seconds for a free connection, gets `503 busy` with
+  `Retry-After`: send it again. And a change that was saved is no longer answered with an error because the server got
+  busy right after, or because its mail could not go: an invitation is made, its link is in the answer, and it says that
+  the mail did not go.
+- What this version does not change: a very long import or purge (thousands of pages, about a minute), or many large
+  changes sent at once, can still make everyone else wait or get `503 busy` while they last, and the health check answer
+  503. The server recovers by itself when they end.
+- Reading a page no longer waits for a purge of its brain to end, as long as the server has a connection free. Deleting a
+  brain, relating two entries, editing entries or closing sessions while others write no longer fails now and then.
+- Search no longer stays without its extensions (BM25, pgvector) until a restart when the server was busy the first time
+  it looked for them.
 - The activity reads a name with a colon or quotes in it for what it is, not as part of the title.
 - A decision refused because the proposal changed no longer names a forgotten source to a key of a contributor.
 - Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one

@@ -691,8 +691,10 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   429 `rate_limited`, with `Retry-After` and `retryAfter` in seconds; over MCP the same refusal comes
   as a JSON-RPC error. The administration changes the limit with `PUT /v1/admin/settings`
   (`{ "rateLimit": 1200 }`). The count lives in the memory of the server process.
-- One change at a time is written in each wiki; the others wait their turn. If the server cannot take one in 15 to 20
-  seconds it answers 503 `busy`, with `Retry-After`, and nothing is done: send it again.
+- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most. Any request waits 20
+  seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
+  was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
+  can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
   the next one. An answer that would still pass the limit is cut: it comes as
   `{ "cut": { "message", "howToProceed", … }, "partial": "…" }` with the header `X-Brain-Cut: true`.
