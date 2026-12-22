@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
-import { newReset, startTotp } from '../../src/domain/login.ts'
+import { disableTotp, newReset, startTotp } from '../../src/domain/login.ts'
 import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
@@ -333,12 +333,17 @@ describe('signing in', { skip: skipPg }, () => {
     const pending = async () =>
       (await w.db.one('SELECT totp_pending FROM accounts WHERE id = $1', [gus.id]))?.totp_pending
     const was = await pending()
+    const meanwhile = () =>
+      w.db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [gus.id, step])
     const db = {
       ...w.db,
       one: async (sql: string, params?: unknown[]) => {
-        if (/SET totp_pending/.test(sql))
-          await w.db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [gus.id, step])
+        if (/SET totp_pending/.test(sql)) await meanwhile()
         return w.db.one(sql, params)
+      },
+      tx: async (fn: Parameters<typeof w.db.tx>[0]) => {
+        await meanwhile()
+        return w.db.tx(fn)
       },
     } as typeof w.db
     const who = await principalOfSession(w, web)
@@ -347,6 +352,14 @@ describe('signing in', { skip: skipPg }, () => {
       /The code was already used/,
     )
     assert.equal(await pending(), was)
+    // Nor does it turn it off.
+    await w.db.query('UPDATE accounts SET totp_last_step = NULL WHERE id = $1', [gus.id])
+    await assert.rejects(
+      disableTotp({ db, clock: w.clock, who }, TEST_SECRET, totpAt(s1, step)),
+      /The code was already used/,
+    )
+    const on = await w.db.one('SELECT totp_secret IS NOT NULL AS on FROM accounts WHERE id = $1', [gus.id])
+    assert.equal(on?.on, true)
   })
 
   it('what could not be done does not use up the code of the second factor; what was done does, for good', async () => {

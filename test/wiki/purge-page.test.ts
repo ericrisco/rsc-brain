@@ -184,6 +184,35 @@ describe('a purged revision is not on the page', { skip: skipPg }, () => {
     assert.deepEqual((await shows(a)).slice(0, 3), ['Title 1', 'Summary 1.', 'Five.'])
   })
 
+  // As v0.9 purged: that revision alone, its words gone, and a mark in place of the text in the others.
+  const purgedBefore = (address: string, revision: number) =>
+    w.db.query(
+      `UPDATE page_revisions r SET title = '[purged]', summary = '', body = '', note = NULL, purged_at = now(),
+         purged_by = author_id, purged_reason = 'R' FROM pages p WHERE p.id = r.page_id AND p.address = $1 AND r.revision = $2`,
+      [address, revision],
+    )
+
+  it('purged by an older version, and again now: what put it back goes, by the mark left in it', async () => {
+    const a = await pageOf(1)
+    await act({ op: 'edit', address: a, baseRevision: 1, body: '[purged], phone 600.', reason: 'R.' })
+    await act({ op: 'edit', address: a, baseRevision: 2, body: 'Three, by Zoe Gil.', reason: 'R.' })
+    await act({ op: 'edit', address: a, baseRevision: 3, body: 'Four.', reason: 'R.' })
+    await revert(a, 2)
+    await purgedBefore(a, 2)
+    assert.deepEqual((await purge(a, [2], 'Zoe Gil')).revisions, [2, 5])
+    assert.deepEqual((await shows(a)).slice(0, 3), ['Title 1', 'Summary 1.', 'Four.'])
+  })
+
+  it('purged by an older version with its copy, and a copy of that copy left', async () => {
+    const a = await pageOf(3)
+    await revert(a, 1)
+    await act({ op: 'edit', address: a, baseRevision: 4, body: 'Five.', reason: 'R.' })
+    await revert(a, 4)
+    for (const n of [1, 4]) await purgedBefore(a, n)
+    assert.deepEqual((await purge(a, [1], word(1))).revisions, [1, 6])
+    assert.deepEqual((await shows(a)).slice(0, 3), ['Title 1', 'Summary 1.', 'Five.'])
+  })
+
   // Final check of v0.10.0: a revision that only says the same goes when what must go is in those words. Otherwise what
   // was purged was somewhere else (a tag, a source, a reason), and the words are good text nobody asked to lose.
   describe('the same words, and what must go was not in them', () => {

@@ -239,8 +239,8 @@ async function scrubWiki(
 // that says the same words, if what must go (`re`) is in them, found as the scrub finds it. If it is not, it was somewhere
 // else (a tag, a source, a reason), and the words are good text nobody asked to lose: without what put them back, the page
 // would say again what somebody had taken off it.
-// One purged before has no words left to look in. What puts it back tells by its own: it holds what must go, the mark an
-// earlier purge left in its place, or it was purged too.
+// One purged before has no words left to look in. What puts it back tells by its own: it holds what must go, or the
+// mark an earlier purge left in its place (one purged too has it as its title).
 // A page has as many revisions as an import brought: each one, and each group that says the same, is gone through once.
 function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp): Set<number> {
   const words = (r: Row) => JSON.stringify([r.title, r.summary, r.body])
@@ -264,7 +264,7 @@ function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp):
     const held = !r.purged_at && holds(r)
     for (const x of back.get(n) ?? []) {
       const b = rows.get(x) as Row
-      if (held || (r.purged_at && (b.purged_at || holds(b) || words(b).includes(MARK)))) gone.add(x)
+      if (held || (r.purged_at && (holds(b) || words(b).includes(MARK)))) gone.add(x)
     }
     if (!held) continue
     const key = words(r)
