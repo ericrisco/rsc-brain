@@ -378,19 +378,23 @@ async function datesFit(db: Db, dates: DateColumns, table: string, rows: Array<R
 
 // Addresses that are not addresses (a file made by hand, another release): made into one, each the same everywhere it
 // is named, and said in the report.
-function addressFixes(plan: FaithfulPlan): Map<string, string> {
+export function addressFixes(plan: FaithfulPlan): Map<string, string> {
   const named = new Set<string>()
   for (const r of plan.rows.pages ?? []) if (typeof r.address === 'string') named.add(r.address)
   for (const r of plan.rows.page_addresses ?? []) if (typeof r.address === 'string') named.add(r.address)
   const taken = new Set([...named].filter((a) => isAddress(a)))
   const fixes = new Map<string, string>()
+  const next = new Map<string, number>()
   for (const a of [...named].sort()) {
     if (isAddress(a)) continue
     let to = addressOf(a)
     if (taken.has(to)) {
-      let n = 2
-      while (taken.has(`${to.slice(0, 195)}-${n}`)) n += 1
-      to = `${to.slice(0, 195)}-${n}`
+      const base = to.slice(0, 195)
+      let n = next.get(base) ?? 2
+      while (taken.has(`${base}-${n}`)) n += 1
+      // Those before it are taken for good: the next one with these words starts after it.
+      next.set(base, n + 1)
+      to = `${base}-${n}`
     }
     taken.add(to)
     fixes.set(a, to)
