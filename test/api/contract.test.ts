@@ -300,7 +300,17 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'createdAt',
       'opCount',
     ],
-    counts: ['pending', 'approved', 'partially_approved', 'returned', 'withdrawn', 'superseded'],
+    counts: [
+      'pending',
+      'approved',
+      'partially_approved',
+      'returned',
+      'withdrawn',
+      'superseded',
+      'applied',
+      'partially_applied',
+      'stale',
+    ],
   },
   'GET /v1/proposals/{id}/review': {
     '': ['proposal', 'fingerprint', 'ops', 'warnings', 'canDecide', 'purges', 'sourceEntries'],
@@ -1788,6 +1798,31 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ops: [{ ...page('undo/one'), sources: [{ entryId: undoEntry }] }],
     })
     const chg = String(applied.body.undo)
+    // A key that keeps a change (spec rsc-brain-agent-review): another account's with the permission, and Eric's own.
+    const reviewer = await w.service('Contract reviewer')
+    await w.member('contract-undo', reviewer.id, 'contributor')
+    const main = await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [reviewer.id])
+    const own = (
+      await w.callWeb(ericWeb, 'POST', '/v1/me/tokens', {
+        name: 'Keeps',
+        perm: 'write',
+        brains: ['contract-undo'],
+        days: 30,
+      })
+    ).body.token as { id: string; secret: string }
+    for (const id of [main?.id, own.id]) {
+      const r = await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-undo/wiki/writers/${id}`)
+      assert.equal(r.status, 200, r.text)
+    }
+    const kept = { fingerprint: 'not what was read', reason: 'Contract.' }
+    await add('own_change', w.call(own.secret, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
+    await add('change_changed', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
+    const extra = await w.call(eric.key, 'POST', '/v1/brains/contract-undo/proposals', {
+      title: 'To keep',
+      ops: [{ ...page('undo/kept'), sources: [{ entryId: undoEntry }] }],
+    })
+    await w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`)
+    await add('already_kept', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`, kept))
     await w.callWeb(ericWeb, 'PATCH', '/v1/brains/contract-undo/pages/undo/one', {
       baseRevision: 1,
       body: 'By hand.',

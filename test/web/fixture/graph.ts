@@ -17,6 +17,8 @@ export type DataPage = {
   updatedAt: string
   // A change no person saw left it as it is (usability T1, B1).
   unreviewed?: boolean
+  // And an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 // `to` may name no page (a mention of an address that does not exist): it counts as a link out, never drawn.
 export type DataLink = { from: string; to: string; kind: string }
@@ -226,6 +228,7 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
       out: out.get(p.address)?.size ?? 0,
       updatedAt: p.updatedAt,
       unreviewed: p.unreviewed ?? false,
+      reviewedByAgent: p.reviewedByAgent ?? false,
     }))
   const desc = sort.startsWith('-')
   const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0)

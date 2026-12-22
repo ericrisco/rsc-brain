@@ -118,7 +118,7 @@ function Notices({ slug, e }: { slug: string; e: EntryRead }) {
   if (e.expiresAt && e.expiresAt <= new Date().toISOString())
     out.push(
       <p key="x" class="alert warn" role="note">
-        <span>{j.expired(T.date(e.expiresAt))}</span>
+        <span>{j.expired(T.day(e.expiresAt))}</span>
       </p>,
     )
   return <>{out}</>
@@ -207,13 +207,13 @@ function Facts({ slug, e, session }: { slug: string; e: EntryRead; session: Sess
         {e.reviewAfter ? (
           <>
             <dt>{j.reviewField}</dt>
-            <dd>{T.date(e.reviewAfter)}</dd>
+            <dd>{T.day(e.reviewAfter)}</dd>
           </>
         ) : null}
         {e.expiresAt ? (
           <>
             <dt>{j.expiresField}</dt>
-            <dd>{T.date(e.expiresAt)}</dd>
+            <dd>{T.day(e.expiresAt)}</dd>
           </>
         ) : null}
       </dl>

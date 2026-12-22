@@ -8,7 +8,6 @@ import { type Req, type Route, route } from '../router.ts'
 
 export const ctxOf = (r: Req): Ctx => ({
   db: r.db,
-  root: r.db,
   clock: r.clock,
   who: r.who,
   tz: r.tz,
@@ -68,7 +67,10 @@ export const brainRoutes: Route[] = [
   }),
   // It only looks the repositories up: the maintenance gate lets it through.
   {
-    ...route('POST /v1/resolve', async (r) => ({ body: await resolveRepo(ctxOf(r), obj(r.body).repos) })),
+    ...route('POST /v1/resolve', async (r) => {
+      const b = obj(r.body)
+      return { body: await resolveRepo(ctxOf(r), b.repos, b.brain) }
+    }),
     maintenance: 'reads',
   },
   route('DELETE /v1/brains/:slug', async (r) => {

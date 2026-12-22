@@ -9,18 +9,18 @@ Every command, setting, route and operation of rsc-brain. Start with the [README
 rsc-brain runs in containers, on macOS or Linux. You need Docker with Compose v2 and git. One
 command installs it; it checks what it needs first and changes nothing when something is missing.
 
-Download the launcher from a published release (replace `vX.Y.Z` with the version), and check it
-against the SHA-256 the release notes give for `rsc-brain.sh` before you run it:
+Download the launcher of the latest release, and check it against the SHA-256 the
+[release notes](https://github.com/ericrisco/rsc-brain/releases/latest) give for `rsc-brain.sh` before you run it:
 
 ```sh
-curl -fsSLO https://github.com/ericrisco/rsc-brain/releases/download/vX.Y.Z/rsc-brain.sh
+curl -fsSLO https://github.com/ericrisco/rsc-brain/releases/latest/download/rsc-brain.sh
 shasum -a 256 rsc-brain.sh      # Linux: sha256sum rsc-brain.sh; it must match the release notes
 sh rsc-brain.sh install --local
 ```
 
-While the repository is private, installing needs access to it: pass `--repo` with an address git
-can read with your access (an SSH address, or HTTPS with git's credential helper; never a token in the
-address), or `--image` with an image you already have.
+A given version is at `releases/download/vX.Y.Z/rsc-brain.sh`. `--repo` installs from another address git can
+read (an SSH address, or HTTPS with git's credential helper; never a token in the address), and `--image`
+from an image you already have.
 
 It fetches the latest published version, builds its image, starts it with its own PostgreSQL and
 tells you the address. It only writes in its own folder: an empty folder, or one that holds only
@@ -29,7 +29,10 @@ account. `sh rsc-brain.sh help` lists every command and option.
 
 ### On this machine
 
-`install --local` publishes the web on `http://localhost:8090`, on this machine only (`127.0.0.1`).
+`install --local` publishes the web on `http://localhost:8090`, on this machine only (`127.0.0.1`). It is
+for you alone: nobody else can open it, so an invitation link you make there reaches nobody (the web says so
+when you invite). For a team, install on a server with a domain (below); to take what you have here with you,
+see [From this machine to a server](#from-this-machine-to-a-server).
 `--port N` picks another port; when the port is taken, the installer offers the next free one (or,
 with `--yes`, stops and says which to pass). The installation lives in `~/rsc-brain` (`--dir` moves
 it): its settings in `.env`, the copies in `backups/`.
@@ -257,8 +260,9 @@ sh rsc-brain.sh restore --file rsc-brain-20261101T030000Z-manual.rscb --confirm 
 ```
 
 `--file` takes a name as `backups` prints it (a copy in `backups/`) or the path of a copy from
-elsewhere. Restoring replaces everything with the copy, after a copy of what is there. `--confirm` takes the
-installation's name as the web shows it. To restore on another installation, pass the key of the
+elsewhere. Restoring replaces everything with the copy, after a copy of what is there. `--confirm` takes either name:
+the installation's name as the web shows it (Administration), or its install name on this machine (`--name` at
+install; `rsc-brain` by default). To restore on another installation, pass the key of the
 copy's installation in a file with `--key-file`. Afterwards every key, session and connection made
 before stops working: everyone signs in again, and the administration issues new keys for programs.
 
@@ -275,8 +279,8 @@ This stops rsc-brain and removes its containers. The database, the copies and th
 sh rsc-brain.sh uninstall --delete-data --confirm rsc-brain
 ```
 
-`--confirm` takes the installation's name on this machine (`--name` at install; `rsc-brain` by
-default). With its own PostgreSQL, the database and the copies go. With an existing PostgreSQL, pass
+Here `--confirm` takes only the install name on this machine (`--name` at install; `rsc-brain` by
+default), not the name the web shows. With its own PostgreSQL, the database and the copies go. With an existing PostgreSQL, pass
 `--db-admin-url-file` to remove its database and role as well; without it, the uninstaller tells you
 what to remove. The installation key is kept in `installation-key.txt` for the copies you downloaded.
 It only removes what it made: its containers, network and volumes, and its own files.
@@ -284,6 +288,23 @@ It only removes what it made: its containers, network and volumes, and its own f
 Your own additions to the containers go in `compose.override.yaml` next to `compose.yaml`; the
 launcher keeps and loads it. Change settings by running `install` again, never by editing `.env` or
 `compose.yaml`: the published port and `RSC_BRAIN_PUBLISH` must stay one value.
+
+### From this machine to a server
+
+A local installation is for trying rsc-brain alone. When a team should use it, move what you made to a
+server with a domain. The way that keeps everything is brain by brain:
+
+1. On the server: `sh rsc-brain.sh install --domain brain.example.com`, then the first-time setup.
+2. Invite the people first (People): a faithful export names people by email, and the import finds them
+   only when they are members of the new brain. Everyone else comes in as an author, a name with no account.
+3. Here, for each brain: Settings › Import and export › Export › **Faithful** › Download the export. It is a
+   zip with everything and its history.
+4. On the server: create the brain, then Settings › Import and export › Import, and choose that zip.
+5. Connect the agents again with the server's address (Connect your agent).
+
+Restoring a whole copy on the server (`backup` here, then `restore --file … --key-file …` there) also works,
+but it brings this installation's address with it (`http://localhost:…`), which the web cannot change yet:
+links in invitations and emails would point to this machine. Use the brain-by-brain way.
 
 ## Development
 
@@ -326,6 +347,36 @@ walk the web by hand: open `/__fixture/use?preset=signed-in` (or `fresh`, `signe
 More on the web, its layers of tests and the rules of its fixture: [web/README.md](web/README.md).
 Browsers refuse some ports outright (4190, 6000, 6566, 10080 and the rest of the Fetch standard's «bad
 ports»): an installation on one of them answers `curl` but not the web, the bridge or the hooks.
+
+## Using the web
+
+[En español](docs/es/usar-la-web.md)
+
+A short guide for curators and anyone who works with the web rather than with an agent. The side bar's
+**What the words mean** says what each word is, in one screen.
+
+- **Home** lists your brains with what waits for you: proposals to approve, changes to review later.
+- **Overview** (a brain) shows its numbers, today's sessions, the proposals waiting for approval and the
+  health of the wiki. A new brain shows three first steps: connect your agent, ask it to save its first entry, import a documentation folder.
+- **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
+  that say opposite things) and writes a **correction** when an agent got something wrong.
+- **Wiki** is the compiled knowledge: the map of pages, the decisions, the log and the graph. **New page**
+  writes a page by hand. A curator's goes straight into the wiki. A contributor's goes in as a proposal: in a
+  brain that applies changes at once (the default) it is in the wiki at once and waits in the curators' Review
+  later; with Ask first it waits in Proposals. Each page keeps its history; a curator can protect it.
+- **Proposals** are changes that are not in the wiki yet. A curator approves them, all or by parts, or returns
+  them with a comment.
+- **Review later** (curators) holds what agents, and contributors from the web, already changed in a brain that
+  applies changes at once. A curator keeps each change or undoes it, whole or by parts. Only a curator's own
+  changes from the web count as reviewed when written. **Kept by an agent** lists what a key you let write to the wiki
+  kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
+- **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
+  curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
+  repositories linked to the brain, how agents write to the wiki, how long entries last, import and export,
+  and archive.
+- **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
+  agent. **People** and **Administration** are for those who invite and run the installation.
 
 ## Search by meaning (optional)
 
@@ -389,6 +440,31 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   page's own text, status, addresses and links out anyway; the links into it from other pages, and an address another
   page took, stay as they are (the answer lists them), and what came after stays in the history. A comment
   becomes a correction for whoever made the change. A partly undone change still waits until kept.
+- **An agent that reviews.** A key with the wiki write permission keeps changes on its own with `brain_keep`, or
+  `POST /v1/wiki/changes/:id/keep` with `{fingerprint, reason, requestKey?}`:
+  - It reads the change first (`brain_changes` with its `id`): the parts and a `fingerprint`. Each part has the
+    difference of the body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type,
+    tags, status, sources, links, what supersedes it, address). `sourceEntries` names the entries among the sources. What
+    was purged is marked `purged` and not shown; a forgotten entry keeps its title only for a curator.
+    Keeping sends the fingerprint back. If the change or a page it touched changed since, nothing is kept and the
+    answer is `409 change_changed` with what is there now in `current`.
+  - It says why (`reason`, up to 2000 characters). The page and Review later show it.
+  - Never a change its own account made or proposed, nor one that puts back (an undo, a revert) a version its account
+    wrote or one that still carries text of its account no person has reviewed (`403 own_change`). What counts is the
+    account, not the key. So an agent that
+    uses a token of yours cannot keep what you or your other agents do with your tokens; it can keep what a service
+    account does, such as RSC Factory, in the jobs you launch too.
+  - The change becomes `kept_by_agent`, never `kept`, which is what people kept. Its pages read `reviewedByAgent: true`
+    with `agentReview` (which agent, its key, why and when), and `unreviewed: true` stays, because no person has seen
+    them. A page counts as reviewed by an agent only when nothing on it still waits for review: undo one part of the
+    change and the pages left wait again, until it is kept again. What a person kept stays seen by a person.
+  - A curator can keep the change in the web too, and then its pages count as reviewed by a person; or undo it.
+  - The audit (`wiki.keep`) and the activity name the key and its owner.
+  - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
+    a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
+    the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
+  - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
+    «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
   permission wait for a person (`held`, reason `protected`).
 - **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
@@ -453,6 +529,20 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
 
+### Keeping a copy of the wiki
+
+A program that keeps the wiki somewhere else (a folder, a site) asks for what changed instead of reading it all:
+
+- `GET /v1/brains/:slug/wiki/index` lists every page with its `id`, `address`, `revision`, `status` and
+  `updatedAt`, in parts (`next` goes in `cursor`), and a `stamp` of the whole. Asked again with `?stamp=`, it
+  answers `unchanged: true` when nothing moved.
+- `POST /v1/brains/:slug/wiki/read` with `{"addresses": [...]}` (up to 200) returns those pages whole. What did
+  not fit comes in `rest`, to ask again; what does not exist, in `missing`.
+
+Both need only to read the brain. To write back, send the `revision` the copy started from as `baseRevision`.
+[RSC Harness](https://github.com/ericrisco/rsc-harness) keeps a project's `02-DOCS/wiki/` this way
+(`rsc brain connect`).
+
 ### Deciding proposals with a key
 
 The same permission lets a key decide the proposals of that brain, as a curator does in the web. It lists them
@@ -490,7 +580,13 @@ was.
 Agents that support the MCP sign-in (OAuth 2.1 with PKCE) find rsc-brain through
 `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. They open the
 person's browser. The person signs in, chooses which brains to share (read, or read + write) and goes
-back to the agent, without copying any key.
+back to the agent, without copying any key. **All my brains, including ones I create or join later** is off by
+default: with it, the connection reaches every brain the person is a member of, now and later, never more than
+their role in each. Without it, a brain created after connecting needs a new sign-in: `claude mcp login rsc-brain`
+(the overview of a new brain says so).
+
+The standard sign-in never creates brains: `brain_create` needs a personal token from the profile, even for a
+person allowed to create brains. So a curator signed in with read + write sees 24 tools, and 25 only with a token.
 
 - An access key lasts an hour. The refresh token changes on every use, and using an old one again
   ends the connection.
@@ -506,12 +602,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- Tools: `brain_list`, `brain_resolve`, `mem_context`, `mem_session_start`, `mem_save`, `mem_update`,
-  `mem_suggest_topic`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`, `mem_session_end`,
-  `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`,
-  `brain_health`, `brain_compile_pack`, `brain_check`, `brain_write`, `brain_propose`, `brain_proposals`,
-  `brain_review`, `brain_decide`, `brain_withdraw`, `brain_create`. A key sees only the tools it may use:
-  `brain_write`, `brain_review` and `brain_decide` only when a curator let that key write to the wiki.
+- 31 tools. A key sees only the ones it may use:
+  - **14 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
+    `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`, `brain_health`,
+    `brain_compile_pack`, `brain_check`, `brain_proposals`.
+  - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+    `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
+    `mem_session_end`, `brain_propose`, `brain_withdraw`.
+  - `brain_changes` (Review later) for a curator's keys; `brain_create` for a person allowed to create brains.
+  - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
+    the wiki.
+
+  So a read key sees 14 (15 for a curator), a read + write key 24 (25 for a curator, 26 when the person may
+  also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
+  31 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -523,7 +627,12 @@ works, never save secrets, close with a summary.
 
 - Each tool runs the same `/v1` route a program would, with the same key: the same checks, limits
   and results.
-- Curators link repositories to their brain, so an agent finds it with `brain_resolve`.
+- Curators link repositories to their brain, so an agent finds it with `brain_resolve`. A repository with no
+  remote (or a plain folder) cannot be matched: put a `.rsc-brain` file at its root with the brain's address
+  (`growth`), and `brain_resolve` and the start hook use it. The file counts only when the repository has no
+  remote; with one, the linked remote decides, so a file someone committed cannot send an agent elsewhere.
+- `brain_resolve` takes a brain by its address (`growth`, any case) or, when only one of your brains has it, by
+  its name (`Growth`). The error for an unknown one says "address", as here.
 
 Large proposal reviews are returned in bounded parts, including when a single operation is large.
 `brain_review` and `GET /v1/proposals/:id/review` return `reviewChunk` instead of a cut reply:
@@ -533,6 +642,10 @@ and repeat until `next` is `null`. Parse the joined JSON and review all operatio
 A change to the proposal or page states returns `409 review_changed`; restart from the beginning.
 Every part checks access again. Small reviews keep their ordinary response. The web assembles parts
 automatically and only enables decisions after the complete review has loaded.
+
+Large changes of Review later work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
+return `changeChunk` with the same paging parameters. The `fingerprint` that `brain_keep` needs is at the end of the
+joined text, so an agent has it only after the rest. On `409 change_changed`, start again from the first part.
 
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
@@ -613,6 +726,10 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   429 `rate_limited`, with `Retry-After` and `retryAfter` in seconds; over MCP the same refusal comes
   as a JSON-RPC error. The administration changes the limit with `PUT /v1/admin/settings`
   (`{ "rateLimit": 1200 }`). The count lives in the memory of the server process.
+- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most. Any request waits 20
+  seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
+  was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
+  can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
   the next one. An answer that would still pass the limit is cut: it comes as
   `{ "cut": { "message", "howToProceed", … }, "partial": "…" }` with the header `X-Brain-Cut: true`.

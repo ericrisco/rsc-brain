@@ -639,6 +639,52 @@ describe('the connection kit', { skip: skipPg }, () => {
       }
     })
 
+    it('session-start (F22): a repository with no remote brings the brain named in its .rsc-brain file', async () => {
+      const token = await w.token(eric.id)
+      const side = await mkdtemp(join(tmpdir(), 'rsc-brain-side-'))
+      try {
+        execFileSync('git', ['init', '-q', side])
+        await writeFile(join(side, '.rsc-brain'), 'alpha\n')
+        const r = await start({ RSC_BRAIN_TOKEN: token }, side)
+        assert.equal(r.code, 0, r.stderr)
+        const ctx = String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext)
+        assert.match(ctx, /the brain "alpha" \(named in \.rsc-brain\)/)
+        assert.match(ctx, /Retention first/)
+        // The file sits at the root of the repository; a session that starts in a subfolder finds it there.
+        const sub = join(side, 'src', 'deep')
+        await mkdir(sub, { recursive: true })
+        const below = await start({ RSC_BRAIN_TOKEN: token }, sub)
+        assert.equal(below.code, 0, below.stderr)
+        assert.match(
+          String(JSON.parse(below.stdout).hookSpecificOutput.additionalContext),
+          /the brain "alpha" \(named in \.rsc-brain\)/,
+        )
+      } finally {
+        await rm(side, { recursive: true, force: true })
+      }
+    })
+
+    it('session-start: a repository with a remote never takes its brain from .rsc-brain (a clone cannot choose)', async () => {
+      const token = await w.token(eric.id)
+      const clone = await mkdtemp(join(tmpdir(), 'rsc-brain-clone-'))
+      try {
+        execFileSync('git', ['init', '-q', clone])
+        // A remote that is not origin counts too.
+        execFileSync('git', ['-C', clone, 'remote', 'add', 'upstream', 'https://github.com/someone/else.git'])
+        await writeFile(join(clone, '.rsc-brain'), 'alpha\n')
+        const r = await start({ RSC_BRAIN_TOKEN: token }, clone)
+        assert.equal(r.code, 0, r.stderr)
+        assert.doesNotMatch(r.stdout, /named in \.rsc-brain/)
+        assert.doesNotMatch(r.stdout, /Retention first/)
+        // The configured default still applies.
+        const byFlag = await start({ RSC_BRAIN_TOKEN: token }, clone, ['--brain', 'alpha'])
+        assert.match(byFlag.stdout, /Retention first/)
+        assert.doesNotMatch(byFlag.stdout, /named in \.rsc-brain/)
+      } finally {
+        await rm(clone, { recursive: true, force: true })
+      }
+    })
+
     it('stop: a session without summary blocks once, asking for mem_session_summary', async () => {
       const p = await w.person('Stopper')
       await w.member('alpha', p.id, 'contributor')

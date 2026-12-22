@@ -3,7 +3,7 @@
 -- declaration, the run and the kind of work of keys and sessions, the counts of every entry and page, the normalised key
 -- of «almost the same», and the silence alert. Every new column takes a constant default when added, so PostgreSQL adds
 -- it without rewriting the table; the evidence key of each session is filled in one statement, the normalised key of
--- each entry by the step in code that follows (0037). Everything starts at 1 for and 1 against; an old repetition is not evidence.
+-- each entry by the step in code that follows (0042). Everything starts at 1 for and 1 against; an old repetition is not evidence.
 
 -- The register of evidence never changes (spec C2): only the purge removes lines, with SET LOCAL rsc.purge = 'on'.
 CREATE FUNCTION public.evidence_append_only() RETURNS trigger
@@ -90,7 +90,7 @@ CREATE TABLE entry_declarations (
   PRIMARY KEY (entry_id, revision, credential_id)
 );
 CREATE INDEX entry_declarations_session ON entry_declarations (session_id);
--- Filled for what existed by the step in code 0037_near_hash (one definition, in src/domain/near.ts: review round 1, E3).
+-- Filled for what existed by the step in code 0042_near_hash (one definition, in src/domain/near.ts: review round 1, E3).
 CREATE INDEX entries_near ON entries (brain_id, type, near_hash) WHERE state = 'active';
 
 -- The count of every entry and page (spec C2): for, against and against of error start at 1; the uses and misleading

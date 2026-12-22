@@ -84,6 +84,10 @@ export type FxPart = {
   created: boolean
   dependsOn: number[]
   state: 'applied' | 'undone'
+  // What the page was and what the change left, for a part whose page holds no revisions of it.
+  sides?: { before: Partial<Rev>; after: Partial<Rev> }
+  // A revision of it was purged.
+  purged?: true
 }
 export type FxChange = {
   id: string
@@ -93,13 +97,19 @@ export type FxChange = {
   ref: string | null
   proposalId: string | null
   title: string
-  state: 'pending_review' | 'kept' | 'undone' | 'partly_undone'
+  state: 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
+  // A person kept it before undoing some of it: what stays, they saw.
+  seen?: boolean
+  // Opened by its address only: not in the tray, so what the tray counts stays as it is.
+  hidden?: boolean
   decidedBy: string | null
   decidedAt: string | null
   parts: FxPart[]
   answers?: Map<string, Answer>
   comment?: string | null
   correction?: string | null
+  // What a key kept (spec rsc-brain-agent-review): whose, which, why and when.
+  agentReview?: { agent: string; account: Who; keyName: string; reason: string | null; at: string }
 }
 export type Who = { id: string; name: string }
 
@@ -370,8 +380,10 @@ function reading(w: Wiki, p: FxPage, asked?: string) {
       updatedAt: r.createdAt,
       protected: w.protectedIds?.has(p.id) ?? false,
       unreviewed: unreviewedAt(w, p),
+      reviewedByAgent: byAgentAt(w, p),
     },
     reviewChange: reviewChangeOf(w, p),
+    agentReview: agentReviewAt(w, p),
     ...(asked && asked !== r.address ? { redirectedFrom: asked } : {}),
     ...(r.status === 'retired' ? { notice: 'retired: this page is kept for its history only.' } : {}),
     ...(r.status === 'superseded' && sup ? { notice: `superseded by "${addressOf(sup)}".` } : {}),
@@ -484,9 +496,12 @@ export function editBehind(
 type Q = URLSearchParams
 type Answer = { status: number; body: unknown }
 
-export function readPage(w: Wiki, address: string, query: Q): Answer {
+// `curator`: who may open «Review later»; anyone else reads an agent's review without the change it kept.
+export function readPage(w: Wiki, address: string, query: Q, curator = true): Answer {
   const p = find(w, address)
   if (!p) return pageNotFound(address)
+  const forWho = (r: ReturnType<typeof reading>) =>
+    curator || !r.agentReview ? r : { ...r, agentReview: { ...r.agentReview, change: null } }
   const rev = query.get('revision')
   const one = (n: number) => p.revs.find((r) => r.revision === n)
   const noRev = (n: string) =>
@@ -508,8 +523,8 @@ export function readPage(w: Wiki, address: string, query: Q): Answer {
   if (include && include !== 'history')
     return err(400, 'invalid_request', '"include" is "history", or left out.', 'Fix "include".')
   if (include === 'history')
-    return { status: 200, body: { ...reading(w, p, address), history: p.revs.map(summaryOf) } }
-  return { status: 200, body: reading(w, p, address) }
+    return { status: 200, body: { ...forWho(reading(w, p, address)), history: p.revs.map(summaryOf) } }
+  return { status: 200, body: forWho(reading(w, p, address)) }
 }
 
 export function mapOf(w: Wiki, extra: GenPage[], every = false) {
@@ -517,7 +532,7 @@ export function mapOf(w: Wiki, extra: GenPage[], every = false) {
   const all = [
     ...w.pages
       .filter((p) => shown(last(p).status))
-      .map((p) => ({ ...last(p), tags: last(p).tags, unreviewed: unreviewedAt(w, p) })),
+      .map((p) => ({ ...last(p), tags: last(p).tags, ...marksOf(w, last(p).address) })),
     ...extra.filter((g) => shown(g.status)).map((g) => ({ ...g, body: '' })),
   ].sort((a, b) =>
     a.type !== b.type
@@ -547,6 +562,7 @@ export function mapOf(w: Wiki, extra: GenPage[], every = false) {
       tags: r.tags,
       status: r.status,
       ...('unreviewed' in r && r.unreviewed ? { unreviewed: true } : {}),
+      ...('reviewedByAgent' in r && r.reviewedByAgent ? { reviewedByAgent: true } : {}),
     })
   }
   return {
@@ -572,6 +588,7 @@ export function graphDataOf(w: Wiki, extra: GenPage[] = []): GraphData {
           summary: r.summary,
           updatedAt: r.createdAt,
           unreviewed: unreviewedAt(w, p),
+          reviewedByAgent: byAgentAt(w, p),
         }
       }),
       ...extra.map((g) => ({ ...g, updatedAt: AT })),
@@ -775,8 +792,68 @@ const bad = (message: string) =>
     },
   }) as Answer
 
+// A new page (F25): by hand (a curator, kind direct) or proposed from the web (a contributor, kind proposal).
+// A check of a new page, as the server answers it: what would block it (the address taken; no sources from anyone
+// who is not a curator in the web), nothing written.
+export function checkCreate(w: Wiki, b: Record<string, unknown>): Answer {
+  const op = (Array.isArray(b.ops) ? b.ops[0] : null) as Record<string, unknown> | null
+  const address = String(op?.address ?? '')
+  const problems: { op: number | null; message: string }[] = []
+  if (find(w, address))
+    problems.push({ op: 0, message: `the address "${address}" is taken or reserved by another page.` })
+  if (!Array.isArray(op?.sources) || op.sources.length === 0)
+    problems.push({
+      op: 0,
+      message: `The new page "${address}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
+    })
+  return { status: 200, body: { problems, coherence: [], neighbours: [] } }
+}
+
+export function createPage(
+  w: Wiki,
+  who: Who,
+  b: Record<string, unknown>,
+  kind: 'direct' | 'proposal',
+): Answer {
+  const address = String(b.address ?? '')
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/.test(address))
+    return bad('"address" is not a valid address: lowercase words with hyphens, levels split by "/".')
+  if (find(w, address)) return bad(`the address "${address}" is taken or reserved by another page.`)
+  const title = typeof b.title === 'string' ? b.title.trim() : ''
+  if (!title) return bad('A page needs a title.')
+  w.seq += 1
+  const id = `pg_fx_new_${w.seq}`
+  const p = page(id, address, String(b.type ?? 'topic'), title, String(b.summary ?? ''), {
+    body: String(b.body ?? ''),
+    sources: Array.isArray(b.sources) ? (b.sources as Src[]) : [],
+  })
+  const r = p.revs[0] as Rev
+  Object.assign(r, {
+    kind,
+    reason: typeof b.reason === 'string' ? b.reason : null,
+    authorId: who.id,
+    authorName: who.name,
+    proposalId: kind === 'proposal' ? `prp_fx_new_${w.seq}` : null,
+    createdAt: AT,
+  })
+  w.pages.push(p)
+  w.log.unshift({
+    id: `log_fx_${w.seq}`,
+    at: AT,
+    actorId: who.id,
+    actorName: who.name,
+    kind,
+    proposalId: r.proposalId,
+    summary: `${kind === 'direct' ? 'Direct create' : 'New page'}: ${address}`,
+    reason: r.reason,
+    pages: [address],
+  })
+  return { status: 201, body: changed(w, { pageId: id, address, revision: 1 }) }
+}
+
 export function changeWiki(w: Wiki, who: Who, curator: boolean, b: Record<string, unknown>): Answer {
   if (!curator) return notCurator
+  if (b.op === 'create') return createPage(w, who, b, 'direct')
   const address = String(b.address ?? '')
   const p = find(w, address)
   if (!p) return bad(`There is no page at "${address}".`)
@@ -909,7 +986,7 @@ export function entryOf(id: string, slug: string): Answer {
 
 // «Review later» of the fixture (spec learning-memory A2). Three changes agents made: an old one on the retention page
 // written again since (an undo is a conflict until a person overwrites), a newer one whose second part needs its first,
-// and one a curator already kept. Fictitious content.
+// and one a curator already kept; and one another agent kept (spec rsc-brain-agent-review). Fictitious content.
 const KEY_FACTORY = { id: 'acc_factory', name: 'Factory' }
 // The operations behind the seeded parts, as the server words them (usability T1, M2).
 function freshChanges(): FxChange[] {
@@ -921,6 +998,7 @@ function freshChanges(): FxChange[] {
       { op: 'link', reason: 'Who to ask.', kind: 'related', to: 'people/ana' },
     ],
     chg_fx_kept: [{ op: 'create', reason: 'Annual plans changed.' }],
+    chg_fx_agent: [{ op: 'create', reason: 'It drafts the voice-overs.' }],
   }
   for (const c of out)
     for (const x of c.parts) {
@@ -983,6 +1061,16 @@ function seededChanges(): FxChange[] {
           created: false,
           dependsOn: [0],
           state: 'applied',
+          sides: {
+            before: { body: RETENTION_BODY(2), links: [{ kind: 'related', to: 'audience/intros' }] },
+            after: {
+              body: RETENTION_BODY(3),
+              links: [
+                { kind: 'related', to: 'audience/intros' },
+                { kind: 'related', to: 'people/ana' },
+              ],
+            },
+          },
         },
       ],
     }),
@@ -1009,11 +1097,98 @@ function seededChanges(): FxChange[] {
         },
       ],
     }),
+    change({
+      id: 'chg_fx_agent',
+      at: '2026-10-20T11:00:00.000Z',
+      actor: KEY_FACTORY,
+      keyName: 'Factory compiler',
+      ref: 'run_117',
+      proposalId: null,
+      title: 'The narrator agent',
+      state: 'kept_by_agent',
+      decidedBy: 'acc_hermes',
+      decidedAt: '2026-10-20T13:00:00.000Z',
+      agentReview: {
+        agent: 'Hermes',
+        account: { id: 'acc_hermes', name: 'Hermes' },
+        keyName: 'Hermes daily review',
+        reason: 'It matches the entry it cites and repeats no page.',
+        at: '2026-10-20T13:00:00.000Z',
+      },
+      parts: [
+        {
+          part: 0,
+          address: 'agents/narrator',
+          revisionBefore: null,
+          revisionAfter: 1,
+          created: true,
+          dependsOn: [],
+          state: 'applied',
+        },
+      ],
+    }),
+    // One field each, and a page nobody else touches: opened by their address.
+    ...(
+      [
+        ['chg_fx_title', { title: 'Weekly review' }, { title: 'The Monday review' }],
+        [
+          'chg_fx_sources',
+          { sources: [{ entryId: 'ent_fx_intros' }, { entryId: 'ent_fx_gone' }] },
+          { sources: [{ entryId: 'ent_fx_hooks' }, { url: 'https://example.test/monday', title: 'Monday' }] },
+        ],
+        ['chg_fx_purged', { type: 'topic' }, { type: 'guide' }],
+        [
+          'chg_fx_fields',
+          {
+            type: 'topic',
+            summary: 'How we review the week.',
+            tags: ['weekly'],
+            status: 'current',
+            links: [{ kind: 'related', to: 'audience/intros' }],
+            address: 'guides/weekly',
+            body: 'We meet on Friday.',
+          },
+          {
+            type: 'guide',
+            summary: 'How we review the month.',
+            tags: ['monthly'],
+            status: 'stale',
+            links: [{ kind: 'depends-on', to: 'audience/retention' }],
+            address: 'guides/weekly-review',
+            body: 'We meet on Monday.',
+          },
+        ],
+      ] as Array<[string, Partial<Rev>, Partial<Rev>]>
+    ).map(([id, before, after]) =>
+      change({
+        id,
+        at: '2026-10-23T10:00:00.000Z',
+        actor: KEY_FACTORY,
+        keyName: 'Factory compiler',
+        ref: 'run_119',
+        proposalId: null,
+        title: `The weekly review: ${id.slice(7)}`,
+        hidden: true,
+        parts: [
+          {
+            part: 0,
+            address: 'guides/weekly-review',
+            revisionBefore: 1,
+            revisionAfter: 9,
+            created: false,
+            dependsOn: [],
+            state: 'applied',
+            sides: { before, after },
+            ...(id === 'chg_fx_purged' ? { purged: true as const } : {}),
+          },
+        ],
+      }),
+    ),
   ]
 }
 
 function changeView(w: Wiki, c: FxChange) {
-  const { parts, answers: _a, comment, correction, ...rest } = c
+  const { parts, answers: _a, comment, correction, agentReview, seen: _s, hidden: _h, ...rest } = c
   return {
     ...rest,
     parts: parts.length,
@@ -1023,22 +1198,45 @@ function changeView(w: Wiki, c: FxChange) {
     }),
     comment: comment ?? null,
     correction: correction ?? null,
+    agentReview: agentReview ?? null,
   }
 }
 const AWAITING = ['pending_review', 'partly_undone']
 
-// A page is unreviewed while a change no person saw left it at the revision it is at.
-function unreviewedAt(w: Wiki, p: FxPage): boolean {
+// The change in one of these states that left the page at the revision it is at.
+function changeAt(w: Wiki, p: FxPage, states: readonly string[]): FxChange | undefined {
   const now = last(p).revision
-  return (w.changes ?? []).some(
+  return (w.changes ?? []).find(
     (c) =>
-      AWAITING.includes(c.state) &&
+      states.includes(c.state) &&
       c.parts.some(
         (x) => x.state === 'applied' && p.addresses.includes(x.address) && x.revisionAfter === now,
       ),
   )
 }
-export const pendingReviewOf = (w: Wiki) => (w.changes ?? []).filter((c) => AWAITING.includes(c.state)).length
+// The revisions of the page its changes left, by whether a person saw them (also when they undid the rest after).
+const leftAt = (p: FxPage, c: FxChange) =>
+  c.parts.filter((x) => x.state === 'applied' && p.addresses.includes(x.address)).map((x) => x.revisionAfter)
+const seenUpTo = (w: Wiki, p: FxPage) =>
+  Math.max(0, ...(w.changes ?? []).filter((c) => c.state === 'kept' || c.seen).flatMap((c) => leftAt(p, c)))
+// A page is unreviewed while a change no person saw left it at the revision it is at; an agent may have reviewed it,
+// while nothing under it still waits. As the server (domain/wiki/agent-reviews.ts).
+const unreviewedAt = (w: Wiki, p: FxPage) =>
+  !!changeAt(w, p, [...AWAITING, 'kept_by_agent']) && last(p).revision > seenUpTo(w, p)
+const waitsOn = (w: Wiki, p: FxPage) =>
+  (w.changes ?? [])
+    .filter((c) => AWAITING.includes(c.state))
+    .some((c) => leftAt(p, c).some((n) => n > seenUpTo(w, p)))
+const byAgentAt = (w: Wiki, p: FxPage) =>
+  unreviewedAt(w, p) && !waitsOn(w, p) && !!changeAt(w, p, ['kept_by_agent'])
+function agentReviewAt(w: Wiki, p: FxPage) {
+  const c = byAgentAt(w, p) ? changeAt(w, p, ['kept_by_agent']) : undefined
+  if (!c?.agentReview) return null
+  const { account, ...r } = c.agentReview
+  return { ...r, owner: account, change: c.id }
+}
+export const pendingReviewOf = (w: Wiki) =>
+  (w.changes ?? []).filter((c) => AWAITING.includes(c.state) && !c.hidden).length
 // The latest change awaiting review that left the page as it is, for «Review it» (usability T1, B1).
 function reviewChangeOf(w: Wiki, p: FxPage): string | null {
   if (!unreviewedAt(w, p)) return null
@@ -1049,9 +1247,12 @@ function reviewChangeOf(w: Wiki, p: FxPage): string | null {
   )
   return hits.sort((a, b) => (a.at < b.at ? 1 : -1))[0]?.id ?? null
 }
-export function isUnreviewed(w: Wiki, address: string): boolean {
+export function marksOf(w: Wiki, address: string): { unreviewed?: true; reviewedByAgent?: true } {
   const p = find(w, address)
-  return p ? unreviewedAt(w, p) : false
+  return {
+    ...(p && unreviewedAt(w, p) ? { unreviewed: true } : {}),
+    ...(p && byAgentAt(w, p) ? { reviewedByAgent: true } : {}),
+  }
 }
 
 const noChange = (_id: string) =>
@@ -1061,11 +1262,11 @@ export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
   if (!curator)
     return err(403, 'forbidden', 'Only the curators of this brain review its changes.', 'Ask a curator.')
   const state = q.get('state') ?? 'pending_review'
-  if (!['pending_review', 'kept', 'undone', 'partly_undone', 'all'].includes(state))
+  if (!['pending_review', 'kept', 'kept_by_agent', 'undone', 'partly_undone', 'all'].includes(state))
     return err(
       400,
       'invalid_request',
-      '"state" is pending_review, kept, undone, partly_undone or all.',
+      '"state" is pending_review, kept, kept_by_agent, undone, partly_undone or all.',
       'Fix "state".',
     )
   const since = q.get('since')
@@ -1078,6 +1279,7 @@ export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
     )
   // «Awaiting review» holds the changes partly undone too, as on the server (usability T1, B2).
   const items = (w.changes ?? [])
+    .filter((c) => !c.hidden)
     .filter(
       (c) =>
         state === 'all' || c.state === state || (state === 'pending_review' && AWAITING.includes(c.state)),
@@ -1104,12 +1306,27 @@ export function findChange(w: Wiki, id: string): FxChange | undefined {
   return (w.changes ?? []).find((c) => c.id === id)
 }
 
+// What a part changed besides the body, as the server says it (domain/wiki/changes.ts).
+const FIELDS = ['type', 'title', 'summary', 'tags', 'status', 'sources', 'links', 'address'] as const
+function fieldsOf(x: FxPart, before: Partial<Rev> | undefined, after: Partial<Rev> | undefined) {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  return FIELDS.flatMap((field) => {
+    const [a, b] = [x.created ? undefined : before?.[field], after?.[field]]
+    if (b === undefined || same(a, b)) return []
+    const empty = b === '' || (Array.isArray(b) && b.length === 0)
+    if (x.created && (empty || field === 'address' || (field === 'status' && b === 'current'))) return []
+    return [{ field, before: a ?? null, after: b }]
+  })
+}
+
 export function changeOf(w: Wiki, id: string): Answer {
   const c = findChange(w, id)
   if (!c) return noChange(id)
   const parts = c.parts.map((x) => {
     const p = find(w, x.address)
-    const body = (n: number | null) => (n === null ? '' : (p?.revs.find((r) => r.revision === n)?.body ?? ''))
+    const rev = (n: number | null) => (n === null ? undefined : p?.revs.find((r) => r.revision === n))
+    const before = x.sides ? x.sides.before : rev(x.revisionBefore)
+    const after = x.sides ? x.sides.after : rev(x.revisionAfter)
     return {
       part: x.part,
       op: null,
@@ -1118,12 +1335,43 @@ export function changeOf(w: Wiki, id: string): Answer {
       revisionAfter: x.revisionAfter,
       created: x.created,
       dependsOn: x.dependsOn,
-      diff: diffOf(body(x.revisionBefore), body(x.revisionAfter)),
+      diff: x.purged
+        ? 'purged'
+        : (before?.body ?? '') === (after?.body ?? '')
+          ? ''
+          : diffOf(before?.body ?? '', after?.body ?? ''),
       state: x.state,
       operation: x.operation ?? null,
+      fields: [
+        ...fieldsOf(x, before, after),
+        ...(x.purged
+          ? ['title', 'summary', 'tags', 'sources', 'links'].map((field) => ({
+              field,
+              before: null,
+              after: null,
+              purged: true,
+            }))
+          : []),
+      ],
     }
   })
-  return { status: 200, body: { change: changeView(w, c), parts } }
+  const cited = new Set(
+    parts.flatMap((x) =>
+      x.fields.flatMap((f) =>
+        f.field === 'sources'
+          ? [...((f.before ?? []) as Src[]), ...((f.after ?? []) as Src[])].flatMap((s) =>
+              'entryId' in s ? [s.entryId] : [],
+            )
+          : [],
+      ),
+    ),
+  )
+  const sourceEntries = [...cited].sort().map((e) => {
+    const entry = ENTRIES[e]
+    return { id: e, title: entry?.title || null, state: entry?.state ?? 'purged' }
+  })
+  const fingerprint = `fx-${c.id}-${c.state}-${parts.map((x) => x.state).join('-')}`
+  return { status: 200, body: { change: changeView(w, c), parts, sourceEntries, fingerprint } }
 }
 
 export function keepChange(w: Wiki, id: string, who: Who, curator: boolean): Answer {
@@ -1132,7 +1380,7 @@ export function keepChange(w: Wiki, id: string, who: Who, curator: boolean): Ans
   if (!curator) return notCurator
   if (c.state === 'undone')
     return err(409, 'already_undone', 'This change was undone; there is nothing to keep.', 'Leave it.')
-  if (c.state === 'pending_review' || c.state === 'partly_undone') {
+  if (c.state !== 'kept') {
     c.state = 'kept'
     c.decidedBy = who.name
     c.decidedAt = AT
@@ -1254,6 +1502,7 @@ export function undoChange(
     x.state = 'undone'
     undone.push({ address: r.address, revision: r.revision })
   }
+  if (c.state === 'kept') c.seen = true
   c.state = c.parts.every((x) => x.state === 'undone') ? 'undone' : 'partly_undone'
   c.decidedBy = who.name
   c.decidedAt = AT

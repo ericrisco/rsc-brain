@@ -239,6 +239,13 @@ test.describe('settings of a brain', () => {
     await expect(
       repos.getByRole('listitem').filter({ hasText: 'github.com/lumen-labs/growth-site' }),
     ).toBeVisible()
+    // B08: a repository with no remote has its own way in, and the screen says which.
+    await expect(repos.locator('[data-hint="no-remote"]')).toContainText(
+      'A repository with no remote: put a file .rsc-brain at its root that holds growth',
+    )
+    await expect(repos.locator('[data-hint="no-remote"]')).toContainText(
+      'only when the repository has no remote',
+    )
     const field = repos.getByLabel('Repository address')
     await field.fill('~/code/app')
     await expect(repos).toContainText('That is a folder on your machine')

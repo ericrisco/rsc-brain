@@ -377,3 +377,10 @@ export function sections(body: string): { lead: string; items: Array<{ heading: 
   })
   return { lead: lead.trim(), items }
 }
+
+// A date a file says that the database can keep and every screen can show: of the years 1 to 9999. JavaScript reads
+// years far beyond them, and the database an endless date.
+export const storable = (at: Date): boolean => {
+  const y = Number.isNaN(at.getTime()) ? 0 : at.getUTCFullYear()
+  return y >= 1 && y <= 9999
+}

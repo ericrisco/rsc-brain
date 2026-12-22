@@ -69,6 +69,39 @@ async function originOf(cwd: string): Promise<string | null> {
   }
 }
 
+// Any remote at all, not only origin: a repository with one is matched by its remote, never by .rsc-brain.
+async function hasRemote(cwd: string): Promise<boolean> {
+  try {
+    const { stdout } = await promisify(execFile)('git', ['-C', cwd, 'remote'], { timeout: 3_000 })
+    return stdout.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+// The first line of .rsc-brain at the root of the repository (or the folder the session works in): a brain's name.
+function brainFileOf(cwd: string): string | null {
+  for (const dir of [rootOf(cwd), cwd]) {
+    if (!dir) continue
+    try {
+      const line = readFileSync(join(dir, '.rsc-brain'), 'utf8').split(/\r?\n/)[0]?.trim() ?? ''
+      if (line && line.length <= 200) return line
+    } catch {}
+  }
+  return null
+}
+
+function rootOf(cwd: string): string | null {
+  let dir = cwd
+  for (let i = 0; i < 40; i++) {
+    if (existsSync(join(dir, '.git'))) return dir
+    const up = join(dir, '..')
+    if (up === dir) return null
+    dir = up
+  }
+  return null
+}
+
 const cut = (s: string, max: number) =>
   s.length <= max ? s : `${s.slice(0, max - 40)}\n[cut: call mem_context for the rest]`
 
@@ -100,6 +133,22 @@ export async function sessionStart(o: {
       }`
     }
   }
+  // F22: a repository with no remote names its brain in a .rsc-brain file. Only with no remote at all: a cloned
+  // repository must not choose which of your brains the session reads and writes (review round 2). With a remote,
+  // its link wins, then --brain.
+  let fromFile = false
+  if (!slug && !origin && !(await hasRemote(cwd))) {
+    const named = brainFileOf(cwd)
+    if (named) {
+      const r = await api(base, o.token, 'POST', '/v1/resolve', { brain: named }).catch(() => ({}) as Json)
+      const brain = r.brain as Json | null
+      if (brain && typeof brain.slug === 'string') {
+        slug = brain.slug
+        fromFile = true
+        note = null
+      }
+    }
+  }
   slug ??= o.brain ?? null
   const claude = typeof input.session_id === 'string' ? input.session_id : ''
   await remember(base, o.token, claude, slug)
@@ -107,7 +156,7 @@ export async function sessionStart(o: {
   if (slug) {
     const c = await api(base, o.token, 'GET', `/v1/brains/${encodeURIComponent(slug)}/context?max=9000`)
     const head = `rsc-brain: this session works in the brain "${slug}"${
-      linked ? ' (linked to this repository)' : ''
+      linked ? ' (linked to this repository)' : fromFile ? ' (named in .rsc-brain)' : ''
     }. Name it as "brain" in your calls, open a session with mem_session_start, and close it with mem_session_summary.\n\n`
     text = cut(head + String(c.text ?? ''), MAX_CONTEXT)
   } else if (note) {

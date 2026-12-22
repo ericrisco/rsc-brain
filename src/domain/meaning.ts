@@ -4,10 +4,20 @@
 // what is not processed yet is still found by words; a provider that fails never fails a search.
 import { seal } from '../auth/vault.ts'
 import { AppError, invalid, notFound } from '../core/errors.ts'
-import type { Db, Row } from '../db/db.ts'
+import { afterwards, type Db, type Row } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
-import { type Providers, SEND_CHARS } from '../meaning/providers.ts'
-import { applyStored, destinationOf, environmentOf, keyOpens, stored } from '../meaning/stored.ts'
+import { type Provider, type Providers, SEND_CHARS } from '../meaning/providers.ts'
+import {
+  applyStored,
+  checkDestination,
+  destinationOf,
+  environmentOf,
+  follow,
+  keyOpens,
+  lockSettings,
+  stored,
+  storedProviders,
+} from '../meaning/stored.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
 import { webOnly } from './wiki/review.ts'
@@ -169,12 +179,56 @@ function providerOf(name: string): ProviderName {
   return p.name
 }
 
+// The settings of meaning changed, and what the screen shows of them, in one transaction. The providers in use follow
+// only once it is saved, with what it read, so no text goes where the settings do not say yet (closing security pass).
+async function changed(ctx: Ctx, change: (db: Db) => Promise<void>) {
+  const live = ctx.meaning ?? {}
+  const secret = ctx.mail?.secret
+  try {
+    const { next, shown } = await ctx.db.tx(async (db) => {
+      await lockSettings(db)
+      await change(db)
+      const next = await storedProviders(db, live, secret)
+      await checkDestination(db, next, secret)
+      return { next, shown: await getMeaning({ ...ctx, db, meaning: next }) }
+    })
+    follow(live, next)
+    return shown
+  } catch (err) {
+    // The connection may have gone right after it was saved: what is stored says.
+    if (!(err instanceof AppError)) await afterwards(() => applyStored(ctx.db, live, secret))
+    throw err
+  }
+}
+
+// Where texts may go right now: meaning search is on, and its provider in use sends where the warning was accepted for.
+// Asked right before every send, so nothing that happened meanwhile sends them anywhere else.
+async function accepted(
+  db: Db,
+  live: Providers,
+  secret: string | undefined,
+): Promise<{ provider: Provider } | 'off' | 'elsewhere'> {
+  const r = await db.one<{ enabled: boolean; provider: string; model: string; destination: string | null }>(
+    'SELECT enabled, provider, model, destination FROM meaning_settings WHERE id = 1',
+  )
+  if (!r?.enabled) return 'off'
+  const provider = live[r.provider]
+  if (!provider || provider.model !== r.model) return 'elsewhere'
+  try {
+    return destinationOf(provider, secret) === r.destination ? { provider } : 'elsewhere'
+  } catch {
+    // Without the installation secret nobody can say it is the one accepted.
+    return 'elsewhere'
+  }
+}
+
 // The key of a paid provider, or the address of a local one, set from the web. The key is sealed with the
 // installation secret and never given back; the audit says it was set, never what it is.
 export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown; url?: unknown }) {
   adminInWeb(ctx)
   const p = providerOf(name)
   const now = ctx.clock()
+  let change: (db: Db) => Promise<void>
   if (p === 'openai') {
     const key = input.key
     if (typeof key !== 'string' || key.length < 20 || key.length > 300 || /\s/.test(key)) {
@@ -184,8 +238,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
       )
     }
     const sealed = seal(ctx.mail?.secret, key, 'meaning.openai')
-    await ctx.db.tx(async (db) => {
-      await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
+    change = async (db) => {
       await offForNewDestination(db, ctx, p, now)
       await db.query('UPDATE meaning_settings SET openai_key = $1, openai_key_last4 = $2 WHERE id = 1', [
         sealed,
@@ -199,7 +252,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         outcome: 'ok',
         detail: `${p}: key set`,
       })
-    })
+    }
   } else {
     const url = typeof input.url === 'string' ? input.url.trim().replace(/\/+$/, '') : ''
     let u: URL | null = null
@@ -222,8 +275,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         'Give a plain http or https address.',
       )
     }
-    await ctx.db.tx(async (db) => {
-      await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
+    change = async (db) => {
       const was = (await stored(db)).ollamaUrl
       if (was !== url) await offForNewDestination(db, ctx, p, now)
       await db.query('UPDATE meaning_settings SET ollama_url = $1 WHERE id = 1', [url])
@@ -235,10 +287,9 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         outcome: 'ok',
         detail: `${p}: address set to ${url}`,
       })
-    })
+    }
   }
-  if (ctx.meaning) await applyStored(ctx.db, ctx.meaning, ctx.mail?.secret)
-  return getMeaning(ctx)
+  return changed(ctx, change)
 }
 
 // Removing what was set from the web brings back what the environment has, if anything. The provider in use
@@ -247,8 +298,7 @@ export async function removeProvider(ctx: Ctx, name: string) {
   adminInWeb(ctx)
   const p = providerOf(name)
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
-    await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
+  return changed(ctx, async (db) => {
     const s = await meaningSettings(db)
     if (s.enabled && s.provider === p && !environmentOf(ctx.meaning ?? {})[p]) {
       throw new AppError(
@@ -274,17 +324,16 @@ export async function removeProvider(ctx: Ctx, name: string) {
       detail: `${p}: removed`,
     })
   })
-  if (ctx.meaning) await applyStored(ctx.db, ctx.meaning, ctx.mail?.secret)
-  return getMeaning(ctx)
 }
 
 // Turning it on, or changing provider, needs the warning accepted in the same request (CA7). A new
 // provider or model processes everything again: the vectors of the old one go.
 export async function enableMeaning(ctx: Ctx, input: { provider: string; accept: boolean }) {
   adminInWeb(ctx)
-  const p = ctx.meaning?.[input.provider]
-  if (!p) {
-    const names = Object.keys(ctx.meaning ?? {})
+  const named = (from: Providers): Provider => {
+    const p = from[input.provider]
+    if (p) return p
+    const names = Object.keys(from)
     throw invalid(
       `The provider "${input.provider}" is not configured in this installation.`,
       names.length
@@ -292,6 +341,7 @@ export async function enableMeaning(ctx: Ctx, input: { provider: string; accept:
         : 'Set a key or address in Admin › Meaning search (or RSC_BRAIN_OPENAI_KEY or RSC_BRAIN_OLLAMA_URL for the server), then try again.',
     )
   }
+  named(ctx.meaning ?? {})
   if (input.accept !== true) {
     const err = invalid(
       'Meaning search stays off until the warning is accepted.',
@@ -301,7 +351,9 @@ export async function enableMeaning(ctx: Ctx, input: { provider: string; accept:
     throw err
   }
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
+  return changed(ctx, async (db) => {
+    // The one the settings say, which is what the screen shows, whatever is in use at this moment.
+    const p = named(await storedProviders(db, ctx.meaning ?? {}, ctx.mail?.secret))
     await db.query(
       `UPDATE meaning_settings SET enabled = true, provider = $1, model = $2, accepted_by = $3,
               accepted_at = $4, changed_at = $4, destination = $5, off_reason = NULL WHERE id = 1`,
@@ -319,13 +371,12 @@ export async function enableMeaning(ctx: Ctx, input: { provider: string; accept:
       detail: `${p.name} (${p.model}); warning accepted`,
     })
   })
-  return getMeaning(ctx)
 }
 
 export async function disableMeaning(ctx: Ctx) {
   adminInWeb(ctx)
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
+  return changed(ctx, async (db) => {
     await db.query(
       'UPDATE meaning_settings SET enabled = false, changed_at = $1, off_reason = NULL WHERE id = 1',
       [now],
@@ -339,7 +390,6 @@ export async function disableMeaning(ctx: Ctx) {
       outcome: 'ok',
     })
   })
-  return getMeaning(ctx)
 }
 
 // One lock per brain between storing vectors and what makes them wrong: excluding the brain, purging
@@ -379,10 +429,19 @@ async function store(db: Db, r: Row, vec: number[], p: { name: string; model: st
 // before sending and again, under the brain's lock, when storing (CA8). A batch that fails counts one
 // attempt for each of its texts and is tried again later: what failed before goes last, and alone, so
 // a text the provider always refuses never blocks the rest.
-export async function embedPending(db: Db, providers: Providers, now: Date, batch = BATCH): Promise<number> {
-  const s = await meaningSettings(db)
-  const p = s.enabled && s.provider ? providers[s.provider] : undefined
-  if (!p || p.model !== s.model) return 0
+export async function embedPending(
+  db: Db,
+  providers: Providers,
+  now: Date,
+  secret?: string,
+  batch = BATCH,
+): Promise<number> {
+  // The settings first, also with nothing waiting: a provider that is missing here, or is not the one they say, is read
+  // again, and the next run goes on from there. Otherwise search stays unavailable until a restart.
+  const start = await accepted(db, providers, secret)
+  if (start === 'elsewhere') await applyStored(db, providers, secret)
+  if (typeof start === 'string') return 0
+  const p = start.provider
   let rows = await db.query<Row>(
     `SELECT x.kind, x.id, x.brain_id, x.text, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
        FROM (${EMBEDDABLE}) x
@@ -407,6 +466,8 @@ export async function embedPending(db: Db, providers: Providers, now: Date, batc
   )
   const send = rows.filter((r) => !excluded.has(String(r.brain_id)))
   if (send.length === 0) return 0
+  const to = await accepted(db, providers, secret)
+  if (typeof to === 'string' || to.provider !== p) return 0
   let vecs: number[][]
   try {
     vecs = await p.embed(
@@ -434,12 +495,18 @@ export async function embedPending(db: Db, providers: Providers, now: Date, batc
 
 // One run of the server's worker: batches while there is work, at most `max` of them. A failure ends the
 // run; the next run tries again.
-export async function embedRound(db: Db, providers: Providers, clock: () => Date, max = 20): Promise<number> {
+export async function embedRound(
+  db: Db,
+  providers: Providers,
+  clock: () => Date,
+  secret?: string,
+  max = 20,
+): Promise<number> {
   let n = 0
   for (let i = 0; i < max; i++) {
     let k: number
     try {
-      k = await embedPending(db, providers, clock())
+      k = await embedPending(db, providers, clock(), secret)
     } catch {
       break
     }
@@ -486,8 +553,9 @@ export async function meaningMatches(
     )
   ).map((r) => r.id)
   if (taking.length === 0) return none('off')
-  const p = ctx.meaning?.[s.provider]
-  if (!p || p.model !== s.model) return none('unavailable')
+  const to = await accepted(ctx.db, ctx.meaning ?? {}, ctx.mail?.secret)
+  if (typeof to === 'string') return none(to === 'off' ? 'off' : 'unavailable')
+  const p = to.provider
   let q: number[]
   try {
     const [v] = await p.embed([text.slice(0, SEND_CHARS)], { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS) })
@@ -499,7 +567,7 @@ export async function meaningMatches(
   // A vector whose text changed since (an edit, a purge) is not used: it speaks of the old text. Vectors are
   // normalised, so closeness is their inner product: pgvector's operator when it is installed (spec v0.6),
   // the sum of products otherwise.
-  const { vector } = await searchFeatures(ctx.root ?? ctx.db)
+  const { vector } = await searchFeatures(ctx.db)
   const scan = (closeness: string) =>
     ctx.db.tx(async (tx) => {
       await tx.query(`SET LOCAL statement_timeout = ${SCAN_TIMEOUT_MS}`)

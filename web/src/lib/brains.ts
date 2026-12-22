@@ -80,7 +80,7 @@ export function ago(iso: string | null, now: Date = new Date()): string | null {
   const days = Math.floor(s / 86_400)
   if (days === 1) return 'yesterday'
   if (days < 30) return `${days} days ago`
-  return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}`
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}`
 }
 
 // The client of a session as a person says it (overview, «Today's sessions»): a known agent by its

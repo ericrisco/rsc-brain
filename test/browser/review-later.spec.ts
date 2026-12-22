@@ -25,6 +25,27 @@ const away = (page: Page) => page.evaluate(() => (document.activeElement as HTML
 test.describe('Review later', () => {
   test.use({ reducedMotion: 'reduce' })
 
+  test('a contributor is told the tray is for curators, in their language, and the web does not ask for it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'member')
+    const asked: string[] = []
+    page.on('request', (r) => {
+      if (/\/wiki\/changes/.test(r.url())) asked.push(r.url())
+    })
+    await page.goto(LIST)
+    await expect(page.getByRole('heading', { name: 'Only curators review changes here' })).toBeVisible()
+    await expect(page.locator('main')).toContainText('yours included')
+    await expect(page.locator('[role="alert"]')).toHaveCount(0)
+    expect(asked).toEqual([])
+    await audit(page, 'contributor')
+    await page.evaluate(() => localStorage.setItem('rscb.locale', 'es'))
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Aquí solo revisan los curadores' })).toBeVisible()
+  })
+
   test('the list: oldest first, who, key, run and parts; j and k move; the rail counts it', async ({
     page,
     context,

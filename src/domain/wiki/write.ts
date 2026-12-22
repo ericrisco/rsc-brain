@@ -10,9 +10,11 @@ import type { Db } from '../../db/db.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
+import { writtenLabel } from './labels.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
 import { knownAddresses, type ProposalInput, problemsOf, readPackage } from './proposals.ts'
+import { inTurn, markCompiled } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: string }
@@ -54,8 +56,11 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await mayWriteWiki(c, brain, role)
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await mayWriteWiki(c, at.brain, at.role, lock)
+      return at
+    })
     // Same key, same request: the same receipt. Two retries racing are serialised here (as the journal does).
     let keyHash: string | null = null
     let requestHash: string | null = null
@@ -105,9 +110,8 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
     }
     const ops = pkg.ops as Op[]
     // An edit goes against the revision the agent read: if the page moved on, nothing is written (CA6). Checked
-    // under the brain's wiki lock, the one the writer of pages takes (re-entered there), so a write racing on the
+    // in the wiki's turn (turn.ts), so a write racing on the
     // same revision waits, then sees the page moved and gets page_changed with it, not a failure to apply.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
     const known = await knownAddresses(db, brain.id, ops)
     for (const o of ops) {
       if (o.op !== 'edit' || o.baseRevision === undefined) continue
@@ -128,7 +132,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       keep: true,
       meta: {
         kind: 'write',
-        summary: `Written directly by ${name}: ${pkg.title}`,
+        summary: writtenLabel(name, pkg.title),
         reason: pkg.reason || (ops.length === 1 ? (ops[0]?.reason ?? '') : ''),
         keyName: name,
         maintenance: Boolean(input.maintenance),
@@ -148,12 +152,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       if (o.op === 'create' || o.op === 'edit')
         for (const s of o.sources ?? []) if ('entryId' in s) cited.add(s.entryId)
     }
-    if (cited.size > 0) {
-      await db.query('UPDATE entries SET compiled = true WHERE brain_id = $1 AND id = ANY($2)', [
-        brain.id,
-        [...cited],
-      ])
-    }
+    await markCompiled(db, brain.id, cited)
     const stored: Stored = {
       applied: true,
       logId,

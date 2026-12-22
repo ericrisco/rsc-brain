@@ -6,7 +6,7 @@ import { createPatch } from 'diff'
 import { AppError } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
-import { mentionsOf, type Op } from './model.ts'
+import { mentionsOf, type Op, type Source } from './model.ts'
 import { type FullRevision, fullRevision } from './pages.ts'
 import {
   named,
@@ -17,6 +17,7 @@ import {
   type Warning,
   warningsOf,
 } from './proposals.ts'
+import { wikiPurges } from './turn.ts'
 
 export const webOnly = (ctx: Ctx): void => {
   if (ctx.who.credential.kind !== 'web') {
@@ -42,7 +43,8 @@ export function uses(o: Op): string[] {
   if (o.op === 'move' || o.op === 'link' || o.op === 'unlink') out.push(o.to)
   if (o.op === 'status' && o.supersededBy) out.push(o.supersededBy)
   if (o.op === 'merge') out.push(o.from)
-  if (o.op === 'create') for (const l of o.links) out.push(l.to)
+  // A purged operation keeps only its kind and address (purge.ts scrubOp).
+  if (o.op === 'create') for (const l of o.links ?? []) out.push(l.to)
   return out
 }
 
@@ -68,11 +70,6 @@ export function dependencies(ops: Op[]): number[][] {
     })
     return [...need].sort((a, b) => a - b)
   })
-}
-
-// How many times text was purged from a brain's wiki (each purge counts; see purgesOf in decide.ts).
-export async function wikiPurges(db: Db, brainId: string): Promise<number> {
-  return Number((await db.one('SELECT wiki_purges FROM brains WHERE id = $1', [brainId]))?.wiki_purges ?? 0)
 }
 
 // Everything that, if it changed, changes what the curator approves — a purge of the wiki included: the
@@ -170,18 +167,16 @@ export type Review = {
 
 export type SourceEntry = { id: string; title: string | null; state: 'active' | 'forgotten' | 'purged' }
 
-async function sourceEntriesOf(db: Db, brainId: string, ops: Op[], curator: boolean): Promise<SourceEntry[]> {
-  const ids = [
-    ...new Set(
-      ops.flatMap((o) =>
-        'sources' in o && Array.isArray(o.sources)
-          ? o.sources.flatMap((s) => ('entryId' in s ? [s.entryId] : []))
-          : [],
-      ),
-    ),
-  ]
+// The entries among these sources, named as this reader may read them (a proposal's, or a change's of «Review later»).
+export async function sourceEntriesOf(
+  db: Db,
+  brainId: string,
+  sources: Source[],
+  curator: boolean,
+): Promise<SourceEntry[]> {
+  const ids = [...new Set(sources.flatMap((s) => ('entryId' in s ? [s.entryId] : [])))]
   if (ids.length === 0) return []
-  // Only entries of the proposal's brain: an id from another brain names nothing here.
+  // Only entries of its brain: an id from another brain names nothing here.
   const rows = await db.query(
     'SELECT id, title, state FROM entries WHERE id = ANY($1) AND brain_id = $2 ORDER BY id',
     [ids, brainId],
@@ -292,7 +287,12 @@ export async function buildReview(ctx: Ctx, row: Row, curator: boolean): Promise
     purges,
     ops: reviewed,
     warnings: warnings.filter((w) => w.op === null),
-    sourceEntries: await sourceEntriesOf(ctx.db, brainId, plain, curator),
+    sourceEntries: await sourceEntriesOf(
+      ctx.db,
+      brainId,
+      plain.flatMap((o) => ('sources' in o && Array.isArray(o.sources) ? o.sources : [])),
+      curator,
+    ),
   }
 }
 
@@ -303,7 +303,14 @@ export function bodyDiff(before: string, after: string): string {
   return at === -1 ? '' : patch.slice(at + 1).trimEnd()
 }
 
-const COMPARED: Array<keyof PageState> = ['type', 'title', 'summary', 'tags', 'status', 'sources', 'links']
+export const COMPARED = ['type', 'title', 'summary', 'tags', 'status', 'sources', 'links'] as const
+export type Compared = (typeof COMPARED)[number]
+// The fields other than the body in which two states of a page differ.
+export const changedFields = (
+  before: Partial<Record<Compared, unknown>> | null,
+  after: Partial<Record<Compared, unknown>>,
+): Compared[] =>
+  COMPARED.filter((k) => after[k] !== undefined && JSON.stringify(after[k]) !== JSON.stringify(before?.[k]))
 
 // The fields of `after` that differ from `before`: the body as a unified diff, the rest as their new value.
 function changesOf(before: Partial<PageState> | null, after: Partial<PageState>): Record<string, unknown> {
@@ -311,9 +318,7 @@ function changesOf(before: Partial<PageState> | null, after: Partial<PageState>)
   if (typeof after.body === 'string' && after.body !== before?.body)
     out.body = bodyDiff(before?.body ?? '', after.body)
   if (after.address !== undefined && after.address !== before?.address) out.address = after.address
-  for (const k of COMPARED) {
-    if (after[k] !== undefined && JSON.stringify(after[k]) !== JSON.stringify(before?.[k])) out[k] = after[k]
-  }
+  for (const k of changedFields(before, after)) out[k] = after[k]
   return out
 }
 

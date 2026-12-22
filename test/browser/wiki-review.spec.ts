@@ -495,7 +495,7 @@ test.describe('history (M6 and the kinds of change)', () => {
     await expect(four).toContainText('Revision 4 · status → stale by Eric')
     await expect(four).toContainText('Why: The numbers are from October.')
     await expect(revisions.getByRole('listitem').filter({ hasText: 'Revision 1' })).toContainText(
-      'Revision 1 · created by Eric',
+      'Revision 1 · page created by Eric',
     )
     await page.goto('/b/growth/wiki/log')
     const line = page.getByRole('list', { name: 'Changes' }).getByRole('listitem').first()

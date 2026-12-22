@@ -38,9 +38,9 @@ export const hasPermission = async (
 // Every write of a key to the wiki asks here first: the bar of proposing (a contributor or more through this
 // key, read + write, the brain not archived), then the permission a curator gave this key. Without it, the
 // answer says what is missing and how to propose instead (CA2).
-export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<typeof atLeast>[0]) {
+export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<typeof atLeast>[0], lock = true) {
   await allow(ctx, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
-  if (await hasPermission(ctx.db, brain.id, ctx.who.credential, true)) return
+  if (await hasPermission(ctx.db, brain.id, ctx.who.credential, lock)) return
   throw new AppError(
     403,
     'wiki_write_not_allowed',
@@ -51,8 +51,12 @@ export async function mayWriteWiki(ctx: Ctx, brain: Brain, role: Parameters<type
 
 // The key's name as the log keeps it: a token's or main key's name, an app's name; a short key's main key, with
 // the job it was made for.
+// A change a person made in the web has no key: it came from the web (e2e Alex B09), which the web says in words.
+export const FROM_THE_WEB = 'the web'
+
 export async function keyName(db: Db, ctx: Ctx): Promise<string> {
   const c = ctx.who.credential
+  if (c.kind === 'web') return FROM_THE_WEB
   const id = keyIdOf(c)
   const r = id
     ? await db.one<{ name: string }>(
@@ -120,7 +124,7 @@ async function keyFor(db: Db, brainId: string, keyId: string, now: Date): Promis
   const g = c
     ? undefined
     : await db.one(
-        'SELECT account_id, perm, brain_ids, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
+        'SELECT account_id, perm, brain_ids, all_brains, revoked_at, expires_max FROM oauth_grants WHERE id = $1',
         [keyId],
       )
   const k = c ?? g
@@ -151,7 +155,7 @@ const webOnlyGrant = (ctx: Ctx) => {
 }
 
 export async function grantWriter(ctx: Ctx, slug: string, keyId: string): Promise<Writer> {
-  await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
@@ -163,8 +167,8 @@ export async function grantWriter(ctx: Ctx, slug: string, keyId: string): Promis
       [brain.id, keyId, ctx.who.accountId, ctx.clock()],
     )
     if (added) await ok(c, 'wiki.writer.grant', brain.id, keyId)
+    return (await listWriters(c, slug)).find((x) => x.keyId === keyId) as Writer
   })
-  return (await listWriters(ctx, slug)).find((x) => x.keyId === keyId) as Writer
 }
 
 export async function revokeWriter(ctx: Ctx, slug: string, keyId: string): Promise<void> {

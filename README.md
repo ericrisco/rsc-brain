@@ -10,7 +10,7 @@
 <p><strong>A self-hosted memory for AI agents, curated by the people who work with them.</strong></p>
 
 <p>
-<a href="https://github.com/ericrisco/rsc-brain/releases"><img src="https://img.shields.io/badge/release-v0.7.0-4ADE9A?style=for-the-badge&labelColor=0B0F17" alt="Release"></a>
+<a href="https://github.com/ericrisco/rsc-brain/releases/latest"><img src="https://img.shields.io/github/v/release/ericrisco/rsc-brain?style=for-the-badge&labelColor=0B0F17&color=4ADE9A&label=release" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-4ADE9A?style=for-the-badge&labelColor=0B0F17" alt="MCP over Streamable HTTP">
 <img src="https://img.shields.io/badge/self--hosted-PostgreSQL-8AB4F8?style=for-the-badge&labelColor=0B0F17" alt="Self-hosted on PostgreSQL">
 <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-8AB4F8?style=for-the-badge&labelColor=0B0F17" alt="macOS and Linux">
@@ -18,7 +18,6 @@
 </p>
 
 <p>
-<a href="docs/index.html"><strong>Website</strong></a> &bull;
 <a href="#get-started"><strong>Quickstart</strong></a> &bull;
 <a href="#connect-your-agent"><strong>Connect your agent</strong></a> &bull;
 <a href="DOCS.md"><strong>Full reference</strong></a> &bull;
@@ -61,7 +60,7 @@ asset you keep.
 | What one agent learned is invisible to the next tool or colleague | Claude Code, Codex, Cursor and your own programs share one memory |
 | Knowledge lives in chat histories nobody will ever search | Decisions, lessons and facts end up in one wiki, with sources |
 | When a person leaves or a vendor changes, the know-how leaves too | The record stays on your server, in plain pages anyone can read |
-| An agent's mistake quietly becomes "how we do things" | Agents' changes apply with an undo and wait in Review later for a curator; protected pages and Ask first brains wait before they apply |
+| An agent's mistake quietly becomes "how we do things" | Agents' changes apply with an undo and wait in Review later for a curator, or for an agent the curator trusts; protected pages and Ask first brains wait before they apply |
 | Your context sits in someone else's cloud | Self-hosted, MIT licensed, no model on the server, nothing sent out unless you turn it on |
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
@@ -88,7 +87,8 @@ time. Only what was seen can be approved: the review carries a fingerprint.
 **3 · The wiki — what the team knows.** Revisions, history, an undo for every change, and a log that says who did
 what. By default agents' changes apply at once and wait in **Review later**, where a curator keeps them or undoes
 them, whole or in parts; a brain set to **Ask first** keeps every change in Proposals until a curator approves it.
-A key a curator trusts can write and decide directly, over MCP or the API.
+A key a curator trusts can write, decide and review directly, over MCP or the API. It never keeps a change of its own
+account, and a page says whether a person or an agent reviewed it.
 
 **Memory that fades.** Steps, attempts and notes leave search and context after some days without use; decisions,
 facts, preferences and corrections stay. Each brain sets the days by type. Using an entry starts its days again.
@@ -152,7 +152,7 @@ next agent to start a session is asked to.
 
 | Component | What it does |
 | :--- | :--- |
-| **[MCP server](#for-agents)** | 29 tools: resolve the brain, read context, save, search, read pages, propose, review, decide |
+| **[MCP server](#for-agents)** | 31 tools: resolve the brain, read context, save, search, read pages, propose, review, decide; each key sees only the ones it may use |
 | **[HTTP API](DOCS.md#the-api-for-programs)** | The same routes for programs, with OpenAPI; each MCP tool runs the same route with the same key |
 | **[Many brains](DOCS.md#people-keys-and-mail)** | One installation, a brain per product, client or channel; people invited by role |
 | **[Live feed](DOCS.md#following-a-brain-live)** | Follow what agents save, search and propose as it happens |
@@ -173,18 +173,20 @@ next agent to start a session is asked to.
 ### Install
 
 rsc-brain runs in containers on macOS or Linux; you need Docker with Compose v2 and git. Download the launcher
-from a [release](https://github.com/ericrisco/rsc-brain/releases), check it against the SHA-256 in the release
-notes, and install:
+of the [latest release](https://github.com/ericrisco/rsc-brain/releases/latest), check it against the SHA-256 in
+its release notes, and install:
 
 ```sh
-curl -fsSLO https://github.com/ericrisco/rsc-brain/releases/download/vX.Y.Z/rsc-brain.sh
+curl -fsSLO https://github.com/ericrisco/rsc-brain/releases/latest/download/rsc-brain.sh
 shasum -a 256 rsc-brain.sh            # must match the release notes
 sh rsc-brain.sh install --local       # PostgreSQL included; the web opens on http://localhost:8090
 ```
 
-Open the address, make the administration account, and keep the installation key it shows you. On a server with a
-domain, `install --domain brain.example.com` puts Caddy and HTTPS in front. While the repository is private,
-installing needs access to it (`--repo` with an address git can read, or `--image`).
+Open the address, make the administration account, and keep the installation key it shows you.
+
+**`--local` is for you alone.** Nobody else can open `localhost`, so invitations made there reach nobody. For a
+team, install on a server with a domain: `install --domain brain.example.com` puts Caddy and HTTPS in front.
+Started locally and want to move? [From this machine to a server →](DOCS.md#from-this-machine-to-a-server)
 
 > **Every install option — an existing PostgreSQL, sharing it with rsc-factory, updates, copies, uninstall: [Install →](DOCS.md#install)**
 
@@ -204,6 +206,11 @@ Each agent connects with the standard MCP sign-in (the browser opens once) or wi
 
 Then ask your agent: *"What does this brain know about X?"* At the end of the session: *"Save what we learned."*
 
+The sign-in shares the brains you tick. Tick **All my brains, including ones I create or join later** to not sign in
+again when a new brain appears; otherwise run `claude mcp login rsc-brain` after creating one. A repository with no
+remote finds its brain through a `.rsc-brain` file at its root holding the brain's address (the file counts only
+when there is no remote).
+
 > **Tokens kept out of shared files, the bridge, and the Claude Code reminder hooks: [Connect your agent →](DOCS.md#connect-your-agent)**
 
 <div align="right"><a href="#top">Back to top</a></div>
@@ -213,7 +220,10 @@ Then ask your agent: *"What does this brain know about X?"* At the end of the se
 ## For agents
 
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
-save as it works, never save secrets, close with a summary.** A key sees only the tools it may use.
+save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 14 to read
+for every key; 24 with read + write (25 for a curator, who also sees `brain_changes`; 26 when the person may create
+brains and uses a personal token: the standard sign-in never creates brains); all 31 only when a curator let the
+key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
 | --- | --- |
@@ -223,9 +233,9 @@ save as it works, never save secrets, close with a summary.** A key sees only th
 | Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` · `brain_compile_pack` · `brain_check` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |
-| Review what applied | `brain_changes` · `brain_undo` (with the permission) |
+| Review what applied | `brain_changes` · `brain_keep` and `brain_undo` (with the permission) |
 | Decide proposals | `brain_review` · `brain_decide` (with the permission) |
-| Make a new brain | `brain_create` |
+| Make a new brain | `brain_create` (with a personal token) |
 
 **A useful entry is specific.** What was decided and why, what was tried and failed, the fact and where it came
 from, with a topic (`billing/stripe`) so the next save on the same subject revises it instead of repeating it.
@@ -239,7 +249,9 @@ from, with a topic (`billing/stripe`) so the next save on the same subject revis
 | Topic | Where |
 | --- | --- |
 | Install, update, copies, uninstall | [DOCS.md › Install](DOCS.md#install) |
-| The web and its screens | [DOCS.md › The web](DOCS.md#the-web) |
+| Using the web: each screen, for curators and people who do not code | [DOCS.md › Using the web](DOCS.md#using-the-web) |
+| The web, for developers | [DOCS.md › The web](DOCS.md#the-web) |
+| From this machine to a server | [DOCS.md › From this machine to a server](DOCS.md#from-this-machine-to-a-server) |
 | People, keys, mail | [DOCS.md › People, keys and mail](DOCS.md#people-keys-and-mail) |
 | Writing to the wiki, deciding with a key, warnings, cleanup | [DOCS.md › Writing to the wiki directly](DOCS.md#writing-to-the-wiki-directly) |
 | MCP, standard sign-in, connecting agents | [DOCS.md › Agents over MCP](DOCS.md#agents-over-mcp) |
@@ -249,6 +261,26 @@ from, with a topic (`billing/stripe`) so the next save on the same subject revis
 | What changed in each version | [CHANGELOG.md](CHANGELOG.md) |
 
 > Status: early development.
+
+<div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
+
+## The rsc family
+
+rsc-brain is one of three projects that work together:
+
+| Project | What it is |
+| --- | --- |
+| **[rsc harness](https://github.com/ericrisco/rsc-harness)** (`npx @ericrisco/rsc`) | Sets up your coding agent for a project: skills, working methods, and a per-project memory kept as plain markdown in the repository's `02-DOCS/`. |
+| **rsc-brain** (this repository) | The memory several agents and people share across projects, on your server, curated by people. |
+| **rsc-factory** | Not public yet, private beta. |
+
+### rsc-brain and the rsc harness together
+
+They keep different things. What belongs to one project (its decisions, specs, how it is built) lives in that
+repository's `02-DOCS/`, where the harness puts it and the code review sees it. What crosses projects or is about
+people (how the team works, what a client asked for, a lesson that applies everywhere) lives in rsc-brain, where
+every agent of every project can read it. There is no automatic sync between the two today: an agent saves to
+rsc-brain when you ask it to, or when its instructions tell it to.
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
 

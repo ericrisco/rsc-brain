@@ -42,9 +42,22 @@ export function StatusTag({ status }: { status: string }) {
   return <span class={`tag status-${status}${tone}`}>{word}</span>
 }
 
-// A change no person saw left the page as it is («Review later»): a sign and the word, wherever pages are listed.
-export function UnreviewedTag() {
-  return (
+// A change no person saw left the page as it is («Review later»): a sign and the word, wherever pages are listed. When
+// an agent reviewed it, that and never «Unreviewed»; `agent`, on the page itself, says which (spec
+// rsc-brain-agent-review). Nothing for a page a person reviewed.
+export function ReviewTag({
+  page,
+  agent,
+}: {
+  page: { unreviewed?: boolean; reviewedByAgent?: boolean }
+  agent?: string | undefined
+}) {
+  if (!page.unreviewed) return null
+  return page.reviewedByAgent ? (
+    <span class="tag" title={T.wiki.byAgentTitle} data-mark="reviewed-by-agent">
+      {agent ? T.wiki.byAgentNamed(agent) : T.wiki.byAgent}
+    </span>
+  ) : (
     <span class="tag warn" title={T.wiki.unreviewedTitle} data-mark="unreviewed">
       {T.wiki.unreviewed}
     </span>

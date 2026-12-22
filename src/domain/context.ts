@@ -3,17 +3,15 @@
 // through the key, and answers "not found" for anyone without access (constitution P4).
 
 import { type Action, can, type Facts, type Role } from '../auth/can.ts'
-import { actorOf, type Principal, roleIn } from '../auth/principal.ts'
+import { actorOf, memberRole, type Principal, roleIn } from '../auth/principal.ts'
 import type { Clock } from '../core/clock.ts'
-import { brainNotFound, denied } from '../core/errors.ts'
+import { AppError, brainNotFound, denied, notFound } from '../core/errors.ts'
 import { type Log, stdoutLog } from '../core/log.ts'
 import type { Db } from '../db/db.ts'
 import type { Outbox } from '../mail/mail.ts'
 import type { Providers } from '../meaning/providers.ts'
 import { audit } from './audit.ts'
 
-// root: the pool, outside any transaction. Denials are audited through it so a rollback cannot erase
-// them (the refusal is thrown, which rolls the transaction back).
 // tz: the installation's time zone, which decides the day of a key's implicit session (spec B1).
 // meaning: the providers of meaning configured for this installation (spec B3); none in most tests.
 // mail: how to send mail (spec B4); without it nothing is sent.
@@ -21,7 +19,6 @@ export type Ctx = {
   db: Db
   clock: Clock
   who: Principal
-  root?: Db
   tz?: string
   meaning?: Providers
   mail?: Outbox
@@ -73,7 +70,23 @@ export async function inBrain(
   return { brain: brainOf(row), role }
 }
 
-// Asks `can` and, on a refusal, writes the denial to the audit trail and throws it.
+// The brain something asked by its id is in. Whoever cannot see that brain gets the 404 of an id that does not exist
+// (constitution P4); any other failure is itself: a server too busy to answer does not say that a thing is not there.
+export async function brainWith(
+  ctx: Ctx,
+  what: string,
+  brainId: unknown,
+  lock: 'share' | null = null,
+): Promise<InBrain> {
+  try {
+    return await inBrain(ctx, { id: String(brainId) }, lock)
+  } catch (err) {
+    throw err instanceof AppError && err.status === 404 ? notFound(what) : err
+  }
+}
+
+// Asks `can` and, on a refusal, throws it. The denial goes to the audit once the transaction it ends is over, so the
+// rollback does not erase it, and no second connection is asked for meanwhile (db.ts).
 export async function allow(ctx: Ctx, action: Action, facts: Facts, brainId?: string): Promise<void> {
   const d = can(actorOf(ctx.who), action, facts)
   if (d.ok) return
@@ -92,25 +105,36 @@ export async function allow(ctx: Ctx, action: Action, facts: Facts, brainId?: st
       )
     }
   }
-  // During maintenance nothing is written (spec B7 C12): the refusal goes to the log instead, so it is not lost
-  // and nothing lands after the copy taken for an update.
-  if (ctx.who.maintenance) {
-    ;(ctx.log ?? stdoutLog).warn('access_denied', {
+  const toLog = () =>
+    (ctx.log ?? stdoutLog).warn('access_denied', {
       action,
       outcome: 'denied',
       account: ctx.who.accountId,
       brain: brainId,
     })
+  // During maintenance nothing is written (spec B7 C12): the refusal goes to the log instead, so it is not lost
+  // and nothing lands after the copy taken for an update.
+  if (ctx.who.maintenance) {
+    toLog()
     throw denied(d.reason, how)
   }
-  await audit(ctx.root ?? ctx.db, {
+  const denial = {
     at: ctx.clock(),
     actorId: ctx.who.accountId,
     credentialId: ctx.who.credential.id,
     action,
     brainId: brainId ?? null,
-    outcome: 'denied',
+    outcome: 'denied' as const,
     detail: d.reason,
+  }
+  await ctx.db.after(async (db) => {
+    try {
+      await audit(db, denial)
+    } catch (err) {
+      // Who was refused what is not lost with it.
+      toLog()
+      throw err
+    }
   })
   throw denied(d.reason, how)
 }
@@ -132,3 +156,10 @@ export async function ok(ctx: Ctx, action: string, brainId: string | null, targe
 // key — is an agent's (spec B1: corrections are changed and settled by a person, in the web).
 export const personInWeb = (ctx: Ctx): boolean =>
   ctx.who.kind === 'person' && ctx.who.credential.kind === 'web'
+
+// A change that needs no one's review: a curator of the brain made it by hand in the web. What a contributor writes in
+// the web is applied too, but goes to «Review later» like an agent's, so the curators learn of it (e2e Alex B02).
+export async function reviewedAsWritten(db: Db, ctx: Ctx, brainId: string): Promise<boolean> {
+  if (!personInWeb(ctx)) return false
+  return (await memberRole(db, brainId, ctx.who.accountId)) === 'curator'
+}

@@ -21,6 +21,7 @@ import {
 } from './pages.ts'
 import { problemsOf } from './proposals.ts'
 import { webOnly } from './review.ts'
+import { inTurn } from './turn.ts'
 
 export async function directChange(
   ctx: Ctx,
@@ -29,11 +30,14 @@ export async function directChange(
 ): Promise<{ revised: Revised[]; page: PageReading | null }> {
   const problems: Problem[] = []
   const op = readOp(raw, 0, problems)
-  const out = await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    webOnly(c)
-    await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      webOnly(c)
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     if (op) problems.push(...(await problemsOf(db, brain.id, [op], [], false)))
     if (!op || problems.length > 0) {
       const err = invalid('The change has problems; nothing was saved.', 'Fix each one listed in "problems".')
@@ -67,9 +71,8 @@ export async function directChange(
       reason: op.reason,
     })
     const last = revised.at(-1)
-    return { revised, address: last?.address ?? null }
+    return { revised, page: last ? await getPage(c, slug, last.address) : null }
   })
-  return { revised: out.revised, page: out.address ? await getPage(ctx, slug, out.address) : null }
 }
 
 export type SettingsInput = {

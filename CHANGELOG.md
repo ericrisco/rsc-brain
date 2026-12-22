@@ -36,6 +36,119 @@ forward.
 - The update fills the new counts for what exists (every entry and page at 1 and 1; an old repetition is not
   evidence). It took about 6 seconds on 100 000 entries.
 
+## v0.10.0
+
+- **An agent you trust can review «Review later».** A key a curator let write to the wiki now also keeps a change, over
+  MCP (`brain_keep`) and the API, with a reason. It is the permission that already lets a key write, decide proposals
+  and undo: there is no new one to give, and **the keys that have it today can keep changes after this update**. Take
+  it back in Profile and it stops at the next request.
+- **Never its own.** A key cannot keep a change its own account made or proposed, nor one that puts back (an undo, a
+  revert) a version its account wrote or one that still carries text of its account no person has reviewed
+  (`own_change`). An agent with a token of yours keeps what a service account such as RSC Factory changes, and not what
+  your other agents change with your tokens.
+- **Only what it read.** Reading a change gives a fingerprint and keeping sends it back. If the change or a page it
+  touched is not the same any more, nothing is kept and the answer brings what is there now (`change_changed`).
+- **A change shows all it changed.** Besides the text: title, summary, type, tags, status, sources, links and address,
+  before and after, in the web, the API and MCP (`fields`). Before, a change of only the title said nothing of it.
+- **An agent's review is never a person's.** The page says **Reviewed by the agent …** with why and when, Review later
+  has a **Kept by an agent** tab, and the API, MCP and both exports say it too (`reviewedByAgent`, `agentReview`,
+  `kept_by_agent`). `unreviewed` still means no person has seen the page. A curator can keep the change as well, and
+  then it counts as a person's, or undo it as before.
+- Over MCP, a conflict now brings what is there now with the error, as the API does, when it fits in the answer.
+- **A long change can be read whole.** A change longer than one answer comes in parts (`changeChunk`), as large reviews
+  and maps do, over MCP and the API, and the web puts them together. Before, it came cut and the web could not open it.
+- The comment of an undo can have the 4000 characters the API says. Over about 2600 it failed. A purge no longer fails
+  either when its mark makes a stored reason or comment longer than it may be.
+- Reading a change whose text was purged no longer fails.
+- Purging a proposal now reaches the undos of its undos: their comments, their corrections, their lines in the log and
+  the activity, and why an agent kept them. The update also joins the undos made before it to their proposal. **If you
+  purged a proposal with an earlier version and its change had been undone more than once, purge it again**: v0.9 could
+  leave its title and the comments of those undos, and a second purge now takes them away. Importing an export of an
+  earlier version joins them too, when the export leaves no doubt about which proposal an undo comes from. A brain you
+  had already imported before this update is not joined, and a second purge does not reach those undos there: import its
+  export again into a new brain, and purge there.
+- A purge of a proposal takes away only the corrections its return and its undos wrote. One a person wrote by hand that
+  just names it among its references stays.
+- **Purging a revision takes it off the page, wherever it came from.** If an earlier purge had left the page with that
+  revision, the page kept showing it. Now it goes back to the last one left. What an undo or a revert put back goes with the
+  revision it came from. Any other with the same title, summary and text goes too when what you purge is in them; if it was
+  only in a tag, a source or a reason, that text stays on the page. The answer lists every revision purged.
+- An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
+- Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
+- Importing a folder with a review date no database can keep says which page has it, instead of failing.
+- An export with a date outside the years 1 to 9999, or an endless one, is refused wherever the date is. Before, some came in
+  (when an entry is reviewed or lapses, the log of the wiki), and those pages answered with an error from then on.
+- **Many refusals at once no longer stop the server.** Ten or more refused requests at the same time could leave every
+  request unanswered until a restart. Whoever may not do something is now told at once, without waiting for others.
+- **When the server is too busy it says so, and `busy` means nothing was saved.** A change that waits 15 seconds for its
+  turn to write in a wiki, or any request that waits 20 seconds for a free connection, gets `503 busy` with
+  `Retry-After`: send it again. And a change that was saved is no longer answered with an error because the server got
+  busy right after, or because its mail could not go: an invitation is made, its link is in the answer, and it says that
+  the mail did not go.
+- What this version does not change: a very long import or purge (thousands of pages, about a minute), or many large
+  changes sent at once, can still make everyone else wait or get `503 busy` while they last, and the health check answer
+  503. The server recovers by itself when they end.
+- Reading a page no longer waits for a purge of its brain to end, as long as the server has a connection free. Deleting a
+  brain, relating two entries, editing entries or closing sessions while others write no longer fails now and then.
+- **If you turned on the second factor with a double click, check in Profile that it is on.** Two requests at once both said
+  it was on and left it off. Now it is on, and both say so. This was so in earlier versions too.
+- **A sign-in that could not be done no longer uses up the code of the second factor.** When the server was too busy, or
+  failed, right after the code was read, the next try with the same code said it was wrong and counted as a failure. The
+  same for changing the password, downloading the installation key and reconnecting RSC Factory. Restoring a copy cannot
+  be done together with the code: if the server is too busy then, the answer says that the code was used and to wait for
+  the next.
+- After the wait for five wrong tries, typing the password first and the code after it no longer starts another wait.
+- **Text goes to a provider of meaning search only where the warning was accepted for.** While the address or the key of the
+  provider in use was being changed, some text could go to the new one before anyone accepted it. Where it sends is now
+  compared with what was accepted right before every send.
+- Meaning search no longer stays unavailable until a restart when the server could not read its provider once.
+- Removing somebody while an app of theirs renews its access no longer fails now and then.
+- Importing a file made on purpose, small but with thousands of rows of one page, no longer stops the server while it is
+  read.
+- Search no longer stays without its extensions (BM25, pgvector) until a restart when the server was busy the first time
+  it looked for them.
+- The activity reads a name with a colon or quotes in it for what it is, not as part of the title.
+- A decision refused because the proposal changed no longer names a forgotten source to a key of a contributor.
+- Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
+  waits for the other.
+- An import keeps an agent's review as an agent's, named «(imported)», never as a person's; the readable export too.
+
+## v0.9.0
+
+- **Connect once for all your brains.** The sign-in page has **All my brains, including ones I create or join
+  later** (off by default): the connection then reaches every brain you are a member of, now and later, never more
+  than your role in each. Leaving a brain or a removed account takes it out of reach at once. The sign-in and
+  consent pages speak Spanish. The standard sign-in never creates brains: `brain_create` needs a personal token.
+- **New page in the web.** Write a wiki page by hand. A curator's goes straight in. A contributor's goes in as a
+  proposal: in a brain that applies changes at once it is in the wiki and waits in the curators' Review later; with
+  Ask first it waits in Proposals. The page is checked before anything is saved.
+- **What the words mean.** One screen, from the side bar and the keyboard help, says what journal, proposal, Review
+  later and the other words are, with a link to a guide of the web, now also in Spanish.
+- **A repository with no remote finds its brain** through a `.rsc-brain` file at its root holding the brain's
+  address. The file counts only when the repository has no remote; with one, the linked remote decides.
+  `brain_resolve` takes the address in any case, or the name when only one of your brains has it.
+- **The Spanish web is Spanish throughout**: log lines, the connection kit, audit details, page history, plurals,
+  and messages from the server. Review later says a change came from the web, or with which key.
+- **One rule for times.** Every screen shows times in your browser's time zone, as the audit does; dates without a
+  time (review, expiry) keep their day everywhere.
+- A local install warns, where you invite people, that its links reach nobody else, and says how to move to a server.
+  Settings › Repositories explains `.rsc-brain`. Review later explains itself to people who are not curators.
+- After a failed rollback, the launcher tells you to confirm a restore with the name the web shows, which an older
+  image also accepts. An unknown brain, a brain you are not in, and a brain your key was not given get one answer,
+  which says to sign in again first.
+
+## v0.8.3
+
+- ✨ feat(wiki): an index and a batch read to keep a copy of the wiki (#79)
+
+## v0.8.2
+
+- Fix proposal filters for applied, partially applied and stale changes in HTTP and MCP (#78)
+
+## v0.8.1
+
+- Requeue compiled entries when their topic content changes (#75)
+
 ## v0.8.0
 
 - **Agents' changes apply at once, with an undo.** A proposal no longer waits by default: each part applies as soon as

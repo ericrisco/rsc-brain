@@ -36,6 +36,22 @@ describe('optional search extensions', { skip: skipPg }, () => {
     assert.equal(f.vector, has.vector && TEST_SEARCH !== 'bm25')
   })
 
+  it('a moment without an answer is not kept: asked again, it says what there is', async () => {
+    // A database with both extensions, which now and then cannot answer.
+    let free = false
+    const answer = (rows: unknown) => (free ? Promise.resolve(rows) : Promise.reject(new Error('busy')))
+    const db = {
+      query: () => answer([{ extname: 'pg_search' }, { extname: 'vector' }]),
+      one: () => answer({ p: 'pages_bm25', e: 'entries_bm25' }),
+    } as unknown as TestDb['db']
+    assert.deepEqual(await searchFeatures(db), { bm25: false, vector: false })
+    free = true
+    assert.deepEqual(await searchFeatures(db), { bm25: true, vector: true })
+    // What was found is kept.
+    free = false
+    assert.deepEqual(await searchFeatures(db), { bm25: true, vector: true })
+  })
+
   it('an index dropped is made again by the next migration', { skip: false }, async (c) => {
     if (!has.pg_search) return c.skip('pg_search is not installed in this database')
     await t.db.query('DROP INDEX pages_bm25')

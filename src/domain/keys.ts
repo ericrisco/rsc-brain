@@ -229,23 +229,25 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
     )
   }
   const now = ctx.clock()
-  const minted = await insert(ctx.db, now, {
-    accountId: ctx.who.accountId,
-    kind: 'short',
-    name: r.name?.trim().slice(0, 80) || ref.slice(0, 80),
-    perm,
-    writeBrainId,
-    readBrainIds,
-    ref,
-    agent,
-    onBehalfId,
-    parentId: ctx.who.credential.id,
-    expiresAt: new Date(now.getTime() + r.ttlMinutes * 60_000),
-    runRef,
-    work: r.work ?? 'task',
+  return ctx.db.tx(async (db) => {
+    const minted = await insert(db, now, {
+      accountId: ctx.who.accountId,
+      kind: 'short',
+      name: r.name?.trim().slice(0, 80) || ref.slice(0, 80),
+      perm,
+      writeBrainId,
+      readBrainIds,
+      ref,
+      agent,
+      onBehalfId,
+      parentId: ctx.who.credential.id,
+      expiresAt: new Date(now.getTime() + r.ttlMinutes * 60_000),
+      runRef,
+      work: r.work ?? 'task',
+    })
+    await ok({ ...ctx, db }, 'key.short.mint', writeBrainId, minted.id, ref)
+    return { ...minted, writeBrainId }
   })
-  await ok(ctx, 'key.short.mint', writeBrainId, minted.id, ref)
-  return { ...minted, writeBrainId }
 }
 
 // The owner of a key, or the administration, revokes it. Revoking a main key revokes every short key
@@ -269,9 +271,11 @@ export async function revokeKey(ctx: Ctx, id: string): Promise<void> {
     throw denied('This key is read-only.', 'Use a key with read + write permission.')
   }
   const now = ctx.clock()
-  await ctx.db.query(
-    'UPDATE credentials SET revoked_at = $2 WHERE (id = $1 OR parent_id = $1) AND revoked_at IS NULL',
-    [id, now],
-  )
-  await ok(ctx, 'key.revoke', null, id)
+  await ctx.db.tx(async (db) => {
+    await db.query(
+      'UPDATE credentials SET revoked_at = $2 WHERE (id = $1 OR parent_id = $1) AND revoked_at IS NULL',
+      [id, now],
+    )
+    await ok({ ...ctx, db }, 'key.revoke', null, id)
+  })
 }

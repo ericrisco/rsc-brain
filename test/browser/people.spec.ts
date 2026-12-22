@@ -6,6 +6,38 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
 test.describe('invite', () => {
+  test('F37: on an installation at localhost, the form says the links reach nobody else and how to move to a server', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { publicUrl: 'http://localhost:8090' })
+    await page.goto('/people')
+    const warn = page.locator('.local-only')
+    await expect(warn).toContainText('This installation runs on this machine only')
+    await expect(warn).toContainText('a team needs rsc-brain on a server with a domain')
+    await expect(warn.getByRole('link', { name: 'How to move to a server' })).toHaveAttribute(
+      'href',
+      /DOCS\.md#from-this-machine-to-a-server$/,
+    )
+    await page.getByRole('button', { name: /Account/ }).click()
+    await page.getByRole('button', { name: 'Spanish' }).click()
+    await page.keyboard.press('Escape')
+    await expect(warn).toContainText('Esta instalación solo funciona en esta máquina')
+    // B07: in Spanish the link opens the Spanish guide.
+    await expect(warn.getByRole('link')).toHaveAttribute(
+      'href',
+      /docs\/es\/usar-la-web\.md#de-esta-máquina-a-un-servidor$/,
+    )
+  })
+
+  test('F37: on a server with a domain, no such warning', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await expect(page.getByRole('heading', { name: 'Invite people' })).toBeVisible()
+    await expect(page.locator('.local-only')).toHaveCount(0)
+  })
+
   test('the administration invites two people to a brain by email; they wait in the list', async ({
     page,
     context,

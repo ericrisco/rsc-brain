@@ -76,14 +76,19 @@ async function detect(db: Db): Promise<SearchFeatures> {
   return { bm25: ext.has('pg_search') && Boolean(idx?.p && idx?.e), vector: ext.has('vector') }
 }
 
-// What this database offers, found once per pool (at start and on the first search) and kept.
+// What this database offers, found once per pool (at start and on the first search) and kept. A moment without an answer
+// (no connection free) is not kept: search goes on without the extensions, and it is asked again the next time.
 export async function searchFeatures(db: Db): Promise<SearchFeatures> {
   let f = known.get(db)
   if (!f) {
-    f = detect(db).catch(() => ({ bm25: false, vector: false }))
+    f = detect(db)
     known.set(db, f)
   }
-  const found = await f
+  const asked = f
+  const found = await asked.catch(() => {
+    if (known.get(db) === asked) known.delete(db)
+    return { bm25: false, vector: false }
+  })
   const off = forced.get(db)
   return { bm25: found.bm25 && off?.bm25 !== false, vector: found.vector && off?.vector !== false }
 }

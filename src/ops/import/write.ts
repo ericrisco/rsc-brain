@@ -9,6 +9,7 @@ import { nearHash } from '../../domain/near.ts'
 import { mentionsOf } from '../../domain/wiki/model.ts'
 import { normalize, redact } from '../../privacy/redact.ts'
 import type { DocsPlan } from './docs.ts'
+import { authorName } from './faithful.ts'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // The client the journal names for what an import wrote.
@@ -83,16 +84,50 @@ export async function writeDocs(
       byPath.set(n.path, [...(byPath.get(n.path) ?? []), id])
     }
   }
+  // The agents that reviewed pages where they come from: a name, no account to sign in with, that says it was imported.
+  const agents = new Map<string, string>()
+  const agentOf = async (name: string) => {
+    const known = agents.get(name)
+    if (known) return known
+    const id = newId('acc')
+    await db.query("INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', $2, $3)", [
+      id,
+      name,
+      now,
+    ])
+    agents.set(name, id)
+    return id
+  }
   const idOf = new Map<string, string>()
   for (const p of plan.pages) {
     const id = newId('pg')
     idOf.set(p.address, id)
+    const agent = p.agentReview && authorName(p.agentReview.agent)
     await db.query(
-      // A person imports: the page counts as reviewed (spec learning-memory A1).
+      // A person imports: the page counts as reviewed (spec learning-memory A1), unless only an agent had reviewed it,
+      // which is never a person's review (spec rsc-brain-agent-review, CA5).
       `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at,
-         reviewed_revision)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10, 1)`,
-      [id, brainId, p.address, p.type, p.title, p.summary, p.body, p.tags, p.status, now],
+         reviewed_revision, agent_reviewed_revision, agent_reviewed_by, agent_reviewed_key, agent_reviewed_reason,
+         agent_reviewed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10, $11, $12, $13, $14, $15, $16)`,
+      [
+        id,
+        brainId,
+        p.address,
+        p.type,
+        p.title,
+        p.summary,
+        p.body,
+        p.tags,
+        p.status,
+        now,
+        agent === null ? 1 : 0,
+        agent === null ? 0 : 1,
+        agent === null ? null : await agentOf(agent),
+        agent,
+        p.agentReview?.reason ?? null,
+        agent === null ? null : (p.agentReview?.at ?? now),
+      ],
     )
     await db.query(
       'INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1, $2, $3, $4)',

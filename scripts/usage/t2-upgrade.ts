@@ -1,5 +1,5 @@
 // Usage of T017 (spec learning-memory «Paso desde la versión anterior», «Cuentas»; CA-C2): a clean installation of
-// 0.8.0 used as a client would, then this release started on the same database (migration 0036), then what a client
+// 0.8.0 used as a client would, then this release started on the same database (migration 0041), then what a client
 // sees and what the counts are.
 //   1. 0.8.0 (built from git, RSC_BRAIN_OLD_REF, default 72a9104) on a new database: setup, brain «demo», three people.
 //   2. As clients of 0.8.0: the contributor saves a decision twice (a repetition: repeatCount 2), opens a session,
@@ -142,7 +142,7 @@ try {
   )
   const near = await c.query('SELECT title, content, near_hash FROM entries')
   check(
-    'every entry has its normalised key, the same as the code computes (old ones filled by 0036, the new one by the save)',
+    'every entry has its normalised key, the same as the code computes (old ones filled by 0042, the new one by the save)',
     near.rows.length >= 4 && near.rows.every((r) => r.near_hash === nearHash(r.title, r.content)),
     near.rows.length,
   )

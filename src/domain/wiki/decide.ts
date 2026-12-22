@@ -11,13 +11,15 @@ import { actorOf } from '../../auth/principal.ts'
 import { AppError, conflict, invalid, notFound } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
-import { allow, type Ctx, inBrain } from '../context.ts'
+import { allow, type Brain, brainWith, type Ctx } from '../context.ts'
 import { emit } from '../events.ts'
 import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
-import { recordChange, teach } from './changes.ts'
+import { RETURNED, recordChange, teach } from './changes.ts'
+import { type ByKey, byKeyLabel } from './labels.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
-import { buildReview, dependencies, fingerprint, type Review, wikiPurges } from './review.ts'
+import { buildReview, dependencies, fingerprint, type Review } from './review.ts'
+import { inTurn, markCompiled, wikiPurges } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A key without the permission: approval stays the web's (spec B2 CA9), or comes with the permission (v0.7 CA5).
@@ -29,33 +31,24 @@ const notThisKey = () =>
     'Open the proposal in the rsc-brain web, as a curator; or ask a curator of the brain to give this key the permission to write to the wiki, and it decides over MCP (brain_decide) and the API.',
   )
 
-// Who decided through a key, as the log and the activity say it: the key's owner and the key's name.
-type ByKey = { owner: string; key: string }
-
 // `decide`: about to decide; otherwise only reading the review. In the web, a person decides as a curator of an
 // active brain, and every member reads the review (spec B6 CA17: a reader sees the inbox, read-only). A key reads
 // and decides only with the permission to write to the brain's wiki, and decides with the bar of writing to it
 // (a contributor or more, read + write, the brain not archived), like a direct write (spec v0.7).
-async function load(
-  ctx: Ctx,
-  id: string,
-  lock: boolean,
-  decide = true,
-): Promise<{
+type Loaded = {
   row: Row
+  brain: Brain
   brainId: string
   slug: string
   canDecide: boolean
   curator: boolean
   byKey: ByKey | null
-}> {
+}
+const loadToDecide = (ctx: Ctx, id: string): Promise<Loaded> => inTurn(ctx, (lock) => load(ctx, id, lock))
+async function load(ctx: Ctx, id: string, lock: boolean, decide = true): Promise<Loaded> {
   const row = await ctx.db.one(`SELECT * FROM proposals WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])
   if (!row) throw notFound('proposal')
-  const { brain, role } = await inBrain(ctx, { id: String(row.brain_id) }, lock ? 'share' : null).catch(
-    () => {
-      throw notFound('proposal')
-    },
-  )
+  const { brain, role } = await brainWith(ctx, 'proposal', row.brain_id, lock ? 'share' : null)
   const web = ctx.who.credential.kind === 'web'
   if (!web && !(await hasPermission(ctx.db, brain.id, ctx.who.credential, lock))) throw notThisKey()
   const action = web ? 'wiki.decide' : 'wiki.propose'
@@ -69,7 +62,7 @@ async function load(
     ])
     byKey = { owner: owner?.name ?? 'someone', key: await keyName(ctx.db, ctx) }
   }
-  return { row, brainId: brain.id, slug: brain.slug, canDecide, curator: role === 'curator', byKey }
+  return { row, brain, brainId: brain.id, slug: brain.slug, canDecide, curator: role === 'curator', byKey }
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -139,8 +132,9 @@ export async function reviewProposal(ctx: Ctx, id: string): Promise<Review & { c
   return { ...(await buildReview(ctx, row, curator)), canDecide }
 }
 
-// Only a pending proposal is decided, and only in the version the curator saw.
-async function stillAsSeen(ctx: Ctx, row: Row, seen: string): Promise<ProposalOp[]> {
+// Only a pending proposal is decided, and only in the version whoever decides saw. The new version comes back as they may
+// read it: `curator` is their role, not that of the decision.
+async function stillAsSeen(ctx: Ctx, row: Row, seen: string, curator: boolean): Promise<ProposalOp[]> {
   if (row.status === 'superseded') {
     const err = conflict(
       'proposal_changed',
@@ -172,7 +166,7 @@ async function stillAsSeen(ctx: Ctx, row: Row, seen: string): Promise<ProposalOp
       'The proposal changed while you were looking at it; nothing was applied.',
       'Review it again (the new version is in "current").',
     )
-    err.current = await buildReview(ctx, row, true)
+    err.current = await buildReview(ctx, row, curator)
     throw err
   }
   return ops
@@ -208,7 +202,7 @@ const teachReturned = (
       ref: String(row.id),
     },
     comment,
-    `Returned operations of proposal ${row.id}: ${returned.map((o) => `${o.index} (${o.op.op} ${o.op.address})`).join(', ')}.`,
+    `${RETURNED(String(row.id))}${returned.map((o) => `${o.index} (${o.op.op} ${o.op.address})`).join(', ')}.`,
     byKey,
   )
 
@@ -311,7 +305,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
   let failure: ApplyError | null = null
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey } = await load(c, id, true)
+    const { row, brainId, byKey, curator } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, [
       'approve',
       id,
@@ -322,7 +316,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       input.baseReviewed ?? null,
     ])
     if (again) return again
-    const ops = await stillAsSeen(c, row, input.fingerprint)
+    const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const every = ops.map((o) => o.index)
     // Only the parts that wait are decided: «all» and «the rest» are those (spec learning-memory A1, plan §2.5).
     const all = ops.filter((o) => o.status === 'pending').map((o) => o.index)
@@ -421,6 +415,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         throw err
       }
     }
+    const verb = rest.length > 0 ? 'Partly approved' : 'Approved'
     const items: ApplyItem[] = approve.map((i) => ({
       op: plain[i] as Op,
       index: i,
@@ -435,7 +430,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       const done = await applyOps(c, db, brainId, items, {
         kind: 'proposal',
         proposalId: String(row.id),
-        summary: `${rest.length > 0 ? 'Partly approved' : 'Approved'}${byKey ? ` by ${byKey.owner} with the key ${byKey.key}` : ''}: ${String(row.title)}`,
+        summary: byKey ? byKeyLabel(verb, byKey, String(row.title)) : `${verb}: ${String(row.title)}`,
         ...(byKey ? { keyName: byKey.key } : {}),
         // An approved maintenance proposal is a cleanup (spec v0.6 «Limpieza diaria»).
         maintenance: Boolean(row.maintenance),
@@ -444,10 +439,10 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       written = done
     } catch (err) {
       await db.query('ROLLBACK TO SAVEPOINT apply')
-      // A deadlock or a serialisation failure is the database's, not the proposal's: let it fail whole
-      // so the curator retries, instead of recording it on the proposal.
+      // A deadlock, a lock not had in time or a serialisation failure is the database's, not the proposal's: let it
+      // fail whole so the curator retries, instead of recording it on the proposal.
       const code = (err as { code?: string }).code
-      if (code === '40P01' || code === '40001') throw err
+      if (code === '40P01' || code === '55P03' || code === '40001') throw err
       const e =
         err instanceof ApplyError ? err : new ApplyError(undefined, 'the change could not be applied.')
       await db.query('UPDATE proposals SET last_error = $2 WHERE id = $1', [row.id, e.message])
@@ -494,12 +489,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       if (o.op === 'create' || o.op === 'edit')
         for (const s of o.sources ?? []) if ('entryId' in s) cited.add(s.entryId)
     }
-    if (cited.size > 0) {
-      await db.query('UPDATE entries SET compiled = true WHERE brain_id = $1 AND id = ANY($2)', [
-        brainId,
-        [...cited],
-      ])
-    }
+    await markCompiled(db, brainId, cited)
     const status = rest.length > 0 ? 'partially_approved' : 'approved'
     const done = await db.one(
       `UPDATE proposals SET status = $2, decided_by = $3, decided_at = $4, comment = $5, last_error = NULL
@@ -547,10 +537,10 @@ export async function returnProposal(
   checkRequestKey(input.requestKey)
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey } = await load(c, id, true)
+    const { row, brainId, byKey, curator } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
-    const ops = await stillAsSeen(c, row, input.fingerprint)
+    const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const now = ctx.clock()
     // Only what waits goes back; parts applied at once stay applied (spec learning-memory A1).
     await db.query(

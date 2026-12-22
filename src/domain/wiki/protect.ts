@@ -6,6 +6,7 @@ import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { getPage, type PageReading, pageNotFound, resolve } from './pages.ts'
+import { inTurn } from './turn.ts'
 
 export async function setProtection(
   ctx: Ctx,
@@ -13,22 +14,24 @@ export async function setProtection(
   address: string,
   value: boolean,
 ): Promise<PageReading> {
-  await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    if (ctx.who.credential.kind !== 'web')
-      throw new AppError(
-        403,
-        'protect_web_only',
-        'Protecting a page is done in the web.',
-        'Open the page in the rsc-brain web, signed in as a curator, and use the Protected switch. Keys cannot protect or unprotect pages.',
-      )
-    await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
-    // The wiki's lock: a protection never lands between the reading and the writing of a change to the page.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
+    // A protection never lands between the reading and the writing of a change to the page.
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      if (ctx.who.credential.kind !== 'web')
+        throw new AppError(
+          403,
+          'protect_web_only',
+          'Protecting a page is done in the web.',
+          'Open the page in the rsc-brain web, signed in as a curator, and use the Protected switch. Keys cannot protect or unprotect pages.',
+        )
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     const row = await resolve(db, brain.id, address)
     if (!row) throw pageNotFound(address)
-    if (Boolean(row.protected) === value) return
+    if (Boolean(row.protected) === value) return getPage(c, slug, address)
     const now = ctx.clock()
     await db.query('UPDATE pages SET protected = $2, protected_by = $3, protected_at = $4 WHERE id = $1', [
       row.id,
@@ -49,6 +52,6 @@ export async function setProtection(
         ctx.who.credential.id,
       ],
     )
+    return getPage(c, slug, address)
   })
-  return getPage(ctx, slug, address)
 }

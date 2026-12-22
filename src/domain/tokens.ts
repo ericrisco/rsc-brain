@@ -83,7 +83,7 @@ export async function createToken(
       'token.create',
       null,
       k.id,
-      `${name}, ${perm}, ${all ? 'all brains' : `${brainIds.length} brain(s)`}`,
+      `${name}, ${perm}, ${all ? 'all brains' : `${brainIds.length} ${brainIds.length === 1 ? 'brain' : 'brains'}`}`,
     )
     await grantOnCreate(c, db, k.id, [...new Set(wikiWrite as string[])], { allBrains: all, brainIds, perm })
     return k
@@ -130,13 +130,15 @@ export async function listTokens(ctx: Ctx) {
 
 export async function revokeToken(ctx: Ctx, id: string) {
   inWeb(ctx, 'Revoking a token')
-  const r = await ctx.db.one(
-    `UPDATE credentials SET revoked_at = $3 WHERE id = $1 AND account_id = $2 AND kind = 'token'
-      AND revoked_at IS NULL RETURNING id`,
-    [id, ctx.who.accountId, ctx.clock()],
-  )
-  if (!r) throw notFound('token')
-  await ok(ctx, 'token.revoke', null, id)
+  await ctx.db.tx(async (db) => {
+    const r = await db.one(
+      `UPDATE credentials SET revoked_at = $3 WHERE id = $1 AND account_id = $2 AND kind = 'token'
+        AND revoked_at IS NULL RETURNING id`,
+      [id, ctx.who.accountId, ctx.clock()],
+    )
+    if (!r) throw notFound('token')
+    await ok({ ...ctx, db }, 'token.revoke', null, id)
+  })
 }
 
 // «Revoke all tokens and apps» (profile): every personal token and every connected app of the person, in
@@ -145,14 +147,15 @@ export async function revokeAll(ctx: Ctx): Promise<{ tokens: number; apps: numbe
   inWeb(ctx, 'Revoking your tokens and apps')
   const now = ctx.clock()
   return ctx.db.tx(async (tx) => {
+    // The connections first, as endGrant.
+    const grants = await tx.query(
+      'SELECT id FROM oauth_grants WHERE account_id = $1 AND revoked_at IS NULL ORDER BY id FOR UPDATE',
+      [ctx.who.accountId],
+    )
     const tokens = await tx.query(
       `UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'token' AND revoked_at IS NULL
         RETURNING id`,
       [ctx.who.accountId, now],
-    )
-    const grants = await tx.query(
-      'SELECT id FROM oauth_grants WHERE account_id = $1 AND revoked_at IS NULL',
-      [ctx.who.accountId],
     )
     for (const g of grants) await endGrant(tx, String(g.id), now)
     await ok(

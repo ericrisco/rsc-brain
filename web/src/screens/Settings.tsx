@@ -491,6 +491,9 @@ function Repositories({ brain, archived }: { brain: BrainInfo; archived: boolean
   }
   return (
     <Part id="repos" title={S.repos} lead={S.reposLead}>
+      <p class="muted small" data-hint="no-remote">
+        {S.noRemote(brain.slug)}
+      </p>
       <Said text={said.said} id="repos-said" focus={said.focus} />
       {!list ? (
         r.error.value ? (

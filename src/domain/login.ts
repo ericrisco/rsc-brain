@@ -50,9 +50,11 @@ function braked(until: Date, now: Date, how = SIGN_IN_WAIT): AppError {
 }
 
 // Counts one attempt for this email before anything is checked, in one statement: attempts sent at
-// once each take their turn, and once the count reaches five the email waits. Returns the wait if the
-// email is already waiting (nothing is counted then). Unknown emails are counted the same way.
-async function attempt(db: Db, email: string, now: Date): Promise<Date | null> {
+// once each take their turn, and once the count reaches five the email waits. Says until when if the
+// email is already waiting (nothing is counted then), or the wait this one started, if it did. Unknown emails are
+// counted the same way.
+type Turn = { waiting: Date | null; started: Date | null }
+async function attempt(db: Db, email: string, now: Date): Promise<Turn> {
   const r = await db.one<{ failures: number; locked_until: Date | null }>(
     `INSERT INTO login_brakes (email, failures, locked_until) VALUES ($1, 1, NULL)
      ON CONFLICT (email) DO UPDATE
@@ -64,12 +66,12 @@ async function attempt(db: Db, email: string, now: Date): Promise<Date | null> {
      RETURNING failures, locked_until`,
     [email, now, BRAKE.after, BRAKE.maxS, BRAKE.firstS],
   )
-  if (r) return null
+  if (r) return { waiting: null, started: r.locked_until }
   const held = await db.one<{ locked_until: Date }>(
     'SELECT locked_until FROM login_brakes WHERE email = $1',
     [email],
   )
-  return held?.locked_until ?? null
+  return { waiting: held?.locked_until ?? null, started: null }
 }
 
 // After a refusal: if this attempt was the one that started the wait, say so with the time.
@@ -91,13 +93,14 @@ async function refuse(
 
 const clearBrake = (db: Db, email: string) => db.query('DELETE FROM login_brakes WHERE email = $1', [email])
 
-// The attempt was not a failure (a right password asked for its code): it gives its turn back.
-const giveBack = (db: Db, email: string) =>
+// The attempt was not a failure (a right password asked for its code, or all of it was right): it gives its turn back,
+// and the wait it started. The others stay counted.
+const giveBack = (db: Db, email: string, turn: Turn) =>
   db.query(
     `UPDATE login_brakes SET failures = failures - 1,
-       locked_until = CASE WHEN failures - 1 >= $2 THEN locked_until ELSE NULL END
+       locked_until = CASE WHEN failures - 1 >= $2 AND locked_until IS DISTINCT FROM $3 THEN locked_until END
      WHERE email = $1 AND failures > 0`,
-    [email, BRAKE.after],
+    [email, BRAKE.after, turn.started],
   )
 
 // A code typed from the profile (replace or turn off the second factor) takes its turn at the same
@@ -111,8 +114,8 @@ async function profileCode(
 ) {
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
   const now = ctx.clock()
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const step = checkTotp(
     openSeed(secret, sealed),
     String(code ?? ''),
@@ -156,35 +159,69 @@ export async function signIn(
   input: { email: unknown; password: unknown; code?: unknown },
 ): Promise<SignedIn> {
   requireSecure(conn)
-  const a = await checkCredentials(db, clock, conn, secret, input)
-  const s = await mintWebSession(db, clock, { accountId: a.id })
-  await audit(db, {
-    at: clock(),
-    actorId: a.id,
-    credentialId: s.id,
-    action: 'auth.signin',
-    outcome: 'ok',
-    detail: `from ${conn.ip}`,
+  return withCredentials(db, clock, conn, secret, input, async (tx, a) => {
+    const s = await mintWebSession(tx, clock, { accountId: a.id })
+    await audit(tx, {
+      at: clock(),
+      actorId: a.id,
+      credentialId: s.id,
+      action: 'auth.signin',
+      outcome: 'ok',
+      detail: `from ${conn.ip}`,
+    })
+    return { session: s.secret, account: a }
   })
-  return { session: s.secret, account: a }
+}
+
+// The code of a second factor and what it is asked for are one transaction: what could not be done (a busy server says
+// that nothing was) leaves the code as it was, and what was done has used it for good. Only one request can use a
+// step: the update wins for one of two at once, and the other gets `null`. So `work` says a refusal by returning it:
+// throwing it would leave a code that was answered as right still good.
+// It is called once everything typed was found right, so the turn is given back first: what fails from there on is ours,
+// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again.
+async function usingCode<T>(
+  db: Db,
+  accountId: string,
+  step: number | null,
+  brake: { key: string; turn: Turn; now: Date },
+  work: (tx: Db) => Promise<T>,
+): Promise<{ done: T } | null> {
+  await giveBack(db, brake.key, brake.turn)
+  const out = await db.tx(async (tx) => {
+    if (
+      step !== null &&
+      !(await tx.one(
+        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
+        [accountId, step],
+      ))
+    )
+      return null
+    const done = await work(tx)
+    // The account first and its brake after, as a password reset.
+    await clearBrake(tx, brake.key)
+    return { done }
+  })
+  if (!out) await attempt(db, brake.key, brake.now)
+  return out
 }
 
 // The email, password and (with a second factor) code of an active person, behind the same brake as signing in:
 // wrong attempts count per email and wait longer each time; each failure is audited. Signing in, and reconnecting
-// rsc-factory in companion mode (domain/companion.ts), go through it.
-export async function checkCredentials(
+// rsc-factory in companion mode (domain/companion.ts), go through it: `work` is what they are for, as `usingCode` says.
+export async function withCredentials<T>(
   db: Db,
   clock: Clock,
   conn: ConnFacts,
   secret: string | undefined,
   input: { email: unknown; password: unknown; code?: unknown },
-): Promise<SignedIn['account']> {
+  work: (tx: Db, account: SignedIn['account']) => Promise<T>,
+): Promise<T> {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input.password === 'string' ? input.password : ''
   if (!email || email.length > 320 || !password || password.length > 200) throw wrong()
   const now = clock()
-  const waiting = await attempt(db, email, now)
-  if (waiting) throw braked(waiting, now)
+  const turn = await attempt(db, email, now)
+  if (turn.waiting) throw braked(turn.waiting, now)
   const a = await db.one<Row>(
     "SELECT * FROM accounts WHERE email = $1 AND kind = 'person' AND status = 'active'",
     [email],
@@ -200,47 +237,44 @@ export async function checkCredentials(
     await failedAudit(db, id, now, 'wrong password', conn)
     throw await refuse(db, email, now, wrong())
   }
+  const badCode = async () => {
+    await failedAudit(db, id, now, 'wrong code', conn)
+    return refuse(
+      db,
+      email,
+      now,
+      unauthorized(
+        'bad_code',
+        'The code is not right, or was already used.',
+        'Wait for the next code and try again.',
+      ),
+    )
+  }
+  let step: number | null = null
   if (a.totp_secret != null) {
     const code = typeof input.code === 'string' ? input.code.trim() : ''
     if (!code) {
       // A right password is not a failure: its turn is given back. Wrong passwords still count, so
       // this does not become a free way to guess them.
-      await giveBack(db, email)
+      await giveBack(db, email, turn)
       throw unauthorized(
         'code_required',
         'This account asks for the code of its authenticator app.',
         'Send "code" with the 6 digits.',
       )
     }
-    const step = checkTotp(
+    step = checkTotp(
       openSeed(secret, String(a.totp_secret)),
       code,
       now,
       a.totp_last_step == null ? null : Number(a.totp_last_step),
     )
-    // Only one sign-in can use a step: the update wins for one of two racing requests.
-    const used =
-      step !== null &&
-      (await db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [id, step],
-      ))
-    if (!used) {
-      await failedAudit(db, id, now, 'wrong code', conn)
-      throw await refuse(
-        db,
-        email,
-        now,
-        unauthorized(
-          'bad_code',
-          'The code is not right, or was already used.',
-          'Wait for the next code and try again.',
-        ),
-      )
-    }
+    if (step === null) throw await badCode()
   }
-  await clearBrake(db, email)
-  return { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
+  const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
+  const r = await usingCode(db, id, step, { key: email, turn, now }, (tx) => work(tx, account))
+  if (!r) throw await badCode()
+  return r.done
 }
 
 // A seed sealed with another installation secret cannot be read: say so, not "internal error".
@@ -261,24 +295,26 @@ function openSeed(secret: string | undefined, sealed: string): string {
 export async function signOut(ctx: Ctx, everywhere: boolean): Promise<number> {
   webOnly(ctx)
   const now = ctx.clock()
-  const r = everywhere
-    ? await ctx.db.query(
-        "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL AND expires_at > $2 RETURNING id",
-        [ctx.who.accountId, now],
-      )
-    : await ctx.db.query(
-        'UPDATE credentials SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING id',
-        [ctx.who.credential.id, now],
-      )
-  await audit(ctx.db, {
-    at: now,
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: everywhere ? 'auth.signout_everywhere' : 'auth.signout',
-    outcome: 'ok',
-    detail: `${r.length} session(s)`,
+  return ctx.db.tx(async (db) => {
+    const r = everywhere
+      ? await db.query(
+          "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL AND expires_at > $2 RETURNING id",
+          [ctx.who.accountId, now],
+        )
+      : await db.query(
+          'UPDATE credentials SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING id',
+          [ctx.who.credential.id, now],
+        )
+    await audit(db, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: everywhere ? 'auth.signout_everywhere' : 'auth.signout',
+      outcome: 'ok',
+      detail: `${r.length} ${r.length === 1 ? 'session' : 'sessions'}`,
+    })
+    return r.length
   })
-  return r.length
 }
 
 // Only the newest reset link of an account works: a new link, and any new password, end every older
@@ -375,19 +411,21 @@ export async function adminResetLink(
   const a = await ctx.db.one("SELECT id FROM accounts WHERE id = $1 AND kind = 'person'", [accountId])
   if (!a) throw notFound('account')
   const now = ctx.clock()
-  const token = await newReset(ctx.db, accountId, ctx.who.accountId, now)
-  await audit(ctx.db, {
-    at: now,
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.reset_link',
-    target: accountId,
-    outcome: 'ok',
+  return ctx.db.tx(async (db) => {
+    const token = await newReset(db, accountId, ctx.who.accountId, now)
+    await audit(db, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.reset_link',
+      target: accountId,
+      outcome: 'ok',
+    })
+    return {
+      link: await resetLink(db, token),
+      expiresAt: new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString(),
+    }
   })
-  return {
-    link: await resetLink(ctx.db, token),
-    expiresAt: new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString(),
-  }
 }
 
 const badLink = () =>
@@ -453,14 +491,17 @@ export async function confirmReset(
 
 // Typing the password again (and the code, with a second factor) before something a stolen session must not be
 // enough for (spec B7: the installation key, restoring a copy). Only in the web. Every refusal is 401
-// reauth_failed, audited, and takes its turn at the brake of signing in (same email, same count).
-export async function reauth(
+// reauth_failed, audited, and takes its turn at the brake of signing in (same email, same count). `work` is done with
+// the code, as `usingCode` says, and is told whether there was one: what cannot be done there (a restore) comes after,
+// through `afterCode`.
+export async function reauth<T>(
   ctx: Ctx,
   conn: ConnFacts,
   secret: string | undefined,
   input: { password?: unknown; code?: unknown },
   what: string,
-): Promise<void> {
+  work: (tx: Db, withCode: boolean) => Promise<T>,
+): Promise<T> {
   inWeb(ctx, what)
   const password = typeof input.password === 'string' ? input.password : ''
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
@@ -472,8 +513,8 @@ export async function reauth(
       'Type the password you sign in with in "password".',
     )
   }
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const a = await ctx.db.one<Row>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
@@ -492,46 +533,66 @@ export async function reauth(
       PROFILE_WAIT,
     )
   }
-  if (a.totp_secret != null) {
-    const code = typeof input.code === 'string' ? input.code.trim() : ''
-    const step = code
-      ? checkTotp(
-          openSeed(secret, String(a.totp_secret)),
-          code,
-          now,
-          a.totp_last_step == null ? null : Number(a.totp_last_step),
-        )
-      : null
-    const used =
-      step !== null &&
-      (await ctx.db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [ctx.who.accountId, step],
-      ))
-    if (!used) {
-      await failedAudit(
-        ctx.db,
-        ctx.who.accountId,
-        now,
-        code ? 'wrong code to confirm' : 'no code to confirm',
-        conn,
-      )
-      throw await refuse(
-        ctx.db,
-        key,
-        now,
-        unauthorized(
-          'reauth_failed',
-          code
-            ? 'The code is not right, or was already used.'
-            : 'This account has a second factor: the code of the authenticator app is asked too.',
-          'Type the 6 digits your app shows now in "code".',
-        ),
-        PROFILE_WAIT,
-      )
-    }
+  const code = typeof input.code === 'string' ? input.code.trim() : ''
+  const badCode = async () => {
+    await failedAudit(
+      ctx.db,
+      ctx.who.accountId,
+      now,
+      code ? 'wrong code to confirm' : 'no code to confirm',
+      conn,
+    )
+    return refuse(
+      ctx.db,
+      key,
+      now,
+      unauthorized(
+        'reauth_failed',
+        code
+          ? 'The code is not right, or was already used.'
+          : 'This account has a second factor: the code of the authenticator app is asked too.',
+        'Type the 6 digits your app shows now in "code".',
+      ),
+      PROFILE_WAIT,
+    )
   }
-  await clearBrake(ctx.db, key)
+  const step = stepFor(secret, a, code, now)
+  if (a.totp_secret != null && step === null) throw await badCode()
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, (tx) =>
+    work(tx, step !== null),
+  )
+  if (!r) throw await badCode()
+  return r.done
+}
+
+// The step of the code typed inside the web, for whoever has a second factor; none without one, or when it is not right.
+const stepFor = (secret: string | undefined, a: Row, code: string, now: Date): number | null =>
+  a.totp_secret != null && code
+    ? checkTotp(
+        openSeed(secret, String(a.totp_secret)),
+        code,
+        now,
+        a.totp_last_step == null ? null : Number(a.totp_last_step),
+      )
+    : null
+
+// What comes after a code was used and cannot be done with it, all or nothing: a busy server did not do it, and still
+// cannot say that nothing was done, nor to try the same again.
+export async function afterCode<T>(withCode: boolean, said: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (!withCode || !(err instanceof AppError) || err.code !== 'busy') throw err
+    const e = new AppError(
+      503,
+      'busy',
+      said,
+      'Wait until your app shows the next code, then try again with it.',
+    )
+    if (err.headers) e.headers = err.headers
+    e.cause = err.cause
+    throw e
+  }
 }
 
 // A new password from the profile (spec B6 «Profile», plan G6): only in the web, with the current
@@ -552,8 +613,8 @@ export async function changePassword(
   const next = checkPassword(input.next)
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
   const now = ctx.clock()
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const a = await ctx.db.one<Row>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
@@ -575,44 +636,29 @@ export async function changePassword(
   }
   // With a second factor on, a stolen session and a known password are not enough: the code too, as
   // to replace the factor. A missing or wrong code took its turn at the brake already.
-  if (a.totp_secret != null) {
-    const code = typeof input.code === 'string' ? input.code.trim() : ''
-    const step = code
-      ? checkTotp(
-          openSeed(secret, String(a.totp_secret)),
-          code,
-          now,
-          a.totp_last_step == null ? null : Number(a.totp_last_step),
-        )
-      : null
-    const used =
-      step !== null &&
-      (await ctx.db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [ctx.who.accountId, step],
-      ))
-    if (!used) {
-      await failedAudit(ctx.db, ctx.who.accountId, now, code ? 'wrong code' : 'no code', conn)
-      throw await refuse(
-        ctx.db,
-        key,
-        now,
-        code
-          ? invalid('The code is not right, or was already used.', 'Type the 6 digits your app shows now.')
-          : invalid(
-              'This account has a second factor: send the code of the authenticator app in "code" too.',
-              'Type the 6 digits your app shows now.',
-            ),
-        PROFILE_WAIT,
-      )
-    }
+  const code = typeof input.code === 'string' ? input.code.trim() : ''
+  const badCode = async () => {
+    await failedAudit(ctx.db, ctx.who.accountId, now, code ? 'wrong code' : 'no code', conn)
+    return refuse(
+      ctx.db,
+      key,
+      now,
+      code
+        ? invalid('The code is not right, or was already used.', 'Type the 6 digits your app shows now.')
+        : invalid(
+            'This account has a second factor: send the code of the authenticator app in "code" too.',
+            'Type the 6 digits your app shows now.',
+          ),
+      PROFILE_WAIT,
+    )
   }
+  const step = stepFor(secret, a, code, now)
+  if (a.totp_secret != null && step === null) throw await badCode()
   const hash = await hashPassword(next)
-  await ctx.db.tx(async (tx) => {
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, async (tx) => {
     await lockResets(tx, ctx.who.accountId)
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
     await endResets(tx, ctx.who.accountId, now)
-    await clearBrake(tx, key)
     const ended = await tx.query(
       `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
           AND revoked_at IS NULL RETURNING id`,
@@ -624,9 +670,10 @@ export async function changePassword(
       credentialId: ctx.who.credential.id,
       action: 'auth.password_change',
       outcome: 'ok',
-      detail: `${ended.length} other session(s) ended`,
+      detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
     })
   })
+  if (!r) throw await badCode()
 }
 
 // Second factor: start (a secret to scan), confirm with a first code, turn off with a current code.
@@ -637,35 +684,45 @@ export async function startTotp(ctx: Ctx, secret: string | undefined, code?: unk
   const cur = await ctx.db.one<Row>('SELECT totp_secret, totp_last_step FROM accounts WHERE id = $1', [
     ctx.who.accountId,
   ])
-  if (cur?.totp_secret) {
-    const step = await profileCode(ctx, secret, String(cur.totp_secret), code, cur.totp_last_step)
-    await ctx.db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [ctx.who.accountId, step])
-  }
+  const step = cur?.totp_secret
+    ? await profileCode(ctx, secret, String(cur.totp_secret), code, cur.totp_last_step)
+    : null
   const s = newTotpSecret()
-  await ctx.db.query('UPDATE accounts SET totp_pending = $2 WHERE id = $1', [
-    ctx.who.accountId,
-    seal(secret, s, 'account.totp'),
-  ])
   const name = (await installation(ctx.db)).name || 'rsc-brain'
+  await ctx.db.query(
+    'UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step) WHERE id = $1',
+    [ctx.who.accountId, seal(secret, s, 'account.totp'), step],
+  )
   return { secret: s, otpauthUrl: otpauthUrl(s, ctx.who.email ?? ctx.who.name, name) }
 }
+
+const nothingStarted = () => invalid('There is no second factor being set up.', 'Start it first.')
 
 export async function confirmTotp(ctx: Ctx, secret: string | undefined, code: unknown) {
   webOnly(ctx)
   const a = await ctx.db.one<Row>('SELECT totp_pending FROM accounts WHERE id = $1', [ctx.who.accountId])
-  if (!a?.totp_pending) throw invalid('There is no second factor being set up.', 'Start it first.')
+  if (!a?.totp_pending) throw nothingStarted()
   const step = checkTotp(openSeed(secret, String(a.totp_pending)), String(code ?? ''), ctx.clock(), null)
   if (step === null) throw invalid('The code is not right.', 'Type the 6 digits your app shows now.')
-  await ctx.db.query(
-    'UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2 WHERE id = $1',
-    [ctx.who.accountId, step],
-  )
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_on',
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    // Only what was checked is turned on. A double click sends two: the second finds it on already.
+    const on = await db.one(
+      `UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2
+        WHERE id = $1 AND totp_pending = $3 RETURNING id`,
+      [ctx.who.accountId, step, a.totp_pending],
+    )
+    if (!on) {
+      const now = await db.one<Row>('SELECT totp_secret FROM accounts WHERE id = $1', [ctx.who.accountId])
+      if (now?.totp_secret === a.totp_pending) return
+      throw nothingStarted()
+    }
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_on',
+      outcome: 'ok',
+    })
   })
   return { enabled: true }
 }
@@ -677,15 +734,17 @@ export async function disableTotp(ctx: Ctx, secret: string | undefined, code: un
   ])
   if (!a?.totp_secret) return { enabled: false }
   await profileCode(ctx, secret, String(a.totp_secret), code, a.totp_last_step)
-  await ctx.db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [
-    ctx.who.accountId,
-  ])
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_off',
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    await db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [
+      ctx.who.accountId,
+    ])
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_off',
+      outcome: 'ok',
+    })
   })
   return { enabled: false }
 }
@@ -695,18 +754,20 @@ export async function adminResetTotp(ctx: Ctx, accountId: string) {
   webOnly(ctx)
   if (!ctx.who.isAdmin)
     throw new AppError(403, 'forbidden', 'Only the administration does this.', 'Ask the administration.')
-  const r = await ctx.db.one(
-    'UPDATE accounts SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = $1 RETURNING id',
-    [accountId],
-  )
-  if (!r) throw notFound('account')
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_reset',
-    target: accountId,
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    const r = await db.one(
+      'UPDATE accounts SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = $1 RETURNING id',
+      [accountId],
+    )
+    if (!r) throw notFound('account')
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_reset',
+      target: accountId,
+      outcome: 'ok',
+    })
   })
   return { enabled: false }
 }

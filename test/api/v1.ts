@@ -62,6 +62,7 @@ export const V1 = [
   'GET /v1/brains/{slug}/wiki/settings',
   'GET /v1/brains/{slug}/wiki/writers',
   'GET /v1/brains/{slug}/wiki/map',
+  'GET /v1/brains/{slug}/wiki/index',
   'GET /v1/brains/{slug}/wiki/pages',
   'GET /v1/branding',
   'GET /v1/branding/logo',
@@ -116,6 +117,7 @@ export const V1 = [
   'POST /v1/brains/{slug}/proposals',
   'POST /v1/brains/{slug}/ratings',
   'POST /v1/brains/{slug}/wiki/check',
+  'POST /v1/brains/{slug}/wiki/read',
   'POST /v1/brains/{slug}/wiki/write',
   'POST /v1/brains/{slug}/relations',
   'POST /v1/brains/{slug}/repos',
@@ -268,6 +270,10 @@ export const ERROR_STATUS: Record<string, number> = {
   // «Review later» and the protect switch (spec learning-memory A2, A4): an undo over pages written since; keeping
   // an undone change; protecting with a key.
   undo_conflict: 409,
+  // A key keeping a change (spec rsc-brain-agent-review): its own account's; not as it was read; kept already.
+  own_change: 403,
+  change_changed: 409,
+  already_kept: 409,
   already_undone: 409,
   protect_web_only: 403,
   // An undo over a revision purged since; approving a part whose dependency was undone; deciding a part that does not

@@ -10,14 +10,14 @@ import type { Db, Row } from '../db/db.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
 import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
-import { allow, type Ctx, inBrain } from './context.ts'
+import { allow, brainWith, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
-import { dayText, noteWrite, ownsSession, sessionFor, touch } from './sessions.ts'
+import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch } from './sessions.ts'
 import { acceptable, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
@@ -390,6 +390,7 @@ async function write(
     const revision = Number(existingTopic.revision) + 1
     await db.query(
       `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
+              compiled = compiled AND norm_hash IS NOT DISTINCT FROM $9,
               revision = $8, norm_hash = $9, review_after = $10, expires_at = $11, updated_at = $12, lapse_from = $12,
               session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17,
               near_hash = $18
@@ -1005,9 +1006,7 @@ export async function summarizeSession(
   if (lessons.some((l) => l.p) && (!pre || !(await ownsSession(ctx.db, ctx.who, pre))))
     throw notFound('session')
   if (pre && lessons.some((l) => l.p)) {
-    const { brain, role } = await inBrain(ctx, { id: String(pre.brain_id) }).catch(() => {
-      throw notFound('session')
-    })
+    const { brain, role } = await brainWith(ctx, 'session', pre.brain_id)
     await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     for (const l of lessons) {
       if (!l.p) continue
@@ -1021,11 +1020,7 @@ export async function summarizeSession(
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [sessionId])
-    if (!s || !(await ownsSession(db, ctx.who, s))) throw notFound('session')
-    const { brain, role } = await inBrain(c, { id: String(s.brain_id) }, 'share').catch(() => {
-      throw notFound('session')
-    })
+    const { s, brain, role } = await ownSession(c, sessionId)
     await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
@@ -1258,9 +1253,7 @@ export async function getEntry(
     id,
   ])
   if (!row) throw notFound('entry')
-  const { role } = await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFound('entry')
-  })
+  const { role } = await brainWith(ctx, 'entry', row.brain_id)
   if (row.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const entry = withByline(
     {
@@ -1274,7 +1267,7 @@ export async function getEntry(
   const session = (await sessionRefs(ctx.db, [entry.sessionId])).get(entry.sessionId) as SessionRef
   // A purged entry's mark is shown, but its id never goes back into the trail (CA13).
   if (row.state !== 'purged') {
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: entry.brainId,
       kind: 'read',
       resultIds: [entry.id],

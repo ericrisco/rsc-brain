@@ -45,6 +45,15 @@ describe('validateArgs', () => {
     )
   })
 
+  it('brain_proposals accepts and describes the Review later filters', () => {
+    const proposals = tool('brain_proposals')
+    for (const status of ['applied', 'partially_applied', 'stale']) {
+      assert.deepEqual(validateArgs(proposals.inputSchema, { status }), [])
+      assert.match(proposals.description, new RegExp(`\\b${status}\\b`))
+    }
+    assert.ok(validateArgs(proposals.inputSchema, { status: 'unknown' }).length)
+  })
+
   it('E1: null on an optional field counts as left out; on a required one it is missing', () => {
     const s = tool('mem_search').inputSchema
     assert.deepEqual(validateArgs(s, { q: 'a', limit: null }), [])

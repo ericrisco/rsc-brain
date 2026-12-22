@@ -19,10 +19,11 @@ import {
 import {
   getProposal,
   listProposals,
-  type ProposalStatus,
+  PROPOSAL_STATUSES,
   submitProposal,
   withdrawProposal,
 } from '../../domain/wiki/proposals.ts'
+import { readPages, SYNC, wikiIndex } from '../../domain/wiki/sync.ts'
 import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
@@ -33,15 +34,7 @@ import { ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
-const STATUSES = [
-  'pending',
-  'approved',
-  'partially_approved',
-  'returned',
-  'withdrawn',
-  'superseded',
-  'all',
-] as const
+const STATUSES = [...PROPOSAL_STATUSES, 'all'] as const
 
 function whole(v: string | null, name: string, min: number, max: number): number | undefined {
   if (v === null || v === '') return undefined
@@ -110,6 +103,26 @@ export const wikiRoutes: Route[] = [
       }),
     ),
   })),
+  // Keeping a copy up to date: what changed, in one short answer, and many pages at once.
+  route('GET /v1/brains/:slug/wiki/index', async (r) => ({
+    body: await wikiIndex(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        stamp: q(r.query.get('stamp')),
+        cursor: q(r.query.get('cursor')),
+        limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
+      }),
+    ),
+    compress: true,
+  })),
+  {
+    ...route('POST /v1/brains/:slug/wiki/read', async (r) => ({
+      body: await readPages(ctxOf(r), r.params.slug as string, obj(r.body).addresses),
+      compress: true,
+    })),
+    maintenance: 'reads',
+  },
   // The graph, whole or one group (plan §3.5 G10).
   route('GET /v1/brains/:slug/wiki/graph', async (r) => {
     // The graph takes the list's filters only; anything else (a sort, a cursor) is a mistake worth saying.
@@ -187,7 +200,7 @@ export const wikiRoutes: Route[] = [
       throw invalid('"include" is "history", or left out.', 'Fix "include".')
     const ctx = ctxOf(r)
     const reading = await getPage(ctx, slug, address)
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: reading.page.brainId,
       kind: 'read',
       resultIds: [reading.page.id],
@@ -270,10 +283,7 @@ export const wikiRoutes: Route[] = [
       ctxOf(r),
       r.params.slug as string,
       compact({
-        status: oneOf({ status: q(r.query.get('status')) }, 'status', STATUSES) as
-          | ProposalStatus
-          | 'all'
-          | undefined,
+        status: oneOf({ status: q(r.query.get('status')) }, 'status', STATUSES),
         cursor: q(r.query.get('cursor')),
         limit: limitOf(r.query.get('limit')),
         mine: r.query.get('mine') === '1' || r.query.get('mine') === 'true',

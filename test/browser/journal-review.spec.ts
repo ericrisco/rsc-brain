@@ -46,12 +46,12 @@ test('the overview leads to what it counts', async ({ page, context, baseURL }) 
     `${J}/sessions/ses_growth003`,
   )
   const numbers = page.getByRole('region', { name: 'In numbers' })
-  await expect(numbers.getByRole('link', { name: /not in the wiki yet/ })).toHaveAttribute(
+  await expect(numbers.getByRole('link', { name: /entries not compiled yet/ })).toHaveAttribute(
     'href',
     `${J}?uncompiled=1`,
   )
   // What waits for review leads to the proposals inbox (it exists since PR21).
-  await expect(numbers.getByRole('link', { name: /waiting for review/ })).toHaveAttribute(
+  await expect(numbers.getByRole('link', { name: /waiting for approval/ })).toHaveAttribute(
     'href',
     '/b/growth/proposals',
   )
@@ -59,9 +59,9 @@ test('the overview leads to what it counts', async ({ page, context, baseURL }) 
   await expect(page).toHaveURL(new RegExp(`${J}/conflicts$`))
   await expect(page.getByRole('heading', { level: 1, name: 'Conflicts' })).toBeVisible()
   await page.goBack()
-  await numbers.getByRole('link', { name: /not in the wiki yet/ }).click()
+  await numbers.getByRole('link', { name: /entries not compiled yet/ }).click()
   await expect(page).toHaveURL(new RegExp(`${J}\\?uncompiled=1$`))
-  await expect(page.getByLabel('Only with entries not in the wiki yet')).toBeChecked()
+  await expect(page.getByLabel('Only with entries not compiled yet')).toBeChecked()
 })
 
 test('after Edit the keyboard is in the title; after Forget and Recover it hears what happened', async ({

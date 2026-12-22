@@ -540,13 +540,19 @@ describe('the launcher with real containers', { skip: why ?? false }, () => {
     before(async () => {
       projects.push(name)
       const port = await freePort()
+      // Where host.docker.internal leads: this machine's loopback with Docker Desktop, the bridge's own address on
+      // Linux, where a container does not reach a port published on 127.0.0.1.
+      const host =
+        process.platform === 'linux'
+          ? await docker('network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}')
+          : '127.0.0.1'
       await docker(
         'run',
         '-d',
         '--name',
         pg,
         '-p',
-        `127.0.0.1:${port}:5432`,
+        `${host}:${port}:5432`,
         '-e',
         'POSTGRES_PASSWORD=pr34-test-only',
         'postgres:17.11-alpine',

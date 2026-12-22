@@ -8,8 +8,8 @@ import { hashSecret, newSecret } from '../auth/secrets.ts'
 import type { Clock } from '../core/clock.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
-import type { Db, Row } from '../db/db.ts'
-import { type Outbox, send } from '../mail/mail.ts'
+import { afterwards, type Db, type Row } from '../db/db.ts'
+import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
@@ -46,7 +46,7 @@ async function brainNames(db: Db, grants: Grant[]): Promise<Map<string, { slug: 
 }
 
 // "- <name>" for each of these brains that still exists.
-async function brainLines(db: Db, grants: Grant[]): Promise<string[]> {
+export async function brainLines(db: Db, grants: Grant[]): Promise<string[]> {
   const names = await brainNames(db, grants)
   return grants.flatMap((g) => {
     const b = names.get(g.brainId)
@@ -54,19 +54,21 @@ async function brainLines(db: Db, grants: Grant[]): Promise<string[]> {
   })
 }
 
-async function mailInvitation(
+// The link of an invitation and its mail, written in the transaction that stores it, so whoever invited has the link
+// whatever happens to the mail, which goes once it is saved (sendInvitation).
+export type InvitationMail = { link: string; message: Message }
+export async function invitationMail(
   db: Db,
-  clock: Clock,
-  outbox: Outbox | undefined,
-  o: { email: string; link: string; by: string; grants: Grant[]; isAdmin: boolean },
-): Promise<{ sent: boolean; error: string | null }> {
+  o: { email: string; token: string; by: string; grants: Grant[]; isAdmin: boolean },
+): Promise<InvitationMail> {
+  const link = await linkOf(db, o.token)
   const inst = (await installation(db)).name || 'rsc-brain'
   const names = await brainNames(db, o.grants)
   const lines = o.grants
     .map((g) => names.get(g.brainId))
     .map((b, i) => (b ? `- ${b.name} (${o.grants[i]?.role})` : null))
     .filter(Boolean)
-  return send(db, clock, outbox, 'invitation', {
+  const message = {
     to: o.email,
     subject: `${o.by} invited you to ${inst}`,
     text: [
@@ -75,11 +77,12 @@ async function mailInvitation(
       ...(lines.length ? ['You will join:', ...lines, ''] : []),
       ...(o.isAdmin ? ['You will also administer the installation.', ''] : []),
       'Open this link to choose your name and password. It works once, for 72 hours:',
-      o.link,
+      link,
       '',
       'If you did not expect this, ignore this mail.',
     ].join('\n'),
-  })
+  }
+  return { link, message }
 }
 
 // Stores one invitation. Invitations to one email take turns (callers lock emails in sorted order).
@@ -223,16 +226,59 @@ export async function storeInvitation(
   return { id, token, expiresAt, grants, isAdmin: Boolean(o.isAdmin) }
 }
 
-// Sends the mail of an invitation already stored; used when a service account names a curator by email.
-export async function sendInvitation(
-  db: Db,
-  clock: Clock,
-  outbox: Outbox | undefined,
-  o: { email: string; token: string; by: string; grants: Grant[]; isAdmin: boolean },
-) {
-  const link = await linkOf(db, o.token)
-  return { link, ...(await mailInvitation(db, clock, outbox, { ...o, link })) }
-}
+// Sends the mail of an invitation already stored. Never throws: the invitation stands, and its link can be given by hand.
+export const sendInvitation = (db: Db, clock: Clock, outbox: Outbox | undefined, m: InvitationMail) =>
+  send(db, clock, outbox, 'invitation', m.message)
+
+type TakenOver = { done: 'taken' | 'merged' | false; letters: Letter[] }
+// The change itself, in one transaction with the notice to whoever invited before.
+const takenOver = (
+  ctx: Ctx,
+  brainId: string | null,
+  t: { email: string; id: string; token: string; expiresAt: Date } & Takeover,
+): Promise<TakenOver> =>
+  ctx.db.tx(async (db) => {
+    await db.query(INVITATION_LOCK, [t.email])
+    // Still open? Its grants are read again and ours merged on top (raise only), so none added meanwhile is lost.
+    const now = await db.one<{ grants: Grant[]; token_hash: string; invited_by: string }>(
+      `SELECT grants, token_hash, invited_by FROM invitations
+        WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
+      [t.id],
+    )
+    if (!now) return { done: false, letters: [] }
+    if (now.token_hash !== t.expectHash) {
+      // Another request of this same service took it over first (fourth pass): it is ours now, so ours merge in as
+      // the own path does, its link kept. Not a lost race: no refusal; the person is pointed at the newest link.
+      if (now.invited_by !== ctx.who.accountId) return { done: false, letters: [] }
+      await db.query('UPDATE invitations SET grants = $2 WHERE id = $1', [
+        t.id,
+        JSON.stringify(raiseGrants(now.grants, t.add)),
+      ])
+      return { done: 'merged', letters: [] }
+    }
+    await db.query(
+      `UPDATE invitations SET token_hash = $2, grants = $3, expires_at = $4, invited_by = $5, resent_at = NULL
+        WHERE id = $1`,
+      [
+        t.id,
+        hashSecret(t.token),
+        JSON.stringify(raiseGrants(now.grants, t.add)),
+        t.expiresAt,
+        ctx.who.accountId,
+      ],
+    )
+    await ok({ ...ctx, db }, 'invitation.taken_over', brainId, t.email, `from ${t.previousBy}`)
+    const before = await db.one<{ kind: string }>('SELECT kind FROM accounts WHERE id = $1', [t.previousBy])
+    if (before?.kind !== 'person') return { done: 'taken', letters: [] }
+    // No brain named: the previous inviter may not be in the brain the service invites to.
+    const letters = await notify(db, ctx.clock, [t.previousBy], {
+      kind: 'invitation.taken_over',
+      brainId: null,
+      subject: `Your invitation of ${t.email} was taken over`,
+      text: `The service account "${ctx.who.name}" took over your invitation of ${t.email}: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.`,
+    })
+    return { done: 'taken', letters }
+  })
 
 // A service takes over someone else's open invitation (F1-PR2 review): the new link is mailed first, and only once
 // the mail was accepted is the invitation changed, under the email's turn, if it is still open:
@@ -251,65 +297,35 @@ export async function takeOver(
     id: string
     token: string
     expiresAt: Date
-    grants: Grant[]
-    isAdmin: boolean
+    written: InvitationMail
+    lines: string[]
   } & Takeover,
 ): Promise<boolean> {
+  // The rest of what the service asked for is saved by now: nothing here fails it. An invitation that could not be
+  // taken over is refused, that person alone.
   const failed = async (why: string) => {
-    await ok(ctx, 'invitation.takeover_failed', brainId, t.email, `${why}; it stays with ${t.previousBy}`)
+    await afterwards(() =>
+      ok(ctx, 'invitation.takeover_failed', brainId, t.email, `${why}; it stays with ${t.previousBy}`),
+    )
     return false
   }
-  const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, {
-    email: t.email,
-    token: t.token,
-    by: ctx.who.name,
-    grants: t.grants,
-    isAdmin: t.isAdmin,
-  })
+  const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, t.written)
   if (!sent.sent) return failed('the new link could not be mailed')
-  const done = await ctx.db.tx(async (db) => {
-    await db.query(INVITATION_LOCK, [t.email])
-    // Still open? Its grants are read again and ours merged on top (raise only), so none added meanwhile is lost.
-    const now = await db.one<{ grants: Grant[]; token_hash: string; invited_by: string }>(
-      `SELECT grants, token_hash, invited_by FROM invitations
-        WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
-      [t.id],
-    )
-    if (!now) return false
-    if (now.token_hash !== t.expectHash) {
-      // Another request of this same service took it over first (fourth pass): it is ours now, so ours merge in as
-      // the own path does, its link kept. Not a lost race: no refusal; the person is pointed at the newest link.
-      if (now.invited_by !== ctx.who.accountId) return false
-      await db.query('UPDATE invitations SET grants = $2 WHERE id = $1', [
-        t.id,
-        JSON.stringify(raiseGrants(now.grants, t.add)),
-      ])
-      return 'merged' as const
-    }
-    await db.query(
-      `UPDATE invitations SET token_hash = $2, grants = $3, expires_at = $4, invited_by = $5, resent_at = NULL
-        WHERE id = $1`,
-      [
-        t.id,
-        hashSecret(t.token),
-        JSON.stringify(raiseGrants(now.grants, t.add)),
-        t.expiresAt,
-        ctx.who.accountId,
-      ],
-    )
-    await ok({ ...ctx, db }, 'invitation.taken_over', brainId, t.email, `from ${t.previousBy}`)
-    return 'taken' as const
-  })
+  let out: TakenOver = { done: false, letters: [] }
+  const tried = async () => {
+    out = await takenOver(ctx, brainId, t)
+  }
+  await afterwards(tried)
+  const { done, letters } = out as TakenOver
   if (!done) {
     // The link just mailed opens nothing: the person is told so, best effort (the send never throws), naming
     // only the brains this service was inviting them to, never the other invitation's.
-    const lines = await brainLines(ctx.db, t.add)
     await send(ctx.db, ctx.clock, ctx.mail, 'invitation', {
       to: t.email,
       subject: 'The rsc-brain invitation you just received is no longer valid',
       text: [
         'The rsc-brain invitation you just received is no longer valid.',
-        ...(lines.length ? ['', 'It was for:', ...lines] : []),
+        ...(t.lines.length ? ['', 'It was for:', ...t.lines] : []),
         '',
         'You will get a new one if needed; nothing else needs doing.',
       ].join('\n'),
@@ -325,21 +341,12 @@ export async function takeOver(
       text: [
         'The link in one of the rsc-brain invitations you just received does not work.',
         'Use the most recent working link from rsc-brain; it also covers:',
-        ...(await brainLines(ctx.db, t.add)),
+        ...t.lines,
       ].join('\n'),
     })
     return true
   }
-  const before = await ctx.db.one<{ kind: string }>('SELECT kind FROM accounts WHERE id = $1', [t.previousBy])
-  if (before?.kind === 'person') {
-    // No brain named: the previous inviter may not be in the brain the service invites to.
-    await notify(ctx.db, ctx.clock, ctx.mail, [t.previousBy], {
-      kind: 'invitation.taken_over',
-      brainId: null,
-      subject: `Your invitation of ${t.email} was taken over`,
-      text: `The service account "${ctx.who.name}" took over your invitation of ${t.email}: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.`,
-    })
-  }
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
   return true
 }
 
@@ -419,7 +426,11 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
       if (!admin && !atLeast(await memberRole(db, b.id, ctx.who.accountId), 'curator')) throw brainNotFound()
       if (!grants.some((x) => x.brainId === b.id)) grants.push({ brainId: b.id, role: g.role })
     }
-    const out: Array<{ email: string; stored: Awaited<ReturnType<typeof storeInvitation>> }> = []
+    const out: Array<{
+      email: string
+      stored: Awaited<ReturnType<typeof storeInvitation>>
+      mail: InvitationMail | null
+    }> = []
     for (const email of emails) {
       const has = await db.one<{ status: string }>('SELECT status FROM accounts WHERE email = $1', [email])
       if (has) {
@@ -439,27 +450,30 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
         by: ctx.who.accountId,
         as: admin ? 'admin' : 'curator',
       })
-      out.push({ email, stored })
-      await ok({ ...ctx, db }, 'invitation.create', null, email, describe(grants, isAdmin))
+      // The administration and curators always get a fresh link.
+      const mail = stored.token
+        ? await invitationMail(db, {
+            email,
+            token: stored.token,
+            by: ctx.who.name,
+            grants: stored.grants,
+            isAdmin: stored.isAdmin,
+          })
+        : null
+      out.push({ email, stored, mail })
+      await ok({ ...ctx, db }, 'invitation.create', null, email, await describe(db, grants, isAdmin))
     }
     return out
   })
   // Mail goes after the commit: a slow mail server never holds the invitation back.
   const result: Invited[] = []
-  for (const { email, stored } of made) {
-    // The administration and curators always get a fresh link.
-    if (!stored.token) continue
-    const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, {
-      email,
-      token: stored.token,
-      by: ctx.who.name,
-      grants: stored.grants,
-      isAdmin: stored.isAdmin,
-    })
+  for (const { email, stored, mail } of made) {
+    if (!mail) continue
+    const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, mail)
     result.push({
       id: stored.id,
       email,
-      link: sent.link,
+      link: mail.link,
       expiresAt: stored.expiresAt.toISOString(),
       mailed: sent.sent,
       mailError: sent.error,
@@ -468,8 +482,19 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
   return result
 }
 
-const describe = (grants: Grant[], isAdmin: boolean) =>
-  [...grants.map((g) => `${g.role} of ${g.brainId}`), ...(isAdmin ? ['administrator'] : [])].join(', ')
+// What an invitation gives, for the audit: each brain by its address, as people know it (e2e Alex B10), not its id.
+async function describe(db: Db, grants: Grant[], isAdmin: boolean): Promise<string> {
+  const slugs = new Map<string, string>()
+  if (grants.length)
+    for (const r of await db.query('SELECT id, slug FROM brains WHERE id = ANY($1)', [
+      grants.map((g) => g.brainId),
+    ]))
+      slugs.set(String(r.id), String(r.slug))
+  return [
+    ...grants.map((g) => `${g.role} of ${slugs.get(g.brainId) ?? g.brainId}`),
+    ...(isAdmin ? ['administrator'] : []),
+  ].join(', ')
+}
 
 export type InvitationListed = {
   id: string
@@ -604,19 +629,20 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
       now,
     ])
     await ok({ ...ctx, db }, 'invitation.resend', null, String(r.email))
-    return r
+    const mail = await invitationMail(db, {
+      email: String(r.email),
+      token,
+      by: ctx.who.name,
+      grants: r.grants as Grant[],
+      isAdmin: Boolean(r.is_admin),
+    })
+    return { email: String(r.email), mail }
   })
-  const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, {
-    email: String(r.email),
-    token,
-    by: ctx.who.name,
-    grants: r.grants as Grant[],
-    isAdmin: Boolean(r.is_admin),
-  })
+  const sent = await sendInvitation(ctx.db, ctx.clock, ctx.mail, r.mail)
   return {
     id,
-    email: String(r.email),
-    link: sent.link,
+    email: r.email,
+    link: r.mail.link,
     expiresAt: expiresAt.toISOString(),
     mailed: sent.sent,
     mailError: sent.error,
@@ -718,7 +744,8 @@ export async function acceptInvitation(
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
     const grants = r.grants as Grant[]
     const alive = await brainNames(tx, grants)
-    for (const g of grants) {
+    // In the order of the ids, as whoever takes several brains.
+    for (const g of [...grants].sort((a, b) => (a.brainId < b.brainId ? -1 : 1))) {
       if (!alive.has(g.brainId)) continue
       await addMember(tx, g.brainId, id, g.role, now)
       if (g.role === 'curator') {
@@ -756,11 +783,12 @@ export async function acceptInvitation(
       const b = alive.get(g.brainId)
       return b ? [{ slug: b.slug, name: b.name, role: g.role }] : []
     })
-    return { id, email, isAdmin: Boolean(r.is_admin), brains }
+    // Signed in with it: the link is spent, so the session cannot fail on its own.
+    const s = await mintWebSession(tx, clock, { accountId: id })
+    return { id, email, isAdmin: Boolean(r.is_admin), brains, session: s.secret }
   })
-  const s = await mintWebSession(db, clock, { accountId: out.id })
   return {
-    session: s.secret,
+    session: out.session,
     account: { id: out.id, name, email: out.email, isAdmin: out.isAdmin },
     brains: out.brains,
   }

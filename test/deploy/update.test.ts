@@ -1136,6 +1136,9 @@ describe('the launcher: second review of PR #36', () => {
     const mark = readFileSync(join(c.dir, '.rsc-brain', 'rollback.failed'), 'utf8')
     assert.ok(mark.includes(PRE), mark)
     assert.match(mark, new RegExp(`restore --file ${PRE} --confirm `))
+    // The way back runs the old image, which takes only the name the web shows: the hint names that one (round 2).
+    assert.ok(mark.includes('--confirm "<the name the web shows in Administration>"'), mark)
+    assert.match(failed.stderr, /--confirm "<the name the web shows in Administration>"/)
     const shown = new RegExp(
       `could not go back[\\s\\S]*${PRE.replace(/\./g, '\\.')}[\\s\\S]*restore --file ${PRE.replace(/\./g, '\\.')}`,
     )

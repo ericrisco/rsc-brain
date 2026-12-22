@@ -204,3 +204,19 @@ test.describe('second review: an empty view, and why meaning search went off', (
     await expect(page.getByText(/Turned off: the key or address of openai changed/)).toBeVisible()
   })
 })
+
+// e2e Alex round 2 (B04): the journal and the wiki show times as the audit does, in the person's zone.
+test.describe('one rule for times: in Madrid', () => {
+  test.use({ timezoneId: 'Europe/Madrid' })
+  test('a date the journal shows has no UTC beside it, and the activity says «quiet since» in local time', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/b/growth/activity')
+    const quiet = page.getByRole('region', { name: 'Quiet sessions' })
+    await expect(quiet).toContainText(/Quiet since \d\d:\d\d/)
+    await expect(page.locator('main')).not.toContainText(/\d\d:\d\d UTC/)
+  })
+})

@@ -236,7 +236,7 @@ test('at 1920×1080 the overview shows its figures in one row and its three part
   await scenario(context, baseURL as string, 'signed-in')
   await page.setViewportSize(WIDE)
   await page.goto('/b/growth')
-  const parts = ["Today's sessions", 'Waiting for review', 'Health'].map((name) =>
+  const parts = ["Today's sessions", 'Proposals waiting for approval', 'Health'].map((name) =>
     page.getByRole('region', { name, exact: true }),
   )
   for (const p of parts) await expect(p).toBeVisible()

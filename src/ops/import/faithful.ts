@@ -21,6 +21,7 @@ import { isAddress } from '../../domain/wiki/model.ts'
 import { FAITHFUL_FORMAT, FAITHFUL_VERSION } from '../export/faithful.ts'
 import { addressOf, redactText } from './markdown.ts'
 import type { FileTree, TreeFile } from './tree.ts'
+import { undosWithTheirProposal } from './undos.ts'
 
 const bad = (why: string) =>
   new UnzipError('invalid_archive', `This faithful export cannot be imported: ${why}.`)
@@ -101,8 +102,10 @@ export const FILES: Record<string, Spec> = {
     id: 'page',
     columns:
       `id address type title summary body tags status superseded_by revision created_at updated_at protected
-      protected_by protected_at`.split(/\s+/),
-    people: people('protected_by'),
+      protected_by protected_at agent_reviewed_by agent_reviewed_key agent_reviewed_reason agent_reviewed_at`.split(
+        /\s+/,
+      ),
+    people: people('protected_by', 'agent_reviewed_by'),
     refs: { superseded_by: 'page' },
     later: ['superseded_by'],
   },
@@ -134,7 +137,7 @@ export const FILES: Record<string, Spec> = {
     table: 'page_revisions',
     columns:
       `page_id revision address type title summary body tags status sources links kind author proposal_id op_index
-      corrected base_reviewed note created_at purged_by purged_at purged_reason reason`.split(/\s+/),
+      corrected base_reviewed note created_at purged_by purged_at purged_reason reason restores`.split(/\s+/),
     people: people('author_id', 'purged_by'),
     refs: { page_id: 'page', proposal_id: 'proposal' },
   },
@@ -339,21 +342,61 @@ export async function importOrderProblems(db: Db): Promise<string[]> {
   return out.sort()
 }
 
+// The columns that hold a date in each table an import fills, by their type and read from the database: one a later
+// migration adds is checked too, whatever its name. Each as the instant to compare: a day starts at midnight UTC.
+type DateColumns = Map<string, Array<{ col: string; instant: string }>>
+async function dateColumns(db: Db): Promise<DateColumns> {
+  const rows = await db.query<{ t: string; col: string; type: string }>(
+    `SELECT c.relname::text AS t, a.attname::text AS col, a.atttypid::regtype::text AS type
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped
+        AND a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype)`,
+    [Object.values(FILES).map((f) => f.table)],
+  )
+  const out: DateColumns = new Map()
+  for (const r of rows) {
+    const instant = /with time zone/.test(r.type) ? `r.${r.col}` : `r.${r.col}::timestamp AT TIME ZONE 'UTC'`
+    out.set(r.t, [...(out.get(r.t) ?? []), { col: r.col, instant }])
+  }
+  return out
+}
+
+// Every date of these rows is of the years 1 to 9999: the database keeps an endless one, or one far beyond, and then no
+// screen can show the row. The database reads them here as it will when it stores them.
+async function datesFit(db: Db, dates: DateColumns, table: string, rows: Array<Record<string, unknown>>) {
+  const cols = (dates.get(table) ?? []).filter((d) => rows.some((r) => r[d.col] != null))
+  if (cols.length === 0) return
+  const only = rows.map((r) => Object.fromEntries(cols.map((d) => [d.col, r[d.col]])))
+  const off = await fits(table, () =>
+    db.one<{ col: string }>(
+      `SELECT d.col FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb) r
+         CROSS JOIN LATERAL (VALUES ${cols.map((d) => `('${d.col}', ${d.instant})`).join(', ')}) d(col, at)
+        WHERE d.at < '0001-01-01 00:00:00+00' OR d.at >= '10000-01-01 00:00:00+00' LIMIT 1`,
+      [JSON.stringify(only)],
+    ),
+  )
+  if (off) throw bad(`${table} has a "${off.col}" that is not a date of the years 1 to 9999`)
+}
+
 // Addresses that are not addresses (a file made by hand, another release): made into one, each the same everywhere it
 // is named, and said in the report.
-function addressFixes(plan: FaithfulPlan): Map<string, string> {
+export function addressFixes(plan: FaithfulPlan): Map<string, string> {
   const named = new Set<string>()
   for (const r of plan.rows.pages ?? []) if (typeof r.address === 'string') named.add(r.address)
   for (const r of plan.rows.page_addresses ?? []) if (typeof r.address === 'string') named.add(r.address)
   const taken = new Set([...named].filter((a) => isAddress(a)))
   const fixes = new Map<string, string>()
+  const next = new Map<string, number>()
   for (const a of [...named].sort()) {
     if (isAddress(a)) continue
     let to = addressOf(a)
     if (taken.has(to)) {
-      let n = 2
-      while (taken.has(`${to.slice(0, 195)}-${n}`)) n += 1
-      to = `${to.slice(0, 195)}-${n}`
+      const base = to.slice(0, 195)
+      let n = next.get(base) ?? 2
+      while (taken.has(`${base}-${n}`)) n += 1
+      // Those before it are taken for good: the next one with these words starts after it.
+      next.set(base, n + 1)
+      to = `${base}-${n}`
     }
     taken.add(to)
     fixes.set(a, to)
@@ -430,6 +473,28 @@ export async function writeFaithful(
     who.set(p.ref, id)
     authors += 1
   }
+  // Who reviewed a page through their agent, always as an author of the import, also when they are a member here: that
+  // review was not made in this installation (spec rsc-brain-agent-review).
+  const reviewers = new Map<string, { id: string; service: string | null }>()
+  const byRef = new Map(plan.people.map((p) => [p.ref, p]))
+  const reviewerOf = async (r: string) => {
+    const known = reviewers.get(r)
+    if (known) return known
+    const p = byRef.get(r)
+    let id = who.get(r)
+    if (!p || !id) throw bad(`pages names someone (${r.slice(0, 20)}) its manifest does not`)
+    if ((await db.one('SELECT kind FROM accounts WHERE id = $1', [id]))?.kind !== 'author') {
+      id = newId('acc')
+      await db.query("INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', $2, $3)", [
+        id,
+        authorName(p.name),
+        o.now,
+      ])
+    }
+    const made = { id, service: p.kind === 'service' ? p.name : null }
+    reviewers.set(r, made)
+    return made
+  }
   // The ids of the export, kept unless one is already here.
   const own: Record<IdKind, Set<string>> = {
     session: new Set(),
@@ -482,10 +547,12 @@ export async function writeFaithful(
   }
   const credential = ctx.who.credential.id
   const later: Array<{ table: string; key: Record<string, unknown>; sets: Record<string, unknown> }> = []
+  const rows = undosWithTheirProposal(plan.rows)
+  const dates = await dateColumns(db)
   for (const name of ORDER) {
     const spec = FILES[name] as Spec
     const out: Array<Record<string, unknown>> = []
-    for (const raw of plan.rows[name] ?? []) {
+    for (const raw of rows[name] ?? []) {
       const r = redactDeep(raw) as Record<string, unknown>
       if (fixes.size) {
         if (typeof r.address === 'string') r.address = fixes.get(r.address) ?? r.address
@@ -512,6 +579,8 @@ export async function writeFaithful(
           if (!Array.isArray(v)) throw bad('a proposal has no list of entries it collected')
           row[c] = v.map((x) => ref('entry', x, name))
         } else if (c === 'sources' || c === 'op') row[c] = inner(v, name)
+        // A correction refers to its proposal, which a purge follows: also under the new id.
+        else if (c === 'refs' && Array.isArray(v)) row[c] = v.map((x) => map.proposal.get(x as string) ?? x)
         else row[c] = v
       }
       if (
@@ -526,7 +595,18 @@ export async function writeFaithful(
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
       // A person imports: every page comes in reviewed (spec learning-memory A1); «Review later» starts empty here.
-      if (name === 'pages') row.reviewed_revision = row.revision
+      // What an agent reviewed stays an agent's review, never a person's (spec rsc-brain-agent-review).
+      if (name === 'pages') {
+        const byAgent = row.agent_reviewed_at != null
+        row.reviewed_revision = byAgent ? 0 : row.revision
+        row.agent_reviewed_revision = byAgent ? row.revision : 0
+        // Named as imported, the agent as well as whose it is. A service is the agent itself, whatever its key is called.
+        if (typeof raw.agent_reviewed_by === 'string') {
+          const by = await reviewerOf(raw.agent_reviewed_by)
+          row.agent_reviewed_by = by.id
+          row.agent_reviewed_key = authorName(by.service ?? String(row.agent_reviewed_key ?? ''))
+        }
+      }
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
@@ -551,6 +631,7 @@ export async function writeFaithful(
         }
       }
       const cols = spec.columns.filter((c) => c in (out[0] as object))
+      await datesFit(db, dates, spec.table, out)
       await fits('wiki_settings', () =>
         db.query(
           `INSERT INTO wiki_settings (brain_id, ${cols.join(', ')})
@@ -563,6 +644,7 @@ export async function writeFaithful(
     }
     for (let i = 0; i < out.length; i += 500) {
       const batch = out.slice(i, i + 500)
+      await datesFit(db, dates, spec.table, batch)
       const cols = [...new Set(batch.flatMap((r) => Object.keys(r)))]
       await fits(spec.table, () =>
         db.query(

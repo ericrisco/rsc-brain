@@ -6,8 +6,12 @@ import { type Principal, roleIn } from '../auth/principal.ts'
 import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
+import { CHANGE_STATES } from '../domain/wiki/changes.ts'
+import { WIKI_LIMITS } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
+import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
+import type { ChunkKind } from '../http/chunked-reply.ts'
 
 type Json = Record<string, unknown>
 export type Call = {
@@ -46,7 +50,7 @@ const obj = (properties: Json, required: string[] = []) => ({
   ...(required.length ? { required } : {}),
   additionalProperties: false,
 })
-const chunkArgs = (kind: 'review' | 'map') => ({
+const chunkArgs = (kind: ChunkKind) => ({
   offset: { type: 'integer', minimum: 0, description: `The next text offset returned by ${kind}Chunk.` },
   snapshot: str(`The snapshot from the preceding ${kind}Chunk; required after offset 0.`),
   max: { type: 'integer', minimum: 1024, maximum: 120000, description: 'Maximum characters per chunk.' },
@@ -133,13 +137,16 @@ export const TOOLS: Tool[] = [
     name: 'brain_resolve',
     title: 'Which brain is this repository',
     description:
-      'Given the remote of the repository you work in (git remote get-url origin), says which brain is its. Call it first.',
-    inputSchema: obj({ repos: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 } }, [
-      'repos',
-    ]),
+      'Given the remote of the repository you work in (git remote get-url origin), says which brain is its. Call it first. A repository with no remote: pass "brain" with the line of its .rsc-brain file.',
+    inputSchema: obj({
+      repos: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 },
+      brain: str(
+        'The brain named in the .rsc-brain file at the root of the repository (for one with no remote).',
+      ),
+    }),
     writes: false,
     annotations: { readOnlyHint: true },
-    call: async (a) => ({ method: 'POST', path: '/v1/resolve', body: pick(a, ['repos']) }),
+    call: async (a) => ({ method: 'POST', path: '/v1/resolve', body: pick(a, ['repos', 'brain']) }),
   },
   {
     name: 'mem_context',
@@ -451,7 +458,8 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_page',
     title: 'Read a wiki page',
-    description: 'A page by its address (such as audience/retention), with its links and sources.',
+    description:
+      'A page by its address (such as audience/retention), with its links and sources. "unreviewed": no person has seen how a change left it; "reviewedByAgent": an agent a curator trusts did ("agentReview": which, why and when), which is not a person\'s review.',
     inputSchema: obj({ brain: BRAIN, session: SESSION, address: str('The page address.') }, ['address']),
     writes: false,
     annotations: { readOnlyHint: true },
@@ -565,26 +573,53 @@ export const TOOLS: Tool[] = [
     name: 'brain_changes',
     title: 'Review later',
     description:
-      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference. For curators\' keys and keys a curator let write to the wiki. Keeping a change is a person\'s, in the web.',
+      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions, the difference of the body and every other field it changed ("fields", before and after: title, summary, type, tags, status, sources, links, address), and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       id: str('A change id (chg_…): its parts instead of the list.'),
-      state: { type: 'string', enum: ['pending_review', 'kept', 'undone', 'partly_undone', 'all'] },
+      state: { type: 'string', enum: [...CHANGE_STATES, 'all'] },
       cursor: str('The "next" of the page before.'),
+      ...chunkArgs('change'),
     }),
     reviewer: true,
     writes: false,
     annotations: { readOnlyHint: true },
     call: async (a, k) => {
       const id = text(a, 'id')
-      if (id) return { method: 'GET', path: `/v1/wiki/changes/${enc(id)}` }
+      if (id) return { method: 'GET', path: `/v1/wiki/changes/${enc(id)}`, query: query(a, chunkQuery) }
       return {
         method: 'GET',
         path: `/v1/brains/${enc(await k.brain(a))}/wiki/changes`,
         query: query(a, { state: 'state', cursor: 'cursor' }),
       }
     },
+  },
+  // Spec rsc-brain-agent-review: a key a curator let write to the wiki reviews alone what others changed.
+  {
+    name: 'brain_keep',
+    title: 'Keep a change',
+    description:
+      'Reviews a change of «Review later» as good, when a curator gave your key the permission to write to the wiki: it leaves the queue and its pages say an agent reviewed them, with your reason; never that a person did. Read it first (brain_changes with its "id"), check it against its sources and the pages around it, and send its "fingerprint" with a "reason". Leave what you are not sure of for a person, or undo it (brain_undo; parts too, before keeping the rest). Refused: a change made or proposed by your own account, through any key, or that puts back text of it (own_change); one that is not as you read it (change_changed, with what is there now: read it again).',
+    inputSchema: obj(
+      {
+        id: str('The change id (chg_…).'),
+        fingerprint: str('The "fingerprint" of the change you read.', { maxLength: 64 }),
+        reason: str('Why it is right: what you checked it against. Shown on the page and in the history.', {
+          maxLength: WIKI_LIMITS.reason,
+        }),
+        requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
+      },
+      ['id', 'fingerprint', 'reason'],
+    ),
+    wikiWriter: true,
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a) => ({
+      method: 'POST',
+      path: `/v1/wiki/changes/${enc(text(a, 'id', true) as string)}/keep`,
+      body: pick(a, ['fingerprint', 'reason', 'requestKey']),
+    }),
   },
   {
     name: 'brain_undo',
@@ -681,13 +716,13 @@ export const TOOLS: Tool[] = [
     name: 'brain_proposals',
     title: 'My proposals',
     description:
-      'Your proposals in a brain and what became of them: pending (and whether old), approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
+      'Your proposals in a brain and what became of them: applied, partially_applied (some parts still wait), stale (redo on the current revision), pending (and whether old), approved, partially_approved, returned with the comment, withdrawn or superseded. With "mine": false, everyone\'s: the queue to decide, when your key may write to the wiki.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       status: {
         type: 'string',
-        enum: ['all', 'pending', 'approved', 'partially_approved', 'returned', 'withdrawn', 'superseded'],
+        enum: ['all', ...PROPOSAL_STATUSES],
       },
       mine: { type: 'boolean', description: "Only yours (the default); false for everyone's." },
       cursor: str('The "next" value of the previous page.'),

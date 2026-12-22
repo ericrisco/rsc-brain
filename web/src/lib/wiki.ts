@@ -2,6 +2,7 @@
 // filters of the map and the decisions, links grouped by kind, the words that changed between two
 // revisions, the `[[` autocomplete of the editor, and what an edit sends.
 import { diffArrays, diffWordsWithSpace } from 'diff'
+import { T } from '../text.ts'
 import { clientLabel } from './brains.ts'
 
 export const PAGE_TYPES = ['topic', 'entity', 'decision', 'guide', 'agent', 'source', 'overview'] as const
@@ -24,6 +25,8 @@ export type MapPage = {
   tags: string[]
   status?: string
   unreviewed?: boolean
+  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 export type MapGroup = { type: string; area: string; pages: MapPage[] }
 export type MapFilter = {
@@ -46,7 +49,7 @@ export function filterMap(groups: MapGroup[], f: MapFilter): MapGroup[] {
       (p) =>
         (!f.tag || p.tags.includes(f.tag)) &&
         (!f.status || (p.status ?? 'current') === f.status) &&
-        (!f.unreviewed || p.unreviewed === true) &&
+        (!f.unreviewed || (p.unreviewed === true && !p.reviewedByAgent)) &&
         (!q || has(p.title, q) || has(p.address, q) || has(p.summary, q)),
     )
     if (pages.length) out.push({ ...g, pages })
@@ -286,18 +289,18 @@ export function mergeList<T>(base: T[], mine: T[], theirs: T[], key: (x: T) => s
 
 // What a revision changed, in words (spec B6 «Wiki › Page», review of PR19).
 export function changeLabel(r: { change?: string; status: string; restoredFrom?: number | null }): string {
+  const w = T.wiki.changeWords
   switch (r.change) {
     case 'status':
-      return `status → ${r.status}`
+      return w.status(r.status)
     case 'restored':
-      return r.restoredFrom ? `restored revision ${r.restoredFrom}` : 'restored'
+      return r.restoredFrom ? w.restoredRevision(r.restoredFrom) : w.restored
     case 'created':
-    case 'edited':
     case 'linked':
     case 'moved':
-      return r.change
+      return w[r.change]
     default:
-      return 'edited'
+      return w.edited
   }
 }
 

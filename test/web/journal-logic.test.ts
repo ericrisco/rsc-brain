@@ -209,10 +209,18 @@ describe('sessions', () => {
         type: '',
         ref: ' r_7 ',
         from: '2026-10-01',
-        to: '',
+        to: '2026-10-02',
         uncompiled: '1',
       }),
-      { status: 'open', author: 'acc_1', ref: 'r_7', from: '2026-10-01', uncompiled: '1' },
+      {
+        status: 'open',
+        author: 'acc_1',
+        ref: 'r_7',
+        // Whole days where the person is (round 3): from the start of the 1st to the end of the 2nd.
+        from: new Date(2026, 9, 1).toISOString(),
+        to: new Date(new Date(2026, 9, 3).getTime() - 1).toISOString(),
+        uncompiled: '1',
+      },
     )
     assert.deepEqual(sessionQuery({ uncompiled: '' }), {})
   })
@@ -227,7 +235,7 @@ describe('sessions', () => {
 })
 
 describe('dates and drafts', () => {
-  it('a date field shows the day of an instant, in UTC', () => {
+  it('a date field shows the day of a date-only value, in UTC as it is kept', () => {
     assert.equal(dayOf('2026-11-30T00:00:00.000Z'), '2026-11-30')
     assert.equal(dayOf(null), '')
   })

@@ -26,6 +26,7 @@ import { obj } from '../input.ts'
 import { retryAfter } from '../maintenance.ts'
 import { type PublicReq, publicRoute, type Reply, type Route } from '../router.ts'
 import { cookie } from './auth.ts'
+import { type PageLocale, pageLocale, pageMessage, pageWords } from './oauth-text.ts'
 
 const PAGE_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
@@ -105,19 +106,25 @@ function page(
   body: string,
   status = 200,
   headers: Record<string, string | string[]> = {},
+  lang: PageLocale = 'en',
 ): Reply {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${esc(installation)}</title><style>
 ${PAGE_STYLE}</style></head><body><main><div class="card">${body}</div><p class="muted foot">${esc(installation)}</p></main></body></html>`
   return { status, body: html, headers: { ...PAGE_HEADERS, ...headers } }
 }
 
-const errorPage = (message: string, status = 400) =>
-  page(
-    'Cannot connect',
-    `<h1>This app cannot connect</h1><p class="error">${esc(message)}</p><p class="muted">Nothing was shared. Close this page and check the app's settings.</p>`,
+const errorPage = (l: PageLocale, message: string, status = 400) => {
+  const t = pageWords(l)
+  return page(
+    t.cannotConnectTitle,
+    `<h1>${esc(t.cannotConnect)}</h1><p class="error">${esc(pageMessage(l, message))}</p><p class="muted">${esc(t.nothingShared)}</p>`,
     status,
+    {},
+    l,
   )
+}
+const langOf = (r: PublicReq) => pageLocale(r.headers as Record<string, string | string[] | undefined>)
 
 // While rsc-brain is under maintenance the sign-in and consent forms write nothing (spec B7 C12): a page in
 // English with Retry-After, and a link back to the start of the same connection. Null when there is none.
@@ -126,11 +133,14 @@ async function maintenancePage(r: PublicReq, q: Record<string, string>): Promise
   if (!m) return null
   const seconds = retryAfter(m, r.clock())
   const again = `/oauth/authorize?${new URLSearchParams(q).toString()}`
+  const l = langOf(r)
+  const t = pageWords(l)
   return page(
-    'Updating',
-    `<h1>${esc(installation)} is updating</h1><p>${esc(installation)} is updating. Try again in ${seconds} seconds.</p><p><a href="${esc(again)}">Try again</a></p><p class="muted">Nothing was changed.</p>`,
+    t.updatingTitle,
+    `<h1>${esc(t.updating(installation))}</h1><p>${esc(t.tryAgainIn(installation, seconds))}</p><p><a href="${esc(again)}">${esc(t.tryAgain)}</a></p><p class="muted">${esc(t.nothingChanged)}</p>`,
     503,
     { 'retry-after': String(seconds) },
+    l,
   )
 }
 
@@ -188,21 +198,24 @@ function loginPage(
 ): Reply {
   const nonce = randomBytes(16).toString('base64url')
   const params = new URLSearchParams(q).toString()
+  const l = langOf(r)
+  const t = pageWords(l)
   return page(
-    'Sign in',
-    `<h1>Sign in to connect</h1><p><strong>${esc(clientName)}</strong> wants to connect to your brains. Sign in first.</p>
+    t.signInTitle,
+    `<h1>${esc(t.signInToConnect)}</h1><p><strong>${esc(clientName)}</strong> ${esc(t.wantsToConnect)} ${esc(t.signInFirst)}</p>
 ${message ? `<p class="error" role="alert">${esc(message)}</p>` : ''}
 <form method="post" action="/oauth/login">
 <input type="hidden" name="nonce" value="${nonce}"><input type="hidden" name="csrf" value="${sign(r, `login:${nonce}`)}">
 <input type="hidden" name="continue" value="${esc(params)}">
-<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required autofocus>
-<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<label for="code">Code from your authenticator app <span class="muted">(only if you set one up)</span></label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code">
-<div class="row"><button class="primary" type="submit">Sign in</button></div></form>`,
+<label for="email">${esc(t.email)}</label><input id="email" name="email" type="email" autocomplete="username" required autofocus>
+<label for="password">${esc(t.password)}</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<label for="code">${esc(t.code)} <span class="muted">${esc(t.codeOnlyIf)}</span></label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code">
+<div class="row"><button class="primary" type="submit">${esc(t.signIn)}</button></div></form>`,
     status,
     {
       'set-cookie': `${FORM_COOKIE}=${nonce}; Path=/oauth; HttpOnly; SameSite=Lax; Max-Age=900${r.conn.encrypted ? '; Secure' : ''}`,
     },
+    l,
   )
 }
 
@@ -221,29 +234,39 @@ async function consentPage(
   const hint =
     /(?:^|;\s*)rscb_connect=([a-z0-9-]{1,64})(?:;|$)/.exec(String(r.headers.cookie ?? ''))?.[1] ?? null
   const start = await consentDefaults(r.db, who.accountId, brains, hint, a.scope)
-  const shown = hostOf(a.redirectUri)
+  const l = langOf(r)
+  const t = pageWords(l)
+  const shown = hostOf(a.redirectUri).replace(' (this computer)', ` ${t.thisComputer}`)
+  // «All my brains, including later ones» (F38): an explicit choice, never ticked for the person. It reaches each
+  // brain they are an active member of at the time of each request, with their role there, and nothing else.
+  const every = brains.length
+    ? `<label class="opt"><input type="checkbox" name="all_brains" value="on" aria-describedby="all-hint"> <span><strong>${esc(t.allBrains)}</strong><br><span class="muted" id="all-hint">${esc(t.allBrainsHint)}</span></span></label><p class="muted">${esc(t.orThese)}</p>`
+    : ''
   const list = brains.length
     ? brains
         .map(
           (b) =>
-            `<label class="opt"><input type="checkbox" name="brain_${esc(b.id)}" value="on"${start.brainIds.has(b.id) ? ' checked' : ''}> <span><strong>${esc(b.name)}</strong> <span class="muted">${esc(b.slug)} · you are ${esc(b.role)}</span></span></label>`,
+            `<label class="opt"><input type="checkbox" name="brain_${esc(b.id)}" value="on"${start.brainIds.has(b.id) ? ' checked' : ''}> <span><strong>${esc(b.name)}</strong> <span class="muted">${esc(b.slug)} · ${esc(t.youAre(t.roles[b.role] ?? b.role))}</span></span></label>`,
         )
         .join('')
-    : '<p class="muted">You are not a member of any brain yet.</p>'
+    : `<p class="muted">${esc(t.noBrains)}</p>`
   return page(
-    'Connect an app',
-    `<h1>Connect “${esc(a.client.name)}”?</h1>
-<div class="warn">This name is declared by the app, not verified. After you approve, you go back to <span class="domain">${esc(shown)}</span>. Approve only if you started this from that app.</div>
-${message ? `<p class="error" role="alert">${esc(message)}</p>` : ''}
-<p>It asks to read your brains${a.scope?.includes('write') ? ' and to write to them' : ''}. It never does more than your role in each brain allows.</p>
+    t.connectTitle,
+    `<h1>${esc(t.connect(a.client.name))}</h1>
+<div class="warn">${esc(t.declared)} <span class="domain">${esc(shown)}</span>. ${esc(t.approveOnlyIf)}</div>
+${message ? `<p class="error" role="alert">${esc(pageMessage(l, message))}</p>` : ''}
+<p>${esc(a.scope?.includes('write') ? t.asksReadWrite : t.asksRead)} ${esc(t.neverMore)}</p>
 <form method="post" action="/oauth/authorize">${hidden(q)}
 <input type="hidden" name="csrf" value="${sign(r, consentKey(who, a))}">
-<fieldset><legend>Brains it can reach</legend>${list}</fieldset>
-<fieldset><legend>Permission</legend>
-<label class="opt"><input type="radio" name="perm" value="read"${start.perm === 'read' ? ' checked' : ''}> Read</label>
-<label class="opt"><input type="radio" name="perm" value="write"${start.perm === 'write' ? ' checked' : ''}> Read and write (the journal, and proposals to the wiki)</label></fieldset>
-<p class="muted">Signed in as ${esc(who.name)}. You can end this connection any time in your profile, under “Connected apps”.</p>
-<div class="row"><button type="submit" name="decision" value="deny">Deny</button><button class="primary" type="submit" name="decision" value="approve"${brains.length ? '' : ' disabled'}>Approve</button></div></form>`,
+<fieldset><legend>${esc(t.brainsLegend)}</legend>${every}${list}</fieldset>
+<fieldset><legend>${esc(t.permission)}</legend>
+<label class="opt"><input type="radio" name="perm" value="read"${start.perm === 'read' ? ' checked' : ''}> ${esc(t.read)}</label>
+<label class="opt"><input type="radio" name="perm" value="write"${start.perm === 'write' ? ' checked' : ''}> ${esc(t.readWrite)}</label></fieldset>
+<p class="muted">${esc(t.signedInAs(who.name))} ${esc(t.endAnyTime)}</p>
+<div class="row"><button type="submit" name="decision" value="deny">${esc(t.deny)}</button><button class="primary" type="submit" name="decision" value="approve"${brains.length ? '' : ' disabled'}>${esc(t.approve)}</button></div></form>`,
+    200,
+    {},
+    l,
   )
 }
 
@@ -316,7 +339,7 @@ export const oauthRoutes: Route[] = [
       q = queryOf(r.query)
       step = await authorize(r, q)
     } catch (err) {
-      if (err instanceof OAuthError) return errorPage(err.description)
+      if (err instanceof OAuthError) return errorPage(langOf(r), err.description)
       throw err
     }
     if (step.reply) return step.reply
@@ -341,7 +364,7 @@ export const oauthRoutes: Route[] = [
         q = queryOf(new URLSearchParams(text('continue')))
         step = await authorize(r, q)
       } catch (err) {
-        if (err instanceof OAuthError) return errorPage(err.description)
+        if (err instanceof OAuthError) return errorPage(langOf(r), err.description)
         throw err
       }
       if (step.reply) return step.reply
@@ -351,7 +374,7 @@ export const oauthRoutes: Route[] = [
         formNonce !== text('nonce') ||
         !sameText(text('csrf'), sign(r, `login:${formNonce}`))
       ) {
-        return loginPage(r, q, step.a.client.name, 'This form expired. Sign in again.', 403)
+        return loginPage(r, q, step.a.client.name, pageWords(langOf(r)).formExpired, 403)
       }
       try {
         const s = await signIn(r.db, r.clock, r.conn, r.secret, {
@@ -370,7 +393,14 @@ export const oauthRoutes: Route[] = [
         }
       } catch (err) {
         if (err instanceof AppError && err.status < 500) {
-          return loginPage(r, q, step.a.client.name, `${err.message} ${err.howToProceed}`, err.status)
+          const l = langOf(r)
+          return loginPage(
+            r,
+            q,
+            step.a.client.name,
+            `${pageMessage(l, err.message)} ${pageMessage(l, err.howToProceed)}`,
+            err.status,
+          )
         }
         throw err
       }
@@ -391,16 +421,16 @@ export const oauthRoutes: Route[] = [
       try {
         step = await authorize(r, q)
       } catch (err) {
-        if (err instanceof OAuthError) return errorPage(err.description)
+        if (err instanceof OAuthError) return errorPage(langOf(r), err.description)
         throw err
       }
       if (step.reply) return step.reply
       const who = await personOf(r)
-      if (!who) return errorPage('Your session ended. Start the connection again from the app.', 401)
+      if (!who) return errorPage(langOf(r), pageWords(langOf(r)).sessionEnded, 401)
       const a = step.a
       // The approval must come from this page, in this session: another site cannot make it.
       if (typeof b.csrf !== 'string' || !sameText(b.csrf, sign(r, consentKey(who, a)))) {
-        return errorPage('This approval did not come from the consent page. Start again from the app.', 403)
+        return errorPage(langOf(r), pageWords(langOf(r)).notFromPage, 403)
       }
       if (b.decision !== 'approve') {
         return back(a.redirectUri, {
@@ -414,8 +444,9 @@ export const oauthRoutes: Route[] = [
         .filter((k) => k.startsWith('brain_') && b[k] === 'on')
         .map((k) => k.slice(6))
       const perm = b.perm === 'write' ? 'write' : 'read'
+      const allBrains = b.all_brains === 'on'
       try {
-        const code = await issueCode(r.db, r.clock, a, who.accountId, { brainIds, perm })
+        const code = await issueCode(r.db, r.clock, a, who.accountId, { brainIds, perm, allBrains })
         return back(a.redirectUri, { code, state: a.state, iss: step.iss })
       } catch (err) {
         if (err instanceof OAuthError) return consentPage(r, who, a, q, err.description)

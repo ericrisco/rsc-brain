@@ -35,7 +35,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'oauth_grants',
     `id client_id client_name redirect_host account_id brain_ids perm refresh_hash epoch created_at last_used_at
-     expires_max revoked_at`,
+     expires_max revoked_at all_brains`,
   ),
   t(
     'credentials',
@@ -84,13 +84,15 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'pages',
     `id brain_id address type title summary body tags status superseded_by revision created_at updated_at protected
-     protected_by protected_at reviewed_revision ev_for ev_against ev_against_error ev_used ev_misleading`,
+     protected_by protected_at reviewed_revision agent_reviewed_revision agent_reviewed_by agent_reviewed_key
+     agent_reviewed_reason agent_reviewed_at ev_for ev_against ev_against_error ev_used ev_misleading`,
   ),
   t('page_addresses', 'brain_id address page_id created_at', 'brain_id address'),
   t(
     'page_revisions',
     `page_id revision address type title summary body tags status sources links kind author_id credential_id
-     proposal_id op_index corrected base_reviewed note created_at purged_by purged_at purged_reason reason`,
+     proposal_id op_index corrected base_reviewed note created_at purged_by purged_at purged_reason reason
+     restores`,
     'page_id revision',
   ),
   t('page_links', 'brain_id from_page kind to_page to_address', 'brain_id from_page kind to_address'),
@@ -140,7 +142,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_changes',
     `id brain_id log_id proposal_id actor_id credential_id key_name ref session_id created_at state decided_by
-     decided_at comment undo_log_id correction_id`,
+     decided_at comment undo_log_id correction_id agent_reviewed_by agent_reviewed_key agent_reviewed_reason
+     agent_reviewed_at`,
   ),
   t(
     'wiki_change_parts',

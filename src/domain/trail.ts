@@ -130,7 +130,7 @@ export async function trackPageRead(
   const { brain } = await inBrain(ctx, { slug })
   const row = await resolve(ctx.db, brain.id, address)
   if (row)
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: brain.id,
       kind: 'read',
       resultIds: [String(row.id)],
@@ -281,6 +281,11 @@ export async function readTrail(
 export async function foldTrail(db: Db, now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - TRAIL_DAYS * 86_400_000)
   return db.tx(async (tx) => {
+    // The brains before what is under them, as everyone (the order of locks: wiki/turn.ts).
+    await tx.query(
+      'SELECT 1 FROM brains WHERE id IN (SELECT brain_id FROM trail WHERE at < $1) ORDER BY id FOR KEY SHARE',
+      [cutoff],
+    )
     const old = await tx.query<{ id: string }>(
       'SELECT id FROM trail WHERE at < $1 ORDER BY id LIMIT 50000 FOR UPDATE SKIP LOCKED',
       [cutoff],

@@ -47,6 +47,7 @@ describe('the validator', () => {
         logo: null,
         setupRequired: false,
         canSendMail: true,
+        localOnly: false,
       }),
       [],
     )
@@ -203,6 +204,8 @@ describe('the fixture API', () => {
       logo: null,
       setupRequired: false,
       canSendMail: true,
+      // Set up at http://localhost: invitation links reach nobody else (e2e Alex F37).
+      localOnly: true,
     })
     assert.equal((await call('GET', '/v1/setup', { scenario: s.id })).status, 404)
     assert.equal((await call('GET', '/v1/branding/logo', { scenario: s.id })).status, 404)
@@ -1679,6 +1682,55 @@ describe('the fixture API', () => {
       ),
       'invalid_request',
     )
+  })
+
+  it('a contributor proposes a new page: a note first, then a proposal that cites it (e2e Alex F25)', async () => {
+    const member = fx.scenario('member')
+    const o = { scenario: member.id, cookie: 'rscb_session=fx.acc_ana' }
+    // Checked first: the only problem of a new page from the web is the source the note will give it.
+    const checked = await call('POST', '/v1/brains/growth/wiki/check', {
+      ...o,
+      body: {
+        ops: [{ op: 'create', address: 'onboarding', type: 'guide', title: 'Onboarding', sources: [] }],
+      },
+    })
+    assert.deepEqual(
+      (checked.body as { problems: { message: string }[] }).problems.map((p) =>
+        /cites no sources/.test(p.message),
+      ),
+      [true],
+    )
+    const note = await call('POST', '/v1/brains/growth/entries', {
+      ...o,
+      body: { type: 'note', title: 'Onboarding', content: 'How a new person starts.' },
+    })
+    assert.equal(note.status, 201)
+    const entryId = (note.body as { receipt: { entryId: string } }).receipt.entryId
+    const sent = await call('POST', '/v1/brains/growth/proposals', {
+      ...o,
+      body: {
+        title: 'New page: Onboarding',
+        reason: 'Written in the web.',
+        ops: [
+          {
+            op: 'create',
+            address: 'onboarding',
+            type: 'guide',
+            title: 'Onboarding',
+            summary: 'How a new person starts.',
+            body: 'How a new person starts.',
+            sources: [{ entryId }],
+          },
+        ],
+      },
+    })
+    assert.equal(sent.status, 201)
+    // A reader cannot write in that brain.
+    const reader = await call('POST', '/v1/brains/support/entries', {
+      ...o,
+      body: { type: 'note', title: 'x', content: 'y' },
+    })
+    assert.equal(reader.status, 403)
   })
 
   it('every operation the fixture answers was checked against the description', () => {

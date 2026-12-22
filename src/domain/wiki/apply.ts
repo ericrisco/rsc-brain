@@ -5,11 +5,12 @@
 import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, personInWeb } from '../context.ts'
+import { type Ctx, reviewedAsWritten } from '../context.ts'
 import { emit } from '../events.ts'
 import { currentEvidenceKey, noteWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
+import { wikiTurn } from './turn.ts'
 
 export class ApplyError extends AppError {
   constructor(index: number | undefined, message: string) {
@@ -152,8 +153,8 @@ export async function applyOps(
   items: ApplyItem[],
   meta: ApplyMeta,
 ): Promise<{ revised: Revised[]; pages: string[]; logId: string; before: PageBefore[] }> {
-  // One writer per brain's wiki at a time: approvals, direct edits and reverts queue here.
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brainId}`])
+  // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
+  await wikiTurn(db, brainId)
   const now = ctx.clock()
   const revised: Revised[] = []
   const touched = new Set<string>()
@@ -258,8 +259,9 @@ export async function applyOps(
       [brainId, from.id, kind, to.id],
     )
   }
-  // A revision of the page as it now stands: content, current sources and typed links.
-  const revise = async (it: ApplyItem, pageId: string, note?: string) => {
+  // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
+  // revision it puts back, for every operation that does (whose words they are is told from it: agent-reviews.ts).
+  const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
     const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
     const sources = await db.query(
       'SELECT entry_id, url, title FROM page_sources WHERE page_id = $1 ORDER BY entry_id NULLS LAST, url',
@@ -272,8 +274,9 @@ export async function applyOps(
     )
     await db.query(
       `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
-         kind, author_id, credential_id, proposal_id, op_index, corrected, base_reviewed, note, created_at, reason)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+         kind, author_id, credential_id, proposal_id, op_index, corrected, base_reviewed, note, created_at, reason,
+         restores)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [
         pageId,
         p.revision,
@@ -304,6 +307,7 @@ export async function applyOps(
         note ?? null,
         now,
         meta.kind === 'proposal' ? null : it.op.reason,
+        restores ?? null,
       ],
     )
     revised.push({
@@ -664,7 +668,7 @@ export async function applyOps(
             }
           }
           await setMentions({ id, address: String(o.addressBefore ?? row.address) }, String(was.body))
-          await revise(it, id, o.note)
+          await revise(it, id, o.note, Number(was.revision))
           break
         }
         case 'revert': {
@@ -723,7 +727,7 @@ export async function applyOps(
             )
           }
           await setMentions({ id: String(p.id), address: String(p.address) }, String(old.body))
-          await revise(it, String(p.id), `back to revision ${o.toRevision}`)
+          await revise(it, String(p.id), `back to revision ${o.toRevision}`, Number(old.revision))
           break
         }
       }
@@ -746,8 +750,9 @@ export async function applyOps(
     deferred.clear()
   }
 
-  // A person in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9).
-  if (personInWeb(ctx) && revised.length > 0)
+  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
+  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
+  if (revised.length > 0 && (await reviewedAsWritten(db, ctx, brainId)))
     await db.query('UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1)', [
       [...new Set(revised.map((r) => r.pageId))],
     ])

@@ -116,7 +116,7 @@ async function fillNearHash(db: Db): Promise<void> {
 export const STEPS: Step[] = [
   { id: '0018_redact_clients', run: redactStoredClients },
   { id: '0033_wiki_mode_notices', run: noticeWikiMode },
-  { id: '0037_near_hash', run: fillNearHash },
+  { id: '0042_near_hash', run: fillNearHash },
 ]
 
 export async function migrationFiles(dir: string): Promise<string[]> {
