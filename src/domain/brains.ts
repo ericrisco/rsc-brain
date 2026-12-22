@@ -7,6 +7,7 @@ import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { accountByEmail } from './accounts.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
+import { scrubBrainUse } from './curation.ts'
 import { inWeb } from './guards.ts'
 import { INVITATION_LOCK, invitationMail, sendInvitation, storeInvitation } from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
@@ -256,6 +257,7 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
       "UPDATE credentials SET revoked_at = coalesce(revoked_at, $2) WHERE kind = 'short' AND write_brain_id = $1",
       [row.id, ctx.clock()],
     )
+    await scrubBrainUse(db, row.id)
     await db.query('DELETE FROM brains WHERE id = $1', [row.id])
     await ok({ ...ctx, db }, 'brain.delete', row.id, slug)
   })

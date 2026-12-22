@@ -159,6 +159,14 @@ try {
     (b) => (b.page as { page: { id: string } }).page.id,
   )
   const pageId = (p.body.page as { page: { id: string } }).page.id
+  // Written again: the page stays when its first revision goes, and so does what agents said of it.
+  await call(
+    coraWeb,
+    'POST',
+    '/v1/brains/demo/wiki/changes',
+    { op: 'edit', address: 'contact', baseRevision: 1, body: 'Ask the desk for access.' },
+    () => 'written again',
+  )
   const s2 = (
     (
       await call(

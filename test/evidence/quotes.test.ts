@@ -4,7 +4,8 @@
 // title does not.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { quotes } from '../../src/domain/quotes.ts'
+import { quoter, quotes, type Text } from '../../src/domain/quotes.ts'
+import { steps } from '../helpers/steps.ts'
 
 const LONG = `${'The release train leaves every Tuesday at noon and nobody boards late. '.repeat(4)}The staging cluster for lynx was rebuilt in October with three nodes behind the old balancer. ${'Ask the platform team before you change anything in the balancer or its certificates. '.repeat(4)}`
 
@@ -78,5 +79,24 @@ describe('which notes quote a purged entry (review round 3, H-2)', () => {
     const nfc = 'Configuración del clúster'
     assert.ok(nfc.length >= 24)
     assert.ok(quotes(`see ${nfc.normalize('NFD')} now`, nfc, 'Short.'))
+  })
+
+  // A proposal can take thousands of corrections with it, in a brain with as many notes. Eight times as many of both take
+  // eight times the steps; a square would take sixty-four.
+  it('many texts and many notes: the work grows with them, never with their square', async () => {
+    const cost = (n: number) => {
+      const texts = Array.from(
+        { length: n },
+        (_, i): Text => [`Rule ${i}`, `The lynx number ${i} sleeps by the river until the snow is gone.`],
+      )
+      const notes = Array.from({ length: n }, (_, i) => `It said "Norm ${i}", and the badger ${i} was awake.`)
+      return steps(() => {
+        const quoted = quoter(texts)
+        assert.equal(notes.filter((x) => quoted(x)).length, 0)
+        assert.ok(quoted(`It said "Rule ${n - 1}".`))
+      })
+    }
+    const [one, many] = [await cost(100), await cost(800)]
+    assert.ok(many < one * 8 * 4, `100 take ${one} steps, 800 take ${many}`)
   })
 })
