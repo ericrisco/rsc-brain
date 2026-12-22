@@ -19,7 +19,14 @@ const WRITES = /^\s*(INSERT|UPDATE|DELETE|WITH[\s\S]*\b(INSERT|UPDATE|DELETE)\b)
 const NOTED =
   /^\s*(UPDATE credentials SET last_used_at|(INSERT INTO|UPDATE|DELETE FROM) (login_brakes|audit)\b)/i
 
-type Filling = { db: Pool; armed: boolean; filled: number; free(): Promise<void>; close(): Promise<void> }
+type Filling = {
+  db: Pool
+  armed: boolean
+  filled: number
+  fill(): Promise<void>
+  free(): Promise<void>
+  close(): Promise<void>
+}
 
 function filling(url: string): Filling {
   const pool = openPool(url, { max: CONNECTIONS, waitMs: 800, strict: true })
@@ -27,8 +34,8 @@ function filling(url: string): Filling {
   let held: Promise<unknown>[] = []
   const f = { armed: false, filled: 0 } as Filling
   // Every connection there is, each in a transaction of its own, until `free`.
-  const fill = async () => {
-    if (!f.armed || letGo.length) return
+  f.fill = async () => {
+    if (letGo.length) return
     f.filled += 1
     await Promise.all(
       Array.from(
@@ -46,6 +53,9 @@ function filling(url: string): Filling {
           }),
       ),
     )
+  }
+  const fill = async () => {
+    if (f.armed) await f.fill()
   }
   const saves = (sql: string) => WRITES.test(sql) && !NOTED.test(sql)
   // A transaction that saved something fills the pool when it is committed; a query of its own, when it is done.
@@ -242,6 +252,37 @@ describe('a change that was saved is answered as saved, with no connection left'
     )
     assert.equal(by.get('noa@example.com'), 'invited')
     assert.equal(by.get('ivo@example.com') === 'refused', (await hash()) === was, r.text)
+  })
+
+  it('one whose mail went, and then could not be taken over: refused, alone, and it stays as it was', async () => {
+    const theirs = await w.callWeb(web, 'POST', '/v1/invitations', {
+      emails: ['uma@example.com'],
+      brains: [{ slug: 'sv', role: 'reader' }],
+    })
+    assert.ok(theirs.status < 300, theirs.text)
+    const row = () => w.db.one("SELECT * FROM invitations WHERE email = 'uma@example.com'")
+    const was = await row()
+    w.beforeMail = async (m) => {
+      if (m.to === 'uma@example.com') await f.fill()
+    }
+    let r: Call
+    try {
+      r = await w.call(svc.key, 'POST', '/v1/brains/own/invitations', {
+        people: [
+          { email: 'uma@example.com', role: 'reader' },
+          { email: 'ada@example.com', role: 'reader' },
+        ],
+      })
+    } finally {
+      w.beforeMail = undefined
+      await f.free()
+    }
+    assert.equal(r.status, 201, r.text)
+    assert.deepEqual(r.body.invited, [
+      { email: 'uma@example.com', status: 'refused', reason: 'invitation_pending_elsewhere' },
+      { email: 'ada@example.com', status: 'invited' },
+    ])
+    assert.deepEqual(await row(), was)
   })
 
   it('people: a member, a service account, joining, bringing back, the second factor', async () => {

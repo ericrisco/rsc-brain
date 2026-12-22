@@ -123,12 +123,11 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
   it('two entries at once: always in the order of their ids, whoever takes them', async () => {
     // `high` is stored before `low`: read as they are stored, it would be the first one taken.
     const pair = async (): Promise<[high: string, low: string]> => {
-      let high = await entry()
-      for (;;) {
-        const next = await entry()
-        if (next < high) return [high, next]
-        high = next
-      }
+      const ids = [await entry(), await entry(), await entry(), await entry(), await entry()]
+      const rows = await w.db.query('SELECT id FROM entries WHERE id = ANY($1) ORDER BY ctid', [ids])
+      const stored = rows.map((r) => String(r.id))
+      const low = stored.findIndex((id, i) => i > 0 && id < String(stored[i - 1]))
+      return low < 0 ? pair() : [String(stored[low - 1]), String(stored[low])]
     }
     // Somebody has the lower one. The other waits for it with nothing in its hands: the higher one is still free.
     const waitsEmptyHanded = async (high: string, low: string, other: () => Promise<Call>) => {
