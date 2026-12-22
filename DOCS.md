@@ -492,10 +492,11 @@ moves it:
   its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
   unused; without it, nothing counts against.
 - **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
-  session was shown. Once per item and session (`409 already_rated`); an item never shown is `not_shown`.
+  session was shown. Once per item and session (`409 already_rated`); an item never shown, or forgotten or
+  purged since, is `not_shown`.
 - **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
-  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count. Each
-  item has caps per day, so repeating adds nothing.
+  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count (a page a
+  key writes with no session open is its own in all of them). Each item has caps per day, so repeating adds nothing.
 - **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, the
   punctuation of sentences and the marks of lists and Markdown go; numbers, versions and any other sign stay, and so
   does a question mark) is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another

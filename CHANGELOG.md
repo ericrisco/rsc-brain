@@ -16,7 +16,8 @@ forward.
   each item is accepted or refused on its own. With `used` (even `[]`), what was shown and not used counts as
   unused.
 - **Rating while working.** `mem_rate` and `POST /v1/brains/:slug/ratings` rate one item the session was shown as
-  useful or misleading (a misleading rating needs a note; secrets in it are struck out).
+  useful or misleading (a misleading rating needs a note; secrets in it are struck out). What was
+  forgotten since answers as what was never shown.
 - **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, the
   punctuation of sentences and the marks of lists and Markdown go (numbers, versions and any other sign stay: `-5` is
   not `+5`, nor `C#` `C++`), is absorbed: the existing entry counts one more repetition, and a reinforcement when it
@@ -30,7 +31,7 @@ forward.
   agents were shown they used, by type, by way in and by origin, week by week; sessions that closed without saying;
   the most used; what misled, with who said so and links to correct, edit or forget it; what lapses soon. Every entry
   and page shows how agents rated it (`GET /v1/brains/:slug/items/:id/evidence`: a curator sees every line and the
-  counts; anyone else only the lines of their own sessions).
+  counts; anyone else only the lines of their own sessions, and a short key only its own).
 - **Silence notice.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator
   of the brain is told, at most once a week, never in the brain's first 7 days.
 - **Runs and work for service clients.** A short key (`POST /v1/keys/short`) can carry the run it belongs to and its
