@@ -460,7 +460,9 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     change and the pages left wait again, until it is kept again. What a person kept stays seen by a person.
   - A curator can keep the change in the web too, and then its pages count as reviewed by a person; or undo it.
   - The audit (`wiki.keep`) and the activity name the key and its owner.
-  - Purging a proposal takes the reason away too, also from the undos of it an agent kept.
+  - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
+    a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
+    the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
     «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write

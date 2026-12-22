@@ -29,7 +29,14 @@ forward.
   either when its mark makes a stored reason or comment longer than it may be.
 - Reading a change whose text was purged no longer fails.
 - Purging a proposal now reaches the undos of its undos: their comments, their corrections, their lines in the log and
-  the activity, and why an agent kept them.
+  the activity, and why an agent kept them. The update also joins the undos made before it to their proposal. **If you
+  purged a proposal with an earlier version and its change had been undone more than once, purge it again**: v0.9 could
+  leave its title and the comments of those undos, and a second purge now takes them away.
+- A purge of a proposal takes away only the corrections its return and its undos wrote. One a person wrote by hand that
+  just names it among its references stays.
+- An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
+- Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
+- Importing a folder with a review date no database can keep says which page has it, instead of failing.
 - A decision refused because the proposal changed no longer names a forgotten source to a key of a contributor.
 - Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
   waits for the other.
