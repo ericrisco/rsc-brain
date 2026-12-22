@@ -3930,6 +3930,14 @@ dialog.search-dialog {
   grid-row: 1 / span 2;
 }
 
+.search-results .left-out {
+  margin-top: var(--space-4);
+}
+
+.search-results .left-out li {
+  margin-top: var(--space-2);
+}
+
 .search-results {
   display: grid;
   gap: 14px;

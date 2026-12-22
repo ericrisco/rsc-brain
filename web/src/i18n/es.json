@@ -1313,6 +1313,7 @@
     "Remove the filters": "Quitar los filtros",
     "Search all my brains": "Buscar en todos mis cerebros",
     "Show more results": "Mostrar más resultados",
+    "Left out": "Fuera de la lista",
     "Wiki page": "Página de la wiki",
     "Up and down arrows move between results; Enter opens one; Esc goes back.": "Las flechas arriba y abajo recorren los resultados; Intro abre uno; Esc vuelve.",
     "There is nothing to search yet": "Todavía no hay nada que buscar",
@@ -5759,6 +5760,19 @@
         {
           "from": "It may be in another brain: this search looked only in ⟦a0⟧.",
           "to": "Puede que esté en otro cerebro: esta búsqueda solo ha mirado en ⟦a0⟧."
+        }
+      ]
+    },
+    "search.leftOut": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 result is left out because it is no longer in force:",
+          "to": "1 resultado queda fuera porque ya no está en vigor:"
+        },
+        {
+          "from": "⟦a0⟧ results are left out because they are no longer in force. The best of them:",
+          "to": "⟦a0⟧ resultados quedan fuera porque ya no están en vigor. Los mejores:"
         }
       ]
     },

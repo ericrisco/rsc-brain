@@ -2657,6 +2657,12 @@ const english = {
     searchAll: 'Search all my brains',
     results: (n: number, more: boolean) => `${n === 1 ? '1 result' : `${n} results`}${more ? ' so far' : ''}`,
     more: 'Show more results',
+    leftOut: (n: number) =>
+      n === 1
+        ? '1 result is left out because it is no longer in force:'
+        : `${n} results are left out because they are no longer in force. The best of them:`,
+    leftOutList: 'Left out',
+    replacedBy: 'Replaced by',
     kind: { entry: 'Journal entry', page: 'Wiki page' } as Record<string, string>,
     in: (brain: string) => `in ${brain}`,
     hint: 'Results appear as you type. Up and down arrows move between results; Enter opens one; Esc goes back.',
