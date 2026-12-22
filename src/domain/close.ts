@@ -206,13 +206,24 @@ export async function snapshot(
       .map((m) => m.item_id),
   )
   const week = weekOf(dayIn(ctx.tz ?? 'UTC', closedAt))
-  for (const x of shown) {
-    if (written.has(x.id)) continue
-    const used = usedNow.includes(x.id) || atSave.has(x.id) || useful.has(x.id)
-    await db.query(
-      `INSERT INTO session_items (session_id, item_id, brain_id, item_kind, item_type, via, origin, used, closed_at, week)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-      [s.id, x.id, s.brain_id, x.kind, x.type, x.via, x.origin, used, closedAt, week],
-    )
-  }
+  const kept = shown.filter((x) => !written.has(x.id))
+  await db.query(
+    `INSERT INTO session_items (session_id, item_id, brain_id, item_kind, item_type, via, origin, used, closed_at, week)
+     SELECT $1, x.id, $2, x.kind, x.type, x.via, x.origin, x.used, $3, $4
+       FROM unnest($5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::boolean[])
+         AS x(id, kind, type, via, origin, used)
+     ON CONFLICT DO NOTHING`,
+    [
+      s.id,
+      s.brain_id,
+      closedAt,
+      week,
+      kept.map((x) => x.id),
+      kept.map((x) => x.kind),
+      kept.map((x) => x.type),
+      kept.map((x) => x.via),
+      kept.map((x) => x.origin),
+      kept.map((x) => usedNow.includes(x.id) || atSave.has(x.id) || useful.has(x.id)),
+    ],
+  )
 }
