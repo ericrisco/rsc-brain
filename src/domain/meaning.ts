@@ -436,9 +436,12 @@ export async function embedPending(
   secret?: string,
   batch = BATCH,
 ): Promise<number> {
-  const s = await meaningSettings(db)
-  const p = s.enabled && s.provider ? providers[s.provider] : undefined
-  if (!p || p.model !== s.model) return 0
+  // The settings first, also with nothing waiting: a provider that is missing here, or is not the one they say, is read
+  // again, and the next run goes on from there. Otherwise search stays unavailable until a restart.
+  const start = await accepted(db, providers, secret)
+  if (start === 'elsewhere') await applyStored(db, providers, secret)
+  if (typeof start === 'string') return 0
+  const p = start.provider
   let rows = await db.query<Row>(
     `SELECT x.kind, x.id, x.brain_id, x.text, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
        FROM (${EMBEDDABLE}) x
@@ -464,8 +467,6 @@ export async function embedPending(
   const send = rows.filter((r) => !excluded.has(String(r.brain_id)))
   if (send.length === 0) return 0
   const to = await accepted(db, providers, secret)
-  // The providers in use are not what the settings say: they are read again, and the next run goes on from there.
-  if (to === 'elsewhere') await applyStored(db, providers, secret)
   if (typeof to === 'string' || to.provider !== p) return 0
   let vecs: number[][]
   try {

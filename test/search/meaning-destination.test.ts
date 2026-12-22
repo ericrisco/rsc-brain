@@ -148,6 +148,18 @@ describe('text goes only where the warning was accepted for', { skip: skipPg }, 
     assert.deepEqual(b.got, [])
   })
 
+  it('a provider missing from memory, or another one there, is put right with nothing waiting to be sent', async () => {
+    while ((await works()) > 0);
+    for (const lose of [() => delete live.ollama, () => Object.assign(live, { ollama: ollama(b.url) })]) {
+      lose()
+      assert.equal((await search()).status, 'unavailable')
+      assert.equal(await works(), 0)
+      assert.equal(live.ollama?.url, a.url)
+      assert.equal((await search()).status, 'on')
+    }
+    assert.deepEqual(b.got, [])
+  })
+
   it('the warning is accepted for the address the settings say, not for one left in memory', async () => {
     live.ollama = ollama(b.url)
     await enableMeaning(ctx, { provider: 'ollama', accept: true })

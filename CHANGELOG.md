@@ -69,6 +69,8 @@ forward.
 - **Text goes to a provider of meaning search only where the warning was accepted for.** While the address or the key of the
   provider in use was being changed, some text could go to the new one before anyone accepted it. Where it sends is now
   compared with what was accepted right before every send.
+- Meaning search no longer stays unavailable until a restart when the server could not read its provider once.
+- Removing somebody while an app of theirs renews its access no longer fails now and then.
 - Importing a file made on purpose, small but with thousands of rows of one page, no longer stops the server while it is
   read.
 - Search no longer stays without its extensions (BM25, pgvector) until a restart when the server was busy the first time
