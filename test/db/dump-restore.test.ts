@@ -49,7 +49,7 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
       const r = await w.call(eric.key, 'POST', '/v1/brains/yt/entries', {
         type: 'fact',
         title: `Fact ${i}`,
-        content: `The canción number ${i} uses Louvain communities.`,
+        content: `The canción number ${i} uses Louvain communities. Rule 18/202${i}, dues sancions.`,
       })
       assert.equal(r.status, 201, r.text)
       const p = await w.callWeb(web, 'POST', '/v1/brains/yt/wiki/changes', {
@@ -58,7 +58,7 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
         type: 'topic',
         title: `Song ${i}`,
         summary: 'A song.',
-        body: `Canción ${i}: about Louvain.`,
+        body: `Canción ${i}: about Louvain. Rule 18/202${i}, dues sancions.`,
       })
       assert.equal(p.status, 201, p.text)
     }
@@ -109,6 +109,18 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
         "SELECT count(*)::int AS n FROM entries WHERE search @@ brain_query(ARRAY['louvain'], '{}', '{}')",
       )
       assert.equal(entries.rows[0].n, 3)
+      // Spec rsc-brain-search-at-scale, CA6: by number and in Catalan too, with every column as it was.
+      for (const table of ['pages', 'entries'])
+        for (const [q, n] of [
+          ['18/2022', 1],
+          ['sancio', 3],
+        ] as const) {
+          const r = await c.query(
+            `SELECT count(*)::int AS n FROM ${table} WHERE search @@ brain_query($1::text[], '{}', '{}')`,
+            [[q]],
+          )
+          assert.equal(r.rows[0].n, n, `${table} ${q}`)
+        }
       // Spec learning-memory (plan §3.1): the expiry of each type is a function of the schema, and it restores too.
       const days = await c.query("SELECT public.brain_entry_days('step', '{}') AS d")
       assert.equal(days.rows[0].d, 7)
