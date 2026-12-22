@@ -490,7 +490,8 @@ moves it:
 - **Closing** (`mem_session_summary`, `POST /v1/sessions/:id/summary`) takes `learnings` (up to 20 lessons, saved as
   entries), `used` (ids) and `misleading` (`{id, note}`). Empty lists are fine. Each item is accepted or refused on
   its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
-  unused; without it, nothing counts against.
+  unused; without it, nothing counts against. A use of an entry forgotten since is still accepted: it was used before
+  that, and the entry keeps its count if it comes back.
 - **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
   session was shown. Once per item and session (`409 already_rated`); an item never shown, or forgotten or
   purged since, is `not_shown`.
