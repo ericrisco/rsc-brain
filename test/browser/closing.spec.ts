@@ -113,6 +113,8 @@ test('Annex C 3: figures are never blank or "null", and an absent datum is a gre
 
 // Annex C 4: one red mark per object: a row, a card or a state carries at most one thing in the negative colour.
 test('Annex C 4: no row, card or state holds two red marks', async ({ page, context, baseURL }) => {
+  // Every screen twice, light and dark: on a busy machine that is more than the 30 s a test has.
+  test.setTimeout(120_000)
   await scenario(context, baseURL as string, 'signed-in')
   for (const theme of ['light', 'dark'])
     for (const row of ROWS.filter((r) => !r.preset)) {
