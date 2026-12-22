@@ -655,17 +655,26 @@ export async function startTotp(ctx: Ctx, secret: string | undefined, code?: unk
   return { secret: s, otpauthUrl: otpauthUrl(s, ctx.who.email ?? ctx.who.name, name) }
 }
 
+const nothingStarted = () => invalid('There is no second factor being set up.', 'Start it first.')
+
 export async function confirmTotp(ctx: Ctx, secret: string | undefined, code: unknown) {
   webOnly(ctx)
   const a = await ctx.db.one<Row>('SELECT totp_pending FROM accounts WHERE id = $1', [ctx.who.accountId])
-  if (!a?.totp_pending) throw invalid('There is no second factor being set up.', 'Start it first.')
+  if (!a?.totp_pending) throw nothingStarted()
   const step = checkTotp(openSeed(secret, String(a.totp_pending)), String(code ?? ''), ctx.clock(), null)
   if (step === null) throw invalid('The code is not right.', 'Type the 6 digits your app shows now.')
   await ctx.db.tx(async (db) => {
-    await db.query(
-      'UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2 WHERE id = $1',
-      [ctx.who.accountId, step],
+    // Only what was checked is turned on. A double click sends two: the second finds it on already.
+    const on = await db.one(
+      `UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2
+        WHERE id = $1 AND totp_pending = $3 RETURNING id`,
+      [ctx.who.accountId, step, a.totp_pending],
     )
+    if (!on) {
+      const now = await db.one<Row>('SELECT totp_secret FROM accounts WHERE id = $1', [ctx.who.accountId])
+      if (now?.totp_secret === a.totp_pending) return
+      throw nothingStarted()
+    }
     await audit(db, {
       at: ctx.clock(),
       actorId: ctx.who.accountId,

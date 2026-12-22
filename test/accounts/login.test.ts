@@ -6,7 +6,7 @@ import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { newReset } from '../../src/domain/login.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { outside, skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -372,5 +372,51 @@ describe('signing in', { skip: skipPg }, () => {
       hal.id,
     ])
     assert.equal(row?.detail, 'from 198.51.100.4')
+  })
+
+  // A double click on «Turn on» (closing security pass): both requests check the code before either saves it.
+  it('the second factor confirmed twice at once is on, and both say so; one started again meanwhile is not', async () => {
+    const zoe = await w.person('Zoe')
+    const web = await w.web(zoe.id)
+    const start = async () => String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const confirm = (secret: string) =>
+      w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    const stored = () =>
+      w.db.one('SELECT totp_secret AS on, totp_pending AS pending FROM accounts WHERE id = $1', [zoe.id])
+    // Whoever holds the account lets both read, and neither save, until it ends.
+    const held = async <T>(sql: string, send: () => Promise<T>, p: unknown[] = []): Promise<T> => {
+      let going: Promise<T> | undefined
+      await w.db.tx(async (tx) => {
+        await tx.query(sql, [zoe.id, ...p])
+        going = outside(send)
+        going.catch(() => {})
+        await new Promise((r) => setTimeout(r, 300))
+      })
+      return going as Promise<T>
+    }
+    const lock = 'SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE'
+    const secret = await start()
+    const both = await held(lock, () => Promise.all([confirm(secret), confirm(secret)]))
+    assert.deepEqual(
+      both.map((r) => [r.status, r.body]),
+      Array(2).fill([200, { enabled: true }]),
+    )
+    const now = await stored()
+    assert.ok(now?.on, 'the second factor is on')
+    assert.equal(now?.pending, null)
+    const lines = await w.db.one(
+      "SELECT count(*)::int AS n FROM audit WHERE action = 'auth.totp_on' AND actor_id = $1",
+      [zoe.id],
+    )
+    assert.equal(lines?.n, 1)
+
+    // Set up again: another code was asked for before this one was saved, so this one turns nothing on.
+    await w.db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [zoe.id])
+    const first = await start()
+    const late = await held('UPDATE accounts SET totp_pending = $2 WHERE id = $1', () => confirm(first), [
+      now?.on,
+    ])
+    assert.deepEqual([late.status, late.body.error?.code], [400, 'invalid_request'], late.text)
+    assert.deepEqual({ ...(await stored()) }, { on: null, pending: now?.on })
   })
 })
