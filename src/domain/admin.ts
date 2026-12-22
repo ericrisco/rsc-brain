@@ -184,7 +184,12 @@ export async function removeAccount(ctx: Ctx, id: string) {
         WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.id FOR UPDATE OF b`,
       [id],
     )
-    const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
+    // Its row, not its id: a connection of its being refreshed may still make its key, which names the account, and is then
+    // ended here with the rest. Waiting for each other, one of the two would fail.
+    const a = await db.one<Row>(
+      "SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
+      [id],
+    )
     if (!a) throw notFound('account')
     if (a.status === 'removed') return { removed: true, keysRevoked: 0, brainsWithoutCurator: [] }
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()

@@ -315,6 +315,10 @@ describe('one order for the keys and apps of a person, and for brains', {
     const keys = (id: string) => free('credentials', `account_id = '${id}' AND kind <> 'web'`)
     const a = await setUp('Ana')
     await waits(has(a.grant), keys(a.id), () => w.callWeb(web, 'POST', `/v1/admin/accounts/${a.id}/remove`))
+    // Refreshing a connection has it, and then makes a key of the person: a row that names the account.
+    const d = await setUp('Dora')
+    const names = `SELECT 1 FROM accounts WHERE id = '${d.id}' FOR KEY SHARE NOWAIT`
+    await waits(has(d.grant), names, () => w.callWeb(web, 'POST', `/v1/admin/accounts/${d.id}/remove`))
     const b = await setUp('Bea')
     await waits(has(b.grant), keys(b.id), () => w.callWeb(b.web, 'POST', '/v1/me/revoke-all'))
     const c = await setUp('Cata')
