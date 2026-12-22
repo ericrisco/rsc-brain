@@ -2,7 +2,8 @@
 //   S3 a short key reads the facts and the declarations of its own credential, not those of the other short keys of its
 //      service, the ones of its run included (plan §11.2.8).
 //   S4 why a lesson was rejected never repeats a secret written as its type: the answer is kept for retries.
-//   S5 a page a key wrote with no session of its own open is written by that key: none of its sessions gives it evidence.
+//   S5 a page a key wrote with no session of its own open is written by that key: none of its sessions of that
+//      day gives it evidence.
 //   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
 //   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
 //   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
@@ -173,7 +174,7 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     await see(con.key, gone, t)
     assert.equal((await rate(con.key, { item: gone, verdict: 'useful', session: t })).status, 201)
   })
-  it('S5: a page written with no session open is the key’s: it gives it no evidence, in no session of it', async () => {
+  it('S5: a page written with no session open is the key’s: it gives it no evidence, in no session of it that day', async () => {
     const write = async (key: string, address: string) => {
       const r = await w.call(key, 'POST', `${B}/proposals`, {
         title: address,
@@ -232,6 +233,14 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     assert.deepEqual((byRun.body.closed as { used: Json[] }).used, [
       { id: ofRun, status: 'no_evidence', reason: own },
     ])
+    // Another day it is a page like any other, as one written in a session is for the next (the hand count of the test brain).
+    w.advance(DAY)
+    const next = await open(dan.key)
+    await read(dan.key, 'own-two', next)
+    assert.equal(
+      (await rate(dan.key, { item: two, verdict: 'useful', session: next })).body.evidence,
+      'counted',
+    )
     // Anyone else counts, and so does a later session of a key that wrote it in one it had opened.
     const others = await open(con.key)
     await read(con.key, 'own-one', others)
