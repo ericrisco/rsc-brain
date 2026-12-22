@@ -308,16 +308,24 @@ describe('signing in', { skip: skipPg }, () => {
     assert.deepEqual(await seq('ghost@example.com'), await seq(real))
   })
 
-  it('review: replacing a second factor needs its current code', async () => {
+  it('review: replacing a second factor needs its current code, and uses it', async () => {
     const gus = await w.person('Gus')
+    await setPassword(gus.id)
     const web = await w.web(gus.id)
     const s1 = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
     await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(s1, stepOf(w.now)) })
     const swap = await w.callWeb(web, 'POST', '/v1/me/totp')
     assert.equal(swap.status, 400)
     w.advance(30_000)
-    const ok = await w.callWeb(web, 'POST', '/v1/me/totp', { code: totpAt(s1, stepOf(w.now)) })
+    const code = totpAt(s1, stepOf(w.now))
+    const ok = await w.callWeb(web, 'POST', '/v1/me/totp', { code })
     assert.equal(ok.status, 200, ok.text)
+    // The first one is still on until the new one is confirmed: that code does not open it again.
+    const again = await w.callWeb(web, 'POST', '/v1/me/totp', { code })
+    assert.equal(again.status, 400, again.text)
+    const signIn = await login(await emailOf(gus.id), PW, { code })
+    assert.deepEqual([signIn.status, signIn.body.error?.code], [401, 'bad_code'])
+    await w.db.query('DELETE FROM login_brakes')
   })
 
   it('what could not be done does not use up the code of the second factor; what was done does, for good', async () => {
