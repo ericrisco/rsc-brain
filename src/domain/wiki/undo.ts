@@ -15,6 +15,7 @@ import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, personInWeb } from '../context.ts'
+import { reviewsStandAgain } from './agent-reviews.ts'
 import { type ApplyItem, applyOps, type RestoreOp } from './apply.ts'
 import {
   afterState,
@@ -27,6 +28,7 @@ import {
 } from './changes.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
 import { dependencies } from './review.ts'
+import { takeWikiTurn } from './turn.ts'
 import { hasPermission } from './writers.ts'
 
 export type UndoInput = { parts?: number[]; comment?: string; overwrite?: string[]; requestKey?: string }
@@ -91,6 +93,8 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const answer = (s: Exclude<Stored, { alreadyUndone: true }>) => answerOf(db, s)
+    // The conflict check and the restore see the same pages.
+    await takeWikiTurn(c, 'change', id)
     const { row, brain, role } = await changeOf(c, id, true)
     // A curator in the web, or a key a curator let write to the wiki (asked inside, so a revoke counts at once).
     const byKey = !personInWeb(c)
@@ -141,8 +145,6 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
       await keep(s)
       return 'alreadyUndone' in s ? s : answer(s)
     }
-    // One writer of the brain's wiki at a time: the conflict check and the restore see the same pages.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
     if (row.state === 'undone') return done({ alreadyUndone: true })
     const parts = await partsOf(db, row)
     const numbers = parts.map((p) => p.part)
@@ -425,9 +427,15 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     // The parts of the proposal: those undone, and those still waiting that need one of them (review round 1, U3).
     const discarded = row.proposal_id ? await discardWith(c, String(row.proposal_id), todo) : []
     const all = parts.filter((p) => p.state === 'applied').length === restore.length
+    // The proposal it comes from, through however many undos: the log, the activity and the revisions name it, so
+    // purging the proposal reaches them all.
+    const root =
+      row.proposal_id ??
+      (await db.one('SELECT proposal_id FROM wiki_log WHERE id = $1', [row.log_id]))?.proposal_id ??
+      null
     const applied = await applyOps(c, db, brain.id, items, {
       kind: 'undo',
-      ...(row.proposal_id ? { proposalId: String(row.proposal_id) } : {}),
+      ...(root === null ? {} : { proposalId: String(root) }),
       summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
       reason: comment ?? '',
     })
@@ -455,6 +463,8 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         applied.logId,
       ],
     )
+    // What stays of it waits again: an agent's review does not stand on what waits.
+    await reviewsStandAgain(db, id)
     // The log line of the undo belongs to this change; a key's undo is itself a change to review (plan §2.4).
     if (byKey)
       await recordChange(db, c, {

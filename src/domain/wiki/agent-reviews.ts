@@ -48,23 +48,58 @@ export async function markAgentReviewed(db: Db, changeId: string): Promise<void>
   )
 }
 
+// After an undo: a change partly undone waits again, and an agent's review does not stand on a change that waits. The
+// pages it left take the last review that still stands, or none. What a person saw stays seen: the one who undoes in
+// part has the change in front of them.
+export async function reviewsStandAgain(db: Db, changeId: string): Promise<void> {
+  await db.query(
+    `UPDATE pages p SET agent_reviewed_revision = 0, agent_reviewed_by = NULL, agent_reviewed_key = NULL,
+            agent_reviewed_reason = NULL, agent_reviewed_at = NULL
+      WHERE p.id IN (SELECT page_id FROM wiki_change_parts WHERE change_id = $1)
+        AND EXISTS (
+          SELECT 1 FROM wiki_change_parts y JOIN wiki_changes w ON w.id = y.change_id
+           WHERE y.page_id = p.id AND y.state = 'applied' AND w.state = ANY($2)
+             AND y.revision_after > p.reviewed_revision AND y.revision_after <= p.agent_reviewed_revision)`,
+    [changeId, [...AWAITING]],
+  )
+  await markAgentReviewed(db, changeId)
+}
+
+// A person reviewed the page up to this revision: they kept the change that left it, or wrote it in the web as a
+// curator (which records no change).
+const personReviewed = (page: string, revision: string) =>
+  `(EXISTS (SELECT 1 FROM pages g WHERE g.id = ${page} AND g.reviewed_revision >= ${revision})
+    AND (EXISTS (SELECT 1 FROM wiki_change_parts k JOIN wiki_changes h ON h.id = k.change_id
+                  WHERE k.page_id = ${page} AND k.revision_after = ${revision} AND k.state = 'applied' AND h.state = 'kept')
+      OR NOT EXISTS (SELECT 1 FROM wiki_change_parts k WHERE k.page_id = ${page}
+                      AND ${revision} > coalesce(k.revision_before, 0) AND ${revision} <= k.revision_after)))`
+
 // The accounts behind a change: whoever applied it (and corrected it, when it was decided with corrections) and whoever
-// wrote its proposal. An undo puts words back: whoever is behind the revision it put back counts too, through as many
-// undos as there were (not the proposal it undid, which its revisions name). The person a service ran a job for is not
-// its author: the service is.
+// wrote its proposal. When it puts an earlier revision back, with an undo, a revert or whatever else (what a revision
+// restores is written with it: apply.ts), the words are not theirs: whoever wrote that revision counts too, and every
+// one under it back to the last a person reviewed, through as many times as they were put back. The person a service
+// ran a job for is not its author: the service is.
 export async function accountsBehind(db: Db, changeId: string): Promise<Set<string>> {
   const rows = await db.query<{ id: string | null }>(
     `WITH RECURSIVE words AS (
-       SELECT page_id, revision_after AS revision FROM wiki_change_parts WHERE change_id = $1
+       SELECT r.page_id, r.restores AS revision
+         FROM wiki_change_parts x JOIN page_revisions r ON r.page_id = x.page_id
+          AND r.revision > coalesce(x.revision_before, 0) AND r.revision <= x.revision_after
+        WHERE x.change_id = $1 AND r.restores IS NOT NULL
        UNION
-       SELECT o.page_id, o.revision_before FROM words
-         JOIN wiki_change_parts o ON o.page_id = words.page_id AND o.undo_revision = words.revision
-        WHERE o.revision_before IS NOT NULL),
+       SELECT w.page_id, n.revision
+         FROM words w JOIN page_revisions r ON r.page_id = w.page_id AND r.revision = w.revision
+         CROSS JOIN LATERAL (
+           SELECT r.restores AS revision WHERE r.restores IS NOT NULL
+           UNION ALL
+           SELECT r.revision - 1 WHERE r.revision > 1 AND NOT ${personReviewed('r.page_id', 'r.revision')}
+             AND NOT ${personReviewed('r.page_id', '(r.revision - 1)')}) n),
      made AS (
        SELECT actor_id, proposal_id FROM wiki_changes WHERE id = $1
        UNION
+       -- An undo names the proposal it undid, which is not where its words come from.
        SELECT r.author_id, CASE WHEN r.kind <> 'undo' THEN r.proposal_id END
-         FROM words JOIN page_revisions r ON r.page_id = words.page_id AND r.revision = words.revision)
+         FROM words w JOIN page_revisions r ON r.page_id = w.page_id AND r.revision = w.revision)
      SELECT DISTINCT unnest(ARRAY[m.actor_id, p.author_id]) AS id
        FROM made m LEFT JOIN proposals p ON p.id = m.proposal_id`,
     [changeId],

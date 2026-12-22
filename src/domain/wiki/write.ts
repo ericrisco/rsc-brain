@@ -13,6 +13,7 @@ import { type Checked, checkChange, checksNow } from './coherence.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
 import { knownAddresses, type ProposalInput, problemsOf, readPackage } from './proposals.ts'
+import { takeWikiTurn } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: string }
@@ -54,6 +55,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
   }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    await takeWikiTurn(c, 'slug', slug)
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await mayWriteWiki(c, brain, role)
     // Same key, same request: the same receipt. Two retries racing are serialised here (as the journal does).
@@ -105,9 +107,8 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
     }
     const ops = pkg.ops as Op[]
     // An edit goes against the revision the agent read: if the page moved on, nothing is written (CA6). Checked
-    // under the brain's wiki lock, the one the writer of pages takes (re-entered there), so a write racing on the
+    // in the wiki's turn (turn.ts), so a write racing on the
     // same revision waits, then sees the page moved and gets page_changed with it, not a failure to apply.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
     const known = await knownAddresses(db, brain.id, ops)
     for (const o of ops) {
       if (o.op !== 'edit' || o.baseRevision === undefined) continue

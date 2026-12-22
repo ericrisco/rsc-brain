@@ -18,6 +18,7 @@ import { recordChange, teach } from './changes.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
 import { buildReview, dependencies, fingerprint, type Review, wikiPurges } from './review.ts'
+import { takeWikiTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A key without the permission: approval stays the web's (spec B2 CA9), or comes with the permission (v0.7 CA5).
@@ -49,6 +50,7 @@ async function load(
   curator: boolean
   byKey: ByKey | null
 }> {
+  if (lock) await takeWikiTurn(ctx, 'proposal', id)
   const row = await ctx.db.one(`SELECT * FROM proposals WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])
   if (!row) throw notFound('proposal')
   const { brain, role } = await inBrain(ctx, { id: String(row.brain_id) }, lock ? 'share' : null).catch(
@@ -139,8 +141,9 @@ export async function reviewProposal(ctx: Ctx, id: string): Promise<Review & { c
   return { ...(await buildReview(ctx, row, curator)), canDecide }
 }
 
-// Only a pending proposal is decided, and only in the version the curator saw.
-async function stillAsSeen(ctx: Ctx, row: Row, seen: string): Promise<ProposalOp[]> {
+// Only a pending proposal is decided, and only in the version whoever decides saw. The new version comes back as they may
+// read it: `curator` is their role, not that of the decision.
+async function stillAsSeen(ctx: Ctx, row: Row, seen: string, curator: boolean): Promise<ProposalOp[]> {
   if (row.status === 'superseded') {
     const err = conflict(
       'proposal_changed',
@@ -172,7 +175,7 @@ async function stillAsSeen(ctx: Ctx, row: Row, seen: string): Promise<ProposalOp
       'The proposal changed while you were looking at it; nothing was applied.',
       'Review it again (the new version is in "current").',
     )
-    err.current = await buildReview(ctx, row, true)
+    err.current = await buildReview(ctx, row, curator)
     throw err
   }
   return ops
@@ -311,7 +314,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
   let failure: ApplyError | null = null
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey } = await load(c, id, true)
+    const { row, brainId, byKey, curator } = await load(c, id, true)
     const { again, keep } = await once(c, input.requestKey, [
       'approve',
       id,
@@ -322,7 +325,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       input.baseReviewed ?? null,
     ])
     if (again) return again
-    const ops = await stillAsSeen(c, row, input.fingerprint)
+    const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const every = ops.map((o) => o.index)
     // Only the parts that wait are decided: «all» and «the rest» are those (spec learning-memory A1, plan §2.5).
     const all = ops.filter((o) => o.status === 'pending').map((o) => o.index)
@@ -547,10 +550,10 @@ export async function returnProposal(
   checkRequestKey(input.requestKey)
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { row, brainId, byKey } = await load(c, id, true)
+    const { row, brainId, byKey, curator } = await load(c, id, true)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
-    const ops = await stillAsSeen(c, row, input.fingerprint)
+    const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const now = ctx.clock()
     // Only what waits goes back; parts applied at once stay applied (spec learning-memory A1).
     await db.query(

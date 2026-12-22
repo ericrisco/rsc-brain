@@ -15,6 +15,7 @@ import { emit } from '../events.ts'
 import { accountsBehind, markAgentReviewed } from './agent-reviews.ts'
 import { type ChangeView, changeDetail, changeFingerprint, changeOf, viewOfChange } from './changes.ts'
 import { WIKI_LIMITS } from './model.ts'
+import { takeWikiTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 export type KeepInput = { fingerprint?: string; reason?: string; requestKey?: string }
@@ -23,12 +24,13 @@ export type Kept = { change: ChangeView }
 export async function keepChange(ctx: Ctx, id: string, input: KeepInput = {}): Promise<Kept> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    // What is checked is what is marked.
+    await takeWikiTurn(c, 'change', id)
     const { row, brain, role } = await changeOf(c, id, true)
     if (!personInWeb(c)) return keepWithKey(c, row, brain, role, input)
     await allow(c, 'wiki.decide', { role: role as 'curator', brainStatus: brain.status }, brain.id)
     if (row.state === 'undone') throw alreadyUndone()
     if (row.state !== 'kept') {
-      await wikiTurn(c, brain)
       await db.query(
         `UPDATE pages p SET reviewed_revision = greatest(p.reviewed_revision, x.revision_after)
            FROM wiki_change_parts x WHERE x.change_id = $1 AND x.state = 'applied' AND p.id = x.page_id`,
@@ -48,10 +50,6 @@ export async function keepChange(ctx: Ctx, id: string, input: KeepInput = {}): P
 const alreadyUndone = () =>
   conflict('already_undone', 'This change was undone; there is nothing to keep.', 'Nothing to do.')
 
-// One writer of the brain's wiki at a time: what is checked is what is marked.
-const wikiTurn = (ctx: Ctx, brain: Brain) =>
-  ctx.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
-
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
 async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input: KeepInput): Promise<Kept> {
@@ -70,7 +68,7 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
     throw new AppError(
       403,
       'own_change',
-      'This change was made or proposed by your own account: another account reviews it.',
+      'This change was made or proposed by your own account, or puts back words of it: another account reviews it.',
       'Leave it for a curator in the web, or for a key of another account. You can still undo it.',
     )
   const reason = redact((input.reason ?? '').trim()).text
@@ -103,7 +101,6 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
       )
     if (seen) return { change: await viewOfChange(db, id) }
   }
-  await wikiTurn(ctx, brain)
   if (row.state === 'undone') throw alreadyUndone()
   if (row.state === 'kept' || row.state === 'kept_by_agent') {
     const err = conflict(
@@ -134,11 +131,16 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
   const change = await viewOfChange(db, id)
   const owner = change.agentReview?.account.name ?? 'someone'
   await ok(ctx, 'wiki.keep', brain.id, id, `with the key ${name} of ${owner}`)
+  // The proposal it comes from, also for an undo: a purge of it takes this line away.
+  const from = await db.one<{ id: string | null }>('SELECT proposal_id AS id FROM wiki_log WHERE id = $1', [
+    row.log_id,
+  ])
   await emit(db, ctx, {
     brainId: brain.id,
     kind: 'wiki.changed',
-    targetId: change.proposalId,
-    label: `Kept by ${owner} with the key ${name}: ${change.title}`,
+    targetId: change.proposalId ?? from?.id ?? null,
+    // The name in quotes, as JSON: it may hold a colon, and what follows it is the title.
+    label: `Kept by ${owner} with the key ${JSON.stringify(name.slice(0, 80))}: ${change.title}`,
   })
   if (key !== null)
     await db.query(

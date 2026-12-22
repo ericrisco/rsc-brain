@@ -86,7 +86,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'page_revisions',
     `page_id revision address type title summary body tags status sources links kind author_id credential_id
-     proposal_id op_index corrected base_reviewed note created_at purged_by purged_at purged_reason reason`,
+     proposal_id op_index corrected base_reviewed note created_at purged_by purged_at purged_reason reason
+     restores`,
     'page_id revision',
   ),
   t('page_links', 'brain_id from_page kind to_page to_address', 'brain_id from_page kind to_address'),

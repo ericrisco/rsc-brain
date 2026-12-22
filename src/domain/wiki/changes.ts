@@ -450,7 +450,7 @@ export async function viewOfChange(db: Db, id: string): Promise<ChangeView> {
 }
 
 // Everything that, if it changed, changes what is kept: the state of the change and of its parts, each page as it is now
-// (its revision, addresses, status and links out) and the purges of the wiki. A link into a page from elsewhere is a
+// (its revision, addresses, status and links out), the purges of the wiki and that of its proposal. A link into a page from elsewhere is a
 // change of the page it comes from, not of this one.
 export async function changeFingerprint(db: Db, row: Row): Promise<string> {
   const now = await db.one<{ state: string }>('SELECT state FROM wiki_changes WHERE id = $1', [row.id])
@@ -463,8 +463,14 @@ export async function changeFingerprint(db: Db, row: Row): Promise<string> {
   for (const x of parts)
     seen.push([x.part, x.state, x.page_id, x.revision, x.address, await afterState(db, String(x.page_id))])
   const purges = await wikiPurges(db, String(row.brain_id))
+  // What it says of itself, which a purge of the proposal it comes from takes away.
+  const said = await db.one(
+    `SELECT l.summary, l.reason, p.title, p.purged_at FROM wiki_log l
+       LEFT JOIN proposals p ON p.id = coalesce($2, l.proposal_id) WHERE l.id = $1`,
+    [row.log_id, row.proposal_id],
+  )
   return createHash('sha256')
-    .update(JSON.stringify({ id: row.id, state: now?.state, purges, parts: seen }))
+    .update(JSON.stringify({ id: row.id, state: now?.state, purges, said, parts: seen }))
     .digest('hex')
 }
 

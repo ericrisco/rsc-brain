@@ -1,7 +1,7 @@
 // Migration 0001 enforces its own rules, so no code path can store an account or key that breaks them.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { migrate } from '../../src/db/migrate.ts'
+import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 
 describe('schema 0001 constraints', { skip: skipPg }, () => {
@@ -238,5 +238,77 @@ describe('schema 0037: an agent’s review', { skip: skipPg }, () => {
     )
     await t.db.query("UPDATE wiki_changes SET state = 'kept' WHERE id = 'chg_1'")
     await rejects("UPDATE wiki_changes SET agent_reviewed_reason = repeat('x', 2601) WHERE id = 'chg_1'")
+  })
+})
+
+// Migration 0039 (spec rsc-brain-agent-review, CA3): a revision that puts an earlier one back says which, also those
+// written before the column was there, told from what a revert and an undo left written then.
+describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () => {
+  let t: TestDb
+  const now = new Date('2026-12-22T10:00:00Z')
+  before(async () => {
+    t = await freshDatabase()
+    const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
+    const until = [...files, ...STEPS.map((x) => x.id)].filter((id) => id < '0039').sort()
+    await migrate(t.db, MIGRATIONS_DIR, { until })
+    const q = (sql: string) => t.db.query(sql, [now])
+    await q(
+      "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', $1)",
+    )
+    await q(
+      "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', $1, $1)",
+    )
+    await q(
+      "INSERT INTO pages (id, brain_id, address, type, title, revision, created_at, updated_at) VALUES ('pg_a', 'brn_a', 'a', 'topic', 'A', 6, $1, $1)",
+    )
+    for (const [n, kind, note] of [
+      [1, 'direct', null],
+      [2, 'write', null],
+      [3, 'undo', 'undo of change chg_1'],
+      [4, 'revert', 'back to revision 2'],
+      [5, 'direct', 'back to revision 99'],
+      [6, 'undo', 'undo of change chg_2'],
+    ] as const)
+      await t.db.query(
+        `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
+           kind, author_id, credential_id, note, created_at)
+         VALUES ('pg_a', $1, 'a', 'topic', 'A', '', '', '{}', 'current', '[]', '[]', $2, 'acc_p', 'crd_x', $3, $4)`,
+        [n, kind, note, now],
+      )
+    for (const [i, before, after, undone, created] of [
+      [1, 1, 2, 3, false],
+      // A page it created is retired by its undo: nothing earlier comes back.
+      [2, null, 5, 6, true],
+    ] as const) {
+      await q(
+        `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary) VALUES ('wlg_${i}', 'brn_a', $1, 'acc_p', 'write', 'W')`,
+      )
+      await q(
+        `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, created_at)
+         VALUES ('chg_${i}', 'brn_a', 'wlg_${i}', 'acc_p', 'crd_x', $1)`,
+      )
+      await t.db.query(
+        `INSERT INTO wiki_change_parts (change_id, part, page_id, created, revision_before, revision_after, address_after,
+           undo_revision) VALUES ($1, 0, 'pg_a', $2, $3, $4, 'a', $5)`,
+        [`chg_${i}`, created, before, after, undone],
+      )
+    }
+    await migrate(t.db)
+  })
+  after(async () => t.drop())
+
+  it('those of before say it too; what puts nothing back says nothing', async () => {
+    const r = await t.db.query('SELECT revision, restores FROM page_revisions ORDER BY revision')
+    assert.deepEqual(
+      r.map((x) => x.restores),
+      [null, null, 1, 2, null, null],
+    )
+  })
+
+  it('it is always an earlier one', async () => {
+    for (const n of [0, 6, 7])
+      await assert.rejects(() =>
+        t.db.query('UPDATE page_revisions SET restores = $1 WHERE revision = 6', [n]),
+      )
   })
 })

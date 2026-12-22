@@ -534,7 +534,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_keep',
     title: 'Keep a change',
     description:
-      'Reviews a change of «Review later» as good, when a curator gave your key the permission to write to the wiki: it leaves the queue and its pages say an agent reviewed them, with your reason; never that a person did. Read it first (brain_changes with its "id"), check it against its sources and the pages around it, and send its "fingerprint" with a "reason". Leave what you are not sure of for a person, or undo it (brain_undo; parts too, before keeping the rest). Refused: a change made or proposed by your own account, through any key (own_change); one that is not as you read it (change_changed, with what is there now: read it again).',
+      'Reviews a change of «Review later» as good, when a curator gave your key the permission to write to the wiki: it leaves the queue and its pages say an agent reviewed them, with your reason; never that a person did. Read it first (brain_changes with its "id"), check it against its sources and the pages around it, and send its "fingerprint" with a "reason". Leave what you are not sure of for a person, or undo it (brain_undo; parts too, before keeping the rest). Refused: a change made or proposed by your own account, through any key, or that puts back text of it (own_change); one that is not as you read it (change_changed, with what is there now: read it again).',
     inputSchema: obj(
       {
         id: str('The change id (chg_…).'),

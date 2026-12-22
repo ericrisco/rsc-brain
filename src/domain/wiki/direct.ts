@@ -21,6 +21,7 @@ import {
 } from './pages.ts'
 import { problemsOf } from './proposals.ts'
 import { webOnly } from './review.ts'
+import { takeWikiTurn } from './turn.ts'
 
 export async function directChange(
   ctx: Ctx,
@@ -31,6 +32,7 @@ export async function directChange(
   const op = readOp(raw, 0, problems)
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    await takeWikiTurn(c, 'slug', slug)
     const { brain, role } = await inBrain(c, { slug }, 'share')
     webOnly(c)
     await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)

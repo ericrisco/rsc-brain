@@ -19,6 +19,7 @@ import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { mentionsOf, nearlySame, type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { getPage, settingsOf, type WikiPage } from './pages.ts'
 import { classify, type Facts, type Held, type HoldReason, holdDetail, type Returned } from './parts.ts'
+import { takeWikiTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 export const OLD_AFTER_MS = 30 * 24 * 60 * 60 * 1000
@@ -548,6 +549,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
   }
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    await takeWikiTurn(c, 'slug', slug)
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await allow(c, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
     // Same key, same request: the same receipt (CA-A11). Two retries racing are serialised here, as a write's are.
@@ -585,9 +587,8 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
         return { brain, again: seen.receipt as Stored, answer: null, notify: 0 }
       }
     }
-    // The wiki's lock before anything is checked or classified (plan §8.3 M1): two proposals on the same revision are
-    // serialised, and the second sees the page the first left (CA-A20).
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
+    // In the wiki's turn since the start (plan §8.3 M1): two proposals on the same revision are serialised, and the
+    // second sees the page the first left (CA-A20).
     const good = ops.filter((o): o is Op => o !== null)
     problems.push(...(await problemsOf(db, brain.id, ops, collected)))
     let replaced: Row | undefined
@@ -952,6 +953,7 @@ export async function listProposals(
 export async function withdrawProposal(ctx: Ctx, id: string): Promise<Proposal> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
+    await takeWikiTurn(c, 'proposal', id)
     const { row } = await loadProposal(c, id, true)
     // Withdrawing is a write: the same bar as proposing (a read-only key or an archived brain cannot).
     const { brain, role } = await inBrain(c, { id: String(row.brain_id) }, 'share')
