@@ -65,6 +65,7 @@ forward.
   same for changing the password, downloading the installation key and reconnecting RSC Factory. Restoring a copy cannot
   be done together with the code: if the server is too busy then, the answer says that the code was used and to wait for
   the next.
+- After the wait for five wrong tries, typing the password first and the code after it no longer starts another wait.
 - **Text goes to a provider of meaning search only where the warning was accepted for.** While the address or the key of the
   provider in use was being changed, some text could go to the new one before anyone accepted it. Where it sends is now
   compared with what was accepted right before every send.

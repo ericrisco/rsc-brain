@@ -50,9 +50,11 @@ function braked(until: Date, now: Date, how = SIGN_IN_WAIT): AppError {
 }
 
 // Counts one attempt for this email before anything is checked, in one statement: attempts sent at
-// once each take their turn, and once the count reaches five the email waits. Returns the wait if the
-// email is already waiting (nothing is counted then). Unknown emails are counted the same way.
-async function attempt(db: Db, email: string, now: Date): Promise<Date | null> {
+// once each take their turn, and once the count reaches five the email waits. Says until when if the
+// email is already waiting (nothing is counted then), or the wait this one started, if it did. Unknown emails are
+// counted the same way.
+type Turn = { waiting: Date | null; started: Date | null }
+async function attempt(db: Db, email: string, now: Date): Promise<Turn> {
   const r = await db.one<{ failures: number; locked_until: Date | null }>(
     `INSERT INTO login_brakes (email, failures, locked_until) VALUES ($1, 1, NULL)
      ON CONFLICT (email) DO UPDATE
@@ -64,12 +66,12 @@ async function attempt(db: Db, email: string, now: Date): Promise<Date | null> {
      RETURNING failures, locked_until`,
     [email, now, BRAKE.after, BRAKE.maxS, BRAKE.firstS],
   )
-  if (r) return null
+  if (r) return { waiting: null, started: r.locked_until }
   const held = await db.one<{ locked_until: Date }>(
     'SELECT locked_until FROM login_brakes WHERE email = $1',
     [email],
   )
-  return held?.locked_until ?? null
+  return { waiting: held?.locked_until ?? null, started: null }
 }
 
 // After a refusal: if this attempt was the one that started the wait, say so with the time.
@@ -91,13 +93,14 @@ async function refuse(
 
 const clearBrake = (db: Db, email: string) => db.query('DELETE FROM login_brakes WHERE email = $1', [email])
 
-// The attempt was not a failure (a right password asked for its code): it gives its turn back.
-const giveBack = (db: Db, email: string) =>
+// The attempt was not a failure (a right password asked for its code, or all of it was right): it gives its turn back,
+// and the wait it started. The others stay counted.
+const giveBack = (db: Db, email: string, turn: Turn) =>
   db.query(
     `UPDATE login_brakes SET failures = failures - 1,
-       locked_until = CASE WHEN failures - 1 >= $2 THEN locked_until ELSE NULL END
+       locked_until = CASE WHEN failures - 1 >= $2 AND locked_until IS DISTINCT FROM $3 THEN locked_until END
      WHERE email = $1 AND failures > 0`,
-    [email, BRAKE.after],
+    [email, BRAKE.after, turn.started],
   )
 
 // A code typed from the profile (replace or turn off the second factor) takes its turn at the same
@@ -111,8 +114,8 @@ async function profileCode(
 ) {
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
   const now = ctx.clock()
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const step = checkTotp(
     openSeed(secret, sealed),
     String(code ?? ''),
@@ -174,14 +177,17 @@ export async function signIn(
 // that nothing was) leaves the code as it was, and what was done has used it for good. Only one request can use a
 // step: the update wins for one of two at once, and the other gets `null`. So `work` says a refusal by returning it:
 // throwing it would leave a code that was answered as right still good.
+// It is called once everything typed was found right, so the turn is given back first: what fails from there on is ours,
+// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again.
 async function usingCode<T>(
   db: Db,
   accountId: string,
   step: number | null,
-  brake: string,
+  brake: { key: string; turn: Turn; now: Date },
   work: (tx: Db) => Promise<T>,
 ): Promise<{ done: T } | null> {
-  return db.tx(async (tx) => {
+  await giveBack(db, brake.key, brake.turn)
+  const out = await db.tx(async (tx) => {
     if (
       step !== null &&
       !(await tx.one(
@@ -192,9 +198,11 @@ async function usingCode<T>(
       return null
     const done = await work(tx)
     // The account first and its brake after, as a password reset.
-    await clearBrake(tx, brake)
+    await clearBrake(tx, brake.key)
     return { done }
   })
+  if (!out) await attempt(db, brake.key, brake.now)
+  return out
 }
 
 // The email, password and (with a second factor) code of an active person, behind the same brake as signing in:
@@ -212,8 +220,8 @@ export async function withCredentials<T>(
   const password = typeof input.password === 'string' ? input.password : ''
   if (!email || email.length > 320 || !password || password.length > 200) throw wrong()
   const now = clock()
-  const waiting = await attempt(db, email, now)
-  if (waiting) throw braked(waiting, now)
+  const turn = await attempt(db, email, now)
+  if (turn.waiting) throw braked(turn.waiting, now)
   const a = await db.one<Row>(
     "SELECT * FROM accounts WHERE email = $1 AND kind = 'person' AND status = 'active'",
     [email],
@@ -248,7 +256,7 @@ export async function withCredentials<T>(
     if (!code) {
       // A right password is not a failure: its turn is given back. Wrong passwords still count, so
       // this does not become a free way to guess them.
-      await giveBack(db, email)
+      await giveBack(db, email, turn)
       throw unauthorized(
         'code_required',
         'This account asks for the code of its authenticator app.',
@@ -264,7 +272,7 @@ export async function withCredentials<T>(
     if (step === null) throw await badCode()
   }
   const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
-  const r = await usingCode(db, id, step, email, (tx) => work(tx, account))
+  const r = await usingCode(db, id, step, { key: email, turn, now }, (tx) => work(tx, account))
   if (!r) throw await badCode()
   return r.done
 }
@@ -505,8 +513,8 @@ export async function reauth<T>(
       'Type the password you sign in with in "password".',
     )
   }
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const a = await ctx.db.one<Row>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
@@ -550,7 +558,9 @@ export async function reauth<T>(
   }
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, key, (tx) => work(tx, step !== null))
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, (tx) =>
+    work(tx, step !== null),
+  )
   if (!r) throw await badCode()
   return r.done
 }
@@ -603,8 +613,8 @@ export async function changePassword(
   const next = checkPassword(input.next)
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
   const now = ctx.clock()
-  const waiting = await attempt(ctx.db, key, now)
-  if (waiting) throw braked(waiting, now, PROFILE_WAIT)
+  const turn = await attempt(ctx.db, key, now)
+  if (turn.waiting) throw braked(turn.waiting, now, PROFILE_WAIT)
   const a = await ctx.db.one<Row>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
@@ -645,7 +655,7 @@ export async function changePassword(
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
   const hash = await hashPassword(next)
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, key, async (tx) => {
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, async (tx) => {
     await lockResets(tx, ctx.who.accountId)
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
     await endResets(tx, ctx.who.accountId, now)

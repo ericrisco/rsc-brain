@@ -363,6 +363,46 @@ describe('signing in', { skip: skipPg }, () => {
     }
   })
 
+  it('a right password and code that we could not use are no failure; a wrong one is, whatever else fails', async () => {
+    const liv = await w.person('Liv', { isAdmin: true })
+    await setPassword(liv.id)
+    const email = await emailOf(liv.id)
+    const web = await w.web(liv.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const code = () => totpAt(secret, stepOf(w.clock()))
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: code() })
+    w.advance(60_000)
+    const failures = async () =>
+      Number((await w.db.one('SELECT failures FROM login_brakes WHERE email = $1', [email]))?.failures ?? 0)
+    const broken = <T>(fn: () => Promise<T>) => withoutAudit(w.db, 'auth.signin', fn)
+    const wrong = () => login(email, PW, { code: '000000' })
+
+    // Somebody else failed four times: what goes wrong on our side neither adds to that nor forgets it.
+    for (let i = 0; i < 4; i++) assert.equal((await wrong()).status, 401)
+    for (let i = 0; i < 6; i++)
+      assert.equal((await broken(() => login(email, PW, { code: code() }))).status, 500)
+    assert.equal(await failures(), 4)
+    // The same inside the web, where the code is asked again.
+    const key = () => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: PW, code: code() })
+    assert.equal((await withoutAudit(w.db, 'installation_key.download', key)).status, 500)
+    assert.equal(await failures(), 4)
+    // A wrong one counts while the rest fails, and makes them wait.
+    assert.equal((await broken(wrong)).status, 429)
+    assert.equal((await login(email, PW, { code: code() })).status, 429)
+    // After the wait, one that fails on our side does not start another.
+    w.advance(61_000)
+    assert.equal((await broken(() => login(email, PW, { code: code() }))).status, 500)
+    assert.equal(await failures(), 5)
+    // Nor does the password before its code.
+    assert.equal((await login(email, PW)).body.error?.code, 'code_required')
+    const right = code()
+    assert.equal((await login(email, PW, { code: right })).status, 200)
+    assert.equal(await failures(), 0)
+    // A code already used is a wrong one.
+    assert.equal((await login(email, PW, { code: right })).body.error?.code, 'bad_code')
+    assert.equal(await failures(), 1)
+  })
+
   it('one code opens one session, however many send it at once', async () => {
     const ivy = await w.person('Ivy')
     await setPassword(ivy.id)
