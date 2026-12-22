@@ -40,6 +40,28 @@ const ev = (kind: string, o: Partial<LiveEvent> = {}): LiveEvent => ({
 })
 
 describe('activity in words', () => {
+  it('a label can hold anything a person chose as a name or a title: it is said, never an error', () => {
+    const quoted = 'Kept by Ann with the key "\\q": Hooks'
+    for (const label of [
+      quoted,
+      'Kept by A with the key "\\q": b with the key "k": Hooks',
+      'Kept by A with the key "\\u12": Hooks',
+      'Kept by A with the key "\t": Hooks',
+      'Direct constructor: Hooks',
+      'Direct valueof: Hooks',
+      'Direct status → constructor: Hooks',
+      'Undone: ',
+      '',
+    ])
+      for (const kind of ['wiki.changed', 'entry.changed', 'proposal.decided', 'constructor', 'read']) {
+        const said = describeEvent(ev(kind, { target: { id: 'x', label } }))
+        assert.equal(typeof said.did, 'string', `${kind}: ${label}`)
+        assert.ok(said.what === null || typeof said.what === 'string', `${kind}: ${label}`)
+      }
+    const said = describeEvent(ev('wiki.changed', { target: { id: 'x', label: quoted } }))
+    assert.match(String(said.what), /Hooks/)
+  })
+
   it('says who did what, with the client as a person says it', () => {
     assert.deepEqual(describeEvent(ev('entry.saved')), {
       who: 'Ana',

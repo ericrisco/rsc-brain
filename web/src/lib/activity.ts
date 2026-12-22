@@ -42,6 +42,16 @@ function entryChange(label: string | null): { did: string; what: string | null }
   return { did: d.edited, what: label }
 }
 
+// A label holds names and titles people chose, so it can look like anything: reading one never fails.
+const own = (words: Record<string, string>, k: string) => (Object.hasOwn(words, k) ? words[k] : undefined)
+const unquoted = (json: string): string => {
+  try {
+    return String(JSON.parse(json))
+  } catch {
+    return json
+  }
+}
+
 // A change to the wiki, from its summary: a direct edit names the page without jargon; a proposal applied
 // names its summary.
 function wikiChange(label: string | null): { did: string; what: string | null } {
@@ -49,7 +59,7 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (!label) return { did: d.changed, what: null }
   if (label === 'purge') return { did: d.purged, what: null }
   const direct = /^Direct (create|edit|move|retire|supersede|delete|[a-z]+): (.+)$/.exec(label)
-  if (direct) return { did: d.op[direct[1] as string] ?? d.changed, what: direct[2] ?? null }
+  if (direct) return { did: own(d.op, direct[1] as string) ?? d.changed, what: direct[2] ?? null }
   const status = /^Direct status → ([a-z]+): (.+)$/.exec(label)
   if (status) return { did: d.status(status[1] as string), what: status[2] ?? null }
   const back = /^Back to revision (\d+): (.+)$/.exec(label)
@@ -60,7 +70,7 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (written) return { did: d.written, what: written[1] ?? null }
   // The name of the key comes in quotes, as JSON: it may hold a colon.
   const kept = /^Kept by .+? with the key ("(?:[^"\\]|\\.)*"): (.+)$/.exec(label)
-  if (kept) return { did: d.keptByAgent, what: d.withKey(kept[2] as string, JSON.parse(kept[1] as string)) }
+  if (kept) return { did: d.keptByAgent, what: d.withKey(kept[2] as string, unquoted(kept[1] as string)) }
   const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
   if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
   // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.
@@ -73,7 +83,7 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
 export function describeEvent(e: LiveEvent): Said {
   const a = T.activity
   const label = e.target?.label ?? null
-  let did = a.did[e.kind] ?? e.kind
+  let did = own(a.did, e.kind) ?? e.kind
   let what: string | null = label
   if (e.kind === 'search') what = e.query ? `“${e.query}”` : null
   else if (e.kind === 'proposal.decided') {
