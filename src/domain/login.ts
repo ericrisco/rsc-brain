@@ -676,6 +676,8 @@ export async function changePassword(
   if (!r) throw await badCode()
 }
 
+const codeUsed = () => invalid('The code was already used.', 'Type the next 6 digits your current app shows.')
+
 // Second factor: start (a secret to scan), confirm with a first code, turn off with a current code.
 // With a second factor already on, replacing it needs its current code: a stolen session must not be
 // enough to bind another authenticator.
@@ -689,10 +691,13 @@ export async function startTotp(ctx: Ctx, secret: string | undefined, code?: unk
     : null
   const s = newTotpSecret()
   const name = (await installation(ctx.db)).name || 'rsc-brain'
-  await ctx.db.query(
-    'UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step) WHERE id = $1',
+  // A code is used once: one that signed somebody in since it was checked starts nothing.
+  const started = await ctx.db.one(
+    `UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step)
+      WHERE id = $1 AND ($3::bigint IS NULL OR totp_last_step IS NULL OR totp_last_step < $3) RETURNING id`,
     [ctx.who.accountId, seal(secret, s, 'account.totp'), step],
   )
+  if (!started) throw codeUsed()
   return { secret: s, otpauthUrl: otpauthUrl(s, ctx.who.email ?? ctx.who.name, name) }
 }
 
@@ -733,11 +738,15 @@ export async function disableTotp(ctx: Ctx, secret: string | undefined, code: un
     ctx.who.accountId,
   ])
   if (!a?.totp_secret) return { enabled: false }
-  await profileCode(ctx, secret, String(a.totp_secret), code, a.totp_last_step)
+  const step = await profileCode(ctx, secret, String(a.totp_secret), code, a.totp_last_step)
   await ctx.db.tx(async (db) => {
-    await db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [
-      ctx.who.accountId,
-    ])
+    // As in startTotp: one that signed somebody in since it was checked turns nothing off.
+    const off = await db.one(
+      `UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL
+        WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id`,
+      [ctx.who.accountId, step],
+    )
+    if (!off) throw codeUsed()
     await audit(db, {
       at: ctx.clock(),
       actorId: ctx.who.accountId,

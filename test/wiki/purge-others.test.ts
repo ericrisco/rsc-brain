@@ -174,7 +174,17 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
         one.proposal,
       )
     }
-    const its = await line({})
+    const its = [
+      await line({}),
+      // Less than a minute away, in the minute before and in the one after.
+      await line({ at: "date_trunc('minute', at) - interval '1 millisecond'" }),
+      await line({ at: "date_trunc('minute', at) + interval '1 minute'" }),
+    ]
+    // A correction of the other undo that also names the first change is not of the first alone: it stays.
+    await w.db.query(
+      `UPDATE entry_revisions SET refs = refs || $1::text WHERE entry_id = (SELECT correction_id FROM wiki_changes WHERE id = $2)`,
+      [one.change, two.change],
+    )
     const others = [
       await line({ brain_id: "(SELECT id FROM brains WHERE slug = 'there')" }),
       await line({ at: "at - interval '2 minutes'" }),
@@ -185,7 +195,7 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
       await line({ target_id: `'${two.proposal}'` }),
     ]
     const was = await everything()
-    for (const id of [its, ...others]) assert.ok(was.has(`events ${id}`))
+    for (const id of [...its, ...others]) assert.ok(was.has(`events ${id}`))
     assert.equal(was.get(`pages ${page}`)?.agent_reviewed_reason, 'What came later is right.')
     // They are as alike as they say.
     const parts = [one, two].flatMap((p) =>
@@ -219,7 +229,7 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
         `brains ${(was.get(`pages ${page}`) as Json).brain_id}`,
         `entries ${taught}`,
         `entry_revisions ${taught} 1`,
-        `events ${its}`,
+        ...its.map((id) => `events ${id}`),
         ...activity.map(([k]) => k),
         ...ofEntry.map(([k]) => k),
         `page_revisions ${page} 3`,

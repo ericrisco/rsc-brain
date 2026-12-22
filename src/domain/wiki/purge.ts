@@ -253,35 +253,41 @@ async function scrubWiki(
   return total
 }
 
-// These revisions, and with each one:
-//   - What puts it back (an undo, a revert, an earlier purge: `restores`), whatever it held.
-//   - Every other that says the same words, if what must go (`re`) is in them, found as the scrub finds it. If it is not,
-//     it was somewhere else (a tag, a source, a reason), and the words are good text nobody asked to lose.
+// These revisions, and with each one, every other that puts it back (an undo, a revert, an earlier purge: `restores`) or
+// that says the same words, if what must go (`re`) is in them, found as the scrub finds it. If it is not, it was somewhere
+// else (a tag, a source, a reason), and the words are good text nobody asked to lose: without what put them back, the page
+// would say again what somebody had taken off it.
+// One purged before has no words left to look in. What puts it back tells by its own: it holds what must go, or the
+// mark an earlier purge left in its place (one purged too has it as its title).
 // A page has as many revisions as an import brought: each one, and each group that says the same, is gone through once.
 function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp): Set<number> {
   const words = (r: Row) => JSON.stringify([r.title, r.summary, r.body])
   const one = new RegExp(re.source, 'iu')
   const holds = (r: Row) => [r.title, r.summary, r.body].some((x) => one.test(String(x).normalize('NFC')))
-  const by = new Map<string | number, number[]>()
-  const add = (key: string | number, n: number) => {
-    const all = by.get(key)
+  const same = new Map<string, number[]>()
+  const back = new Map<number, number[]>()
+  const add = <K>(to: Map<K, number[]>, key: K, n: number) => {
+    const all = to.get(key)
     if (all) all.push(n)
-    else by.set(key, [n])
+    else to.set(key, [n])
   }
   for (const [n, r] of rows) {
-    if (!r.purged_at) add(words(r), n)
-    if (r.restores != null) add(Number(r.restores), n)
+    if (!r.purged_at) add(same, words(r), n)
+    if (r.restores != null) add(back, Number(r.restores), n)
   }
   const gone = new Set(wanted)
-  const take = (key: string | number) => {
-    for (const x of by.get(key) ?? []) gone.add(x)
-    by.delete(key)
-  }
   // A set gives what is added to it while it is walked.
   for (const n of gone) {
     const r = rows.get(n) as Row
-    take(n)
-    if (!r.purged_at && holds(r)) take(words(r))
+    const held = !r.purged_at && holds(r)
+    for (const x of back.get(n) ?? []) {
+      const b = rows.get(x) as Row
+      if (held || (r.purged_at && (holds(b) || words(b).includes(MARK)))) gone.add(x)
+    }
+    if (!held) continue
+    const key = words(r)
+    for (const x of same.get(key) ?? []) gone.add(x)
+    same.delete(key)
   }
   return gone
 }

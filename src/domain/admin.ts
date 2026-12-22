@@ -4,7 +4,7 @@
 import type { Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
-import type { Row } from '../db/db.ts'
+import type { Db, Row } from '../db/db.ts'
 import {
   type Letter,
   type MailSettings,
@@ -167,6 +167,21 @@ export async function updateAccount(
   })
 }
 
+// Its connections end first, and then the keys, those of the connections too: the order of endGrant.
+async function endKeys(db: Db, id: string, now: Date): Promise<number> {
+  await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
+    id,
+    now,
+  ])
+  const keys = await db.query(
+    `UPDATE credentials SET revoked_at = $2
+      WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
+      RETURNING id`,
+    [id, now],
+  )
+  return keys.length
+}
+
 // Removing a person or a service account closes its sessions and revokes its tokens, connections and
 // keys at once (and the short keys its main keys minted). What it wrote stays, signed with its name and
 // «former member». Brains it was the last curator of are named, so the administration names another.
@@ -195,17 +210,7 @@ export async function removeAccount(ctx: Ctx, id: string) {
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
-    // Its connections end first, and then the keys, those of the connections too: the order of endGrant.
-    await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
-      id,
-      now,
-    ])
-    const keys = await db.query(
-      `UPDATE credentials SET revoked_at = $2
-        WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
-        RETURNING id`,
-      [id, now],
-    )
+    const keys = await endKeys(db, id, now)
     const orphan = await db.query(
       `SELECT b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id AND m.account_id = $1 AND m.role = 'curator'
         WHERE NOT EXISTS (SELECT 1 FROM memberships o JOIN accounts x ON x.id = o.account_id
@@ -213,24 +218,27 @@ export async function removeAccount(ctx: Ctx, id: string) {
         ORDER BY b.slug`,
       [id],
     )
-    await ok({ ...ctx, db }, 'account.remove', null, id, `${keys.length} key(s) revoked`)
+    await ok({ ...ctx, db }, 'account.remove', null, id, `${keys} key(s) revoked`)
     return {
       removed: true,
-      keysRevoked: keys.length,
+      keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
     }
   })
 }
 
-// Reactivating gives the account back its memberships; its old keys stay revoked.
+// Reactivating gives the account back its memberships; its old keys stay revoked, also one that was being made while the
+// account was removed and that the removal could not see.
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
   await ctx.db.tx(async (db) => {
-    const r = await db.one(
-      "UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1 AND kind <> 'author' RETURNING id",
+    const a = await db.one<Row>(
+      "SELECT status FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
       [id],
     )
-    if (!r) throw notFound('account')
+    if (!a) throw notFound('account')
+    if (a.status === 'removed') await endKeys(db, id, ctx.clock())
+    await db.query("UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1", [id])
     await ok({ ...ctx, db }, 'account.restore', null, id)
   })
   return { restored: true }

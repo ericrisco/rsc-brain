@@ -3,8 +3,9 @@
 // a member, removing people, tokens seen once, service accounts and rotation, the pending curator.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { mintWebSession } from '../../src/domain/keys.ts'
 import { remindExpiringTokens } from '../../src/domain/notices.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { outside, skipPg } from '../helpers/pg.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -342,6 +343,26 @@ describe('people and keys', { skip: skipPg }, () => {
     assert.equal((await w.callWeb(adminWeb, 'POST', `/v1/admin/accounts/${eric.id}/remove`)).status, 400)
     const demote = await w.callWeb(adminWeb, 'PATCH', `/v1/admin/accounts/${eric.id}`, { isAdmin: false })
     assert.deepEqual([demote.status, demote.body.error?.code], [409, 'last_admin'])
+  })
+
+  it('a key made at the very moment its account is removed is not good again once the account is back', async () => {
+    const noa = await w.person('Noa')
+    let late = ''
+    let removed: ReturnType<typeof w.callWeb> | undefined
+    await w.db.tx(async (tx) => {
+      late = (await mintWebSession(tx, w.clock, { accountId: noa.id })).secret
+      removed = outside(() => w.callWeb(adminWeb, 'POST', `/v1/admin/accounts/${noa.id}/remove`))
+      await removed
+    })
+    assert.equal((await removed)?.status, 200)
+    assert.equal((await w.callWeb(late, 'GET', '/v1/me')).status, 401)
+    const back = () => w.callWeb(adminWeb, 'POST', `/v1/admin/accounts/${noa.id}/restore`)
+    assert.equal((await back()).status, 200)
+    assert.equal((await w.callWeb(late, 'GET', '/v1/me')).status, 401)
+    // Asked again for an account that is already back, it ends nothing.
+    const now = await w.web(noa.id)
+    assert.equal((await back()).status, 200)
+    assert.equal((await w.callWeb(now, 'GET', '/v1/me')).status, 200)
   })
 
   it('CA15 and CA32: a service account is never curator; a curator adds it (audited); the administration adding it tells the curators', async () => {
