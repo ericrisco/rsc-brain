@@ -298,16 +298,21 @@ export async function itemEvidence(ctx: Ctx, slug: string, id: string): Promise<
   let mine = ''
   if (!curator) {
     if (ctx.who.credential.kind === 'short') {
+      // What it gave, and what its service gave closing its session; never by the run, which it shares with other keys.
+      // Nor the line that takes back an «unused» of another key: it would tell that the other did not use it.
+      const own = (l: string) =>
+        `(${l}.credential_id = $3 OR ${l}.session_id IN (SELECT id FROM sessions WHERE credential_id = $3))`
       params.push(ctx.who.credential.id)
-      mine = 'AND evidence_key IN (SELECT evidence_key FROM sessions WHERE credential_id = $3)'
+      mine = `AND ${own('f')} AND (f.retracts IS NULL
+        OR EXISTS (SELECT 1 FROM evidence r WHERE r.id = f.retracts AND ${own('r')}))`
     } else {
       params.push(ctx.who.accountId)
-      mine = 'AND account_id = $3'
+      mine = 'AND f.account_id = $3'
     }
   }
   const rows = await db.query<Row>(
-    `SELECT fact, side, weight::text AS weight, error, at, evidence_key, note FROM evidence
-      WHERE brain_id = $1 AND item_id = $2 ${mine} ORDER BY at, id`,
+    `SELECT f.fact, f.side, f.weight::text AS weight, f.error, f.at, f.evidence_key, f.note FROM evidence f
+      WHERE f.brain_id = $1 AND f.item_id = $2 ${mine} ORDER BY f.at, f.id`,
     params,
   )
   return {

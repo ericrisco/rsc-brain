@@ -58,7 +58,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'entry_declarations',
     'entry_id revision account_id credential_id session_id used at',
-    'entry_id revision credential_id',
+    'entry_id revision credential_id session_id',
   ),
   t(
     'entry_revisions',

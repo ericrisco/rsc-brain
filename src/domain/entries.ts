@@ -14,10 +14,10 @@ import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
-import { lapsesAt, vigentEntry } from './lapse.ts'
-import { meaningMatches } from './meaning.ts'
-import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
-import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch } from './sessions.ts'
+import { lapsesAt, renewedExpiry, vigentEntry } from './lapse.ts'
+import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
+import { NEAR_SIMILARITY, nearHash } from './near.ts'
+import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
@@ -55,7 +55,8 @@ export type EntryInput = {
   used?: string[]
 }
 
-export type Similar = { entryId: string; title: string; why: 'topic' | 'words' }
+// `meaning`: close in meaning (search by meaning on). It may say the same or the opposite: whoever saved looks at it.
+export type Similar = { entryId: string; title: string; why: 'topic' | 'meaning' | 'words' }
 
 export type Receipt = {
   entryId: string
@@ -68,10 +69,11 @@ export type Receipt = {
   similar: Similar[]
   // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
   used?: UsedOutcome[]
-  // Absorbed by an entry almost the same (spec learning-memory B1, R2): why, and whether it counted as evidence.
+  // Absorbed by an entry that says the same, but for case, spaces and punctuation (spec learning-memory B1, R2): why, and
+  // whether it counted as evidence.
   reason?: 'near-duplicate'
   evidence?: string
-  // Meaning search was on but its provider did not answer: compared by the normalised text only.
+  // Meaning search was on but its provider did not answer: nothing close in meaning was looked for.
   meaning?: 'unavailable'
 }
 
@@ -96,7 +98,7 @@ function date(v: string | undefined, field: string): Date | null {
 // The checks that say exactly what is wrong (spec B1 «Bordes y errores»).
 export function validate(i: EntryInput): void {
   if (!(ENTRY_TYPES as readonly string[]).includes(i.type)) {
-    throw invalid(`Unknown entry type "${i.type}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
+    throw invalid(`Unknown entry type "${redact(i.type).text}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
   }
   const title = i.title.trim()
   if (!title) throw invalid('An entry needs a title.', 'Give it a one-line title.')
@@ -170,17 +172,37 @@ export function words(text: string): string[] {
   return [...out].slice(0, 40)
 }
 
-// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the
-// ones sharing at least two significant words, most shared first.
+// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the ones close in
+// meaning, closest first, then the ones sharing at least two significant words, most shared first. Only entries in
+// force, of the brain the caller writes in.
 async function similarTo(
   db: Db,
   brainId: string,
   exceptId: string,
   topic: string | null,
   text: string,
+  meaning: string[],
+  now: Date,
 ): Promise<Similar[]> {
+  const out: Similar[] = []
+  if (topic) {
+    const t = await db.one<{ id: string; title: string }>(
+      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
+      [brainId, topic, exceptId],
+    )
+    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
+  }
+  if (meaning.length > 0)
+    for (const r of await db.query<{ id: string; title: string }>(
+      `SELECT e.id, e.title FROM entries e
+        WHERE e.brain_id = $1 AND e.id = ANY($2::text[]) AND e.id <> $3 AND ${vigentEntry('e', '$4::timestamptz')}
+        ORDER BY array_position($2::text[], e.id) LIMIT 5`,
+      [brainId, meaning, exceptId, now],
+    ))
+      if (out.length < 5 && !out.some((s) => s.entryId === r.id))
+        out.push({ entryId: r.id, title: r.title, why: 'meaning' })
   const ws = words(text)
-  if (ws.length === 0) return []
+  if (ws.length === 0) return out
   const rows = await db.query<{ id: string; title: string; shared: number }>(
     `SELECT e.id, e.title,
             (SELECT count(*) FROM unnest(tsvector_to_array(to_tsvector('simple', brain_unaccent(e.title || ' ' || e.content)))) l
@@ -192,14 +214,6 @@ async function similarTo(
       LIMIT 20`,
     [brainId, exceptId, ws, ws.join(' | ')],
   )
-  const out: Similar[] = []
-  if (topic) {
-    const t = await db.one<{ id: string; title: string }>(
-      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
-      [brainId, topic, exceptId],
-    )
-    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
-  }
   for (const r of rows) {
     if (out.length >= 5) break
     if (r.shared >= 2 && !out.some((s) => s.entryId === r.id))
@@ -292,29 +306,23 @@ const agentWriter = (ctx: Ctx): Writer => ({ onBehalfId: ctx.who.credential.onBe
 // Everything some saves and a declaration may lock, before the first of them: the locks every save of those texts takes
 // (they are taken again by write(), which is allowed), and then the items — what is declared, the entry of a topic, what
 // a text may be almost the same as — all together (lockItems). Answers the items that are there.
-async function lockAll(
-  db: Db,
-  brainId: string,
-  saves: { p: Prepared; near: NearMeaning | undefined }[],
-  items: string[],
-): Promise<Set<string>> {
+async function lockAll(db: Db, brainId: string, saves: Prepared[], items: string[]): Promise<Set<string>> {
   const texts = saves
-    .filter(({ p }) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
-    .map(({ p, near }) => ({ p, near, hash: nearHash(p.title, p.content) }))
+    .filter((p) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
+    .map((p) => ({ p, hash: nearHash(p.title, p.content) }))
   const names = texts.map(({ p, hash }) =>
     p.topic ? `topic:${brainId}:${p.topic}` : `near:${brainId}:${p.type}:${hash}`,
   )
   for (const name of [...new Set(names)].sort())
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [name])
   const ids = new Set(items)
-  for (const { p, near, hash } of texts) {
+  for (const { p, hash } of texts) {
     for (const r of await db.query<{ id: string }>(
       `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
           AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
       [brainId, p.topic, p.type, hash],
     ))
       ids.add(r.id)
-    for (const x of near?.candidates ?? []) if (x.sim >= NEAR_SIMILARITY) ids.add(x.id)
   }
   return lockItems(db, brainId, ids)
 }
@@ -341,7 +349,16 @@ async function write(
       )
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
-    requestHash = sha(JSON.stringify([brainId, p, w.onBehalfId, o.sessionId ?? null, o.used ?? null]))
+    // What it used is part of it only when it says so: a request 0.10.0 kept is the same one after the update.
+    requestHash = sha(
+      JSON.stringify([
+        brainId,
+        p,
+        w.onBehalfId,
+        o.sessionId ?? null,
+        ...(o.used === undefined ? [] : [o.used]),
+      ]),
+    )
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -380,7 +397,7 @@ async function write(
   // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
   // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
   // saves that declare each other's entries cannot wait on each other (review round 1, E7).
-  if (o.used?.length) await lockAll(db, brainId, [{ p, near: o.near }], o.used)
+  if (o.used?.length) await lockAll(db, brainId, [p], o.used)
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -436,9 +453,9 @@ async function write(
     }
   } else {
     // Almost the same (spec learning-memory B1): an active entry of the same type, of any author and any day, equal once
-    // normalised, or, with meaning search on, close in meaning with the same decisive fingerprint. Never a summary, a
-    // correction or an entry with a topic (the topic makes a revision). A step only within its own job (H6). The lock
-    // makes two identical saves at once one entry and one repetition.
+    // normalised (near.ts). What is only close in meaning is saved, and named in the receipt: it may be the opposite.
+    // Never a summary, a correction or an entry with a topic (the topic makes a revision). A step only within its own
+    // job (H6). The lock makes two identical saves at once one entry and one repetition.
     let dup: Row | undefined
     if (!p.topic && p.type !== 'summary' && p.type !== 'correction') {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -451,31 +468,14 @@ async function write(
           ORDER BY e.created_at, e.id LIMIT 1 FOR NO KEY UPDATE`,
         [brainId, p.type, now, stampedRef, near],
       )
-      const fingerprint = decisive(`${p.title}\n${p.content}`).join(' ')
-      const close = dup ? [] : (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)
-      // Locked in id order before comparing, as the declaring path does: two saves with the same candidates in another
-      // order of meaning never wait on each other (review round 2, G7).
-      if (close.length > 0)
-        await lockItems(
-          db,
-          brainId,
-          close.map((x) => x.id),
-        )
-      for (const c of close) {
-        const r = await db.one(
-          `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR NO KEY UPDATE`,
-          [brainId, p.type, now, stampedRef, c.id],
-        )
-        if (r && decisive(`${r.title}\n${r.content}`).join(' ') === fingerprint) {
-          dup = r
-          break
-        }
-      }
     }
     if (dup) {
       const row = await db.one<{ repeat_count: number }>(
-        'UPDATE entries SET repeat_count = repeat_count + 1, updated_at = $2 WHERE id = $1 RETURNING repeat_count',
-        [dup.id, now],
+        // It starts its days again, as what was just saved would (spec learning-memory B2).
+        `UPDATE entries e SET repeat_count = repeat_count + 1, updated_at = $2, lapse_from = greatest(lapse_from, $2),
+                expires_at = ${renewedExpiry('e', '$2::timestamptz', '$3::timestamptz')}
+          WHERE id = $1 RETURNING repeat_count`,
+        [dup.id, now, p.expiresAt],
       )
       await emit(db, c, { brainId, kind: 'entry.repeated', targetId: String(dup.id), label: p.title })
       // The entry that was there is reinforced: +1 for, once per account, item and day, never by the key that wrote it.
@@ -583,20 +583,29 @@ async function write(
   // An absorbed save wrote nothing of its own: the entry stays the other session's.
   if (ek && !absorbed) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
   if (o.near?.status === 'unavailable') receipt.meaning = 'unavailable'
-  // The declaration of this write: counted, then kept per revision and per key that declared it, with only what was
-  // accepted, redacted (review round 1, E4). Empty: «I used nothing».
+  // The declaration of this write: counted, then kept per revision, key and session that declared it, with only what was
+  // accepted, redacted (review round 1, E4). Empty: «I used nothing». Saving the same again adds to it, never takes off.
   if (o.used !== undefined) {
     receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
     const kept = receipt.used.filter((u) => u.status !== 'rejected').map((u) => redact(u.id).text)
     await db.query(
-      `INSERT INTO entry_declarations (entry_id, revision, account_id, credential_id, session_id, used, at)
+      `INSERT INTO entry_declarations AS d (entry_id, revision, account_id, credential_id, session_id, used, at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (entry_id, revision, credential_id) DO UPDATE SET used = EXCLUDED.used, at = EXCLUDED.at,
-         session_id = EXCLUDED.session_id`,
+       ON CONFLICT (entry_id, revision, credential_id, session_id) DO UPDATE SET at = EXCLUDED.at,
+         used = d.used || ARRAY(SELECT x FROM unnest(EXCLUDED.used) WITH ORDINALITY AS n(x, o)
+                                 WHERE x <> ALL (d.used) ORDER BY o)`,
       [receipt.entryId, receipt.revision, who.accountId, who.credential.id, sessionId, kept, now],
     )
   }
-  receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
+  receipt.similar = await similarTo(
+    db,
+    brainId,
+    receipt.entryId,
+    p.topic,
+    `${p.title} ${p.content}`,
+    (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY).map((x) => x.id),
+    now,
+  )
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
   if (keyHash && requestHash) {
@@ -710,15 +719,9 @@ async function declareUse(
     },
     ids,
   )
-  const written = new Set(
-    (
-      await db.query<{ item_id: string }>(
-        'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
-        [brainId, s.evidence_key, ids],
-      )
-    ).map((r) => r.item_id),
-  )
-  const c = classifyDeclared(ids, { acceptable: shown, written, work: String(s.work) })
+  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
+  const written = await writtenBy(db, ctx, { brainId, session, ids })
+  const c = classifyDeclared(ids, { acceptable: shown, written, work: session.work })
   const kinds = new Map(
     (
       await db.query<{ id: string; kind: 'entry' | 'page' }>(
@@ -728,7 +731,6 @@ async function declareUse(
       )
     ).map((r) => [r.id, r.kind]),
   )
-  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
   const facts = c.counted
     .filter((id) => kinds.has(id))
     .map((id) => ({
@@ -909,30 +911,40 @@ export type Entry = {
 }
 
 // What entries declared they used, for one caller (pack rule 7, analyze H5, review round 1 E4): the curators see the
-// newest declaration of each entry's current revision; anyone else only one made with its own key or account. An entry
+// newest declaration of each entry's current revision; anyone else only one made with its own key or account, and a short
+// key only its own (the account of its service has the keys of every step). An entry
 // with nothing the caller may see has no field.
 export async function declarationsFor(
   db: Db,
   rows: Row[],
   role: string | null,
-  who: { accountId: string; credential: { id: string } },
+  who: { accountId: string; credential: { id: string; kind: string } },
 ): Promise<Map<string, { usedDeclared: string[] | null }>> {
   const out = new Map<string, { usedDeclared: string[] | null }>()
   if (rows.length === 0) return out
   const curator = role === 'curator'
-  const found = await db.query<{
-    entry_id: string
-    used: string[]
-    account_id: string
-    credential_id: string
-  }>(
-    `SELECT DISTINCT ON (d.entry_id) d.entry_id, d.used, d.account_id, d.credential_id
+  // Of the caller's own key, else of the last key that declared: all it said, in whatever sessions, in that order.
+  const found = await db.query<{ entry_id: string; used: string[]; credential_id: string; at: Date }>(
+    `SELECT d.entry_id, d.used, d.credential_id, d.at
        FROM entry_declarations d JOIN entries e ON e.id = d.entry_id AND e.revision = d.revision
-      WHERE d.entry_id = ANY($1::text[]) AND ($2 OR d.credential_id = $3 OR d.account_id = $4)
-      ORDER BY d.entry_id, (d.credential_id = $3) DESC, d.at DESC`,
-    [rows.map((r) => String(r.id)), curator, who.credential.id, who.accountId],
+      WHERE d.entry_id = ANY($1::text[])
+        AND ($2 OR d.credential_id = $3 OR (d.account_id = $4 AND NOT $5))
+      ORDER BY d.at, d.session_id`,
+    [
+      rows.map((r) => String(r.id)),
+      curator,
+      who.credential.id,
+      who.accountId,
+      who.credential.kind === 'short',
+    ],
   )
-  for (const f of found) out.set(f.entry_id, { usedDeclared: f.used })
+  const from = new Map<string, string>()
+  for (const f of found) if (from.get(f.entry_id) !== who.credential.id) from.set(f.entry_id, f.credential_id)
+  for (const f of found)
+    if (from.get(f.entry_id) === f.credential_id)
+      out.set(f.entry_id, {
+        usedDeclared: [...new Set([...(out.get(f.entry_id)?.usedDeclared ?? []), ...f.used])],
+      })
   if (curator) for (const r of rows) if (!out.has(String(r.id))) out.set(String(r.id), { usedDeclared: null })
   return out
 }
@@ -980,7 +992,14 @@ export type CloseInput = {
 export type Closed = {
   declared: boolean
   summary: string
-  learnings: { index: number; status: 'saved' | 'absorbed' | 'rejected'; entryId?: string; reason?: string }[]
+  learnings: {
+    index: number
+    status: 'saved' | 'absorbed' | 'rejected'
+    entryId?: string
+    reason?: string
+    // The entries close to it in meaning, as the receipt of a save names them.
+    similar?: Similar[]
+  }[]
   used: ItemOutcome[]
   misleading: ItemOutcome[]
   unused: number
@@ -1031,9 +1050,11 @@ export async function summarizeSession(
   if (pre && lessons.some((l) => l.p)) {
     const { brain, role } = await brainWith(ctx, 'session', pre.brain_id)
     await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    // One wait for them all: past it the rest are saved without asking, as when the provider is down.
+    const until = Date.now() + QUERY_TIMEOUT_MS
     for (const l of lessons) {
       if (!l.p) continue
-      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'])
+      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'], until)
       near.set(l.index, {
         status: m.status,
         candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),
@@ -1074,7 +1095,7 @@ export async function summarizeSession(
     const there = await lockAll(
       db,
       brain.id,
-      lessons.flatMap((l) => (l.p ? [{ p: l.p, near: near.get(l.index) }] : [])),
+      lessons.flatMap((l) => (l.p ? [l.p] : [])),
       [...(input.used ?? []), ...(input.misleading ?? []).map((m) => m.id), ...counts.map((x) => x.id)],
     )
     const shown = counts.filter((x) => there.has(x.id))
@@ -1093,7 +1114,13 @@ export async function summarizeSession(
         sessionId,
         ...(n ? { near: n } : {}),
       })
-      learnings.push({ index: l.index, status: r.deduplicated ? 'absorbed' : 'saved', entryId: r.entryId })
+      const similar = r.similar.filter((x) => x.why === 'meaning')
+      learnings.push({
+        index: l.index,
+        status: r.deduplicated ? 'absorbed' : 'saved',
+        entryId: r.entryId,
+        ...(similar.length > 0 ? { similar } : {}),
+      })
     }
     const declared = input.used !== undefined
     const facts = await declareAtClose(c, db, s, {
@@ -1143,6 +1170,9 @@ function canonicalClosed(c: Closed): Closed {
       status: l.status,
       ...(l.entryId ? { entryId: l.entryId } : {}),
       ...(l.reason ? { reason: l.reason } : {}),
+      ...(l.similar
+        ? { similar: l.similar.map((x) => ({ entryId: x.entryId, title: x.title, why: x.why })) }
+        : {}),
     })),
     used: c.used.map(item),
     misleading: c.misleading.map(item),

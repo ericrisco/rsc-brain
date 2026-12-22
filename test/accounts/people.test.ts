@@ -305,6 +305,25 @@ describe('people and keys', { skip: skipPg }, () => {
     assert.match(String(after.body.error?.howToProceed), /http:\/\/localhost\/profile\/tokens/)
   })
 
+  it('removing an account ends its connections of apps, not only their keys: they stay ended if it comes back', async () => {
+    const [lia, max] = [await w.person('Lia'), await w.person('Max')]
+    const connections = async () => {
+      const rows = await w.db.query<{ account_id: string; at: Date | null }>(
+        'SELECT account_id, revoked_at AS at FROM oauth_grants WHERE account_id = ANY($1)',
+        [[lia.id, max.id]],
+      )
+      return Object.fromEntries(rows.map((r) => [r.account_id === lia.id ? 'lia' : 'max', r.at]))
+    }
+    const key = await w.app(lia.id, [])
+    await w.app(max.id, [])
+    assert.deepEqual(await connections(), { lia: null, max: null })
+    assert.equal((await w.callWeb(adminWeb, 'POST', `/v1/admin/accounts/${lia.id}/remove`)).status, 200)
+    assert.deepEqual(await connections(), { lia: w.now, max: null })
+    assert.equal((await w.callWeb(adminWeb, 'POST', `/v1/admin/accounts/${lia.id}/restore`)).status, 200)
+    assert.deepEqual(await connections(), { lia: w.now, max: null })
+    assert.equal((await w.call(key, 'GET', '/v1/me')).status, 401)
+  })
+
   it('CA11: removing a person stops all their keys at once; what they wrote stays signed «former member»', async () => {
     const juan = await w.person('Juan')
     await w.member('yt', juan.id, 'contributor')

@@ -1,10 +1,11 @@
 // Gate B (spec learning-memory B1; CA-B2, B3, B15), measured on the 100 fixed pairs of
-// test/fixtures/near-duplicates/pairs.json, fixed in T016 before this was written. Clean installation, HTTP only. Each
-// pair goes to a brain of its own (so no pair meets another): the curator saves «a», then «b»; «b» merged when its
-// receipt says deduplicated with the id of «a».
-//   1. Meaning search off: every «normalized-equal» pair merges (10/10) and no «distinct» pair does (0/50).
+// test/fixtures/near-duplicates/pairs.json, fixed in T016 before this was written, and on the 12 of opposites.json. Clean
+// installation, HTTP only. Each pair goes to a brain of its own (so no pair meets another): the curator saves «a», then
+// «b»; «b» merged when its receipt says deduplicated with the id of «a», and it was named when the receipt says «a» is
+// close in meaning.
+//   1. Meaning search off: every «normalized-equal» pair merges (10/10) and nothing else does: no text is lost.
 //   2. Meaning search on, with the local Ollama (RSC_BRAIN_OLLAMA_URL, default http://localhost:11434,
-//      nomic-embed-text): at least 40/50 «paraphrase» pairs merge and no «distinct» pair does (0/50).
+//      nomic-embed-text): the same, and at least 30 of the 40 other paraphrases are named.
 // A failed measure is written down and parked; the pairs are not changed.
 //
 //   RSC_BRAIN_PG_URL=… node scripts/usage/t2-pairs.ts [--no-build]
@@ -27,11 +28,13 @@ type Pair = {
   b: Text
 }
 
-// The pairs were frozen in T016 before the merging was written (constitution P7): a changed file is not this gate.
+// The pairs were frozen in T016 before the merging was written (constitution P7): a changed file is not this gate. The
+// README changed with the rule of the last review (2026-12-22), which added the opposites.
 const FROZEN = {
   'pairs.json': 'ba6c32fc4e11d6586f7b28c09e45823876d971670649efc8dde0b6a3d75915ea',
   'tuning.json': '07387e7b7aa49f5eabede5bb0c6d555213f674d0d75de71c24f6655e78b4f998',
-  'README.md': 'cedce0a835b45934bccb0f75eb43e7a78d202b71c374445685c6f954a7873955',
+  'README.md': '52ab8ebbbd2ff9de47dc7d67dfca579747c2c18d4ebe0bb08c06b8021170404a',
+  'opposites.json': '4e18834e6038cce3419d0ce32605bf7b9daa5baeed5ac82e6e5916f7bcae8329',
 }
 for (const [file, sum] of Object.entries(FROZEN)) {
   const got = createHash('sha256')
@@ -42,11 +45,13 @@ for (const [file, sum] of Object.entries(FROZEN)) {
     process.exit(1)
   }
 }
-const { pairs } = JSON.parse(
-  await readFile(new URL('../../test/fixtures/near-duplicates/pairs.json', import.meta.url), 'utf8'),
-) as {
-  pairs: Pair[]
-}
+const load = async (file: string) =>
+  (
+    JSON.parse(
+      await readFile(new URL(`../../test/fixtures/near-duplicates/${file}`, import.meta.url), 'utf8'),
+    ) as { pairs: Pair[] }
+  ).pairs
+const pairs = [...(await load('pairs.json')), ...(await load('opposites.json'))]
 const commit = (await run('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'])).stdout.trim()
 say(`# t2-pairs ${new Date().toISOString()} · commit ${commit} · ${pairs.length} pairs`)
 const inst = await cleanInstall({ build: !process.argv.includes('--no-build') })
@@ -58,52 +63,75 @@ const check = (what: string, ok: boolean) => {
   if (!ok) failed += 1
 }
 
-async function pass(prefix: string): Promise<Map<string, boolean>> {
-  const merged = new Map<string, boolean>()
+// Past the limit of requests of a minute it waits as it is told.
+async function patient(url: string, init: RequestInit): Promise<Response> {
+  for (;;) {
+    const r = await fetch(url, init)
+    if (r.status !== 429) return r
+    await new Promise((ok) => setTimeout(ok, 1000 * Number(r.headers.get('retry-after') ?? 5)))
+  }
+}
+type Fate = 'merged' | 'named' | 'apart'
+async function pass(prefix: string): Promise<Map<string, Fate>> {
+  const fates = new Map<string, Fate>()
   const cora = { token: inst.curator.token, name: 'Cora' }
   for (const p of pairs) {
-    const slug = `${prefix}${p.id.slice(1)}`
-    const b = await fetch(`${inst.base}/v1/brains`, {
+    const slug = `${prefix}${p.id}`
+    const b = await patient(`${inst.base}/v1/brains`, {
       method: 'POST',
       headers: { authorization: `Bearer ${cora.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ slug, purpose: `Pair ${p.id}.` }),
     })
     if (b.status !== 201) throw new Error(`brain ${slug}: ${b.status}`)
     const save = async (t: Text) => {
-      const r = await fetch(`${inst.base}/v1/brains/${slug}/entries`, {
+      const r = await patient(`${inst.base}/v1/brains/${slug}/entries`, {
         method: 'POST',
         headers: { authorization: `Bearer ${cora.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ type: p.type, ...t }),
       })
       if (r.status !== 201) throw new Error(`save in ${slug}: ${r.status} ${await r.text()}`)
-      return ((await r.json()) as { receipt: { entryId: string; deduplicated: boolean; meaning?: string } })
-        .receipt
+      return (
+        (await r.json()) as {
+          receipt: {
+            entryId: string
+            deduplicated: boolean
+            meaning?: string
+            similar: { entryId: string; why: string }[]
+          }
+        }
+      ).receipt
     }
     const ra = await save(p.a)
     const rb = await save(p.b)
-    const m = rb.deduplicated && rb.entryId === ra.entryId
-    merged.set(p.id, m)
+    const fate =
+      rb.deduplicated || rb.entryId === ra.entryId
+        ? 'merged'
+        : rb.similar.some((x) => x.entryId === ra.entryId && x.why === 'meaning')
+          ? 'named'
+          : 'apart'
+    fates.set(p.id, fate)
     if (rb.meaning === 'unavailable') say(`  ${p.id}: meaning unavailable`)
-    say(
-      `  ${p.id} ${p.kind.padEnd(10)} ${(p.sub ?? '').padEnd(16)} ${m ? 'MERGED  ' : 'separate'} ${p.a.title}`,
-    )
+    say(`  ${p.id} ${p.kind.padEnd(10)} ${(p.sub ?? '').padEnd(16)} ${fate.padEnd(7)} ${p.a.title}`)
   }
-  return merged
+  return fates
 }
-const tally = (m: Map<string, boolean>, f: (p: Pair) => boolean) => {
+const tally = (m: Map<string, Fate>, fate: Fate, f: (p: Pair) => boolean) => {
   const ps = pairs.filter(f)
-  return `${ps.filter((p) => m.get(p.id)).length}/${ps.length}`
+  return `${ps.filter((p) => m.get(p.id) === fate).length}/${ps.length}`
+}
+const equal = (p: Pair) => p.sub === 'normalized-equal'
+const other = (p: Pair) => p.kind === 'paraphrase' && !equal(p)
+const report = (when: string, m: Map<string, Fate>) => {
+  const merged = (f: (p: Pair) => boolean) => tally(m, 'merged', f)
+  say(
+    `merged: normalized-equal ${merged(equal)}, other paraphrases ${merged(other)}, distinct ${merged((p) => p.kind === 'distinct' && p.sub !== 'opposite')}, opposites ${merged((p) => p.sub === 'opposite')}`,
+  )
+  check(`CA-B3 (${when}): every normalized-equal pair merges`, merged(equal) === '10/10')
+  check(`CA-B2, B15 (${when}): nothing else merges, 0 texts lost`, merged((p) => !equal(p)).startsWith('0/'))
 }
 try {
   say('## 1. meaning search off')
-  const off = await pass('a')
-  const offNe = tally(off, (p) => p.sub === 'normalized-equal')
-  const offDist = tally(off, (p) => p.kind === 'distinct')
-  say(
-    `normalized-equal merged ${offNe}; paraphrase merged ${tally(off, (p) => p.kind === 'paraphrase')}; distinct merged ${offDist}`,
-  )
-  check('CA-B3 (off): every normalized-equal pair merges', offNe === '10/10')
-  check('CA-B2 (off): no distinct pair merges', offDist.startsWith('0/'))
+  report('off', await pass('a'))
   say('## 2. meaning search on (Ollama, nomic-embed-text)')
   const admin = { cookie: inst.admin.cookie, name: 'Cora (admin)' }
   await call(admin, 'PUT', '/v1/admin/meaning/providers/ollama', { url: OLLAMA }, (b) => b.enabled)
@@ -112,21 +140,15 @@ try {
     model: b.model,
   }))
   const on = await pass('m')
-  const para = pairs.filter((p) => p.kind === 'paraphrase' && on.get(p.id)).length
-  const onDist = tally(on, (p) => p.kind === 'distinct')
+  report('on', on)
+  const named = (f: (p: Pair) => boolean) => tally(on, 'named', f)
   say(
-    `paraphrase merged ${para}/50 (normalized-equal ${tally(on, (p) => p.sub === 'normalized-equal')}); distinct merged ${onDist} (decisive ${tally(on, (p) => p.sub === 'decisive')}, same-topic ${tally(on, (p) => p.sub === 'same-topic')})`,
+    `named as close in meaning: other paraphrases ${named(other)}, opposites ${named((p) => p.sub === 'opposite')}, same-topic ${named((p) => p.sub === 'same-topic')}, decisive ${named((p) => p.sub === 'decisive')}`,
   )
-  say(
-    `paraphrases left separate: ${
-      pairs
-        .filter((p) => p.kind === 'paraphrase' && !on.get(p.id))
-        .map((p) => p.id)
-        .join(', ') || 'none'
-    }`,
+  check(
+    'CA-B3 (on): at least 30 of the 40 other paraphrases are named',
+    Number(named(other).split('/')[0]) >= 30,
   )
-  check('CA-B3 (on): at least 40 of the 50 paraphrases merge', para >= 40)
-  check('CA-B2, B15 (on): no distinct pair merges', onDist.startsWith('0/'))
 } finally {
   await inst.stop()
   await inst.drop()

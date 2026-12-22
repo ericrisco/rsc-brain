@@ -7,7 +7,7 @@ import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, reviewedAsWritten } from '../context.ts'
 import { emit } from '../events.ts'
-import { currentEvidenceKey, noteWrite } from '../sessions.ts'
+import { noteWikiWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
 import { wikiTurn } from './turn.ts'
@@ -783,9 +783,12 @@ export async function applyOps(
     targetId: meta.proposalId ?? null,
     label: meta.summary,
   })
-  // The pages a key wrote belong to the session it writes in now (spec learning-memory C2, CA-C13): it gives them no
-  // evidence. A person in the web has no such session.
-  const ek = await currentEvidenceKey(db, ctx, brainId)
-  if (ek) for (const r of revised) await noteWrite(db, { brainId, evidenceKey: ek, itemId: r.pageId })
+  // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
+  await noteWikiWrite(
+    db,
+    ctx,
+    brainId,
+    revised.map((r) => r.pageId),
+  )
   return { revised, pages, logId, before }
 }

@@ -5,7 +5,7 @@ import type { Db, Row } from '../db/db.ts'
 import type { Ctx } from './context.ts'
 import { type FactOutcome, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
-import { dayIn } from './sessions.ts'
+import { dayIn, writtenBy } from './sessions.ts'
 import { acceptable, type CountedItem, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
 
 export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
@@ -13,9 +13,15 @@ export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rej
 const outcomeOf = (id: string, o: FactOutcome | undefined, fallback: ItemOutcome): ItemOutcome =>
   o ? { id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) } : fallback
 
-async function kindsOf(db: Db, brainId: string, ids: string[]): Promise<Map<string, 'entry' | 'page'>> {
+// `rated`: to rate them, which what was forgotten since no longer is (as rate.ts says).
+async function kindsOf(
+  db: Db,
+  brainId: string,
+  ids: string[],
+  o: { rated?: boolean } = {},
+): Promise<Map<string, 'entry' | 'page'>> {
   const rows = await db.query<{ id: string; kind: 'entry' | 'page' }>(
-    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state <> 'purged'
+    `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state ${o.rated ? "= 'active'" : "<> 'purged'"}
      UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
     [brainId, ids],
   )
@@ -44,15 +50,7 @@ export async function declareAtClose(
     openedAt: s.opened_at as Date,
     closedAt: null,
   }
-  const written = async (ids: string[]) =>
-    new Set(
-      (
-        await db.query<{ item_id: string }>(
-          'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
-          [brainId, session.evidenceKey, ids],
-        )
-      ).map((r) => r.item_id),
-    )
+  const written = (ids: string[]) => writtenBy(db, ctx, { brainId, session, ids })
   const cause = `close:${session.id}`
 
   // What it used.
@@ -105,6 +103,7 @@ export async function declareAtClose(
     db,
     brainId,
     marks.map((m) => m.id),
+    { rated: true },
   )
   for (const m of marks) {
     if (!m.note?.trim()) misleading.push({ id: m.id, status: 'rejected', reason: 'a note is required' })
@@ -185,14 +184,10 @@ export async function snapshot(
   closedAt: Date,
 ): Promise<void> {
   if (shown.length === 0) return
-  const written = new Set(
-    (
-      await db.query<{ item_id: string }>(
-        'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2',
-        [s.brain_id, s.evidence_key],
-      )
-    ).map((r) => r.item_id),
-  )
+  const written = await writtenBy(db, ctx, {
+    brainId: String(s.brain_id),
+    session: { id: String(s.id), evidenceKey: String(s.evidence_key) },
+  })
   const atSave = await usedAtSave(db, String(s.id))
   const marks = await db.query<{ item_id: string; mark: string }>(
     'SELECT item_id, mark FROM session_marks WHERE evidence_key = $1',
@@ -206,13 +201,24 @@ export async function snapshot(
       .map((m) => m.item_id),
   )
   const week = weekOf(dayIn(ctx.tz ?? 'UTC', closedAt))
-  for (const x of shown) {
-    if (written.has(x.id)) continue
-    const used = usedNow.includes(x.id) || atSave.has(x.id) || useful.has(x.id)
-    await db.query(
-      `INSERT INTO session_items (session_id, item_id, brain_id, item_kind, item_type, via, origin, used, closed_at, week)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-      [s.id, x.id, s.brain_id, x.kind, x.type, x.via, x.origin, used, closedAt, week],
-    )
-  }
+  const kept = shown.filter((x) => !written.has(x.id))
+  await db.query(
+    `INSERT INTO session_items (session_id, item_id, brain_id, item_kind, item_type, via, origin, used, closed_at, week)
+     SELECT $1, x.id, $2, x.kind, x.type, x.via, x.origin, x.used, $3, $4
+       FROM unnest($5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::boolean[])
+         AS x(id, kind, type, via, origin, used)
+     ON CONFLICT DO NOTHING`,
+    [
+      s.id,
+      s.brain_id,
+      closedAt,
+      week,
+      kept.map((x) => x.id),
+      kept.map((x) => x.kind),
+      kept.map((x) => x.type),
+      kept.map((x) => x.via),
+      kept.map((x) => x.origin),
+      kept.map((x) => usedNow.includes(x.id) || atSave.has(x.id) || useful.has(x.id)),
+    ],
+  )
 }

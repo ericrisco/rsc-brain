@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "id": "o01",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Use PostgreSQL, not MySQL",
+        "content": "We chose PostgreSQL and not MySQL for the billing service."
+      },
+      "b": {
+        "title": "Use MySQL, not PostgreSQL",
+        "content": "We chose MySQL and not PostgreSQL for the billing service."
+      }
+    },
+    {
+      "id": "o02",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Enable the cache in production",
+        "content": "The cache must be enabled in production for the catalogue pages."
+      },
+      "b": {
+        "title": "Disable the cache in production",
+        "content": "The cache must be disabled in production for the catalogue pages."
+      }
+    },
+    {
+      "id": "o03",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Reviewers of a payment change",
+        "content": "A payment change needs at most two reviewers before it is merged."
+      },
+      "b": {
+        "title": "Reviewers of a payment change",
+        "content": "A payment change needs at least two reviewers before it is merged."
+      }
+    },
+    {
+      "id": "o04",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Migrations and the deploy",
+        "content": "Run the migrations before the deploy, or the new code reads columns that are missing."
+      },
+      "b": {
+        "title": "Migrations and the deploy",
+        "content": "Run the migrations after the deploy, or the new code reads columns that are missing."
+      }
+    },
+    {
+      "id": "o05",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Who calls whom",
+        "content": "The billing service calls the invoicing service every night."
+      },
+      "b": {
+        "title": "Who calls whom",
+        "content": "The invoicing service calls the billing service every night."
+      }
+    },
+    {
+      "id": "o06",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Access of the interns",
+        "content": "Interns are allowed to read the production logs."
+      },
+      "b": {
+        "title": "Access of the interns",
+        "content": "Interns are forbidden to read the production logs."
+      }
+    },
+    {
+      "id": "o07",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Bigger batches",
+        "content": "Bigger batches made the import faster on the staging server."
+      },
+      "b": {
+        "title": "Bigger batches",
+        "content": "Bigger batches made the import slower on the staging server."
+      }
+    },
+    {
+      "id": "o08",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Region of the backups",
+        "content": "Move the backups from Frankfurt to Dublin this quarter."
+      },
+      "b": {
+        "title": "Region of the backups",
+        "content": "Move the backups from Dublin to Frankfurt this quarter."
+      }
+    },
+    {
+      "id": "o09",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Activar los avisos por correo",
+        "content": "Los avisos por correo se activan para todos los clientes nuevos."
+      },
+      "b": {
+        "title": "Desactivar los avisos por correo",
+        "content": "Los avisos por correo se desactivan para todos los clientes nuevos."
+      }
+    },
+    {
+      "id": "o10",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Horario de los despliegues",
+        "content": "Se despliega siempre antes de las reuniones con clientes."
+      },
+      "b": {
+        "title": "Horario de los despliegues",
+        "content": "Se despliega siempre después de las reuniones con clientes."
+      }
+    },
+    {
+      "id": "o11",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Subir el tiempo de espera",
+        "content": "Subir el tiempo de espera arregló los errores del conector."
+      },
+      "b": {
+        "title": "Bajar el tiempo de espera",
+        "content": "Bajar el tiempo de espera arregló los errores del conector."
+      }
+    },
+    {
+      "id": "o12",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "opposite",
+      "a": {
+        "title": "Quién aprueba los gastos",
+        "content": "Los gastos de viaje los aprueba Marta y los revisa Pablo."
+      },
+      "b": {
+        "title": "Quién aprueba los gastos",
+        "content": "Los gastos de viaje los aprueba Pablo y los revisa Marta."
+      }
+    }
+  ]
+}

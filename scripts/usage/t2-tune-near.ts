@@ -2,7 +2,7 @@
 // gate B. Outside the product: it asks a local Ollama for the vectors of each text («title\ncontent», as the product
 // embeds an entry) and compares the two texts of each pair by cosine. The rule is fixed here, before any measure:
 //   - if every paraphrase is closer than every distinct pair, the threshold is the midpoint, rounded to 2 decimals;
-//   - if not, no distinct pair may merge: the threshold is the closest distinct pair plus 0.01, rounded up.
+//   - if not, no distinct pair is named: the threshold is the closest distinct pair plus 0.01, rounded up.
 // It prints each pair, the threshold, and checks it against test/fixtures/near-duplicates/README.md: PASS or FAIL.
 //
 //   node scripts/usage/t2-tune-near.ts [--ollama http://localhost:11434] [--model nomic-embed-text]

@@ -189,7 +189,7 @@ export const TOOLS: Tool[] = [
     name: 'mem_save',
     title: 'Save an entry',
     description:
-      'Writes to the journal: a decision with its why, a learning, a failed attempt, what the person corrected (as "learning"). Returns a receipt with similar entries.',
+      'Writes to the journal: a decision with its why, a learning, a failed attempt, what the person corrected (as "learning"). Returns a receipt with similar entries: look at those marked "meaning", which may say the same or the opposite, and relate, correct or use them.',
     inputSchema: obj({ brain: BRAIN, session: SESSION, ...ENTRY_FIELDS, used: USED }, [
       'type',
       'title',

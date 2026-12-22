@@ -56,6 +56,12 @@ function wellFormed(set: PairSet, size: number): void {
 }
 
 describe('the fixed sets of gate B (spec learning-memory B1, plan §11.6.2)', () => {
+  it('12 pairs that say the opposite, each of one type', async () => {
+    const set = await load('opposites.json')
+    wellFormed(set, 12)
+    assert.ok(set.pairs.every((p) => p.kind === 'distinct'))
+  })
+
   it('100 pairs: 50 paraphrases (10 equal once normalised) and 50 distinct (10 decisive, 10 on the same topic)', async () => {
     const { pairs } = await load('pairs.json')
     wellFormed({ version: 1, pairs }, 100)

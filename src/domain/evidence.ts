@@ -9,7 +9,7 @@ import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
 import { UNUSED, USE } from './evidence-slot.ts'
-import { dayIn } from './sessions.ts'
+import { dayIn, writtenBy } from './sessions.ts'
 
 export type Fact = 'used' | 'useful' | 'unused' | 'misleading' | 'reinforced'
 export type EvidenceSession = { id: string; evidenceKey: string; work: 'task' | 'compile' | 'sleep' }
@@ -151,11 +151,8 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   })
   // Compiling and Sleep read half the brain to tidy it, not to work with it (spec C2).
   if (f.session.work !== 'task') return out('no_evidence', 'maintenance session')
-  const written = await db.one(
-    'SELECT 1 FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = $3',
-    [f.brainId, f.session.evidenceKey, f.itemId],
-  )
-  if (written) return out('no_evidence', 'written in this session')
+  const written = await writtenBy(db, ctx, { brainId: f.brainId, session: f.session, ids: [f.itemId] })
+  if (written.size > 0) return out('no_evidence', 'written in this session')
   // The item's row, locked: facts on one item go one at a time.
   if (!(await lockItems(db, f.brainId, [f.itemId])).has(f.itemId)) return out('rejected', 'not found')
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
@@ -215,17 +212,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
 
   const slot = await slotOf(db, account, f, day, 'use')
   const guard = await guardOf(db, f, 'use')
-  if (f.fact === 'unused') {
-    if (slot.state !== 'empty') return out('no_evidence', TODAY)
-    if (guard.state !== 'empty' && guard.state !== 'retracted') return out('no_evidence', ONCE)
-    const [line] = await writeLines(db, ctx, f, day, [{ fact: 'unused', side: 'against', weight: UNUSED }])
-    await setSlot(db, account, f.itemId, day, 'unused', line ?? null)
-    await setGuard(db, f.session.evidenceKey, f.itemId, 'unused', line ?? null)
-    return out('counted')
-  }
   // used or useful.
   if (slot.state === 'used') return out('no_evidence', TODAY)
-  if (guard.state === 'used') return out('no_evidence', ONCE)
+  // The key gave its use on another day: it adds nothing more, but the account used it today, so today is not «unused»
+  // either (the slot is «done»), whichever of the two comes first.
+  const counts = guard.state !== 'used'
   const lines: Line[] = []
   // Retract the «unused» of this day's slot, and the one this key gave on another day: what was used is not unused.
   const retract = new Set<string>()
@@ -245,8 +236,8 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
       evidenceKey: String(l.evidence_key),
     })
   }
-  lines.push({ fact: f.fact, side: 'for', weight: USE })
-  await writeLines(db, ctx, f, day, lines)
+  if (counts) lines.push({ fact: f.fact, side: 'for', weight: USE })
+  if (lines.length > 0) await writeLines(db, ctx, f, day, lines)
   for (const id of retract) {
     // The slot and the guard of the line taken back fall back: its slot empties, its key is «retracted».
     await db.query(
@@ -260,33 +251,129 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
       [id, f.session.evidenceKey],
     )
   }
-  await setSlot(db, account, f.itemId, day, 'used', null)
-  await setGuard(db, f.session.evidenceKey, f.itemId, 'used', null)
-  return out('counted')
+  await db.query(
+    "UPDATE evidence_slots SET state = $4, unused_line = NULL WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
+    [account, f.itemId, day, counts ? 'used' : 'done'],
+  )
+  await db.query(
+    "UPDATE evidence_guards SET state = 'used', unused_line = NULL WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
+    [f.session.evidenceKey, f.itemId],
+  )
+  return counts ? out('counted') : out('no_evidence', ONCE)
 }
 
 const TODAY = 'already counted today'
 const ONCE = 'already counted in this session'
 
-async function setSlot(
-  db: Db,
-  accountId: string,
-  itemId: string,
-  day: string,
-  state: string,
-  line: string | null,
-) {
-  await db.query(
-    "UPDATE evidence_slots SET state = $4, unused_line = $5 WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
-    [accountId, itemId, day, state, line],
+// «Unused», for all the items a session was shown and did not use, together: a close may bring thousands, and it holds the
+// turn of the wiki meanwhile (wiki/turn.ts), so what it sends does not grow with them. The rules are those of `one`, in
+// the same order: maintenance, what the session wrote, what is gone, the same cause twice, the cap of the day (the slot),
+// the cap of the evidence key (the guard). `facts`: of one session and one cause, in the order items are locked.
+async function unusedOf(db: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutcome[]> {
+  const { brainId, session, cause } = facts[0] as FactInput
+  const why = new Map<string, [FactOutcome['status'], string?]>()
+  const outcomes = () =>
+    facts.map((f): FactOutcome => {
+      const [status, reason] = why.get(f.itemId) ?? ['counted']
+      return { itemId: f.itemId, fact: f.fact, status, ...(reason ? { reason } : {}) }
+    })
+  let left = [...new Map(facts.map((f) => [f.itemId, f.kind]))].map(([id, kind]) => ({ id, kind }))
+  const ids = () => left.map((x) => x.id)
+  // Those that go no further, and why; the rest stay.
+  const settle = (no: (id: string) => [FactOutcome['status'], string?] | undefined) => {
+    left = left.filter(({ id }) => {
+      const x = no(id)
+      if (x) why.set(id, x)
+      return !x
+    })
+  }
+  if (session.work !== 'task') settle(() => ['no_evidence', 'maintenance session'])
+  if (left.length === 0) return outcomes()
+  const idsOf = async (sql: string, params: unknown[]) =>
+    new Set((await db.query<{ item_id: string }>(sql, params)).map((r) => r.item_id))
+  const written = await writtenBy(db, ctx, { brainId, session, ids: ids() })
+  settle((id) => (written.has(id) ? ['no_evidence', 'written in this session'] : undefined))
+  const live = await lockItems(db, brainId, ids())
+  settle((id) => (live.has(id) ? undefined : ['rejected', 'not found']))
+  const done = await idsOf(
+    "SELECT item_id FROM evidence WHERE item_id = ANY($1::text[]) AND fact = 'unused' AND cause = $2",
+    [ids(), cause],
   )
-}
-async function setGuard(db: Db, key: string, itemId: string, state: string, line: string | null) {
+  settle((id) => (done.has(id) ? ['counted'] : undefined))
+
+  // Each item's slot of the day and its guard, created empty and locked (the items are locked already).
+  const day = dayIn(ctx.tz ?? 'UTC', ctx.clock())
+  const account = ctx.who.accountId
   await db.query(
-    "UPDATE evidence_guards SET state = $3, unused_line = $4 WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
-    [key, itemId, state, line],
+    `INSERT INTO evidence_slots (account_id, item_id, day, lane, brain_id, state)
+     SELECT $1, x, $2, 'use', $3, 'empty' FROM unnest($4::text[]) AS x ON CONFLICT DO NOTHING`,
+    [account, day, brainId, ids()],
   )
+  await db.query(
+    `INSERT INTO evidence_guards (evidence_key, item_id, lane, brain_id, state)
+     SELECT $1, x, 'use', $2, 'empty' FROM unnest($3::text[]) AS x ON CONFLICT DO NOTHING`,
+    [session.evidenceKey, brainId, ids()],
+  )
+  const taken = await idsOf(
+    `SELECT item_id FROM (SELECT item_id, state FROM evidence_slots
+        WHERE account_id = $1 AND item_id = ANY($3::text[]) AND day = $2 AND lane = 'use' FOR UPDATE) s
+      WHERE state <> 'empty'`,
+    [account, day, ids()],
+  )
+  const once = await idsOf(
+    `SELECT item_id FROM (SELECT item_id, state FROM evidence_guards
+        WHERE evidence_key = $1 AND item_id = ANY($2::text[]) AND lane = 'use' FOR UPDATE) g
+      WHERE state NOT IN ('empty', 'retracted')`,
+    [session.evidenceKey, ids()],
+  )
+  settle((id) => (taken.has(id) ? ['no_evidence', TODAY] : once.has(id) ? ['no_evidence', ONCE] : undefined))
+  if (left.length === 0) return outcomes()
+
+  // The lines, in the order of the items, with the slot and the guard that hold each; then the counts.
+  await db.query(
+    `WITH line AS (
+       INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, evidence_key, session_id, account_id,
+         credential_id, day, cause, at)
+       SELECT $1, kind, id, 'unused', 'against', $2, $3, $4, $5, $6, $7, $8, $9
+         FROM unnest($10::text[], $11::text[]) WITH ORDINALITY AS x(id, kind, o) ORDER BY o
+       RETURNING id, item_id),
+     slot AS (
+       UPDATE evidence_slots s SET state = 'unused', unused_line = line.id FROM line
+        WHERE s.account_id = $5 AND s.item_id = line.item_id AND s.day = $7 AND s.lane = 'use')
+     UPDATE evidence_guards g SET state = 'unused', unused_line = line.id FROM line
+      WHERE g.evidence_key = $3 AND g.item_id = line.item_id AND g.lane = 'use'`,
+    [
+      brainId,
+      UNUSED,
+      session.evidenceKey,
+      session.id,
+      account,
+      ctx.who.credential.id,
+      day,
+      cause,
+      ctx.clock(),
+      ids(),
+      left.map((x) => x.kind),
+    ],
+  )
+  for (const [table, kind] of [
+    ['pages', 'page'],
+    ['entries', 'entry'],
+  ])
+    await db.query(`UPDATE ${table} SET ev_against = ev_against + $2 WHERE id = ANY($1::text[])`, [
+      left.filter((x) => x.kind === kind).map((x) => x.id),
+      UNUSED,
+    ])
+  return outcomes()
 }
+
+const together = (a: FactInput, b: FactInput) =>
+  b.fact === 'unused' &&
+  a.brainId === b.brainId &&
+  a.cause === b.cause &&
+  a.session.id === b.session.id &&
+  a.session.evidenceKey === b.session.evidenceKey &&
+  a.session.work === b.session.work
 
 // Every fact of a request, inside the caller's transaction, items in the order they are locked. Refusals by policy come
 // back with their reason; nothing is thrown for them.
@@ -305,7 +392,25 @@ export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise
             : a.i - b.i,
     )
   const out: FactOutcome[] = new Array(facts.length)
-  for (const { f, i } of order) out[i] = await one(tx, ctx, f)
+  for (let at = 0; at < order.length; ) {
+    const { f, i } = order[at] as { f: FactInput; i: number }
+    if (f.fact !== 'unused') {
+      out[i] = await one(tx, ctx, f)
+      at += 1
+      continue
+    }
+    // The «unused» that follow it, of the same session and cause, go with it.
+    let end = at + 1
+    while (end < order.length && together(f, order[end]?.f as FactInput)) end += 1
+    const run = order.slice(at, end)
+    const did = await unusedOf(
+      tx,
+      ctx,
+      run.map((x) => x.f),
+    )
+    for (const [k, x] of run.entries()) out[x.i] = did[k] as FactOutcome
+    at = end
+  }
   return out
 }
 
@@ -354,7 +459,7 @@ export async function recount(db: Db, brainId?: string): Promise<Difference[]> {
   const and = where ? `${where} AND` : 'WHERE'
   const ok = (state: string) => `((${state} = 'used' AND coalesce(n.f, 0) = 0.5 AND coalesce(n.a, 0) = 0)
        OR (${state} = 'unused' AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0.25)
-       OR (${state} IN ('empty', 'retracted') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
+       OR (${state} IN ('empty', 'retracted', 'done') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
   const USE_FACTS = "fact IN ('used', 'useful', 'unused', 'unused_retracted')"
   const slots = await db.query(
     `WITH n AS (

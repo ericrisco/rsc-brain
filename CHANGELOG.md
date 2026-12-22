@@ -16,17 +16,22 @@ forward.
   each item is accepted or refused on its own. With `used` (even `[]`), what was shown and not used counts as
   unused.
 - **Rating while working.** `mem_rate` and `POST /v1/brains/:slug/ratings` rate one item the session was shown as
-  useful or misleading (a misleading rating needs a note; secrets in it are struck out).
-- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, punctuation
-  and list signs go (numbers and versions stay whole), or, with search by meaning on, close in meaning with the same
-  negations and numbers, is absorbed: the existing entry counts one more repetition, and a reinforcement when it
-  comes from another key than the one that wrote it (once per account and day).
+  useful or misleading (a misleading rating needs a note; secrets in it are struck out). What was
+  forgotten since answers as what was never shown.
+- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, the
+  punctuation of sentences and the marks of lists and Markdown go (numbers, versions and any other sign stay: `-5` is
+  not `+5`, nor `C#` `C++`), is absorbed: the existing entry counts one more repetition, and a reinforcement when it
+  comes from another key than the one that wrote it (once per account and day). Its days start again, as those of
+  the new save would.
+- **Close in meaning is told, never merged.** With search by meaning on, a save that looks like an entry is saved all
+  the same and its receipt names that entry (`similar`, `why: meaning`; a lesson of a close says it too): it may say
+  the same or the opposite, so the agent relates them, corrects one or uses it.
 - **Using renews.** An entry used in ordinary work starts its days again (see "How long entries last").
 - **Memory use.** A curator's screen (`/b/:slug/memory`, `GET /v1/brains/:slug/memory/health`): how much of what
   agents were shown they used, by type, by way in and by origin, week by week; sessions that closed without saying;
   the most used; what misled, with who said so and links to correct, edit or forget it; what lapses soon. Every entry
   and page shows how agents rated it (`GET /v1/brains/:slug/items/:id/evidence`: a curator sees every line and the
-  counts; anyone else only the lines of their own sessions).
+  counts; anyone else only the lines of their own sessions, and a short key only its own).
 - **Silence notice.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator
   of the brain is told, at most once a week, never in the brain's first 7 days.
 - **Runs and work for service clients.** A short key (`POST /v1/keys/short`) can carry the run it belongs to and its
@@ -34,6 +39,8 @@ forward.
 - **Forgetting forgets the evidence.** Purging an entry removes its lines and empties the notes that quote any version
   of it; so does purging a page with no revision left, and deleting a brain. A note that waited for a purge is refused
   (`409 purged_meanwhile`): it may quote what is gone.
+- **The lists that find a page or an entry take only what you choose.** Enter takes the one marked on the screen, passing
+  by a field with Tab adds nothing and changes nothing of what was picked, and Ctrl or ⌘ Enter always saves.
 - **Reviewing is not using.** A change an agent keeps (`brain_keep`) moves no count.
 - The update fills the new counts for what exists (every entry and page at 1 and 1; an old repetition is not
   evidence). It took about 6 seconds on 100 000 entries.
@@ -115,8 +122,8 @@ forward.
 - Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
   waits for the other.
 - An import keeps an agent's review as an agent's, named «(imported)», never as a person's; the readable export too.
-- Picking an entry or a page by its words: Enter pressed before the answer came could take one of the list before. Now it
-  takes nothing until the list is that of what you typed.
+- Picking an entry or a page by its words: Enter or Tab pressed before the answer came could take one of the list before.
+  Now nothing is taken until the list is that of what you typed.
 
 ## v0.9.0
 

@@ -280,7 +280,7 @@ test.describe('An entry', () => {
     await expect(page.locator('.page-main')).toContainText('Superseded')
   })
 
-  test('relating: Enter before the answer to what was typed comes takes nothing of the list before', async ({
+  test('relating: before the answer to what was typed comes, no key takes anything of the list before', async ({
     page,
     context,
     baseURL,
@@ -301,14 +301,127 @@ test.describe('An entry', () => {
       await may
       await route.continue()
     })
+    // As it came, and after the arrows walked it: before the new words, and after them.
+    await field.press('ArrowDown')
     await field.fill('thirty')
     await field.press('Enter')
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await field.press('Tab')
     await expect(d.getByText(/^Picked:/)).toHaveCount(0)
+    await field.focus()
     await expect(d.getByText('Pick the other entry from the list.')).toHaveCount(0)
     answer()
     await expect(d.getByRole('option')).toHaveCount(1)
     await field.press('Enter')
     await expect(d.getByText('Picked: Thirty-second intros work best')).toBeVisible()
+  })
+
+  test('relating: Enter takes the entry the list marks, and the entry itself is not in it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/entries/ent_fx_hooks`)
+    await page.getByRole('button', { name: 'Relate to another entry…' }).click()
+    const d = page.getByRole('dialog', { name: 'Relate to another entry' })
+    const field = d.getByLabel('The other entry')
+    // The entry itself comes first of what is found.
+    const found = (id: string, title: string) => ({
+      kind: 'entry',
+      id,
+      brain: 'growth',
+      type: 'learning',
+      state: 'active',
+      title,
+      snippet: '',
+      why: 'words',
+      reason: 'matched by words',
+      at: '2026-10-14T09:00:00.000Z',
+    })
+    await page.route(/\/v1\/search\?/, (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            found('ent_fx_hooks', 'The hook goes first'),
+            found('ent_fx_plain', 'Plain-text onboarding emails'),
+          ],
+          next: null,
+        },
+      }),
+    )
+    await field.fill('hook')
+    const marked = d.getByRole('option', { selected: true })
+    await expect(marked).toContainText('Plain-text onboarding emails')
+    await expect(d.getByRole('option', { name: /The hook goes first/ })).toHaveCount(0)
+    await expect(field).toHaveAttribute('aria-activedescendant', (await marked.getAttribute('id')) as string)
+    await field.press('Enter')
+    await expect(d.getByText('Picked: Plain-text onboarding emails')).toBeVisible()
+  })
+
+  test('relating: coming back to the field and leaving it with Tab changes nothing of what was picked', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/entries/ent_fx_take`)
+    await page.getByRole('button', { name: 'Relate to another entry…' }).click()
+    const d = page.getByRole('dialog', { name: 'Relate to another entry' })
+    const field = d.getByLabel('The other entry')
+    await field.fill('greeting')
+    await expect(d.getByRole('option').nth(1)).toBeVisible()
+    const second = ((await d.getByRole('option').nth(1).locator('span').first().textContent()) ?? '').trim()
+    await field.press('ArrowDown')
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await expect(d.getByText(`Picked: ${second}`)).toBeVisible()
+    // Whatever is found when it comes back, first of all another one.
+    await page.route(/\/v1\/search\?/, async (route) => {
+      const url = new URL(route.request().url())
+      url.searchParams.set('q', 'greeting')
+      await route.continue({ url: url.href })
+    })
+    await field.press('Tab')
+    await expect(field).not.toBeFocused()
+    await field.focus()
+    await expect(d.getByRole('option').first()).toBeVisible()
+    await field.press('Enter')
+    await field.press('Tab')
+    await expect(field).not.toBeFocused()
+    await expect(d.getByText(`Picked: ${second}`)).toBeVisible()
+    await expect(field).toHaveValue(second)
+    // The arrows still choose another.
+    await field.focus()
+    await expect(d.getByRole('option').first()).toBeVisible()
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await expect(d.getByText(`Picked: ${second}`)).toHaveCount(0)
+    await expect(d.getByText(/^Picked:/)).toBeVisible()
+  })
+
+  test('relating: Ctrl or ⌘ Enter in the field saves, with the list open', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/entries/ent_fx_hooks`)
+    await page.getByRole('button', { name: 'Relate to another entry…' }).click()
+    const d = page.getByRole('dialog', { name: 'Relate to another entry' })
+    const field = d.getByLabel('The other entry')
+    await field.fill('thirty')
+    await expect(d.getByRole('option', { selected: true })).toBeVisible()
+    // Nothing is picked yet: the form says so, and the list gave nothing.
+    await field.press('Meta+Enter')
+    await expect(d.getByText('Pick the other entry from the list.')).toBeVisible()
+    await expect(d.getByText(/^Picked:/)).toHaveCount(0)
+    await field.press('Enter')
+    await expect(d.getByText('Picked: Thirty-second intros work best')).toBeVisible()
+    await field.press('Control+Enter')
+    await expect(d).toBeHidden()
+    await expect(page.getByRole('status').filter({ hasText: 'Relation saved.' })).toBeVisible()
   })
 
   test('a curator pins and dates it; the markdown is safe; an entry that does not exist says so', async ({
@@ -381,6 +494,36 @@ test.describe('Add a correction', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Correction added' })).toBeVisible()
     await expect(page.locator('.page-main')).toContainText('the page audience/intros')
     await expect(page.locator('.facts')).toContainText('narrator')
+  })
+
+  test('the page it is about stays when the keyboard passes by its field, and none is taken by passing', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/correct?page=audience/intros`)
+    await expect(page.getByText('Picked: Writing intros')).toBeVisible()
+    const field = page.getByLabel('The page', { exact: true })
+    // What is found for its title starts with another page.
+    await page.route(/\/wiki\/pages\?/, async (route) => {
+      const url = new URL(route.request().url())
+      url.searchParams.set('q', '')
+      await route.continue({ url: url.href })
+    })
+    await field.focus()
+    await expect(page.getByRole('option').nth(1)).toBeVisible()
+    await field.press('Tab')
+    await expect(field).not.toBeFocused()
+    await expect(page.getByText('Picked: Writing intros')).toBeVisible()
+    // An empty field, too.
+    await page.goto(`${J}/correct`)
+    await page.getByLabel('A page of the wiki').check()
+    await field.focus()
+    await expect(page.getByRole('option').first()).toBeVisible()
+    await field.press('Tab')
+    await expect(field).not.toBeFocused()
+    await expect(page.getByText(/^Picked:/)).toHaveCount(0)
   })
 
   test('about an entry picked by its words; what is typed survives a reload', async ({

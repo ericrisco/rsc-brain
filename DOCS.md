@@ -492,22 +492,27 @@ moves it:
   its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
   unused; without it, nothing counts against.
 - **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
-  session was shown. Once per item and session (`409 already_rated`); an item never shown is `not_shown`.
+  session was shown. Once per item and session (`409 already_rated`); an item never shown, or forgotten or
+  purged since, is `not_shown`.
 - **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
-  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count. Each
-  item has caps per day, so repeating adds nothing.
-- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, punctuation and
-  list signs go; numbers and versions stay), or, with search by meaning, close in meaning with the same negations and
-  numbers, is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another key than
-  the writer's sends it (once per account and day).
+  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count (a page a
+  key writes with no session open is its own in all of that day). Each item has caps per day, so repeating adds nothing.
+- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, the
+  punctuation of sentences and the marks of lists and Markdown go; numbers, versions and any other sign stay, and so
+  does a question mark) is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another
+  key than the writer's sends it (once per account and day). It lasts at least as long as the new save would: its days
+  start again, and of two dates by hand the later stays.
+- **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
+  that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
+  there. Nothing is merged nor counted for it.
 - **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
   moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
   it; what lapses soon and what waits for review.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
-  A curator sees every line and the counts; anyone else only the lines of their own sessions, and a forgotten entry
-  is `404` for them.
+  A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
+  own), and a forgotten entry is `404` for them.
 - **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
   notice, at most once a week, never in the brain's first 7 days.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six

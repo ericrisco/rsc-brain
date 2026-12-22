@@ -432,12 +432,17 @@ const RECEIPT = obj(
     deduplicated: b('The same entry was already there: nothing new was written.'),
     repeatCount: n('How many times it was saved.'),
     redactions: n('How many secrets were struck out.'),
-    similar: list({ type: 'object' }, 'Similar entries to look at.'),
+    similar: list(
+      { type: 'object' },
+      'Up to 5 entries of the brain to look at: {entryId, title, why: topic | meaning | words}. «meaning»: close in meaning, with meaning search on; it may say the same or the opposite, so relate them, correct one or use it. Nothing is merged for it.',
+    ),
     topicNote: s('A note about the topic it was saved under.'),
     used: USED_OUTCOMES,
-    reason: s('near-duplicate: absorbed by an entry almost the same.'),
+    reason: s(
+      'near-duplicate: absorbed by an entry that says the same but for case, spaces and punctuation.',
+    ),
     evidence: s('Whether the absorbed save counted as a reinforcement, or why not.'),
-    meaning: s('unavailable: meaning search did not answer; compared by text only.'),
+    meaning: s('unavailable: meaning search did not answer, so nothing close in meaning is named.'),
   },
   ['topicNote', 'used', 'reason', 'evidence', 'meaning'],
 )
@@ -1838,7 +1843,7 @@ const HAND: Record<string, Op> = {
           summary: s('The summary entry.'),
           learnings: list(
             { type: 'object' },
-            '{index, status: saved | absorbed | rejected, entryId?, reason?}.',
+            '{index, status: saved | absorbed | rejected, entryId?, reason?, similar?}. «similar»: the entries close to it in meaning, {entryId, title, why}.',
           ),
           used: USED_OUTCOMES,
           misleading: USED_OUTCOMES,
@@ -1954,7 +1959,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {
     summary:
-      'The evidence of an entry or page: every line and the counts for a curator; for anyone else only the lines of their own sessions and counts null.',
+      'The evidence of an entry or page: every line and the counts for a curator; for anyone else only the lines of their own sessions (a short key: its own, not those of the other keys of its service) and counts null.',
     reply: obj({
       counts: nul({ type: 'object', description: 'for, against and againstError (curators only).' }),
       facts: list(
