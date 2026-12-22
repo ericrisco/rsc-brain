@@ -105,15 +105,17 @@ export async function allow(ctx: Ctx, action: Action, facts: Facts, brainId?: st
       )
     }
   }
-  // During maintenance nothing is written (spec B7 C12): the refusal goes to the log instead, so it is not lost
-  // and nothing lands after the copy taken for an update.
-  if (ctx.who.maintenance) {
-    ;(ctx.log ?? stdoutLog).warn('access_denied', {
+  const toLog = () =>
+    (ctx.log ?? stdoutLog).warn('access_denied', {
       action,
       outcome: 'denied',
       account: ctx.who.accountId,
       brain: brainId,
     })
+  // During maintenance nothing is written (spec B7 C12): the refusal goes to the log instead, so it is not lost
+  // and nothing lands after the copy taken for an update.
+  if (ctx.who.maintenance) {
+    toLog()
     throw denied(d.reason, how)
   }
   const denial = {
@@ -125,7 +127,15 @@ export async function allow(ctx: Ctx, action: Action, facts: Facts, brainId?: st
     outcome: 'denied' as const,
     detail: d.reason,
   }
-  await ctx.db.after((db) => audit(db, denial))
+  await ctx.db.after(async (db) => {
+    try {
+      await audit(db, denial)
+    } catch (err) {
+      // Who was refused what is not lost with it.
+      toLog()
+      throw err
+    }
+  })
   throw denied(d.reason, how)
 }
 

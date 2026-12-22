@@ -12,10 +12,11 @@ import { forgetEntry } from '../../src/domain/curation.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { foldTrail } from '../../src/domain/trail.ts'
 import { purgeTurn, TURN, wikiTurn } from '../../src/domain/wiki/turn.ts'
-import { outside, skipPg } from '../helpers/pg.ts'
+import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
+type Json = Record<string, unknown>
 const DAY = 86_400_000
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -422,6 +423,33 @@ describe('the pool of connections', { skip: skipPg, timeout: 60_000 }, () => {
       assert.doesNotMatch(lines.join(), /no room/)
     } finally {
       await db.close()
+    }
+  })
+
+  it('a refusal that cannot be written in the audit says in the log who, what and where', async () => {
+    const lines: string[] = []
+    const x = await world({ log: makeLog((l) => lines.push(l)) })
+    try {
+      const boss = await x.person('Bruna')
+      const reader = await x.person('Rita')
+      await x.call(boss.key, 'POST', '/v1/brains', { slug: 'no', purpose: 'Refusals.' })
+      await x.member('no', reader.id, 'reader')
+      const entry = { type: 'fact', title: 'T', content: 'C.' }
+      const r = await withoutAudit(x.db, 'journal.write', () =>
+        x.call(reader.key, 'POST', '/v1/brains/no/entries', entry),
+      )
+      assert.equal(r.status, 403, r.text)
+      const said = () => lines.map((l) => JSON.parse(l) as Json).filter((l) => l.event === 'access_denied')
+      const brain = (await x.db.one("SELECT id FROM brains WHERE slug = 'no'"))?.id
+      assert.deepEqual(
+        said().map((l) => [l.level, l.action, l.outcome, l.account, l.brain]),
+        [['warn', 'journal.write', 'denied', reader.id, brain]],
+      )
+      // Written in the audit, it is not said twice.
+      assert.equal((await x.call(reader.key, 'POST', '/v1/brains/no/entries', entry)).status, 403)
+      assert.equal(said().length, 1)
+    } finally {
+      await x.close()
     }
   })
 
