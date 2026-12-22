@@ -5,7 +5,7 @@ import type { Db, Row } from '../db/db.ts'
 import type { Ctx } from './context.ts'
 import { type FactOutcome, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
-import { dayIn } from './sessions.ts'
+import { dayIn, writtenBy } from './sessions.ts'
 import { acceptable, type CountedItem, classifyDeclared, NOT_SHOWN, refusedId } from './shown.ts'
 
 export type ItemOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
@@ -50,15 +50,7 @@ export async function declareAtClose(
     openedAt: s.opened_at as Date,
     closedAt: null,
   }
-  const written = async (ids: string[]) =>
-    new Set(
-      (
-        await db.query<{ item_id: string }>(
-          'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
-          [brainId, session.evidenceKey, ids],
-        )
-      ).map((r) => r.item_id),
-    )
+  const written = (ids: string[]) => writtenBy(db, ctx, { brainId, session, ids })
   const cause = `close:${session.id}`
 
   // What it used.
@@ -192,14 +184,10 @@ export async function snapshot(
   closedAt: Date,
 ): Promise<void> {
   if (shown.length === 0) return
-  const written = new Set(
-    (
-      await db.query<{ item_id: string }>(
-        'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2',
-        [s.brain_id, s.evidence_key],
-      )
-    ).map((r) => r.item_id),
-  )
+  const written = await writtenBy(db, ctx, {
+    brainId: String(s.brain_id),
+    session: { id: String(s.id), evidenceKey: String(s.evidence_key) },
+  })
   const atSave = await usedAtSave(db, String(s.id))
   const marks = await db.query<{ item_id: string; mark: string }>(
     'SELECT item_id, mark FROM session_marks WHERE evidence_key = $1',

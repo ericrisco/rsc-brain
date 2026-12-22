@@ -17,7 +17,7 @@ import type { Work } from './keys.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
-import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch } from './sessions.ts'
+import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
@@ -710,15 +710,9 @@ async function declareUse(
     },
     ids,
   )
-  const written = new Set(
-    (
-      await db.query<{ item_id: string }>(
-        'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
-        [brainId, s.evidence_key, ids],
-      )
-    ).map((r) => r.item_id),
-  )
-  const c = classifyDeclared(ids, { acceptable: shown, written, work: String(s.work) })
+  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
+  const written = await writtenBy(db, ctx, { brainId, session, ids })
+  const c = classifyDeclared(ids, { acceptable: shown, written, work: session.work })
   const kinds = new Map(
     (
       await db.query<{ id: string; kind: 'entry' | 'page' }>(
@@ -728,7 +722,6 @@ async function declareUse(
       )
     ).map((r) => [r.id, r.kind]),
   )
-  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
   const facts = c.counted
     .filter((id) => kinds.has(id))
     .map((id) => ({

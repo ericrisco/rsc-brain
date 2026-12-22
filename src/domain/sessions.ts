@@ -287,16 +287,47 @@ export async function noteWrite(
   )
 }
 
-// The evidence key of the session a key writes in now, without opening one (as the trail picks it): for writes to the
-// wiki, which belong to no session of their own.
-export async function currentEvidenceKey(db: Db, ctx: Ctx, brainId: string): Promise<string | null> {
-  const r = await db.one<{ evidence_key: string }>(
-    `SELECT evidence_key FROM sessions WHERE credential_id = $1 AND brain_id = $2 AND status = 'open'
+// A key itself, as the writer of what it writes with no session it opened: every key a refresh hands out is of one
+// connection.
+const keyAsWriter = (c: { id: string; grantId?: string | null }) => `key:${c.grantId ?? c.id}`
+
+// Who writes when a key writes to the wiki, which opens no session: the session it opened, if it is open; else the key
+// itself, so no session it opens later gives evidence to it, with its run and its session of the day if there are.
+// A person in the web is not a key that says what it used.
+export async function noteWikiWrite(db: Db, ctx: Ctx, brainId: string, itemIds: string[]): Promise<void> {
+  const { credential } = ctx.who
+  const s = await db.one<{ evidence_key: string; opened: boolean }>(
+    `SELECT evidence_key, day IS NULL AS opened FROM sessions WHERE credential_id = $1 AND brain_id = $2 AND status = 'open'
         AND (day IS NULL OR day = $3::date)
       ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1`,
-    [ctx.who.credential.id, brainId, dayIn(ctx.tz ?? 'UTC', ctx.clock())],
+    [credential.id, brainId, dayIn(ctx.tz ?? 'UTC', ctx.clock())],
   )
-  return r?.evidence_key ?? null
+  const keys = new Set<string>(s ? [s.evidence_key] : [])
+  if (!s?.opened && credential.kind !== 'web') {
+    keys.add(keyAsWriter(credential))
+    const k = await db.one('SELECT run_ref FROM credentials WHERE id = $1', [credential.id])
+    const run = keyOfRun(ctx.who.accountId, k?.run_ref)
+    if (run) keys.add(run)
+  }
+  for (const evidenceKey of keys)
+    for (const itemId of new Set(itemIds)) await noteWrite(db, { brainId, evidenceKey, itemId })
+}
+
+// What a session wrote, which it gives no evidence to: what its evidence key wrote, and what was written with no session
+// open by the key it is of or by the one that speaks for it now. `ids`: only of these.
+export async function writtenBy(
+  db: Db,
+  ctx: Ctx,
+  o: { brainId: string; session: { id: string; evidenceKey: string }; ids?: string[] },
+): Promise<Set<string>> {
+  const rows = await db.query<{ item_id: string }>(
+    `SELECT item_id FROM session_writes
+      WHERE brain_id = $1 AND ($5::text[] IS NULL OR item_id = ANY($5))
+        AND evidence_key IN ($2, $3, (SELECT 'key:' || coalesce(c.grant_id, c.id) FROM sessions s
+              JOIN credentials c ON c.id = s.credential_id WHERE s.id = $4))`,
+    [o.brainId, o.session.evidenceKey, keyAsWriter(ctx.who.credential), o.session.id, o.ids ?? null],
+  )
+  return new Set(rows.map((r) => r.item_id))
 }
 
 export async function touch(db: Db, sessionId: string, at: Date): Promise<void> {

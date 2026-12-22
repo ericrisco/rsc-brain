@@ -2,6 +2,7 @@
 //   S3 a short key reads the facts and the declarations of its own credential, not those of the other short keys of its
 //      service, the ones of its run included (plan §11.2.8).
 //   S4 why a lesson was rejected never repeats a secret written as its type: the answer is kept for retries.
+//   S5 a page a key wrote with no session of its own open is written by that key: none of its sessions gives it evidence.
 //   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -166,5 +167,81 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     const t = await open(con.key)
     await see(con.key, gone, t)
     assert.equal((await rate(con.key, { item: gone, verdict: 'useful', session: t })).status, 201)
+  })
+  it('S5: a page written with no session open is the key’s: it gives it no evidence, in no session of it', async () => {
+    const write = async (key: string, address: string) => {
+      const r = await w.call(key, 'POST', `${B}/proposals`, {
+        title: address,
+        ops: [
+          {
+            op: 'create',
+            address,
+            type: 'topic',
+            title: `Page ${address}`,
+            summary: 's',
+            body: 'Mine.',
+            reason: 'r',
+            sources: [{ url: 'https://example.com', title: 'x' }],
+          },
+        ],
+      })
+      assert.equal(r.status, 201, r.text)
+      assert.equal((r.body.proposal as { status: string }).status, 'applied')
+    }
+    const read = async (key: string, address: string, s?: string) => {
+      const r = await w.call(key, 'GET', `${B}/pages/${address}${s ? `?session=${s}` : ''}`)
+      return (r.body.page as { id: string }).id
+    }
+    const own = 'written in this session'
+    const dan = await w.person('Dan')
+    await w.member('fr', dan.id, 'contributor')
+
+    // No session at all: neither its session of the day nor one it opens later.
+    await write(dan.key, 'own-one')
+    const one = await read(dan.key, 'own-one')
+    assert.equal((await rate(dan.key, { item: one, verdict: 'useful' })).body.evidence, own)
+    const s = await open(dan.key)
+    await read(dan.key, 'own-one', s)
+    assert.equal((await rate(dan.key, { item: one, verdict: 'useful', session: s })).body.evidence, own)
+    // With only its session of the day, which it did not open.
+    const t0 = await open(dan.key)
+    for (const x of [s, t0]) await w.call(dan.key, 'POST', `/v1/sessions/${x}/end`)
+    await save(dan.key, { title: 'Of the day', content: 'Saved with no session.' })
+    await write(dan.key, 'own-two')
+    const t = await open(dan.key)
+    const two = await read(dan.key, 'own-two', t)
+    await read(dan.key, 'own-one', t)
+    const closed = await w.call(dan.key, 'POST', `/v1/sessions/${t}/summary`, {
+      content: 'Done.',
+      used: [two],
+    })
+    const c = closed.body.closed as { used: Json[]; unused: number }
+    assert.deepEqual(c.used, [{ id: two, status: 'no_evidence', reason: own }])
+    assert.equal(c.unused, 0)
+    // A step of a run: the page is the run's, for its other steps too, whoever closes their sessions.
+    const [a, b] = [await mint('p1', 'RP'), await mint('p2', 'RP')]
+    await write(a.secret, 'own-run')
+    const sb = await open(svc.key, { forKey: b.id })
+    const ofRun = await read(b.secret, 'own-run', sb)
+    const byRun = await w.call(svc.key, 'POST', `/v1/sessions/${sb}/summary`, { content: 'x', used: [ofRun] })
+    assert.deepEqual((byRun.body.closed as { used: Json[] }).used, [
+      { id: ofRun, status: 'no_evidence', reason: own },
+    ])
+    // Anyone else counts, and so does a later session of a key that wrote it in one it had opened.
+    const others = await open(con.key)
+    await read(con.key, 'own-one', others)
+    assert.equal(
+      (await rate(con.key, { item: one, verdict: 'useful', session: others })).body.evidence,
+      'counted',
+    )
+    const first = await open(con.key)
+    await write(con.key, 'own-session')
+    await w.call(con.key, 'POST', `/v1/sessions/${first}/end`)
+    const later = await open(con.key)
+    const page = await read(con.key, 'own-session', later)
+    assert.equal(
+      (await rate(con.key, { item: page, verdict: 'useful', session: later })).body.evidence,
+      'counted',
+    )
   })
 })

@@ -9,7 +9,7 @@ import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
 import { UNUSED, USE } from './evidence-slot.ts'
-import { dayIn } from './sessions.ts'
+import { dayIn, writtenBy } from './sessions.ts'
 
 export type Fact = 'used' | 'useful' | 'unused' | 'misleading' | 'reinforced'
 export type EvidenceSession = { id: string; evidenceKey: string; work: 'task' | 'compile' | 'sleep' }
@@ -151,11 +151,8 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   })
   // Compiling and Sleep read half the brain to tidy it, not to work with it (spec C2).
   if (f.session.work !== 'task') return out('no_evidence', 'maintenance session')
-  const written = await db.one(
-    'SELECT 1 FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = $3',
-    [f.brainId, f.session.evidenceKey, f.itemId],
-  )
-  if (written) return out('no_evidence', 'written in this session')
+  const written = await writtenBy(db, ctx, { brainId: f.brainId, session: f.session, ids: [f.itemId] })
+  if (written.size > 0) return out('no_evidence', 'written in this session')
   // The item's row, locked: facts on one item go one at a time.
   if (!(await lockItems(db, f.brainId, [f.itemId])).has(f.itemId)) return out('rejected', 'not found')
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
@@ -292,10 +289,7 @@ async function unusedOf(db: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutco
   if (left.length === 0) return outcomes()
   const idsOf = async (sql: string, params: unknown[]) =>
     new Set((await db.query<{ item_id: string }>(sql, params)).map((r) => r.item_id))
-  const written = await idsOf(
-    'SELECT item_id FROM session_writes WHERE brain_id = $1 AND evidence_key = $2 AND item_id = ANY($3::text[])',
-    [brainId, session.evidenceKey, ids()],
-  )
+  const written = await writtenBy(db, ctx, { brainId, session, ids: ids() })
   settle((id) => (written.has(id) ? ['no_evidence', 'written in this session'] : undefined))
   const live = await lockItems(db, brainId, ids())
   settle((id) => (live.has(id) ? undefined : ['rejected', 'not found']))
