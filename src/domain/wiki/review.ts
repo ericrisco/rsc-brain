@@ -17,6 +17,7 @@ import {
   type Warning,
   warningsOf,
 } from './proposals.ts'
+import { wikiPurges } from './turn.ts'
 
 export const webOnly = (ctx: Ctx): void => {
   if (ctx.who.credential.kind !== 'web') {
@@ -69,11 +70,6 @@ export function dependencies(ops: Op[]): number[][] {
     })
     return [...need].sort((a, b) => a - b)
   })
-}
-
-// How many times text was purged from a brain's wiki (each purge counts; see purgesOf in decide.ts).
-export async function wikiPurges(db: Db, brainId: string): Promise<number> {
-  return Number((await db.one('SELECT wiki_purges FROM brains WHERE id = $1', [brainId]))?.wiki_purges ?? 0)
 }
 
 // Everything that, if it changed, changes what the curator approves — a purge of the wiki included: the

@@ -268,6 +268,16 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
       [4, 'revert', 'back to revision 2'],
       [5, 'direct', 'back to revision 99'],
       [6, 'undo', 'undo of change chg_2'],
+      // What a history brought by hand may say: no such revision, none, itself, and what is no number.
+      [7, 'revert', 'back to revision 0'],
+      [8, 'revert', 'back to revision 000000000'],
+      [9, 'revert', 'back to revision 9'],
+      [10, 'revert', 'back to revision 99999999999999999999'],
+      [11, 'revert', 'back to revision 3\nback to revision 4'],
+      [12, 'revert', 'back to revision -1'],
+      [0, 'revert', 'back to revision 1'],
+      [-1, 'revert', 'back to revision 1'],
+      [13, 'revert', 'back to revision 0004'],
     ] as const)
       await t.db.query(
         `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
@@ -279,6 +289,12 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
       [1, 1, 2, 3, false],
       // A page it created is retired by its undo: nothing earlier comes back.
       [2, null, 5, 6, true],
+      // Undos that go round, of a revision that is not there, and of one that is none.
+      [3, 0, 20, 12, false],
+      [4, 19, 21, 20, false],
+      [7, 18, 20, 21, false],
+      [5, null, 30, null, false],
+      [6, 40, 31, 13, false],
     ] as const) {
       await q(
         `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary) VALUES ('wlg_${i}', 'brn_a', $1, 'acc_p', 'write', 'W')`,
@@ -298,10 +314,22 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
   after(async () => t.drop())
 
   it('those of before say it too; what puts nothing back says nothing', async () => {
-    const r = await t.db.query('SELECT revision, restores FROM page_revisions ORDER BY revision')
+    const r = await t.db.query(
+      'SELECT revision, restores FROM page_revisions WHERE revision BETWEEN 1 AND 6 ORDER BY revision',
+    )
     assert.deepEqual(
       r.map((x) => x.restores),
       [null, null, 1, 2, null, null],
+    )
+  })
+
+  it('odd history never stops the update: what is no earlier revision says nothing', async () => {
+    const r = await t.db.query(
+      'SELECT revision, restores FROM page_revisions WHERE revision NOT BETWEEN 1 AND 6 ORDER BY revision',
+    )
+    assert.deepEqual(
+      r.map((x) => [x.revision, x.restores]),
+      [...[-1, 0, 7, 8, 9, 10, 11, 12].map((n) => [n, null]), [13, 4]],
     )
   })
 

@@ -11,10 +11,12 @@ import { allow, type Ctx } from '../context.ts'
 import { joinAsAdmin, scrubEntry } from '../curation.ts'
 import { emit } from '../events.ts'
 import { lockMeaning } from '../meaning.ts'
+import { changesOfProposal, logOfProposal } from './chain.ts'
+import { taughtBy } from './changes.ts'
 import { mentionsOf, type Source } from './model.ts'
 import { pageNotFound } from './pages.ts'
 import { webOnly } from './review.ts'
-import { wikiTurn } from './turn.ts'
+import { purgeTurn } from './turn.ts'
 
 const BACKUPS = 'Backups taken before this purge still hold the text until they rotate out.'
 
@@ -281,8 +283,8 @@ export async function purgePageRevisions(
     const brain = await db.one('SELECT id FROM brains WHERE slug = $1', [slug])
     if (!brain) throw notFound('brain')
     const brainId = String(brain.id)
-    await wikiTurn(db, brainId)
-    await db.query('SELECT 1 FROM brains WHERE id = $1 FOR UPDATE', [brainId])
+    // Every correction and every comment written before this purge is refused from here on (it counts in the brain).
+    await purgeTurn(db, brainId)
     // By the page's own address (a merged page keeps its last one), never through a redirect, which
     // would purge the page it was merged into. Two pages with that address: say which, by id.
     const pages = await db.query(
@@ -367,7 +369,8 @@ export async function purgePageRevisions(
           WHERE page_id = $1 AND revision = $2`,
         [page.id, n, ctx.who.accountId, now, why],
       )
-      await scrubOp(db, r.proposal_id, r.op_index)
+      // An undo numbers the part it undid, not an operation, and its words come from an earlier revision.
+      if (r.kind !== 'undo') await scrubOp(db, r.proposal_id, r.op_index)
       if (r.proposal_id != null) proposalIds.add(String(r.proposal_id))
     }
     // The current text was a purged revision's: the page goes back to the last revision left.
@@ -393,6 +396,12 @@ export async function purgePageRevisions(
             now,
           ],
         )
+        // As with an undo, the words on the page are those of that revision: a key of its account does not keep them.
+        await db.query('UPDATE page_revisions SET restores = $3 WHERE page_id = $1 AND revision = $2', [
+          page.id,
+          latest.revision,
+          left.revision,
+        ])
         await db.query('DELETE FROM page_sources WHERE page_id = $1 AND url IS NOT NULL', [page.id])
         for (const x of (left.sources as Source[]) ?? []) {
           if ('url' in x) {
@@ -431,8 +440,7 @@ export async function purgePageRevisions(
         'Tell the administration of this installation; this should not happen.',
       )
     }
-    // Every correction written before this purge is now refused, and open reviews hear it (B5 events).
-    await db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [brainId])
+    // Open reviews hear it (B5 events).
     await emit(db, c, { brainId, kind: 'wiki.changed', targetId: String(page.id), label: 'purge' })
     await audit(db, {
       at: now,
@@ -468,21 +476,9 @@ export async function purgePageRevisions(
   })
 }
 
-// The changes that come from a proposal: what applied it, the undos of that, the undos of those, and so on.
-async function changesOfProposal(db: Db, id: string): Promise<string[]> {
-  const rows = await db.query<{ id: string }>(
-    `WITH RECURSIVE s AS (
-       SELECT c.id FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
-        WHERE c.proposal_id = $1 OR l.proposal_id = $1
-       UNION
-       SELECT u.change_id FROM s JOIN wiki_change_parts x ON x.change_id = s.id
-         JOIN wiki_change_parts u ON u.page_id = x.page_id AND u.revision_after = x.undo_revision)
-     SELECT c.id FROM wiki_changes c WHERE c.id IN (SELECT id FROM s) ORDER BY c.id`,
-    [id],
-  )
-  return rows.map((r) => r.id)
-}
-
+// Purging a whole proposal: its words, and everything its changes and their undos said of it. The mark is that of the
+// first purge; what it takes away is taken every time, so a purge of a version that left some of it is finished by
+// purging again.
 export async function purgeProposal(
   ctx: Ctx,
   id: string,
@@ -501,13 +497,12 @@ export async function purgeProposal(
     const at = await db.one<{ brain_id: string }>('SELECT brain_id FROM proposals WHERE id = $1', [id])
     if (!at) throw notFound('proposal')
     // Whoever keeps or undoes one of its changes ends before this reads, or finds it purged.
-    await wikiTurn(db, at.brain_id)
-    const row = (await db.one('SELECT * FROM proposals WHERE id = $1 FOR UPDATE', [id])) as Row
-    const changes = await changesOfProposal(db, id)
-    const brainId = String(row.brain_id)
+    const brainId = at.brain_id
+    await purgeTurn(db, brainId)
+    const row = (await db.one('SELECT purged_at FROM proposals WHERE id = $1 FOR UPDATE', [id])) as Row
     const joined = await joinAsAdmin(c, brainId, 'joined to purge a wiki proposal')
+    const now = ctx.clock()
     if (!row.purged_at) {
-      const now = ctx.clock()
       await db.query(
         `UPDATE proposals SET title = '[purged]', reason = '', comment = NULL, agent = NULL, last_error = NULL,
                 status = CASE WHEN status = 'pending' THEN 'withdrawn' ELSE status END,
@@ -520,70 +515,55 @@ export async function purgeProposal(
           WHERE proposal_id = $1`,
         [id],
       )
-      // The activity of an undo of before v0.10 did not say where it came from: it is told by its log line.
-      await db.query(
-        `DELETE FROM events e USING wiki_changes c JOIN wiki_log l ON l.id = c.log_id
-          WHERE c.id = ANY($1) AND e.brain_id = c.brain_id AND e.kind = 'wiki.changed' AND e.target_id IS NULL
-            AND e.label = left(l.summary, 200)`,
-        [changes],
-      )
-      // Every log line tied to it: its own, applying it at once, and undoing what it changed, however many undos later
-      // — the «why» of an undo is the curator's comment (spec learning-memory A2; plan §8.3 H4, round 1 of T008).
-      await db.query(
-        `UPDATE wiki_log SET summary = '[purged proposal]', reason = NULL
-          WHERE proposal_id = $1
-             OR change_id = ANY($2)
-             OR id IN (SELECT unnest(ARRAY[c.log_id, c.undo_log_id]) FROM wiki_changes c WHERE c.id = ANY($2))`,
-        [id, changes],
-      )
-      // Why an agent kept what it applied, or an undo of it, may quote it: from the change, and from the pages it
-      // reviewed with it.
-      await db.query(
-        `UPDATE pages p SET agent_reviewed_reason = NULL FROM wiki_change_parts x
-          WHERE x.change_id = ANY($1) AND p.id = x.page_id AND p.agent_reviewed_revision = x.revision_after`,
-        [changes],
-      )
-      // The corrections those undos left quote it too.
-      const taught = (
-        await db.query(
-          'SELECT correction_id AS id FROM wiki_changes WHERE id = ANY($1) AND correction_id IS NOT NULL',
-          [changes],
-        )
-      ).map((r) => String(r.id))
-      await db.query(
-        `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL
-          WHERE id = ANY($1)`,
-        [changes],
-      )
-      // The revisions an undo of it made keep the comment as their reason.
-      await db.query(
-        `UPDATE page_revisions r SET reason = NULL
-          WHERE r.kind = 'undo' AND (r.proposal_id = $1 OR EXISTS (
-            SELECT 1 FROM wiki_change_parts x WHERE x.change_id = ANY($2) AND x.page_id = r.page_id
-               AND (r.revision = x.undo_revision
-                 OR r.revision > coalesce(x.revision_before, 0) AND r.revision <= x.revision_after)))`,
-        [id, changes],
-      )
-      // The corrections a return left in the journal quote it: they go too.
-      for (const e of await db.query(
-        `SELECT id FROM entries WHERE brain_id = $1 AND type = 'correction' AND state <> 'purged'
-            AND (refs && $2::text[] OR id = ANY($3))`,
-        [brainId, [id, ...changes], taught],
-      )) {
-        await scrubEntry(c, String(e.id), why)
-      }
-      await db.query('DELETE FROM events WHERE target_id = $1', [id])
-      await audit(db, {
-        at: now,
-        actorId: ctx.who.accountId,
-        credentialId: ctx.who.credential.id,
-        action: 'wiki.purge',
-        brainId,
-        target: id,
-        outcome: 'ok',
-        detail: why,
-      })
     }
+    const changes = await changesOfProposal(db, id)
+    const log = await logOfProposal(db, id, changes)
+    // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words.
+    await db.query(
+      `DELETE FROM events e WHERE e.target_id = $1
+          OR e.brain_id = $2 AND e.kind = 'wiki.changed' AND e.target_id IS NULL AND EXISTS (
+            SELECT 1 FROM wiki_log l WHERE l.id = ANY($3) AND l.actor_id = e.account_id AND starts_with(l.summary, e.label)
+               AND l.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute')`,
+      [id, brainId, log],
+    )
+    // Every log line tied to it — the «why» of an undo is the curator's comment (spec learning-memory A2; plan §8.3 H4,
+    // round 1 of T008).
+    await db.query("UPDATE wiki_log SET summary = '[purged proposal]', reason = NULL WHERE id = ANY($1)", [
+      log,
+    ])
+    // Why an agent kept what it applied, or an undo of it, may quote it: from the change, and from the pages it
+    // reviewed with it.
+    await db.query(
+      `UPDATE pages p SET agent_reviewed_reason = NULL FROM wiki_change_parts x
+        WHERE x.change_id = ANY($1) AND p.id = x.page_id AND p.agent_reviewed_revision = x.revision_after`,
+      [changes],
+    )
+    // The revisions an undo of it made keep the comment as their reason.
+    await db.query(
+      `UPDATE page_revisions r SET reason = NULL
+        WHERE r.kind = 'undo' AND (r.proposal_id = $1 OR EXISTS (
+          SELECT 1 FROM wiki_change_parts x WHERE x.change_id = ANY($2) AND x.page_id = r.page_id
+             AND (r.revision = x.undo_revision
+               OR r.revision > coalesce(x.revision_before, 0) AND r.revision <= x.revision_after)))`,
+      [id, changes],
+    )
+    // The corrections its returns and its undos left in the journal quote it: they go too.
+    for (const e of await taughtBy(db, brainId, id, changes)) await scrubEntry(c, e, why)
+    await db.query(
+      `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL
+        WHERE id = ANY($1)`,
+      [changes],
+    )
+    await audit(db, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'wiki.purge',
+      brainId,
+      target: id,
+      outcome: 'ok',
+      detail: why,
+    })
     // The page revisions it wrote are listed: purge those too if they carry the text.
     const revisions = await db.query(
       'SELECT p.address, r.revision FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE r.proposal_id = $1 ORDER BY p.address, r.revision',

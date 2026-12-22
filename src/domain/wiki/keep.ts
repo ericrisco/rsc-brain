@@ -13,7 +13,8 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, type Ctx, ok, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { accountsBehind, markAgentReviewed } from './agent-reviews.ts'
-import { type ChangeView, changeDetail, changeFingerprint, changeOf, viewOfChange } from './changes.ts'
+import { rootProposal } from './chain.ts'
+import { type ChangeView, changedSince, changeFingerprint, changeOf, viewOfChange } from './changes.ts'
 import { WIKI_LIMITS } from './model.ts'
 import { takeWikiTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
@@ -111,15 +112,14 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
     err.current = { change: await viewOfChange(db, id) }
     throw err
   }
-  if ((await changeFingerprint(db, row)) !== input.fingerprint) {
-    const err = conflict(
-      'change_changed',
+  if ((await changeFingerprint(db, row)) !== input.fingerprint)
+    throw await changedSince(
+      db,
+      row,
+      role,
       'The change, or a page it touched, is not as you read it; nothing was kept.',
       'Read it again (it is in "current", with its new fingerprint) before you keep it.',
     )
-    err.current = await changeDetail(db, row, role === 'curator')
-    throw err
-  }
   const now = ctx.clock()
   const name = (await keyName(db, ctx)).slice(0, 200)
   await db.query(
@@ -132,13 +132,10 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
   const owner = change.agentReview?.account.name ?? 'someone'
   await ok(ctx, 'wiki.keep', brain.id, id, `with the key ${name} of ${owner}`)
   // The proposal it comes from, also for an undo: a purge of it takes this line away.
-  const from = await db.one<{ id: string | null }>('SELECT proposal_id AS id FROM wiki_log WHERE id = $1', [
-    row.log_id,
-  ])
   await emit(db, ctx, {
     brainId: brain.id,
     kind: 'wiki.changed',
-    targetId: change.proposalId ?? from?.id ?? null,
+    targetId: await rootProposal(db, id),
     // The name in quotes, as JSON: it may hold a colon, and what follows it is the title.
     label: `Kept by ${owner} with the key ${JSON.stringify(name.slice(0, 80))}: ${change.title}`,
   })

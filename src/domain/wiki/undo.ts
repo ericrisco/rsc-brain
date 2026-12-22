@@ -17,13 +17,16 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, personInWeb } from '../context.ts'
 import { reviewsStandAgain } from './agent-reviews.ts'
 import { type ApplyItem, applyOps, type RestoreOp } from './apply.ts'
+import { rootProposal } from './chain.ts'
 import {
   afterState,
   type ChangeView,
+  changedSince,
   changeOf,
   partsOf,
   recordChange,
   teach,
+  UNDONE,
   viewOfChange,
 } from './changes.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
@@ -94,7 +97,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const c = { ...ctx, db }
     const answer = (s: Exclude<Stored, { alreadyUndone: true }>) => answerOf(db, s)
     // The conflict check and the restore see the same pages.
-    await takeWikiTurn(c, 'change', id)
+    const waited = await takeWikiTurn(c, 'change', id)
     const { row, brain, role } = await changeOf(c, id, true)
     // A curator in the web, or a key a curator let write to the wiki (asked inside, so a revoke counts at once).
     const byKey = !personInWeb(c)
@@ -146,6 +149,15 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
       return 'alreadyUndone' in s ? s : answer(s)
     }
     if (row.state === 'undone') return done({ alreadyUndone: true })
+    // Its comment was written before the purge, and would put back what it took away.
+    if (waited.purged)
+      throw await changedSince(
+        db,
+        row,
+        role,
+        'Text was purged from this wiki while your undo waited; nothing was undone.',
+        'Look at the change as it is now and undo it again, with the comment written anew.',
+      )
     const parts = await partsOf(db, row)
     const numbers = parts.map((p) => p.part)
     for (const n of input.parts ?? [])
@@ -429,13 +441,10 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const all = parts.filter((p) => p.state === 'applied').length === restore.length
     // The proposal it comes from, through however many undos: the log, the activity and the revisions name it, so
     // purging the proposal reaches them all.
-    const root =
-      row.proposal_id ??
-      (await db.one('SELECT proposal_id FROM wiki_log WHERE id = $1', [row.log_id]))?.proposal_id ??
-      null
+    const root = await rootProposal(db, id)
     const applied = await applyOps(c, db, brain.id, items, {
       kind: 'undo',
-      ...(root === null ? {} : { proposalId: String(root) }),
+      ...(root === null ? {} : { proposalId: root }),
       summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
       reason: comment ?? '',
     })
@@ -486,7 +495,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         brain.id,
         { ...who, title },
         comment,
-        `Undone parts of change ${id}: ${undone.map((u) => u.address).join(', ')}.`,
+        `${UNDONE(id)}${undone.map((u) => u.address).join(', ')}.`,
         byKey,
         `Undone: ${title}`,
       )

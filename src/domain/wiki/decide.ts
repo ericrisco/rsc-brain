@@ -14,11 +14,11 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
 import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
-import { recordChange, teach } from './changes.ts'
+import { RETURNED, recordChange, teach } from './changes.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
-import { buildReview, dependencies, fingerprint, type Review, wikiPurges } from './review.ts'
-import { takeWikiTurn } from './turn.ts'
+import { buildReview, dependencies, fingerprint, type Review } from './review.ts'
+import { takeWikiTurn, wikiPurges } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A key without the permission: approval stays the web's (spec B2 CA9), or comes with the permission (v0.7 CA5).
@@ -211,7 +211,7 @@ const teachReturned = (
       ref: String(row.id),
     },
     comment,
-    `Returned operations of proposal ${row.id}: ${returned.map((o) => `${o.index} (${o.op.op} ${o.op.address})`).join(', ')}.`,
+    `${RETURNED(String(row.id))}${returned.map((o) => `${o.index} (${o.op.op} ${o.op.address})`).join(', ')}.`,
     byKey,
   )
 

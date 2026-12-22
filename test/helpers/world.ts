@@ -103,9 +103,12 @@ export async function world(
     // Every brain made in this world asks first (spec learning-memory A4): proposals wait for a person, as in v0.7.15.
     // For the suites that test deciding on proposals; the apply-at-once path has its own (test/wiki/auto-apply.test.ts).
     askFirst?: boolean
+    // Fills the database before it is migrated: the tests of an update start from what an older version left.
+    from?: (db: TestDb['db']) => Promise<void>
   } = {},
 ): Promise<World> {
   const t = await freshDatabase()
+  await o.from?.(t.db)
   await migrate(t.db)
   if (o.askFirst)
     await t.db.query(`

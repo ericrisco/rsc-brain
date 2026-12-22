@@ -3,7 +3,7 @@
 // with its parts, one per page it touched, and what each page was before (the snapshot of the one writer of pages).
 // Its pages stay «unreviewed» while their revision is past the last one a person saw (pages.reviewed_revision).
 import { createHash } from 'node:crypto'
-import { denied, notFound } from '../../core/errors.ts'
+import { type AppError, conflict, denied, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { allow, type Brain, type Ctx, inBrain, reviewedAsWritten } from '../context.ts'
@@ -20,8 +20,8 @@ import {
   dependencies,
   type SourceEntry,
   sourceEntriesOf,
-  wikiPurges,
 } from './review.ts'
+import { wikiPurges } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A page is unreviewed while a change no person saw left it at a newer revision (CA-A9).
@@ -155,6 +155,28 @@ export async function afterState(db: Db, pageId: string): Promise<AfterState> {
     addresses: addresses.map((a) => a.address),
     linksOut: out.map((l) => l.k),
   }
+}
+
+// What a correction left by a return or an undo says of it, in its own words: teach() ends with it.
+export const RETURNED = (proposalId: string) => `Returned operations of proposal ${proposalId}: `
+export const UNDONE = (changeId: string) => `Undone parts of change ${changeId}: `
+
+// The corrections the returns of a proposal and the undos of its changes left, told by how they were written, whatever
+// anyone edited since: they refer to it and say it in teach()'s words. Any other that only names the proposal or a
+// change of it, written by a person or relayed by a service, is somebody else's, and is not here.
+export async function taughtBy(
+  db: Db,
+  brainId: string,
+  proposalId: string,
+  changes: string[],
+): Promise<string[]> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT e.id FROM entries e JOIN entry_revisions r ON r.entry_id = e.id AND r.revision = 1
+      WHERE e.brain_id = $1 AND e.type = 'correction' AND e.state <> 'purged' AND r.refs <@ $2::text[] AND r.refs <> '{}'
+        AND EXISTS (SELECT 1 FROM unnest($3::text[]) said WHERE strpos(r.content, E'\n\n' || said) > 0)`,
+    [brainId, [proposalId, ...changes], [RETURNED(proposalId), ...changes.map(UNDONE)]],
+  )
+  return rows.map((r) => r.id)
 }
 
 // A returned or undone part becomes a person's correction that applies to whoever proposed (spec B2, CA8; spec
@@ -562,6 +584,19 @@ export async function changeDetail(db: Db, row: Row, curator: boolean): Promise<
     sourceEntries: await sourceEntriesOf(db, String(row.brain_id), sources, curator),
     fingerprint,
   }
+}
+
+// The change is not as whoever decides on it saw it: nothing is done, and they get what is there now.
+export async function changedSince(
+  db: Db,
+  row: Row,
+  role: string | null,
+  why: string,
+  next: string,
+): Promise<AppError> {
+  const err = conflict('change_changed', why, next)
+  err.current = await changeDetail(db, row, role === 'curator')
+  return err
 }
 
 export async function getChange(ctx: Ctx, id: string): Promise<ChangeDetail> {

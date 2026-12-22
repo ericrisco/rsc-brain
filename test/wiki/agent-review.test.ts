@@ -495,6 +495,25 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       await refused(await keep(hermes.key, again), 403, 'own_change', again)
     })
 
+    it('nor its own words that a purge of the last revision left on the page', async () => {
+      const a = fresh()
+      await byCora(a)
+      await propose(one.secret, [edit(a, 1, 'By Cole.')])
+      await propose(factory.key, [edit(a, 2, 'It names Ozperson.')])
+      const id = await propose(factory.key, [edit(a, 3, 'It still names Ozperson.')])
+      const boss = await w.web((await w.person('Bela', { isAdmin: true })).id)
+      const r = await w.callWeb(boss, 'POST', '/v1/brains/ar/wiki/purge', {
+        address: a,
+        revisions: [3, 4],
+        text: ['Ozperson'],
+        reason: 'Personal data.',
+      })
+      assert.equal(r.status, 200, r.text)
+      assert.equal(await bodyOf(a), 'By Cole.')
+      await refused(await keep(one.secret, id), 403, 'own_change', id)
+      assert.equal((await keep(hermes.key, id)).status, 200)
+    })
+
     it('what a person reviewed since does not count: putting it back is kept by who wrote what is under it', async () => {
       const a = fresh()
       await byCora(a)
@@ -684,8 +703,10 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       await against('keep', async () =>
         web(`/v1/wiki/changes/${await propose(cole.key, [create(fresh())])}/keep`),
       )
-      await against('undo', async () =>
-        web(`/v1/wiki/changes/${await propose(cole.key, [create(fresh())])}/undo`),
+      await against(
+        'undo',
+        async () => web(`/v1/wiki/changes/${await propose(cole.key, [create(fresh())])}/undo`),
+        ['change_changed'],
       )
       await against('write', async () =>
         web('/v1/brains/ar/wiki/changes', { ...create(fresh()), sources: [] }),
@@ -733,8 +754,11 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
         const { fingerprint } = await read(hermes.key, id)
         return post(hermes.key, `/v1/wiki/changes/${id}/keep`, { fingerprint, reason: 'Right.' })
       }, ['change_changed'])
-      await against('agentundo', async () =>
-        post(hermes.key, `/v1/wiki/changes/${await propose(cole.key, [create(fresh())])}/undo`, {}),
+      await against(
+        'agentundo',
+        async () =>
+          post(hermes.key, `/v1/wiki/changes/${await propose(cole.key, [create(fresh())])}/undo`, {}),
+        ['change_changed'],
       )
       await against('propose', async () =>
         post(cole.key, `${brain}/proposals`, { title: 'P', ops: [create(fresh())] }),
@@ -962,24 +986,36 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       )
     })
 
-    it('nor in an undo from before its chain named the proposal (v0.9)', async () => {
+    it('nor in undos whose line does not name the proposal, however many: what is written after names it', async () => {
       const t = await token(coleWeb, 'Cole undoes too')
       await letWrite(t.id)
       const id = await propose(factory.key, [create(fresh())], 'About Ruritanix')
-      const back = await undo(t.secret, await undo(t.secret, id), { comment: 'Ruritanix was right.' })
-      // As v0.9 stored it: the undo of an undo did not say which proposal it came from.
+      let last = id
+      for (const n of [1, 2, 3, 4]) last = await undo(t.secret, last, { comment: `Ruritanix, round ${n}.` })
+      // As v0.9 stored them: from the second on, nothing says which proposal they come from.
       await w.db.query(
-        'UPDATE wiki_log SET proposal_id = NULL WHERE id = (SELECT log_id FROM wiki_changes WHERE id = $1)',
-        [back],
+        `UPDATE wiki_log SET proposal_id = NULL WHERE kind = 'undo' AND summary LIKE 'Undone: Undone: %About Ruritanix'`,
       )
       await w.db.query(
-        "UPDATE events SET target_id = NULL WHERE kind = 'wiki.changed' AND label LIKE 'Undone: Undone: About Ruritanix%'",
+        "UPDATE events SET target_id = NULL WHERE kind = 'wiki.changed' AND label LIKE 'Undone: Undone: %About Ruritanix'",
       )
       await w.db.query(
         `UPDATE page_revisions r SET proposal_id = NULL FROM wiki_change_parts x
-          WHERE x.change_id = $1 AND r.page_id = x.page_id AND r.revision = x.revision_after`,
-        [back],
+          WHERE x.change_id = $1 AND r.page_id = x.page_id AND r.kind = 'undo'`,
+        [id],
       )
+      assert.equal((await keep(hermes.key, last, 'Ruritanix, seen.')).status, 200)
+      const of = await w.db.one('SELECT proposal_id AS id FROM wiki_changes WHERE id = $1', [id])
+      const said = await w.db.one("SELECT target_id AS id FROM events WHERE label LIKE 'Kept by%Ruritanix'")
+      assert.deepEqual(said, of)
+      const web = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${last}/undo`, {
+        comment: 'Ruritanix, by hand.',
+      })
+      assert.equal(web.status, 200, web.text)
+      const line = await w.db.one(
+        "SELECT proposal_id AS id FROM wiki_log WHERE reason = 'Ruritanix, by hand.'",
+      )
+      assert.deepEqual(line, of)
       await purge(id)
       assert.deepEqual(await left('Ruritanix'), [])
     })
@@ -1001,6 +1037,144 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       await letWrite(t.id)
       return t.secret
     }
+
+    it('an undo that waited behind a purge is refused, with nothing written; sent again, it is done', async () => {
+      const a = fresh()
+      await byCora(a)
+      const id = await propose(factory.key, [edit(a, 1, 'It names Freedonix.')], 'About Freedonix')
+      const other = await propose(factory.key, [create(fresh())], 'About something else')
+      const page = () =>
+        w.callWeb(bossWeb, 'POST', '/v1/brains/ar/wiki/purge', {
+          address: a,
+          revision: 2,
+          text: ['Freedonix'],
+          reason: 'Personal data.',
+        })
+      const web = (x: string, body: Json) => w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${x}/undo`, body)
+      const key = (x: string, body: Json) => w.call(hermes.key, 'POST', `/v1/wiki/changes/${x}/undo`, body)
+      for (const [purging, undoing, change] of [
+        [() => purge(id), web, id],
+        [page, key, other],
+      ] as const) {
+        const body = { comment: 'Freedonix is wrong.', requestKey: `behind-${change}` }
+        let both: Promise<[unknown, Call]> | undefined
+        await w.db.tx(async (db) => {
+          await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
+          const p = purging()
+          await new Promise((r) => setTimeout(r, 300))
+          both = Promise.all([p, undoing(change, body)])
+          await new Promise((r) => setTimeout(r, 300))
+        })
+        const [, r] = (await both) as [unknown, Call]
+        await refused(r, 409, 'change_changed', change)
+        assert.equal(((r.body.error as unknown as Json).current as { change: Change }).change.id, change)
+        assert.deepEqual(await left('Freedonix'), [])
+        const again = await undoing(change, { ...body, comment: 'It is wrong.' })
+        assert.equal(again.status, 200, again.text)
+      }
+      assert.deepEqual(await left('Freedonix'), [])
+    })
+
+    it('the corrections its return and its undos left go, edited since or not; one that only names it stays', async () => {
+      const guard = fresh()
+      await byCora(guard)
+      await w.callWeb(coraWeb, 'PUT', `/v1/brains/ar/protection/${guard}`, { protected: true })
+      const r = await w.call(cole.key, 'POST', '/v1/brains/ar/proposals', {
+        title: 'About Krakovix',
+        ops: [create(fresh()), create(fresh()), edit(guard, 1, 'Protected.')],
+      })
+      const pid = String((r.body.proposal as Json).id)
+      const id = String(r.body.undo)
+      const { fingerprint } = (await w.callWeb(coraWeb, 'GET', `/v1/proposals/${pid}/review`)).body
+      const back = await w.callWeb(coraWeb, 'POST', `/v1/proposals/${pid}/return`, {
+        fingerprint,
+        comment: 'Krakovix, not here.',
+      })
+      assert.equal(back.status, 200, back.text)
+      for (const part of [0, 1])
+        assert.equal(
+          (
+            await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${id}/undo`, {
+              parts: [part],
+              comment: `Krakovix, part ${part}.`,
+            })
+          ).status,
+          200,
+        )
+      const taught = await w.db.query(
+        "SELECT id FROM entries WHERE type = 'correction' AND content LIKE 'Krakovix%' ORDER BY created_at, id",
+      )
+      assert.equal(taught.length, 3)
+      const change = (entry: unknown, body: Json) =>
+        w.callWeb(coraWeb, 'PATCH', `/v1/entries/${entry}`, { baseRevision: 1, ...body })
+      const edited = await change(taught[0]?.id, { title: 'Krakovix, said better', refs: [] })
+      assert.equal(edited.status, 200, edited.text)
+      const mine: string[] = []
+      for (const ref of [pid, id]) {
+        const c = await w.callWeb(coraWeb, 'POST', '/v1/brains/ar/corrections', {
+          title: `Undone: by hand, about ${ref}`,
+          content: 'Written by Cora.',
+        })
+        assert.equal(c.status, 201, c.text)
+        mine.push(String((c.body.receipt as Json).entryId))
+        assert.equal((await change(mine.at(-1), { refs: [ref] })).status, 200)
+      }
+      // One a person wrote in the same words, and one a service relays, which may name it from the start.
+      const words = await w.callWeb(coraWeb, 'POST', '/v1/brains/ar/corrections', {
+        title: 'Undone: by hand',
+        content: `Written by Cora.\n\nUndone parts of change ${id}: x.`,
+      })
+      const relayed = await w.call(factory.key, 'POST', '/v1/brains/ar/corrections/relay', {
+        title: 'Undone: relayed',
+        content: 'Written by Cora.',
+        refs: [pid],
+        onBehalf: cora.id,
+      })
+      for (const c of [words, relayed]) {
+        assert.equal(c.status, 201, c.text)
+        mine.push(String((c.body.receipt as Json).entryId))
+      }
+      await purge(id)
+      assert.deepEqual(await left('Krakovix'), [])
+      const kept = await w.db.query(
+        'SELECT state, left(content, 16) AS content FROM entries WHERE id = ANY($1)',
+        [mine],
+      )
+      assert.deepEqual(
+        kept.map((x) => ({ ...x })),
+        Array(4).fill({ state: 'active', content: 'Written by Cora.' }),
+      )
+    })
+
+    it('a purge of a page empties the operation that wrote it, never the one an undo of it happens to number', async () => {
+      const [a, b] = [fresh(), fresh()]
+      await byCora(a)
+      await byCora(b)
+      // Two operations on one page and one on the other: the part of `b` is the second, its operation the third.
+      const id = await propose(factory.key, [
+        edit(a, 1, 'One.'),
+        { op: 'link', address: a, kind: 'related', to: b, reason: 'They go together.' },
+        edit(b, 1, 'It names Nambix.'),
+      ])
+      await undo(hermes.key, id)
+      const last = await w.db.one('SELECT revision FROM pages WHERE address = $1', [b])
+      const r = await w.callWeb(bossWeb, 'POST', '/v1/brains/ar/wiki/purge', {
+        address: b,
+        revisions: [2, Number(last?.revision)],
+        text: ['Nambix'],
+        reason: 'Personal data.',
+      })
+      assert.equal(r.status, 200, r.text)
+      const ops = await w.db.query(
+        `SELECT o.op -> 'purged' AS purged FROM proposal_ops o JOIN wiki_changes c ON c.proposal_id = o.proposal_id
+          WHERE c.id = $1 ORDER BY o.idx`,
+        [id],
+      )
+      assert.deepEqual(
+        ops.map((x) => x.purged),
+        [null, null, true],
+      )
+    })
 
     it('it waits for whoever is reviewing in the wiki, so the reason is not copied to a page behind it', async () => {
       const a = fresh()
