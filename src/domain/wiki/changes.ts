@@ -181,10 +181,13 @@ export async function taughtBy(
   proposalId: string,
   changes: string[],
 ): Promise<string[]> {
+  // Every reference is one of them. Joined and not compared one with one: an import can bring many of both.
   const rows = await db.query<{ id: string }>(
     `SELECT e.id FROM entries e JOIN entry_revisions r ON r.entry_id = e.id AND r.revision = 1
-      WHERE e.brain_id = $1 AND e.type = 'correction' AND e.state <> 'purged' AND r.refs <@ $2::text[] AND r.refs <> '{}'
-        AND r.content ~ $3`,
+       CROSS JOIN LATERAL unnest(r.refs) said(ref)
+       LEFT JOIN (SELECT DISTINCT unnest($2::text[]) AS ref) its ON its.ref = said.ref
+      WHERE e.brain_id = $1 AND e.type = 'correction' AND e.state <> 'purged' AND r.content ~ $3
+      GROUP BY e.id HAVING bool_and(its.ref IS NOT NULL)`,
     [brainId, [proposalId, ...changes, ...(await changesInNotes(db, proposalId))], TAUGHT],
   )
   return rows.map((r) => r.id)

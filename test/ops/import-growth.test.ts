@@ -3,8 +3,12 @@
 // the clock: eight times the rows may cost three times what eight times costs, which a square (sixty-four) never fits in.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { addressFixes } from '../../src/ops/import/faithful.ts'
+import { addressFixes, writeFaithful } from '../../src/ops/import/faithful.ts'
 import { undosWithTheirProposal } from '../../src/ops/import/undos.ts'
+import { skipPg } from '../helpers/pg.ts'
+import { principalOfSession } from '../helpers/principal.ts'
+import { steps } from '../helpers/steps.ts'
+import { world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
 type Rows = Record<string, Json[]>
@@ -150,5 +154,45 @@ describe('reading an export grows with it, never with its square', () => {
     }))
     const out = undosWithTheirProposal({ page_revisions, wiki_log: [] }).page_revisions ?? []
     assert.equal(out.at(-1)?.restores, 199_999)
+  })
+})
+
+describe('writing an import grows with it, never with its square', { skip: skipPg }, () => {
+  it('pages that as many different people reviewed through their agents', async () => {
+    const w = await world()
+    try {
+      const boss = await w.person('Bruna', { isAdmin: true })
+      const ctx = { db: w.db, clock: w.clock, who: await principalOfSession(w, await w.web(boss.id)) }
+      const cost = async (n: number) => {
+        const slug = `in-${n}`
+        await w.call(boss.key, 'POST', '/v1/brains', { slug, purpose: 'Arrives.' })
+        const brain = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
+        const people = each(n, (i) => ({ ref: `p${i}`, kind: 'person', name: `P ${i}`, email: null }))
+        const pages = each(n, (i) => ({
+          id: `pg_${(n * 10_000 + i).toString(16).padStart(12, '0')}`,
+          address: `a/${i}`,
+          type: 'topic',
+          title: 'T',
+          summary: 'S.',
+          body: 'B.',
+          tags: [],
+          status: 'current',
+          revision: 1,
+          created_at: AT,
+          updated_at: AT,
+          agent_reviewed_by: `p${i}`,
+          agent_reviewed_key: 'Key',
+          agent_reviewed_at: AT,
+        }))
+        const plan = { people, rows: { pages } } as unknown as Parameters<typeof writeFaithful>[3]
+        return steps(() =>
+          w.db.tx((db) => writeFaithful(db, { ...ctx, db }, brain, plan, { from: 'x.zip', now: w.clock() })),
+        )
+      }
+      const [one, many] = [await cost(300), await cost(300 * TIMES)]
+      assert.ok(many < one * TIMES * 1.5, `300 take ${one} steps, ${300 * TIMES} take ${many}`)
+    } finally {
+      await w.close()
+    }
   })
 })

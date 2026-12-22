@@ -474,10 +474,11 @@ export async function writeFaithful(
   // Who reviewed a page through their agent, always as an author of the import, also when they are a member here: that
   // review was not made in this installation (spec rsc-brain-agent-review).
   const reviewers = new Map<string, { id: string; service: string | null }>()
+  const byRef = new Map(plan.people.map((p) => [p.ref, p]))
   const reviewerOf = async (r: string) => {
     const known = reviewers.get(r)
     if (known) return known
-    const p = plan.people.find((x) => x.ref === r)
+    const p = byRef.get(r)
     let id = who.get(r)
     if (!p || !id) throw bad(`pages names someone (${r.slice(0, 20)}) its manifest does not`)
     if ((await db.one('SELECT kind FROM accounts WHERE id = $1', [id]))?.kind !== 'author') {

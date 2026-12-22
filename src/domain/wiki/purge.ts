@@ -237,8 +237,9 @@ async function scrubWiki(
 
 // These revisions and every other that says the same words: the ones an undo or a revert put back, and any that kept the
 // words and changed something else (the status, a link). What a purge took the words of is known by which one it put
-// back (`restores`), and so are the copies of it.
-function sayingTheSame(revs: Row[], wanted: number[]): Set<number> {
+// back (`restores`), and so are the copies of it. A page has as many revisions as an import brought: each one, and each
+// group that says the same, is gone through once.
+function sayingTheSame(rows: Map<number, Row>, wanted: Iterable<number>): Set<number> {
   const words = (r: Row) => JSON.stringify([r.title, r.summary, r.body])
   const by = new Map<string | number, number[]>()
   const add = (key: string | number, n: number) => {
@@ -246,17 +247,20 @@ function sayingTheSame(revs: Row[], wanted: number[]): Set<number> {
     if (all) all.push(n)
     else by.set(key, [n])
   }
-  const rows = new Map(revs.map((r) => [Number(r.revision), r]))
   for (const [n, r] of rows) {
     if (!r.purged_at) add(words(r), n)
     if (r.restores != null) add(Number(r.restores), n)
   }
   const gone = new Set(wanted)
+  const take = (key: string | number) => {
+    for (const x of by.get(key) ?? []) gone.add(x)
+    by.delete(key)
+  }
   // A set gives what is added to it while it is walked.
   for (const n of gone) {
     const r = rows.get(n) as Row
-    for (const x of by.get(n) ?? []) gone.add(x)
-    if (!r.purged_at) for (const x of by.get(words(r)) ?? []) gone.add(x)
+    take(n)
+    if (!r.purged_at) take(words(r))
   }
   return gone
 }
@@ -331,7 +335,8 @@ export async function purgePageRevisions(
       'SELECT * FROM page_revisions WHERE page_id = $1 ORDER BY revision FOR UPDATE',
       [page.id],
     )
-    const missing = wanted.filter((n) => !revs.some((r) => Number(r.revision) === n))
+    const rows = new Map(revs.map((r) => [Number(r.revision), r]))
+    const missing = wanted.filter((n) => !rows.has(n))
     if (missing.length > 0) {
       throw new AppError(
         404,
@@ -386,15 +391,14 @@ export async function purgePageRevisions(
     }
     const now = ctx.clock()
     const proposalIds = new Set<string>()
-    const gone = sayingTheSame(revs, wanted)
-    const purged = revs
-      .filter((r) => gone.has(Number(r.revision)) && (!r.purged_at || wanted.includes(Number(r.revision))))
-      .map((r) => Number(r.revision))
+    const gone = sayingTheSame(rows, wanted)
+    const named = new Set(wanted)
+    const purged = [...rows.keys()].filter((n) => gone.has(n) && (!rows.get(n)?.purged_at || named.has(n)))
     // The revision whose words the page shows: the last one, or, if that was purged before, the one it fell back to.
     const latest = revs.at(-1) as Row
     const shown = latest.purged_at ? latest.restores : latest.revision
     for (const n of purged) {
-      const r = revs.find((x) => Number(x.revision) === n) as Row
+      const r = rows.get(n) as Row
       if (r.purged_at) continue
       await db.query(
         `UPDATE page_revisions SET title = '[purged]', summary = '', body = '', tags = '{}', sources = '[]', links = '[]',
@@ -551,13 +555,19 @@ export async function purgeProposal(
     }
     const changes = await changesOfProposal(db, id)
     const log = await logOfProposal(db, id, changes)
-    // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words.
+    // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words, less
+    // than a minute away. Each is compared only with those of its account and of its minute, the one before and the one
+    // after: a proposal can have as many lines as an import brought.
+    await db.query('DELETE FROM events WHERE target_id = $1', [id])
     await db.query(
-      `DELETE FROM events e WHERE e.target_id = $1
-          OR e.brain_id = $2 AND e.kind = 'wiki.changed' AND e.target_id IS NULL AND EXISTS (
-            SELECT 1 FROM wiki_log l WHERE l.id = ANY($3) AND l.actor_id = e.account_id AND starts_with(l.summary, e.label)
-               AND l.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute')`,
-      [id, brainId, log],
+      `DELETE FROM events WHERE id IN (
+         SELECT e.id FROM events e JOIN (
+             SELECT actor_id, summary, at, date_trunc('minute', at, 'UTC') + m * interval '1 minute' AS minute
+               FROM wiki_log CROSS JOIN generate_series(-1, 1) m WHERE id = ANY($2)) l
+           ON l.actor_id = e.account_id AND l.minute = date_trunc('minute', e.at, 'UTC')
+          WHERE e.brain_id = $1 AND e.kind = 'wiki.changed' AND e.target_id IS NULL AND starts_with(l.summary, e.label)
+            AND l.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute')`,
+      [brainId, log],
     )
     // Every log line tied to it — the «why» of an undo is the curator's comment (spec learning-memory A2; plan §8.3 H4,
     // round 1 of T008).
@@ -571,13 +581,16 @@ export async function purgeProposal(
         WHERE x.change_id = ANY($1) AND p.id = x.page_id AND p.agent_reviewed_revision = x.revision_after`,
       [changes],
     )
-    // The revisions an undo of it made keep the comment as their reason.
+    // The revisions an undo of it made keep the comment as their reason. They are listed first, and then found by their
+    // number: a page can have many of them, and many changes.
     await db.query(
-      `UPDATE page_revisions r SET reason = NULL
-        WHERE r.kind = 'undo' AND (r.proposal_id = $1 OR EXISTS (
-          SELECT 1 FROM wiki_change_parts x WHERE x.change_id = ANY($2) AND x.page_id = r.page_id
-             AND (r.revision = x.undo_revision
-               OR r.revision > coalesce(x.revision_before, 0) AND r.revision <= x.revision_after)))`,
+      `UPDATE page_revisions r SET reason = NULL FROM (
+           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind = 'undo'
+           UNION SELECT page_id, undo_revision FROM wiki_change_parts WHERE change_id = ANY($2)
+           UNION SELECT x.page_id, n FROM wiki_change_parts x
+             CROSS JOIN LATERAL generate_series(coalesce(x.revision_before, 0) + 1, x.revision_after) n
+            WHERE x.change_id = ANY($2)) its
+        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind = 'undo'`,
       [id, changes],
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.

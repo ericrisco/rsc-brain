@@ -439,6 +439,48 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
 
 // Migration 0040 (spec rsc-brain-agent-review): the activity of before did not say which proposal an undo was of. It is
 // told by the line of the log nearest to it with its words; nothing else of the same account gets a proposal.
+// An undo undone, that one undone, and so on, thousands of times on one page: an agent can do it in an afternoon. The chain
+// is followed one by one, and each step finds the next without going through the others, or the update takes hours.
+describe('schema 0040: a very long chain of undos', { skip: skipPg }, () => {
+  it('does not hold the update, and all of it says its proposal', async () => {
+    const x = await freshDatabase()
+    try {
+      const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
+      const until = [...files, ...STEPS.map((y) => y.id)].filter((id) => id < '0040').sort()
+      await migrate(x.db, MIGRATIONS_DIR, { until })
+      const n = 24_000
+      const id = (kind: string, i = 'i') => `'${kind}_' || lpad(to_hex(${i}), 12, '0')`
+      const each = `FROM generate_series(1, ${n}) i`
+      await x.db.query(`
+        INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', now());
+        INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', now(), now());
+        INSERT INTO proposals (id, brain_id, title, author_id, credential_id, status, created_at)
+          VALUES ('prp_1', 'brn_a', 'P', 'acc_p', 'crd_x', 'approved', now());
+        INSERT INTO pages (id, brain_id, address, type, title, revision, created_at, updated_at)
+          VALUES ('pg_1', 'brn_a', 'a', 'topic', 'A', ${n}, now(), now());
+        INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary)
+          SELECT ${id('wlg')}, 'brn_a', now() - i * interval '1 minute', 'acc_p', 'undo', 'Undone: P' ${each};
+        INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, created_at, state)
+          SELECT ${id('chg')}, 'brn_a', ${id('wlg')}, CASE WHEN i = 1 THEN 'prp_1' END, 'acc_p', 'crd_x', now(), 'undone' ${each};
+        INSERT INTO wiki_change_parts (change_id, part, page_id, revision_before, revision_after, address_after, state, undo_revision)
+          SELECT ${id('chg')}, 0, 'pg_1', i - 1, i, 'a', 'undone', CASE WHEN i < ${n} THEN i + 1 END ${each};`)
+      await x.db.query(
+        `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET statement_timeout = ''30s''', current_database()); END $$`,
+      )
+      const fresh = openPool(x.url, { max: 1 })
+      try {
+        await migrate(fresh)
+      } finally {
+        await fresh.close()
+      }
+      const r = await x.db.one("SELECT count(*)::int AS n FROM wiki_log WHERE proposal_id = 'prp_1'")
+      assert.equal(r?.n, n)
+    } finally {
+      await x.drop()
+    }
+  })
+})
+
 describe('schema 0040: the activity of an undo, and what is near it', { skip: skipPg }, () => {
   let t: TestDb
   const at = (seconds: number) => new Date(Date.parse('2026-12-22T10:00:00Z') + seconds * 1000)
