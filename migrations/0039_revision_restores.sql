@@ -12,13 +12,39 @@ UPDATE page_revisions r SET restores = x.revision_before
   FROM wiki_change_parts x
  WHERE x.page_id = r.page_id AND x.undo_revision = r.revision AND NOT x.created
    AND x.revision_before > 0 AND x.revision_before < r.revision;
--- A purge of the last revision then: the page took the last one that was not purged, nor was in the same purge.
-UPDATE page_revisions r SET restores = b.revision
-  FROM (SELECT p.page_id, p.revision AS purged, max(q.revision) AS revision
-          FROM page_revisions p JOIN page_revisions q ON q.page_id = p.page_id AND q.revision > 0
-           AND q.revision < p.revision AND (q.purged_at IS NULL OR q.purged_at > p.purged_at)
-         WHERE p.purged_at IS NOT NULL AND NOT EXISTS (
-           SELECT 1 FROM page_revisions n WHERE n.page_id = p.page_id AND n.revision > p.revision
-              AND n.created_at <= p.purged_at)
-         GROUP BY p.page_id, p.revision) b
- WHERE b.page_id = r.page_id AND b.purged = r.revision;
+-- A purge of the last revision then: the page took the last one that was not purged, nor was in the same purge. Page by
+-- page and in one pass, however many revisions it has: `revs` holds those a later purge can still have fallen back to,
+-- each purged before the one under it.
+DO $$
+DECLARE
+  r record;
+  page text;
+  top integer := 0;
+  revs integer[] := '{}';
+  ats timestamptz[] := '{}';
+BEGIN
+  FOR r IN
+    SELECT page_id, revision, purged_at, coalesce(purged_at, 'infinity') AS at,
+           min(created_at) OVER (PARTITION BY page_id ORDER BY revision DESC
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS written_after
+      FROM page_revisions WHERE page_id IN (SELECT page_id FROM page_revisions WHERE purged_at IS NOT NULL)
+     ORDER BY page_id, revision
+  LOOP
+    IF page IS DISTINCT FROM r.page_id THEN
+      page := r.page_id;
+      top := 0;
+    END IF;
+    WHILE top > 0 AND ats[top] <= r.at LOOP
+      top := top - 1;
+    END LOOP;
+    -- It was the last one when it was purged: none after it was written before that.
+    IF r.purged_at IS NOT NULL AND top > 0 AND (r.written_after IS NULL OR r.written_after > r.purged_at) THEN
+      UPDATE page_revisions SET restores = revs[top] WHERE page_id = r.page_id AND revision = r.revision;
+    END IF;
+    IF r.revision > 0 THEN
+      top := top + 1;
+      revs[top] := r.revision;
+      ats[top] := r.at;
+    END IF;
+  END LOOP;
+END $$;

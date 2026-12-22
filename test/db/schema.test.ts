@@ -1,6 +1,7 @@
 // Migration 0001 enforces its own rules, so no code path can store an account or key that breaks them.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { openPool } from '../../src/db/db.ts'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 
@@ -361,6 +362,61 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
       r.map((x) => x.restores),
       [null, null, 1, 2, null, null],
     )
+  })
+
+  // An import of before could bring a page with thousands of purged revisions, and an update that takes hours is one that
+  // never ends. This takes a moment; looked for one by one, it took minutes with half of them.
+  it('a page with thousands of purged revisions does not hold the update', async () => {
+    const x = await freshDatabase()
+    try {
+      const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
+      const until = [...files, ...STEPS.map((y) => y.id)].filter((id) => id < '0039').sort()
+      await migrate(x.db, MIGRATIONS_DIR, { until })
+      await x.db.query(
+        "INSERT INTO accounts (id, kind, email, name, created_at) VALUES ('acc_p', 'person', 'p@x.com', 'P', $1)",
+        [now],
+      )
+      await x.db.query(
+        "INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ('brn_a', 'aa', 'A', 'acc_p', $1, $1)",
+        [now],
+      )
+      await x.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, revision, created_at, updated_at)
+         SELECT 'pg_' || k, 'brn_a', 'a' || k, 'topic', 'A', 4000, $1, $1 FROM generate_series(1, 3) k`,
+        [now],
+      )
+      // Each purged before the one it follows, each after it, and all at once.
+      await x.db.query(
+        `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
+           kind, author_id, credential_id, created_at, purged_at, purged_by, purged_reason)
+         SELECT 'pg_' || k, g, 'a', 'topic', 'A', '', '', '{}', 'current', '[]', '[]', 'direct', 'acc_p', 'crd_x',
+                $1::timestamptz, $1::timestamptz - make_interval(days => 1, secs => (CASE k WHEN 1 THEN g WHEN 2 THEN -g ELSE 0 END)),
+                'acc_p', 'R' FROM generate_series(1, 3) k, generate_series(1, 4000) g`,
+        [now],
+      )
+      await x.db.query(
+        `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET statement_timeout = ''30s''', current_database()); END $$`,
+      )
+      const fresh = openPool(x.url, { max: 1 })
+      try {
+        await migrate(fresh)
+      } finally {
+        await fresh.close()
+      }
+      const r = await x.db.query(
+        'SELECT page_id, count(restores)::int AS n, count(*) FILTER (WHERE restores = revision - 1)::int AS before FROM page_revisions GROUP BY 1 ORDER BY 1',
+      )
+      assert.deepEqual(
+        r.map((y) => [y.n, y.before]),
+        [
+          [3999, 3999],
+          [0, 0],
+          [0, 0],
+        ],
+      )
+    } finally {
+      await x.drop()
+    }
   })
 
   it('odd history never stops the update: what is no earlier revision says nothing', async () => {
