@@ -6,6 +6,8 @@ import { type Principal, roleIn } from '../auth/principal.ts'
 import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
+import { CHANGE_STATES } from '../domain/wiki/changes.ts'
+import { WIKI_LIMITS } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
@@ -390,7 +392,8 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_page',
     title: 'Read a wiki page',
-    description: 'A page by its address (such as audience/retention), with its links and sources.',
+    description:
+      'A page by its address (such as audience/retention), with its links and sources. "unreviewed": no person has seen how a change left it; "reviewedByAgent": an agent a curator trusts did ("agentReview": which, why and when), which is not a person\'s review.',
     inputSchema: obj({ brain: BRAIN, session: SESSION, address: str('The page address.') }, ['address']),
     writes: false,
     annotations: { readOnlyHint: true },
@@ -503,12 +506,12 @@ export const TOOLS: Tool[] = [
     name: 'brain_changes',
     title: 'Review later',
     description:
-      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference. For curators\' keys and keys a curator let write to the wiki. Keeping a change is a person\'s, in the web.',
+      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference, and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
       id: str('A change id (chg_…): its parts instead of the list.'),
-      state: { type: 'string', enum: ['pending_review', 'kept', 'undone', 'partly_undone', 'all'] },
+      state: { type: 'string', enum: [...CHANGE_STATES, 'all'] },
       cursor: str('The "next" of the page before.'),
     }),
     reviewer: true,
@@ -523,6 +526,32 @@ export const TOOLS: Tool[] = [
         query: query(a, { state: 'state', cursor: 'cursor' }),
       }
     },
+  },
+  // Spec rsc-brain-agent-review: a key a curator let write to the wiki reviews alone what others changed.
+  {
+    name: 'brain_keep',
+    title: 'Keep a change',
+    description:
+      'Reviews a change of «Review later» as good, when a curator gave your key the permission to write to the wiki: it leaves the queue and its pages say an agent reviewed them, with your reason; never that a person did. Read it first (brain_changes with its "id"), check it against its sources and the pages around it, and send its "fingerprint" with a "reason". Leave what you are not sure of for a person, or undo it (brain_undo; parts too, before keeping the rest). Refused: a change made or proposed by your own account, through any key, or for the person you act for (own_change); one that is not as you read it (change_changed, with what is there now: read it again).',
+    inputSchema: obj(
+      {
+        id: str('The change id (chg_…).'),
+        fingerprint: str('The "fingerprint" of the change you read.', { maxLength: 64 }),
+        reason: str('Why it is right: what you checked it against. Shown on the page and in the history.', {
+          maxLength: WIKI_LIMITS.reason,
+        }),
+        requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
+      },
+      ['id', 'fingerprint', 'reason'],
+    ),
+    wikiWriter: true,
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a) => ({
+      method: 'POST',
+      path: `/v1/wiki/changes/${enc(text(a, 'id', true) as string)}/keep`,
+      body: pick(a, ['fingerprint', 'reason', 'requestKey']),
+    }),
   },
   {
     name: 'brain_undo',
