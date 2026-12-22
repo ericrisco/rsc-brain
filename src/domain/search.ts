@@ -77,8 +77,28 @@ export type Hit = {
   reviewedByAgent?: boolean
 }
 
+// What a search leaves out by default and says so (spec rsc-brain-search-at-scale, CA8), in the order it is written.
+export const LEFT_OUT = ['superseded', 'expired', 'stale'] as const
+type Unasked = (typeof LEFT_OUT)[number]
+export type LeftOut = {
+  count: number // how many would be on this page of results
+  states: Partial<Record<Unasked, number>>
+  include: string // the "include" that brings them, with what was asked for already
+  // The best, by how well they match, three at most.
+  best: {
+    kind: 'entry' | 'page'
+    brain: string
+    id: string
+    address?: string
+    title: string
+    state: string
+    supersededBy?: { id: string; address?: string; title: string }
+  }[]
+}
+
 export type SearchResult = {
   items: Hit[]
+  leftOut?: LeftOut
   neighbours?: Hit[]
   next: number | null
   note?: string
@@ -145,6 +165,8 @@ type Candidate = {
   sim: number | null // how close in meaning, when found by meaning
   // With meaning on: the RRF score, which orders as it is (no bands); 0 otherwise.
   fused: number
+  // Left out by its state: what has to be asked for to see it.
+  needs: Unasked[]
 }
 
 // Reciprocal rank fusion (spec v0.6 «Búsqueda», CA14): a result's score is the sum, over the lists it is in, of
@@ -251,11 +273,12 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     db: Db,
     by: Map<Table, Ranking> | 'bm25' | null,
     part: Part,
+    leftOut = false,
   ): Promise<Candidate[]> => {
     const out: Candidate[] = []
     for (const kind of kinds) {
       const ranked = by === 'bm25' ? by : (by?.get(kind) ?? null)
-      const o = { r, targets, include, query, empty, prefix, want, ranked, part }
+      const o = { r, targets, include, query, empty, prefix, want, ranked, part, leftOut }
       out.push(
         ...(kind === 'entries'
           ? await entryCandidates({ ...ctx, db }, { ...o, near: meaning.entries })
@@ -264,6 +287,9 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     }
     return out
   }
+  // What the states not asked for leave out. An empty search looks for nothing, so nothing is missing from it.
+  const told = !empty && LEFT_OUT.some((s) => !include.has(s))
+  const out: Candidate[] = []
   // What has the rarest words, and then, only when the page of results asked for is not full with it, the rest. With
   // superseded results always both: what replaced one goes before it, whatever words each has.
   const byRarity = () =>
@@ -279,6 +305,10 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       )
       const found = await gather(db, ranking, 'first')
       if (found.length < want || include.has('superseded')) found.push(...(await gather(db, ranking, 'rest')))
+      if (told) {
+        out.push(...(await gather(db, ranking, 'first', true)))
+        if (found.length + out.length < want) out.push(...(await gather(db, ranking, 'rest', true)))
+      }
       return found
     })
   // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
@@ -290,23 +320,33 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   else
     try {
       candidates = await gather(ctx.db, 'bm25', 'first')
+      if (told) out.push(...(await gather(ctx.db, 'bm25', 'first', true)))
     } catch {
       forgetSearchFeatures(ctx.db)
+      out.length = 0
       candidates = await byRarity()
     }
-  if (candidates.some((c) => c.sim !== null)) fuse(candidates)
-  const ordered = candidates.sort(byOrder)
+  // The page of results as it would be with nothing left out, by how well each matches: what replaced something goes
+  // before it only among results, and here it is said what there is.
+  const missing =
+    out.length === 0
+      ? []
+      : inOrder([...candidates, ...out].map((c) => ({ ...c, depth: 0 })))
+          .slice(offset, offset + limit)
+          .filter((c) => c.needs.length > 0)
+  const ordered = inOrder(candidates)
   const slice = ordered.slice(offset, offset + limit)
   const items = await describe(ctx.db, ctx.clock(), slice, query, empty)
+  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, query) : undefined
 
-  const out: SearchResult = {
+  const result: SearchResult = {
     items,
     next: ordered.length > offset + limit && offset + limit <= MAX_OFFSET ? offset + limit : null,
   }
   if (r.neighbours) {
     const firstPages = items.filter((h) => h.kind === 'page').slice(0, 5)
     const statuses = pageStatuses(include)
-    out.neighbours = (
+    result.neighbours = (
       await neighboursOf(
         ctx.db,
         firstPages.map((h) => h.id),
@@ -315,7 +355,10 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     ).filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
   }
   for (const t of targets) {
-    const mine = [...items, ...(out.neighbours ?? [])].filter((h) => h.brain === t.slug)
+    // What is named as left out is shown too: who searched can open it, and use it.
+    const mine = [...items, ...(result.neighbours ?? []), ...(leftOut?.best ?? [])].filter(
+      (h) => h.brain === t.slug,
+    )
     await track(ctx.db, ctx, {
       brainId: t.id,
       kind: 'search',
@@ -334,13 +377,79 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       ),
     })
   }
-  if (meaning.status !== 'off') out.meaning = meaning.status
+  if (meaning.status !== 'off') result.meaning = meaning.status
   const notes: string[] = []
   if (meaning.status === 'unavailable') notes.push('Meaning search unavailable: results are by words only.')
   if (items.length === 0) notes.push(noteFor(r, include))
-  if (notes.length > 0) out.note = notes.join(' ')
-  return out
+  if (leftOut) {
+    const { best, ...said } = leftOut
+    result.leftOut = {
+      ...said,
+      best: best.map((h) => ({
+        kind: h.kind,
+        brain: h.brain,
+        id: h.id,
+        ...(h.address === undefined ? {} : { address: h.address }),
+        title: h.title,
+        state: h.state,
+        ...(h.supersededBy ? { supersededBy: h.supersededBy } : {}),
+      })),
+    }
+    const each = LEFT_OUT.filter((s) => said.states[s]).map((s) => `${said.states[s]} ${s}`)
+    notes.push(
+      `Left out of these results by their state: ${each.join(', ')}. "leftOut" names the best; to have them all, search with include=${said.include} (what is superseded comes after what is in force).`,
+    )
+  }
+  if (notes.length > 0) result.note = notes.join(' ')
+  return result
 }
+
+function inOrder(all: Candidate[]): Candidate[] {
+  if (all.some((c) => c.sim !== null)) fuse(all)
+  return all.sort(byOrder)
+}
+
+// How many are left out, in which states, how to ask for them, and the best three, each with what replaced it while
+// that can be read.
+async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, query: ParsedQuery) {
+  const states: LeftOut['states'] = {}
+  const ask = new Set<Include>(include)
+  for (const c of missing) {
+    const [state] = c.needs
+    if (state) states[state] = (states[state] ?? 0) + 1
+    for (const n of c.needs) ask.add(n)
+  }
+  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), query, false)
+  const by = await ctx.db.query<{ of: string; id: string; address: string | null; title: string }>(
+    `SELECT o.id AS of, n.id, NULL AS address, n.title FROM entries o JOIN entries n ON n.id = o.superseded_by
+      WHERE o.id = ANY($1::text[]) AND n.state = 'active' AND n.brain_id = o.brain_id
+     UNION ALL
+     SELECT o.id, n.id, n.address, n.title FROM pages o JOIN pages n ON n.id = o.superseded_by
+      WHERE o.id = ANY($1::text[]) AND n.status <> 'retired' AND n.brain_id = o.brain_id`,
+    [best.map((h) => h.id)],
+  )
+  return {
+    count: missing.length,
+    states,
+    include: INCLUDES_ASKED.filter((x) => ask.has(x)).join(','),
+    best: best.map((h) => {
+      const n = by.find((x) => x.of === h.id)
+      return {
+        ...h,
+        ...(n
+          ? {
+              supersededBy: {
+                id: n.id,
+                ...(n.address === null ? {} : { address: n.address }),
+                title: n.title,
+              },
+            }
+          : {}),
+      }
+    }),
+  }
+}
+const INCLUDES_ASKED: Include[] = [...LEFT_OUT, 'forgotten']
 
 function noteFor(r: SearchRequest, include: Set<Include>): string {
   const filtered =
@@ -385,6 +494,7 @@ type Choice = {
   near: Near
   ranked: Ranking | 'bm25' | null
   part: Part
+  leftOut: boolean // what the states not asked for leave out, instead of what is asked for
 }
 
 // The match and the score of a search over one kind. With results close in meaning, a result matches by
@@ -511,19 +621,25 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const conditions = [`e.brain_id = ANY(${scope})`, "e.state <> 'purged'"]
   const curatorOf = targets.filter((t) => t.curator).map((t) => t.id)
   conditions.push(
-    include.has('forgotten')
+    include.has('forgotten') && !o.leftOut
       ? `(e.state = 'active' OR e.brain_id = ANY(${p(curatorOf)}::text[]))`
       : "e.state = 'active'",
   )
-  if (!include.has('superseded')) conditions.push('e.superseded_by IS NULL')
+  const current: Partial<Record<Unasked, string>> = {}
+  if (!include.has('superseded')) current.superseded = 'e.superseded_by IS NULL'
   // Spec learning-memory B2: lapsed by its type's lifetime or a date set by hand (CA-B6, B9).
   if (!include.has('expired')) {
     const lifetimes = await lifetimesByBrain(
       ctx.db,
       targets.map((t) => t.id),
     )
-    conditions.push(notLapsedIn('e', ctx.clock(), lifetimes, p))
+    current.expired = notLapsedIn('e', ctx.clock(), lifetimes, p)
   }
+  const inForce = Object.values(current)
+  if (!o.leftOut) conditions.push(...inForce)
+  else if (inForce.length === 0) return []
+  else conditions.push(`NOT (${inForce.join(' AND ')})`)
+  const needs = Object.entries(current).map(([state, is]) => `CASE WHEN NOT (${is}) THEN '${state}' END`)
   if (r.types?.length) conditions.push(`e.type = ANY(${p(r.types)}::text[])`)
   if (r.tags?.length) conditions.push(`e.tags @> ${p(r.tags)}::text[]`)
   if (prefix !== undefined) {
@@ -547,7 +663,7 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT e.id, b.slug, e.created_at AS at, ${depthOf('entries', 'e')} AS depth, ${band} AS band, ${x.byWords} AS by_words, ${x.tier} AS tier,
+      `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `0 AS depth, array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : `${depthOf('entries', 'e')} AS depth`}, ${band} AS band, ${x.byWords} AS by_words, ${x.tier} AS tier,
               ${x.word} AS word, ${x.sim} AS sim, row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
          FROM entries e JOIN brains b ON b.id = e.brain_id ${x.from}
         WHERE ${conditions.join(' AND ')}`,
@@ -570,6 +686,7 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     word: x.word == null ? null : Number(x.word),
     sim: x.sim == null ? null : Number(x.sim),
     fused: 0,
+    needs: (x.needs as Unasked[] | undefined) ?? [],
   }))
 }
 
@@ -577,7 +694,11 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const { r, targets, include, empty, prefix, want, near } = o
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
-  const conditions = [`p.brain_id = ANY(${scope})`, `p.status = ANY(${p(pageStatuses(include))}::text[])`]
+  const statuses = o.leftOut
+    ? (['superseded', 'stale'] as const).filter((s) => !include.has(s))
+    : pageStatuses(include)
+  if (statuses.length === 0) return []
+  const conditions = [`p.brain_id = ANY(${scope})`, `p.status = ANY(${p(statuses)}::text[])`]
   if (r.types?.length) conditions.push(`p.type = ANY(${p(r.types)}::text[])`)
   if (r.tags?.length) conditions.push(`p.tags @> ${p(r.tags)}::text[]`)
   if (prefix !== undefined) {
@@ -606,7 +727,7 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT p.id, b.slug, p.updated_at AS at, ${depthOf('pages', 'p')} AS depth, ${band} AS band, ${first} AS first,
+      `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? '0 AS depth, ARRAY[p.status] AS needs' : `${depthOf('pages', 'p')} AS depth`}, ${band} AS band, ${first} AS first,
               ${x.byWords} AS by_words, ${x.tier} AS tier, ${x.word} AS word, ${x.sim} AS sim,
               row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
          FROM pages p JOIN brains b ON b.id = p.brain_id ${x.from}
@@ -630,6 +751,7 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     word: x.word == null ? null : Number(x.word),
     sim: x.sim == null ? null : Number(x.sim),
     fused: 0,
+    needs: (x.needs as Unasked[] | undefined) ?? [],
   }))
 }
 

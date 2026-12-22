@@ -837,7 +837,7 @@ const HAND: Record<string, Op> = {
     summary:
       'The pages of a wiki by pages, in address order or as sorted, with how many pages link in and out.',
     query: {
-      q: 'Part of the address or the title.',
+      q: 'Part of the address or the title, whatever its case, accents and apostrophes.',
       prefix: 'Only pages under this first part of the address.',
       loose:
         '1: only the pages at the level of prefix (the top without one) with no deeper part, as the graph gathers them.',
@@ -870,6 +870,35 @@ const HAND: Record<string, Op> = {
       ),
       next: NEXT,
       total: n('Pages that match, on every page of the answer.'),
+    }),
+  },
+  'GET /v1/brains/{slug}/wiki/list': {
+    summary:
+      'The same list in short rows, to list or count the pages that meet some filters, whatever their status: the MCP tool brain_pages.',
+    query: {
+      q: 'A part of the title or the address, whatever its case, accents and apostrophes.',
+      prefix: 'Only pages under this first part of the address.',
+      type: 'Only this page type.',
+      status:
+        'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
+      tag: 'Only pages with this tag.',
+      sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',
+      cursor: 'The "next" of the previous part.',
+      limit: 'Rows per answer at most; long ones may come in more parts.',
+    },
+    reply: obj({
+      items: list(
+        obj({
+          address: s('Address.'),
+          title: s('Title.'),
+          type: PAGE_TYPE,
+          status: PAGE_STATUS,
+          tags: list(s('Tag.')),
+          summary: s('Summary.'),
+        }),
+      ),
+      next: NEXT,
+      total: n('Pages that meet the filters, in every part.'),
     }),
   },
   'GET /v1/brains/{slug}/wiki/index': {
@@ -2101,13 +2130,55 @@ const HAND: Record<string, Op> = {
       prefix: 'Only under this topic or address.',
       from: 'From this day.',
       to: 'Up to this day.',
+      include:
+        'Also what is left out by its state: superseded, expired, stale, and, for curators, forgotten; separated by commas.',
       neighbours: 'true for the pages linked to the results.',
       limit: 'At most this many (1–50).',
       offset: 'Skip this many (the "next" of the previous page).',
     },
-    reply: obj({ items: list(HIT), next: nul(n('The offset of the next page.')), note: s('A hint.') }, [
-      'note',
-    ]),
+    reply: obj(
+      {
+        items: list(HIT),
+        next: nul(n('The offset of the next page.')),
+        note: s('A hint.'),
+        // What was left out of these results by its state; absent when nothing was.
+        leftOut: obj({
+          count: n('How many would be on this page of results if their state were asked for.'),
+          states: obj(
+            {
+              superseded: n('How many are superseded.'),
+              expired: n('How many are entries that expired.'),
+              stale: n('How many are stale pages.'),
+            },
+            ['superseded', 'expired', 'stale'],
+          ),
+          include: s('The "include" that brings them, with what was asked for already.'),
+          best: list(
+            obj(
+              {
+                kind: s('entry or page.', { enum: ['entry', 'page'] }),
+                brain: s('Its brain (slug).'),
+                id: s('Its id.'),
+                address: s('A page: its address.'),
+                title: s('Its title.'),
+                state: s('superseded, expired or stale.', { enum: ['superseded', 'expired', 'stale'] }),
+                supersededBy: obj(
+                  {
+                    id: s('The id of what replaced it.'),
+                    address: s('A page: its address.'),
+                    title: s('Its title.'),
+                  },
+                  ['address'],
+                ),
+              },
+              ['address', 'supersededBy'],
+            ),
+            'The ones that match best, three at most.',
+          ),
+        }),
+      },
+      ['note', 'leftOut'],
+    ),
   },
   'GET /v1/brains/{slug}/context': {
     summary: 'The start context of a brain, for a task and size.',

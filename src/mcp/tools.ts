@@ -6,8 +6,9 @@ import { type Principal, roleIn } from '../auth/principal.ts'
 import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
+import { LEFT_OUT } from '../domain/search.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
-import { WIKI_LIMITS } from '../domain/wiki/model.ts'
+import { PAGE_STATUSES, PAGE_TYPES, WIKI_LIMITS } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
@@ -374,7 +375,7 @@ export const TOOLS: Tool[] = [
     name: 'mem_search',
     title: 'Search',
     description:
-      'Searches entries and wiki pages of the brains this key can read (or the ones named), by words and meaning. Search before you decide.',
+      'Searches entries and wiki pages of the brains this key can read (or the ones named), by words and meaning. Search before you decide. It gives the best matches, never all of them: to count pages or list every one that meets something, use brain_pages.',
     inputSchema: obj(
       {
         q: str('What to look for.'),
@@ -390,6 +391,13 @@ export const TOOLS: Tool[] = [
         prefix: str('Only pages under this address.'),
         from: str('From this day (YYYY-MM-DD).'),
         to: str('Up to this day (YYYY-MM-DD).'),
+        include: {
+          type: 'array',
+          items: { type: 'string', enum: [...LEFT_OUT] },
+          maxItems: 3,
+          description:
+            'Also what is no longer in force. Without it, "leftOut" says what is missing for that.',
+        },
         neighbours: { type: 'boolean', description: 'Also the pages linked to the results.' },
         limit: { type: 'integer', minimum: 1, maximum: 50 },
         offset: { type: 'integer', minimum: 0 },
@@ -410,6 +418,7 @@ export const TOOLS: Tool[] = [
         prefix: 'prefix',
         from: 'from',
         to: 'to',
+        include: 'include',
         neighbours: 'neighbours',
         limit: 'limit',
         offset: 'offset',
@@ -467,6 +476,46 @@ export const TOOLS: Tool[] = [
       method: 'GET',
       path: `/v1/brains/${enc(await k.brain(a))}/pages/${(text(a, 'address', true) as string).split('/').map(enc).join('/')}`,
       query: query(a, { session: 'session' }),
+    }),
+  },
+  {
+    name: 'brain_pages',
+    title: 'List or count pages',
+    description:
+      'Every wiki page that meets the filters, whatever its status, with the exact "total". Use it to count or to list ("how many…", "all the pages about…"), which mem_search cannot do: that one gives only the best matches. By parts: while "next" is not null, call again with it as "cursor" and the same filters. Rows are short; read a page with brain_page.',
+    inputSchema: obj({
+      brain: BRAIN,
+      session: SESSION,
+      q: str('A word of the title or a part of the address, with or without accents.', { maxLength: 200 }),
+      prefix: str('Only pages under this start of the address, such as "style".', { maxLength: 200 }),
+      tag: str('Only pages with this tag.', { maxLength: 200 }),
+      type: { type: 'string', enum: [...PAGE_TYPES] },
+      status: {
+        type: 'array',
+        items: { type: 'string', enum: [...PAGE_STATUSES] },
+        minItems: 1,
+        maxItems: PAGE_STATUSES.length,
+        description: 'Only these; without it, all of them.',
+      },
+      sort: str('address (the default), title, type, status or updatedAt; "-" before it for the other way.'),
+      cursor: str('The "next" of the previous part, unchanged.'),
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Rows per part (50).' },
+    }),
+    writes: false,
+    annotations: { readOnlyHint: true },
+    call: async (a, k) => ({
+      method: 'GET',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/list`,
+      query: query(a, {
+        q: 'q',
+        prefix: 'prefix',
+        tag: 'tag',
+        type: 'type',
+        status: 'status',
+        sort: 'sort',
+        cursor: 'cursor',
+        limit: 'limit',
+      }),
     }),
   },
   {

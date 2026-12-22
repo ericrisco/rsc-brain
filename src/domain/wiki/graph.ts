@@ -104,6 +104,11 @@ function groupsOf(pages: GraphPage[], keyOf: (address: string) => string | null)
     }))
 }
 
+// A title and the words looked for in it, alike whatever the case, the accents and the apostrophe (as FOLDED in pages.ts
+// does for the list).
+const folded = (s: string) =>
+  s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/gu, "'").replace(/l·l/giu, 'll').toLowerCase()
+
 const fits = (v: GraphView, maxChars: number) => JSON.stringify(v).length <= maxChars
 
 // More pages than this sitting at one level with no deeper part are gathered into one group.
@@ -152,13 +157,13 @@ export function graphView(
 
   // The filters: words, type, statuses (a comma list), tag, and a link kind (pages with one, either way, to a
   // page that exists and is not retired, whatever the filters do to that page).
-  const q = f.q?.trim().toLowerCase() ?? ''
+  const q = folded(f.q?.trim() ?? '')
   const statuses = f.status ? f.status.split(',') : null
   const kinded = f.linkKind
     ? new Set(allDrawn.filter((l) => l.kind === f.linkKind).flatMap((l) => [l.from, l.to]))
     : null
   const shown = (p: GraphPage) =>
-    (!q || p.address.includes(q) || p.title.toLowerCase().includes(q)) &&
+    (!q || p.address.includes(q) || folded(p.title).includes(q)) &&
     (!f.type || p.type === f.type) &&
     (!statuses || statuses.includes(p.status)) &&
     (!f.tag || p.tags.includes(f.tag)) &&

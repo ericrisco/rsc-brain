@@ -597,6 +597,10 @@ export type PageListItem = {
   reviewedByAgent: boolean
 }
 
+// A row of the list for an agent: what says which page it is.
+export type PageRow = Pick<PageListItem, 'address' | 'title' | 'type' | 'status' | 'tags'> & {
+  summary: string
+}
 export type PageListQuery = {
   q?: string
   // Only the pages a change no person saw left as they are.
@@ -612,6 +616,13 @@ export type PageListQuery = {
   cursor?: string
   limit?: number
 }
+
+// How long the short rows of one answer may be together, written as JSON: well under what a tool may answer, with every
+// quote in them escaped twice. What does not fit comes in the next part.
+const SHORT_CHARS = 40_000
+// The words looked for in a title or an address, alike whatever the case, the accents and the apostrophe, «l·l» or «ll».
+const FOLDED = (x: string) =>
+  `lower(brain_unaccent(replace(replace(replace(${x}, 'ŀ', 'l·'), 'l·l', 'll'), 'L·L', 'LL')))`
 
 // The columns the list sorts by ("-" before one: the other way), each with its tie broken by address.
 const SORTS = {
@@ -647,6 +658,54 @@ export async function listPages(
   slug: string,
   o: PageListQuery = {},
 ): Promise<PageOf<PageListItem>> {
+  const { rows, total, nextAfter } = await pageRows(ctx, slug, o, true)
+  const items = rows.map(
+    (r): PageListItem => ({
+      address: String(r.address),
+      title: String(r.title),
+      type: r.type as PageType,
+      status: r.status as PageStatus,
+      tags: (r.tags as string[]) ?? [],
+      in: Number(r.in_n),
+      out: Number(r.out_n),
+      updatedAt: (r.updated_at as Date).toISOString(),
+      unreviewed: r.unreviewed === true,
+      reviewedByAgent: r.by_agent === true,
+    }),
+  )
+  return { items, total, next: nextAfter(items.length) }
+}
+
+// The same list in short rows, for an agent that lists or counts (spec rsc-brain-search-at-scale, CA9). Rows that would
+// not fit in one answer go in the next part.
+export async function listShort(ctx: Ctx, slug: string, o: PageListQuery = {}): Promise<PageOf<PageRow>> {
+  const { rows, total, nextAfter } = await pageRows(ctx, slug, o, false)
+  const items: PageRow[] = []
+  let chars = 0
+  for (const r of rows) {
+    const row: PageRow = {
+      address: String(r.address),
+      title: String(r.title),
+      type: r.type as PageType,
+      status: r.status as PageStatus,
+      tags: (r.tags as string[]) ?? [],
+      summary: String(r.summary),
+    }
+    chars += JSON.stringify(row).length
+    if (items.length > 0 && chars > SHORT_CHARS) break
+    items.push(row)
+  }
+  return { items, total, next: nextAfter(items.length) }
+}
+
+// The rows of a part of the list, how many there are in all, and the cursor after the first `n` of them. `links`: with
+// how many pages link in and out, or only to filter or sort by it.
+async function pageRows(
+  ctx: Ctx,
+  slug: string,
+  o: PageListQuery,
+  links: boolean,
+): Promise<{ rows: Row[]; total: number; nextAfter: (n: number) => string | null }> {
   checkFilters(o)
   const desc = o.sort?.startsWith('-') ?? false
   const column = (o.sort === undefined ? 'address' : o.sort.replace(/^-/, '')) as keyof typeof SORTS
@@ -666,8 +725,8 @@ export async function listPages(
   // Words are trimmed, as the graph trims them; only spaces is no filter.
   const words = o.q?.trim()
   if (words) {
-    const like = p(`%${likeText(words)}%`)
-    where.push(`(p.address ILIKE ${like} OR p.title ILIKE ${like})`)
+    const w = FOLDED(`${p(words)}::text`)
+    where.push(`(strpos(p.address, ${w}) > 0 OR strpos(${FOLDED('p.title')}, ${w}) > 0)`)
   }
   if (o.prefix !== undefined)
     where.push(`(p.address = ${p(o.prefix)} OR p.address LIKE ${p(`${likeText(o.prefix)}/%`)})`)
@@ -697,15 +756,16 @@ export async function listPages(
   const filtered = where.join(' AND ')
   // Every link of the brain between two pages that exist and are not retired (a mention through any address
   // the page it leads to ever had), once per kind: what the graph draws.
-  const links = `WITH l AS MATERIALIZED (
+  const between = `WITH l AS MATERIALIZED (
       SELECT DISTINCT l.from_page, t.id AS to_id, l.kind
         FROM page_links l
         JOIN pages f ON f.id = l.from_page AND f.status <> 'retired'
         LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
         JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
        WHERE l.brain_id = $1 AND t.id <> l.from_page)`
+  const linked = links || o.linkKind !== undefined || column === 'in' || column === 'out'
   const total = await ctx.db.one<{ n: number }>(
-    `${links} SELECT count(*)::int AS n FROM pages p WHERE ${filtered}`,
+    `${o.linkKind === undefined ? '' : between} SELECT count(*)::int AS n FROM pages p WHERE ${filtered}`,
     [...params],
   )
   const c = o.cursor === undefined ? null : cursorFrom(o.cursor)
@@ -719,10 +779,14 @@ export async function listPages(
   const order =
     column === 'address' ? `p.address COLLATE "C" ${dir}` : `${SORTS[column]} ${dir}, p.address COLLATE "C"`
   const rows = await ctx.db.query(
-    `${links},
+    `${
+      linked
+        ? `${between},
      o AS (SELECT from_page AS id, count(DISTINCT to_id)::int AS n FROM l GROUP BY from_page),
-     i AS (SELECT to_id AS id, count(DISTINCT from_page)::int AS n FROM l GROUP BY to_id)
-     SELECT p.address, p.title, p.type, p.status, p.tags, p.updated_at,
+     i AS (SELECT to_id AS id, count(DISTINCT from_page)::int AS n FROM l GROUP BY to_id)`
+        : 'WITH o AS (SELECT NULL::text AS id, 0 AS n WHERE false), i AS (SELECT * FROM o)'
+    }
+     SELECT p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
             coalesce(p.revision > p.reviewed_revision, false) AS unreviewed,
             ${reviewedByAgentSql('p')} AS by_agent,
             coalesce(o.n, 0) AS out_n, coalesce(i.n, 0) AS in_n
@@ -731,26 +795,11 @@ export async function listPages(
       ORDER BY ${order} LIMIT ${p(limit + 1)} OFFSET ${p(offset)}`,
     params,
   )
-  const items = rows.slice(0, limit).map(
-    (r): PageListItem => ({
-      address: String(r.address),
-      title: String(r.title),
-      type: r.type as PageType,
-      status: r.status as PageStatus,
-      tags: (r.tags as string[]) ?? [],
-      in: Number(r.in_n),
-      out: Number(r.out_n),
-      updatedAt: (r.updated_at as Date).toISOString(),
-      unreviewed: r.unreviewed === true,
-      reviewedByAgent: r.by_agent === true,
-    }),
-  )
-  const last = items.at(-1)
-  const more = rows.length > limit && last
-  const next = !more
-    ? null
-    : column === 'address' && !desc
-      ? cursorOf(last.address)
-      : cursorOf(`#${offset + limit}`)
-  return { items, total: total?.n ?? 0, next }
+  // `n` rows given, and where the next part starts when there are more.
+  const nextAfter = (n: number) => {
+    const last = rows[n - 1]
+    if (rows.length <= n || !last) return null
+    return column === 'address' && !desc ? cursorOf(String(last.address)) : cursorOf(`#${offset + n}`)
+  }
+  return { rows: rows.slice(0, limit), total: total?.n ?? 0, nextAfter }
 }
