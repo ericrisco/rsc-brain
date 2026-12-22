@@ -38,6 +38,8 @@ forward.
 - **Forgetting forgets the evidence.** Purging an entry removes its lines and empties the notes that quote any version
   of it; so does purging a page with no revision left, and deleting a brain. A note that waited for a purge is refused
   (`409 purged_meanwhile`): it may quote what is gone.
+- **The lists that find a page or an entry take only what you choose.** Enter takes the one marked on the screen, passing
+  by a field with Tab adds nothing and changes nothing of what was picked, and Ctrl or ⌘ Enter always saves.
 - **Reviewing is not using.** A change an agent keeps (`brain_keep`) moves no count.
 - The update fills the new counts for what exists (every entry and page at 1 and 1; an old repetition is not
   evidence). It took about 6 seconds on 100 000 entries.

@@ -293,7 +293,7 @@ function SourcesEditor({
               entries.ask(v.trim() && !/^ent_/.test(v.trim()) ? v.trim() : null)
             }}
             onFocus={() => {
-              if (!entry.trim()) entries.ask('')
+              if (!entry.trim()) entries.browse('')
             }}
             onKeyDown={(e) => {
               if (entries.key(e, (x) => put({ entryId: x.id }, [x.id, x.title]))) e.preventDefault()

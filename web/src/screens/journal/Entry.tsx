@@ -34,7 +34,7 @@ import { TextArea } from '../../ui/TextArea.tsx'
 import type { BrainOne } from '../Brain.tsx'
 import { EvidenceSection } from '../Evidence.tsx'
 import { blockedNow, Said, useBrain } from '../wiki/common.tsx'
-import { comboOf, EntryList, useEntries } from '../wiki/Suggest.tsx'
+import { comboOf, EntryList, finderKey, useEntries } from '../wiki/Suggest.tsx'
 import {
   correctHref,
   entryHref,
@@ -549,7 +549,7 @@ function RelateDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
-  const look = useEntries(slug)
+  const look = useEntries(slug, e.id)
   // Replacing this entry, or dismissing it when it is a correction, is for its author or a curator; the
   // other entry's author is known once the server answers (a refusal says why and whom to ask).
   const who = { role, me: accountId(), archived: false }
@@ -557,6 +557,12 @@ function RelateDialog({
   const curator = role === 'curator'
   const off = (c: RelateChoice) =>
     !mine && (c === 'superseded' || (c === 'not_related' && e.type === 'correction'))
+  const pick = (x: { id: string; title: string }) => {
+    setOther({ id: x.id, title: x.title })
+    setText(x.title)
+    setProblem(null)
+    look.close()
+  }
   const go = async () => {
     if (!other) {
       setProblem(j.otherNeeded)
@@ -628,32 +634,11 @@ function RelateDialog({
               setOther(null)
               look.ask(v)
             }}
-            onFocus={() => look.ask(text)}
+            onFocus={() => (other || !text.trim() ? look.browse(text) : look.ask(text))}
             onBlur={() => look.close()}
-            onKeyDown={(ev) => {
-              const pick = (x: { id: string; title: string }) => {
-                setOther({ id: x.id, title: x.title })
-                setText(x.title)
-                setProblem(null)
-                look.close()
-              }
-              if (look.key(ev, pick)) {
-                ev.preventDefault()
-                return
-              }
-              // Enter in this field picks or does nothing: it never sends the form.
-              if (ev.key === 'Enter') ev.preventDefault()
-            }}
+            onKeyDown={(ev) => finderKey(look, ev, pick)}
           />
-          <EntryList
-            s={{ ...look, items: look.items.filter((x) => x.id !== e.id) }}
-            onPick={(x) => {
-              setOther({ id: x.id, title: x.title })
-              setText(x.title)
-              setProblem(null)
-              look.close()
-            }}
-          />
+          <EntryList s={look} onPick={pick} />
           {problem ? (
             <span id="relate-other-problem" class="problem">
               {problem}
