@@ -584,11 +584,13 @@ export async function purgeProposal(
       log,
     ])
     // Why an agent kept what it applied, or an undo of it, may quote it: from the change, and from the pages it
-    // reviewed with it.
+    // reviewed with it. An import brings no changes: there, the revision reviewed says which proposal it is of.
     await db.query(
-      `UPDATE pages p SET agent_reviewed_reason = NULL FROM wiki_change_parts x
-        WHERE x.change_id = ANY($1) AND p.id = x.page_id AND p.agent_reviewed_revision = x.revision_after`,
-      [changes],
+      `UPDATE pages p SET agent_reviewed_reason = NULL FROM (
+           SELECT page_id, revision_after AS revision FROM wiki_change_parts WHERE change_id = ANY($1)
+           UNION SELECT page_id, revision FROM page_revisions WHERE proposal_id = $2) its
+        WHERE p.id = its.page_id AND p.agent_reviewed_revision = its.revision`,
+      [changes, id],
     )
     // The revisions an undo of it made keep the comment as their reason. They are listed first, and then found by their
     // number: a page can have many of them, and many changes.

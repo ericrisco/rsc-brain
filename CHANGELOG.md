@@ -39,8 +39,9 @@ forward.
   just names it among its references stays.
 - **Purging a revision takes it off the page, wherever it came from.** If an earlier purge had left the page with that
   revision, the page kept showing it. Now it goes back to the last one left. Every other revision with
-  the same title, summary and text goes too when what you purge is in them, also one an undo or a revert put back; if it
-  was only in a tag, a source or a reason, that text stays on the page. The answer lists every revision purged.
+  the same title, summary and text goes too when what you purge is in them, also one an undo or a revert put back. If it
+  was only in a tag, a source or a reason, the others stay. The revision you name always goes, and when it is the one on
+  the page, the page goes back to the last one left. The answer lists every revision purged.
 - An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
 - Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
 - Importing a folder with a review date no database can keep says which page has it, instead of failing.
