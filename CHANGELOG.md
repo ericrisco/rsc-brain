@@ -13,7 +13,7 @@ forward.
 - **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the
   title counts most, and more of the words wins over one repeated. Measured on a made-up company wiki of 60 000 pages
   with 280 fixed searches (`scripts/search-quality.ts`): the page looked for is among the first five in 89 % of them
-  (34 % before) and the first in 73 % (15 % before), and 95 % of the long questions answer in 0.3 seconds (1.1
+  (34 % before) and the first in 73 % (15 % before), and 95 % of the long questions answer in under 0.3 seconds (0.7
   before). The start context of a task and the pack to compile find their pages the same way.
 - **What a search leaves out is said.** When something superseded, expired or stale would have been on the page of
   results, `leftOut` says how many, in which state, how to ask for them, and names the best three with what replaced
@@ -24,7 +24,8 @@ forward.
 - With `pg_search`, results keep being ranked by BM25. Its stemmers have no Catalan: see DOCS, "Better ranking with
   optional extensions".
 - **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,
-  during the maintenance. 60 000 pages took just under 4 minutes on a busy laptop. No text, revision or date changes.
+  during the maintenance. 60 000 pages took 76 seconds on a laptop, and four minutes on the same one busy with other
+  work. No text, revision or date changes.
 
 ## v0.11.0
 
