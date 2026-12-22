@@ -43,6 +43,8 @@ forward.
 - An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
 - Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
 - Importing a folder with a review date no database can keep says which page has it, instead of failing.
+- An export with a date outside the years 1 to 9999, or an endless one, is refused wherever the date is. Before, some came in
+  (when an entry is reviewed or lapses, the log of the wiki), and those pages answered with an error from then on.
 - **Many refusals at once no longer stop the server.** Ten or more refused requests at the same time could leave every
   request unanswered until a restart. Whoever may not do something is now told at once, without waiting for others.
 - **When the server is too busy it says so, and `busy` means nothing was saved.** A change that waits 15 seconds for its
