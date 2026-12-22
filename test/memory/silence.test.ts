@@ -119,4 +119,22 @@ describe('the silence notice (spec learning-memory E, CA-E4)', { skip: skipPg },
     await sweep()
     assert.ok(!(await silences(cur.id)).includes('newborn'), 'six days old: still nothing')
   })
+
+  it('a notice that could not be stored is not lost: the next round gives it', async () => {
+    w.advance(8 * DAY)
+    await closeEmpty('quiet')
+    const was = (await silences(cur.id)).length
+    await w.db.query(`
+      CREATE FUNCTION test_no_notice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        RAISE EXCEPTION 'no room for this notice';
+      END $$;
+      CREATE TRIGGER test_no_notice BEFORE INSERT ON notices FOR EACH ROW EXECUTE FUNCTION test_no_notice();`)
+    try {
+      await assert.rejects(sweep(), /no room for this notice/)
+    } finally {
+      await w.db.query('DROP TRIGGER test_no_notice ON notices; DROP FUNCTION test_no_notice();')
+    }
+    assert.equal(await sweep(), 1)
+    assert.equal((await silences(cur.id)).length, was + 1)
+  })
 })

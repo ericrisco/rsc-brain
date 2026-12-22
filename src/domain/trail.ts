@@ -63,13 +63,21 @@ export async function track(
   const named = t.session ? await namedSession(db, ctx, t.brainId, t.session) : null
   // Else the session is the one the key's writes in that brain go to (as sessionFor picks it, without
   // opening one): its newest explicit or bound session, else its implicit session of the day.
-  const line = await db.one<{ id: string; session_id: string | null; at: Date }>(
-    `INSERT INTO trail (brain_id, at, account_id, credential_id, ref, kind, query, result_ids, session_id)
+  // The line and what it served are one statement: there is no line without its items, nor when the server is too busy.
+  const items = t.items ?? []
+  await db.query(
+    `WITH line AS (
+     INSERT INTO trail (brain_id, at, account_id, credential_id, ref, kind, query, result_ids, session_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
              coalesce($10::text, (SELECT id FROM sessions WHERE credential_id = $4 AND brain_id = $1 AND status = 'open'
                  AND (day IS NULL OR day = $9::date)
                ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1)))
-     RETURNING id, session_id, at`,
+     RETURNING id, brain_id, account_id, session_id, at)
+     INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
+         via, origin, shown)
+       SELECT l.id, x.n, l.brain_id, l.account_id, l.session_id, l.at, x.kind, x.id, x.type, x.via, x.origin, x.shown
+         FROM line l CROSS JOIN unnest($11::text[], $12::text[], $13::text[], $14::text[], $15::text[], $16::boolean[])
+                WITH ORDINALITY AS x(kind, id, type, via, origin, shown, n)`,
     [
       t.brainId,
       ctx.clock(),
@@ -81,31 +89,14 @@ export async function track(
       t.resultIds,
       dayIn(ctx.tz ?? 'UTC', ctx.clock()),
       named,
+      items.map((i) => i.kind),
+      items.map((i) => i.id),
+      items.map((i) => i.type),
+      items.map((i) => i.via),
+      items.map((i) => i.origin),
+      items.map((i) => i.shown),
     ],
   )
-  const items = t.items ?? []
-  if (line && items.length > 0) {
-    await db.query(
-      `INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
-         via, origin, shown)
-       SELECT $1, x.n, $2, $3, $4, $5, x.kind, x.id, x.type, x.via, x.origin, x.shown
-         FROM unnest($6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::boolean[])
-                WITH ORDINALITY AS x(kind, id, type, via, origin, shown, n)`,
-      [
-        line.id,
-        t.brainId,
-        ctx.who.accountId,
-        line.session_id,
-        line.at,
-        items.map((i) => i.kind),
-        items.map((i) => i.id),
-        items.map((i) => i.type),
-        items.map((i) => i.via),
-        items.map((i) => i.origin),
-        items.map((i) => i.shown),
-      ],
-    )
-  }
   // Searches and reads are also events of the brain, for whoever follows it live (spec B5 CA12).
   if (t.kind === 'search') {
     await emit(db, ctx, { brainId: t.brainId, kind: 'search', query: t.query ?? '', resultIds: t.resultIds })

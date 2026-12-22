@@ -8,6 +8,7 @@ import type { Row } from '../db/db.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
+import { AWAITING } from './wiki/agent-reviews.ts'
 
 export type Cut = { key: string; used: number; shown: number; rate: number | null }
 export type MemoryHealth = {
@@ -220,8 +221,9 @@ export async function memoryHealth(
     )
   ).map((r) => ({ id: String(r.id), title: String(r.title), type: String(r.type), lapsesAt: iso(r.lapses) }))
   const waiting = await db.one<{ n: number }>(
-    "SELECT count(*)::int AS n FROM wiki_changes WHERE brain_id = $1 AND state = 'pending_review'",
-    [brain.id],
+    'SELECT count(*)::int AS n FROM wiki_changes WHERE brain_id = $1 AND state = ANY($2)',
+    // As Review later lists them: not what an agent kept, and what is left of one undone in part.
+    [brain.id, AWAITING],
   )
   const silence = await db.one<{ last: Date | null; alert: boolean }>(
     `SELECT (SELECT max(at) FROM evidence WHERE brain_id = $1) AS last,

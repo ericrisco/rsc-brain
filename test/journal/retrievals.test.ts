@@ -272,4 +272,22 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
     )
     assert.ok(Number(small?.served) > 0 && small?.served === small?.shown)
   })
+
+  it('a retrieval is its line and its items, or nothing: with no room for the items, no line says it was shown', async () => {
+    const lines = async () => (await w.db.one('SELECT count(*)::int AS n FROM trail'))?.n
+    const token = await w.token(con.id)
+    await w.db.query(`
+      CREATE FUNCTION test_no_items() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        RAISE EXCEPTION 'no room for what was served';
+      END $$;
+      CREATE TRIGGER test_no_items BEFORE INSERT ON trail_items FOR EACH ROW EXECUTE FUNCTION test_no_items();`)
+    try {
+      const was = await lines()
+      const r = await w.call(token, 'GET', `/v1/entries/${ids.small1}`)
+      assert.equal(r.status, 500, r.text)
+      assert.equal(await lines(), was)
+    } finally {
+      await w.db.query('DROP TRIGGER test_no_items ON trail_items; DROP FUNCTION test_no_items();')
+    }
+  })
 })
