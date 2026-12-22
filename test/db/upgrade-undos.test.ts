@@ -3,32 +3,16 @@
 // purged and left in part, and a page a purge left with words of before. After the update every one of them follows the
 // rules of v0.10.0: a purge leaves nothing, and a key never keeps words of its own account.
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { after, before, describe, it } from 'node:test'
-import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
 import { skipPg } from '../helpers/pg.ts'
-import { type World, world } from '../helpers/world.ts'
-
-const MADE = new URL('../fixtures/v0.9.0-undos.sql', import.meta.url)
+import { updatedFromV09 } from '../helpers/v09.ts'
+import type { World } from '../helpers/world.ts'
 
 describe('the update from v0.9.0: undos, purges and whose words they are', { skip: skipPg }, () => {
   let w: World
   let web: string
   before(async () => {
-    w = await world({
-      from: async (db) => {
-        const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
-        const until = [...files, ...STEPS.map((s) => s.id)].filter((id) => id < '0037').sort()
-        await migrate(db, MIGRATIONS_DIR, { until })
-        const rows = await readFile(MADE, 'utf8')
-        // The rows of a copy point at each other in every order.
-        await db.tx(async (tx) => {
-          await tx.query("SET LOCAL session_replication_role = 'replica'")
-          await tx.query('TRUNCATE meaning_settings')
-          await tx.query(rows)
-        })
-      },
-    })
+    w = await updatedFromV09()
     w.now = new Date('2026-12-22T10:00:00Z')
     web = await w.web(String((await w.db.one("SELECT id FROM accounts WHERE name = 'Cora'"))?.id))
   })

@@ -116,4 +116,71 @@ describe('a purged revision is not on the page', { skip: skipPg }, () => {
     await purge(a, [2], word(2))
     assert.deepEqual((await shows(a)).slice(0, 3), ['New', 'Summary 2.', 'Written anew.'])
   })
+
+  // The same words are the same words, whatever wrote them again: nothing of what was purged stays on the page.
+  it('a page undone when it was new, and that undone: every revision that says the same goes', async () => {
+    const a = 'undone/new'
+    // The undo of a key is a change of its own, which can be undone.
+    const mine = await w.db.one("SELECT id FROM credentials WHERE kind = 'token'")
+    const may = await w.callWeb(web, 'PUT', `/v1/brains/ar/wiki/writers/${mine?.id}`)
+    assert.equal(may.status, 200, may.text)
+    const p = await w.call(key, 'POST', '/v1/brains/ar/proposals', {
+      title: 'New',
+      ops: [
+        {
+          op: 'create',
+          address: a,
+          type: 'topic',
+          title: 'Title 1',
+          summary: 'Summary 1.',
+          body: `Body 1 ${word(1)}.`,
+          sources: [{ url: 'https://example.com/1' }],
+          reason: 'R.',
+        },
+      ],
+    })
+    assert.equal(p.status, 201, p.text)
+    const undo = async (id: unknown) => {
+      const r = await w.call(key, 'POST', `/v1/wiki/changes/${id}/undo`, {})
+      assert.equal(r.status, 200, r.text)
+      return (await w.db.one('SELECT id FROM wiki_changes ORDER BY created_at DESC, id DESC LIMIT 1'))?.id
+    }
+    w.advance(1000)
+    const first = await undo(p.body.undo)
+    w.advance(1000)
+    await undo(first)
+    assert.deepEqual((await shows(a)).slice(0, 3), like(1).slice(0, 3))
+    assert.deepEqual((await purge(a, [1], word(1))).revisions, [1, 2, 3])
+    const left = await w.db.one('SELECT title, summary, body, status FROM pages WHERE address = $1', [a])
+    assert.deepEqual({ ...left }, { title: '[purged]', summary: '', body: '', status: 'retired' })
+  })
+
+  it('a change of the status alone after it, whichever of the two is named', async () => {
+    for (const named of [2, 3]) {
+      const a = await pageOf(2)
+      await act({ op: 'status', address: a, status: 'stale', reason: 'R.' })
+      assert.deepEqual((await purge(a, [named], word(2))).revisions, [2, 3])
+      assert.deepEqual((await shows(a)).slice(0, 3), like(1).slice(0, 3))
+    }
+  })
+
+  it('a copy of a copy that an older version had purged on its own', async () => {
+    const a = await pageOf(3)
+    await revert(a, 1)
+    await act({ op: 'edit', address: a, baseRevision: 4, body: 'Five.', reason: 'R.' })
+    await revert(a, 4)
+    // As v0.9 purged the first copy: it alone, and with none of its words.
+    await w.db.query(
+      `UPDATE page_revisions r SET title = '[purged]', summary = '', body = '', note = NULL, purged_at = now(),
+         purged_by = author_id, purged_reason = 'R' FROM pages p WHERE p.id = r.page_id AND p.address = $1 AND r.revision = 4`,
+      [a],
+    )
+    // The first was written over since, so only the chain says that the last is a copy of it.
+    await w.db.query(
+      "UPDATE page_revisions r SET summary = 'Scrubbed.' FROM pages p WHERE p.id = r.page_id AND p.address = $1 AND r.revision = 1",
+      [a],
+    )
+    assert.deepEqual((await purge(a, [1], word(1))).revisions, [1, 6])
+    assert.deepEqual((await shows(a)).slice(0, 3), ['Title 1', 'Summary 1.', 'Five.'])
+  })
 })

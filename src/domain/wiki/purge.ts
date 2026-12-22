@@ -235,6 +235,32 @@ async function scrubWiki(
   return total
 }
 
+// These revisions and every other that says the same words: the ones an undo or a revert put back, and any that kept the
+// words and changed something else (the status, a link). What a purge took the words of is known by which one it put
+// back (`restores`), and so are the copies of it.
+function sayingTheSame(revs: Row[], wanted: number[]): Set<number> {
+  const words = (r: Row) => JSON.stringify([r.title, r.summary, r.body])
+  const by = new Map<string | number, number[]>()
+  const add = (key: string | number, n: number) => {
+    const all = by.get(key)
+    if (all) all.push(n)
+    else by.set(key, [n])
+  }
+  const rows = new Map(revs.map((r) => [Number(r.revision), r]))
+  for (const [n, r] of rows) {
+    if (!r.purged_at) add(words(r), n)
+    if (r.restores != null) add(Number(r.restores), n)
+  }
+  const gone = new Set(wanted)
+  // A set gives what is added to it while it is walked.
+  for (const n of gone) {
+    const r = rows.get(n) as Row
+    for (const x of by.get(n) ?? []) gone.add(x)
+    if (!r.purged_at) for (const x of by.get(words(r)) ?? []) gone.add(x)
+  }
+  return gone
+}
+
 // Purging wiki text (spec B2 «Historia», CA25). The administration names the revisions that cannot
 // stay and the exact text that must go (a name, an id number): the revisions are emptied, the page
 // goes back to the last revision left if its current one was purged, and the text is replaced by a
@@ -360,11 +386,10 @@ export async function purgePageRevisions(
     }
     const now = ctx.clock()
     const proposalIds = new Set<string>()
-    // What an undo or a revert put back is the same words: a copy of a purged revision goes with it, and a copy of that.
-    const gone = new Set(wanted)
-    for (const r of revs)
-      if (!r.purged_at && r.restores != null && gone.has(Number(r.restores))) gone.add(Number(r.revision))
-    const purged = [...gone].sort((a, b) => a - b)
+    const gone = sayingTheSame(revs, wanted)
+    const purged = revs
+      .filter((r) => gone.has(Number(r.revision)) && (!r.purged_at || wanted.includes(Number(r.revision))))
+      .map((r) => Number(r.revision))
     // The revision whose words the page shows: the last one, or, if that was purged before, the one it fell back to.
     const latest = revs.at(-1) as Row
     const shown = latest.purged_at ? latest.restores : latest.revision

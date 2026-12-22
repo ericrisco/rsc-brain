@@ -38,8 +38,9 @@ forward.
 - A purge of a proposal takes away only the corrections its return and its undos wrote. One a person wrote by hand that
   just names it among its references stays.
 - **Purging a revision takes it off the page, wherever it came from.** If an earlier purge had left the page with that
-  revision, the page kept showing it. Now it goes back to the one before. And the revisions an undo or a revert made by
-  putting it back are the same words, so they go with it: the answer lists every revision purged.
+  revision, the page kept showing it. Now it goes back to the one before that says something else. Every other revision with
+  the same title, summary and text goes with it (what an undo or a revert put back, or a change of only the status or the
+  links), and the answer lists every revision purged.
 - An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
 - Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
 - Importing a folder with a review date no database can keep says which page has it, instead of failing.

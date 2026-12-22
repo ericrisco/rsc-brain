@@ -204,12 +204,20 @@ function putBack(page: Raw[]): void {
   const later: Array<{ revision: number; purged: number }> = []
   const never = (x?: { revision: number; purged: number }) =>
     x?.purged === Number.POSITIVE_INFINITY ? x : undefined
+  // An undo puts back the last revision before the one it follows that says the same with the same status. One that only
+  // retires a page created then finds none, as in the update.
+  const same = new Map<string, number>()
+  const state = (r: Raw) => `${text(r.status)} ${wordsOf(r)}`
   for (const [i, r] of page.entries()) {
+    const before = page[i - 2]
+    if (before && before.purged_at == null && n(before) > 0) same.set(state(before), n(before))
     const at = r.purged_at == null ? Number.POSITIVE_INFINITY : time(r.purged_at)
     while (later.length && at >= (later.at(-1)?.purged as number)) later.pop()
     if (!('restores' in r)) {
       const said = Number(/^back to revision (\d{1,9})$/.exec(text(r.note))?.[1] ?? 0)
       if (said > 0 && said < n(r)) r.restores = said
+      const back = isUndo(r) && r.purged_at == null ? same.get(state(r)) : undefined
+      if (back !== undefined) r.restores = back
       // A date that is none is after nothing and before nothing.
       const left = Number.isNaN(at) ? never(later[0]) : later.at(-1)
       if (r.purged_at != null && left && !((next[i] as number) <= at)) r.restores = left.revision

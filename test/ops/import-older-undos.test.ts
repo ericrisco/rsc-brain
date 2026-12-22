@@ -12,6 +12,7 @@ import { undosWithTheirProposal } from '../../src/ops/import/undos.ts'
 import { download } from '../helpers/download.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
+import { updatedFromV09 } from '../helpers/v09.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
@@ -136,6 +137,50 @@ describe('a purge in a brain that was imported', { skip: skipPg }, () => {
     })
     assert.equal(r.status, 200, r.text)
     assert.equal(await body(), 'As it was.')
+  })
+
+  it('from v0.9.0, a revision purged on a page of undos goes with every one that says the same', async () => {
+    const slug = await bring(treeFromZip(await readFile(V09)))
+    const body = String(
+      (
+        await w.db.one(
+          "SELECT p.body FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.address = 'alpha'",
+          [slug],
+        )
+      )?.body,
+    )
+    const r = await w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/purge`, {
+      address: 'alpha',
+      revision: 1,
+      text: [body],
+      reason: 'Personal data.',
+    })
+    assert.equal(r.status, 200, r.text)
+    assert.deepEqual(r.body.revisions, [1, 2, 3, 4, 5])
+    const page = await w.db.one(
+      "SELECT p.title, p.summary, p.body FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.address = 'alpha'",
+      [slug],
+    )
+    assert.deepEqual({ ...page }, { title: '[purged]', summary: '', body: '' })
+  })
+
+  it('from v0.9.0, which revision each one puts back is what the update in place says', async () => {
+    const slug = await bring(treeFromZip(await readFile(V09)))
+    const brought = await w.db.query(
+      `SELECT p.address, r.revision, r.restores FROM page_revisions r JOIN pages p ON p.id = r.page_id
+         JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 ORDER BY 1, 2`,
+      [slug],
+    )
+    const x = await updatedFromV09()
+    try {
+      const inPlace = await x.db.query(
+        `SELECT p.address, r.revision, r.restores FROM page_revisions r JOIN pages p ON p.id = r.page_id ORDER BY 1, 2`,
+      )
+      assert.ok(inPlace.filter((r) => r.restores !== null).length > 8)
+      assert.deepEqual(brought, inPlace)
+    } finally {
+      await x.close()
+    }
   })
 
   it('from this version: the corrections of its undos and of its return go; one that only names it stays', async () => {
@@ -304,6 +349,24 @@ describe('which proposal an undo of an older export comes from', () => {
       [line(3, 'Undone: Written directly by X: Y'), line(4, 'Undone: Undone: Written directly by X: Y')],
     )
     assert.deepEqual(direct[0], [null, null])
+  })
+
+  it('the revision an undo puts back: never the change it undoes, nor one of a page it retires', () => {
+    const restores = (page_revisions: Json[]) =>
+      (undosWithTheirProposal({ page_revisions, wiki_log: [] }).page_revisions ?? []).map(
+        (r) => r.restores ?? null,
+      )
+    const [current, retired] = [{ status: 'current' }, { status: 'retired' }]
+    // Only a link changed, and that was undone: the three say the same.
+    assert.deepEqual(
+      restores([rev(1, current), rev(2, { ...current, body: 'Text 1' }), undo(3, 'Text 1', current)]),
+      [null, null, 1],
+    )
+    // The same, and then the creation of the page is undone: nothing comes back.
+    assert.deepEqual(
+      restores([rev(1, current), rev(2, { ...current, body: 'Text 1' }), undo(3, 'Text 1', retired)]),
+      [null, null, null],
+    )
   })
 
   it('odd rows never break it', () => {
