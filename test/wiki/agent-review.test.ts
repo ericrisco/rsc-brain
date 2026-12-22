@@ -10,6 +10,7 @@ import { type Call, type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
 type AgentReview = {
+  agent: string
   account: { id: string; name: string }
   keyName: string
   reason: string | null
@@ -138,6 +139,7 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
           hermes.id,
           w.now.toISOString(),
           {
+            agent: 'Hermes',
             account: { id: hermes.id, name: 'Hermes' },
             keyName: 'main',
             reason: 'Checked against the entry it cites.',
@@ -247,6 +249,15 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
         other,
       )
       assert.equal((await send(t.secret, id, body)).status, 403)
+    })
+
+    it('a person’s key is named by its own name: it is that agent, not the person', async () => {
+      const t = await token(coleWeb, 'Claude at home')
+      await letWrite(t.id)
+      const r = await keep(t.secret, await propose(factory.key, [create(fresh())]))
+      assert.equal(r.status, 200, r.text)
+      const { agent, account } = (r.body.change as unknown as Change).agentReview as AgentReview
+      assert.deepEqual([agent, account.name], ['Claude at home', 'Cole'])
     })
 
     it('an archived brain is not reviewed', async () => {

@@ -6,7 +6,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, inBrain } from '../context.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { isReviewedByAgent, reviewedByAgentSql } from './agent-reviews.ts'
+import { agentNameSql, isReviewedByAgent, reviewedByAgentSql } from './agent-reviews.ts'
 import { checkFilters } from './graph.ts'
 import type { LinkKind, PageStatus, PageType, Source } from './model.ts'
 import { hasPermission } from './writers.ts'
@@ -203,9 +203,10 @@ export type PageReading = {
   corrections: PageCorrection[]
   // The latest change still awaiting review that touched it, for «Review it» (usability T1, B1); null otherwise.
   reviewChange?: string | null
-  // The agent's review the page stands on while no person has seen it: which key, whose, why (null once purged) and
-  // when; and the change it kept, for who may open «Review later». Null otherwise.
+  // The agent's review the page stands on while no person has seen it: what the agent is called, which key, whose, why
+  // (null once purged) and when; and the change it kept, for who may open «Review later». Null otherwise.
   agentReview: {
+    agent: string
     keyName: string
     owner: { id: string; name: string }
     reason: string | null
@@ -216,9 +217,10 @@ export type PageReading = {
 
 async function agentReviewOf(db: Db, row: Row, mayOpen: boolean): Promise<PageReading['agentReview']> {
   if (!isReviewedByAgent(row)) return null
-  const owner = await db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [
-    row.agent_reviewed_by,
-  ])
+  const owner = await db.one<{ name: string; agent: string }>(
+    `SELECT a.name, ${agentNameSql('a', '$2::text')} AS agent FROM accounts a WHERE a.id = $1`,
+    [row.agent_reviewed_by, row.agent_reviewed_key],
+  )
   const change = mayOpen
     ? await db.one<{ id: string }>(
         `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
@@ -227,6 +229,7 @@ async function agentReviewOf(db: Db, row: Row, mayOpen: boolean): Promise<PageRe
       )
     : undefined
   return {
+    agent: owner?.agent ?? '',
     keyName: String(row.agent_reviewed_key),
     owner: { id: String(row.agent_reviewed_by), name: owner?.name ?? '' },
     reason: row.agent_reviewed_reason == null ? null : String(row.agent_reviewed_reason),

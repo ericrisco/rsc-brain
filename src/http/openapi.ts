@@ -526,6 +526,7 @@ const CHANGE = obj({
   correction: nul(s('The correction (an entry id) the comment of its undo became.')),
   agentReview: nul(
     obj({
+      agent: s('What the agent is called: the service, or the name of a person’s key.'),
       account: obj({ id: s('Whose key it was.'), name: s('Its name.') }),
       keyName: s('The key, by its name then.'),
       reason: nul(s('Why it kept it; null once purged.')),
@@ -727,6 +728,7 @@ const PAGE_READING = obj(
     reviewChange: nul(s('The latest change awaiting review that touched it (chg_…), for «Review it».')),
     agentReview: nul(
       obj({
+        agent: s('What the agent is called: the service, or the name of a person’s key.'),
         keyName: s('The key that reviewed it, by its name then.'),
         owner: NAMED,
         reason: nul(s('Why it kept it; null once purged.')),

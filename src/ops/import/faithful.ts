@@ -99,8 +99,10 @@ export const FILES: Record<string, Spec> = {
     id: 'page',
     columns:
       `id address type title summary body tags status superseded_by revision created_at updated_at protected
-      protected_by protected_at`.split(/\s+/),
-    people: people('protected_by'),
+      protected_by protected_at agent_reviewed_by agent_reviewed_key agent_reviewed_reason agent_reviewed_at`.split(
+        /\s+/,
+      ),
+    people: people('protected_by', 'agent_reviewed_by'),
     refs: { superseded_by: 'page' },
     later: ['superseded_by'],
   },
@@ -524,7 +526,12 @@ export async function writeFaithful(
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
       // A person imports: every page comes in reviewed (spec learning-memory A1); «Review later» starts empty here.
-      if (name === 'pages') row.reviewed_revision = row.revision
+      // What an agent reviewed stays an agent's review, never a person's (spec rsc-brain-agent-review).
+      if (name === 'pages') {
+        const byAgent = row.agent_reviewed_at != null
+        row.reviewed_revision = byAgent ? 0 : row.revision
+        row.agent_reviewed_revision = byAgent ? row.revision : 0
+      }
       if (name === 'sessions' && row.status === 'open') {
         row.status = 'closed'
         row.closed_at = row.last_activity_at ?? o.now

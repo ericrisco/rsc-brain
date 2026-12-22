@@ -101,7 +101,7 @@ export type FxChange = {
   comment?: string | null
   correction?: string | null
   // What a key kept (spec rsc-brain-agent-review): whose, which, why and when.
-  agentReview?: { account: Who; keyName: string; reason: string | null; at: string }
+  agentReview?: { agent: string; account: Who; keyName: string; reason: string | null; at: string }
 }
 export type Who = { id: string; name: string }
 
@@ -1088,6 +1088,7 @@ function seededChanges(): FxChange[] {
       decidedBy: 'acc_hermes',
       decidedAt: '2026-10-20T13:00:00.000Z',
       agentReview: {
+        agent: 'Hermes',
         account: { id: 'acc_hermes', name: 'Hermes' },
         keyName: 'Hermes daily review',
         reason: 'It matches the entry it cites and repeats no page.',

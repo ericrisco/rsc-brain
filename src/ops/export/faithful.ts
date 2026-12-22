@@ -13,6 +13,7 @@
 
 import type { Zip } from '../../core/zip.ts'
 import type { Db } from '../../db/db.ts'
+import { agentNameSql, reviewedByAgentSql } from '../../domain/wiki/agent-reviews.ts'
 import type { ExportOptions } from './readable.ts'
 import { rowsOf } from './rows.ts'
 
@@ -23,6 +24,11 @@ export const FAITHFUL_VERSION = 1
 const KEPT = `SELECT id FROM entries WHERE brain_id = $1 AND (state = 'active' OR ($2 AND state = 'forgotten'))`
 const kept = (column: string) => `(${column} IS NULL OR ${column} IN (${KEPT}))`
 const keptOrNull = (column: string) => `CASE WHEN ${column} IN (${KEPT}) THEN ${column} END AS ${column}`
+
+// The agent's review a page stands on (spec rsc-brain-agent-review): who, what the agent is called, why and when; null
+// when a person reviewed the page, or nobody did.
+const agentReview = (column: string) =>
+  `CASE WHEN ${reviewedByAgentSql('pages')} THEN ${column} END AS ${column}`
 
 type Kind = { name: string; sql: string; people: string[] }
 
@@ -60,9 +66,13 @@ export const KINDS: readonly Kind[] = [
   {
     name: 'pages',
     sql: `SELECT id, address, type, title, summary, body, tags, status, superseded_by, revision, created_at, updated_at,
-                 protected, protected_by, protected_at
+                 protected, protected_by, protected_at, ${agentReview('agent_reviewed_by')},
+                 CASE WHEN ${reviewedByAgentSql('pages')} THEN (
+                   SELECT ${agentNameSql('a', 'pages.agent_reviewed_key')} FROM accounts a WHERE a.id = pages.agent_reviewed_by
+                 ) END AS agent_reviewed_key,
+                 ${agentReview('agent_reviewed_reason')}, ${agentReview('agent_reviewed_at')}
             FROM pages WHERE brain_id = $1 ORDER BY id`,
-    people: ['protected_by'],
+    people: ['protected_by', 'agent_reviewed_by'],
   },
   {
     name: 'page_addresses',

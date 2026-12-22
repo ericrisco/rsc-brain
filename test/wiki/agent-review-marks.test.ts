@@ -95,6 +95,7 @@ describe('a page an agent reviewed says so, everywhere (spec rsc-brain-agent-rev
     const r = await reading()
     assert.deepEqual(marks(r.page), [true, true], 'no person has seen it')
     assert.deepEqual(r.agentReview, {
+      agent: 'Hermes',
       keyName: 'main',
       owner: { id: hermes.id, name: 'Hermes' },
       reason: 'It matches its source.',

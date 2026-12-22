@@ -9,7 +9,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { allow, type Brain, type Ctx, inBrain, reviewedAsWritten } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { AWAITING } from './agent-reviews.ts'
+import { AWAITING, agentNameSql } from './agent-reviews.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import type { Op, Source } from './model.ts'
 import { bodyDiff, dependencies, wikiPurges } from './review.ts'
@@ -203,9 +203,10 @@ export type ChangeView = {
   // Why it was undone, and the correction that became (usability T1, M5); null otherwise or once purged.
   comment: string | null
   correction: string | null
-  // The agent that kept it: whose key, its name then, why (null once purged) and when. It stays as history when a person
+  // The agent that kept it: what it is called, whose key, its name then, why (null once purged) and when. It stays as history when a person
   // reviews the change later or undoes it; null when no agent did.
   agentReview: {
+    agent: string
     account: { id: string; name: string }
     keyName: string
     reason: string | null
@@ -213,7 +214,8 @@ export type ChangeView = {
   } | null
 }
 
-const VIEW = `SELECT c.*, a.name AS actor_name, ra.name AS agent_reviewed_name, coalesce(p.title, l.summary) AS title,
+const VIEW = `SELECT c.*, a.name AS actor_name, ra.name AS agent_reviewed_name,
+       ${agentNameSql('ra', 'c.agent_reviewed_key')} AS agent_name, coalesce(p.title, l.summary) AS title,
        (SELECT count(*)::int FROM wiki_change_parts x WHERE x.change_id = c.id) AS part_count,
        (SELECT coalesce(json_agg(json_build_object('address', pg.address,
                  'op', coalesce(po.op->>'op', CASE WHEN x.created THEN 'create' END)) ORDER BY x.part), '[]')
@@ -243,6 +245,7 @@ const viewOf = (r: Row): ChangeView => ({
     r.agent_reviewed_at == null
       ? null
       : {
+          agent: String(r.agent_name),
           account: { id: String(r.agent_reviewed_by), name: String(r.agent_reviewed_name) },
           keyName: String(r.agent_reviewed_key),
           reason: r.agent_reviewed_reason == null ? null : String(r.agent_reviewed_reason),

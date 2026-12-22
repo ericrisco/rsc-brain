@@ -18,6 +18,10 @@ export const isReviewedByAgent = (row: Row): boolean =>
 export const reviewedByAgentSql = (p: string) =>
   `(${p}.revision > ${p}.reviewed_revision AND ${p}.agent_reviewed_revision >= ${p}.revision)`
 
+// What an agent is called: a service is the agent itself; a person's key is the agent it was made for, by the key's name.
+export const agentNameSql = (account: string, key: string) =>
+  `CASE WHEN ${account}.kind = 'service' THEN ${account}.name ELSE ${key} END`
+
 // Works out again what agents reviewed of the pages a change touched, once it is kept (by an agent or by a person).
 // A page counts up to the last revision an agent kept with nothing still awaiting under it: a change that waits keeps
 // the page unreviewed, so an agent cannot cover its own change by keeping somebody else's on top of it.
