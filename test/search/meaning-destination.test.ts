@@ -111,6 +111,23 @@ describe('text goes only where the warning was accepted for', { skip: skipPg }, 
     assert.equal(live.ollama?.url, b.url, 'the new one is in place, for whoever accepts the warning')
   })
 
+  it('turned to another address after the texts were read and before they are sent: nowhere', async () => {
+    let changed = 0
+    const db: Pool = {
+      ...w.db,
+      query: (async (sql: string, params?: unknown[]) => {
+        const rows = await w.db.query(sql, params)
+        // The last thing asked before sending.
+        if (/meaning_excluded AND brain_id/.test(sql) && changed++ === 0)
+          await setProvider({ ...ctx, meaning: {} }, 'ollama', { url: b.url })
+        return rows
+      }) as Pool['query'],
+    }
+    assert.equal(await embedPending(db, live, w.clock(), TEST_SECRET), 0)
+    assert.equal(changed, 1)
+    assert.deepEqual([a.got, b.got], [[], []])
+  })
+
   it('when the change fails, and all that follows too, it goes on to the old address', async () => {
     let down = false
     const lost = async (): Promise<never> => {

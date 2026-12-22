@@ -255,17 +255,65 @@ describe('a purged revision is not on the page', { skip: skipPg }, () => {
       })
     })
 
-    it('what puts it back goes with it all the same', async () => {
+    // Whatever put the good words back, the page keeps them: without it, it would say again what somebody had taken off.
+    it('what puts it back stays too, and a tag it brought back is left with a mark', async () => {
       const a = await pageOf(1)
       await edit(a, 1, { tags: ['eva-sanz'] })
-      await edit(a, 2, { body: 'Three.', tags: [] })
+      await edit(a, 2, { body: 'Wrong.', tags: [] })
       await revert(a, 2)
       assert.deepEqual(await after(a, [2], 'eva-sanz'), {
-        purged: [2, 4],
-        kept: [1, 3],
-        says: ['Title 1', 'Summary 1.', 'Three.'],
+        purged: [2],
+        kept: [1, 3, 4],
+        says: like(1).slice(0, 3),
         status: 'current',
       })
+      const left = await w.db.query(
+        `SELECT p.tags::text || r.tags::text AS tags FROM pages p JOIN page_revisions r ON r.page_id = p.id WHERE p.address = $1`,
+        [a],
+      )
+      assert.doesNotMatch(JSON.stringify(left), /eva-sanz/)
+    })
+
+    it('it was in the reason of what a revert or an undo put back: purged once or twice, the page never goes back to the wrong text', async () => {
+      const agent = await w.service('Hermes')
+      await w.member('ar', agent.id, 'contributor')
+      const ways: Array<[string, (a: string) => Promise<unknown>]> = [
+        [
+          'a revert',
+          async (a) => {
+            await edit(a, 2, { body: 'Wrong.' }, 'Ana Sol says.')
+            await revert(a, 2)
+          },
+        ],
+        [
+          'an undo',
+          async (a) => {
+            const p = await w.call(agent.key, 'POST', '/v1/brains/ar/proposals', {
+              title: 'V',
+              ops: [{ op: 'edit', address: a, baseRevision: 2, body: 'Wrong.', reason: 'Ana Sol says.' }],
+            })
+            assert.equal(p.status, 201, p.text)
+            const u = await w.callWeb(web, 'POST', `/v1/wiki/changes/${p.body.undo}/undo`, {
+              comment: 'Wrong.',
+            })
+            assert.equal(u.status, 200, u.text)
+          },
+        ],
+      ]
+      for (const [how, back] of ways) {
+        const a = await pageOf(1)
+        await edit(a, 1, { body: 'Good.' }, 'Juan Mata asked.')
+        await back(a)
+        for (const [time, name] of [
+          ['once', 'Juan Mata'],
+          ['twice', 'Ana Sol'],
+        ] as const)
+          assert.deepEqual(
+            await after(a, [2], name),
+            { purged: [2], kept: [1, 3, 4], says: ['Title 1', 'Summary 1.', 'Good.'], status: 'current' },
+            `${how}, ${time}`,
+          )
+      }
     })
 
     it('it was in the words, written in other letters: all that say them go', async () => {

@@ -689,10 +689,13 @@ export async function startTotp(ctx: Ctx, secret: string | undefined, code?: unk
     : null
   const s = newTotpSecret()
   const name = (await installation(ctx.db)).name || 'rsc-brain'
-  await ctx.db.query(
-    'UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step) WHERE id = $1',
+  // A code is used once: one that signed somebody in since it was checked starts nothing.
+  const started = await ctx.db.one(
+    `UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step)
+      WHERE id = $1 AND ($3::bigint IS NULL OR totp_last_step IS NULL OR totp_last_step < $3) RETURNING id`,
     [ctx.who.accountId, seal(secret, s, 'account.totp'), step],
   )
+  if (!started) throw invalid('The code was already used.', 'Type the next 6 digits your current app shows.')
   return { secret: s, otpauthUrl: otpauthUrl(s, ctx.who.email ?? ctx.who.name, name) }
 }
 
