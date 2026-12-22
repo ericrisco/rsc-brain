@@ -349,7 +349,16 @@ async function write(
       )
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
-    requestHash = sha(JSON.stringify([brainId, p, w.onBehalfId, o.sessionId ?? null, o.used ?? null]))
+    // What it used is part of it only when it says so: a request 0.10.0 kept is the same one after the update.
+    requestHash = sha(
+      JSON.stringify([
+        brainId,
+        p,
+        w.onBehalfId,
+        o.sessionId ?? null,
+        ...(o.used === undefined ? [] : [o.used]),
+      ]),
+    )
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [

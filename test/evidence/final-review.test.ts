@@ -4,7 +4,9 @@
 //   S4 why a lesson was rejected never repeats a secret written as its type: the answer is kept for retries.
 //   S5 a page a key wrote with no session of its own open is written by that key: none of its sessions gives it evidence.
 //   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
+//   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
 import { skipPg } from '../helpers/pg.ts'
@@ -243,5 +245,36 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
       (await rate(con.key, { item: page, verdict: 'useful', session: later })).body.evidence,
       'counted',
     )
+  })
+  it('C1: a request key kept by 0.10.0 answers its retry with the same receipt', async () => {
+    const body = { type: 'fact', title: 'Kept across the update', content: 'Same text.', requestKey: 'c1' }
+    const first = await w.call(con.key, 'POST', `${B}/entries`, body)
+    assert.equal(first.status, 201, first.text)
+    // The hash as 0.10.0 made it: the brain, the entry as it is kept, on whose behalf, and the session.
+    const brain = (await w.db.one("SELECT id FROM brains WHERE slug = 'fr'"))?.id
+    const kept = {
+      type: 'fact',
+      title: body.title,
+      content: body.content,
+      topic: null,
+      appliesTo: null,
+      tags: [],
+      refs: [],
+      reviewAfter: null,
+      expiresAt: null,
+      redactions: 0,
+    }
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+    await w.db.query('UPDATE request_keys SET request_hash = $1 WHERE key = $2', [
+      sha(JSON.stringify([brain, kept, null, null])),
+      sha('c1'),
+    ])
+    const again = await w.call(con.key, 'POST', `${B}/entries`, body)
+    assert.equal(again.status, 201, again.text)
+    assert.equal(again.text, first.text)
+    // What it says it used is part of the request all the same.
+    const other = await w.call(con.key, 'POST', `${B}/entries`, { ...body, used: [] })
+    assert.equal(other.status, 409)
+    assert.equal(other.body.error?.code, 'request_key_reused')
   })
 })
