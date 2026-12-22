@@ -19,9 +19,11 @@ forward.
   useful or misleading (a misleading rating needs a note; secrets in it are struck out).
 - **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, the
   punctuation of sentences and the marks of lists and Markdown go (numbers, versions and any other sign stay: `-5` is
-  not `+5`, nor `C#` `C++`), or, with search by meaning on, close in meaning with the same negations, numbers and
-  signs, is absorbed: the existing entry counts one more repetition, and a reinforcement when it
+  not `+5`, nor `C#` `C++`), is absorbed: the existing entry counts one more repetition, and a reinforcement when it
   comes from another key than the one that wrote it (once per account and day).
+- **Close in meaning is told, never merged.** With search by meaning on, a save that looks like an entry is saved all
+  the same and its receipt names that entry (`similar`, `why: meaning`; a lesson of a close says it too): it may say
+  the same or the opposite, so the agent relates them, corrects one or uses it.
 - **Using renews.** An entry used in ordinary work starts its days again (see "How long entries last").
 - **Memory use.** A curator's screen (`/b/:slug/memory`, `GET /v1/brains/:slug/memory/health`): how much of what
   agents were shown they used, by type, by way in and by origin, week by week; sessions that closed without saying;

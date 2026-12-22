@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
-import { decisive, nearNormalize } from '../../src/domain/near.ts'
+import { nearNormalize } from '../../src/domain/near.ts'
 import { counted } from '../../src/domain/shown.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -19,9 +19,8 @@ describe('the normalised key, literally (review round 2)', () => {
   it('a list numbered in another digit system loses its numbers like «1.» does', () => {
     assert.equal(nearNormalize('١. first step\n٢. second'), 'first step second')
   })
-  it('the fingerprint keeps digits of any system as written, and versions whole', () => {
-    assert.deepEqual(decisive('port ٧٠٧١ is not open'), ['¬', '٧٠٧١'])
-    assert.deepEqual(decisive('version ١.٢ and 3,5'), ['3,5', '١.٢'])
+  it('digits of any system stay as written, and versions whole', () => {
+    assert.equal(nearNormalize('Port ٧٠٧١, version ١.٢.'), 'port ٧٠٧١ version ١.٢')
   })
 })
 

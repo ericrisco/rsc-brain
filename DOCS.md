@@ -498,9 +498,11 @@ moves it:
   item has caps per day, so repeating adds nothing.
 - **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, the
   punctuation of sentences and the marks of lists and Markdown go; numbers, versions and any other sign stay, and so
-  does a question mark), or, with search by meaning, close in meaning with the same negations, numbers and signs, is
-  absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another key than
-  the writer's sends it (once per account and day).
+  does a question mark) is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another
+  key than the writer's sends it (once per account and day).
+- **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
+  that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
+  there. Nothing is merged nor counted for it.
 - **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what

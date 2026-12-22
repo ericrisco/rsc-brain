@@ -4,10 +4,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
-import { decisive, nearHash, nearNormalize } from '../../src/domain/near.ts'
+import { nearHash, nearNormalize } from '../../src/domain/near.ts'
 
 const same = (a: string, b: string) => nearHash('Rule', a) === nearHash('Rule', b)
-const finger = (t: string) => decisive(`Rule\n${t}`).join(' ')
 
 // Two texts that say different things with the same letters and digits.
 const APART: [string, string][] = [
@@ -87,32 +86,22 @@ describe('the normalised key of «almost the same» (spec learning-memory B1)', 
       assert.equal(nearNormalize(a), nearNormalize(b))
     })
 
-  it('close in meaning, the sign keeps them apart too: every pair apart has another fingerprint', () => {
-    for (const [a, b] of APART) assert.notEqual(finger(a), finger(b), `${a} | ${b}`)
-    for (const [a, b] of SAME) assert.equal(finger(a), finger(b), `${a} | ${b}`)
-  })
-
-  it('a hyphen or an apostrophe inside a word, and «10-day» or «10 days», are not decisive', () => {
-    assert.equal(finger('A blue-green deploy'), finger('A blue green deploy'))
-    assert.equal(finger("It's kept"), finger('It is kept'))
-    assert.equal(finger('A 10-day limit'), finger('A limit of 10 days'))
-    assert.equal(finger("It doesn't run"), finger('It does not run'))
-    assert.equal(finger("It can't run"), finger('It cannot run'))
-  })
-
-  it('the fixed pairs: all 10 equal once normalised, none of the 50 distinct; no wording lost to its fingerprint', async () => {
+  it('the fixed pairs: the 10 equal once normalised, and none of the other 90 nor of the 12 opposites', async () => {
     type Side = { title: string; content: string }
-    const { pairs } = JSON.parse(
-      await readFile(new URL('../fixtures/near-duplicates/pairs.json', import.meta.url), 'utf8'),
-    ) as { pairs: { id: string; kind: string; sub: string; a: Side; b: Side }[] }
-    const equal = pairs.filter((p) => nearHash(p.a.title, p.a.content) === nearHash(p.b.title, p.b.content))
+    const load = async (file: string) =>
+      (
+        JSON.parse(
+          await readFile(new URL(`../fixtures/near-duplicates/${file}`, import.meta.url), 'utf8'),
+        ) as { pairs: { id: string; sub: string; a: Side; b: Side }[] }
+      ).pairs
+    const pairs = [...(await load('pairs.json')), ...(await load('opposites.json'))]
+    assert.equal(pairs.length, 112)
     assert.deepEqual(
-      equal.map((p) => p.id),
+      pairs
+        .filter((p) => nearHash(p.a.title, p.a.content) === nearHash(p.b.title, p.b.content))
+        .map((p) => p.id),
       pairs.filter((p) => p.sub === 'normalized-equal').map((p) => p.id),
     )
-    const text = (s: Side) => decisive(`${s.title}\n${s.content}`).join(' ')
-    const split = pairs.filter((p) => p.kind === 'paraphrase' && text(p.a) !== text(p.b)).map((p) => p.id)
-    assert.ok(split.length <= 10, `gate B needs 40 of 50 with meaning on; the fingerprint parts ${split}`)
   })
 
   it('a long run of any sign takes no longer than its length', () => {

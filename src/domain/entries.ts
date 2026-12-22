@@ -16,7 +16,7 @@ import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
-import { decisive, NEAR_SIMILARITY, nearHash } from './near.ts'
+import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
@@ -55,7 +55,8 @@ export type EntryInput = {
   used?: string[]
 }
 
-export type Similar = { entryId: string; title: string; why: 'topic' | 'words' }
+// `meaning`: close in meaning (search by meaning on). It may say the same or the opposite: whoever saved looks at it.
+export type Similar = { entryId: string; title: string; why: 'topic' | 'meaning' | 'words' }
 
 export type Receipt = {
   entryId: string
@@ -68,10 +69,11 @@ export type Receipt = {
   similar: Similar[]
   // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
   used?: UsedOutcome[]
-  // Absorbed by an entry almost the same (spec learning-memory B1, R2): why, and whether it counted as evidence.
+  // Absorbed by an entry that says the same, but for case, spaces and punctuation (spec learning-memory B1, R2): why, and
+  // whether it counted as evidence.
   reason?: 'near-duplicate'
   evidence?: string
-  // Meaning search was on but its provider did not answer: compared by the normalised text only.
+  // Meaning search was on but its provider did not answer: nothing close in meaning was looked for.
   meaning?: 'unavailable'
 }
 
@@ -170,17 +172,37 @@ export function words(text: string): string[] {
   return [...out].slice(0, 40)
 }
 
-// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the
-// ones sharing at least two significant words, most shared first.
+// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the ones close in
+// meaning, closest first, then the ones sharing at least two significant words, most shared first. Only entries in
+// force, of the brain the caller writes in.
 async function similarTo(
   db: Db,
   brainId: string,
   exceptId: string,
   topic: string | null,
   text: string,
+  meaning: string[],
+  now: Date,
 ): Promise<Similar[]> {
+  const out: Similar[] = []
+  if (topic) {
+    const t = await db.one<{ id: string; title: string }>(
+      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
+      [brainId, topic, exceptId],
+    )
+    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
+  }
+  if (meaning.length > 0)
+    for (const r of await db.query<{ id: string; title: string }>(
+      `SELECT e.id, e.title FROM entries e
+        WHERE e.brain_id = $1 AND e.id = ANY($2::text[]) AND e.id <> $3 AND ${vigentEntry('e', '$4::timestamptz')}
+        ORDER BY array_position($2::text[], e.id) LIMIT 5`,
+      [brainId, meaning, exceptId, now],
+    ))
+      if (out.length < 5 && !out.some((s) => s.entryId === r.id))
+        out.push({ entryId: r.id, title: r.title, why: 'meaning' })
   const ws = words(text)
-  if (ws.length === 0) return []
+  if (ws.length === 0) return out
   const rows = await db.query<{ id: string; title: string; shared: number }>(
     `SELECT e.id, e.title,
             (SELECT count(*) FROM unnest(tsvector_to_array(to_tsvector('simple', brain_unaccent(e.title || ' ' || e.content)))) l
@@ -192,14 +214,6 @@ async function similarTo(
       LIMIT 20`,
     [brainId, exceptId, ws, ws.join(' | ')],
   )
-  const out: Similar[] = []
-  if (topic) {
-    const t = await db.one<{ id: string; title: string }>(
-      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
-      [brainId, topic, exceptId],
-    )
-    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
-  }
   for (const r of rows) {
     if (out.length >= 5) break
     if (r.shared >= 2 && !out.some((s) => s.entryId === r.id))
@@ -292,29 +306,23 @@ const agentWriter = (ctx: Ctx): Writer => ({ onBehalfId: ctx.who.credential.onBe
 // Everything some saves and a declaration may lock, before the first of them: the locks every save of those texts takes
 // (they are taken again by write(), which is allowed), and then the items — what is declared, the entry of a topic, what
 // a text may be almost the same as — all together (lockItems). Answers the items that are there.
-async function lockAll(
-  db: Db,
-  brainId: string,
-  saves: { p: Prepared; near: NearMeaning | undefined }[],
-  items: string[],
-): Promise<Set<string>> {
+async function lockAll(db: Db, brainId: string, saves: Prepared[], items: string[]): Promise<Set<string>> {
   const texts = saves
-    .filter(({ p }) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
-    .map(({ p, near }) => ({ p, near, hash: nearHash(p.title, p.content) }))
+    .filter((p) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
+    .map((p) => ({ p, hash: nearHash(p.title, p.content) }))
   const names = texts.map(({ p, hash }) =>
     p.topic ? `topic:${brainId}:${p.topic}` : `near:${brainId}:${p.type}:${hash}`,
   )
   for (const name of [...new Set(names)].sort())
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [name])
   const ids = new Set(items)
-  for (const { p, near, hash } of texts) {
+  for (const { p, hash } of texts) {
     for (const r of await db.query<{ id: string }>(
       `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
           AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
       [brainId, p.topic, p.type, hash],
     ))
       ids.add(r.id)
-    for (const x of near?.candidates ?? []) if (x.sim >= NEAR_SIMILARITY) ids.add(x.id)
   }
   return lockItems(db, brainId, ids)
 }
@@ -380,7 +388,7 @@ async function write(
   // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
   // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
   // saves that declare each other's entries cannot wait on each other (review round 1, E7).
-  if (o.used?.length) await lockAll(db, brainId, [{ p, near: o.near }], o.used)
+  if (o.used?.length) await lockAll(db, brainId, [p], o.used)
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -436,9 +444,9 @@ async function write(
     }
   } else {
     // Almost the same (spec learning-memory B1): an active entry of the same type, of any author and any day, equal once
-    // normalised, or, with meaning search on, close in meaning with the same decisive fingerprint. Never a summary, a
-    // correction or an entry with a topic (the topic makes a revision). A step only within its own job (H6). The lock
-    // makes two identical saves at once one entry and one repetition.
+    // normalised (near.ts). What is only close in meaning is saved, and named in the receipt: it may be the opposite.
+    // Never a summary, a correction or an entry with a topic (the topic makes a revision). A step only within its own
+    // job (H6). The lock makes two identical saves at once one entry and one repetition.
     let dup: Row | undefined
     if (!p.topic && p.type !== 'summary' && p.type !== 'correction') {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -451,26 +459,6 @@ async function write(
           ORDER BY e.created_at, e.id LIMIT 1 FOR NO KEY UPDATE`,
         [brainId, p.type, now, stampedRef, near],
       )
-      const fingerprint = decisive(`${p.title}\n${p.content}`).join(' ')
-      const close = dup ? [] : (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)
-      // Locked in id order before comparing, as the declaring path does: two saves with the same candidates in another
-      // order of meaning never wait on each other (review round 2, G7).
-      if (close.length > 0)
-        await lockItems(
-          db,
-          brainId,
-          close.map((x) => x.id),
-        )
-      for (const c of close) {
-        const r = await db.one(
-          `SELECT e.id, e.revision, e.repeat_count, e.title, e.content FROM entries e WHERE ${same} AND e.id = $5 FOR NO KEY UPDATE`,
-          [brainId, p.type, now, stampedRef, c.id],
-        )
-        if (r && decisive(`${r.title}\n${r.content}`).join(' ') === fingerprint) {
-          dup = r
-          break
-        }
-      }
     }
     if (dup) {
       const row = await db.one<{ repeat_count: number }>(
@@ -596,7 +584,15 @@ async function write(
       [receipt.entryId, receipt.revision, who.accountId, who.credential.id, sessionId, kept, now],
     )
   }
-  receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
+  receipt.similar = await similarTo(
+    db,
+    brainId,
+    receipt.entryId,
+    p.topic,
+    `${p.title} ${p.content}`,
+    (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY).map((x) => x.id),
+    now,
+  )
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
   if (keyHash && requestHash) {
@@ -980,7 +976,14 @@ export type CloseInput = {
 export type Closed = {
   declared: boolean
   summary: string
-  learnings: { index: number; status: 'saved' | 'absorbed' | 'rejected'; entryId?: string; reason?: string }[]
+  learnings: {
+    index: number
+    status: 'saved' | 'absorbed' | 'rejected'
+    entryId?: string
+    reason?: string
+    // The entries close to it in meaning, as the receipt of a save names them.
+    similar?: Similar[]
+  }[]
   used: ItemOutcome[]
   misleading: ItemOutcome[]
   unused: number
@@ -1074,7 +1077,7 @@ export async function summarizeSession(
     const there = await lockAll(
       db,
       brain.id,
-      lessons.flatMap((l) => (l.p ? [{ p: l.p, near: near.get(l.index) }] : [])),
+      lessons.flatMap((l) => (l.p ? [l.p] : [])),
       [...(input.used ?? []), ...(input.misleading ?? []).map((m) => m.id), ...counts.map((x) => x.id)],
     )
     const shown = counts.filter((x) => there.has(x.id))
@@ -1093,7 +1096,13 @@ export async function summarizeSession(
         sessionId,
         ...(n ? { near: n } : {}),
       })
-      learnings.push({ index: l.index, status: r.deduplicated ? 'absorbed' : 'saved', entryId: r.entryId })
+      const similar = r.similar.filter((x) => x.why === 'meaning')
+      learnings.push({
+        index: l.index,
+        status: r.deduplicated ? 'absorbed' : 'saved',
+        entryId: r.entryId,
+        ...(similar.length > 0 ? { similar } : {}),
+      })
     }
     const declared = input.used !== undefined
     const facts = await declareAtClose(c, db, s, {
@@ -1143,6 +1152,9 @@ function canonicalClosed(c: Closed): Closed {
       status: l.status,
       ...(l.entryId ? { entryId: l.entryId } : {}),
       ...(l.reason ? { reason: l.reason } : {}),
+      ...(l.similar
+        ? { similar: l.similar.map((x) => ({ entryId: x.entryId, title: x.title, why: x.why })) }
+        : {}),
     })),
     used: c.used.map(item),
     misleading: c.misleading.map(item),

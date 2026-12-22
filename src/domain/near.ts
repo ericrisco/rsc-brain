@@ -108,33 +108,7 @@ export const nearHash = (title: string, content: string): string =>
     .update(nearNormalize(`${title}\n${content}`))
     .digest('hex')
 
-// The threshold of closeness in meaning for «almost the same» (spec B1), chosen once on the tuning set apart from the
-// 100 pairs of gate B, with nomic-embed-text (test/fixtures/near-duplicates/README.md). Fixed before measuring (P7).
+// How close in meaning an entry is to be named to whoever saves a text («it looks like this one»). It never merges them:
+// the opposite of a text is as close to it as a paraphrase. Chosen once on the tuning set, apart from the 100 pairs of
+// gate B, with nomic-embed-text (test/fixtures/near-duplicates/README.md). Fixed before measuring (P7).
 export const NEAR_SIMILARITY = 0.87
-
-// Words that turn a sentence around, in English and Spanish; «don't», «can't» and the like are known by their end.
-const NEGATIONS = new Set(
-  'not no never none nor cannot without dont doesnt isnt arent wasnt werent wont cant nunca jamás jamas ni sin ningún ningun ninguna ninguno tampoco nada nadie'.split(
-    ' ',
-  ),
-)
-export const NEGATION = '¬'
-
-// The decisive fingerprint of a text (spec B1, CA-B15): its numbers, versions and signs as written, and one mark per
-// negation, sorted. Two texts close in meaning are the same only when their fingerprints are equal: a number, a version, a
-// sign («C#», «>», «✅», a path) or a «not» of difference keeps them apart with any model. Words with nothing but letters
-// are left to the meaning, and so are the hyphens and apostrophes inside them («10-day» gives its «10»).
-export function decisive(text: string): string[] {
-  const out: string[] = []
-  for (const token of nearNormalize(text).split(' ')) {
-    // The question is its mark: its last word is as any other.
-    const asks = /[^?]\?+$/u.test(token)
-    if (asks) out.push('?')
-    for (const w of (asks ? token.replace(/\?+$/u, '') : token).split(/(?<=[\p{L}\p{M}\p{Nd}])-(?=\p{L})/u)) {
-      if (!w) continue
-      if (NEGATIONS.has(w) || /^\p{L}+n't$/u.test(w)) out.push(NEGATION)
-      else if (!/^[\p{L}\p{M}]+(?:'[\p{L}\p{M}]+)*$/u.test(w)) out.push(w)
-    }
-  }
-  return out.sort()
-}
