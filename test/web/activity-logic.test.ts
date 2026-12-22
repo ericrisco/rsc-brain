@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, test } from 'node:test'
 import { SAFE_URL as SERVER_SAFE_URL } from '../../src/core/urls.ts'
 import { SEARCH_TYPES } from '../../src/domain/search.ts'
+import { byKeyLabel, writtenLabel } from '../../src/domain/wiki/labels.ts'
 import {
   clientsOf,
   describeEvent,
@@ -60,6 +61,52 @@ describe('activity in words', () => {
       }
     const said = describeEvent(ev('wiki.changed', { target: { id: 'x', label: quoted } }))
     assert.match(String(said.what), /Hooks/)
+  })
+
+  it('reads back the key and the title of any label, whatever the names hold, and still in 200 characters', () => {
+    const names = [
+      'ci',
+      'Ana agent',
+      'My laptop: home',
+      'a": b',
+      'x with the key "k": y',
+      '"',
+      '\\',
+      '"'.repeat(80),
+      ':'.repeat(80),
+      '🙂'.repeat(40),
+      'line\nbreak',
+      '…',
+      'constructor',
+    ]
+    const titles = ['Prices', 'Prices: 2027', 'by "x": y', 'with the key "z": t']
+    for (const owner of names)
+      for (const key of names)
+        for (const title of titles) {
+          const said = (label: string) => {
+            assert.ok(label.length < 180, label)
+            return describeEvent(ev('wiki.changed', { target: { id: 'x', label: label.slice(0, 200) } }))
+          }
+          const kept = said(byKeyLabel('Kept', { owner, key }, title))
+          assert.equal(kept.did, 'reviewed as an agent, and kept:')
+          const m = /^(.*) \(with the key (.*)\)$/s.exec(String(kept.what))
+          assert.equal(m?.[1], title, `${owner} / ${key}`)
+          assert.ok(key === m?.[2] || key.startsWith(String(m?.[2]).replace(/…$/, '')), key)
+          for (const verb of ['Approved', 'Partly approved'] as const)
+            assert.equal(said(byKeyLabel(verb, { owner, key }, title)).what, title, `${owner} / ${key}`)
+          assert.equal(said(writtenLabel(key, title)).what, title, key)
+        }
+  })
+
+  it('a label of before v0.10, with the names bare: read when there is one way to, else shown whole', () => {
+    const what = (label: string) => describeEvent(ev('wiki.changed', { target: { id: 'x', label } })).what
+    assert.equal(what('Written directly by Ana agent: Prices'), 'Prices')
+    assert.equal(what('Approved by Ana with the key Ana agent: Prices'), 'Prices')
+    assert.equal(what('Written directly by My laptop: home: Prices'), 'My laptop: home: Prices')
+    assert.equal(
+      what('Approved by Ana with the key My laptop: home: Prices'),
+      'Ana with the key My laptop: home: Prices',
+    )
   })
 
   it('says who did what, with the client as a person says it', () => {

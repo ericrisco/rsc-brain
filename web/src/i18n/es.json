@@ -1688,6 +1688,11 @@
     "Nothing to do; open the brain log to see what changed.": "No hay cambios pendientes. Abre el registro del cerebro para ver qué ha cambiado.",
     "The proposal changed while you were looking at it; nothing was applied.": "La propuesta cambió mientras la revisabas. No se aplicó ningún cambio.",
     "Review it again (the new version is in \"current\").": "Vuelve a revisar la versión actual.",
+    "Text was purged from this wiki while your undo waited; nothing was undone.": "Se eliminó texto de la wiki mientras tu orden de deshacer esperaba. No se deshizo nada.",
+    "Look at the change as it is now and undo it again, with the comment written anew.": "Mira cómo está el cambio ahora y vuelve a deshacerlo, con el comentario escrito de nuevo.",
+    "The server is busy with other changes and could not take this one; nothing was done.": "El servidor está ocupado con otros cambios y no pudo atender este. No se hizo nada.",
+    "Try again in a few seconds. If it keeps happening, tell an administrator of this installation.": "Vuelve a intentarlo en unos segundos. Si sigue pasando, avisa a un administrador de esta instalación.",
+    "Correct \"agent-review-date\" in its header, or take it off, and import again.": "Corrige «agent-review-date» en su cabecera, o quítala, e importa de nuevo.",
     "Text was purged from this wiki after your edit was written; nothing was applied.": "Se eliminó texto de la wiki después de que escribieras tu edición. No se aplicaron cambios.",
     "Review it again and write your edit anew from what the pages hold now.": "Revisa las páginas actuales y vuelve a redactar tu edición.",
     "Approve at least one operation.": "Aprueba al menos una operación.",
@@ -6224,6 +6229,10 @@
         {
           "from": "Some operations cannot be approved without others: ⟦a0⟧.",
           "to": "Estas operaciones necesitan aprobarse juntas: ⟦a0⟧."
+        },
+        {
+          "from": "\"⟦a0⟧\" says an agent reviewed it on ⟦a1⟧, which is not a date of the years 1 to 9999.",
+          "to": "«⟦a0⟧» dice que un agente la revisó el ⟦a1⟧, y esa no es una fecha entre los años 1 y 9999."
         },
         {
           "from": "Someone changed ⟦a0⟧ of \"⟦a1⟧\" since you read ⟦a2⟧.",

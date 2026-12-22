@@ -44,12 +44,34 @@ function entryChange(label: string | null): { did: string; what: string | null }
 
 // A label holds names and titles people chose, so it can look like anything: reading one never fails.
 const own = (words: Record<string, string>, k: string) => (Object.hasOwn(words, k) ? words[k] : undefined)
+// A name in quotes, as JSON (src/domain/wiki/labels.ts writes them so): it may hold a colon, or quotes of its own.
+const QUOTED = '"(?:[^"\\\\]|\\\\.)*"'
 const unquoted = (json: string): string => {
   try {
     return String(JSON.parse(json))
   } catch {
     return json
   }
+}
+
+// Which key did it, and to what, in the labels that name one: «<verb> by <who> with the key <key>: <title>», and for a
+// write only «by <key>». The key comes in quotes, so nothing in it is taken for the title. Before v0.10 it came bare:
+// with one colon after it there is one way to read it; with more, a name or a title holds one, nobody can tell which,
+// and all of it is shown as it is.
+function byKey(label: string): { verb: string; key: string | null; title: string } | null {
+  const m = /^(Kept|Approved|Partly approved|Written directly) by (.+)$/s.exec(label)
+  if (!m) return null
+  const [, verb, rest] = m as unknown as [string, string, string]
+  const who = verb === 'Written directly' ? '' : `(?:${QUOTED}|[^":]+?) with the key `
+  const quoted = new RegExp(`^${who}(${QUOTED}): (.+)$`, 's').exec(rest)
+  if (quoted) return { verb, key: unquoted(quoted[1] as string), title: quoted[2] as string }
+  const bare = new RegExp(
+    `^${verb === 'Written directly' ? '' : '.+? with the key '}([^":]+): (.+)$`,
+    's',
+  ).exec(rest)
+  if (bare && rest.indexOf(': ') === rest.lastIndexOf(': '))
+    return { verb, key: bare[1] as string, title: bare[2] as string }
+  return { verb, key: null, title: rest }
 }
 
 // A change to the wiki, from its summary: a direct edit names the page without jargon; a proposal applied
@@ -66,17 +88,17 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (back) return { did: d.back(back[1] as string), what: back[2] ?? null }
   const undone = /^(?:Undone|Partly undone): (.+?)(?: \(\d+ waiting parts? discarded\))?$/.exec(label)
   if (undone) return { did: d.undone, what: undone[1] ?? null }
-  const written = /^Written directly by .+?: (.+)$/.exec(label)
-  if (written) return { did: d.written, what: written[1] ?? null }
-  // The name of the key comes in quotes, as JSON: it may hold a colon.
-  const kept = /^Kept by .+? with the key ("(?:[^"\\]|\\.)*"): (.+)$/.exec(label)
-  if (kept) return { did: d.keptByAgent, what: d.withKey(kept[2] as string, unquoted(kept[1] as string)) }
+  const by = byKey(label)
+  if (by?.verb === 'Written directly') return { did: d.written, what: by.title }
+  if (by?.verb === 'Kept')
+    return { did: d.keptByAgent, what: by.key === null ? by.title : d.withKey(by.title, by.key) }
+  if (by) return { did: d.applied, what: by.title }
   const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
   if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
   // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.
   return {
     did: d.applied,
-    what: label.replace(/^(?:Approved|Partly approved|Applied at once)(?: by .+? with the key [^:]+)?: /, ''),
+    what: label.replace(/^(?:Approved|Partly approved|Applied at once): /, ''),
   }
 }
 
