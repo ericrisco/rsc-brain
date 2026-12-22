@@ -76,18 +76,18 @@ CREATE TRIGGER sessions_evidence_key BEFORE INSERT ON sessions
 -- The normalised key of «almost the same» (spec B1) on the text as stored (already redacted).
 ALTER TABLE entries ADD COLUMN near_hash text;
 
--- The usage declarations of a write (spec C4, review round 1 E4): per revision of the entry and per key that declared,
--- with the ids that were accepted (redacted; a rejected id is not kept). Empty: «I used nothing». Seen by the curators
+-- The usage declarations of a write (spec C4, review round 1 E4): per revision of the entry, per key that declared and
+-- per session it did it in (the same text saved again adds to what was declared), with the ids that were accepted (redacted; a rejected id is not kept). Empty: «I used nothing». Seen by the curators
 -- and by whoever declared it.
 CREATE TABLE entry_declarations (
   entry_id text NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
   revision integer NOT NULL,
   account_id text NOT NULL,
   credential_id text NOT NULL,
-  session_id text,
+  session_id text NOT NULL,
   used text[] NOT NULL,
   at timestamptz NOT NULL,
-  PRIMARY KEY (entry_id, revision, credential_id)
+  PRIMARY KEY (entry_id, revision, credential_id, session_id)
 );
 CREATE INDEX entry_declarations_session ON entry_declarations (session_id);
 -- Filled for what existed by the step in code 0042_near_hash (one definition, in src/domain/near.ts: review round 1, E3).

@@ -6,6 +6,7 @@
 //   S6 rating what was forgotten since it was shown answers as what was purged, and as what never was.
 //   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
 //   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
+//   C3 saying the same again declares more, never less: the ids join, each in the session that said them.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
@@ -319,5 +320,52 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
         assert.equal(await counts(x), '2.00/1.00')
       }
     }
+  })
+  it('C3: an absorbed save keeps what the first one declared, and each session its own', async () => {
+    const [x, y, z] = [
+      (await save(cur.key, { title: 'Used one', content: 'First used.' })).entryId,
+      (await save(cur.key, { title: 'Used two', content: 'Second used.' })).entryId,
+      (await save(cur.key, { title: 'Used three', content: 'Third used.' })).entryId,
+    ]
+    const declared = async (key: string, id: string) =>
+      ((await w.call(key, 'GET', `/v1/entries/${id}`)).body.entry as { usedDeclared?: string[] }).usedDeclared
+    const close = async (s: string) => {
+      const r = await w.call(con.key, 'POST', `/v1/sessions/${s}/summary`, { content: 'Done.', used: [] })
+      const items = await w.db.query<{ item_id: string }>(
+        'SELECT item_id FROM session_items WHERE session_id = $1 AND used',
+        [s],
+      )
+      return {
+        unused: (r.body.closed as { unused: number }).unused,
+        used: items.map((i) => i.item_id).sort(),
+      }
+    }
+    const lesson = { type: 'learning', title: 'Lesson', content: 'What was used helps.' }
+    const s = await open(con.key)
+    for (const id of [x, y]) await see(con.key, id, s)
+    const first = await save(con.key, { ...lesson, sessionId: s, used: [x] })
+    const again = await save(con.key, { ...lesson, sessionId: s, used: [] })
+    assert.equal(again.deduplicated, true)
+    assert.deepEqual(await declared(con.key, first.entryId), [x])
+    await save(con.key, { ...lesson, sessionId: s, used: [y, x] })
+    assert.deepEqual(await declared(con.key, first.entryId), [x, y])
+    // Said again from another session, open at once: neither loses what it said.
+    const t = await open(con.key)
+    await see(con.key, z, t)
+    await save(con.key, { ...lesson, sessionId: t, used: [z] })
+    assert.deepEqual(await declared(con.key, first.entryId), [x, y, z])
+    assert.deepEqual(await declared(cur.key, first.entryId), [x, y, z])
+    const [ofS, ofT] = [await close(s), await close(t)]
+    assert.deepEqual(ofS, { unused: 0, used: [x, y].sort() })
+    assert.equal(ofT.unused, 0)
+    assert.ok(ofT.used.includes(z))
+    // An empty declaration is one: «I used nothing».
+    const none = await save(con.key, {
+      type: 'learning',
+      title: 'Nothing',
+      content: 'Used nothing.',
+      used: [],
+    })
+    assert.deepEqual(await declared(con.key, none.entryId), [])
   })
 })

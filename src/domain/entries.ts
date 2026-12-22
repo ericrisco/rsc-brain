@@ -580,16 +580,17 @@ async function write(
   // An absorbed save wrote nothing of its own: the entry stays the other session's.
   if (ek && !absorbed) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
   if (o.near?.status === 'unavailable') receipt.meaning = 'unavailable'
-  // The declaration of this write: counted, then kept per revision and per key that declared it, with only what was
-  // accepted, redacted (review round 1, E4). Empty: «I used nothing».
+  // The declaration of this write: counted, then kept per revision, key and session that declared it, with only what was
+  // accepted, redacted (review round 1, E4). Empty: «I used nothing». Saving the same again adds to it, never takes off.
   if (o.used !== undefined) {
     receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
     const kept = receipt.used.filter((u) => u.status !== 'rejected').map((u) => redact(u.id).text)
     await db.query(
-      `INSERT INTO entry_declarations (entry_id, revision, account_id, credential_id, session_id, used, at)
+      `INSERT INTO entry_declarations AS d (entry_id, revision, account_id, credential_id, session_id, used, at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (entry_id, revision, credential_id) DO UPDATE SET used = EXCLUDED.used, at = EXCLUDED.at,
-         session_id = EXCLUDED.session_id`,
+       ON CONFLICT (entry_id, revision, credential_id, session_id) DO UPDATE SET at = EXCLUDED.at,
+         used = d.used || ARRAY(SELECT x FROM unnest(EXCLUDED.used) WITH ORDINALITY AS n(x, o)
+                                 WHERE x <> ALL (d.used) ORDER BY o)`,
       [receipt.entryId, receipt.revision, who.accountId, who.credential.id, sessionId, kept, now],
     )
   }
@@ -919,16 +920,13 @@ export async function declarationsFor(
   const out = new Map<string, { usedDeclared: string[] | null }>()
   if (rows.length === 0) return out
   const curator = role === 'curator'
-  const found = await db.query<{
-    entry_id: string
-    used: string[]
-    account_id: string
-    credential_id: string
-  }>(
-    `SELECT DISTINCT ON (d.entry_id) d.entry_id, d.used, d.account_id, d.credential_id
+  // Of the caller's own key, else of the last key that declared: all it said, in whatever sessions, in that order.
+  const found = await db.query<{ entry_id: string; used: string[]; credential_id: string; at: Date }>(
+    `SELECT d.entry_id, d.used, d.credential_id, d.at
        FROM entry_declarations d JOIN entries e ON e.id = d.entry_id AND e.revision = d.revision
-      WHERE d.entry_id = ANY($1::text[]) AND ($2 OR d.credential_id = $3 OR (d.account_id = $4 AND NOT $5))
-      ORDER BY d.entry_id, (d.credential_id = $3) DESC, d.at DESC`,
+      WHERE d.entry_id = ANY($1::text[])
+        AND ($2 OR d.credential_id = $3 OR (d.account_id = $4 AND NOT $5))
+      ORDER BY d.at, d.session_id`,
     [
       rows.map((r) => String(r.id)),
       curator,
@@ -937,7 +935,13 @@ export async function declarationsFor(
       who.credential.kind === 'short',
     ],
   )
-  for (const f of found) out.set(f.entry_id, { usedDeclared: f.used })
+  const from = new Map<string, string>()
+  for (const f of found) if (from.get(f.entry_id) !== who.credential.id) from.set(f.entry_id, f.credential_id)
+  for (const f of found)
+    if (from.get(f.entry_id) === f.credential_id)
+      out.set(f.entry_id, {
+        usedDeclared: [...new Set([...(out.get(f.entry_id)?.usedDeclared ?? []), ...f.used])],
+      })
   if (curator) for (const r of rows) if (!out.has(String(r.id))) out.set(String(r.id), { usedDeclared: null })
   return out
 }
