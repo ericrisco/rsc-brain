@@ -105,6 +105,38 @@ BEGIN
 END
 $$;
 
+-- How well a row answers a search (src/domain/rarity.ts): for each word its weight times what ts_rank gives it, which
+-- depends on where it is (`places`: D, C, B, A) and grows little when it is repeated; for each pair of neighbours that are
+-- neighbours in the row too, its weight, as said once in the title or in the text; and of two titles with the same
+-- words, the one that says nothing else first. One function, so the words of a row are read from where they are stored
+-- once, and so several processes can share the rows (a subquery that kept them would not let them).
+CREATE FUNCTION public.brain_score(row_words tsvector, words tsquery[], weights real[], pairs tsquery[],
+                                   pair_weights real[], places real[]) RETURNS real
+  LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE STRICT COST 500
+AS $$
+DECLARE
+  v tsvector := row_words || ''::tsvector;
+  title tsvector := pg_catalog.ts_filter(v, '{a}');
+  q tsquery;
+  i integer := 0;
+  s real := 0;
+BEGIN
+  FOREACH q IN ARRAY words LOOP
+    i := i + 1;
+    s := s + weights[i] * pg_catalog.ts_rank(places, v, q);
+  END LOOP;
+  i := 0;
+  FOREACH q IN ARRAY pairs LOOP
+    i := i + 1;
+    IF v @@ q THEN
+      -- 0.6 is what ts_rank gives a word said once.
+      s := s + pair_weights[i] * 0.6 * CASE WHEN title @@ q THEN places[4] ELSE places[1] END;
+    END IF;
+  END LOOP;
+  RETURN s * (1 + 5.0 / (10 + pg_catalog.length(title)));
+END
+$$;
+
 -- The columns are filled again with the functions as they are now, and their indexes with them.
 ALTER TABLE public.entries ALTER COLUMN search SET EXPRESSION AS (public.brain_entry_tsv(topic, title, content, tags));
 ALTER TABLE public.pages ALTER COLUMN search SET EXPRESSION AS (public.brain_page_tsv(address, title, summary, body, tags));

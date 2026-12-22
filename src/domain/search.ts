@@ -16,7 +16,7 @@ import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
-import { type Ranking, rankingOf, scoring, type Table, textIndexOnly } from './rarity.ts'
+import { type Ranking, rankingOf, scoreSql, type Table, textIndexOnly } from './rarity.ts'
 import { kept, partsOf, searchWords, withSigns } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
@@ -505,15 +505,12 @@ type Choice = {
 // With pg_search, ranked by BM25 over this table's index (spec v0.6), for the brains in `scope`. What matches is still
 // decided by the text search below (words, phrases, exclusions as before); BM25 only scores it, through `with`,
 // a query of its own the caller puts in front. A match the index does not score goes after those it does.
-// `from` goes after the tables, for what the score is computed on.
 type Text = {
-  score: string
   byWords: string
   tier: string
   word: string
   sim: string
   with?: string
-  from: string
 }
 function textConditions(
   table: Table,
@@ -538,15 +535,13 @@ function textConditions(
       `NOT coalesce(${col} @@ brain_query('{}'::text[], ${p([phrase])}::text[], '{}'::text[]), false)`,
     )
   }
-  if (o.empty || ranked === null)
-    return { score: '1', byWords: 'true', tier: '1', word: 'NULL::real', sim: 'NULL::real', from: '' }
+  if (o.empty || ranked === null) return { byWords: 'true', tier: '1', word: 'NULL::real', sim: 'NULL::real' }
   const matching = (words: string[]) =>
     `${col} @@ brain_query(${p(words)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
   // A bare match, so the text index can serve it.
   // With a phrase, all the words asked for: it has to have one of them too, and there is no rest.
   const first = matching(ranked === 'bm25' || q.phrases.length > 0 ? q.anyWords : ranked.first)
-  let rank = 'k.score'
-  let from = ''
+  let rank: string
   let bm: string | undefined
   if (ranked === 'bm25') {
     // Each part of a number with signs inside is a word of its own for the index.
@@ -562,24 +557,22 @@ function textConditions(
                                WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
     rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}), 0)`
   } else {
-    from = scoring(col, ranked, p)
+    rank = scoreSql(col, ranked, p)
     if (part === 'rest') {
       if (ranked.rest.length === 0) conditions.push('false')
       conditions.push(matching(ranked.rest.length > 0 ? ranked.rest : ['']), `NOT ${first}`)
       if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
-      return { score: rank, byWords: 'true', tier: '0', word: `${rank}::real`, sim: 'NULL::real', from }
+      return { byWords: 'true', tier: '0', word: `(${rank})::real`, sim: 'NULL::real' }
     }
   }
   const withBm = bm ? { with: bm } : {}
   if (near.ids.length === 0) {
     conditions.push(first)
     return {
-      score: rank,
       byWords: 'true',
       tier: '1',
       word: `(${rank})::real`,
       sim: 'NULL::real',
-      from,
       ...withBm,
     }
   }
@@ -588,14 +581,10 @@ function textConditions(
   const sim = `(SELECT u.s FROM unnest(${ids}::text[], ${p(near.sims)}::real[]) AS u(i, s) WHERE u.i = ${idCol})`
   conditions.push(`(${first} OR ${idCol} = ANY(${ids}::text[]))`)
   return {
-    // What the database orders by to choose the candidates: words first, then closeness. The order shown
-    // mixes the two by RRF (fuse), from `word` and `sim`.
-    score: `(CASE WHEN ${words} THEN ${rank} ELSE coalesce(${sim}, 0) END)`,
     byWords: `coalesce(${words}, false)`,
     tier: `coalesce(${first}, false)::int`,
     word: `(CASE WHEN ${words} THEN ${rank} END)::real`,
     sim: `${sim}::real`,
-    from,
     ...withBm,
   }
 }
@@ -609,10 +598,13 @@ const depthOf = (table: 'entries' | 'pages', alias: string) =>
      WITH RECURSIVE chain(id, d) AS (
        SELECT ${alias}.superseded_by, 1
        UNION ALL
-       SELECT x.superseded_by, c.d + 1 FROM chain c JOIN ${table} x ON x.id = c.id
-        WHERE x.superseded_by IS NOT NULL AND c.d < 20)
+       SELECT x.superseded_by, h.d + 1 FROM chain h JOIN ${table} x ON x.id = h.id
+        WHERE x.superseded_by IS NOT NULL AND h.d < 20)
      SELECT max(d) FROM chain) END`
 
+// The band of a row: by its score by words, or, when it is only close in meaning, by how close. The order shown mixes
+// the two by RRF (fuse), from `word` and `sim`.
+const SCORE = '(CASE WHEN c.by_words THEN c.word ELSE coalesce(c.sim, 0) END)'
 const bandOf = (score: string, by: Choice['ranked']) =>
   `floor(ln(greatest(${score}, 1e-9)) / ${by === 'bm25' ? BAND.bm25 : BAND.rarity})::int`
 
@@ -661,14 +653,15 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     )
   }
   const x = textConditions('entries', 'e', o, scope, p, conditions)
-  const band = empty ? '0' : bandOf(x.score, o.ranked)
+  const band = empty ? '0' : bandOf(SCORE, o.ranked)
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `0 AS depth, array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : `${depthOf('entries', 'e')} AS depth`}, ${band} AS band, ${x.byWords} AS by_words, ${x.tier} AS tier,
-              ${x.word} AS word, ${x.sim} AS sim, ${placed(x, near)} AS wr
-         FROM entries e JOIN brains b ON b.id = e.brain_id ${x.from}
+      `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : 'NULL AS needs'}, e.superseded_by, ${x.byWords} AS by_words, ${x.tier} AS tier,
+              ${x.word} AS word, ${x.sim} AS sim
+         FROM entries e JOIN brains b ON b.id = e.brain_id
         WHERE ${conditions.join(' AND ')}`,
+      `${o.leftOut ? '0' : depthOf('entries', 'c')} AS depth, ${band}`,
       'depth, tier DESC, band DESC, at DESC, id',
       p(want),
       near.ids.length > 0,
@@ -725,15 +718,15 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const first = empty ? '0' : "(p.status = 'current')::int"
   const band = empty
     ? '0'
-    : bandOf(`${x.score} * CASE WHEN p.status = 'current' THEN ${CURRENT_LIFT} ELSE 1 END`, o.ranked)
+    : bandOf(`${SCORE} * CASE WHEN c.first = 1 THEN ${CURRENT_LIFT} ELSE 1 END`, o.ranked)
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? '0 AS depth, ARRAY[p.status] AS needs' : `${depthOf('pages', 'p')} AS depth`}, ${band} AS band, ${first} AS first,
-              ${x.byWords} AS by_words, ${x.tier} AS tier, ${x.word} AS word, ${x.sim} AS sim,
-              ${placed(x, near)} AS wr
-         FROM pages p JOIN brains b ON b.id = p.brain_id ${x.from}
+      `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? 'ARRAY[p.status] AS needs' : 'NULL AS needs'}, p.superseded_by, ${first} AS first,
+              ${x.byWords} AS by_words, ${x.tier} AS tier, ${x.word} AS word, ${x.sim} AS sim
+         FROM pages p JOIN brains b ON b.id = p.brain_id
         WHERE ${conditions.join(' AND ')}`,
+      `${o.leftOut ? '0' : depthOf('pages', 'c')} AS depth, ${band}`,
       'depth, tier DESC, band DESC, first DESC, at DESC, id',
       p(want),
       near.ids.length > 0,
@@ -759,13 +752,22 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
 
 // The place of a row by words, which only counts when meaning is mixed in: numbering every row costs as much as scoring
 // it.
-const placed = (x: Text, near: Near) =>
-  near.ids.length > 0 ? `row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST)` : 'NULL'
+const PLACED = 'row_number() OVER (ORDER BY c.tier DESC, c.word DESC NULLS LAST)'
 
 // The candidates of one kind. By words alone: the first `want` in the order shown. With meaning: the first
 // `want` by words and every one close in meaning, so the mix (fuse) can put a close one before them.
-function chosen(bm: string | undefined, select: string, order: string, want: string, mixed: boolean): string {
+// The rows come first with their score, worked out once each (what OFFSET 0 keeps so) and by several processes when
+// they are many: that is why how deep each one is, which only one process can follow, comes after, with its band.
+function chosen(
+  bm: string | undefined,
+  rows: string,
+  depthAndBand: string,
+  order: string,
+  want: string,
+  mixed: boolean,
+): string {
   const head = bm ? `WITH ${bm} ` : ''
+  const select = `SELECT c.*, ${depthAndBand} AS band, ${mixed ? PLACED : 'NULL'} AS wr FROM (${rows} OFFSET 0) c`
   return mixed
     ? `${head}SELECT * FROM (${select}) c WHERE c.wr <= ${want} OR c.sim IS NOT NULL ORDER BY ${order}`
     : `${head}SELECT * FROM (${select}) c ORDER BY ${order} LIMIT ${want}`
