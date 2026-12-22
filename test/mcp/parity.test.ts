@@ -113,6 +113,9 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
   const seen = async (id: string) =>
     String((await w.callWeb(web, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint)
 
+  const read = async (id: string) =>
+    String((await w.callWeb(web, 'GET', `/v1/wiki/changes/${id}`)).body.fingerprint)
+
   const CASES: Record<string, Case> = {
     brain_list: { args: () => ({}), api: () => ['GET', '/v1/brains'] },
     brain_resolve: {
@@ -225,6 +228,15 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         delete (r.change as Json | undefined)?.decidedAt
       },
     },
+    // Spec rsc-brain-agent-review: a change of another account, kept with Eric's key.
+    brain_keep: {
+      args: async (s) => ({ id: t('keep', s), fingerprint: await read(t('keep', s)), reason: 'Read.' }),
+      api: async (s) => [
+        'POST',
+        `/v1/wiki/changes/${t('keep', s)}/keep`,
+        { fingerprint: await read(t('keep', s)), reason: 'Read.' },
+      ],
+    },
     brain_check: {
       args: () => ({ brain: 'par', title: 'Check', ops: [opOn('checked/page')] }),
       api: () => ['POST', '/v1/brains/par/wiki/check', { title: 'Check', ops: [opOn('checked/page')] }],
@@ -322,6 +334,16 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         ops: [opOn(`undone/${s}side`)],
       })
       assert.equal(r.body.status, 'applied', r.text)
+      return String(r.body.undo)
+    })
+    // And to keep, made by another account (spec rsc-brain-agent-review).
+    const cole = await w.person('Cole')
+    await w.member('par', cole.id, 'contributor')
+    await twins('keep', async (s) => {
+      const r = await w.call(cole.key, 'POST', '/v1/brains/par/proposals', {
+        title: `Keep ${s}side`,
+        ops: [opOn(`kept/${s}side`)],
+      })
       return String(r.body.undo)
     })
   })

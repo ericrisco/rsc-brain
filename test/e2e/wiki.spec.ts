@@ -167,7 +167,7 @@ test('history: revisions 1 to 3 compared word by word; a curator restores revisi
   await expect(diff.locator('ins').filter({ hasText: 'greeting' })).not.toHaveCount(0)
   const list = page.getByRole('region', { name: 'Revisions' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
-  await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 3 · edited by Eric')
+  await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 3 · page edited by Eric')
   await list.getByRole('button', { name: 'Restore revision 1' }).click()
   await page
     .getByRole('dialog', { name: 'Restore revision 1?' })
@@ -250,8 +250,8 @@ test('CA10: two curators edit the same page; the second keeps their text and see
   // The history names both curators.
   await page.goto(`${PAGE}?view=history`)
   const list = page.getByRole('region', { name: 'Revisions' })
-  await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 6 · edited by Eric')
-  await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 5 · edited by Eva')
+  await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 6 · page edited by Eric')
+  await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 5 · page edited by Eva')
   await eva.close()
 })
 
@@ -319,7 +319,7 @@ test('one Save: a source found by its words with Enter, a status with ⌘ Enter;
   const list = page.getByRole('region', { name: 'Revisions' })
   await expect(list.getByRole('listitem').nth(0)).toContainText('Revision 3 · status → stale by Eric')
   await expect(list.getByRole('listitem').nth(0)).toContainText('Why: Needs the October numbers.')
-  await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 2 · edited by Eric')
+  await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 2 · page edited by Eric')
   await page.goto(`/b/${SLUG}/wiki/log?kind=direct`)
   const line = page.getByRole('list', { name: 'Changes' }).getByRole('listitem').first()
   await expect(line).toContainText('Direct status → stale: audience/intros')

@@ -174,9 +174,16 @@ function answerOf(text: string): unknown {
   return value
 }
 
+// The answers that come in parts when they are longer than one answer.
+const IN_PARTS: Partial<Record<OpName, 'map' | 'review' | 'change'>> = {
+  wikiMap: 'map',
+  proposalReview: 'review',
+  change: 'change',
+}
+
 // Render only after every part of the same snapshot has arrived.
 async function wholeReply(
-  kind: 'map' | 'review',
+  kind: 'map' | 'review' | 'change',
   first: unknown,
   next: (offset: number, snapshot: string) => Promise<unknown>,
 ): Promise<unknown> {
@@ -222,6 +229,9 @@ async function wholeReply(
     const result = JSON.parse(parts.join(''))
     if (kind === 'review') {
       if (!result?.proposal || !Array.isArray(result.ops) || typeof result.fingerprint !== 'string')
+        throw bad()
+    } else if (kind === 'change') {
+      if (!result?.change || !Array.isArray(result.parts) || typeof result.fingerprint !== 'string')
         throw bad()
     } else if (
       typeof result?.intro !== 'string' ||
@@ -358,9 +368,10 @@ export function createClient(o: {
       const text = await res.text()
       if (res.status >= 200 && res.status < 300) {
         const value = answerOf(text)
+        const kind = IN_PARTS[op]
         return (
-          (op === 'proposalReview' || op === 'wikiMap') && c.query?.offset === undefined
-            ? await wholeReply(op === 'wikiMap' ? 'map' : 'review', value, (offset, snapshot) =>
+          kind && c.query?.offset === undefined
+            ? await wholeReply(kind, value, (offset, snapshot) =>
                 client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
               )
             : value

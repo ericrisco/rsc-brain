@@ -11,7 +11,7 @@ import { T } from '../../text.ts'
 import { SectionHead } from '../../ui/Section.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, StatusTag, UnreviewedTag, useBrain, useFilters, WikiHead } from './common.tsx'
+import { pageHref, ReviewTag, StatusTag, useBrain, useFilters, WikiHead } from './common.tsx'
 import { mapResource } from './data.ts'
 import { newPageHref, newPageWay } from './NewPage.tsx'
 
@@ -41,7 +41,7 @@ function Group({ slug, group }: { slug: string; group: MapGroup }) {
               {p.unreviewed ? (
                 <>
                   {' '}
-                  <UnreviewedTag />
+                  <ReviewTag page={p} />
                 </>
               ) : null}
             </p>
@@ -141,7 +141,8 @@ export function WikiMap({ slug }: { slug: string }) {
                 ))}
               </select>
             </div>
-            {data.groups.some((g) => g.pages.some((p) => p.unreviewed)) || f.values.unreviewed ? (
+            {data.groups.some((g) => g.pages.some((p) => p.unreviewed && !p.reviewedByAgent)) ||
+            f.values.unreviewed ? (
               <div class="pick map-unreviewed">
                 <input
                   id="map-unreviewed"

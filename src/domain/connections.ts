@@ -436,29 +436,31 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
   if (!VERIFIER.test(verifier))
     throw bad('invalid_grant', 'The PKCE proof (code_verifier) is missing or malformed.')
   const now = clock()
-  // Spent before anything is checked, and for good: a failed try uses the code up.
-  const c = await db.one<Row>(
-    'UPDATE oauth_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL RETURNING *',
-    [hashSecret(code), now],
-  )
-  return db.tx(async (tx) => {
+  // The code is spent whatever the check says: a refusal is given back, not thrown, so it does not undo that. With no
+  // connection free, nothing was done and the code is still good.
+  const out = await db.tx(async (tx) => {
+    // Spent before anything is checked, and for good: a failed try uses the code up.
+    const c = await tx.one<Row>(
+      'UPDATE oauth_codes SET used_at = $2 WHERE code_hash = $1 AND used_at IS NULL RETURNING *',
+      [hashSecret(code), now],
+    )
     if (!c || (c.expires_at as Date).getTime() <= now.getTime()) {
-      throw bad('invalid_grant', 'The code is unknown, used or expired. Sign in again.')
+      return bad('invalid_grant', 'The code is unknown, used or expired. Sign in again.')
     }
-    if (b.client_id !== c.client_id) throw bad('invalid_grant', 'The code was given to another client.')
+    if (b.client_id !== c.client_id) return bad('invalid_grant', 'The code was given to another client.')
     if (b.redirect_uri !== c.redirect_uri)
-      throw bad('invalid_grant', 'The return address differs from the one of the sign-in.')
+      return bad('invalid_grant', 'The return address differs from the one of the sign-in.')
     if (!same(s256(verifier), String(c.challenge)))
-      throw bad('invalid_grant', 'The PKCE proof does not match.')
+      return bad('invalid_grant', 'The PKCE proof does not match.')
     if (
       typeof b.resource === 'string' &&
       b.resource.replace(/\/+$/, '') !== c.resource &&
       b.resource.replace(/\/+$/, '') !== (await issuer(tx))
     ) {
-      throw bad('invalid_target', 'The resource differs from the one of the sign-in.')
+      return bad('invalid_target', 'The resource differs from the one of the sign-in.')
     }
     const acc = await tx.one<Row>('SELECT status FROM accounts WHERE id = $1', [c.account_id])
-    if (acc?.status !== 'active') throw bad('invalid_grant', 'The account is no longer active.')
+    if (acc?.status !== 'active') return bad('invalid_grant', 'The account is no longer active.')
     const client = await tx.one<Row>('SELECT name FROM oauth_clients WHERE client_id = $1', [c.client_id])
     const refresh = newSecret()
     const id = newId('app')
@@ -501,6 +503,8 @@ export async function exchangeCode(db: Db, clock: Clock, b: Record<string, unkno
     })
     return tokens(access, refresh, g.perm)
   })
+  if (out instanceof OAuthError) throw out
+  return out
 }
 
 // Where a code goes back to, as a person should read it: the domain of a web address, "this computer"
@@ -536,15 +540,17 @@ export async function refreshGrant(db: Db, clock: Clock, b: Record<string, unkno
     throw bad('invalid_grant', 'This refresh token was just used by another request. Use the new one it got.')
   }
   if (replay) {
-    await endGrant(db, String(replay.id), now)
-    await audit(db, {
-      at: now,
-      actorId: null,
-      credentialId: null,
-      action: 'connection.replay',
-      target: String(replay.id),
-      outcome: 'denied',
-      detail: 'an old refresh token was used again; the connection was ended',
+    await db.tx(async (tx) => {
+      await endGrant(tx, String(replay.id), now)
+      await audit(tx, {
+        at: now,
+        actorId: null,
+        credentialId: null,
+        action: 'connection.replay',
+        target: String(replay.id),
+        outcome: 'denied',
+        detail: 'an old refresh token was used again; the connection was ended',
+      })
     })
     throw bad('invalid_grant', 'This refresh token was already used, so the connection ended. Sign in again.')
   }
@@ -593,6 +599,8 @@ export async function refreshGrant(db: Db, clock: Clock, b: Record<string, unkno
   })
 }
 
+// Inside the caller's transaction, with its line in the audit. The connection first and then its keys: whoever takes
+// both takes them in this order (removing an account, revoking everything), so two of them never wait for each other.
 export async function endGrant(db: Db, id: string, now: Date) {
   await db.query('UPDATE oauth_grants SET revoked_at = coalesce(revoked_at, $2) WHERE id = $1', [id, now])
   await db.query('UPDATE credentials SET revoked_at = coalesce(revoked_at, $2) WHERE grant_id = $1', [
@@ -612,15 +620,17 @@ export async function revokeByToken(db: Db, clock: Clock, b: Record<string, unkn
   const now = clock()
   const g = await db.one<Row>('SELECT id, account_id FROM oauth_grants WHERE refresh_hash = $1', [h])
   if (g) {
-    await endGrant(db, String(g.id), now)
-    await audit(db, {
-      at: now,
-      actorId: String(g.account_id),
-      credentialId: null,
-      action: 'connection.revoke',
-      target: String(g.id),
-      outcome: 'ok',
-      detail: 'by the app',
+    await db.tx(async (tx) => {
+      await endGrant(tx, String(g.id), now)
+      await audit(tx, {
+        at: now,
+        actorId: String(g.account_id),
+        credentialId: null,
+        action: 'connection.revoke',
+        target: String(g.id),
+        outcome: 'ok',
+        detail: 'by the app',
+      })
     })
     return
   }
@@ -699,12 +709,14 @@ export async function revokeApp(ctx: Ctx, id: string) {
     [id],
   )
   if (!g || !(admin || g.account_id === ctx.who.accountId)) throw notFound('connected app')
-  await endGrant(ctx.db, id, ctx.clock())
-  await ok(
-    ctx,
-    'connection.revoke',
-    null,
-    id,
-    g.account_id === ctx.who.accountId ? 'by its person' : 'by the administration',
-  )
+  await ctx.db.tx(async (db) => {
+    await endGrant(db, id, ctx.clock())
+    await ok(
+      { ...ctx, db },
+      'connection.revoke',
+      null,
+      id,
+      g.account_id === ctx.who.accountId ? 'by its person' : 'by the administration',
+    )
+  })
 }

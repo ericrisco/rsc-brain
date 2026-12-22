@@ -42,6 +42,38 @@ function entryChange(label: string | null): { did: string; what: string | null }
   return { did: d.edited, what: label }
 }
 
+// A label holds names and titles people chose, so it can look like anything: reading one never fails.
+const own = (words: Record<string, string>, k: string) => (Object.hasOwn(words, k) ? words[k] : undefined)
+// A name in quotes, as JSON (src/domain/wiki/labels.ts writes them so): it may hold a colon, or quotes of its own.
+const QUOTED = '"(?:[^"\\\\]|\\\\.)*"'
+const unquoted = (json: string): string => {
+  try {
+    return String(JSON.parse(json))
+  } catch {
+    return json
+  }
+}
+
+// Which key did it, and to what, in the labels that name one: «<verb> by <who> with the key <key>: <title>», and for a
+// write only «by <key>». The key comes in quotes, so nothing in it is taken for the title. Before v0.10 it came bare:
+// with one colon after it there is one way to read it; with more, a name or a title holds one, nobody can tell which,
+// and all of it is shown as it is.
+function byKey(label: string): { verb: string; key: string | null; title: string } | null {
+  const m = /^(Kept|Approved|Partly approved|Written directly) by (.+)$/s.exec(label)
+  if (!m) return null
+  const [, verb, rest] = m as unknown as [string, string, string]
+  const who = verb === 'Written directly' ? '' : `(?:${QUOTED}|[^":]+?) with the key `
+  const quoted = new RegExp(`^${who}(${QUOTED}): (.+)$`, 's').exec(rest)
+  if (quoted) return { verb, key: unquoted(quoted[1] as string), title: quoted[2] as string }
+  const bare = new RegExp(
+    `^${verb === 'Written directly' ? '' : '.+? with the key '}([^":]+): (.+)$`,
+    's',
+  ).exec(rest)
+  if (bare && rest.indexOf(': ') === rest.lastIndexOf(': '))
+    return { verb, key: bare[1] as string, title: bare[2] as string }
+  return { verb, key: null, title: rest }
+}
+
 // A change to the wiki, from its summary: a direct edit names the page without jargon; a proposal applied
 // names its summary.
 function wikiChange(label: string | null): { did: string; what: string | null } {
@@ -49,28 +81,31 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (!label) return { did: d.changed, what: null }
   if (label === 'purge') return { did: d.purged, what: null }
   const direct = /^Direct (create|edit|move|retire|supersede|delete|[a-z]+): (.+)$/.exec(label)
-  if (direct) return { did: d.op[direct[1] as string] ?? d.changed, what: direct[2] ?? null }
+  if (direct) return { did: own(d.op, direct[1] as string) ?? d.changed, what: direct[2] ?? null }
   const status = /^Direct status → ([a-z]+): (.+)$/.exec(label)
   if (status) return { did: d.status(status[1] as string), what: status[2] ?? null }
   const back = /^Back to revision (\d+): (.+)$/.exec(label)
   if (back) return { did: d.back(back[1] as string), what: back[2] ?? null }
   const undone = /^(?:Undone|Partly undone): (.+?)(?: \(\d+ waiting parts? discarded\))?$/.exec(label)
   if (undone) return { did: d.undone, what: undone[1] ?? null }
-  const written = /^Written directly by .+?: (.+)$/.exec(label)
-  if (written) return { did: d.written, what: written[1] ?? null }
+  const by = byKey(label)
+  if (by?.verb === 'Written directly') return { did: d.written, what: by.title }
+  if (by?.verb === 'Kept')
+    return { did: d.keptByAgent, what: by.key === null ? by.title : d.withKey(by.title, by.key) }
+  if (by) return { did: d.applied, what: by.title }
   const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
   if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
   // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.
   return {
     did: d.applied,
-    what: label.replace(/^(?:Approved|Partly approved|Applied at once)(?: by .+? with the key [^:]+)?: /, ''),
+    what: label.replace(/^(?:Approved|Partly approved|Applied at once): /, ''),
   }
 }
 
 export function describeEvent(e: LiveEvent): Said {
   const a = T.activity
   const label = e.target?.label ?? null
-  let did = a.did[e.kind] ?? e.kind
+  let did = own(a.did, e.kind) ?? e.kind
   let what: string | null = label
   if (e.kind === 'search') what = e.query ? `“${e.query}”` : null
   else if (e.kind === 'proposal.decided') {

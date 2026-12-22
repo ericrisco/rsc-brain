@@ -199,7 +199,8 @@ describe('the «Review later» tray, Keep and parts that wait (spec learning-mem
   })
 
   it('H2: who may read and keep; the same 404 for a brain one is not in and an id that does not exist', async () => {
-    // Keep is a person's, in the web: a curator's key and a key with the permission are refused.
+    // A curator's key without the permission is refused, and so is a key with it for a change of its own account (spec
+    // rsc-brain-agent-review; what a key may keep is in agent-review.test.ts).
     for (const key of [cora.key, writer]) {
       const r = await w.call(key, 'POST', `/v1/wiki/changes/${first}/keep`)
       assert.equal(r.status, 403, r.text)

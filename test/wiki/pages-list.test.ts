@@ -93,6 +93,7 @@ describe('the pages of a wiki (G9, minimal), names and filters for the web', { s
         out: 2,
         updatedAt: 'string',
         unreviewed: false,
+        reviewedByAgent: false,
       },
     )
     // Mentioned by retention, linked by pricing: two pages link in.

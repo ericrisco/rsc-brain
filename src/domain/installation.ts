@@ -178,7 +178,7 @@ async function setUp<T>(
   clock: Clock,
   input: SetupInput,
   o: { by: 'web' | 'companion'; ip?: string },
-  also?: (tx: Db) => Promise<T>,
+  also?: (tx: Db, adminId: string) => Promise<T>,
 ): Promise<{ adminId: string; publicUrl: string; warning: string | null; more: T | undefined }> {
   const adminName = text(input.admin?.name, 'admin name')
   const adminEmail = text(input.admin?.email, 'admin email')
@@ -212,7 +212,7 @@ async function setUp<T>(
       outcome: 'ok',
       detail: `${o.by}${o.ip ? ` from ${o.ip}` : ''}: ${name} at ${publicUrl}`,
     })
-    const more = also ? await also(tx) : undefined
+    const more = also ? await also(tx, adminId) : undefined
     return { adminId, publicUrl, warning: insecureWarning(publicUrl), more }
   })
 }
@@ -229,9 +229,11 @@ export async function setupState(db: Db, conn: ConnFacts, publicUrl?: string) {
 // The first-time setup from the web (CA1): it takes a password, so it needs a safe connection (CA2).
 export async function runSetup(db: Db, clock: Clock, conn: ConnFacts, input: SetupInput) {
   requireSecure(conn)
-  const out = await setUp(db, clock, input, { by: 'web', ip: conn.ip })
-  const session = await mintWebSession(db, clock, { accountId: out.adminId })
-  return { ...out, session: session.secret }
+  const { more, ...out } = await setUp(db, clock, input, { by: 'web', ip: conn.ip }, (tx, adminId) =>
+    mintWebSession(tx, clock, { accountId: adminId }),
+  )
+  if (!more) throw new Error('the setup signed nobody in')
+  return { ...out, session: more.secret }
 }
 
 // Companion mode (CA24): the installer of Factory prepares Brain with what it already asked, and

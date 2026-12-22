@@ -6,6 +6,7 @@ import { invalid } from '../../core/errors.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
 import { webOnly } from './review.ts'
+import { inTurn } from './turn.ts'
 
 export async function setDebate(
   ctx: Ctx,
@@ -14,10 +15,12 @@ export async function setDebate(
 ): Promise<{ a: string; b: string; known: boolean }> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    webOnly(c)
-    await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brain.id}`])
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      webOnly(c)
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
     // An address may be an old one: the page is what it resolves to.
     const resolve = async (address: string) =>
       db.one<{ id: string }>(

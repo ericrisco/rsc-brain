@@ -8,8 +8,9 @@ import type { Db } from '../db/db.ts'
 import { accountByEmail } from './accounts.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
-import { INVITATION_LOCK, sendInvitation, storeInvitation } from './invitations.ts'
+import { INVITATION_LOCK, invitationMail, sendInvitation, storeInvitation } from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
+import { wikiTurn } from './wiki/turn.ts'
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -172,19 +173,21 @@ export async function createBrain(
       await checkQuota({ ...ctx, db }, 1, perHour)
       await spendMail({ ...ctx, db }, id, pendingEmail, 'first curator, by a service')
     }
+    // A new invitation is mailed; one this service made just gains the brain (its link stays).
+    const mail =
+      invitation?.token && pendingEmail
+        ? await invitationMail(db, {
+            email: pendingEmail,
+            token: invitation.token,
+            by: ctx.who.name,
+            grants: invitation.grants,
+            isAdmin: invitation.isAdmin,
+          })
+        : null
     const row = await db.one('SELECT * FROM brains WHERE id = $1', [id])
-    return { brain: brainOf(row as Record<string, unknown>), invitation, pendingEmail }
+    return { brain: brainOf(row as Record<string, unknown>), mail }
   })
-  // A new invitation is mailed; one this service made just gains the brain (its link stays).
-  if (made.invitation?.token && made.pendingEmail) {
-    await sendInvitation(ctx.db, ctx.clock, ctx.mail, {
-      email: made.pendingEmail,
-      token: made.invitation.token,
-      by: ctx.who.name,
-      grants: made.invitation.grants,
-      isAdmin: made.invitation.isAdmin,
-    })
-  }
+  if (made.mail) await sendInvitation(ctx.db, ctx.clock, ctx.mail, made.mail)
   return made.brain
 }
 
@@ -238,11 +241,15 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
   inWeb(ctx, 'Deleting a brain')
   await allow(ctx, 'brain.delete', {})
   await ctx.db.tx(async (db) => {
-    const row = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1 FOR UPDATE', [slug])
-    if (!row) throw brainNotFound()
+    const at = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
+    if (!at) throw brainNotFound()
     if (confirm !== slug) {
       throw invalid('To delete a brain, type its name to confirm.', `Send {"confirm": "${slug}"}.`)
     }
+    // Whoever is writing its wiki ends first (turn.ts).
+    await wikiTurn(db, at.id)
+    const row = await db.one<{ id: string }>('SELECT id FROM brains WHERE id = $1 FOR UPDATE', [at.id])
+    if (!row) throw brainNotFound()
     // Short keys writing to this brain are revoked, not erased: a running agent learns its key was
     // revoked, and the audit keeps pointing at a key that exists.
     await db.query(

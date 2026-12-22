@@ -1,5 +1,6 @@
 // Real-PostgreSQL tests: each caller gets its own fresh database on the server in RSC_BRAIN_PG_URL,
 // dropped when it is done. Without that variable the PostgreSQL tests are skipped (as in CI).
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { openPool, type Pool } from '../../src/db/db.ts'
@@ -7,6 +8,26 @@ import { limitSearchFeatures } from '../../src/db/extensions.ts'
 
 export const PG_URL = process.env.RSC_BRAIN_PG_URL
 export const skipPg = !PG_URL
+
+// Runs `fn` as if from outside any transaction: what a test sends to the server, or asks with another connection, while
+// it holds a lock itself (the pool of the tests refuses a second connection inside a transaction: src/db/db.ts).
+export const outside: <T>(fn: () => T) => T = AsyncLocalStorage.snapshot()
+
+// Runs `fn` while the line of the audit about `action` cannot be written: what a full or broken database does to whatever
+// comes after something already done.
+export async function withoutAudit<T>(db: Pool, action: string, fn: () => Promise<T>): Promise<T> {
+  await db.query(`
+    CREATE FUNCTION test_no_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      RAISE EXCEPTION 'no room for this line of the audit';
+    END $$;
+    CREATE TRIGGER test_no_audit BEFORE INSERT ON audit FOR EACH ROW WHEN (NEW.action = '${action}')
+      EXECUTE FUNCTION test_no_audit();`)
+  try {
+    return await fn()
+  } finally {
+    await db.query('DROP TRIGGER test_no_audit ON audit; DROP FUNCTION test_no_audit();')
+  }
+}
 
 // Spec v0.6: the same tests run on three databases. RSC_BRAIN_PG_EXTENSIONS lists the optional extensions each
 // fresh database gets ("none", "pg_search", "pg_search,vector"), created as the superuser of the tests the way an
@@ -23,7 +44,8 @@ function withDatabase(url: string, name: string): string {
   return u.toString()
 }
 
-export async function freshDatabase(): Promise<TestDb> {
+// `max`: the connections of the pool, when a test is about running out of them (the server has 10).
+export async function freshDatabase(o: { max?: number } = {}): Promise<TestDb> {
   if (!PG_URL) throw new Error('RSC_BRAIN_PG_URL is not set')
   const name = `brain_t_${randomBytes(6).toString('hex')}`
   const admin = new pg.Client({ connectionString: PG_URL })
@@ -46,7 +68,7 @@ export async function freshDatabase(): Promise<TestDb> {
   }
   // Small: the test files run side by side (one per processor), each with its own pool, and together they
   // must stay well under PostgreSQL's max_connections (100 by default), with room for anything else.
-  const db = openPool(url, { max: 4 })
+  const db = openPool(url, { max: o.max ?? 4, strict: true })
   if (TEST_SEARCH === 'bm25') limitSearchFeatures(db, { vector: false })
   return {
     url,

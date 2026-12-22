@@ -280,6 +280,43 @@ test.describe('An entry', () => {
     await expect(page.locator('.page-main')).toContainText('Superseded')
   })
 
+  test('relating: before the answer to what was typed comes, no key takes anything of the list before', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${J}/entries/ent_fx_hooks`)
+    await page.getByRole('button', { name: 'Relate to another entry…' }).click()
+    const d = page.getByRole('dialog', { name: 'Relate to another entry' })
+    const field = d.getByLabel('The other entry')
+    await field.fill('intros')
+    await expect(d.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    // The next answer waits until the test lets it go.
+    let answer = () => {}
+    const may = new Promise<void>((r) => {
+      answer = r
+    })
+    await page.route(/\/v1\/search\?.*thirty/, async (route) => {
+      await may
+      await route.continue()
+    })
+    // As it came, and after the arrows walked it: before the new words, and after them.
+    await field.press('ArrowDown')
+    await field.fill('thirty')
+    await field.press('Enter')
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await field.press('Tab')
+    await expect(d.getByText(/^Picked:/)).toHaveCount(0)
+    await field.focus()
+    await expect(d.getByText('Pick the other entry from the list.')).toHaveCount(0)
+    answer()
+    await expect(d.getByRole('option')).toHaveCount(1)
+    await field.press('Enter')
+    await expect(d.getByText('Picked: Thirty-second intros work best')).toBeVisible()
+  })
+
   test('a curator pins and dates it; the markdown is safe; an entry that does not exist says so', async ({
     page,
     context,

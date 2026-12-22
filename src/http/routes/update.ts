@@ -4,6 +4,7 @@
 // leaves nothing. What the request says besides the password and the code is not read: the mark that is left is empty,
 // and the updater decides the version itself. The service never touches Docker; see src/ops/updates.ts.
 import { VERSION } from '../../core/version.ts'
+import { afterwards } from '../../db/db.ts'
 import { audit } from '../../domain/audit.ts'
 import { adminOnly } from '../../domain/guards.ts'
 import { reauth } from '../../domain/login.ts'
@@ -17,19 +18,31 @@ async function ask(r: Req, retry: boolean) {
   adminOnly(ctx)
   const body = obj(r.body)
   // Only these two are read. Everything else in the body is ignored.
-  await reauth(ctx, r.conn, r.secret, { password: body.password, code: body.code }, 'Updating rsc-brain')
+  await reauth(
+    ctx,
+    r.conn,
+    r.secret,
+    { password: body.password, code: body.code },
+    'Updating rsc-brain',
+    async () => {},
+  )
   const view = releaseView(r.releases?.state() ?? null, VERSION)
   const no = r.updates.refusal(view, retry)
   if (no) throw no
   await r.updates.mark(retry)
-  await audit(r.db, {
-    at: r.clock(),
-    actorId: r.who.accountId,
-    credentialId: r.who.credential.id,
-    action: retry ? 'update.retry' : 'update.request',
-    outcome: 'ok',
-    detail: `to ${view.latest}`,
-  })
+  // Asked for already: the updater reads the mark.
+  await afterwards(
+    () =>
+      audit(r.db, {
+        at: r.clock(),
+        actorId: r.who.accountId,
+        credentialId: r.who.credential.id,
+        action: retry ? 'update.retry' : 'update.request',
+        outcome: 'ok',
+        detail: `to ${view.latest}`,
+      }),
+    r.log,
+  )
   return { status: 202, body: { requested: true, to: view.latest } }
 }
 

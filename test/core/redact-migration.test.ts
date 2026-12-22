@@ -51,6 +51,7 @@ function counting(db: Db) {
     },
     one: (text, params) => d.one(text, params),
     tx: (f) => d.tx((t) => f(wrap(t))),
+    after: (f) => d.after(f),
   })
   return { db: wrap(db), seen }
 }

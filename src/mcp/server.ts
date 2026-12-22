@@ -364,6 +364,15 @@ async function dispatch(
   }
 }
 
+// What is there now, after a conflict, as the API sends it: whole or not at all, so nothing of it (such as the
+// fingerprint of a change) is taken for read when the rest did not come.
+export function currentOf(current: unknown): string {
+  const text = JSON.stringify(current)
+  return JSON.stringify(text).length <= MAX_REPLY_CHARS / 2
+    ? `\nCurrent: ${text}`
+    : '\nWhat is there now is too long to come with this answer: read it again.'
+}
+
 const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true })
 
 async function callTool(
@@ -426,7 +435,8 @@ async function callTool(
     if (err instanceof AppError) {
       const e = err.body()
       const problems = e.problems ? `\nProblems: ${JSON.stringify(e.problems)}` : ''
-      return toolError(`${e.code}: ${e.message} How to proceed: ${e.howToProceed}${problems}`)
+      const current = e.current === undefined ? '' : currentOf(e.current)
+      return toolError(`${e.code}: ${e.message} How to proceed: ${e.howToProceed}${problems}${current}`)
     }
     throw err
   }

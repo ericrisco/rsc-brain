@@ -705,6 +705,9 @@ export function createHandler(deps: AppDeps) {
         if (typeof over === 'function') over()
       }
     } catch (err) {
+      // Too many at once, or two that waited for each other: for whoever runs the installation to know.
+      if (err instanceof AppError && err.code === 'busy')
+        log.warn('busy', { route: template, ...failureFields(err.cause) })
       // A refusal before the body was read (401, 403, 404, 413…): the rest of it is never read, so the
       // connection ends. The answer goes first; the socket is let go a moment after it is sent, so the client
       // reads the refusal before the connection drops.

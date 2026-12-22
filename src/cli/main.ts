@@ -265,7 +265,7 @@ async function main(argv: string[]): Promise<number> {
     const embed = setInterval(() => {
       if (embedding) return
       embedding = true
-      whenOpen(db, systemClock, () => embedRound(db, meaning, systemClock))
+      whenOpen(db, systemClock, () => embedRound(db, meaning, systemClock, cfg.secret))
         .catch((err: unknown) => log.warn('sweep_failed', failureFields(err)))
         .finally(() => {
           embedding = false
@@ -967,7 +967,7 @@ async function importCommand(args: string[]): Promise<number> {
           rateLimit: 0,
           client: 'rsc-brain import',
         }
-        return importTree({ db: tx, root: db, clock: systemClock, who }, brain, tree, {
+        return importTree({ db: tx, clock: systemClock, who }, brain, tree, {
           from: basename(from),
         })
       })

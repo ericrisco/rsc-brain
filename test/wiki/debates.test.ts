@@ -306,7 +306,7 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
       marking = debate(ericWeb, true, 'papers/lock-from', 'papers/lock-to')
       const deadline = Date.now() + 5000
       while (
-        !(await w.db.one(
+        !(await db.one(
           `SELECT 1 FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
            AND locktype = 'advisory' AND NOT granted`,
         ))

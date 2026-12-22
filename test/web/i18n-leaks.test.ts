@@ -158,6 +158,14 @@ test('server texts the web shows as they come read in Spanish: log lines, notes,
     'Approved: Tarifas 2026',
     'Partly approved: Tarifas 2026',
     'Approved by Ana with the key ci: Tarifas 2026',
+    'Approved by Ana with the key "ci": Tarifas 2026',
+    // Refusals of an undo that waited, of a server too busy, and of an import (v0.10).
+    'Text was purged from this wiki while your undo waited; nothing was undone.',
+    'Look at the change as it is now and undo it again, with the comment written anew.',
+    'The server is busy with other changes and could not take this one; nothing was done.',
+    'Try again in a few seconds. If it keeps happening, tell an administrator of this installation.',
+    '"notas/a.md" says an agent reviewed it on +275760-09-13, which is not a date of the years 1 to 9999.',
+    'Correct "agent-review-date" in its header, or take it off, and import again.',
     'Undone: Tarifas 2026',
     'Partly undone: Tarifas 2026 (1 waiting part discarded)',
     'Undone: Tarifas 2026 (3 waiting parts discarded)',
@@ -288,6 +296,7 @@ test('an audit detail that lists several grants reads in Spanish, part by part (
     auditDetail('curator of growth, reader of support, administrator'),
     'curador de growth, lector de support, administrador',
   )
+  assert.equal(auditDetail('with the key main of Hermes'), 'con la clave main de Hermes')
   assert.equal(
     auditDetail('web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091'),
     'desde la web (127.0.0.1): Pixel&Pan rsc-brain en http://localhost:18091',

@@ -4,7 +4,7 @@
 import nodemailer from 'nodemailer'
 import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
-import type { Db } from '../db/db.ts'
+import { afterwards, type Db } from '../db/db.ts'
 
 // An image that travels inside the mail and is shown by its content id (cid:), never fetched from an address.
 export type Inline = { filename: string; content: Buffer; contentType: string; cid: string }
@@ -156,7 +156,8 @@ export function mailError(err: unknown): string {
   return 'failed'
 }
 
-// Sends one message, or says why it did not. Never throws.
+// Sends one message, or says why it did not. Never throws: what it tells of is already saved. Without a line in the log
+// of mails (no connection free), it is as it was: sent, or not.
 export async function send(
   db: Db,
   clock: Clock,
@@ -164,20 +165,22 @@ export async function send(
   kind: MailKind,
   m: Message,
 ): Promise<{ sent: boolean; error: string | null }> {
-  const s = await mailSettings(db)
   const log = (status: 'sent' | 'failed' | 'skipped', error = '') =>
-    db.query('INSERT INTO mail_log (at, to_addr, kind, status, error) VALUES ($1, $2, $3, $4, $5)', [
-      clock(),
-      m.to,
-      kind,
-      status,
-      error.slice(0, 500),
-    ])
-  if (!s) {
-    await log('skipped', 'mail is not set up')
-    return { sent: false, error: 'Mail is not set up.' }
-  }
+    afterwards(() =>
+      db.query('INSERT INTO mail_log (at, to_addr, kind, status, error) VALUES ($1, $2, $3, $4, $5)', [
+        clock(),
+        m.to,
+        kind,
+        status,
+        error.slice(0, 500),
+      ]),
+    )
   try {
+    const s = await mailSettings(db)
+    if (!s) {
+      await log('skipped', 'mail is not set up')
+      return { sent: false, error: 'Mail is not set up.' }
+    }
     const t = outbox?.transport ? outbox.transport(s) : smtp(s, outbox?.secret)
     const name =
       s.from.name ||
@@ -191,6 +194,17 @@ export async function send(
     await log('failed', why)
     return { sent: false, error: why }
   }
+}
+
+// Mails written with the change they tell of, and sent once it is saved.
+export type Letter = { kind: MailKind; message: Message }
+export async function sendAll(
+  db: Db,
+  clock: Clock,
+  outbox: Outbox | undefined,
+  letters: Letter[],
+): Promise<void> {
+  for (const l of letters) await send(db, clock, outbox, l.kind, l.message)
 }
 
 export async function mailConfigured(db: Db): Promise<boolean> {

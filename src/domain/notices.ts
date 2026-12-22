@@ -3,20 +3,22 @@
 // token of theirs ends within a week.
 import type { Clock } from '../core/clock.ts'
 import type { Db } from '../db/db.ts'
-import { type MailKind, mailConfigured, type Outbox, send } from '../mail/mail.ts'
+import { type Letter, type MailKind, mailConfigured, type Outbox, send } from '../mail/mail.ts'
 import type { Ctx } from './context.ts'
 import { installation } from './installation.ts'
 
 export const EXPIRY_NOTICE_DAYS = 7
 
+// Stores the notice, in the transaction of what it tells of, and writes its mails: whoever calls sends them (sendAll)
+// once that is saved.
 export async function notify(
   db: Db,
   clock: Clock,
-  outbox: Outbox | undefined,
   to: string[],
   n: { kind: string; brainId: string | null; text: string; subject: string; mailKind?: MailKind },
-): Promise<void> {
+): Promise<Letter[]> {
   const now = clock()
+  const letters: Letter[] = []
   for (const id of new Set(to)) {
     const a = await db.one<{ email: string | null; status: string }>(
       'SELECT email, status FROM accounts WHERE id = $1',
@@ -32,13 +34,17 @@ export async function notify(
     ])
     if (a.email) {
       const base = (await installation(db)).publicUrl ?? ''
-      await send(db, clock, outbox, n.mailKind ?? 'notice', {
-        to: a.email,
-        subject: n.subject,
-        text: `${n.text}\n\nOpen rsc-brain to see it: ${base}/\n`,
+      letters.push({
+        kind: n.mailKind ?? 'notice',
+        message: {
+          to: a.email,
+          subject: n.subject,
+          text: `${n.text}\n\nOpen rsc-brain to see it: ${base}/\n`,
+        },
       })
     }
   }
+  return letters
 }
 
 export async function curatorsOf(db: Db, brainId: string): Promise<string[]> {

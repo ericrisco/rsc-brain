@@ -538,6 +538,19 @@ test.describe('the [[ of the body', () => {
     await expect(body(page)).toHaveValue('See [[product/pricing]]')
   })
 
+  test('saving with the keyboard does not wait for the pages to link', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(EDIT)
+    // The list never comes.
+    await page.route('**/v1/brains/growth/wiki/pages?q=pro*', () => {})
+    await body(page).fill('Changed [[pro')
+    await body(page).press('Enter')
+    await expect(body(page)).toHaveValue('Changed [[pro')
+    const written = page.waitForRequest((r) => r.method() !== 'GET')
+    await body(page).press('Control+Enter')
+    await written
+  })
+
   test('C3: completing inside a link already there replaces it whole', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto(EDIT)

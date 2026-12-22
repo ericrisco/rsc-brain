@@ -10,6 +10,7 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
+import { wordDiff } from '../../lib/wiki.ts'
 import { useLive } from '../../live/follow.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -19,7 +20,7 @@ import { Empty, ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { entryHref } from '../journal/common.tsx'
 import { More, usePages } from '../journal/Lists.tsx'
 import { blockedNow, isCurator, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
-import { BodyDiff, BodyLines } from '../wiki/History.tsx'
+import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
 import {
   type Change,
   type ChangePage,
@@ -27,12 +28,15 @@ import {
   changeHref,
   changeResource,
   changesResource,
+  type Field,
   PAGE_SIZE,
   type Part,
   reviewed,
   reviewHref,
   SINCE,
   type Since,
+  type SourceEntry,
+  type SourceRef,
   STATES,
   type State,
   type UndoAnswer,
@@ -51,6 +55,17 @@ function When({ at }: { at: string }) {
     <time dateTime={at} title={T.dateTime(at)}>
       {w.applied(ago(at) ?? T.date(at))}
     </time>
+  )
+}
+
+// Which agent kept it, when, with whose key and why (spec rsc-brain-agent-review).
+function AgentReview({ review, brief }: { review: NonNullable<Change['agentReview']>; brief?: boolean }) {
+  return (
+    <>
+      {w.byAgentOn(review.agent, T.dateTime(review.at))}
+      {brief ? '.' : <> {w.byAgentKey(review.keyName, review.account.name)}</>}
+      {review.reason ? <> {w.byAgentWhy(review.reason)}</> : null}
+    </>
   )
 }
 
@@ -189,6 +204,11 @@ function CuratorList({ slug }: { slug: string }) {
                 <p class="meta">
                   {whoLine(c)} · <When at={c.at} />
                 </p>
+                {c.state === 'kept_by_agent' && c.agentReview ? (
+                  <p>
+                    <AgentReview review={c.agentReview} brief />
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -229,9 +249,70 @@ function whatOf(p: Part): string | null {
   return null
 }
 
-function PartView({ slug, p }: { slug: string; p: Part }) {
+// A source as a person knows it: the title of the entry, or that it is one they may not read any more. Two with the same
+// title are told apart by their id.
+function sourceNames(entries: SourceEntry[]): (s: SourceRef) => string {
+  const byId = new Map(entries.map((e) => [e.id, e]))
+  return (s) => {
+    if (!('entryId' in s)) return s.title ? `${s.title} (${s.url})` : s.url
+    const e = byId.get(s.entryId)
+    const twin = entries.some((x) => x.id !== s.entryId && x.title !== null && x.title === e?.title)
+    const name = !e?.title
+      ? `${T.proposals.sourceEntry} ${s.entryId}`
+      : twin
+        ? `${e.title} (${e.id})`
+        : e.title
+    return e && e.state !== 'active' ? w.sourceIs(name, w.sourceStates[e.state] ?? e.state) : name
+  }
+}
+
+// What the part changed besides the body, as a proposal and the history of a page show it: words for a text, what came
+// and went for a list.
+function Fields({ fields, entries }: { fields: Field[]; entries: SourceEntry[] }) {
+  const page = T.wiki
+  const source = sourceNames(entries)
+  const word = (f: Field['field'], v: string) =>
+    f === 'type' ? (page.types[v] ?? v) : f === 'status' ? (page.statuses[v] ?? v) : v
+  const show = (f: Field) => {
+    if (f.field === 'sources')
+      return <ListDiff a={(f.before ?? []).map(source)} b={(f.after ?? []).map(source)} />
+    if (f.field === 'links') {
+      const link = (l: { kind: string; to: string }) => `${page.kinds[l.kind] ?? l.kind} ${l.to}`
+      return <ListDiff a={(f.before ?? []).map(link)} b={(f.after ?? []).map(link)} />
+    }
+    if (f.field === 'tags')
+      return <Words segments={wordDiff((f.before ?? []).join(', '), (f.after ?? []).join(', '))} />
+    return <Words segments={wordDiff(word(f.field, f.before ?? ''), word(f.field, f.after ?? ''))} />
+  }
+  return (
+    <>
+      {fields.map((f) => (
+        <div key={f.field} class="diff-part" data-field={f.field}>
+          <h4>{page.parts[f.field]}</h4>
+          {show(f)}
+        </div>
+      ))}
+    </>
+  )
+}
+
+function PartView({ slug, p, entries }: { slug: string; p: Part; entries: SourceEntry[] }) {
   const titleId = `part-${p.part}-title`
   const what = whatOf(p)
+  const fields = p.fields.filter((f) => !f.purged)
+  const body =
+    p.diff === 'purged' ? (
+      <p class="note">{w.purgedDiff}</p>
+    ) : p.diff && p.created ? (
+      // A new page: its text as added, without an empty «before» (usability T1, M2).
+      <BodyLines
+        lines={sidesOf(p.diff)
+          .b.split('\n')
+          .map((text) => ({ kind: 'added' as const, text }))}
+      />
+    ) : p.diff ? (
+      <BodyDiff {...sidesOf(p.diff)} fold />
+    ) : null
   return (
     <article class="op-card" aria-labelledby={titleId} data-part={p.part}>
       <div class="op-head">
@@ -250,20 +331,16 @@ function PartView({ slug, p }: { slug: string; p: Part }) {
       </p>
       {what ? <p class="op-what">{what}</p> : null}
       {p.operation?.reason ? <p class="op-why">{w.why(p.operation.reason)}</p> : null}
-      {p.diff === 'purged' ? (
-        <p class="note">{w.purgedDiff}</p>
-      ) : p.diff && p.created ? (
-        // A new page: its text as added, without an empty «before» (usability T1, M2).
-        <BodyLines
-          lines={sidesOf(p.diff)
-            .b.split('\n')
-            .map((text) => ({ kind: 'added' as const, text }))}
-        />
-      ) : p.diff ? (
-        <BodyDiff {...sidesOf(p.diff)} fold />
-      ) : what ? null : (
-        <p class="muted small">{w.noDiff}</p>
+      <Fields fields={fields} entries={entries} />
+      {body && fields.length ? (
+        <div class="diff-part" data-field="body">
+          <h4>{T.wiki.parts.body}</h4>
+          {body}
+        </div>
+      ) : (
+        body
       )}
+      {body || fields.length || what ? null : <p class="muted small">{w.noDiff}</p>}
     </article>
   )
 }
@@ -522,14 +599,16 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   const { change, parts } = d
   const nextId = awaiting.data.value?.items.find((c) => c.id !== id)?.id ?? null
   const curator = isCurator(brain)
-  const open = change.state === 'pending_review' || change.state === 'partly_undone'
+  // What an agent kept is still a person's to keep or undo.
+  const byAgent = change.state === 'kept_by_agent'
+  const open = change.state === 'pending_review' || change.state === 'partly_undone' || byAgent
   const keep = async () => {
     if (keeping) return
     setKeeping(true)
     setError(null)
     try {
       const a = await api.call<{ change: Change }>('keepChange', { path: { id } })
-      r.data.value = { change: a.change, parts }
+      r.data.value = { ...d, change: a.change }
       reviewed(slug)
       setSaid(w.kept)
     } catch (e) {
@@ -566,6 +645,11 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           </a>
         </p>
       ) : null}
+      {change.agentReview ? (
+        <p class="agent-review" data-agent-review="">
+          <AgentReview review={change.agentReview} />
+        </p>
+      ) : null}
       {change.comment ? (
         <p class="note undone-why">
           {w.undoneWhy(change.comment)}
@@ -591,13 +675,13 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
             {w.undo}
           </Button>
-          <p class="hint">{w.keepHint}</p>
+          <p class="hint">{byAgent ? w.keepHintAgent : w.keepHint}</p>
         </div>
       ) : null}
       <section class="card pad" aria-labelledby="parts-title">
         <SectionHead id="parts-title" title={w.partsTitle} meta={w.parts(parts.length)} />
         {parts.map((p) => (
-          <PartView key={p.part} slug={slug} p={p} />
+          <PartView key={p.part} slug={slug} p={p} entries={d.sourceEntries} />
         ))}
       </section>
       {curator ? (

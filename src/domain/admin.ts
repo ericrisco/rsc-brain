@@ -4,8 +4,16 @@
 import type { Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
-import type { Row } from '../db/db.ts'
-import { type MailSettings, mailSettings, sealPassword, send, storeMail } from '../mail/mail.ts'
+import type { Db, Row } from '../db/db.ts'
+import {
+  type Letter,
+  type MailSettings,
+  mailSettings,
+  sealPassword,
+  send,
+  sendAll,
+  storeMail,
+} from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
@@ -159,6 +167,21 @@ export async function updateAccount(
   })
 }
 
+// Its connections end first, and then the keys, those of the connections too: the order of endGrant.
+async function endKeys(db: Db, id: string, now: Date): Promise<number> {
+  await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
+    id,
+    now,
+  ])
+  const keys = await db.query(
+    `UPDATE credentials SET revoked_at = $2
+      WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
+      RETURNING id`,
+    [id, now],
+  )
+  return keys.length
+}
+
 // Removing a person or a service account closes its sessions and revokes its tokens, connections and
 // keys at once (and the short keys its main keys minted). What it wrote stays, signed with its name and
 // «former member». Brains it was the last curator of are named, so the administration names another.
@@ -176,23 +199,18 @@ export async function removeAccount(ctx: Ctx, id: string) {
         WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.id FOR UPDATE OF b`,
       [id],
     )
-    const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
+    // Its row, not its id: a connection of its being refreshed may still make its key, which names the account, and is then
+    // ended here with the rest. Waiting for each other, one of the two would fail.
+    const a = await db.one<Row>(
+      "SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
+      [id],
+    )
     if (!a) throw notFound('account')
     if (a.status === 'removed') return { removed: true, keysRevoked: 0, brainsWithoutCurator: [] }
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
-    const keys = await db.query(
-      `UPDATE credentials SET revoked_at = $2
-        WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
-        RETURNING id`,
-      [id, now],
-    )
-    // Its connections end too.
-    await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
-      id,
-      now,
-    ])
+    const keys = await endKeys(db, id, now)
     const orphan = await db.query(
       `SELECT b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id AND m.account_id = $1 AND m.role = 'curator'
         WHERE NOT EXISTS (SELECT 1 FROM memberships o JOIN accounts x ON x.id = o.account_id
@@ -200,24 +218,29 @@ export async function removeAccount(ctx: Ctx, id: string) {
         ORDER BY b.slug`,
       [id],
     )
-    await ok({ ...ctx, db }, 'account.remove', null, id, `${keys.length} key(s) revoked`)
+    await ok({ ...ctx, db }, 'account.remove', null, id, `${keys} key(s) revoked`)
     return {
       removed: true,
-      keysRevoked: keys.length,
+      keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
     }
   })
 }
 
-// Reactivating gives the account back its memberships; its old keys stay revoked.
+// Reactivating gives the account back its memberships; its old keys stay revoked, also one that was being made while the
+// account was removed and that the removal could not see.
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
-  const r = await ctx.db.one(
-    "UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1 AND kind <> 'author' RETURNING id",
-    [id],
-  )
-  if (!r) throw notFound('account')
-  await ok(ctx, 'account.restore', null, id)
+  await ctx.db.tx(async (db) => {
+    const a = await db.one<Row>(
+      "SELECT status FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
+      [id],
+    )
+    if (!a) throw notFound('account')
+    if (a.status === 'removed') await endKeys(db, id, ctx.clock())
+    await db.query("UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1", [id])
+    await ok({ ...ctx, db }, 'account.restore', null, id)
+  })
   return { restored: true }
 }
 
@@ -261,16 +284,20 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   adminOnly(ctx)
   const b = await ctx.db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
   if (!b) throw brainNotFound()
-  const joined = await ctx.db.tx((db) => joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration'))
-  if (joined) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, b.id), {
-      kind: 'admin.joined',
-      brainId: b.id,
-      subject: `The administration joined "${slug}"`,
-      text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
-    })
-  }
-  return { joined, role: (await memberRole(ctx.db, b.id, ctx.who.accountId)) as Role }
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
+    const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
+    const letters = joined
+      ? await notify(db, ctx.clock, await curatorsOf(db, b.id), {
+          kind: 'admin.joined',
+          brainId: b.id,
+          subject: `The administration joined "${slug}"`,
+          text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
+        })
+      : []
+    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role, letters }
+  })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
 }
 
 // The settings of the installation, as the administration reads and saves them: each field compared on
@@ -425,23 +452,31 @@ export async function createService(
       }
       const b = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
       if (!b) throw brainNotFound()
-      await addMember(db, b.id, id, role, ctx.clock())
-      await ok({ ...ctx, db }, 'member.add', b.id, id, `none -> ${role}, by the administration`)
       added.push({ brainId: b.id, slug, role })
+    }
+    // A brain takes a member in the order of the ids, as whoever takes several of them.
+    added.sort((x, y) => (x.brainId < y.brainId ? -1 : 1))
+    for (const b of added) {
+      await addMember(db, b.brainId, id, b.role, ctx.clock())
+      await ok({ ...ctx, db }, 'member.add', b.brainId, id, `none -> ${b.role}, by the administration`)
     }
     const key = await mintMainKey(db, ctx.clock, { accountId: id, name: 'main' })
     await ok({ ...ctx, db }, 'service.create', null, id, name.trim())
     await ok({ ...ctx, db }, 'key.main.create', null, key.id, id)
-    return { id, key, added, name: name.trim() }
+    const letters: Letter[] = []
+    for (const a of added) {
+      letters.push(
+        ...(await notify(db, ctx.clock, await curatorsOf(db, a.brainId), {
+          kind: 'service.added',
+          brainId: a.brainId,
+          subject: `A service account joined "${a.slug}"`,
+          text: `The administration (${ctx.who.name}) added the service account "${name.trim()}" to "${a.slug}" as ${a.role}.`,
+        })),
+      )
+    }
+    return { id, key, letters }
   })
-  for (const a of made.added) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, a.brainId), {
-      kind: 'service.added',
-      brainId: a.brainId,
-      subject: `A service account joined "${a.slug}"`,
-      text: `The administration (${ctx.who.name}) added the service account "${made.name}" to "${a.slug}" as ${a.role}.`,
-    })
-  }
+  await sendAll(ctx.db, ctx.clock, ctx.mail, made.letters)
   return { id: made.id, key: made.key }
 }
 
@@ -689,9 +724,11 @@ export async function setMail(
 
 export async function deleteMail(ctx: Ctx) {
   adminOnly(ctx)
-  await storeMail(ctx.db, null)
-  await ok(ctx, 'settings.mail', null, 'mail', 'removed')
-  return mailView(ctx.db)
+  return ctx.db.tx(async (db) => {
+    await storeMail(db, null)
+    await ok({ ...ctx, db }, 'settings.mail', null, 'mail', 'removed')
+    return mailView(db)
+  })
 }
 
 // A test mail to the administrator who asks, to check the settings.

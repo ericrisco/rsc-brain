@@ -2355,9 +2355,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'GET /v1/brains/{slug}/pages/{address}': {
     screen: 'page',
     run: (c) =>
-      inWiki(c, (w) => {
+      inWiki(c, (w, curator) => {
         const seeded = c.s.seeded ? G.seededReading(wikiData(c, w), c.params.address as string) : null
-        return seeded ?? readPage(w, c.params.address as string, c.query)
+        return seeded ?? readPage(w, c.params.address as string, c.query, curator)
       }),
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
@@ -2767,7 +2767,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           title: r.title,
           summary: r.summary,
           snippet: r.body.slice(0, 160),
-          unreviewed: W.isUnreviewed(live, r.address),
+          ...W.marksOf(live, r.address),
         }
       })
       const pages =
@@ -2787,6 +2787,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
                 snippet: p.snippet,
                 ...words,
                 ...('unreviewed' in p && p.unreviewed ? { unreviewed: true } : {}),
+                ...('reviewedByAgent' in p && p.reviewedByAgent ? { reviewedByAgent: true } : {}),
                 at: AT,
               }))
       // Journal entries of each brain asked, as the server mixes them in.

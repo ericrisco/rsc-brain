@@ -235,3 +235,116 @@ test('Keep, the Protected switch and the mode: a protected page and an ask-first
   const waits = await propose(request, 'Greeting', [create('intros/greeting')])
   expect([waits.status, waits.undo, waits.held[0]?.reason]).toEqual(['held', null, 'ask_first'])
 })
+
+// Spec rsc-brain-agent-review: another account's key, let write to the wiki by the curator, keeps the change over MCP.
+test('an agent of another account keeps a change over MCP; the web says it was an agent, and a curator undoes it', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const back = await page.request.put(`/v1/brains/${SLUG}/wiki/settings`, {
+    headers: WEB,
+    data: { writeMode: 'auto' },
+  })
+  expect(back.status()).toBe(200)
+  const change = (await propose(request, 'Endings', [create('outros/endings')])).undo as string
+  const made = await page.request.post('/v1/admin/services', {
+    headers: WEB,
+    data: { name: 'Hermes', brains: [{ slug: SLUG, role: 'contributor' }] },
+  })
+  expect(made.status(), await made.text()).toBe(201)
+  const { key } = (await made.json()) as { key: { id: string; secret: string } }
+  let id = 0
+  const tool = async (name: string, args: Record<string, unknown>) => {
+    id += 1
+    const r = await request.post('/mcp', {
+      headers: {
+        authorization: `Bearer ${key.secret}`,
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': name,
+      },
+      data: {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name,
+          arguments: args,
+          _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' },
+        },
+      },
+    })
+    const { result } = (await r.json()) as { result: { isError: boolean; content: Array<{ text: string }> } }
+    return { failed: result.isError, text: result.content[0]?.text ?? '' }
+  }
+  const reason = 'The learning it cites says so.'
+  // Without the permission it neither reads the tray nor keeps.
+  const refused = await tool('brain_keep', { id: change, fingerprint: 'x', reason })
+  expect([refused.failed, refused.text.startsWith('web_only')]).toEqual([true, true])
+  const given = await page.request.put(`/v1/brains/${SLUG}/wiki/writers/${key.id}`, { headers: WEB })
+  expect(given.status(), await given.text()).toBe(200)
+  const read = JSON.parse((await tool('brain_changes', { id: change })).text) as { fingerprint: string }
+  const kept = await tool('brain_keep', { id: change, fingerprint: read.fingerprint, reason })
+  expect(kept.failed, kept.text).toBe(false)
+  // The page and the tray say which agent and why, never «Unreviewed».
+  await page.goto(`/b/${SLUG}/pages/outros/endings`)
+  await expect(page.locator('.page-meta [data-mark="reviewed-by-agent"]')).toHaveText(
+    'Reviewed by the agent Hermes',
+  )
+  await expect(page.locator('[data-mark="unreviewed"]')).toHaveCount(0)
+  await expect(page.locator('[data-agent-review]')).toContainText(reason)
+  await shot(page, 'page-reviewed-by-agent')
+  await page.goto(`${LIST}?state=kept_by_agent`)
+  await expect(page.locator('[data-review-list] > li')).toHaveCount(1)
+  await page.goto(`${LIST}?state=kept`)
+  await expect(page.locator('[data-review-list]')).not.toContainText('Endings')
+  // The activity names the agent and its key.
+  await page.goto(`/b/${SLUG}/activity`)
+  await expect(page.locator('main')).toContainText('reviewed as an agent, and kept: Endings')
+  // A curator undoes it as any other change.
+  await page.goto(`${LIST}/${change}`)
+  await page.getByRole('button', { name: 'Undo…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Undo this change' })
+  await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByText('Undone: 1 page back as they were.')).toBeVisible()
+})
+
+// Spec rsc-brain-agent-review, CA4: what a person (or an agent) keeps is all there to read, not only the body.
+test('a change of only the title, or only the sources, shows it, in the web and to a program', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  await propose(request, 'Fields', [create('fields/one')])
+  const title = await propose(request, 'Only the title', [
+    { op: 'edit', address: 'fields/one', baseRevision: 1, title: 'A better name', reason: 'Clearer.' },
+  ])
+  const sources = await propose(request, 'Only the sources', [
+    {
+      op: 'edit',
+      address: 'fields/one',
+      baseRevision: 2,
+      sources: [{ url: 'https://example.test/report', title: 'The report' }],
+      reason: 'It is where it comes from.',
+    },
+  ])
+  const field = (name: string) => page.locator(`[data-part="0"] [data-field="${name}"]`)
+  await page.goto(`${LIST}/${title.undo}`)
+  await expect(field('title').locator('ins').last()).toContainText('better name')
+  await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)
+  await page.goto(`${LIST}/${sources.undo}`)
+  await expect(field('sources').locator('del')).toContainText('Short intros keep viewers')
+  await expect(field('sources').locator('ins')).toContainText('The report (https://example.test/report)')
+  await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)
+  await shot(page, 'change-only-sources')
+  const read = (await (await page.request.get(`/v1/wiki/changes/${title.undo}`)).json()) as {
+    parts: Array<{ diff: string; fields: unknown[] }>
+  }
+  expect([read.parts[0]?.diff, read.parts[0]?.fields]).toEqual([
+    '',
+    [{ field: 'title', before: 'Page fields/one', after: 'A better name' }],
+  ])
+})

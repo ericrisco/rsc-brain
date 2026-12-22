@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, test } from 'node:test'
 import { SAFE_URL as SERVER_SAFE_URL } from '../../src/core/urls.ts'
 import { SEARCH_TYPES } from '../../src/domain/search.ts'
+import { byKeyLabel, writtenLabel } from '../../src/domain/wiki/labels.ts'
 import {
   clientsOf,
   describeEvent,
@@ -40,6 +41,74 @@ const ev = (kind: string, o: Partial<LiveEvent> = {}): LiveEvent => ({
 })
 
 describe('activity in words', () => {
+  it('a label can hold anything a person chose as a name or a title: it is said, never an error', () => {
+    const quoted = 'Kept by Ann with the key "\\q": Hooks'
+    for (const label of [
+      quoted,
+      'Kept by A with the key "\\q": b with the key "k": Hooks',
+      'Kept by A with the key "\\u12": Hooks',
+      'Kept by A with the key "\t": Hooks',
+      'Direct constructor: Hooks',
+      'Direct valueof: Hooks',
+      'Direct status → constructor: Hooks',
+      'Undone: ',
+      '',
+    ])
+      for (const kind of ['wiki.changed', 'entry.changed', 'proposal.decided', 'constructor', 'read']) {
+        const said = describeEvent(ev(kind, { target: { id: 'x', label } }))
+        assert.equal(typeof said.did, 'string', `${kind}: ${label}`)
+        assert.ok(said.what === null || typeof said.what === 'string', `${kind}: ${label}`)
+      }
+    const said = describeEvent(ev('wiki.changed', { target: { id: 'x', label: quoted } }))
+    assert.match(String(said.what), /Hooks/)
+  })
+
+  it('reads back the key and the title of any label, whatever the names hold, and still in 200 characters', () => {
+    const names = [
+      'ci',
+      'Ana agent',
+      'My laptop: home',
+      'a": b',
+      'x with the key "k": y',
+      '"',
+      '\\',
+      '"'.repeat(80),
+      ':'.repeat(80),
+      '🙂'.repeat(40),
+      'line\nbreak',
+      '…',
+      'constructor',
+    ]
+    const titles = ['Prices', 'Prices: 2027', 'by "x": y', 'with the key "z": t']
+    for (const owner of names)
+      for (const key of names)
+        for (const title of titles) {
+          const said = (label: string) => {
+            assert.ok(label.length < 180, label)
+            return describeEvent(ev('wiki.changed', { target: { id: 'x', label: label.slice(0, 200) } }))
+          }
+          const kept = said(byKeyLabel('Kept', { owner, key }, title))
+          assert.equal(kept.did, 'reviewed as an agent, and kept:')
+          const m = /^(.*) \(with the key (.*)\)$/s.exec(String(kept.what))
+          assert.equal(m?.[1], title, `${owner} / ${key}`)
+          assert.ok(key === m?.[2] || key.startsWith(String(m?.[2]).replace(/…$/, '')), key)
+          for (const verb of ['Approved', 'Partly approved'] as const)
+            assert.equal(said(byKeyLabel(verb, { owner, key }, title)).what, title, `${owner} / ${key}`)
+          assert.equal(said(writtenLabel(key, title)).what, title, key)
+        }
+  })
+
+  it('a label of before v0.10, with the names bare: read when there is one way to, else shown whole', () => {
+    const what = (label: string) => describeEvent(ev('wiki.changed', { target: { id: 'x', label } })).what
+    assert.equal(what('Written directly by Ana agent: Prices'), 'Prices')
+    assert.equal(what('Approved by Ana with the key Ana agent: Prices'), 'Prices')
+    assert.equal(what('Written directly by My laptop: home: Prices'), 'My laptop: home: Prices')
+    assert.equal(
+      what('Approved by Ana with the key My laptop: home: Prices'),
+      'Ana with the key My laptop: home: Prices',
+    )
+  })
+
   it('says who did what, with the client as a person says it', () => {
     assert.deepEqual(describeEvent(ev('entry.saved')), {
       who: 'Ana',
@@ -76,6 +145,23 @@ describe('activity in words', () => {
       ['decided a proposal: partially approved', 'with the key Ana_agent'],
     )
     assert.equal(describeEvent(ev('wiki.changed')).did, 'applied to the wiki:')
+    // Spec rsc-brain-agent-review: a key kept a change; it says it was an agent, and with which key.
+    const kept = describeEvent(
+      ev('wiki.changed', {
+        target: { id: 'p', label: 'Kept by Ana with the key "Ana_agent": Prices: 2027' },
+      }),
+    )
+    assert.deepEqual(
+      [kept.did, kept.what],
+      ['reviewed as an agent, and kept:', 'Prices: 2027 (with the key Ana_agent)'],
+    )
+    const named = 'Claude: "home" \\ laptop: 2'
+    const colon = describeEvent(
+      ev('wiki.changed', {
+        target: { id: 'p', label: `Kept by Ana with the key ${JSON.stringify(named)}: Prices: 2027` },
+      }),
+    )
+    assert.equal(colon.what, `Prices: 2027 (with the key ${named})`)
     assert.equal(describeEvent(ev('wiki.changed', { target: null })).did, 'changed the wiki')
     // The installation itself (a session closed for being idle).
     assert.equal(describeEvent(ev('session.closed', { who: null, client: null })).who, 'rsc-brain')

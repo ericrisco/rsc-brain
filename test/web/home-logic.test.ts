@@ -70,7 +70,8 @@ describe('when something last happened', () => {
     assert.equal(ago('2026-10-30T09:00:00Z', now), '3 h ago')
     assert.equal(ago('2026-10-29T09:00:00Z', now), 'yesterday')
     assert.equal(ago('2026-10-25T12:00:00Z', now), '5 days ago')
-    assert.equal(ago('2026-08-01T12:00:00Z', now), '1 Aug 2026')
+    // A day is the one of whoever reads it, in any time zone.
+    assert.equal(ago(new Date(2026, 7, 1, 12).toISOString(), now), '1 Aug 2026')
     // A clock a little ahead on the server is still "just now".
     assert.equal(ago('2026-10-30T12:00:20Z', now), 'just now')
   })

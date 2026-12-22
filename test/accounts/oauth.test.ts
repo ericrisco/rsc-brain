@@ -433,6 +433,24 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     assert.equal(unregistered.headers.get('location'), null)
   })
 
+  it('a try by another client, or for another resource, uses the code up too', async () => {
+    const redirect = 'http://127.0.0.1:43124/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const other = String((await register(redirect)).body.client_id)
+    const verifier = randomBytes(40).toString('base64url')
+    for (const [wrong, error] of [
+      [{ client_id: other }, 'invalid_grant'],
+      [{ resource: 'https://elsewhere.example.com/mcp' }, 'invalid_target'],
+    ] as Array<[Record<string, string>, string]>) {
+      const { code } = await consent(client, redirect, verifier, { brains: ['alpha'], perm: 'read' })
+      const right = { code, code_verifier: verifier, redirect_uri: redirect, client_id: client }
+      const refused = await exchange({ ...right, ...wrong })
+      assert.deepEqual([refused.status, refused.json().error], [400, error], refused.text)
+      const again = await exchange(right)
+      assert.deepEqual([again.status, again.json().error], [400, 'invalid_grant'], `after ${error}`)
+    }
+  })
+
   it('CA28: the consent page shows the domain it goes back to, beside the declared name', async () => {
     const redirect = 'https://evil.example/cb'
     const client = String((await register(redirect, 'Claude')).body.client_id)

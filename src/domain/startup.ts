@@ -10,6 +10,7 @@ import { words } from './entries.ts'
 import { lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
 import { neighboursOf } from './search.ts'
 import { track } from './trail.ts'
+import { isReviewedByAgent } from './wiki/agent-reviews.ts'
 import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
 
@@ -31,6 +32,8 @@ export type ContextItem = {
   address?: string
   // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
   unreviewed?: boolean
+  // And an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 type Item = { id: string; block: string; lines?: string[]; about?: Omit<ContextItem, 'section'> }
 type Section = { name: string; title?: string; items: Item[] }
@@ -54,7 +57,8 @@ function block(r: Row, brainSlug: string): Item {
 function pageBlock(r: Row, brainSlug: string, via?: string): Item {
   const how = via ? ` via="${attr(via)}"` : ''
   const unreviewed = r.reviewed_revision != null && Number(r.revision) > Number(r.reviewed_revision)
-  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${unreviewed ? ' reviewed=no' : ''}${how}>>>`
+  const byAgent = isReviewedByAgent(r)
+  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${byAgent ? ' reviewed=agent' : unreviewed ? ' reviewed=no' : ''}${how}>>>`
   const summary = String(r.summary) ? `\n${neutralize(String(r.summary))}` : ''
   const body = `${neutralize(String(r.title))}${summary}\n\n${neutralize(String(r.body))}`
   return {
@@ -67,6 +71,7 @@ function pageBlock(r: Row, brainSlug: string, via?: string): Item {
       title: String(r.title),
       address: String(r.address),
       ...(unreviewed ? { unreviewed: true } : {}),
+      ...(byAgent ? { reviewedByAgent: true } : {}),
     },
   }
 }
@@ -321,7 +326,7 @@ export async function startContext(
   const text = parts.join('')
   // A service's main key may name the job it asks for (Factory, spec F1), so its request joins that trail.
   const ref = ctx.who.credential.kind === 'main' && o.ref ? o.ref.slice(0, 200) : null
-  await track(ctx.root ?? ctx.db, ctx, {
+  await track(ctx.db, ctx, {
     brainId: brain.id,
     kind: 'context',
     query: o.task ?? null,

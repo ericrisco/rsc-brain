@@ -5,9 +5,10 @@ import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
-import { newReset } from '../../src/domain/login.ts'
-import { skipPg } from '../helpers/pg.ts'
-import { type World, world } from '../helpers/world.ts'
+import { disableTotp, newReset, startTotp } from '../../src/domain/login.ts'
+import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
+import { principalOfSession } from '../helpers/principal.ts'
+import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
 const PW = 'correct horse battery staple'
@@ -308,16 +309,210 @@ describe('signing in', { skip: skipPg }, () => {
     assert.deepEqual(await seq('ghost@example.com'), await seq(real))
   })
 
-  it('review: replacing a second factor needs its current code', async () => {
+  it('review: replacing a second factor needs its current code, and uses it', async () => {
     const gus = await w.person('Gus')
+    await setPassword(gus.id)
     const web = await w.web(gus.id)
     const s1 = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
     await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(s1, stepOf(w.now)) })
     const swap = await w.callWeb(web, 'POST', '/v1/me/totp')
     assert.equal(swap.status, 400)
     w.advance(30_000)
-    const ok = await w.callWeb(web, 'POST', '/v1/me/totp', { code: totpAt(s1, stepOf(w.now)) })
+    const code = totpAt(s1, stepOf(w.now))
+    const ok = await w.callWeb(web, 'POST', '/v1/me/totp', { code })
     assert.equal(ok.status, 200, ok.text)
+    // The first one is still on until the new one is confirmed: that code does not open it again.
+    const again = await w.callWeb(web, 'POST', '/v1/me/totp', { code })
+    assert.equal(again.status, 400, again.text)
+    const signIn = await login(await emailOf(gus.id), PW, { code })
+    assert.deepEqual([signIn.status, signIn.body.error?.code], [401, 'bad_code'])
+    await w.db.query('DELETE FROM login_brakes')
+    // Nor does it start another when it signed somebody in after it was checked and before it was used.
+    w.advance(30_000)
+    const step = stepOf(w.now)
+    const pending = async () =>
+      (await w.db.one('SELECT totp_pending FROM accounts WHERE id = $1', [gus.id]))?.totp_pending
+    const was = await pending()
+    const meanwhile = () =>
+      w.db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [gus.id, step])
+    const db = {
+      ...w.db,
+      one: async (sql: string, params?: unknown[]) => {
+        if (/SET totp_pending/.test(sql)) await meanwhile()
+        return w.db.one(sql, params)
+      },
+      tx: async (fn: Parameters<typeof w.db.tx>[0]) => {
+        await meanwhile()
+        return w.db.tx(fn)
+      },
+    } as typeof w.db
+    const who = await principalOfSession(w, web)
+    await assert.rejects(
+      startTotp({ db, clock: w.clock, who }, TEST_SECRET, totpAt(s1, step)),
+      /The code was already used/,
+    )
+    assert.equal(await pending(), was)
+    // Nor does it turn it off.
+    await w.db.query('UPDATE accounts SET totp_last_step = NULL WHERE id = $1', [gus.id])
+    await assert.rejects(
+      disableTotp({ db, clock: w.clock, who }, TEST_SECRET, totpAt(s1, step)),
+      /The code was already used/,
+    )
+    const on = await w.db.one('SELECT totp_secret IS NOT NULL AS on FROM accounts WHERE id = $1', [gus.id])
+    assert.equal(on?.on, true)
+  })
+
+  it('what could not be done does not use up the code of the second factor; what was done does, for good', async () => {
+    const eve = await w.person('Eve', { isAdmin: true })
+    await setPassword(eve.id)
+    const email = await emailOf(eve.id)
+    const web = await w.web(eve.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const next = () => {
+      w.advance(60_000)
+      return totpAt(secret, stepOf(w.clock()))
+    }
+    assert.equal((await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: next() })).status, 200)
+    const NEW = 'a second long password'
+    const steps: Array<[string, (code: string) => Promise<{ status: number; text: string }>]> = [
+      ['auth.signin', (code) => login(email, PW, { code })],
+      [
+        'auth.password_change',
+        (code) => w.callWeb(web, 'POST', '/v1/me/password', { current: PW, next: NEW, code }),
+      ],
+      [
+        'installation_key.download',
+        (code) => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: NEW, code }),
+      ],
+    ]
+    for (const [action, send] of steps) {
+      const code = next()
+      const failed = await withoutAudit(w.db, action, () => send(code))
+      assert.equal(failed.status, 500, `${action}: ${failed.text}`)
+      const again = await send(code)
+      assert.ok(again.status < 300, `${action}: ${again.status} ${again.text}`)
+      // Used now: never again, neither here nor to sign in.
+      const used = await login(email, action === 'auth.signin' ? PW : NEW, { code })
+      assert.deepEqual([used.status, used.body.error?.code], [401, 'bad_code'], action)
+    }
+  })
+
+  it('a right password and code that we could not use are no failure; a wrong one is, whatever else fails', async () => {
+    const liv = await w.person('Liv', { isAdmin: true })
+    await setPassword(liv.id)
+    const email = await emailOf(liv.id)
+    const web = await w.web(liv.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const code = () => totpAt(secret, stepOf(w.clock()))
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: code() })
+    w.advance(60_000)
+    const failures = async () =>
+      Number((await w.db.one('SELECT failures FROM login_brakes WHERE email = $1', [email]))?.failures ?? 0)
+    const broken = <T>(fn: () => Promise<T>) => withoutAudit(w.db, 'auth.signin', fn)
+    const wrong = () => login(email, PW, { code: '000000' })
+
+    // Somebody else failed four times: what goes wrong on our side neither adds to that nor forgets it.
+    for (let i = 0; i < 4; i++) assert.equal((await wrong()).status, 401)
+    for (let i = 0; i < 6; i++)
+      assert.equal((await broken(() => login(email, PW, { code: code() }))).status, 500)
+    assert.equal(await failures(), 4)
+    // The same inside the web, where the code is asked again.
+    const key = () => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: PW, code: code() })
+    assert.equal((await withoutAudit(w.db, 'installation_key.download', key)).status, 500)
+    assert.equal(await failures(), 4)
+    // A wrong one counts while the rest fails, and makes them wait.
+    assert.equal((await broken(wrong)).status, 429)
+    assert.equal((await login(email, PW, { code: code() })).status, 429)
+    // After the wait, one that fails on our side does not start another.
+    w.advance(61_000)
+    assert.equal((await broken(() => login(email, PW, { code: code() }))).status, 500)
+    assert.equal(await failures(), 5)
+    // Nor does the password before its code.
+    assert.equal((await login(email, PW)).body.error?.code, 'code_required')
+    const right = code()
+    assert.equal((await login(email, PW, { code: right })).status, 200)
+    assert.equal(await failures(), 0)
+    // A code already used is a wrong one.
+    assert.equal((await login(email, PW, { code: right })).body.error?.code, 'bad_code')
+    assert.equal(await failures(), 1)
+  })
+
+  // Two requests read that the code was not used yet; the other one uses it first. Held there, and not by luck.
+  it('a code another request used first: refused, counted, and nothing changed', async () => {
+    const max = await w.person('Max', { isAdmin: true })
+    await setPassword(max.id)
+    const email = await emailOf(max.id)
+    const web = await w.web(max.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    type Send = (code: string) => Promise<{ status: number; body: { error?: { code?: string } } }>
+    const ways: Array<[string, Send, number, string]> = [
+      ['sign in', (code) => login(email, PW, { code }), 401, 'bad_code'],
+      [
+        'password',
+        (code) =>
+          w.callWeb(web, 'POST', '/v1/me/password', { current: PW, next: 'a second long password', code }),
+        400,
+        'invalid_request',
+      ],
+      [
+        'the key',
+        (code) => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: PW, code }),
+        401,
+        'reauth_failed',
+      ],
+    ]
+    const state = () =>
+      w.db.one(
+        `SELECT password_hash, (SELECT count(*)::int FROM credentials c WHERE c.account_id = a.id) AS keys,
+           (SELECT count(*)::int FROM audit WHERE actor_id = a.id AND outcome = 'ok') AS done FROM accounts a WHERE id = $1`,
+        [max.id],
+      )
+    for (const [what, send, status, code] of ways) {
+      w.advance(60_000)
+      await w.db.query('DELETE FROM login_brakes')
+      const was = await state()
+      let going: ReturnType<Send> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [max.id])
+        const step = stepOf(w.clock())
+        going = outside(() => send(totpAt(secret, step)))
+        // Until it waits for the account, with its code found right.
+        for (let i = 0; ; i++) {
+          const waits = await db.one(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE accounts SET totp_last_step%'",
+          )
+          if (waits) break
+          assert.ok(i < 400, `${what} never got there`)
+          await new Promise((r) => setTimeout(r, 25))
+          await db.query('SELECT pg_stat_clear_snapshot()')
+        }
+        await db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [max.id, step])
+      })
+      const r = await (going as ReturnType<Send>)
+      assert.deepEqual([r.status, r.body.error?.code], [status, code], what)
+      assert.deepEqual(await state(), was, what)
+      const counted = await w.db.one('SELECT failures FROM login_brakes WHERE email = $1', [email])
+      assert.equal(counted?.failures, 1, what)
+    }
+  })
+
+  it('one code opens one session, however many send it at once', async () => {
+    const ivy = await w.person('Ivy')
+    await setPassword(ivy.id)
+    const email = await emailOf(ivy.id)
+    const web = await w.web(ivy.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    w.advance(60_000)
+    const code = totpAt(secret, stepOf(w.clock()))
+    const all = await Promise.all([1, 2, 3, 4].map(() => login(email, PW, { code })))
+    assert.deepEqual(all.map((r) => r.status).sort(), [200, 401, 401, 401])
+    const open = await w.db.one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM credentials WHERE account_id = $1 AND kind = 'web' AND id NOT IN (SELECT id FROM credentials WHERE account_id = $1 AND kind = 'web' ORDER BY created_at LIMIT 1)",
+      [ivy.id],
+    )
+    assert.equal(open?.n, 1)
   })
 
   it('review: wrong codes from the profile take turns at the same brake as signing in', async () => {
@@ -372,5 +567,51 @@ describe('signing in', { skip: skipPg }, () => {
       hal.id,
     ])
     assert.equal(row?.detail, 'from 198.51.100.4')
+  })
+
+  // A double click on «Turn on» (closing security pass): both requests check the code before either saves it.
+  it('the second factor confirmed twice at once is on, and both say so; one started again meanwhile is not', async () => {
+    const zoe = await w.person('Zoe')
+    const web = await w.web(zoe.id)
+    const start = async () => String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const confirm = (secret: string) =>
+      w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    const stored = () =>
+      w.db.one('SELECT totp_secret AS on, totp_pending AS pending FROM accounts WHERE id = $1', [zoe.id])
+    // Whoever holds the account lets both read, and neither save, until it ends.
+    const held = async <T>(sql: string, send: () => Promise<T>, p: unknown[] = []): Promise<T> => {
+      let going: Promise<T> | undefined
+      await w.db.tx(async (tx) => {
+        await tx.query(sql, [zoe.id, ...p])
+        going = outside(send)
+        going.catch(() => {})
+        await new Promise((r) => setTimeout(r, 300))
+      })
+      return going as Promise<T>
+    }
+    const lock = 'SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE'
+    const secret = await start()
+    const both = await held(lock, () => Promise.all([confirm(secret), confirm(secret)]))
+    assert.deepEqual(
+      both.map((r) => [r.status, r.body]),
+      Array(2).fill([200, { enabled: true }]),
+    )
+    const now = await stored()
+    assert.ok(now?.on, 'the second factor is on')
+    assert.equal(now?.pending, null)
+    const lines = await w.db.one(
+      "SELECT count(*)::int AS n FROM audit WHERE action = 'auth.totp_on' AND actor_id = $1",
+      [zoe.id],
+    )
+    assert.equal(lines?.n, 1)
+
+    // Set up again: another code was asked for before this one was saved, so this one turns nothing on.
+    await w.db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [zoe.id])
+    const first = await start()
+    const late = await held('UPDATE accounts SET totp_pending = $2 WHERE id = $1', () => confirm(first), [
+      now?.on,
+    ])
+    assert.deepEqual([late.status, late.body.error?.code], [400, 'invalid_request'], late.text)
+    assert.deepEqual({ ...(await stored()) }, { on: null, pending: now?.on })
   })
 })

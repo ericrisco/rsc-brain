@@ -19,7 +19,7 @@ import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { recordUpdate } from '../../src/ops/backup/backup.ts'
 import type { ReleaseChecker } from '../../src/ops/releases.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, withoutAudit } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const PW = 'correct horse battery staple'
@@ -162,6 +162,14 @@ describe('updating from the web: the request and the screen (rsc-updates B3)', {
     )
     assert.equal(line?.actor_id, ada.id)
     assert.doesNotMatch(String(line?.detail), new RegExp(PW))
+  })
+
+  it('the mark is left: asked for is asked for, though its line of the audit cannot be written', async () => {
+    await clean()
+    await updaterSays()
+    const r = await withoutAudit(w.db, 'update.request', () => asked(adaWeb))
+    assert.equal(r.status, 202, r.text)
+    assert.deepEqual(await marks(), ['request'])
   })
 
   it('whatever else the request carries is ignored: the mark stays empty and nothing else is made', async () => {

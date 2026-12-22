@@ -103,9 +103,16 @@ export async function world(
     // Every brain made in this world asks first (spec learning-memory A4): proposals wait for a person, as in v0.7.15.
     // For the suites that test deciding on proposals; the apply-at-once path has its own (test/wiki/auto-apply.test.ts).
     askFirst?: boolean
+    // Fills the database before it is migrated: the tests of an update start from what an older version left.
+    from?: (db: TestDb['db']) => Promise<void>
+    // The connections of the server's pool (4 in the tests; 10 in an installation).
+    pool?: number
+    // The database the server is given, when a test puts something in front of it.
+    serve?: (db: TestDb['db'], url: string) => TestDb['db']
   } = {},
 ): Promise<World> {
-  const t = await freshDatabase()
+  const t = await freshDatabase(o.pool ? { max: o.pool } : {})
+  await o.from?.(t.db)
   await migrate(t.db)
   if (o.askFirst)
     await t.db.query(`
@@ -138,7 +145,7 @@ export async function world(
   w.copies = copies
   const server: Server = createServer(
     createHandler({
-      db: t.db,
+      db: o.serve ? o.serve(t.db, t.url) : t.db,
       clock: w.clock,
       meaning: o.meaning ?? {},
       secret: o.secret ?? TEST_SECRET,

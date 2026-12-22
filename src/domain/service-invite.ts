@@ -7,12 +7,21 @@
 // alone. Its invitation mails have an hourly quota (invite-quota.ts).
 import { type Role, rank } from '../auth/can.ts'
 import { brainNotFound, denied, invalid } from '../core/errors.ts'
+import { afterwards } from '../db/db.ts'
+import { sendAll } from '../mail/mail.ts'
 import { serviceMainKey } from './access.ts'
 import { raiseMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { emailOf } from './guards.ts'
-import type { Grant, Takeover } from './invitations.ts'
-import { INVITATION_LOCK, sendInvitation, storeInvitation, takeOver } from './invitations.ts'
+import type { Grant, InvitationMail, Takeover } from './invitations.ts'
+import {
+  brainLines,
+  INVITATION_LOCK,
+  invitationMail,
+  sendInvitation,
+  storeInvitation,
+  takeOver,
+} from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
 import { curatorsOf, notify } from './notices.ts'
 
@@ -72,7 +81,7 @@ export async function serviceInvite(
   const sorted = [...people].sort((x, y) => x.email.localeCompare(y.email))
   type Out = ServiceInvited & {
     role: Role
-    mail?: { token: string; grants: Grant[]; isAdmin: boolean; id: string; expiresAt: Date }
+    mail?: { token: string; id: string; expiresAt: Date; written: InvitationMail; lines: string[] }
     takeover?: Takeover
   }
   const made = await ctx.db.tx(async (db) => {
@@ -134,10 +143,16 @@ export async function serviceInvite(
           ? {
               mail: {
                 token: stored.token,
-                grants: stored.grants,
-                isAdmin: stored.isAdmin,
                 id: stored.id,
                 expiresAt: stored.expiresAt,
+                written: await invitationMail(db, {
+                  email: p.email,
+                  token: stored.token,
+                  by: ctx.who.name,
+                  grants: stored.grants,
+                  isAdmin: stored.isAdmin,
+                }),
+                lines: await brainLines(db, stored.takeover?.add ?? []),
               },
             }
           : {}),
@@ -166,7 +181,7 @@ export async function serviceInvite(
       const taken = await takeOver(ctx, made.brainId, { email: x.email, ...x.mail, ...x.takeover })
       if (!taken) Object.assign(x, { status: 'refused', reason: 'invitation_pending_elsewhere' })
     } else {
-      await sendInvitation(ctx.db, ctx.clock, ctx.mail, { email: x.email, by: ctx.who.name, ...x.mail })
+      await sendInvitation(ctx.db, ctx.clock, ctx.mail, x.mail.written)
     }
   }
   const came = made.out.filter((x) => x.status !== 'already' && x.status !== 'refused')
@@ -174,11 +189,17 @@ export async function serviceInvite(
     const names = came
       .sort((x, y) => rank(y.role) - rank(x.role) || x.email.localeCompare(y.email))
       .map((x) => `${x.email} (${x.role}${x.status === 'added' ? '' : `, ${x.status}`})`)
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, made.brainId), {
-      kind: 'service.invited',
-      brainId: made.brainId,
-      subject: `The service account "${ctx.who.name}" brought people into "${slug}"`,
-      text: `The service account "${ctx.who.name}" brought into "${slug}": ${names.join(', ')}.`,
+    // Who came is known only now, with the invitations already saved.
+    await afterwards(async () => {
+      const letters = await ctx.db.tx(async (db) =>
+        notify(db, ctx.clock, await curatorsOf(db, made.brainId), {
+          kind: 'service.invited',
+          brainId: made.brainId,
+          subject: `The service account "${ctx.who.name}" brought people into "${slug}"`,
+          text: `The service account "${ctx.who.name}" brought into "${slug}": ${names.join(', ')}.`,
+        }),
+      )
+      await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
     })
   }
   const byEmail = new Map(made.out.map((x) => [x.email, x]))

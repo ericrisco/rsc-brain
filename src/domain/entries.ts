@@ -9,10 +9,10 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { normalize, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
-import { allow, type Ctx, inBrain } from './context.ts'
+import { allow, brainWith, type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { lapsesAt } from './lapse.ts'
-import { dayText, ownsSession, sessionFor, touch } from './sessions.ts'
+import { dayText, ownSession, sessionFor, touch } from './sessions.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -697,11 +697,7 @@ export async function summarizeSession(
   })
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [sessionId])
-    if (!s || !(await ownsSession(db, ctx.who, s))) throw notFound('session')
-    const { brain, role } = await inBrain(c, { id: String(s.brain_id) }, 'share').catch(() => {
-      throw notFound('session')
-    })
+    const { s, brain, role } = await ownSession(c, sessionId)
     await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same receipt back (CA5).
@@ -873,9 +869,7 @@ export async function getEntry(
     id,
   ])
   if (!row) throw notFound('entry')
-  const { role } = await inBrain(ctx, { id: String(row.brain_id) }).catch(() => {
-    throw notFound('entry')
-  })
+  const { role } = await brainWith(ctx, 'entry', row.brain_id)
   if (row.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const entry = withByline(
     { ...entryOf(row), lapsesAt: iso(row.lapses_at) },
@@ -885,7 +879,7 @@ export async function getEntry(
   const session = (await sessionRefs(ctx.db, [entry.sessionId])).get(entry.sessionId) as SessionRef
   // A purged entry's mark is shown, but its id never goes back into the trail (CA13).
   if (row.state !== 'purged') {
-    await track(ctx.root ?? ctx.db, ctx, {
+    await track(ctx.db, ctx, {
       brainId: entry.brainId,
       kind: 'read',
       resultIds: [entry.id],

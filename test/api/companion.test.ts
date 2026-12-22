@@ -6,9 +6,10 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import pg from 'pg'
 import { hashPassword } from '../../src/auth/password.ts'
+import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import type { CompanionConfig } from '../../src/config.ts'
 import { bumpKeyEpoch } from '../../src/domain/installation.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, withoutAudit } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -421,6 +422,48 @@ describe('companion mode: reconnecting rsc-factory', { skip: skipPg }, () => {
       body: { email: admin.email, password: admin.password },
     })
     assert.deepEqual([login.status, login.body.error?.code], [429, 'too_many_attempts'])
+  })
+
+  it('the code of the second factor: still good when nothing could be done, used once an answer was given', async () => {
+    await w.db.query('DELETE FROM login_brakes')
+    await w.db.query("UPDATE accounts SET status = 'active' WHERE id = $1", [first.serviceId])
+    const zoe = await w.person('Zoe', { email: 'zoe@example.com' })
+    await w.db.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [
+      zoe.id,
+      await hashPassword('zoe long password'),
+    ])
+    const secret = {} as Record<string, string>
+    for (const who of [admin.email, 'zoe@example.com']) {
+      const id = String((await w.db.one('SELECT id FROM accounts WHERE email = $1', [who]))?.id)
+      const web = await w.web(id)
+      secret[who] = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+      const on = await w.callWeb(web, 'POST', '/v1/me/totp/confirm', {
+        code: totpAt(secret[who], stepOf(w.clock())),
+      })
+      assert.equal(on.status, 200, on.text)
+    }
+    w.advance(60_000)
+    const code = (who: string) => totpAt(secret[who] as string, stepOf(w.clock()))
+    const mine = () => reconnect({ body: { code: code(admin.email) } })
+    const failed = await withoutAudit(w.db, 'installation.companion.reconnect', mine)
+    assert.equal(failed.status, 500, failed.text)
+    const done = await mine()
+    assert.equal(done.status, 201, done.text)
+    assert.equal((await mine()).body.error?.code, 'bad_code')
+    // Told that it is not for them: the code was right, and it is used.
+    const other = () =>
+      reconnect({
+        email: 'zoe@example.com',
+        password: 'zoe long password',
+        body: { code: code('zoe@example.com') },
+      })
+    assert.equal((await other()).body.error?.code, 'forbidden')
+    assert.equal((await other()).body.error?.code, 'bad_code')
+    // As a service that an administrator removed.
+    await w.db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [first.serviceId])
+    w.advance(60_000)
+    assert.equal((await mine()).body.error?.code, 'service_removed')
+    assert.equal((await mine()).body.error?.code, 'bad_code')
   })
 })
 

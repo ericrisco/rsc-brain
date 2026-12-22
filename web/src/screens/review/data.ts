@@ -3,7 +3,8 @@
 import { api } from '../../api/index.ts'
 import { invalidate, resource } from '../../api/resource.ts'
 
-export const STATES = ['pending_review', 'kept', 'undone', 'all'] as const
+// What agents kept has a tab of its own: «Kept» is what people kept (spec rsc-brain-agent-review).
+export const STATES = ['pending_review', 'kept', 'kept_by_agent', 'undone', 'all'] as const
 export type State = (typeof STATES)[number]
 
 export type Change = {
@@ -15,12 +16,20 @@ export type Change = {
   proposalId: string | null
   title: string
   parts: number
-  state: 'pending_review' | 'kept' | 'undone' | 'partly_undone'
+  state: 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
   decidedBy: string | null
   decidedAt: string | null
   pages?: Array<{ address: string; op: string | null }>
   comment?: string | null
   correction?: string | null
+  // The agent that kept it, also once a person reviewed or undid it.
+  agentReview?: {
+    agent: string
+    account: { id: string; name: string }
+    keyName: string
+    reason: string | null
+    at: string
+  } | null
 }
 export type ChangePage = { items: Change[]; total: number; next: string | null }
 export type Part = {
@@ -41,8 +50,19 @@ export type Part = {
     from?: string
     status?: string
   } | null
+  // What it changed besides the body, before and after; `purged`: it went with a purge, so it cannot be shown.
+  fields: Field[]
 }
-export type ChangeDetail = { change: Change; parts: Part[] }
+export type SourceRef = { entryId: string } | { url: string; title?: string | null }
+type Of<K extends string, V> = { field: K; before: V | null; after: V | null; purged?: boolean }
+export type Field =
+  | Of<'type' | 'title' | 'summary' | 'status' | 'supersededBy' | 'address', string>
+  | Of<'tags', string[]>
+  | Of<'sources', SourceRef[]>
+  | Of<'links', Array<{ kind: string; to: string }>>
+// An entry among the sources, named as this person may read it: no title when it is forgotten or purged for them.
+export type SourceEntry = { id: string; title: string | null; state: 'active' | 'forgotten' | 'purged' }
+export type ChangeDetail = { change: Change; parts: Part[]; sourceEntries: SourceEntry[] }
 export type UndoAnswer =
   | {
       change: Change

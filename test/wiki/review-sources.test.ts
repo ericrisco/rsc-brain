@@ -4,6 +4,7 @@
 // keeps its place but its words only for a curator, and a purged one for nobody.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { MODERN } from '../../src/mcp/server.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -44,7 +45,7 @@ describe('a proposal review names its source entries', { skip: skipPg }, () => {
     )
 
   before(async () => {
-    w = await world()
+    w = await world({ askFirst: true })
     eric = await w.person('Eric')
     ana = await w.person('Ana')
     factory = await w.service('RSC Factory')
@@ -91,6 +92,49 @@ describe('a proposal review names its source entries', { skip: skipPg }, () => {
     const byId = new Map((await review(anaWeb)).sourceEntries.map((s) => [s.id, s]))
     assert.equal(byId.get(e[0])?.title, 'The hook goes first')
     assert.deepEqual(byId.get(e[1]), { id: e[1], title: null, state: 'forgotten' })
+  })
+
+  it('nor in the review a refused decision brings back, by the API or over MCP', async () => {
+    const k = await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [factory.id])
+    assert.equal((await w.callWeb(ericWeb, 'PUT', `/v1/brains/rs/wiki/writers/${k?.id}`)).status, 200)
+    const old = { fingerprint: 'an old one', comment: 'No.' }
+    for (const path of ['approve', 'return']) {
+      const r = await w.call(factory.key, 'POST', `/v1/proposals/${id}/${path}`, old)
+      assert.equal(r.status, 409, r.text)
+      const { current } = r.body.error as unknown as { current: { sourceEntries: SourceEntry[] } }
+      assert.deepEqual(
+        current.sourceEntries.find((s) => s.id === e[1]),
+        { id: e[1], title: null, state: 'forgotten' },
+      )
+      assert.doesNotMatch(r.text, /An old number/)
+    }
+    const res = await fetch(`${w.base}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${factory.key}`,
+        'content-type': 'application/json',
+        'mcp-protocol-version': MODERN,
+        'mcp-method': 'tools/call',
+        'mcp-name': 'brain_decide',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'brain_decide',
+          arguments: { id, decision: 'approve', fingerprint: 'an old one' },
+          _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN },
+        },
+      }),
+    })
+    const said = await res.text()
+    assert.match(said, /proposal_changed/)
+    assert.match(said, /sourceEntries/)
+    assert.doesNotMatch(said, /An old number/)
+    const c = await w.callWeb(ericWeb, 'POST', `/v1/proposals/${id}/approve`, old)
+    assert.equal(c.status, 409, c.text)
+    assert.match(c.text, /An old number/, 'a curator reads it, as in the review')
   })
 
   it('viewing a proposal writes no reads', async () => {
