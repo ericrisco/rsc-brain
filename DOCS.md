@@ -496,9 +496,10 @@ moves it:
 - **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
   `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count. Each
   item has caps per day, so repeating adds nothing.
-- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, punctuation and
-  list signs go; numbers and versions stay), or, with search by meaning, close in meaning with the same negations and
-  numbers, is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another key than
+- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, the
+  punctuation of sentences and the marks of lists and Markdown go; numbers, versions and any other sign stay, and so
+  does a question mark), or, with search by meaning, close in meaning with the same negations, numbers and signs, is
+  absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another key than
   the writer's sends it (once per account and day).
 - **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of

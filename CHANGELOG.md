@@ -17,9 +17,10 @@ forward.
   unused.
 - **Rating while working.** `mem_rate` and `POST /v1/brains/:slug/ratings` rate one item the session was shown as
   useful or misleading (a misleading rating needs a note; secrets in it are struck out).
-- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, punctuation
-  and list signs go (numbers and versions stay whole), or, with search by meaning on, close in meaning with the same
-  negations and numbers, is absorbed: the existing entry counts one more repetition, and a reinforcement when it
+- **Almost the same is the same.** A save equal to an active entry of the same type once case, spaces, the
+  punctuation of sentences and the marks of lists and Markdown go (numbers, versions and any other sign stay: `-5` is
+  not `+5`, nor `C#` `C++`), or, with search by meaning on, close in meaning with the same negations, numbers and
+  signs, is absorbed: the existing entry counts one more repetition, and a reinforcement when it
   comes from another key than the one that wrote it (once per account and day).
 - **Using renews.** An entry used in ordinary work starts its days again (see "How long entries last").
 - **Memory use.** A curator's screen (`/b/:slug/memory`, `GET /v1/brains/:slug/memory/health`): how much of what

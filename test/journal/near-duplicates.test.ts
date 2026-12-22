@@ -23,11 +23,11 @@ type Receipt = {
 }
 
 describe('the decisive fingerprint and the threshold (pure)', () => {
-  it('numbers and versions stay; every negation, in English or Spanish, is one mark', () => {
+  it('numbers, versions and signs stay; every negation, in English or Spanish, is one mark', () => {
     assert.deepEqual(decisive('Pin pg to 8.11.3; v18 and node:22.4-alpine, 3,5 kg'), [
-      '22.4',
       '3,5',
       '8.11.3',
+      'node:22.4',
       'v18',
     ])
     assert.deepEqual(decisive("Do not run it; don't; never"), ['¬', '¬', '¬'])
@@ -110,6 +110,13 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
     })
     assert.equal(b.deduplicated, false)
     assert.equal(await entries(), (before ?? 0) + 2)
+  })
+
+  it('the same letters with another sign: two entries, with their two texts', async () => {
+    const a = await save(cur.key, { type: 'fact', title: 'Worker', content: 'Use C# for the worker.' })
+    const b = await save(con.key, { type: 'fact', title: 'Worker', content: 'Use C++ for the worker.' })
+    assert.equal(b.deduplicated, false)
+    assert.notEqual(b.entryId, a.entryId)
   })
 
   it('a different type is not the same entry', async () => {
@@ -278,6 +285,20 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
       const b = await save(
         con.key,
         { type: 'learning', title: 'Voice choice', content: 'The narrator voice is not used.' },
+        'nm',
+      )
+      assert.notEqual(b.entryId, a.entryId)
+    })
+
+    it('close in meaning but with another sign: two entries', async () => {
+      const a = await save(
+        cur.key,
+        { type: 'learning', title: 'Voice choice', content: 'The narrator voice is ✅ here.' },
+        'nm',
+      )
+      const b = await save(
+        con.key,
+        { type: 'learning', title: 'Voice choice', content: 'The narrator voice is ❌ here.' },
         'nm',
       )
       assert.notEqual(b.entryId, a.entryId)
