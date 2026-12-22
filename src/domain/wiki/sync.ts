@@ -33,12 +33,14 @@ export async function wikiIndex(
   // The stamp and the items in one statement, so they are of the same moment.
   const rows = await ctx.db.query(
     `WITH p AS MATERIALIZED (
-       SELECT id, address, revision, status, updated_at, protected, reviewed_revision FROM pages WHERE brain_id = $1),
+       SELECT id, address, revision, status, updated_at, protected, reviewed_revision,
+              -- Nothing while no agent reviewed it: a wiki no agent reviews keeps the stamp it had.
+              nullif(agent_reviewed_revision, 0) AS agent_reviewed FROM pages WHERE brain_id = $1),
      s AS (
        SELECT count(*)::int AS n,
               encode(sha256(convert_to(coalesce(string_agg(
-                -- A purge rewrites a page without a new revision, and a curator protects or reviews it without one.
-                concat_ws(' ', id, address, revision, status, updated_at, protected, reviewed_revision), E'\\n' ORDER BY id COLLATE "C"), ''), 'UTF8')), 'hex') AS stamp
+                -- A purge rewrites a page without a new revision, and a curator protects or reviews it without one, as an agent does.
+                concat_ws(' ', id, address, revision, status, updated_at, protected, reviewed_revision, 'agent ' || agent_reviewed), E'\\n' ORDER BY id COLLATE "C"), ''), 'UTF8')), 'hex') AS stamp
          FROM p)
      SELECT s.n, s.stamp, x.* FROM s LEFT JOIN LATERAL (
        SELECT * FROM p WHERE $2::text IS NULL OR address COLLATE "C" > $2

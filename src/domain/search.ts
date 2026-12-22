@@ -18,6 +18,7 @@ import { ENTRY_TYPES, words } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { track } from './trail.ts'
+import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
 import { pageNotFound } from './wiki/pages.ts'
 
@@ -71,6 +72,8 @@ export type Hit = {
   at: string
   // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
   unreviewed?: boolean
+  // And an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 
 export type SearchResult = {
@@ -637,7 +640,7 @@ async function describe(
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
             ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
-            NULL::boolean AS unreviewed
+            NULL::boolean AS unreviewed, NULL::boolean AS by_agent
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
      SELECT 'page', p.id, p.address, p.type, p.title, b.slug, p.status,
@@ -646,7 +649,7 @@ async function describe(
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
                 : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
             },
-            p.revision > p.reviewed_revision
+            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
     params,
   )
@@ -676,6 +679,7 @@ async function describe(
     if (c.kind === 'page') {
       hit.address = String(x.address)
       hit.unreviewed = x.unreviewed === true
+      hit.reviewedByAgent = x.by_agent === true
     }
     out.push(hit)
   }
@@ -719,7 +723,7 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
     const kinds = o.kinds?.length ? ` AND x.kind = ANY(${p(o.kinds)}::text[])` : ''
     const rows = await db.query<Row>(
       `SELECT DISTINCT ON (n.id) n.id, n.address, n.type, n.title, n.status, n.updated_at, b.slug,
-              n.revision > n.reviewed_revision AS unreviewed,
+              n.revision > n.reviewed_revision AS unreviewed, ${reviewedByAgentSql('n')} AS by_agent,
               x.kind, x.direction, s.id AS src_id, s.address AS src_address, s.title AS src_title
          FROM (${parts.join(' UNION ALL ')}) x
          JOIN pages n ON n.id = x.dst
@@ -761,6 +765,7 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
         linkedFrom,
         at: (x.updated_at as Date).toISOString(),
         unreviewed: x.unreviewed === true,
+        reviewedByAgent: x.by_agent === true,
       })
     }
     frontier = next

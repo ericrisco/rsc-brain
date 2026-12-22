@@ -38,6 +38,10 @@ const obj = (properties: Record<string, Schema>, optional: string[] = []): Schem
 })
 const NEXT = nul(s('The value to ask for the next page with; null on the last page.'))
 const DATE = s('When.', { format: 'date-time' })
+// Said beside every «unreviewed» (spec rsc-brain-agent-review).
+const BY_AGENT = b(
+  'No person has seen it, but a key a curator trusts reviewed it («Reviewed by an agent»). Never true for a page a person reviewed.',
+)
 // What a change would leave incoherent, and the pages around it (spec v0.6).
 const CHECKED = {
   coherence: list(
@@ -64,6 +68,7 @@ const CHECKED = {
         direction: s('out: from that page; in: to it.'),
       }),
       unreviewed: b('A change no person saw left it as it is (spec learning-memory A1).'),
+      reviewedByAgent: BY_AGENT,
     }),
     'The pages linked to what the change touches (at most 20), to read for contradictions in meaning.',
   ),
@@ -416,8 +421,10 @@ const HIT = obj(
     }),
     reason: s('The same, in words.'),
     at: s('When it was written or changed.', { format: 'date-time' }),
+    unreviewed: b('A page: a change no person saw left it as it is («Review later»).'),
+    reviewedByAgent: BY_AGENT,
   },
-  ['address'],
+  ['address', 'unreviewed', 'reviewedByAgent'],
 )
 export const EVENT = obj(
   {
@@ -670,10 +677,11 @@ const WIKI_PAGE = obj(
       "Protected by a curator: only a person in the web or a key with the wiki write permission writes it; other keys' changes to it wait for a person.",
     ),
     unreviewed: b(
-      'A change no person saw left it at this revision; Keep in «Review later» or an edit by hand takes it off.',
+      'A change no person saw left it at this revision; a person’s Keep in «Review later» or an edit by hand takes it off. It stays when only an agent reviewed it: see reviewedByAgent.',
     ),
+    reviewedByAgent: BY_AGENT,
   },
-  ['protected', 'unreviewed'],
+  ['protected', 'unreviewed', 'reviewedByAgent'],
 )
 const LINK_VIEW = obj({
   kind: s('mentions, related, depends-on, contradicts, supersedes, part-of or example-of.'),
@@ -717,8 +725,17 @@ const PAGE_READING = obj(
     ),
     corrections: list(PAGE_CORRECTION),
     reviewChange: nul(s('The latest change awaiting review that touched it (chg_…), for «Review it».')),
+    agentReview: nul(
+      obj({
+        keyName: s('The key that reviewed it, by its name then.'),
+        owner: NAMED,
+        reason: nul(s('Why it kept it; null once purged.')),
+        at: DATE,
+        change: nul(s('The change it kept (chg_…), for who may open «Review later»; null otherwise.')),
+      }),
+    ),
   },
-  ['redirectedFrom', 'notice', 'reviewChange'],
+  ['redirectedFrom', 'notice', 'reviewChange', 'agentReview'],
 )
 const REVISION_SUMMARY = {
   revision: n('Its number.'),
@@ -791,7 +808,8 @@ const HAND: Record<string, Op> = {
       status:
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
       tag: 'Only pages with this tag.',
-      unreviewed: '1: only the pages a change no person saw left as they are.',
+      unreviewed:
+        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent).',
       linkKind:
         'Only pages with a link of this kind, either way: mentions, related, depends-on, contradicts, supersedes, part-of or example-of.',
       sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',
@@ -810,6 +828,7 @@ const HAND: Record<string, Op> = {
           out: n('Pages it links to.'),
           updatedAt: s('When it last changed.', { format: 'date-time' }),
           unreviewed: b('A change no person saw left it as it is («Review later»).'),
+          reviewedByAgent: BY_AGENT,
         }),
       ),
       next: NEXT,
@@ -928,8 +947,9 @@ const HAND: Record<string, Op> = {
                     unreviewed: b(
                       'Only when true: a change no person saw left it as it is («Review later»).',
                     ),
+                    reviewedByAgent: b('Only when true: and a key a curator trusts reviewed it.'),
                   },
-                  ['unreviewed'],
+                  ['unreviewed', 'reviewedByAgent'],
                 ),
               ),
             }),
@@ -1064,6 +1084,7 @@ const HAND: Record<string, Op> = {
         'lastChange',
         'corrections',
         'reviewChange',
+        'agentReview',
         'history',
         'revision',
         'a',
@@ -2227,6 +2248,7 @@ const HAND: Record<string, Op> = {
           updatedAt: s('When it last changed.', { format: 'date-time' }),
           protected: b('Only a person or a key with the wiki write permission changes it.'),
           unreviewed: b('A change no person saw left it as it is («Review later»).'),
+          reviewedByAgent: BY_AGENT,
         }),
       ),
       missing: list(s('Address with no page.')),

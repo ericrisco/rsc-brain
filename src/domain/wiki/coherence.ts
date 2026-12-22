@@ -5,6 +5,7 @@
 // for the agent to look for contradictions in meaning itself; the server judges no meaning (P2).
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
+import { reviewedByAgentSql } from './agent-reviews.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
 import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
 import { nearlySame, type Op } from './model.ts'
@@ -31,6 +32,8 @@ export type Neighbour = {
   link: { page: string; kind: string; direction: 'out' | 'in' }
   // A change no person saw left it as it is (spec learning-memory A1, CA-A9).
   unreviewed: boolean
+  // And an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent: boolean
 }
 
 export type Checked = { coherence: Coherence[]; neighbours: Neighbour[] }
@@ -176,7 +179,8 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
   const near = touched.length
     ? await db.query(
         `SELECT DISTINCT ON (n.id) n.address, n.title, n.summary, n.type, n.status, n.revision,
-                n.revision > n.reviewed_revision AS unreviewed, s.address AS page, x.kind, x.direction
+                n.revision > n.reviewed_revision AS unreviewed,
+                ${reviewedByAgentSql('n')} AS by_agent, s.address AS page, x.kind, x.direction
            FROM (${LINKED}) x JOIN pages n ON n.id = x.dst JOIN pages s ON s.id = x.src
           WHERE x.dst <> ALL($1) AND n.status IN ('current', 'stale')
           ORDER BY n.id, x.direction DESC, x.kind
@@ -194,6 +198,7 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
       revision: Number(r.revision),
       link: { page: String(r.page), kind: String(r.kind), direction: r.direction as 'out' | 'in' },
       unreviewed: r.unreviewed === true,
+      reviewedByAgent: r.by_agent === true,
     }))
     .sort((a, c) => a.address.localeCompare(c.address))
   return { coherence: out, neighbours }
