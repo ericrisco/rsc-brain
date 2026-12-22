@@ -115,8 +115,8 @@ forward.
 - Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
   waits for the other.
 - An import keeps an agent's review as an agent's, named «(imported)», never as a person's; the readable export too.
-- Picking an entry or a page by its words: Enter pressed before the answer came could take one of the list before. Now it
-  takes nothing until the list is that of what you typed.
+- Picking an entry or a page by its words: Enter or Tab pressed before the answer came could take one of the list before.
+  Now nothing is taken until the list is that of what you typed.
 
 ## v0.9.0
 
