@@ -66,12 +66,11 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
       'Open «Review later» in the rsc-brain web as a curator; or ask a curator to give this key the permission to write to the wiki.',
     )
   await allow(ctx, 'wiki.propose', { role: role as 'contributor', brainStatus: brain.status }, brain.id)
-  const behind = await accountsBehind(db, id)
-  if (behind.has(accountId) || (credential.onBehalfId !== null && behind.has(credential.onBehalfId)))
+  if ((await accountsBehind(db, id)).has(accountId))
     throw new AppError(
       403,
       'own_change',
-      'This change was made by your own account, or for the person you act for: another account reviews it.',
+      'This change was made or proposed by your own account: another account reviews it.',
       'Leave it for a curator in the web, or for a key of another account. You can still undo it.',
     )
   const reason = redact((input.reason ?? '').trim()).text

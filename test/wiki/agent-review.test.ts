@@ -357,25 +357,21 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       assert.equal((await keep(hermes.key, undo)).status, 200)
     })
 
-    it('nor what a service did for the person of the account, in either direction', async () => {
-      const short = async (onBehalf: string) => {
-        const r = await w.call(factory.key, 'POST', '/v1/keys/short', {
-          writeBrain: 'ar',
-          ref: 'run_1',
-          agent: 'compiler',
-          onBehalf,
-          ttlMinutes: 30,
-        })
-        assert.ok(r.status < 300, r.text)
-        return ((r.body.key as Json | undefined)?.secret ?? r.body.secret) as string
-      }
-      const forCole = await short(cole.id)
-      const id = await propose(forCole, [create(fresh())])
-      await refused(await keep(one.secret, id), 403, 'own_change', id)
-      assert.equal((await keep(hermes.key, id)).status, 200)
+    it('what a service did in a job for the person of the account is the service’s: it may', async () => {
+      const r = await w.call(factory.key, 'POST', '/v1/keys/short', {
+        writeBrain: 'ar',
+        ref: 'run_1',
+        agent: 'compiler',
+        onBehalf: cole.id,
+        ttlMinutes: 30,
+      })
+      assert.ok(r.status < 300, r.text)
+      const short = String((r.body.key as Json | undefined)?.secret ?? r.body.secret)
+      const id = await propose(short, [create(fresh())])
       await letWrite(await keyIdOf(factory.id))
-      const coles = await propose(one.secret, [create(fresh())])
-      await refused(await keep(forCole, coles), 403, 'own_change', coles)
+      await refused(await keep(short, id), 403, 'own_change', id)
+      await refused(await keep(factory.key, id), 403, 'own_change', id)
+      assert.equal((await keep(one.secret, id)).status, 200)
     })
 
     it('nor its own words that an undo of an undo put back, however many times', async () => {

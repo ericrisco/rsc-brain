@@ -2043,7 +2043,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/wiki/changes/{id}/keep': {
     summary:
-      'Keep a change. A curator in the web sends nothing: its pages count as reviewed by a person up to the revisions it left, over an agent’s review too, and keeping again changes nothing. A key with the permission to write to the wiki (403 web_only without it) sends the "fingerprint" of the change it read and a "reason": the change becomes kept_by_agent and its pages count as reviewed by an agent, never by a person. 403 own_change when the change was made or proposed by the account of the key, through any key, or for the person the key acts for; 409 change_changed when the change or a page it touched is not as it was read, with what is there now in "current"; 409 already_kept; 409 already_undone for an undone change.',
+      'Keep a change. A curator in the web sends nothing: its pages count as reviewed by a person up to the revisions it left, over an agent’s review too, and keeping again changes nothing. A key with the permission to write to the wiki (403 web_only without it) sends the "fingerprint" of the change it read and a "reason": the change becomes kept_by_agent and its pages count as reviewed by an agent, never by a person. 403 own_change when the change was made or proposed by the account of the key, through any key; 409 change_changed when the change or a page it touched is not as it was read, with what is there now in "current"; 409 already_kept; 409 already_undone for an undone change.',
     body: obj(
       {
         fingerprint: s('Required from a key: the "fingerprint" of the change it read.'),

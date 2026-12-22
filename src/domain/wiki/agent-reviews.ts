@@ -48,10 +48,10 @@ export async function markAgentReviewed(db: Db, changeId: string): Promise<void>
   )
 }
 
-// The accounts behind a change: whoever applied it, whoever wrote its proposal, and the person either of their keys
-// acted for (a service runs jobs for people). A decision with corrections is applied by who corrects. An undo puts words
-// back: whoever is behind the revision it put back counts too, through as many undos as there were (not the proposal it
-// undid, which its revisions name).
+// The accounts behind a change: whoever applied it (and corrected it, when it was decided with corrections) and whoever
+// wrote its proposal. An undo puts words back: whoever is behind the revision it put back counts too, through as many
+// undos as there were (not the proposal it undid, which its revisions name). The person a service ran a job for is not
+// its author: the service is.
 export async function accountsBehind(db: Db, changeId: string): Promise<Set<string>> {
   const rows = await db.query<{ id: string | null }>(
     `WITH RECURSIVE words AS (
@@ -61,14 +61,12 @@ export async function accountsBehind(db: Db, changeId: string): Promise<Set<stri
          JOIN wiki_change_parts o ON o.page_id = words.page_id AND o.undo_revision = words.revision
         WHERE o.revision_before IS NOT NULL),
      made AS (
-       SELECT actor_id, credential_id, proposal_id FROM wiki_changes WHERE id = $1
+       SELECT actor_id, proposal_id FROM wiki_changes WHERE id = $1
        UNION
-       SELECT r.author_id, r.credential_id, CASE WHEN r.kind <> 'undo' THEN r.proposal_id END
+       SELECT r.author_id, CASE WHEN r.kind <> 'undo' THEN r.proposal_id END
          FROM words JOIN page_revisions r ON r.page_id = words.page_id AND r.revision = words.revision)
-     SELECT DISTINCT unnest(ARRAY[m.actor_id, p.author_id, k.on_behalf_id, pk.on_behalf_id]) AS id
-       FROM made m LEFT JOIN proposals p ON p.id = m.proposal_id
-       LEFT JOIN credentials k ON k.id = m.credential_id
-       LEFT JOIN credentials pk ON pk.id = p.credential_id`,
+     SELECT DISTINCT unnest(ARRAY[m.actor_id, p.author_id]) AS id
+       FROM made m LEFT JOIN proposals p ON p.id = m.proposal_id`,
     [changeId],
   )
   return new Set(rows.flatMap((r) => (r.id === null ? [] : [r.id])))
