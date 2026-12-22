@@ -52,3 +52,15 @@ export async function purgeTurn(db: Db, brainId: string): Promise<void> {
   await wikiTurn(db, brainId)
   await db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [brainId])
 }
+
+// The entries a change cites, or that were collected for it, are compiled (B1 CA23). They are taken in the order of their
+// ids, as whoever relates two of them does.
+export async function markCompiled(db: Db, brainId: string, ids: Iterable<string>): Promise<void> {
+  const all = [...ids]
+  if (all.length === 0) return
+  await db.query(
+    `UPDATE entries SET compiled = true WHERE id IN (
+       SELECT id FROM entries WHERE brain_id = $1 AND id = ANY($2) ORDER BY id FOR NO KEY UPDATE)`,
+    [brainId, all],
+  )
+}

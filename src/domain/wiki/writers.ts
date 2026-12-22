@@ -155,7 +155,7 @@ const webOnlyGrant = (ctx: Ctx) => {
 }
 
 export async function grantWriter(ctx: Ctx, slug: string, keyId: string): Promise<Writer> {
-  await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await allow(c, 'wiki.decide', { role, brainStatus: brain.status }, brain.id)
@@ -167,8 +167,8 @@ export async function grantWriter(ctx: Ctx, slug: string, keyId: string): Promis
       [brain.id, keyId, ctx.who.accountId, ctx.clock()],
     )
     if (added) await ok(c, 'wiki.writer.grant', brain.id, keyId)
+    return (await listWriters(c, slug)).find((x) => x.keyId === keyId) as Writer
   })
-  return (await listWriters(ctx, slug)).find((x) => x.keyId === keyId) as Writer
 }
 
 export async function revokeWriter(ctx: Ctx, slug: string, keyId: string): Promise<void> {

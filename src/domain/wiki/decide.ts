@@ -19,7 +19,7 @@ import { type ByKey, byKeyLabel } from './labels.ts'
 import { type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { named, type Proposal, type ProposalOp, proposalOf, proposalOpOf } from './proposals.ts'
 import { buildReview, dependencies, fingerprint, type Review } from './review.ts'
-import { inTurn, wikiPurges } from './turn.ts'
+import { inTurn, markCompiled, wikiPurges } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A key without the permission: approval stays the web's (spec B2 CA9), or comes with the permission (v0.7 CA5).
@@ -489,12 +489,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       if (o.op === 'create' || o.op === 'edit')
         for (const s of o.sources ?? []) if ('entryId' in s) cited.add(s.entryId)
     }
-    if (cited.size > 0) {
-      await db.query('UPDATE entries SET compiled = true WHERE brain_id = $1 AND id = ANY($2)', [
-        brainId,
-        [...cited],
-      ])
-    }
+    await markCompiled(db, brainId, cited)
     const status = rest.length > 0 ? 'partially_approved' : 'approved'
     const done = await db.one(
       `UPDATE proposals SET status = $2, decided_by = $3, decided_at = $4, comment = $5, last_error = NULL

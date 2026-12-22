@@ -30,7 +30,7 @@ export async function directChange(
 ): Promise<{ revised: Revised[]; page: PageReading | null }> {
   const problems: Problem[] = []
   const op = readOp(raw, 0, problems)
-  const out = await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain } = await inTurn(c, async (lock) => {
       const at = await inBrain(c, { slug }, lock ? 'share' : null)
@@ -71,9 +71,8 @@ export async function directChange(
       reason: op.reason,
     })
     const last = revised.at(-1)
-    return { revised, address: last?.address ?? null }
+    return { revised, page: last ? await getPage(c, slug, last.address) : null }
   })
-  return { revised: out.revised, page: out.address ? await getPage(ctx, slug, out.address) : null }
 }
 
 export type SettingsInput = {

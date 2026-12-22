@@ -60,8 +60,10 @@ export async function relate(
     const c = { ...ctx, db }
     const { brain, role } = await inBrain(c, { slug }, 'share')
     await allow(c, 'relation.write', { role, brainStatus: brain.status }, brain.id)
+    // In the order of their ids, as whoever takes several (markCompiled), so two of them never wait for each other. And
+    // without stopping a page that cites one of them meanwhile.
     const rows = await db.query(
-      "SELECT * FROM entries WHERE id = ANY($1) AND brain_id = $2 AND state = 'active' FOR UPDATE",
+      "SELECT * FROM entries WHERE id = ANY($1) AND brain_id = $2 AND state = 'active' ORDER BY id FOR NO KEY UPDATE",
       [[r.from, r.to], brain.id],
     )
     if (rows.length !== 2) throw notFound('entry')

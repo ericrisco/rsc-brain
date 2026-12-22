@@ -6,6 +6,7 @@ import { atLeast, ROLES, type Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
+import { type Letter, sendAll } from '../mail/mail.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
@@ -157,26 +158,32 @@ export async function setMember(
       a.id,
       `${before?.role ?? 'none'} -> ${role}${asCurator ? '' : ', by the administration'}`,
     )
-    return { brainId, a, asCurator, before: before?.role ?? null }
+    const letters: Letter[] = []
+    // The administration adding a service account to a brain is told to its curators.
+    if (a.kind === 'service' && !asCurator && !before) {
+      letters.push(
+        ...(await notify(db, ctx.clock, await curatorsOf(db, brainId), {
+          kind: 'service.added',
+          brainId,
+          subject: `A service account joined "${slug}"`,
+          text: `The administration (${ctx.who.name}) added the service account "${a.name}" to "${slug}" as ${role}.`,
+        })),
+      )
+    }
+    // The administration making itself a member is the same as joining: its curators see it.
+    if (a.id === ctx.who.accountId && !asCurator && !before) {
+      letters.push(
+        ...(await notify(db, ctx.clock, await curatorsOf(db, brainId), {
+          kind: 'admin.joined',
+          brainId,
+          subject: `The administration joined "${slug}"`,
+          text: `${ctx.who.name} (administration) joined "${slug}" as ${role}.`,
+        })),
+      )
+    }
+    return { a, letters }
   })
-  // The administration adding a service account to a brain is told to its curators.
-  if (out.a.kind === 'service' && !out.asCurator && !out.before) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, out.brainId), {
-      kind: 'service.added',
-      brainId: out.brainId,
-      subject: `A service account joined "${slug}"`,
-      text: `The administration (${ctx.who.name}) added the service account "${out.a.name}" to "${slug}" as ${role}.`,
-    })
-  }
-  // The administration making itself a member is the same as joining: its curators see it.
-  if (out.a.id === ctx.who.accountId && !out.asCurator && !out.before) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, out.brainId), {
-      kind: 'admin.joined',
-      brainId: out.brainId,
-      subject: `The administration joined "${slug}"`,
-      text: `${ctx.who.name} (administration) joined "${slug}" as ${role}.`,
-    })
-  }
+  await sendAll(ctx.db, ctx.clock, ctx.mail, out.letters)
   return { accountId: out.a.id, name: out.a.name, role }
 }
 

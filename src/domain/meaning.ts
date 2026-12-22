@@ -4,7 +4,7 @@
 // what is not processed yet is still found by words; a provider that fails never fails a search.
 import { seal } from '../auth/vault.ts'
 import { AppError, invalid, notFound } from '../core/errors.ts'
-import type { Db, Row } from '../db/db.ts'
+import { afterwards, type Db, type Row } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
 import { type Providers, SEND_CHARS } from '../meaning/providers.ts'
 import { applyStored, destinationOf, environmentOf, keyOpens, stored } from '../meaning/stored.ts'
@@ -169,12 +169,34 @@ function providerOf(name: string): ProviderName {
   return p.name
 }
 
+// The settings of meaning changed, and what the screen shows of them, in one transaction. `live`: the providers in use
+// follow the settings with it; if it does not end well they go back to what is stored.
+async function changed(ctx: Ctx, change: (db: Db) => Promise<void>, live = false) {
+  const follow = (db: Db) =>
+    ctx.meaning ? applyStored(db, ctx.meaning, ctx.mail?.secret) : Promise.resolve()
+  let followed = false
+  try {
+    return await ctx.db.tx(async (db) => {
+      await change(db)
+      if (live) {
+        followed = true
+        await follow(db)
+      }
+      return getMeaning({ ...ctx, db })
+    })
+  } catch (err) {
+    if (followed) await afterwards(() => follow(ctx.db))
+    throw err
+  }
+}
+
 // The key of a paid provider, or the address of a local one, set from the web. The key is sealed with the
 // installation secret and never given back; the audit says it was set, never what it is.
 export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown; url?: unknown }) {
   adminInWeb(ctx)
   const p = providerOf(name)
   const now = ctx.clock()
+  let change: (db: Db) => Promise<void>
   if (p === 'openai') {
     const key = input.key
     if (typeof key !== 'string' || key.length < 20 || key.length > 300 || /\s/.test(key)) {
@@ -184,7 +206,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
       )
     }
     const sealed = seal(ctx.mail?.secret, key, 'meaning.openai')
-    await ctx.db.tx(async (db) => {
+    change = async (db) => {
       await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
       await offForNewDestination(db, ctx, p, now)
       await db.query('UPDATE meaning_settings SET openai_key = $1, openai_key_last4 = $2 WHERE id = 1', [
@@ -199,7 +221,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         outcome: 'ok',
         detail: `${p}: key set`,
       })
-    })
+    }
   } else {
     const url = typeof input.url === 'string' ? input.url.trim().replace(/\/+$/, '') : ''
     let u: URL | null = null
@@ -222,7 +244,7 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         'Give a plain http or https address.',
       )
     }
-    await ctx.db.tx(async (db) => {
+    change = async (db) => {
       await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
       const was = (await stored(db)).ollamaUrl
       if (was !== url) await offForNewDestination(db, ctx, p, now)
@@ -235,10 +257,9 @@ export async function setProvider(ctx: Ctx, name: string, input: { key?: unknown
         outcome: 'ok',
         detail: `${p}: address set to ${url}`,
       })
-    })
+    }
   }
-  if (ctx.meaning) await applyStored(ctx.db, ctx.meaning, ctx.mail?.secret)
-  return getMeaning(ctx)
+  return changed(ctx, change, true)
 }
 
 // Removing what was set from the web brings back what the environment has, if anything. The provider in use
@@ -247,35 +268,37 @@ export async function removeProvider(ctx: Ctx, name: string) {
   adminInWeb(ctx)
   const p = providerOf(name)
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
-    await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
-    const s = await meaningSettings(db)
-    if (s.enabled && s.provider === p && !environmentOf(ctx.meaning ?? {})[p]) {
-      throw new AppError(
-        409,
-        'provider_in_use',
-        `Meaning search is on with ${p}: without its ${p === 'openai' ? 'key' : 'address'} it would stop.`,
-        'Turn meaning search off first, or set a new one in its place.',
+  return changed(
+    ctx,
+    async (db) => {
+      await db.query('SELECT 1 FROM meaning_settings WHERE id = 1 FOR UPDATE')
+      const s = await meaningSettings(db)
+      if (s.enabled && s.provider === p && !environmentOf(ctx.meaning ?? {})[p]) {
+        throw new AppError(
+          409,
+          'provider_in_use',
+          `Meaning search is on with ${p}: without its ${p === 'openai' ? 'key' : 'address'} it would stop.`,
+          'Turn meaning search off first, or set a new one in its place.',
+        )
+      }
+      // The environment's provider takes its place: another destination.
+      await offForNewDestination(db, ctx, p, now)
+      await db.query(
+        p === 'openai'
+          ? 'UPDATE meaning_settings SET openai_key = NULL, openai_key_last4 = NULL WHERE id = 1'
+          : 'UPDATE meaning_settings SET ollama_url = NULL WHERE id = 1',
       )
-    }
-    // The environment's provider takes its place: another destination.
-    await offForNewDestination(db, ctx, p, now)
-    await db.query(
-      p === 'openai'
-        ? 'UPDATE meaning_settings SET openai_key = NULL, openai_key_last4 = NULL WHERE id = 1'
-        : 'UPDATE meaning_settings SET ollama_url = NULL WHERE id = 1',
-    )
-    await audit(db, {
-      at: now,
-      actorId: ctx.who.accountId,
-      credentialId: ctx.who.credential.id,
-      action: 'meaning.provider',
-      outcome: 'ok',
-      detail: `${p}: removed`,
-    })
-  })
-  if (ctx.meaning) await applyStored(ctx.db, ctx.meaning, ctx.mail?.secret)
-  return getMeaning(ctx)
+      await audit(db, {
+        at: now,
+        actorId: ctx.who.accountId,
+        credentialId: ctx.who.credential.id,
+        action: 'meaning.provider',
+        outcome: 'ok',
+        detail: `${p}: removed`,
+      })
+    },
+    true,
+  )
 }
 
 // Turning it on, or changing provider, needs the warning accepted in the same request (CA7). A new
@@ -301,7 +324,7 @@ export async function enableMeaning(ctx: Ctx, input: { provider: string; accept:
     throw err
   }
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
+  return changed(ctx, async (db) => {
     await db.query(
       `UPDATE meaning_settings SET enabled = true, provider = $1, model = $2, accepted_by = $3,
               accepted_at = $4, changed_at = $4, destination = $5, off_reason = NULL WHERE id = 1`,
@@ -319,13 +342,12 @@ export async function enableMeaning(ctx: Ctx, input: { provider: string; accept:
       detail: `${p.name} (${p.model}); warning accepted`,
     })
   })
-  return getMeaning(ctx)
 }
 
 export async function disableMeaning(ctx: Ctx) {
   adminInWeb(ctx)
   const now = ctx.clock()
-  await ctx.db.tx(async (db) => {
+  return changed(ctx, async (db) => {
     await db.query(
       'UPDATE meaning_settings SET enabled = false, changed_at = $1, off_reason = NULL WHERE id = 1',
       [now],
@@ -339,7 +361,6 @@ export async function disableMeaning(ctx: Ctx) {
       outcome: 'ok',
     })
   })
-  return getMeaning(ctx)
 }
 
 // One lock per brain between storing vectors and what makes them wrong: excluding the brain, purging

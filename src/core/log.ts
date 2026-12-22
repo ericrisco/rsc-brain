@@ -23,6 +23,9 @@ export const LOG_EVENTS = [
   'access_denied',
   // A request answered 503: no free connection or no turn in time, or two that waited for each other (their code).
   'busy',
+  // What came after a change already saved, or after a refusal, and failed (a mail, a notice, the line of the audit): the
+  // change, or the refusal, stands (the code of what failed).
+  'afterwards_failed',
   // The daily copy: made (milliseconds, how many old copies were removed), or failed (its code).
   'backup_done',
   'backup_failed',

@@ -5,7 +5,15 @@ import type { Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
-import { type MailSettings, mailSettings, sealPassword, send, storeMail } from '../mail/mail.ts'
+import {
+  type Letter,
+  type MailSettings,
+  mailSettings,
+  sealPassword,
+  send,
+  sendAll,
+  storeMail,
+} from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
@@ -212,12 +220,14 @@ export async function removeAccount(ctx: Ctx, id: string) {
 // Reactivating gives the account back its memberships; its old keys stay revoked.
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
-  const r = await ctx.db.one(
-    "UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1 AND kind <> 'author' RETURNING id",
-    [id],
-  )
-  if (!r) throw notFound('account')
-  await ok(ctx, 'account.restore', null, id)
+  await ctx.db.tx(async (db) => {
+    const r = await db.one(
+      "UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1 AND kind <> 'author' RETURNING id",
+      [id],
+    )
+    if (!r) throw notFound('account')
+    await ok({ ...ctx, db }, 'account.restore', null, id)
+  })
   return { restored: true }
 }
 
@@ -261,16 +271,20 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   adminOnly(ctx)
   const b = await ctx.db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
   if (!b) throw brainNotFound()
-  const joined = await ctx.db.tx((db) => joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration'))
-  if (joined) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, b.id), {
-      kind: 'admin.joined',
-      brainId: b.id,
-      subject: `The administration joined "${slug}"`,
-      text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
-    })
-  }
-  return { joined, role: (await memberRole(ctx.db, b.id, ctx.who.accountId)) as Role }
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
+    const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
+    const letters = joined
+      ? await notify(db, ctx.clock, await curatorsOf(db, b.id), {
+          kind: 'admin.joined',
+          brainId: b.id,
+          subject: `The administration joined "${slug}"`,
+          text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
+        })
+      : []
+    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role, letters }
+  })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
 }
 
 // The settings of the installation, as the administration reads and saves them: each field compared on
@@ -432,16 +446,20 @@ export async function createService(
     const key = await mintMainKey(db, ctx.clock, { accountId: id, name: 'main' })
     await ok({ ...ctx, db }, 'service.create', null, id, name.trim())
     await ok({ ...ctx, db }, 'key.main.create', null, key.id, id)
-    return { id, key, added, name: name.trim() }
+    const letters: Letter[] = []
+    for (const a of added) {
+      letters.push(
+        ...(await notify(db, ctx.clock, await curatorsOf(db, a.brainId), {
+          kind: 'service.added',
+          brainId: a.brainId,
+          subject: `A service account joined "${a.slug}"`,
+          text: `The administration (${ctx.who.name}) added the service account "${name.trim()}" to "${a.slug}" as ${a.role}.`,
+        })),
+      )
+    }
+    return { id, key, letters }
   })
-  for (const a of made.added) {
-    await notify(ctx.db, ctx.clock, ctx.mail, await curatorsOf(ctx.db, a.brainId), {
-      kind: 'service.added',
-      brainId: a.brainId,
-      subject: `A service account joined "${a.slug}"`,
-      text: `The administration (${ctx.who.name}) added the service account "${made.name}" to "${a.slug}" as ${a.role}.`,
-    })
-  }
+  await sendAll(ctx.db, ctx.clock, ctx.mail, made.letters)
   return { id: made.id, key: made.key }
 }
 
@@ -689,9 +707,11 @@ export async function setMail(
 
 export async function deleteMail(ctx: Ctx) {
   adminOnly(ctx)
-  await storeMail(ctx.db, null)
-  await ok(ctx, 'settings.mail', null, 'mail', 'removed')
-  return mailView(ctx.db)
+  return ctx.db.tx(async (db) => {
+    await storeMail(db, null)
+    await ok({ ...ctx, db }, 'settings.mail', null, 'mail', 'removed')
+    return mailView(db)
+  })
 }
 
 // A test mail to the administrator who asks, to check the settings.

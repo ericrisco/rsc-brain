@@ -130,13 +130,15 @@ export async function listTokens(ctx: Ctx) {
 
 export async function revokeToken(ctx: Ctx, id: string) {
   inWeb(ctx, 'Revoking a token')
-  const r = await ctx.db.one(
-    `UPDATE credentials SET revoked_at = $3 WHERE id = $1 AND account_id = $2 AND kind = 'token'
-      AND revoked_at IS NULL RETURNING id`,
-    [id, ctx.who.accountId, ctx.clock()],
-  )
-  if (!r) throw notFound('token')
-  await ok(ctx, 'token.revoke', null, id)
+  await ctx.db.tx(async (db) => {
+    const r = await db.one(
+      `UPDATE credentials SET revoked_at = $3 WHERE id = $1 AND account_id = $2 AND kind = 'token'
+        AND revoked_at IS NULL RETURNING id`,
+      [id, ctx.who.accountId, ctx.clock()],
+    )
+    if (!r) throw notFound('token')
+    await ok({ ...ctx, db }, 'token.revoke', null, id)
+  })
 }
 
 // «Revoke all tokens and apps» (profile): every personal token and every connected app of the person, in

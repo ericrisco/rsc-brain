@@ -157,16 +157,18 @@ export async function signIn(
 ): Promise<SignedIn> {
   requireSecure(conn)
   const a = await checkCredentials(db, clock, conn, secret, input)
-  const s = await mintWebSession(db, clock, { accountId: a.id })
-  await audit(db, {
-    at: clock(),
-    actorId: a.id,
-    credentialId: s.id,
-    action: 'auth.signin',
-    outcome: 'ok',
-    detail: `from ${conn.ip}`,
+  return db.tx(async (tx) => {
+    const s = await mintWebSession(tx, clock, { accountId: a.id })
+    await audit(tx, {
+      at: clock(),
+      actorId: a.id,
+      credentialId: s.id,
+      action: 'auth.signin',
+      outcome: 'ok',
+      detail: `from ${conn.ip}`,
+    })
+    return { session: s.secret, account: a }
   })
-  return { session: s.secret, account: a }
 }
 
 // The email, password and (with a second factor) code of an active person, behind the same brake as signing in:
@@ -261,24 +263,26 @@ function openSeed(secret: string | undefined, sealed: string): string {
 export async function signOut(ctx: Ctx, everywhere: boolean): Promise<number> {
   webOnly(ctx)
   const now = ctx.clock()
-  const r = everywhere
-    ? await ctx.db.query(
-        "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL AND expires_at > $2 RETURNING id",
-        [ctx.who.accountId, now],
-      )
-    : await ctx.db.query(
-        'UPDATE credentials SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING id',
-        [ctx.who.credential.id, now],
-      )
-  await audit(ctx.db, {
-    at: now,
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: everywhere ? 'auth.signout_everywhere' : 'auth.signout',
-    outcome: 'ok',
-    detail: `${r.length} ${r.length === 1 ? 'session' : 'sessions'}`,
+  return ctx.db.tx(async (db) => {
+    const r = everywhere
+      ? await db.query(
+          "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL AND expires_at > $2 RETURNING id",
+          [ctx.who.accountId, now],
+        )
+      : await db.query(
+          'UPDATE credentials SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL RETURNING id',
+          [ctx.who.credential.id, now],
+        )
+    await audit(db, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: everywhere ? 'auth.signout_everywhere' : 'auth.signout',
+      outcome: 'ok',
+      detail: `${r.length} ${r.length === 1 ? 'session' : 'sessions'}`,
+    })
+    return r.length
   })
-  return r.length
 }
 
 // Only the newest reset link of an account works: a new link, and any new password, end every older
@@ -375,19 +379,21 @@ export async function adminResetLink(
   const a = await ctx.db.one("SELECT id FROM accounts WHERE id = $1 AND kind = 'person'", [accountId])
   if (!a) throw notFound('account')
   const now = ctx.clock()
-  const token = await newReset(ctx.db, accountId, ctx.who.accountId, now)
-  await audit(ctx.db, {
-    at: now,
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.reset_link',
-    target: accountId,
-    outcome: 'ok',
+  return ctx.db.tx(async (db) => {
+    const token = await newReset(db, accountId, ctx.who.accountId, now)
+    await audit(db, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.reset_link',
+      target: accountId,
+      outcome: 'ok',
+    })
+    return {
+      link: await resetLink(db, token),
+      expiresAt: new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString(),
+    }
   })
-  return {
-    link: await resetLink(ctx.db, token),
-    expiresAt: new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString(),
-  }
 }
 
 const badLink = () =>
@@ -637,16 +643,15 @@ export async function startTotp(ctx: Ctx, secret: string | undefined, code?: unk
   const cur = await ctx.db.one<Row>('SELECT totp_secret, totp_last_step FROM accounts WHERE id = $1', [
     ctx.who.accountId,
   ])
-  if (cur?.totp_secret) {
-    const step = await profileCode(ctx, secret, String(cur.totp_secret), code, cur.totp_last_step)
-    await ctx.db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [ctx.who.accountId, step])
-  }
+  const step = cur?.totp_secret
+    ? await profileCode(ctx, secret, String(cur.totp_secret), code, cur.totp_last_step)
+    : null
   const s = newTotpSecret()
-  await ctx.db.query('UPDATE accounts SET totp_pending = $2 WHERE id = $1', [
-    ctx.who.accountId,
-    seal(secret, s, 'account.totp'),
-  ])
   const name = (await installation(ctx.db)).name || 'rsc-brain'
+  await ctx.db.query(
+    'UPDATE accounts SET totp_pending = $2, totp_last_step = coalesce($3, totp_last_step) WHERE id = $1',
+    [ctx.who.accountId, seal(secret, s, 'account.totp'), step],
+  )
   return { secret: s, otpauthUrl: otpauthUrl(s, ctx.who.email ?? ctx.who.name, name) }
 }
 
@@ -656,16 +661,18 @@ export async function confirmTotp(ctx: Ctx, secret: string | undefined, code: un
   if (!a?.totp_pending) throw invalid('There is no second factor being set up.', 'Start it first.')
   const step = checkTotp(openSeed(secret, String(a.totp_pending)), String(code ?? ''), ctx.clock(), null)
   if (step === null) throw invalid('The code is not right.', 'Type the 6 digits your app shows now.')
-  await ctx.db.query(
-    'UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2 WHERE id = $1',
-    [ctx.who.accountId, step],
-  )
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_on',
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    await db.query(
+      'UPDATE accounts SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = $2 WHERE id = $1',
+      [ctx.who.accountId, step],
+    )
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_on',
+      outcome: 'ok',
+    })
   })
   return { enabled: true }
 }
@@ -677,15 +684,17 @@ export async function disableTotp(ctx: Ctx, secret: string | undefined, code: un
   ])
   if (!a?.totp_secret) return { enabled: false }
   await profileCode(ctx, secret, String(a.totp_secret), code, a.totp_last_step)
-  await ctx.db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [
-    ctx.who.accountId,
-  ])
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_off',
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    await db.query('UPDATE accounts SET totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [
+      ctx.who.accountId,
+    ])
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_off',
+      outcome: 'ok',
+    })
   })
   return { enabled: false }
 }
@@ -695,18 +704,20 @@ export async function adminResetTotp(ctx: Ctx, accountId: string) {
   webOnly(ctx)
   if (!ctx.who.isAdmin)
     throw new AppError(403, 'forbidden', 'Only the administration does this.', 'Ask the administration.')
-  const r = await ctx.db.one(
-    'UPDATE accounts SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = $1 RETURNING id',
-    [accountId],
-  )
-  if (!r) throw notFound('account')
-  await audit(ctx.db, {
-    at: ctx.clock(),
-    actorId: ctx.who.accountId,
-    credentialId: ctx.who.credential.id,
-    action: 'auth.totp_reset',
-    target: accountId,
-    outcome: 'ok',
+  await ctx.db.tx(async (db) => {
+    const r = await db.one(
+      'UPDATE accounts SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = $1 RETURNING id',
+      [accountId],
+    )
+    if (!r) throw notFound('account')
+    await audit(db, {
+      at: ctx.clock(),
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.totp_reset',
+      target: accountId,
+      outcome: 'ok',
+    })
   })
   return { enabled: false }
 }

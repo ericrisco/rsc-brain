@@ -81,25 +81,29 @@ export async function setLogo(
   }
   const sha = createHash('sha256').update(bytes).digest('hex')
   const at = ctx.clock()
-  await ctx.db.query(
-    'UPDATE installation SET logo = $1, logo_type = $2, logo_sha256 = $3, logo_updated_at = $4 WHERE id = 1',
-    [bytes, info.type, sha, at],
-  )
-  await ok(
-    ctx,
-    'branding.logo',
-    null,
-    'installation',
-    `${info.type}, ${info.width} × ${info.height}, ${bytes.length} bytes`,
-  )
-  return { logo: (await logoRef(ctx.db)) as LogoRef }
+  return ctx.db.tx(async (db) => {
+    await db.query(
+      'UPDATE installation SET logo = $1, logo_type = $2, logo_sha256 = $3, logo_updated_at = $4 WHERE id = 1',
+      [bytes, info.type, sha, at],
+    )
+    await ok(
+      { ...ctx, db },
+      'branding.logo',
+      null,
+      'installation',
+      `${info.type}, ${info.width} × ${info.height}, ${bytes.length} bytes`,
+    )
+    return { logo: (await logoRef(db)) as LogoRef }
+  })
 }
 
 export async function removeLogo(ctx: Ctx): Promise<{ logo: null }> {
   adminOnly(ctx)
-  await ctx.db.query(
-    'UPDATE installation SET logo = NULL, logo_type = NULL, logo_sha256 = NULL, logo_updated_at = NULL WHERE id = 1',
-  )
-  await ok(ctx, 'branding.logo', null, 'installation', 'removed')
+  await ctx.db.tx(async (db) => {
+    await db.query(
+      'UPDATE installation SET logo = NULL, logo_type = NULL, logo_sha256 = NULL, logo_updated_at = NULL WHERE id = 1',
+    )
+    await ok({ ...ctx, db }, 'branding.logo', null, 'installation', 'removed')
+  })
   return { logo: null }
 }

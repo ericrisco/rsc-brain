@@ -14,7 +14,7 @@ import { writtenLabel } from './labels.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
 import { knownAddresses, type ProposalInput, problemsOf, readPackage } from './proposals.ts'
-import { inTurn } from './turn.ts'
+import { inTurn, markCompiled } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: string }
@@ -152,12 +152,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       if (o.op === 'create' || o.op === 'edit')
         for (const s of o.sources ?? []) if ('entryId' in s) cited.add(s.entryId)
     }
-    if (cited.size > 0) {
-      await db.query('UPDATE entries SET compiled = true WHERE brain_id = $1 AND id = ANY($2)', [
-        brain.id,
-        [...cited],
-      ])
-    }
+    await markCompiled(db, brain.id, cited)
     const stored: Stored = {
       applied: true,
       logId,

@@ -14,7 +14,7 @@ export async function setProtection(
   address: string,
   value: boolean,
 ): Promise<PageReading> {
-  await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     // A protection never lands between the reading and the writing of a change to the page.
     const { brain } = await inTurn(c, async (lock) => {
@@ -31,7 +31,7 @@ export async function setProtection(
     })
     const row = await resolve(db, brain.id, address)
     if (!row) throw pageNotFound(address)
-    if (Boolean(row.protected) === value) return
+    if (Boolean(row.protected) === value) return getPage(c, slug, address)
     const now = ctx.clock()
     await db.query('UPDATE pages SET protected = $2, protected_by = $3, protected_at = $4 WHERE id = $1', [
       row.id,
@@ -52,6 +52,6 @@ export async function setProtection(
         ctx.who.credential.id,
       ],
     )
+    return getPage(c, slug, address)
   })
-  return getPage(ctx, slug, address)
 }

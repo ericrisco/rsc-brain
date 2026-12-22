@@ -13,7 +13,7 @@ import { silentLog } from '../../src/core/log.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { backup, backupJob, type CopyMemory, LOCK } from '../../src/ops/backup/backup.ts'
 import { keyId } from '../../src/ops/backup/format.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, withoutAudit } from '../helpers/pg.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
 const PW = 'correct horse battery staple'
@@ -60,6 +60,15 @@ describe('copies, the installation key and versions from the web (§3.4)', { ski
   after(async () => {
     await w?.close()
     await rm(dir, { recursive: true, force: true })
+  })
+
+  it('a copy being made is said, though its line of the audit cannot be written', async () => {
+    const r = await withoutAudit(w.db, 'backup.create', () =>
+      w.callWeb(adminWeb, 'POST', '/v1/admin/backups', {}),
+    )
+    assert.equal(r.status, 202, r.text)
+    const { items } = (await settle()).body as { items: Array<{ id: string }> }
+    assert.ok(items.some((x) => x.id === r.body.id))
   })
 
   it('only the administration, only in the web: a member gets 403, a key 403 web_only, never a copy or the key', async () => {

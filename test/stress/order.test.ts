@@ -4,6 +4,8 @@
 // And the two waits that have an end: for the turn, and for a free connection.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { denied } from '../../src/core/errors.ts'
+import { makeLog } from '../../src/core/log.ts'
 import { openPool } from '../../src/db/db.ts'
 import { forgetEntry } from '../../src/domain/curation.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
@@ -116,6 +118,66 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
     })
     good((await purging) as Call)
     good(await w.call(cole.key, 'POST', `/v1/proposals/${(p.body.proposal as { id: string }).id}/withdraw`))
+  })
+
+  it('two entries at once: always in the order of their ids, whoever takes them', async () => {
+    // `high` is stored before `low`: read as they are stored, it would be the first one taken.
+    const pair = async (): Promise<[high: string, low: string]> => {
+      let high = await entry()
+      for (;;) {
+        const next = await entry()
+        if (next < high) return [high, next]
+        high = next
+      }
+    }
+    // Somebody has the lower one. The other waits for it with nothing in its hands: the higher one is still free.
+    const waitsEmptyHanded = async (high: string, low: string, other: () => Promise<Call>) => {
+      let going: Promise<Call> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [low])
+        going = outside(other)
+        going.catch(() => {})
+        await pause(300)
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [high])
+      })
+      good((await going) as Call)
+    }
+    const [h, l] = await pair()
+    await waitsEmptyHanded(h, l, () =>
+      w.call(cole.key, 'POST', '/v1/brains/ar/relations', { from: h, to: l, kind: 'contradicts' }),
+    )
+    good(await w.callWeb(bossWeb, 'PUT', '/v1/brains/ar/wiki/settings', { writeMode: 'auto' }))
+    const [high, low] = await pair()
+    await waitsEmptyHanded(high, low, () =>
+      w.call(cole.key, 'POST', '/v1/brains/ar/proposals', {
+        title: 'Two entries',
+        ops: [
+          {
+            op: 'create',
+            address: 'cites-two',
+            type: 'topic',
+            title: 'Two',
+            summary: 'S.',
+            body: 'B.',
+            sources: [{ entryId: high }, { entryId: low }],
+            reason: 'R.',
+          },
+        ],
+      }),
+    )
+  })
+
+  it('a page being written cites an entry while somebody relates it: neither waits for the other', async () => {
+    const [a, b] = [await entry(), await entry()]
+    await w.db.tx(async (db) => {
+      // What a page takes of each entry it cites.
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR KEY SHARE', [a])
+      const relating = outside(() =>
+        w.call(cole.key, 'POST', '/v1/brains/ar/relations', { from: a, to: b, kind: 'contradicts' }),
+      )
+      const r = await Promise.race([relating, pause(3000).then(() => null)])
+      assert.equal(r?.status, 201, r?.text)
+    })
   })
 
   it('a session: ended, summed up, and closed for being idle', async () => {
@@ -266,6 +328,48 @@ describe('the pool of connections', { skip: skipPg, timeout: 60_000 }, () => {
       await db.after((d) => note('outside', d))
       await db.session((s) => s.tx(async (tx) => tx.after((d) => note('session', d))))
       assert.deepEqual(seen, ['body', 'committed', 'nested', 'rolled back', 'outside', 'session'])
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('one that fails after does not stop the others, nor take the place of what happened; the log says it', async () => {
+    const lines: string[] = []
+    const db = openPool(w.url, { max: 1, waitMs: 1000, strict: true, log: makeLog((l) => lines.push(l)) })
+    try {
+      const seen: string[] = []
+      const fails = async () => {
+        throw new Error('no room in the audit')
+      }
+      const works = (what: string) => async () => {
+        seen.push(what)
+      }
+      const refused = db.tx(async (tx) => {
+        await tx.after(fails)
+        await tx.after(works('refused'))
+        throw denied('Not you.', 'Ask.')
+      })
+      await assert.rejects(refused, (e: { status?: number }) => e.status === 403)
+      const saved = await db.tx(async (tx) => {
+        await tx.after(fails)
+        await tx.after(works('saved'))
+        return 'saved'
+      })
+      assert.equal(saved, 'saved')
+      await db.after(fails)
+      await db.session((s) =>
+        s.tx(async (tx) => {
+          await tx.after(fails)
+          await tx.after(works('session'))
+        }),
+      )
+      assert.deepEqual(seen, ['refused', 'saved', 'session'])
+      const said = lines.map((l) => JSON.parse(l) as { level: string; event: string })
+      assert.deepEqual(
+        said.map((x) => [x.level, x.event]),
+        Array(4).fill(['warn', 'afterwards_failed']),
+      )
+      assert.doesNotMatch(lines.join(), /no room/)
     } finally {
       await db.close()
     }

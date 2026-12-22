@@ -86,26 +86,29 @@ export async function linkRepo(ctx: Ctx, slug: string, url: unknown) {
     )
   }
   // Linking is per brain: what other brains link is never shown, nor in the way.
-  const added = await ctx.db.one(
-    `INSERT INTO repo_links (url_key, brain_id, added_by, created_at) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (url_key, brain_id) DO NOTHING RETURNING url_key`,
-    [key, brain.id, ctx.who.accountId, ctx.clock()],
-  )
-  if (added) await ok(ctx, 'repo.link', brain.id, key)
+  await ctx.db.tx(async (db) => {
+    const added = await db.one(
+      `INSERT INTO repo_links (url_key, brain_id, added_by, created_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (url_key, brain_id) DO NOTHING RETURNING url_key`,
+      [key, brain.id, ctx.who.accountId, ctx.clock()],
+    )
+    if (added) await ok({ ...ctx, db }, 'repo.link', brain.id, key)
+  })
   return { repo: key }
 }
 
 export async function unlinkRepo(ctx: Ctx, slug: string, url: unknown) {
   const brain = await asCurator(ctx, slug)
   const key = repoKey(url)
-  const r = key
-    ? await ctx.db.one('DELETE FROM repo_links WHERE url_key = $1 AND brain_id = $2 RETURNING url_key', [
-        key,
-        brain.id,
-      ])
-    : undefined
-  if (!r) throw notFound('linked repository')
-  await ok(ctx, 'repo.unlink', brain.id, key ?? '')
+  if (!key) throw notFound('linked repository')
+  await ctx.db.tx(async (db) => {
+    const gone = await db.one(
+      'DELETE FROM repo_links WHERE url_key = $1 AND brain_id = $2 RETURNING url_key',
+      [key, brain.id],
+    )
+    if (!gone) throw notFound('linked repository')
+    await ok({ ...ctx, db }, 'repo.unlink', brain.id, key)
+  })
 }
 
 async function workedIn(ctx: Ctx, slug: string) {

@@ -13,6 +13,22 @@ export const skipPg = !PG_URL
 // it holds a lock itself (the pool of the tests refuses a second connection inside a transaction: src/db/db.ts).
 export const outside: <T>(fn: () => T) => T = AsyncLocalStorage.snapshot()
 
+// Runs `fn` while the line of the audit about `action` cannot be written: what a full or broken database does to whatever
+// comes after something already done.
+export async function withoutAudit<T>(db: Pool, action: string, fn: () => Promise<T>): Promise<T> {
+  await db.query(`
+    CREATE FUNCTION test_no_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      RAISE EXCEPTION 'no room for this line of the audit';
+    END $$;
+    CREATE TRIGGER test_no_audit BEFORE INSERT ON audit FOR EACH ROW WHEN (NEW.action = '${action}')
+      EXECUTE FUNCTION test_no_audit();`)
+  try {
+    return await fn()
+  } finally {
+    await db.query('DROP TRIGGER test_no_audit ON audit; DROP FUNCTION test_no_audit();')
+  }
+}
+
 // Spec v0.6: the same tests run on three databases. RSC_BRAIN_PG_EXTENSIONS lists the optional extensions each
 // fresh database gets ("none", "pg_search", "pg_search,vector"), created as the superuser of the tests the way an
 // administrator would; unset, a database is whatever the server's template gives. RSC_BRAIN_TEST_SEARCH=bm25

@@ -8,7 +8,7 @@ import type { Db } from '../db/db.ts'
 import { accountByEmail } from './accounts.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
-import { INVITATION_LOCK, sendInvitation, storeInvitation } from './invitations.ts'
+import { INVITATION_LOCK, invitationMail, sendInvitation, storeInvitation } from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
@@ -173,19 +173,21 @@ export async function createBrain(
       await checkQuota({ ...ctx, db }, 1, perHour)
       await spendMail({ ...ctx, db }, id, pendingEmail, 'first curator, by a service')
     }
+    // A new invitation is mailed; one this service made just gains the brain (its link stays).
+    const mail =
+      invitation?.token && pendingEmail
+        ? await invitationMail(db, {
+            email: pendingEmail,
+            token: invitation.token,
+            by: ctx.who.name,
+            grants: invitation.grants,
+            isAdmin: invitation.isAdmin,
+          })
+        : null
     const row = await db.one('SELECT * FROM brains WHERE id = $1', [id])
-    return { brain: brainOf(row as Record<string, unknown>), invitation, pendingEmail }
+    return { brain: brainOf(row as Record<string, unknown>), mail }
   })
-  // A new invitation is mailed; one this service made just gains the brain (its link stays).
-  if (made.invitation?.token && made.pendingEmail) {
-    await sendInvitation(ctx.db, ctx.clock, ctx.mail, {
-      email: made.pendingEmail,
-      token: made.invitation.token,
-      by: ctx.who.name,
-      grants: made.invitation.grants,
-      isAdmin: made.invitation.isAdmin,
-    })
-  }
+  if (made.mail) await sendInvitation(ctx.db, ctx.clock, ctx.mail, made.mail)
   return made.brain
 }
 

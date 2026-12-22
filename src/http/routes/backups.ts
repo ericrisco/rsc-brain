@@ -6,6 +6,7 @@
 import { join } from 'node:path'
 import { noVault } from '../../auth/vault.ts'
 import { AppError } from '../../core/errors.ts'
+import { afterwards } from '../../db/db.ts'
 import { audit } from '../../domain/audit.ts'
 import { adminOnly, inWeb } from '../../domain/guards.ts'
 import { reauth } from '../../domain/login.ts'
@@ -64,7 +65,11 @@ export const backupRoutes: Route[] = [
     adminOnly(ctxOf(r))
     const copies = copiesOf(r)
     const { id } = await copies.start()
-    await audit(r.db, { at: r.clock(), ...by(r), action: 'backup.create', outcome: 'ok', detail: id })
+    // The copy is being made already.
+    await afterwards(
+      () => audit(r.db, { at: r.clock(), ...by(r), action: 'backup.create', outcome: 'ok', detail: id }),
+      r.log,
+    )
     return { status: 202, body: { id } }
   }),
   {

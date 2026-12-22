@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { send } from '../../mail/mail.ts'
+import { type Letter, sendAll } from '../../mail/mail.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
@@ -19,7 +19,7 @@ import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { mentionsOf, nearlySame, type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
 import { getPage, settingsOf, type WikiPage } from './pages.ts'
 import { classify, type Facts, type Held, type HoldReason, holdDetail, type Returned } from './parts.ts'
-import { inTurn } from './turn.ts'
+import { inTurn, markCompiled } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 export const OLD_AFTER_MS = 30 * 24 * 60 * 60 * 1000
@@ -586,7 +586,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
             'This request key was already used for a different request.',
             'Use a new request key for a new proposal; reuse a key only to retry the very same request.',
           )
-        return { brain, again: seen.receipt as Stored, answer: null, notify: 0 }
+        return { brain, again: seen.receipt as Stored, answer: null, letters: [] }
       }
     }
     // In the wiki's turn since the start (plan §8.3 M1): two proposals on the same revision are serialised, and the
@@ -723,11 +723,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
         if (o.op === 'create' || o.op === 'edit')
           for (const x of o.sources ?? []) if ('entryId' in x) cited.add(x.entryId)
       }
-      if (cited.size > 0)
-        await db.query('UPDATE entries SET compiled = true WHERE brain_id = $1 AND id = ANY($2)', [
-          brain.id,
-          [...cited],
-        ])
+      await markCompiled(db, brain.id, cited)
       // An applied proposal counts towards the next cleanup, as an approved one does.
       await db.query(
         `INSERT INTO wiki_settings (brain_id, approvals_since) VALUES ($1, 1)
@@ -754,16 +750,16 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
       )
     }
     const answer = await receiptOf(c, brain, stored, { held: parts.held, checked, warnings })
-    return { brain, again: null, answer, notify: parts.held.length }
+    const letters = parts.held.length > 0 ? await proposalNotice(c, brain, id, parts.held.length) : []
+    return { brain, again: null, answer, letters }
   })
   if (out.again) {
     // A retry: the same receipt, read again from the proposal and the pages as they are now.
     const again = out.again
     return ctx.db.tx(async (db) => receiptOf({ ...ctx, db }, out.brain, again))
   }
-  const answer = out.answer as Submitted
-  if (out.notify > 0) await proposalNotice(ctx, out.brain, answer.proposal.id, out.notify)
-  return answer
+  await sendAll(ctx.db, ctx.clock, ctx.mail, out.letters)
+  return out.answer as Submitted
 }
 
 // The answer to a proposal from what was stored: the proposal and its parts as they are, the warnings, the checks (given, or worked out again from the pages it wrote), and each part that came back with its page.
@@ -819,18 +815,19 @@ async function proposalNotice(
   brain: { id: string; slug: string; name: string },
   id: string,
   n: number,
-) {
+): Promise<Letter[]> {
   const to = await ctx.db.query(
     `SELECT a.email FROM memberships m JOIN accounts a ON a.id = m.account_id
       WHERE m.brain_id = $1 AND m.role = 'curator' AND m.notify_proposals AND a.status = 'active'
         AND a.email IS NOT NULL AND a.id <> $2`,
     [brain.id, ctx.who.accountId],
   )
-  if (!to.length) return
+  if (!to.length) return []
   const base = (await installation(ctx.db)).publicUrl ?? ''
   const by = ctx.who.credential.ref ? `${ctx.who.name} (${ctx.who.credential.ref})` : ctx.who.name
-  for (const r of to) {
-    await send(ctx.db, ctx.clock, ctx.mail, 'proposal', {
+  return to.map((r) => ({
+    kind: 'proposal',
+    message: {
       to: String(r.email),
       subject: `New proposal in "${brain.name}"`,
       text: [
@@ -838,8 +835,8 @@ async function proposalNotice(
         '',
         `Review it (you will be asked to sign in): ${base}/b/${brain.slug}/proposals/${id}`,
       ].join('\n'),
-    })
-  }
+    },
+  }))
 }
 
 async function loadProposal(ctx: Ctx, id: string, lock = false): Promise<{ row: Row; slug: string }> {
