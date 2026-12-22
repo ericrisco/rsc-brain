@@ -57,7 +57,7 @@ const TARGETS: Target[] = [
   {
     table: 'page_revisions',
     scope: 'page_id IN (SELECT id FROM pages WHERE brain_id = $1)',
-    text: { title: null, summary: null, body: null, note: null, purged_reason: null, reason: null },
+    text: { title: null, summary: null, body: null, note: null, purged_reason: null, reason: 5200 },
     arrays: ['tags'],
     json: ['sources'],
   },
@@ -82,12 +82,12 @@ const TARGETS: Target[] = [
     arrays: [],
     json: ['op'],
   },
-  { table: 'wiki_log', scope: 'brain_id = $1', text: { summary: 500, reason: null }, arrays: [], json: [] },
+  { table: 'wiki_log', scope: 'brain_id = $1', text: { summary: 500, reason: 5200 }, arrays: [], json: [] },
   // The comment of an undo (spec learning-memory A2; plan §8.3 H4), and why an agent kept the change.
   {
     table: 'wiki_changes',
     scope: 'brain_id = $1',
-    text: { comment: null, agent_reviewed_reason: 2600 },
+    text: { comment: 5200, agent_reviewed_reason: 2600 },
     arrays: [],
     json: [],
   },

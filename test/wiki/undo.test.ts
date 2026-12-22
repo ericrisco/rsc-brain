@@ -297,6 +297,38 @@ describe('undo, exact, whole or in parts (spec learning-memory A2)', { skip: ski
     assert.equal((two.body.change as { state: string }).state, 'undone')
   })
 
+  it('a comment as long as the API says is stored whole: in the change, its log line and the revision it made', async () => {
+    const c = await propose([create('long-comment')], 'Long comment')
+    const long = `${'é'.repeat(3999)}.`
+    const over = await undo(c.undo, { comment: `${long}x` })
+    assert.equal(over.status, 400, over.text)
+    const r = await undo(c.undo, { comment: long })
+    assert.equal(r.status, 200, r.text)
+    assert.equal((r.body.change as { comment: string }).comment, long)
+    const kept = await w.db.one<{ log: string; revision: string }>(
+      `SELECT l.reason AS log, r.reason AS revision
+         FROM wiki_changes c JOIN wiki_log l ON l.id = c.undo_log_id JOIN wiki_change_parts x ON x.change_id = c.id
+         JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.undo_revision
+        WHERE c.id = $1`,
+      [c.undo],
+    )
+    assert.deepEqual(kept, { log: long, revision: long })
+    // The mark of a purge can be longer than what it replaces: what is left still fits, and the purge does not fail.
+    const purge = await w.callWeb(adminWeb, 'POST', '/v1/brains/un/wiki/purge', {
+      address: 'long-comment',
+      revision: 1,
+      text: ['ééé'],
+      reason: 'It names a person.',
+    })
+    assert.equal(purge.status, 200, purge.text)
+    const left = await w.db.one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.undo_log_id
+        WHERE c.id = $1 AND (c.comment LIKE '%ééé%' OR l.reason LIKE '%ééé%')`,
+      [c.undo],
+    )
+    assert.equal(left?.n, 0)
+  })
+
   it('CA-A25, H4: a comment becomes a correction for whoever proposed, redacted; a purge takes the comment away', async () => {
     const c = await propose([create('taught')], 'Taught page')
     const r = await undo(c.undo, { comment: `Zanzibarite is wrong here; token ${GITHUB}.` })
