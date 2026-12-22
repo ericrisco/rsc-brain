@@ -156,8 +156,7 @@ export async function signIn(
   input: { email: unknown; password: unknown; code?: unknown },
 ): Promise<SignedIn> {
   requireSecure(conn)
-  const a = await checkCredentials(db, clock, conn, secret, input)
-  return db.tx(async (tx) => {
+  return withCredentials(db, clock, conn, secret, input, async (tx, a) => {
     const s = await mintWebSession(tx, clock, { accountId: a.id })
     await audit(tx, {
       at: clock(),
@@ -171,16 +170,44 @@ export async function signIn(
   })
 }
 
+// The code of a second factor and what it is asked for are one transaction: what could not be done (a busy server says
+// that nothing was) leaves the code as it was, and what was done has used it for good. Only one request can use a
+// step: the update wins for one of two at once, and the other gets `null`. So `work` says a refusal by returning it:
+// throwing it would leave a code that was answered as right still good.
+async function usingCode<T>(
+  db: Db,
+  accountId: string,
+  step: number | null,
+  brake: string,
+  work: (tx: Db) => Promise<T>,
+): Promise<{ done: T } | null> {
+  return db.tx(async (tx) => {
+    if (
+      step !== null &&
+      !(await tx.one(
+        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
+        [accountId, step],
+      ))
+    )
+      return null
+    const done = await work(tx)
+    // The account first and its brake after, as a password reset.
+    await clearBrake(tx, brake)
+    return { done }
+  })
+}
+
 // The email, password and (with a second factor) code of an active person, behind the same brake as signing in:
 // wrong attempts count per email and wait longer each time; each failure is audited. Signing in, and reconnecting
-// rsc-factory in companion mode (domain/companion.ts), go through it.
-export async function checkCredentials(
+// rsc-factory in companion mode (domain/companion.ts), go through it: `work` is what they are for, as `usingCode` says.
+export async function withCredentials<T>(
   db: Db,
   clock: Clock,
   conn: ConnFacts,
   secret: string | undefined,
   input: { email: unknown; password: unknown; code?: unknown },
-): Promise<SignedIn['account']> {
+  work: (tx: Db, account: SignedIn['account']) => Promise<T>,
+): Promise<T> {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input.password === 'string' ? input.password : ''
   if (!email || email.length > 320 || !password || password.length > 200) throw wrong()
@@ -202,6 +229,20 @@ export async function checkCredentials(
     await failedAudit(db, id, now, 'wrong password', conn)
     throw await refuse(db, email, now, wrong())
   }
+  const badCode = async () => {
+    await failedAudit(db, id, now, 'wrong code', conn)
+    return refuse(
+      db,
+      email,
+      now,
+      unauthorized(
+        'bad_code',
+        'The code is not right, or was already used.',
+        'Wait for the next code and try again.',
+      ),
+    )
+  }
+  let step: number | null = null
   if (a.totp_secret != null) {
     const code = typeof input.code === 'string' ? input.code.trim() : ''
     if (!code) {
@@ -214,35 +255,18 @@ export async function checkCredentials(
         'Send "code" with the 6 digits.',
       )
     }
-    const step = checkTotp(
+    step = checkTotp(
       openSeed(secret, String(a.totp_secret)),
       code,
       now,
       a.totp_last_step == null ? null : Number(a.totp_last_step),
     )
-    // Only one sign-in can use a step: the update wins for one of two racing requests.
-    const used =
-      step !== null &&
-      (await db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [id, step],
-      ))
-    if (!used) {
-      await failedAudit(db, id, now, 'wrong code', conn)
-      throw await refuse(
-        db,
-        email,
-        now,
-        unauthorized(
-          'bad_code',
-          'The code is not right, or was already used.',
-          'Wait for the next code and try again.',
-        ),
-      )
-    }
+    if (step === null) throw await badCode()
   }
-  await clearBrake(db, email)
-  return { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
+  const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
+  const r = await usingCode(db, id, step, email, (tx) => work(tx, account))
+  if (!r) throw await badCode()
+  return r.done
 }
 
 // A seed sealed with another installation secret cannot be read: say so, not "internal error".
@@ -459,14 +483,17 @@ export async function confirmReset(
 
 // Typing the password again (and the code, with a second factor) before something a stolen session must not be
 // enough for (spec B7: the installation key, restoring a copy). Only in the web. Every refusal is 401
-// reauth_failed, audited, and takes its turn at the brake of signing in (same email, same count).
-export async function reauth(
+// reauth_failed, audited, and takes its turn at the brake of signing in (same email, same count). `work` is done with
+// the code, as `usingCode` says, and is told whether there was one: what cannot be done there (a restore) comes after,
+// through `afterCode`.
+export async function reauth<T>(
   ctx: Ctx,
   conn: ConnFacts,
   secret: string | undefined,
   input: { password?: unknown; code?: unknown },
   what: string,
-): Promise<void> {
+  work: (tx: Db, withCode: boolean) => Promise<T>,
+): Promise<T> {
   inWeb(ctx, what)
   const password = typeof input.password === 'string' ? input.password : ''
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
@@ -498,46 +525,64 @@ export async function reauth(
       PROFILE_WAIT,
     )
   }
-  if (a.totp_secret != null) {
-    const code = typeof input.code === 'string' ? input.code.trim() : ''
-    const step = code
-      ? checkTotp(
-          openSeed(secret, String(a.totp_secret)),
-          code,
-          now,
-          a.totp_last_step == null ? null : Number(a.totp_last_step),
-        )
-      : null
-    const used =
-      step !== null &&
-      (await ctx.db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [ctx.who.accountId, step],
-      ))
-    if (!used) {
-      await failedAudit(
-        ctx.db,
-        ctx.who.accountId,
-        now,
-        code ? 'wrong code to confirm' : 'no code to confirm',
-        conn,
-      )
-      throw await refuse(
-        ctx.db,
-        key,
-        now,
-        unauthorized(
-          'reauth_failed',
-          code
-            ? 'The code is not right, or was already used.'
-            : 'This account has a second factor: the code of the authenticator app is asked too.',
-          'Type the 6 digits your app shows now in "code".',
-        ),
-        PROFILE_WAIT,
-      )
-    }
+  const code = typeof input.code === 'string' ? input.code.trim() : ''
+  const badCode = async () => {
+    await failedAudit(
+      ctx.db,
+      ctx.who.accountId,
+      now,
+      code ? 'wrong code to confirm' : 'no code to confirm',
+      conn,
+    )
+    return refuse(
+      ctx.db,
+      key,
+      now,
+      unauthorized(
+        'reauth_failed',
+        code
+          ? 'The code is not right, or was already used.'
+          : 'This account has a second factor: the code of the authenticator app is asked too.',
+        'Type the 6 digits your app shows now in "code".',
+      ),
+      PROFILE_WAIT,
+    )
   }
-  await clearBrake(ctx.db, key)
+  const step = stepFor(secret, a, code, now)
+  if (a.totp_secret != null && step === null) throw await badCode()
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, key, (tx) => work(tx, step !== null))
+  if (!r) throw await badCode()
+  return r.done
+}
+
+// The step of the code typed inside the web, for whoever has a second factor; none without one, or when it is not right.
+const stepFor = (secret: string | undefined, a: Row, code: string, now: Date): number | null =>
+  a.totp_secret != null && code
+    ? checkTotp(
+        openSeed(secret, String(a.totp_secret)),
+        code,
+        now,
+        a.totp_last_step == null ? null : Number(a.totp_last_step),
+      )
+    : null
+
+// What comes after a code was used and cannot be done with it, all or nothing: a busy server did not do it, and still
+// cannot say that nothing was done, nor to try the same again.
+export async function afterCode<T>(withCode: boolean, said: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (!withCode || !(err instanceof AppError) || err.code !== 'busy') throw err
+    const e = new AppError(
+      503,
+      'busy',
+      said,
+      'Wait until your app shows the next code, then try again with it.',
+    )
+    if (err.headers) e.headers = err.headers
+    e.cause = err.cause
+    throw e
+  }
 }
 
 // A new password from the profile (spec B6 «Profile», plan G6): only in the web, with the current
@@ -581,44 +626,29 @@ export async function changePassword(
   }
   // With a second factor on, a stolen session and a known password are not enough: the code too, as
   // to replace the factor. A missing or wrong code took its turn at the brake already.
-  if (a.totp_secret != null) {
-    const code = typeof input.code === 'string' ? input.code.trim() : ''
-    const step = code
-      ? checkTotp(
-          openSeed(secret, String(a.totp_secret)),
-          code,
-          now,
-          a.totp_last_step == null ? null : Number(a.totp_last_step),
-        )
-      : null
-    const used =
-      step !== null &&
-      (await ctx.db.one(
-        'UPDATE accounts SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
-        [ctx.who.accountId, step],
-      ))
-    if (!used) {
-      await failedAudit(ctx.db, ctx.who.accountId, now, code ? 'wrong code' : 'no code', conn)
-      throw await refuse(
-        ctx.db,
-        key,
-        now,
-        code
-          ? invalid('The code is not right, or was already used.', 'Type the 6 digits your app shows now.')
-          : invalid(
-              'This account has a second factor: send the code of the authenticator app in "code" too.',
-              'Type the 6 digits your app shows now.',
-            ),
-        PROFILE_WAIT,
-      )
-    }
+  const code = typeof input.code === 'string' ? input.code.trim() : ''
+  const badCode = async () => {
+    await failedAudit(ctx.db, ctx.who.accountId, now, code ? 'wrong code' : 'no code', conn)
+    return refuse(
+      ctx.db,
+      key,
+      now,
+      code
+        ? invalid('The code is not right, or was already used.', 'Type the 6 digits your app shows now.')
+        : invalid(
+            'This account has a second factor: send the code of the authenticator app in "code" too.',
+            'Type the 6 digits your app shows now.',
+          ),
+      PROFILE_WAIT,
+    )
   }
+  const step = stepFor(secret, a, code, now)
+  if (a.totp_secret != null && step === null) throw await badCode()
   const hash = await hashPassword(next)
-  await ctx.db.tx(async (tx) => {
+  const r = await usingCode(ctx.db, ctx.who.accountId, step, key, async (tx) => {
     await lockResets(tx, ctx.who.accountId)
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
     await endResets(tx, ctx.who.accountId, now)
-    await clearBrake(tx, key)
     const ended = await tx.query(
       `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
           AND revoked_at IS NULL RETURNING id`,
@@ -633,6 +663,7 @@ export async function changePassword(
       detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
     })
   })
+  if (!r) throw await badCode()
 }
 
 // Second factor: start (a secret to scan), confirm with a first code, turn off with a current code.

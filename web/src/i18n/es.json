@@ -1691,6 +1691,8 @@
     "Text was purged from this wiki while your undo waited; nothing was undone.": "Se eliminó texto de la wiki mientras tu orden de deshacer esperaba. No se deshizo nada.",
     "Look at the change as it is now and undo it again, with the comment written anew.": "Mira cómo está el cambio ahora y vuelve a deshacerlo, con el comentario escrito de nuevo.",
     "The server is busy with other changes and could not take this one; nothing was done.": "El servidor está ocupado con otros cambios y no pudo atender este. No se hizo nada.",
+    "The server is busy with other changes and the copy was not restored. The code of your second factor was used.": "El servidor está ocupado con otros cambios y la copia no se restauró. El código de tu segundo factor ya se usó.",
+    "Wait until your app shows the next code, then try again with it.": "Espera a que tu aplicación muestre el siguiente código y vuelve a intentarlo con él.",
     "Try again in a few seconds. If it keeps happening, tell an administrator of this installation.": "Vuelve a intentarlo en unos segundos. Si sigue pasando, avisa a un administrador de esta instalación.",
     "Correct \"agent-review-date\" in its header, or take it off, and import again.": "Corrige «agent-review-date» en su cabecera, o quítala, e importa de nuevo.",
     "Text was purged from this wiki after your edit was written; nothing was applied.": "Se eliminó texto de la wiki después de que escribieras tu edición. No se aplicaron cambios.",

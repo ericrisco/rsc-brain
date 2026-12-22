@@ -60,6 +60,11 @@ forward.
   brain, relating two entries, editing entries or closing sessions while others write no longer fails now and then.
 - **If you turned on the second factor with a double click, check in Profile that it is on.** Two requests at once both said
   it was on and left it off. Now it is on, and both say so. This was so in earlier versions too.
+- **A sign-in that could not be done no longer uses up the code of the second factor.** When the server was too busy, or
+  failed, right after the code was read, the next try with the same code said it was wrong and counted as a failure. The
+  same for changing the password, downloading the installation key and reconnecting RSC Factory. Restoring a copy cannot
+  be done together with the code: if the server is too busy then, the answer says that the code was used and to wait for
+  the next.
 - **Text goes to a provider of meaning search only where the warning was accepted for.** While the address or the key of the
   provider in use was being changed, some text could go to the new one before anyone accepted it. Where it sends is now
   compared with what was accepted right before every send.

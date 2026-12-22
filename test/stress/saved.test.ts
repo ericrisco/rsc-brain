@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
+import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { type Db, openPool, type Pool } from '../../src/db/db.ts'
@@ -345,6 +346,35 @@ describe('a change that was saved is answered as saved, with no connection left'
     await me('POST', '/v1/auth/logout')
     mine = await w.web(pia.id)
     await me('POST', '/v1/auth/logout-everywhere')
+  })
+
+  it('a person with the second factor on: signing in, a new password, the installation key', async () => {
+    const PW = 'a long enough password'
+    const uma = await w.person('Uma', { isAdmin: true })
+    await w.db.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [uma.id, await hashPassword(PW)])
+    const email = String((await w.db.one('SELECT email FROM accounts WHERE id = $1', [uma.id]))?.email)
+    const mine = await w.web(uma.id)
+    const started = await w.callWeb(mine, 'POST', '/v1/me/totp')
+    // Each code once: the clock goes on to the next.
+    const code = () => {
+      w.advance(60_000)
+      return totpAt(String(started.body.secret), stepOf(w.clock()))
+    }
+    assert.equal((await w.callWeb(mine, 'POST', '/v1/me/totp/confirm', { code: code() })).status, 200)
+    await saved(
+      () =>
+        w.raw('POST', '/v1/auth/login', {
+          headers: { 'x-requested-with': WEB_HEADER },
+          body: { email, password: PW, code: code() },
+        }),
+      200,
+    )
+    const next = 'another long enough password'
+    await saved(() => w.callWeb(mine, 'POST', '/v1/me/password', { current: PW, next, code: code() }))
+    const key = await saved(() =>
+      w.callWeb(mine, 'POST', '/v1/admin/installation-key', { password: next, code: code() }),
+    )
+    assert.ok(key.body.key)
   })
 
   it('an app connected with the standard sign-in: its code spent, its token renewed, replayed, given back', async () => {

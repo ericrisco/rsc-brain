@@ -6,7 +6,7 @@ import { hashPassword } from '../../src/auth/password.ts'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { newReset } from '../../src/domain/login.ts'
-import { outside, skipPg } from '../helpers/pg.ts'
+import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -318,6 +318,59 @@ describe('signing in', { skip: skipPg }, () => {
     w.advance(30_000)
     const ok = await w.callWeb(web, 'POST', '/v1/me/totp', { code: totpAt(s1, stepOf(w.now)) })
     assert.equal(ok.status, 200, ok.text)
+  })
+
+  it('what could not be done does not use up the code of the second factor; what was done does, for good', async () => {
+    const eve = await w.person('Eve', { isAdmin: true })
+    await setPassword(eve.id)
+    const email = await emailOf(eve.id)
+    const web = await w.web(eve.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    const next = () => {
+      w.advance(60_000)
+      return totpAt(secret, stepOf(w.clock()))
+    }
+    assert.equal((await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: next() })).status, 200)
+    const NEW = 'a second long password'
+    const steps: Array<[string, (code: string) => Promise<{ status: number; text: string }>]> = [
+      ['auth.signin', (code) => login(email, PW, { code })],
+      [
+        'auth.password_change',
+        (code) => w.callWeb(web, 'POST', '/v1/me/password', { current: PW, next: NEW, code }),
+      ],
+      [
+        'installation_key.download',
+        (code) => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: NEW, code }),
+      ],
+    ]
+    for (const [action, send] of steps) {
+      const code = next()
+      const failed = await withoutAudit(w.db, action, () => send(code))
+      assert.equal(failed.status, 500, `${action}: ${failed.text}`)
+      const again = await send(code)
+      assert.ok(again.status < 300, `${action}: ${again.status} ${again.text}`)
+      // Used now: never again, neither here nor to sign in.
+      const used = await login(email, action === 'auth.signin' ? PW : NEW, { code })
+      assert.deepEqual([used.status, used.body.error?.code], [401, 'bad_code'], action)
+    }
+  })
+
+  it('one code opens one session, however many send it at once', async () => {
+    const ivy = await w.person('Ivy')
+    await setPassword(ivy.id)
+    const email = await emailOf(ivy.id)
+    const web = await w.web(ivy.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    w.advance(60_000)
+    const code = totpAt(secret, stepOf(w.clock()))
+    const all = await Promise.all([1, 2, 3, 4].map(() => login(email, PW, { code })))
+    assert.deepEqual(all.map((r) => r.status).sort(), [200, 401, 401, 401])
+    const open = await w.db.one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM credentials WHERE account_id = $1 AND kind = 'web' AND id NOT IN (SELECT id FROM credentials WHERE account_id = $1 AND kind = 'web' ORDER BY created_at LIMIT 1)",
+      [ivy.id],
+    )
+    assert.equal(open?.n, 1)
   })
 
   it('review: wrong codes from the profile take turns at the same brake as signing in', async () => {

@@ -15,7 +15,7 @@ import { createAccount } from './accounts.ts'
 import { audit } from './audit.ts'
 import { COMPANION_SERVICE, type ConnFacts, markCompanionService, setupDone } from './installation.ts'
 import { mintMainKey } from './keys.ts'
-import { checkCredentials } from './login.ts'
+import { withCredentials } from './login.ts'
 
 // The address of an IPv4 dotted quad as a number, or null.
 export function ipv4(s: string): number | null {
@@ -96,81 +96,79 @@ export async function companionReconnect(
   secret: string | undefined,
   input: { email: unknown; password: unknown; code?: unknown },
 ): Promise<{ serviceKey: string; serviceId: string; adminId: string }> {
-  const who = await checkCredentials(db, clock, conn, secret, input)
-  if (!who.isAdmin) {
-    await audit(db, {
-      at: clock(),
-      actorId: who.id,
-      credentialId: null,
-      action: 'installation.companion.reconnect',
-      outcome: 'denied',
-      detail: `not an administrator, from ${conn.ip}`,
-    })
-    throw denied(
-      'Only an administrator of rsc-brain can reconnect rsc-factory.',
-      'Use the email and password of an administrator of rsc-brain.',
-    )
-  }
-  const out = await db.tx(
-    async (tx): Promise<{ removed: string } | { serviceKey: string; serviceId: string; adminId: string }> => {
-      // One reconnect at a time: the row of the installation is the lock.
-      await tx.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
-      // The account the first handshake made (whatever its name now); none only when rsc-brain was set up without the
-      // handshake (the command line), and then it is made here, once.
-      const marked = await tx.one<{ id: string; status: string | null }>(
-        `SELECT m.target AS id, a.status FROM audit m LEFT JOIN accounts a ON a.id = m.target
-        WHERE m.action = $1 ORDER BY m.id DESC LIMIT 1`,
-        [COMPANION_SERVICE],
-      )
-      // Removed by an administrator (accounts are never deleted, so a missing one counts the same): not made again. Said
-      // after the transaction, so its audit row is kept.
-      if (marked && marked.status !== 'active') return { removed: marked.id }
-      let serviceId = marked?.id ?? ''
-      if (!marked) {
-        serviceId = await createAccount(tx, clock, {
-          kind: 'service',
-          name: 'rsc-factory',
-          canCreateBrains: true,
-          canInvite: true,
-        })
-        await markCompanionService(tx, clock(), serviceId)
-      }
-      const now = clock()
-      await tx.query(
-        `UPDATE credentials SET revoked_at = $2
-        WHERE revoked_at IS NULL AND ((account_id = $1 AND kind = 'main')
-           OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1 AND kind = 'main'))`,
-        [serviceId, now],
-      )
-      const key = await mintMainKey(tx, clock, { accountId: serviceId, name: 'main' })
+  // What is refused here is returned, not thrown: the email, password and code were right, and the code is used.
+  type Out = { refused: AppError } | { serviceKey: string; serviceId: string; adminId: string }
+  const out = await withCredentials(db, clock, conn, secret, input, async (tx, who): Promise<Out> => {
+    const no = async (detail: string, error: AppError, target?: string): Promise<Out> => {
       await audit(tx, {
-        at: now,
+        at: clock(),
         actorId: who.id,
         credentialId: null,
         action: 'installation.companion.reconnect',
-        outcome: 'ok',
-        target: serviceId,
-        detail: `${marked ? 'new main key for' : 'made'} ${serviceId}, from ${conn.ip}`,
+        ...(target ? { target } : {}),
+        outcome: 'denied',
+        detail: `${detail}, from ${conn.ip}`,
       })
-      return { serviceKey: key.secret, serviceId, adminId: who.id }
-    },
-  )
-  if ('removed' in out) {
-    await audit(db, {
-      at: clock(),
+      return { refused: error }
+    }
+    if (!who.isAdmin)
+      return no(
+        'not an administrator',
+        denied(
+          'Only an administrator of rsc-brain can reconnect rsc-factory.',
+          'Use the email and password of an administrator of rsc-brain.',
+        ),
+      )
+    // One reconnect at a time: the row of the installation is the lock.
+    await tx.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
+    // The account the first handshake made (whatever its name now); none only when rsc-brain was set up without the
+    // handshake (the command line), and then it is made here, once.
+    const marked = await tx.one<{ id: string; status: string | null }>(
+      `SELECT m.target AS id, a.status FROM audit m LEFT JOIN accounts a ON a.id = m.target
+        WHERE m.action = $1 ORDER BY m.id DESC LIMIT 1`,
+      [COMPANION_SERVICE],
+    )
+    // Removed by an administrator (accounts are never deleted, so a missing one counts the same): not made again.
+    if (marked && marked.status !== 'active')
+      return no(
+        'service removed',
+        new AppError(
+          409,
+          'service_removed',
+          'An administrator removed the rsc-factory account in rsc-brain.',
+          'Reactivate it there first (Admin › People), then finish connecting again.',
+        ),
+        marked.id,
+      )
+    let serviceId = marked?.id ?? ''
+    if (!marked) {
+      serviceId = await createAccount(tx, clock, {
+        kind: 'service',
+        name: 'rsc-factory',
+        canCreateBrains: true,
+        canInvite: true,
+      })
+      await markCompanionService(tx, clock(), serviceId)
+    }
+    const now = clock()
+    await tx.query(
+      `UPDATE credentials SET revoked_at = $2
+        WHERE revoked_at IS NULL AND ((account_id = $1 AND kind = 'main')
+           OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1 AND kind = 'main'))`,
+      [serviceId, now],
+    )
+    const key = await mintMainKey(tx, clock, { accountId: serviceId, name: 'main' })
+    await audit(tx, {
+      at: now,
       actorId: who.id,
       credentialId: null,
       action: 'installation.companion.reconnect',
-      target: out.removed,
-      outcome: 'denied',
-      detail: `service removed, from ${conn.ip}`,
+      outcome: 'ok',
+      target: serviceId,
+      detail: `${marked ? 'new main key for' : 'made'} ${serviceId}, from ${conn.ip}`,
     })
-    throw new AppError(
-      409,
-      'service_removed',
-      'An administrator removed the rsc-factory account in rsc-brain.',
-      'Reactivate it there first (Admin › People), then finish connecting again.',
-    )
-  }
+    return { serviceKey: key.secret, serviceId, adminId: who.id }
+  })
+  if ('refused' in out) throw out.refused
   return out
 }

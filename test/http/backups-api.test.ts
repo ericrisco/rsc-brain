@@ -11,9 +11,10 @@ import { hashPassword } from '../../src/auth/password.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { silentLog } from '../../src/core/log.ts'
 import { VERSION } from '../../src/core/version.ts'
+import { openPool } from '../../src/db/db.ts'
 import { backup, backupJob, type CopyMemory, LOCK } from '../../src/ops/backup/backup.ts'
 import { keyId } from '../../src/ops/backup/format.ts'
-import { skipPg, withoutAudit } from '../helpers/pg.ts'
+import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
 const PW = 'correct horse battery staple'
@@ -264,6 +265,43 @@ describe('copies, the installation key and versions from the web (§3.4)', { ski
     })
     assert.equal(ok.status, 200, ok.text)
     assert.equal(ok.body.key, TEST_SECRET)
+  })
+
+  it('a server too busy to restore after the code was used: it says so, and does not say that nothing was done', async () => {
+    const id = await copy()
+    const kai = await withPassword('Kai', { isAdmin: true })
+    const web = await w.web(kai.id)
+    const restore = (code?: string) =>
+      w.callWeb(web, 'POST', `/v1/admin/backups/${id}/restore`, {
+        confirm: 'Test',
+        password: PW,
+        ...(code ? { code } : {}),
+      })
+    // A server with one connection, taken: its refusal is the one of the real server.
+    const full = openPool(w.url, { max: 1, waitMs: 50 })
+    const copies = w.copies as NonNullable<typeof w.copies>
+    const real = copies.restore
+    copies.restore = () =>
+      full.tx(async () => {
+        await outside(() => full.query('SELECT 1'))
+        throw new Error('not reached')
+      })
+    try {
+      const plain = await restore()
+      assert.deepEqual([plain.status, plain.body.error?.code], [503, 'busy'], plain.text)
+      assert.match(String(plain.body.error?.message), /nothing was done/, 'no code: nothing was')
+      const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+      await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.now)) })
+      w.advance(60_000)
+      const r = await restore(totpAt(secret, stepOf(w.now)))
+      assert.deepEqual([r.status, r.body.error?.code], [503, 'busy'], r.text)
+      assert.doesNotMatch(String(r.body.error?.message), /nothing was done/)
+      assert.match(String(r.body.error?.message), /was not restored.*code.*was used/)
+      assert.match(String(r.body.error?.howToProceed), /next code/)
+    } finally {
+      copies.restore = real
+      await full.close()
+    }
   })
 
   it('wrong passwords take their turn at the brake of signing in', async () => {

@@ -9,7 +9,7 @@ import { AppError } from '../../core/errors.ts'
 import { afterwards } from '../../db/db.ts'
 import { audit } from '../../domain/audit.ts'
 import { adminOnly, inWeb } from '../../domain/guards.ts'
-import { reauth } from '../../domain/login.ts'
+import { afterCode, reauth } from '../../domain/login.ts'
 import { applyStored } from '../../meaning/stored.ts'
 import { lastWrite, liveWarning, readStatus } from '../../ops/backup/backup.ts'
 import { notFound } from '../../ops/backup/copies.ts'
@@ -116,8 +116,13 @@ export const backupRoutes: Route[] = [
     adminOnly(ctx)
     const copies = copiesOf(r)
     const b = obj(r.body)
-    await reauth(ctx, r.conn, r.secret, b, 'Restoring a copy')
-    const done = await copies.restore(r.params.id as string, { confirm: b.confirm, by: r.who.accountId })
+    const withCode = await reauth(ctx, r.conn, r.secret, b, 'Restoring a copy', async (_, coded) => coded)
+    // All of the database comes back, or none: not a thing to do in the transaction that uses the code.
+    const done = await afterCode(
+      withCode,
+      'The server is busy with other changes and the copy was not restored. The code of your second factor was used.',
+      () => copies.restore(r.params.id as string, { confirm: b.confirm, by: r.who.accountId }),
+    )
     // The process follows what came back: the settings of meaning search, and the live feed numbered anew. Every
     // key ended with the restore (this session too), so open streams close at their next check.
     if (r.meaning) await applyStored(r.db, r.meaning, r.secret).catch(() => {})
@@ -134,10 +139,20 @@ export const backupRoutes: Route[] = [
   route('POST /v1/admin/installation-key', async (r) => {
     const ctx = ctxOf(r)
     adminOnly(ctx)
-    await reauth(ctx, r.conn, r.secret, obj(r.body), 'Downloading the installation key')
-    if (!r.secret) throw noVault()
-    await audit(r.db, { at: r.clock(), ...by(r), action: 'installation_key.download', outcome: 'ok' })
-    return { body: { key: r.secret, keyId: keyId(r.secret) }, headers: { 'cache-control': 'no-store' } }
+    const key = await reauth(
+      ctx,
+      r.conn,
+      r.secret,
+      obj(r.body),
+      'Downloading the installation key',
+      async (tx) => {
+        if (r.secret)
+          await audit(tx, { at: r.clock(), ...by(r), action: 'installation_key.download', outcome: 'ok' })
+        return r.secret
+      },
+    )
+    if (!key) throw noVault()
+    return { body: { key, keyId: keyId(key) }, headers: { 'cache-control': 'no-store' } }
   }),
   // A POST, so it passes the check of the web's own header: a page elsewhere cannot ask for it (review of PR #31).
   route('POST /v1/setup/key', async (r) => {
