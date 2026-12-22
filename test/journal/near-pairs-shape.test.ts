@@ -1,5 +1,5 @@
 // Spec learning-memory P7 (plan §11.6.2): the fixed sets are closed before anything is measured against them. This
-// test only checks their shape — 100 pairs (50 paraphrases with 10 equal once normalised, 50 distinct with 10 that
+// test only checks their shape — 100 pairs (50 paraphrases with 2 equal once normalised and 8 that also part in a sign, 50 distinct with 10 that
 // keep the wording and change one decisive datum), a tuning set of 20 kept apart, the threshold written down, and the
 // test brain of Memory health with every figure of its hand count. Gate B: CA-B2, B3, B15. Gate E: CA-E1, E7.
 import assert from 'node:assert/strict'
@@ -15,7 +15,7 @@ type Pair = {
   id: string
   type: string
   kind: 'paraphrase' | 'distinct'
-  sub: 'normalized-equal' | 'decisive' | 'same-topic' | null
+  sub: 'normalized-equal' | 'punctuation' | 'decisive' | 'same-topic' | null
   decisive?: 'number' | 'version' | 'negation'
   a: Text
   b: Text
@@ -62,7 +62,7 @@ describe('the fixed sets of gate B (spec learning-memory B1, plan §11.6.2)', ()
     assert.ok(set.pairs.every((p) => p.kind === 'distinct'))
   })
 
-  it('100 pairs: 50 paraphrases (10 equal once normalised) and 50 distinct (10 decisive, 10 on the same topic)', async () => {
+  it('100 pairs: 50 paraphrases (2 equal once normalised, 8 that part in a sign) and 50 distinct (10 decisive, 10 on the same topic)', async () => {
     const { pairs } = await load('pairs.json')
     wellFormed({ version: 1, pairs }, 100)
     const para = pairs.filter((p) => p.kind === 'paraphrase')
@@ -71,7 +71,11 @@ describe('the fixed sets of gate B (spec learning-memory B1, plan §11.6.2)', ()
     assert.equal(dist.length, 50)
     assert.equal(
       count(para, (p) => p.sub === 'normalized-equal'),
-      10,
+      2,
+    )
+    assert.equal(
+      count(para, (p) => p.sub === 'punctuation'),
+      8,
     )
     assert.equal(
       count(para, (p) => p.sub === null),
@@ -108,7 +112,11 @@ describe('the fixed sets of gate B (spec learning-memory B1, plan §11.6.2)', ()
     const { pairs } = await load('pairs.json')
     for (const p of pairs) {
       const same = rough(p.a) === rough(p.b)
-      assert.equal(same, p.sub === 'normalized-equal', `${p.id}: ${rough(p.a)} | ${rough(p.b)}`)
+      assert.equal(
+        same,
+        p.sub === 'normalized-equal' || p.sub === 'punctuation',
+        `${p.id}: ${rough(p.a)} | ${rough(p.b)}`,
+      )
     }
   })
 

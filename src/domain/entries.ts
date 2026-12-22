@@ -3,7 +3,8 @@
 // the topic's entry, count a repetition, or insert a new entry; the receipt is stored with the
 // request key so a retry gets the very same receipt.
 import { createHash } from 'node:crypto'
-import { memberRole } from '../auth/principal.ts'
+import { can } from '../auth/can.ts'
+import { actorOf, memberRole, roleIn } from '../auth/principal.ts'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
@@ -69,10 +70,12 @@ export type Receipt = {
   similar: Similar[]
   // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
   used?: UsedOutcome[]
-  // Absorbed by an entry that says the same, but for case, spaces and punctuation (spec learning-memory B1, R2): why, and
+  // Absorbed by an entry that says the same, but for what near.ts passes over (spec learning-memory B1, R2): why, and
   // whether it counted as evidence.
   reason?: 'near-duplicate'
   evidence?: string
+  // And when it lapses now that it was said again (null: it does not).
+  lapsesAt?: string | null
   // Meaning search was on but its provider did not answer: nothing close in meaning was looked for.
   meaning?: 'unavailable'
 }
@@ -240,6 +243,7 @@ function canonical(r: Receipt): Receipt {
     out.used = r.used.map((u) => ({ id: u.id, status: u.status, ...(u.reason ? { reason: u.reason } : {}) }))
   if (r.reason) out.reason = r.reason
   if (r.evidence) out.evidence = r.evidence
+  if (r.lapsesAt !== undefined) out.lapsesAt = r.lapsesAt
   if (r.meaning) out.meaning = r.meaning
   return out
 }
@@ -456,25 +460,31 @@ async function write(
     // normalised (near.ts). What is only close in meaning is saved, and named in the receipt: it may be the opposite.
     // Never a summary, a correction or an entry with a topic (the topic makes a revision). A step only within its own
     // job (H6). The lock makes two identical saves at once one entry and one repetition.
+    // A date by hand is of its author and of the curators (as in scheduleEntry): an entry that has one, or that this save
+    // would give one, takes in only what they save.
     let dup: Row | undefined
     if (!p.topic && p.type !== 'summary' && p.type !== 'correction') {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
         `near:${brainId}:${p.type}:${near}`,
       ])
-      const same = `e.brain_id = $1 AND e.type = $2 AND e.topic IS NULL AND ${vigentEntry('e', '$3::timestamptz')}
-            AND (e.type <> 'step' OR e.stamped_ref IS NOT DISTINCT FROM $4)`
+      const role = await roleIn(db, who, brainId)
+      const may = (isOwner: boolean) => can(actorOf(who), 'entry.edit', { role, isOwner }).ok
       dup = await db.one(
-        `SELECT e.id, e.revision, e.repeat_count FROM entries e WHERE ${same} AND e.near_hash = $5
+        `SELECT e.id, e.revision FROM entries e
+          WHERE e.brain_id = $1 AND e.type = $2 AND e.topic IS NULL AND ${vigentEntry('e', '$3::timestamptz')}
+            AND (e.type <> 'step' OR e.stamped_ref IS NOT DISTINCT FROM $4) AND e.near_hash = $5
+            AND (CASE WHEN e.author_id = $6 THEN $7::boolean ELSE $8::boolean END OR
+                 (e.expires_at IS NULL AND ${renewedExpiry('e', '$3::timestamptz', '$9::timestamptz')} IS NULL))
           ORDER BY e.created_at, e.id LIMIT 1 FOR NO KEY UPDATE`,
-        [brainId, p.type, now, stampedRef, near],
+        [brainId, p.type, now, stampedRef, near, who.accountId, may(true), may(false), p.expiresAt],
       )
     }
     if (dup) {
-      const row = await db.one<{ repeat_count: number }>(
+      const row = await db.one<{ repeat_count: number; lapses: Date | null }>(
         // It starts its days again, as what was just saved would (spec learning-memory B2).
         `UPDATE entries e SET repeat_count = repeat_count + 1, updated_at = $2, lapse_from = greatest(lapse_from, $2),
                 expires_at = ${renewedExpiry('e', '$2::timestamptz', '$3::timestamptz')}
-          WHERE id = $1 RETURNING repeat_count`,
+          WHERE id = $1 RETURNING repeat_count, ${lapsesAt('e')} AS lapses`,
         [dup.id, now, p.expiresAt],
       )
       await emit(db, c, { brainId, kind: 'entry.repeated', targetId: String(dup.id), label: p.title })
@@ -509,6 +519,7 @@ async function write(
         similar: [],
         reason: 'near-duplicate',
         evidence: fact?.status === 'counted' ? 'counted' : `not counted: ${fact?.reason ?? 'unknown'}`,
+        lapsesAt: iso(row?.lapses),
       }
     } else {
       if (p.topic) {

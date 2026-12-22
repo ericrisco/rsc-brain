@@ -1,6 +1,7 @@
-// «Almost the same» only passes over what the spec says it does (learning-memory B1 and its assumption of the normalised
-// key): case, spaces, the punctuation of a sentence and the marks of lists and Markdown. Any other sign may be what a
-// text says («-5» and «+5», «C#» and «C++»), and merging two texts loses the second: in doubt they stay apart.
+// «Almost the same» only passes over what cannot change what a text says (learning-memory B1, and the decision of its last
+// review): case, repeated spaces, the marks of a list or of emphasis, and the full stop that ends a line. Any other sign
+// counts, commas and dashes too («No, use it» and «No use it»): merging two texts loses the second, and keeping a
+// duplicate loses nothing.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
@@ -50,30 +51,40 @@ const APART: [string, string][] = [
   ['2025. Annual plan', '2026. Annual plan'],
   ['2. Restart the worker', '3. Restart the worker'],
   ['1. Deploy\n3. Rest', '1. Deploy\n2. Rest'],
+  ['The separator is ;', 'The separator is ,'],
+  ['The separator is `;`.', 'The separator is `,`.'],
+  ['No, use MySQL for billing.', 'No use MySQL for billing.'],
+  ['Run `git checkout -- config` first.', 'Run `git checkout config` first.'],
+  ['It failed: no disk', 'It failed, no disk'],
+  ['It failed - no disk', 'It failed no disk'],
+  ['Deploy (on Friday)', 'Deploy on Friday'],
+  ['Say "yes" to all', 'Say yes to all'],
+  ['Deploy on Friday!', 'Deploy on Friday'],
+  ['Deploy on Friday...', 'Deploy on Friday'],
+  ['Go to /tmp/.', 'Go to /tmp/'],
+  ['Run cd .', 'Run cd'],
+  ['Match *.', 'Match *'],
+  ['Stop.\nDeploy', 'Stop deploy'],
+  ['Match *.ts,*.js', 'Match .ts,.js'],
+  ['2 *3* 4', '2 3 4'],
+  ['# PermitRootLogin no', 'PermitRootLogin no'],
+  ['Ｒｅｌｅａｓｅ ①', 'Release 1'],
   ['We deploy on Friday?', 'We deploy on Friday.'],
 ]
 
 // The same text said with other case, spaces, punctuation or marks.
 const SAME: [string, string][] = [
-  ['Deploy on Friday.', 'deploy  on friday'],
-  ['Deploy on Friday!', 'Deploy on Friday'],
-  ['Deploy on Friday...', 'Deploy on Friday…'],
-  ['First, warm the cache; then run', 'First warm the cache, then run'],
-  ['It failed: no disk', 'It failed - no disk'],
-  ['It failed — no disk', 'It failed -- no disk'],
-  ['It failed—no disk', 'It failed, no disk'],
-  ['Deploy (on Friday)', 'Deploy on Friday'],
-  ['Say "yes" to «all»', 'Say yes to “all”'],
-  ["Don't deploy", 'Don’t deploy.'],
+  ['Deploy on Friday.', ' deploy  on friday '],
+  ['Deploy on Friday.\n\nThen rest.', 'Deploy on Friday\nThen rest'],
   ['- Deploy on Friday\n- Then rest', '* Deploy on Friday\n• Then rest'],
   ['1. Deploy on Friday\n2. Then rest', 'Deploy on Friday\nThen rest'],
   ['1. Deploy on Friday\n1. Then rest', '1. Deploy on Friday\n2. Then rest'],
   ['**Deploy** on *Friday*', 'Deploy on Friday'],
-  ['Run `npm test` twice', 'Run npm test twice.'],
-  ['Discount is 10%.', 'discount is 10%'],
-  ['Use C++.', 'use c++'],
-  ['¡Despliega el viernes!', 'Despliega el viernes'],
-  ['Pin it to 8.11.3, then 3,5 kg at 03:00.', 'pin it to 8.11.3 then 3,5 kg at 03:00'],
+  ['Use C++, not C#', 'use c++, not c#.'],
+  ['Pin it to 8.11.3, then 3,5 kg at 03:00.', 'pin it to 8.11.3, then 3,5 kg at 03:00'],
+  ['¡Despliega el viernes!', '¡despliega el viernes!'],
+  ['The discount is 10%.', 'The discount is 10%'],
+  ['caf\u00e9', 'cafe\u0301'],
 ]
 
 describe('the normalised key of «almost the same» (spec learning-memory B1)', () => {
@@ -86,7 +97,7 @@ describe('the normalised key of «almost the same» (spec learning-memory B1)', 
       assert.equal(nearNormalize(a), nearNormalize(b))
     })
 
-  it('the fixed pairs: the 10 equal once normalised, and none of the other 90 nor of the 12 opposites', async () => {
+  it('the fixed pairs: the 2 equal once normalised, and none of the other 98 nor of the 12 opposites', async () => {
     type Side = { title: string; content: string }
     const load = async (file: string) =>
       (
@@ -106,7 +117,25 @@ describe('the normalised key of «almost the same» (spec learning-memory B1)', 
 
   it('a long run of any sign takes no longer than its length', () => {
     const started = Date.now()
-    for (const c of ['*', '-', '.', ',', '"', ')', '(', '`', '!', '- ', '* ', '*a ', '1.'])
+    for (const c of [
+      ' ',
+      '*a* ',
+      '** ',
+      '1. a\n',
+      '*',
+      '-',
+      '.',
+      ',',
+      '"',
+      ')',
+      '(',
+      '`',
+      '!',
+      '- ',
+      '* ',
+      '*a ',
+      '1.',
+    ])
       nearNormalize(c.repeat(50_000))
     assert.ok(Date.now() - started < 3_000)
   })

@@ -515,18 +515,20 @@ moves it:
 - **Closing** (`mem_session_summary`, `POST /v1/sessions/:id/summary`) takes `learnings` (up to 20 lessons, saved as
   entries), `used` (ids) and `misleading` (`{id, note}`). Empty lists are fine. Each item is accepted or refused on
   its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
-  unused; without it, nothing counts against.
+  unused; without it, nothing counts against. A use of an entry forgotten since is still accepted: it was used before
+  that, and the entry keeps its count if it comes back.
 - **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
   session was shown. Once per item and session (`409 already_rated`); an item never shown, or forgotten or
   purged since, is `not_shown`.
 - **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
   `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count (a page a
   key writes with no session open is its own in all of that day). Each item has caps per day, so repeating adds nothing.
-- **Almost the same.** A save equal to an active entry of the same type once normalised (case, spaces, the
-  punctuation of sentences and the marks of lists and Markdown go; numbers, versions and any other sign stay, and so
-  does a question mark) is absorbed (`reason: near-duplicate`): one more repetition, and a reinforcement when another
-  key than the writer's sends it (once per account and day). It lasts at least as long as the new save would: its days
-  start again, and of two dates by hand the later stays.
+- **Almost the same.** A save equal to an active entry of the same type but for case, repeated spaces, the marks of a
+  list or of emphasis and the full stop that ends a line is absorbed (`reason: near-duplicate`): one more repetition,
+  and a reinforcement when another key than the writer's sends it (once per account and day). Any other sign counts, a
+  comma or a dash too. It lasts at least as long as the new save would (its days start again, and of two dates by hand
+  the later stays), and the receipt says until when (`lapsesAt`). A date by hand is moved only by who may change it, the
+  author or a curator: the same text saved by anybody else is an entry of its own.
 - **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
   that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
   there. Nothing is merged nor counted for it.

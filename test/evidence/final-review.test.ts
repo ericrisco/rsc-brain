@@ -8,6 +8,7 @@
 //   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
 //   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
 //   C3 saying the same again declares more, never less: the ids join, each in the session that said them.
+//   V1 a date by hand is of whoever wrote the entry and of the curators: nobody else's save moves it, it is saved apart.
 //   C2 an entry that absorbs a save lasts as long as the save would have, and never less than it would have itself.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -18,7 +19,7 @@ import { type World, world } from '../helpers/world.ts'
 
 const DAY = 86_400_000
 type Json = Record<string, unknown>
-type Receipt = { entryId: string; deduplicated: boolean; used?: Json[] }
+type Receipt = { entryId: string; deduplicated: boolean; used?: Json[]; lapsesAt?: string | null }
 
 describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }, () => {
   let w: World
@@ -391,9 +392,10 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
       const start = w.now
       const a = await save(cur.key, { ...body, ...(first === null ? {} : { expiresAt: at(first) }) })
       w.advance(10 * DAY)
-      const b = await save(con.key, { ...body, ...(second === null ? {} : { expiresAt: at(second) }) })
+      const b = await save(cur.key, { ...body, ...(second === null ? {} : { expiresAt: at(second) }) })
       assert.equal(b.entryId, a.entryId)
       const until = await lapses(a.entryId)
+      assert.equal(b.lapsesAt, until, 'the receipt says it')
       const days = until === null ? null : (new Date(until).getTime() - w.now.getTime()) / DAY
       w.now = start
       return days
@@ -417,5 +419,44 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     )
     await save(con.key, { type: 'note', title: 'Pinned', content: 'It stays.', expiresAt: at(90) })
     assert.equal(await lapses(p.entryId), null)
+  })
+  it('V1: a date by hand is moved only by who may change it; a save of anybody else is an entry of its own', async () => {
+    const at = (days: number) => new Date(w.now.getTime() + days * DAY).toISOString()
+    const expires = async (id: string) =>
+      ((await w.call(cur.key, 'GET', `/v1/entries/${id}`)).body.entry as { expiresAt: string | null })
+        .expiresAt
+    const eve = await w.person('Eve')
+    await w.member('fr', eve.id, 'contributor')
+    const note = (title: string) => ({ type: 'note', title, content: `What ${title} says.` })
+    // Cole writes it with a date; Eve may not change it (the route that does says so).
+    const until = at(5)
+    const his = await save(con.key, { ...note('Dated'), expiresAt: until })
+    const by = await w.call(eve.key, 'POST', `/v1/entries/${his.entryId}/schedule`, { expiresAt: null })
+    assert.equal(by.status, 403, by.text)
+    const hers = await save(eve.key, note('Dated'))
+    assert.deepEqual([hers.deduplicated, hers.lapsesAt], [false, undefined])
+    assert.notEqual(hers.entryId, his.entryId)
+    assert.equal(await expires(his.entryId), until)
+    // Said again by her, with a date: it is her own entry, and she may give it one.
+    const dated = await save(eve.key, { ...note('Dated'), expiresAt: at(90) })
+    assert.deepEqual([dated.entryId, dated.lapsesAt], [hers.entryId, at(90)])
+    assert.equal(await expires(his.entryId), until)
+    // Cole again: his own, renewed.
+    const again = await save(con.key, note('Dated'))
+    assert.deepEqual([again.entryId, again.lapsesAt], [his.entryId, at(30)])
+    // One with no date by hand is not given one by whoever may not; a date that changes nothing is no reason to part.
+    const plain = await save(con.key, note('Plain'))
+    const longer = await save(eve.key, { ...note('Plain'), expiresAt: at(90) })
+    assert.equal(longer.deduplicated, false)
+    assert.equal(await expires(plain.entryId), null)
+    assert.equal(await expires(longer.entryId), at(90))
+    const other = await save(con.key, note('Another'))
+    const shorter = await save(eve.key, { ...note('Another'), expiresAt: at(1) })
+    assert.equal(shorter.entryId, other.entryId)
+    // A curator may.
+    const third = await save(con.key, { ...note('By a curator'), expiresAt: at(5) })
+    const boss = await save(cur.key, note('By a curator'))
+    assert.deepEqual([boss.entryId, boss.lapsesAt], [third.entryId, at(30)])
+    assert.equal(await expires(third.entryId), null)
   })
 })

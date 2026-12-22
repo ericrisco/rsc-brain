@@ -76,7 +76,7 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
     const b = await save(con.key, {
       type: 'learning',
       title: 'retry the upload.',
-      content: '- run the upload test twice  the first warms the cache',
+      content: '- run the upload test twice;  the first warms the cache',
     })
     assert.equal(b.entryId, a.entryId)
     assert.equal(b.deduplicated, true)

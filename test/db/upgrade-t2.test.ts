@@ -10,12 +10,12 @@ import { nearHash, nearNormalize } from '../../src/domain/near.ts'
 
 describe('nearNormalize on every script (review round 1, E3)', () => {
   it('letters and marks of any alphabet stay whole; digits of any system keep their separators; an emoji is said', () => {
-    assert.equal(nearNormalize('हिन्दी में लिखा गया पाठ। दूसरा वाक्य'), 'हिन्दी में लिखा गया पाठ दूसरा वाक्य')
+    assert.equal(nearNormalize('हिन्दी में लिखा गया पाठ। दूसरा वाक्य'), 'हिन्दी में लिखा गया पाठ। दूसरा वाक्य')
     assert.equal(nearNormalize('Arabic-Indic digits ٣,٥ and ١٢٣'), 'arabic-indic digits ٣,٥ and ١٢٣')
-    assert.equal(nearNormalize('中文文本，没有空格。'), '中文文本 没有空格')
+    assert.equal(nearNormalize('中文文本，没有空格。'), '中文文本，没有空格。')
     assert.equal(nearNormalize('Café NAÏVE'), 'café naïve')
-    assert.equal(nearNormalize('Deploy 🚀 done ✅ (finally)'), 'deploy 🚀 done ✅ finally')
-    assert.equal(nearNormalize('Pin to 8.11.3, then 3,5 kg at 03:00.'), 'pin to 8.11.3 then 3,5 kg at 03:00')
+    assert.equal(nearNormalize('Deploy 🚀 done ✅ (finally)'), 'deploy 🚀 done ✅ (finally)')
+    assert.equal(nearNormalize('Pin to 8.11.3, then 3,5 kg at 03:00.'), 'pin to 8.11.3, then 3,5 kg at 03:00')
   })
 })
 

@@ -13,14 +13,12 @@ const DAY = 86_400_000
 type Json = Record<string, unknown>
 
 describe('the normalised key, literally (review round 2)', () => {
-  it('NFKC folds full-width letters, circled numbers and ligatures', () => {
-    assert.equal(nearNormalize('Ｒｅｌｅａｓｅ ① ﬁle'), 'release 1 file')
-  })
-  it('a list numbered in another digit system loses its numbers like «1.» does', () => {
-    assert.equal(nearNormalize('١. first step\n٢. second'), 'first step second')
+  it('a letter with its accent apart is the same letter; one of another width or a circled number is not', () => {
+    assert.equal(nearNormalize('Cafe\u0301'), 'café')
+    assert.notEqual(nearNormalize('Ｒｅｌｅａｓｅ ①'), 'release 1')
   })
   it('digits of any system stay as written, and versions whole', () => {
-    assert.equal(nearNormalize('Port ٧٠٧١, version ١.٢.'), 'port ٧٠٧١ version ١.٢')
+    assert.equal(nearNormalize('Port ٧٠٧١, version ١.٢.'), 'port ٧٠٧١, version ١.٢')
   })
 })
 

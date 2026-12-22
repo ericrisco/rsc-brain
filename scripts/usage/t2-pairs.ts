@@ -3,9 +3,9 @@
 // installation, HTTP only. Each pair goes to a brain of its own (so no pair meets another): the curator saves «a», then
 // «b»; «b» merged when its receipt says deduplicated with the id of «a», and it was named when the receipt says «a» is
 // close in meaning.
-//   1. Meaning search off: every «normalized-equal» pair merges (10/10) and nothing else does: no text is lost.
+//   1. Meaning search off: every «normalized-equal» pair merges (2/2) and nothing else does: no text is lost.
 //   2. Meaning search on, with the local Ollama (RSC_BRAIN_OLLAMA_URL, default http://localhost:11434,
-//      nomic-embed-text): the same, and at least 30 of the 40 other paraphrases are named.
+//      nomic-embed-text): the same, and at least 38 of the 48 other paraphrases are named.
 // A failed measure is written down and parked; the pairs are not changed.
 //
 //   RSC_BRAIN_PG_URL=… node scripts/usage/t2-pairs.ts [--no-build]
@@ -29,11 +29,12 @@ type Pair = {
 }
 
 // The pairs were frozen in T016 before the merging was written (constitution P7): a changed file is not this gate. The
-// README changed with the rule of the last review (2026-12-22), which added the opposites.
+// last review changed them for reasons the README gives: it added the opposites (2026-12-22) and moved 8 pairs that differ in
+// a sign out of `normalized-equal`, with no change to their texts (2026-12-23).
 const FROZEN = {
-  'pairs.json': 'ba6c32fc4e11d6586f7b28c09e45823876d971670649efc8dde0b6a3d75915ea',
+  'pairs.json': 'a560e7a6d20465e22d7989412ecd24c4d716b6b0ea8f1914daf581e5d3d997aa',
   'tuning.json': '07387e7b7aa49f5eabede5bb0c6d555213f674d0d75de71c24f6655e78b4f998',
-  'README.md': '52ab8ebbbd2ff9de47dc7d67dfca579747c2c18d4ebe0bb08c06b8021170404a',
+  'README.md': '54ba1e95d0a30f40dbe7e132a399da7f8804c6d62938c1df609109c099ea0e8f',
   'opposites.json': '4e18834e6038cce3419d0ce32605bf7b9daa5baeed5ac82e6e5916f7bcae8329',
 }
 for (const [file, sum] of Object.entries(FROZEN)) {
@@ -126,7 +127,7 @@ const report = (when: string, m: Map<string, Fate>) => {
   say(
     `merged: normalized-equal ${merged(equal)}, other paraphrases ${merged(other)}, distinct ${merged((p) => p.kind === 'distinct' && p.sub !== 'opposite')}, opposites ${merged((p) => p.sub === 'opposite')}`,
   )
-  check(`CA-B3 (${when}): every normalized-equal pair merges`, merged(equal) === '10/10')
+  check(`CA-B3 (${when}): every normalized-equal pair merges`, merged(equal) === '2/2')
   check(`CA-B2, B15 (${when}): nothing else merges, 0 texts lost`, merged((p) => !equal(p)).startsWith('0/'))
 }
 try {
@@ -146,8 +147,8 @@ try {
     `named as close in meaning: other paraphrases ${named(other)}, opposites ${named((p) => p.sub === 'opposite')}, same-topic ${named((p) => p.sub === 'same-topic')}, decisive ${named((p) => p.sub === 'decisive')}`,
   )
   check(
-    'CA-B3 (on): at least 30 of the 40 other paraphrases are named',
-    Number(named(other).split('/')[0]) >= 30,
+    'CA-B3 (on): at least 38 of the 48 other paraphrases are named',
+    Number(named(other).split('/')[0]) >= 38,
   )
 } finally {
   await inst.stop()

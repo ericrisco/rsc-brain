@@ -170,7 +170,9 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (done) return out('counted')
   // Two caps, both applied (review round 1, E1): one fact of use a day per account and item, on the real day of the fact
   // in the installation's zone; and one contribution per evidence key and item in all (a run counts once, across
-  // midnight too). The day's cap answers first.
+  // midnight too). The day's cap answers first. A key stopped by it has given its fact all the same, the one the day
+  // counts (its guard is «done», or «covered» by the «unused» of the day), so whichever of two keys comes first, that day
+  // and the next ones end the same.
   const day = dayIn(ctx.tz ?? 'UTC', ctx.clock())
   const account = ctx.who.accountId
 
@@ -195,17 +197,18 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
 
   if (f.fact === 'reinforced') {
     const slot = await slotOf(db, account, f, day, 'reinforce')
-    if (slot.state === 'done') return out('no_evidence', TODAY)
     const guard = await guardOf(db, f, 'reinforce')
+    if (guard.state !== 'done')
+      await db.query(
+        "UPDATE evidence_guards SET state = 'done' WHERE evidence_key = $1 AND item_id = $2 AND lane = 'reinforce'",
+        [f.session.evidenceKey, f.itemId],
+      )
+    if (slot.state === 'done') return out('no_evidence', TODAY)
     if (guard.state === 'done') return out('no_evidence', ONCE)
     await writeLines(db, ctx, f, day, [{ fact: 'reinforced', side: 'for', weight: '1.00' }])
     await db.query(
       "UPDATE evidence_slots SET state = 'done' WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'reinforce'",
       [account, f.itemId, day],
-    )
-    await db.query(
-      "UPDATE evidence_guards SET state = 'done' WHERE evidence_key = $1 AND item_id = $2 AND lane = 'reinforce'",
-      [f.session.evidenceKey, f.itemId],
     )
     return out('counted')
   }
@@ -213,15 +216,17 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   const slot = await slotOf(db, account, f, day, 'use')
   const guard = await guardOf(db, f, 'use')
   // used or useful.
-  if (slot.state === 'used') return out('no_evidence', TODAY)
-  // The key gave its use on another day: it adds nothing more, but the account used it today, so today is not «unused»
-  // either (the slot is «done»), whichever of the two comes first.
-  const counts = guard.state !== 'used'
+  const today = slot.state === 'used'
+  const spent = guard.state === 'used' || guard.state === 'done'
+  if (today && spent) return out('no_evidence', TODAY)
+  // A key that gave its use on another day adds nothing more, but the account used it today, so today is not «unused»
+  // either (the slot is «done»).
+  const counts = !today && !spent
   const lines: Line[] = []
-  // Retract the «unused» of this day's slot, and the one this key gave on another day: what was used is not unused.
+  // Retract the «unused» of this day's slot, and the one this key gave, or was covered by, on another day: what was used
+  // is not unused.
   const retract = new Set<string>()
-  if (slot.state === 'unused' && slot.unused_line) retract.add(slot.unused_line)
-  if (guard.state === 'unused' && guard.unused_line) retract.add(guard.unused_line)
+  for (const x of [slot, guard]) if (x.unused_line) retract.add(x.unused_line)
   for (const id of retract) {
     const l = (await db.one('SELECT day::text AS day, evidence_key, account_id FROM evidence WHERE id = $1', [
       id,
@@ -239,7 +244,7 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (counts) lines.push({ fact: f.fact, side: 'for', weight: USE })
   if (lines.length > 0) await writeLines(db, ctx, f, day, lines)
   for (const id of retract) {
-    // The slot and the guard of the line taken back fall back: its slot empties, its key is «retracted».
+    // The slot and the guards of the line taken back fall back: its slot empties, its keys are «retracted».
     await db.query(
       `UPDATE evidence_slots SET state = 'empty', unused_line = NULL
         WHERE lane = 'use' AND unused_line = $1 AND NOT (account_id = $2 AND item_id = $3 AND day = $4)`,
@@ -251,15 +256,17 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
       [id, f.session.evidenceKey],
     )
   }
-  await db.query(
-    "UPDATE evidence_slots SET state = $4, unused_line = NULL WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
-    [account, f.itemId, day, counts ? 'used' : 'done'],
-  )
-  await db.query(
-    "UPDATE evidence_guards SET state = 'used', unused_line = NULL WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
-    [f.session.evidenceKey, f.itemId],
-  )
-  return counts ? out('counted') : out('no_evidence', ONCE)
+  if (!today)
+    await db.query(
+      "UPDATE evidence_slots SET state = $4, unused_line = NULL WHERE account_id = $1 AND item_id = $2 AND day = $3 AND lane = 'use'",
+      [account, f.itemId, day, counts ? 'used' : 'done'],
+    )
+  if (!spent)
+    await db.query(
+      "UPDATE evidence_guards SET state = $3, unused_line = NULL WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
+      [f.session.evidenceKey, f.itemId, counts ? 'used' : 'done'],
+    )
+  return counts ? out('counted') : out('no_evidence', today ? TODAY : ONCE)
 }
 
 const TODAY = 'already counted today'
@@ -325,6 +332,13 @@ async function unusedOf(db: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutco
         WHERE evidence_key = $1 AND item_id = ANY($2::text[]) AND lane = 'use' FOR UPDATE) g
       WHERE state NOT IN ('empty', 'retracted')`,
     [session.evidenceKey, ids()],
+  )
+  // Those the «unused» another key gave today stands for: if one of them uses it later, that line is taken back.
+  await db.query(
+    `UPDATE evidence_guards g SET state = 'covered', unused_line = s.unused_line FROM evidence_slots s
+      WHERE g.evidence_key = $1 AND g.item_id = ANY($4::text[]) AND g.lane = 'use' AND g.state IN ('empty', 'retracted')
+        AND s.account_id = $2 AND s.item_id = g.item_id AND s.day = $3 AND s.lane = 'use' AND s.state = 'unused'`,
+    [session.evidenceKey, account, day, ids()],
   )
   settle((id) => (taken.has(id) ? ['no_evidence', TODAY] : once.has(id) ? ['no_evidence', ONCE] : undefined))
   if (left.length === 0) return outcomes()
@@ -459,7 +473,7 @@ export async function recount(db: Db, brainId?: string): Promise<Difference[]> {
   const and = where ? `${where} AND` : 'WHERE'
   const ok = (state: string) => `((${state} = 'used' AND coalesce(n.f, 0) = 0.5 AND coalesce(n.a, 0) = 0)
        OR (${state} = 'unused' AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0.25)
-       OR (${state} IN ('empty', 'retracted', 'done') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
+       OR (${state} IN ('empty', 'retracted', 'covered', 'done') AND coalesce(n.f, 0) = 0 AND coalesce(n.a, 0) = 0))`
   const USE_FACTS = "fact IN ('used', 'useful', 'unused', 'unused_retracted')"
   const slots = await db.query(
     `WITH n AS (

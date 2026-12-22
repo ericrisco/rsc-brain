@@ -157,13 +157,14 @@ CREATE TABLE evidence_slots (
 
 -- The guard of an evidence key on an item (review round 1, E1): whatever days its facts fall on, a key (a session, or a
 -- whole run) contributes once per item and lane — a run that crosses midnight adds +0.5 once (CA-C23). «retracted»: its
--- «unused» was taken back by a use of the same account that day.
+-- «unused» was taken back by a use of the same account. The day's cap stops a key and still takes its fact: «done», a use
+-- another key gave that day; «covered», the «unused» another key gave (its line, taken back if either uses it later).
 CREATE TABLE evidence_guards (
   evidence_key text NOT NULL,
   item_id text NOT NULL,
   lane text NOT NULL CHECK (lane IN ('use', 'reinforce')),
   brain_id text NOT NULL,
-  state text NOT NULL CHECK (state IN ('empty', 'unused', 'used', 'retracted', 'done')),
+  state text NOT NULL CHECK (state IN ('empty', 'unused', 'used', 'retracted', 'covered', 'done')),
   unused_line bigint,
   PRIMARY KEY (evidence_key, item_id, lane)
 );
