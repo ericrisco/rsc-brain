@@ -20,6 +20,7 @@ import { isAddress } from '../../domain/wiki/model.ts'
 import { FAITHFUL_FORMAT, FAITHFUL_VERSION } from '../export/faithful.ts'
 import { addressOf, redactText, storable } from './markdown.ts'
 import type { FileTree, TreeFile } from './tree.ts'
+import { undosWithTheirProposal } from './undos.ts'
 
 const bad = (why: string) =>
   new UnzipError('invalid_archive', `This faithful export cannot be imported: ${why}.`)
@@ -503,10 +504,11 @@ export async function writeFaithful(
   }
   const credential = ctx.who.credential.id
   const later: Array<{ table: string; key: Record<string, unknown>; sets: Record<string, unknown> }> = []
+  const rows = undosWithTheirProposal(plan.rows)
   for (const name of ORDER) {
     const spec = FILES[name] as Spec
     const out: Array<Record<string, unknown>> = []
-    for (const raw of plan.rows[name] ?? []) {
+    for (const raw of rows[name] ?? []) {
       const r = redactDeep(raw) as Record<string, unknown>
       if (fixes.size) {
         if (typeof r.address === 'string') r.address = fixes.get(r.address) ?? r.address
@@ -535,6 +537,8 @@ export async function writeFaithful(
         } else if (c.endsWith('_at') && v != null && !storable(new Date(String(v))))
           throw bad(`${name} has a "${c}" that is not a date of the years 1 to 9999`)
         else if (c === 'sources' || c === 'op') row[c] = inner(v, name)
+        // A correction refers to its proposal, which a purge follows: also under the new id.
+        else if (c === 'refs' && Array.isArray(v)) row[c] = v.map((x) => map.proposal.get(x as string) ?? x)
         else row[c] = v
       }
       if (
@@ -545,11 +549,6 @@ export async function writeFaithful(
       )
         row.brain_id = brainId
       if (KEYED.has(name)) row.credential_id = credential
-      // An export of before v0.10 does not say which revision one puts back; a revert says it in its note (0039).
-      if (name === 'page_revisions' && !('restores' in raw)) {
-        const said = Number(/^back to revision (\d{1,9})$/.exec(String(raw.note ?? ''))?.[1] ?? 0)
-        if (said > 0 && said < Number(raw.revision)) row.restores = said
-      }
       // An import line of the export named who imported in its text, a name this installation could not anonymise:
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'

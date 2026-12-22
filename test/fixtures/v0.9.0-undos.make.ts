@@ -1,9 +1,12 @@
-// Makes v0.9.0-undos.sql: what the real v0.9.0 stored of undos, returns and purges, for the tests of the update to
-// v0.10.0 (test/db/upgrade-undos.test.ts). It runs in a tree of that version, with a PostgreSQL in RSC_BRAIN_PG_URL:
+// Makes v0.9.0-undos.sql and v0.9.0-undos.zip: what the real v0.9.0 stored of undos, returns and purges, and its own
+// faithful export of that brain, for the tests of the update to v0.10.0 (test/db/upgrade-undos.test.ts) and of an import
+// from it (test/ops/import-older-undos.test.ts). It runs in a tree of that version, with a PostgreSQL in RSC_BRAIN_PG_URL:
 //   git archive v0.9.0 | tar -x -C <folder>; link node_modules there; copy this file to its test/fixtures/
-//   node test/fixtures/v0.9.0-undos.make.ts > v0.9.0-undos.sql
+//   node test/fixtures/v0.9.0-undos.make.ts v0.9.0-undos.zip > v0.9.0-undos.sql
 // Every name and text is made up.
 import { spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { download } from '../helpers/download.ts'
 import { type Call, world } from '../helpers/world.ts'
 
 const w = await world()
@@ -131,6 +134,7 @@ ok(
   }),
 )
 
+// Before the export, which leaves a line of its own in the audit and the activity.
 const dump = spawnSync(
   process.env.PG_DUMP ?? 'pg_dump',
   [
@@ -153,4 +157,7 @@ process.stdout.write(
     .join('\n')
     .replace(/;\n{2,}/g, ';\n'),
 )
+const zip = await download(w, { session: web }, '/v1/brains/old/export?format=faithful')
+if (zip.status !== 200) throw new Error(String(zip.status))
+writeFileSync(process.argv[2] as string, zip.bytes)
 await w.close()
