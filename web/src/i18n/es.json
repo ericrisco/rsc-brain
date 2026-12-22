@@ -1548,6 +1548,8 @@
     "Wait, then try again; or reset your password.": "Espera antes de volver a intentarlo o restablece tu contraseña.",
     "Wait, then try again.": "Espera y vuelve a intentarlo.",
     "The code is not right.": "El código es incorrecto.",
+    "The code was already used.": "El código ya se ha usado.",
+    "Type the next 6 digits your current app shows.": "Escribe los seis dígitos siguientes que muestre tu aplicación.",
     "Type the 6 digits your current app shows now.": "Escribe los seis dígitos que muestra ahora tu aplicación.",
     "This account asks for the code of its authenticator app.": "Esta cuenta pide el código de tu aplicación de autenticación.",
     "Send \"code\" with the 6 digits.": "Introduce el código de seis dígitos.",

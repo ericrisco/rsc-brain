@@ -136,6 +136,21 @@ describe('an agent’s review in the exports and the import (CA5)', { skip: skip
       const p = await page(address)
       assert.deepEqual([p.page.unreviewed, p.page.reviewedByAgent, p.agentReview], [false, false, null])
     }
+
+    // Purging another proposal there leaves why it was kept; purging its own takes it, as in the brain it came from.
+    const admin = await b.web((await b.person('Ada', { isAdmin: true })).id)
+    const purge = async (address: string) => {
+      const of = await b.db.one(
+        `SELECT r.proposal_id AS id FROM page_revisions r JOIN pages p ON p.id = r.page_id JOIN brains x ON x.id = p.brain_id
+          WHERE x.slug = 'in' AND p.address = $1`,
+        [address],
+      )
+      const r = await b.callWeb(admin, 'POST', `/v1/proposals/${of?.id}/purge`, { reason: 'Personal data.' })
+      assert.equal(r.status, 200, r.text)
+      return (await page('agent')).agentReview?.reason
+    }
+    assert.equal(await purge('nobody'), 'It says what its source says.')
+    assert.equal(await purge('agent'), null)
   })
 
   // What an import of `format` made of each page, in a new brain of the other installation.

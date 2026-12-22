@@ -15,6 +15,8 @@ export type EntryItem = { id: string; title: string; at: string }
 function useLookup<T>(load: (q: string) => Promise<T[]>, deps: unknown[], o: { first?: boolean } = {}) {
   const [query, setQuery] = useState<string | null>(null)
   const [items, setItems] = useState<T[]>([])
+  // What was asked for the items there are: until the next answer comes, the list is still that of the one before.
+  const [answered, setAnswered] = useState<string | null>(null)
   const [active, setActive] = useState(-1)
   // The first answer chosen at once, not yet by the arrows.
   const [auto, setAuto] = useState(false)
@@ -22,6 +24,7 @@ function useLookup<T>(load: (q: string) => Promise<T[]>, deps: unknown[], o: { f
   useEffect(() => {
     if (query === null) {
       setItems([])
+      setAnswered(null)
       setActive(-1)
       return
     }
@@ -31,11 +34,16 @@ function useLookup<T>(load: (q: string) => Promise<T[]>, deps: unknown[], o: { f
         (found) => {
           if (!live) return
           setItems(found)
+          setAnswered(query)
           // Otherwise nothing is chosen until the arrows choose it (Enter keeps its meaning in the field).
           setActive(o.first && found.length ? 0 : -1)
           setAuto(Boolean(o.first && found.length))
         },
-        () => live && setItems([]),
+        () => {
+          if (!live) return
+          setItems([])
+          setAnswered(query)
+        },
       )
     }, 120)
     return () => {
@@ -59,6 +67,8 @@ function useLookup<T>(load: (q: string) => Promise<T[]>, deps: unknown[], o: { f
         setQuery(null)
         return true
       }
+      // The first of a list asked with other words is not what the person means: Enter waits for theirs.
+      if (o.first && e.key === 'Enter' && answered !== query && (auto || active < 0)) return true
       if (!items.length) return false
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         setActive(stepActive({ active, length: items.length, key: e.key, auto }))
