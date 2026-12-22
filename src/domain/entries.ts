@@ -15,7 +15,7 @@ import { emit } from './events.ts'
 import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
 import { lapsesAt, renewedExpiry, vigentEntry } from './lapse.ts'
-import { meaningMatches } from './meaning.ts'
+import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
 import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
@@ -1050,9 +1050,11 @@ export async function summarizeSession(
   if (pre && lessons.some((l) => l.p)) {
     const { brain, role } = await brainWith(ctx, 'session', pre.brain_id)
     await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    // One wait for them all: past it the rest are saved without asking, as when the provider is down.
+    const until = Date.now() + QUERY_TIMEOUT_MS
     for (const l of lessons) {
       if (!l.p) continue
-      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'])
+      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'], until)
       near.set(l.index, {
         status: m.status,
         candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),

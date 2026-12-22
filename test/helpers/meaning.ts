@@ -29,6 +29,8 @@ export type FakeProvider = Provider & {
   calls: number
   // Held until it resolves: lets a test change the data while texts are with the provider.
   gate: Promise<void> | null
+  // Never answers: it ends when whoever asks gives up.
+  hanging: boolean
   // Texts it refuses one by one.
   refuse: (text: string) => boolean
 }
@@ -41,13 +43,15 @@ export function fakeProvider(name = 'test', model = 'fake-1'): FakeProvider {
     failing: false,
     calls: 0,
     gate: null,
+    hanging: false,
     refuse: () => false,
-    async embed(texts) {
+    async embed(texts, { signal }) {
       p.calls += 1
       if (p.failing) throw new Error('provider down')
       if (texts.some((t) => p.refuse(t))) throw new Error('refused')
       p.sent.push(...texts)
       if (p.gate !== null) await p.gate
+      if (p.hanging) await new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
       return texts.map((t) => {
         const v = new Array(32).fill(0)
         const words = t

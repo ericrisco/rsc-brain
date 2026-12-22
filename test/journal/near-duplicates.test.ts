@@ -5,6 +5,7 @@
 // topic never merge; a step merges only within its own job. Compared on the redacted text; nothing unredacted is sent.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { QUERY_TIMEOUT_MS } from '../../src/domain/meaning.ts'
 import { NEAR_SIMILARITY } from '../../src/domain/near.ts'
 import { type FakeProvider, fakeProvider } from '../helpers/meaning.ts'
 import { skipPg } from '../helpers/pg.ts'
@@ -321,6 +322,33 @@ describe('almost the same reinforces (spec learning-memory B1)', { skip: skipPg 
       })
       assert.equal(r.status, 403)
       assert.equal(test.sent.length, 0)
+    })
+
+    it('a provider that never answers holds a close once, not once per lesson; every lesson is saved', async () => {
+      const close = async (tag: string) => {
+        const s = await w.call(con.key, 'POST', '/v1/brains/nm/sessions', { purpose: 'x' })
+        const sid = (s.body.session as { id: string }).id
+        test.calls = 0
+        const at = Date.now()
+        const r = await w.call(con.key, 'POST', `/v1/sessions/${sid}/summary`, {
+          content: 'Done.',
+          learnings: [1, 2, 3].map((n) => ({ title: `${tag} ${n}`, content: `Lesson ${n} of ${tag}.` })),
+        })
+        assert.deepEqual(
+          (r.body.closed as { learnings: { status: string }[] }).learnings.map((l) => l.status),
+          ['saved', 'saved', 'saved'],
+        )
+        return { calls: test.calls, ms: Date.now() - at }
+      }
+      assert.equal((await close('Answered')).calls, 3)
+      test.hanging = true
+      try {
+        const held = await close('Hung')
+        assert.equal(held.calls, 1)
+        assert.ok(held.ms >= QUERY_TIMEOUT_MS - 100, `${held.ms} ms`)
+      } finally {
+        test.hanging = false
+      }
     })
 
     it('the provider down: equal once normalised still merges, and the receipt says meaning was unavailable', async () => {

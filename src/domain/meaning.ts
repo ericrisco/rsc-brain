@@ -536,12 +536,14 @@ export const NEAR_LIMIT = 500
 
 // The entries and pages closest in meaning to a search, in the given brains (not excluded ones), of the
 // kinds asked for and alive. Nothing is sent when no brain asked takes part. Any failure or slowness of
-// the provider or the scan answers "unavailable", never an error (CA5).
+// the provider or the scan answers "unavailable", never an error (CA5). `until` (Date.now()): when whoever asks for
+// several texts stops waiting for all of them; nothing is sent after it.
 export async function meaningMatches(
   ctx: Ctx,
   brainIds: string[],
   text: string,
   kinds: ('entry' | 'page')[],
+  until?: number,
 ): Promise<MeaningMatches> {
   const s = await meaningSettings(ctx.db)
   if (!s.enabled || !s.provider || kinds.length === 0 || !text.trim()) return none('off')
@@ -556,9 +558,12 @@ export async function meaningMatches(
   const to = await accepted(ctx.db, ctx.meaning ?? {}, ctx.mail?.secret)
   if (typeof to === 'string') return none(to === 'off' ? 'off' : 'unavailable')
   const p = to.provider
+  const left = until === undefined ? QUERY_TIMEOUT_MS : until - Date.now()
+  // A timer may end a moment before its time: what is left then is not worth a question.
+  if (left < 20) return none('unavailable')
   let q: number[]
   try {
-    const [v] = await p.embed([text.slice(0, SEND_CHARS)], { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS) })
+    const [v] = await p.embed([text.slice(0, SEND_CHARS)], { signal: AbortSignal.timeout(left) })
     if (!v) return none('unavailable')
     q = v
   } catch {
