@@ -325,7 +325,8 @@ export async function writtenBy(
   const rows = await db.query<{ item_id: string }>(
     `SELECT DISTINCT item_id FROM session_writes
       WHERE brain_id = $1 AND ($5::text[] IS NULL OR item_id = ANY($5))
-        AND (evidence_key = $2 OR evidence_key IN (
+        AND evidence_key = ANY(ARRAY(
+          SELECT $2 UNION ALL
           SELECT k || to_char(s.opened_at AT TIME ZONE $6, ':YYYY-MM-DD')
             FROM sessions s LEFT JOIN credentials c ON c.id = s.credential_id
             CROSS JOIN LATERAL unnest(ARRAY[$3, 'key:' || coalesce(c.grant_id, c.id)]) k

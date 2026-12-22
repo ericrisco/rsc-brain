@@ -308,7 +308,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   )
   // A relation's note can quote the entry; the relation stays, its note goes.
   await c.db.query("UPDATE relations SET reason = '' WHERE from_id = $1 OR to_id = $1", [id])
-  await c.db.query('DELETE FROM trail WHERE $1 = ANY(result_ids)', [id])
+  await c.db.query('DELETE FROM trail WHERE result_ids @> ARRAY[$1::text]', [id])
   await c.db.query('DELETE FROM trail_counts WHERE target_id = $1', [id])
   await c.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry' AND target_id = $1", [id])
   await c.db.query("DELETE FROM meaning_failures WHERE kind = 'entry' AND target_id = $1", [id])
@@ -348,7 +348,10 @@ export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Prom
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
   await db.query("SET LOCAL rsc.purge = 'off'")
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
-  await db.query('UPDATE entry_declarations SET used = array_remove(used, $1) WHERE $1 = ANY(used)', [id])
+  await db.query(
+    'UPDATE entry_declarations SET used = array_remove(used, $1) WHERE used @> ARRAY[$1::text]',
+    [id],
+  )
   await db.query(
     `UPDATE ${kind === 'entry' ? 'entries' : 'pages'}
         SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0 WHERE id = $1`,

@@ -244,16 +244,17 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (counts) lines.push({ fact: f.fact, side: 'for', weight: USE })
   if (lines.length > 0) await writeLines(db, ctx, f, day, lines)
   for (const id of retract) {
-    // The slot and the guards of the line taken back fall back: its slot empties, its keys are «retracted».
+    // The slot and the guards of the line taken back fall back: its slot empties, its keys are «retracted». A line is of
+    // one account and one item, and they are looked for by them: no index knows them by their line.
     await db.query(
       `UPDATE evidence_slots SET state = 'empty', unused_line = NULL
-        WHERE lane = 'use' AND unused_line = $1 AND NOT (account_id = $2 AND item_id = $3 AND day = $4)`,
+        WHERE lane = 'use' AND account_id = $2 AND item_id = $3 AND unused_line = $1 AND day <> $4`,
       [id, account, f.itemId, day],
     )
     await db.query(
       `UPDATE evidence_guards SET state = 'retracted', unused_line = NULL
-        WHERE lane = 'use' AND unused_line = $1 AND evidence_key <> $2`,
-      [id, f.session.evidenceKey],
+        WHERE lane = 'use' AND item_id = $3 AND unused_line = $1 AND evidence_key <> $2`,
+      [id, f.session.evidenceKey, f.itemId],
     )
   }
   if (!today)
