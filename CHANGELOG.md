@@ -4,6 +4,28 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.12.0
+
+- **Search finds numbers as they are written.** `18/2026`, `12.3`, `7 bis`, `v0.9.0` or `INV-2026-014`, whole or by their
+  parts; before, anything under three characters was dropped and `18/2026` matched nothing.
+- **Catalan is read like Spanish and English**: `sancions` finds `sanció`, with accents or without them, and the words
+  that only join others no longer count. What was found before is still found.
+- **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the
+  title counts most, and more of the words wins over one repeated. Measured on a made-up company wiki of 60 000 pages
+  with 280 fixed searches (`scripts/search-quality.ts`): the page looked for is among the first five in 89 % of them
+  (34 % before) and the first in 73 % (15 % before), and 95 % of the long questions answer in 0.3 seconds (1.1
+  before). The start context of a task and the pack to compile find their pages the same way.
+- **What a search leaves out is said.** When something superseded, expired or stale would have been on the page of
+  results, `leftOut` says how many, in which state, how to ask for them, and names the best three with what replaced
+  them. `mem_search` takes `include` too, and the search of the web shows it.
+- **`brain_pages`: list and count.** A new tool, and `GET /v1/brains/:slug/wiki/list`: every page that meets some
+  filters, with the exact total and by parts. A search gives only the best matches. The filter by words of the list of
+  pages and of the graph no longer minds accents nor the kind of apostrophe.
+- With `pg_search`, results keep being ranked by BM25. Its stemmers have no Catalan: see DOCS, "Better ranking with
+  optional extensions".
+- **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,
+  during the maintenance. 60 000 pages took just under 4 minutes on a busy laptop. No text, revision or date changes.
+
 ## v0.11.0
 
 - **The brain learns what helps.** Every time an agent is shown an entry or a page (context, search, a read), the

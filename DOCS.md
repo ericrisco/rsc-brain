@@ -380,6 +380,28 @@ A short guide for curators and anyone who works with the web rather than with an
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **People** and **Administration** are for those who invite and run the installation.
 
+## Searching, and listing
+
+`mem_search` and `GET /v1/search` look through pages and journal entries together:
+
+- **Any of the words**, without accents and in their Catalan, Spanish and English forms: `sancio`, `sanció` and
+  `sancions` are the same word. Words that only join others, and those a question starts with, are left out unless
+  there is nothing else.
+- **Numbers as they are written**, however short: `18/2026`, `12.3`, `7 bis`, `v0.9.0`, `INV-2026-014`. Whole they count
+  more than their parts, and any sign between the parts will do.
+- `"quoted phrases"` must be there as they are; `-word` leaves out what has it.
+- **The order**: each word weighs by how rare it is in the brains searched; the title counts most, then the address and
+  the tags, then the summary, then the text; having more of the words wins over repeating one. Of two that match about
+  as well, a current page goes first, then the newest. What has none of the rarest words of a long search goes last.
+- **What is left out is said.** A search shows what is in force. When something superseded, expired or stale would have
+  been on that page of results, the answer has `leftOut`: how many (`count`), in which `states`, the `include` that
+  brings them, and the best three (`best`: address or id, title, state and what replaced it), so they can be opened at
+  once. With `include=superseded`, what is superseded comes after everything in force.
+
+A search gives the best matches, never all of them. **To count or to list** pages use `brain_pages`
+(`GET /v1/brains/:slug/wiki/list`): every page that meets the filters (`q`, a part of the title or the address;
+`prefix`, `tag`, `type`, `status`), whatever its status, with the exact `total`, in short rows and by parts (`next`).
+
 ## Search by meaning (optional)
 
 Off by default; search by words works without it. The server offers a provider when its setting is
@@ -393,11 +415,14 @@ A curator can exclude a brain: its vectors are deleted and nothing more of it is
 ## Better ranking with optional extensions
 
 Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
-results; rsc-brain uses them when they are installed in its database and works as before when they are not:
+results; rsc-brain uses them when they are installed in its database, and without them orders by itself as
+"Searching, and listing" says:
 
-- **`pg_search`**: results are ranked by BM25, so a rare word counts more than a common one repeated, and a
-  word in the title counts twice as much as the same word in the text. Words still match without accents and
-  in their Spanish and English forms, and quoted phrases and excluded words filter as always.
+- **`pg_search`**: results are ranked by BM25, by an index made for it, and a word in the title counts twice as much
+  as the same word in the text. What is found does not change: words match in their Catalan, Spanish and English
+  forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
+  Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
+  form of a word goes after those it scores.
 - **`pgvector`**: with search by meaning on, closeness is worked out by its operator. Words and meaning are
   mixed by reciprocal rank fusion, so a result found both ways comes before one found only one way.
 
@@ -598,7 +623,7 @@ their role in each. Without it, a brain created after connecting needs a new sig
 (the overview of a new brain says so).
 
 The standard sign-in never creates brains: `brain_create` needs a personal token from the profile, even for a
-person allowed to create brains. So a curator signed in with read + write sees 24 tools, and 25 only with a token.
+person allowed to create brains. So a curator signed in with read + write sees 26 tools, and 27 only with a token.
 
 - An access key lasts an hour. The refresh token changes on every use, and using an old one again
   ends the connection.
@@ -614,10 +639,10 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 31 tools. A key sees only the ones it may use:
-  - **14 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
-    `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`, `brain_health`,
-    `brain_compile_pack`, `brain_check`, `brain_proposals`.
+- 32 tools. A key sees only the ones it may use:
+  - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
+    `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
+    `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
   - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
     `mem_session_end`, `brain_propose`, `brain_withdraw`.
@@ -625,9 +650,9 @@ works, never save secrets, close with a summary.
   - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
     the wiki.
 
-  So a read key sees 14 (15 for a curator), a read + write key 24 (25 for a curator, 26 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  31 only with the wiki write permission.
+  32 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by

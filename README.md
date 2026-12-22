@@ -96,9 +96,10 @@ facts, preferences and corrections stay. Each brain sets the days by type. Using
 **Memory that learns what helps.** Agents say what they used and what misled them; each entry and page keeps the
 count, and curators see it in **Memory use**: what is used, what is not, what misled and who said so.
 
-**4 · Search before deciding.** Pages and journal together, accent-insensitive, in Spanish and English; ranked by
-BM25 when the `pg_search` extension is there; optional search by meaning, mixed by rank fusion. What was
-superseded never outranks what replaced it.
+**4 · Search before deciding.** Pages and journal together, accent-insensitive, in Catalan, Spanish and English, with
+numbers as they are written (`18/2026`, `v0.9.0`); rare words and titles first, or by BM25 when the `pg_search`
+extension is there; optional search by meaning, mixed by rank fusion. What was superseded never outranks what replaced
+it, and what a search leaves out is said.
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
 
@@ -220,9 +221,9 @@ when there is no remote).
 ## For agents
 
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
-save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 14 to read
-for every key; 24 with read + write (25 for a curator, who also sees `brain_changes`; 26 when the person may create
-brains and uses a personal token: the standard sign-in never creates brains); all 31 only when a curator let the
+save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 15 to read
+for every key; 25 with read + write (26 for a curator, who also sees `brain_changes`; 27 when the person may create
+brains and uses a personal token: the standard sign-in never creates brains); all 32 only when a curator let the
 key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
@@ -230,7 +231,7 @@ key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 | Find the brain and start | `brain_list` · `brain_resolve` · `mem_context` · `mem_session_start` |
 | Save what was learned | `mem_save` · `mem_update` · `mem_suggest_topic` · `mem_relate` · `mem_forget` |
 | Close the session (what was used, what misled) | `mem_rate` · `mem_session_summary` · `mem_session_end` |
-| Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_neighbors` · `brain_map` |
+| Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_pages` (list and count) · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` · `brain_compile_pack` · `brain_check` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |
 | Review what applied | `brain_changes` · `brain_keep` and `brain_undo` (with the permission) |
