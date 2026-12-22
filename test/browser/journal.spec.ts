@@ -280,7 +280,7 @@ test.describe('An entry', () => {
     await expect(page.locator('.page-main')).toContainText('Superseded')
   })
 
-  test('relating: Enter before the answer to what was typed comes takes nothing of the list before', async ({
+  test('relating: before the answer to what was typed comes, no key takes anything of the list before', async ({
     page,
     context,
     baseURL,
@@ -301,9 +301,15 @@ test.describe('An entry', () => {
       await may
       await route.continue()
     })
+    // As it came, and after the arrows walked it: before the new words, and after them.
+    await field.press('ArrowDown')
     await field.fill('thirty')
     await field.press('Enter')
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await field.press('Tab')
     await expect(d.getByText(/^Picked:/)).toHaveCount(0)
+    await field.focus()
     await expect(d.getByText('Pick the other entry from the list.')).toHaveCount(0)
     answer()
     await expect(d.getByRole('option')).toHaveCount(1)

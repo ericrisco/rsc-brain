@@ -67,8 +67,12 @@ function useLookup<T>(load: (q: string) => Promise<T[]>, deps: unknown[], o: { f
         setQuery(null)
         return true
       }
-      // The first of a list asked with other words is not what the person means: Enter waits for theirs.
-      if (o.first && e.key === 'Enter' && answered !== query && (auto || active < 0)) return true
+      // Nothing of a list asked with other words is what the person means: until the answer to theirs comes
+      // nothing is chosen, by any key. Ctrl or Cmd with Enter is the form's own, to save.
+      if (answered !== query) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return items.length > 0
+        return e.key === 'Enter' && !e.ctrlKey && !e.metaKey && (o.first === true || active >= 0)
+      }
       if (!items.length) return false
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         setActive(stepActive({ active, length: items.length, key: e.key, auto }))
