@@ -403,6 +403,66 @@ describe('signing in', { skip: skipPg }, () => {
     assert.equal(await failures(), 1)
   })
 
+  // Two requests read that the code was not used yet; the other one uses it first. Held there, and not by luck.
+  it('a code another request used first: refused, counted, and nothing changed', async () => {
+    const max = await w.person('Max', { isAdmin: true })
+    await setPassword(max.id)
+    const email = await emailOf(max.id)
+    const web = await w.web(max.id)
+    const secret = String((await w.callWeb(web, 'POST', '/v1/me/totp')).body.secret)
+    await w.callWeb(web, 'POST', '/v1/me/totp/confirm', { code: totpAt(secret, stepOf(w.clock())) })
+    type Send = (code: string) => Promise<{ status: number; body: { error?: { code?: string } } }>
+    const ways: Array<[string, Send, number, string]> = [
+      ['sign in', (code) => login(email, PW, { code }), 401, 'bad_code'],
+      [
+        'password',
+        (code) =>
+          w.callWeb(web, 'POST', '/v1/me/password', { current: PW, next: 'a second long password', code }),
+        400,
+        'invalid_request',
+      ],
+      [
+        'the key',
+        (code) => w.callWeb(web, 'POST', '/v1/admin/installation-key', { password: PW, code }),
+        401,
+        'reauth_failed',
+      ],
+    ]
+    const state = () =>
+      w.db.one(
+        `SELECT password_hash, (SELECT count(*)::int FROM credentials c WHERE c.account_id = a.id) AS keys,
+           (SELECT count(*)::int FROM audit WHERE actor_id = a.id AND outcome = 'ok') AS done FROM accounts a WHERE id = $1`,
+        [max.id],
+      )
+    for (const [what, send, status, code] of ways) {
+      w.advance(60_000)
+      await w.db.query('DELETE FROM login_brakes')
+      const was = await state()
+      let going: ReturnType<Send> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [max.id])
+        const step = stepOf(w.clock())
+        going = outside(() => send(totpAt(secret, step)))
+        // Until it waits for the account, with its code found right.
+        for (let i = 0; ; i++) {
+          const waits = await db.one(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE accounts SET totp_last_step%'",
+          )
+          if (waits) break
+          assert.ok(i < 400, `${what} never got there`)
+          await new Promise((r) => setTimeout(r, 25))
+          await db.query('SELECT pg_stat_clear_snapshot()')
+        }
+        await db.query('UPDATE accounts SET totp_last_step = $2 WHERE id = $1', [max.id, step])
+      })
+      const r = await (going as ReturnType<Send>)
+      assert.deepEqual([r.status, r.body.error?.code], [status, code], what)
+      assert.deepEqual(await state(), was, what)
+      const counted = await w.db.one('SELECT failures FROM login_brakes WHERE email = $1', [email])
+      assert.equal(counted?.failures, 1, what)
+    }
+  })
+
   it('one code opens one session, however many send it at once', async () => {
     const ivy = await w.person('Ivy')
     await setPassword(ivy.id)

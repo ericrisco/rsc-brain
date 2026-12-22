@@ -369,6 +369,89 @@ describe('which proposal an undo of an older export comes from', () => {
     )
   })
 
+  it('two lines that fit one undo are none: neither gets a proposal', () => {
+    const rows = [
+      rev(1),
+      rev(2, { proposal_id: 'prp_p' }),
+      undo(3, 'Text 1', { proposal_id: 'prp_p' }),
+      undo(4, 'Text 2'),
+    ]
+    const first = line(3, 'Undone: About P', { proposal_id: 'prp_p' })
+    const its = line(4, 'Undone: Undone: About P')
+    assert.deepEqual(linked(rows, [first, its]), [
+      ['prp_p', 'prp_p'],
+      ['prp_p', 'prp_p'],
+    ])
+    assert.deepEqual(linked(rows, [first, its, { ...its }]), [
+      ['prp_p', null, null],
+      ['prp_p', null],
+    ])
+  })
+
+  it('a line cut at 500 characters still says which undo it undid', () => {
+    const long = `Undone: ${'x'.repeat(600)}`
+    // Two undos of another proposal left the same words: only the lines tell them apart.
+    const rows = (said: string) =>
+      linked(
+        [
+          rev(1, { body: 'Same' }),
+          rev(2, { proposal_id: 'prp_p', body: 'Same' }),
+          undo(3, 'Same', { proposal_id: 'prp_p' }),
+          rev(4, { proposal_id: 'prp_q', body: 'Same' }),
+          undo(5, 'Same', { proposal_id: 'prp_q' }),
+          undo(6, 'Same'),
+        ],
+        [
+          line(3, long.slice(0, 500), { proposal_id: 'prp_p' }),
+          line(5, 'Undone: Another', { proposal_id: 'prp_q' }),
+          line(6, said),
+        ],
+      )[1]?.[2]
+    assert.equal(rows(`Undone: ${long}`.slice(0, 500)), 'prp_p')
+    // One that is not cut names what it says whole, and no undo has that name.
+    assert.equal(rows(`Undone: ${long}`.slice(0, 499)), null)
+  })
+
+  it('an undo of a change whose words were purged: its line says it', () => {
+    const purged = { purged_at: '2026-10-29T11:00:00+00:00', title: '[purged]', body: '' }
+    const got = linked(
+      [
+        rev(1),
+        rev(2, { proposal_id: 'prp_p', ...purged }),
+        undo(3, 'Text 1', { proposal_id: 'prp_p' }),
+        undo(4, 'Text 2'),
+      ],
+      [line(3, 'Undone: About P', { proposal_id: 'prp_p' }), line(4, 'Undone: Undone: About P')],
+    )
+    assert.deepEqual(got, [
+      ['prp_p', 'prp_p'],
+      ['prp_p', 'prp_p'],
+    ])
+  })
+
+  it('what a purge left on the page, with moments that are the same one', () => {
+    const at = (h: number) => `2026-11-0${h}T10:00:00.000Z`
+    const restores = (rows: Array<[created: number, purged?: number]>) =>
+      (
+        undosWithTheirProposal({
+          page_revisions: rows.map(([c, p], i) => ({
+            page_id: 'pg_1',
+            revision: i + 1,
+            kind: 'direct',
+            created_at: at(c),
+            purged_at: p === undefined ? null : at(p),
+          })),
+          wiki_log: [],
+        }).page_revisions ?? []
+      ).map((r) => r.restores ?? null)
+    // Two purged at once: the page went back past both.
+    assert.deepEqual(restores([[1], [1, 2], [1, 2]]), [null, null, 1])
+    // One written at the very moment of the purge, or before it, was there already; one after it was not.
+    assert.deepEqual(restores([[1], [1, 2], [2]]), [null, null, null])
+    assert.deepEqual(restores([[1], [1, 2], [3], [1]]), [null, null, null, null])
+    assert.deepEqual(restores([[1], [1, 2], [3], [4]]), [null, 1, null, null])
+  })
+
   it('odd rows never break it', () => {
     const odd = { page_id: 7, revision: 'x', kind: 'undo', created_at: null, body: {}, note: 3 }
     assert.doesNotThrow(() => linked([odd, rev(1)], [{ kind: 'undo', at: 5, pages: 'a', summary: null }]))

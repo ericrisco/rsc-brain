@@ -333,9 +333,46 @@ describe('schema 0039: the revision a revision puts back', { skip: skipPg }, () 
           [page, n, now, purged, purged && 'acc_p', purged && 'R'],
         )
     }
+    // What was written after the purge of the second, in hours: at the same moment; later, and one more that says before
+    // it (a history brought by hand); only later.
+    for (const [page, ...written] of [
+      ['pg_d', 1],
+      ['pg_e', 2, 0],
+      ['pg_f', 2, 3],
+    ] as const) {
+      await t.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, revision, created_at, updated_at)
+         VALUES ($2, 'brn_a', $2, 'topic', 'A', 3, $1, $1)`,
+        [now, page],
+      )
+      for (const [i, h] of [0, 0, ...written].entries())
+        await t.db.query(
+          `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, sources, links,
+             kind, author_id, credential_id, created_at, purged_at, purged_by, purged_reason)
+           VALUES ($1, $2, $1, 'topic', 'A', '', '', '{}', 'current', '[]', '[]', 'direct', 'acc_p', 'crd_x',
+             $3::timestamptz + make_interval(hours => $4::int),
+             CASE WHEN $2 = 2 THEN $3::timestamptz + interval '1 hour' END, CASE WHEN $2 = 2 THEN 'acc_p' END,
+             CASE WHEN $2 = 2 THEN 'R' END)`,
+          [page, i + 1, now, h],
+        )
+    }
     await migrate(t.db)
   })
   after(async () => t.drop())
+
+  it('one was the last when it was purged only if all that follow were written after that', async () => {
+    const r = await t.db.query(
+      "SELECT page_id, restores FROM page_revisions WHERE page_id IN ('pg_d', 'pg_e', 'pg_f') AND revision = 2 ORDER BY 1",
+    )
+    assert.deepEqual(
+      r.map((x) => [x.page_id, x.restores]),
+      [
+        ['pg_d', null],
+        ['pg_e', null],
+        ['pg_f', 1],
+      ],
+    )
+  })
 
   it('a purge of the last revision put back the last one that stayed, not one purged with it', async () => {
     const r = await t.db.query(

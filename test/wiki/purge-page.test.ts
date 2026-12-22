@@ -280,6 +280,20 @@ describe('a purged revision is not on the page', { skip: skipPg }, () => {
       })
     })
 
+    it('it was in the title alone, or in the summary alone', async () => {
+      for (const change of [{ title: 'By Noa Vila' }, { summary: 'By Noa Vila.' }]) {
+        const a = await pageOf(1)
+        await edit(a, 1, change)
+        await edit(a, 2, { tags: ['x'] })
+        assert.deepEqual(await after(a, [3], 'Noa Vila'), {
+          purged: [2, 3],
+          kept: [1],
+          says: like(1).slice(0, 3),
+          status: 'current',
+        })
+      }
+    })
+
     it('one that says it with another title, or parted in another way, is not the same: it stays, with a mark', async () => {
       const a = await pageOf(1)
       await edit(a, 1, { title: 'One', summary: 'Leo', body: 'Vidal is here.' })

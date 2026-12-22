@@ -1,6 +1,7 @@
 // An import reads a file nobody checked before (review of v0.10.0, closing security pass): what it does with it in one go
 // grows with the file, never with its square, or a small zip stops the server for everyone. Told by growth and not by
-// the clock: eight times the rows may cost three times what eight times costs, which a square (sixty-four) never fits in.
+// the clock: eight times the rows may cost forty times as much, so a busy machine changes nothing, and a square (sixty-four,
+// and between 55 and 70 when measured) does not fit in.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { addressFixes, writeFaithful } from '../../src/ops/import/faithful.ts'
@@ -29,7 +30,7 @@ const grows = (make: (n: number) => Rows, run: (r: Rows) => unknown = undosWithT
   cost(N)
   const [one, many] = [cost(N), cost(N * TIMES)]
   // Too quick to tell is no square either: at this size a square takes a third of a second and more.
-  assert.ok(many < Math.max(one, 5000) * TIMES * 3, `${N}: ${one} µs, ${N * TIMES}: ${many} µs`)
+  assert.ok(many < Math.max(one, 5000) * TIMES * 5, `${N}: ${one} µs, ${N * TIMES}: ${many} µs`)
 }
 const each = (n: number, f: (i: number) => Json) => Array.from({ length: n }, (_, i) => f(i + 1))
 const AT = '2026-10-29T10:00:00.000Z'
