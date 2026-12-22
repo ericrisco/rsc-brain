@@ -7,6 +7,7 @@
 //   C1 a save 0.10.0 took and never answered, sent again after the update, gets its receipt.
 //   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
 //   C3 saying the same again declares more, never less: the ids join, each in the session that said them.
+//   C2 an entry that absorbs a save lasts as long as the save would have, and never less than it would have itself.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
@@ -350,6 +351,7 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     await save(con.key, { ...lesson, sessionId: s, used: [y, x] })
     assert.deepEqual(await declared(con.key, first.entryId), [x, y])
     // Said again from another session, open at once: neither loses what it said.
+    w.advance(60_000)
     const t = await open(con.key)
     await see(con.key, z, t)
     await save(con.key, { ...lesson, sessionId: t, used: [z] })
@@ -367,5 +369,44 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
       used: [],
     })
     assert.deepEqual(await declared(con.key, none.entryId), [])
+  })
+  it('C2: saying the same again renews it, as a new save would last; a date set by hand only moves later', async () => {
+    const at = (days: number) => new Date(w.now.getTime() + days * DAY).toISOString()
+    const lapses = async (id: string) =>
+      ((await w.call(cur.key, 'GET', `/v1/entries/${id}`)).body.entry as { lapsesAt: string | null }).lapsesAt
+    let n = 0
+    // Saved now with one date and, 10 days later, the same again with another: when it lapses, in days from the second.
+    const twice = async (type: string, first: number | null, second: number | null) => {
+      n += 1
+      const body = { type, title: `Lasting ${n}`, content: `How long ${n} lasts.` }
+      const start = w.now
+      const a = await save(cur.key, { ...body, ...(first === null ? {} : { expiresAt: at(first) }) })
+      w.advance(10 * DAY)
+      const b = await save(con.key, { ...body, ...(second === null ? {} : { expiresAt: at(second) }) })
+      assert.equal(b.entryId, a.entryId)
+      const until = await lapses(a.entryId)
+      const days = until === null ? null : (new Date(until).getTime() - w.now.getTime()) / DAY
+      w.now = start
+      return days
+    }
+    // A note lasts 30 days, a fact for ever. A date of the first save is said from the day it was made.
+    assert.equal(await twice('note', null, null), 30)
+    assert.equal(await twice('note', 12, null), 30)
+    assert.equal(await twice('note', 100, null), 90)
+    assert.equal(await twice('note', null, 90), 90)
+    assert.equal(await twice('note', null, 1), 30)
+    assert.equal(await twice('note', 12, 5), 5)
+    assert.equal(await twice('note', 100, 5), 90)
+    assert.equal(await twice('fact', 12, null), null)
+    assert.equal(await twice('fact', null, 5), null)
+    assert.equal(await twice('fact', 12, 60), 60)
+    // Pinned, it does not lapse, and does not start to for being said again with a date.
+    const p = await save(cur.key, { type: 'note', title: 'Pinned', content: 'It stays.' })
+    assert.equal(
+      (await w.call(cur.key, 'POST', `/v1/entries/${p.entryId}/pin`, { pinned: true })).status,
+      200,
+    )
+    await save(con.key, { type: 'note', title: 'Pinned', content: 'It stays.', expiresAt: at(90) })
+    assert.equal(await lapses(p.entryId), null)
   })
 })

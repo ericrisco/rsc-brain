@@ -14,7 +14,7 @@ import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
 import type { Work } from './keys.ts'
-import { lapsesAt, vigentEntry } from './lapse.ts'
+import { lapsesAt, renewedExpiry, vigentEntry } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
@@ -471,8 +471,11 @@ async function write(
     }
     if (dup) {
       const row = await db.one<{ repeat_count: number }>(
-        'UPDATE entries SET repeat_count = repeat_count + 1, updated_at = $2 WHERE id = $1 RETURNING repeat_count',
-        [dup.id, now],
+        // It starts its days again, as what was just saved would (spec learning-memory B2).
+        `UPDATE entries e SET repeat_count = repeat_count + 1, updated_at = $2, lapse_from = greatest(lapse_from, $2),
+                expires_at = ${renewedExpiry('e', '$2::timestamptz', '$3::timestamptz')}
+          WHERE id = $1 RETURNING repeat_count`,
+        [dup.id, now, p.expiresAt],
       )
       await emit(db, c, { brainId, kind: 'entry.repeated', targetId: String(dup.id), label: p.title })
       // The entry that was there is reinforced: +1 for, once per account, item and day, never by the key that wrote it.
