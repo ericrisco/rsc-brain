@@ -12,7 +12,16 @@ import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { AWAITING, agentNameSql } from './agent-reviews.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import type { Op, Source } from './model.ts'
-import { bodyDiff, dependencies, wikiPurges } from './review.ts'
+import {
+  bodyDiff,
+  COMPARED,
+  type Compared,
+  changedFields,
+  dependencies,
+  type SourceEntry,
+  sourceEntriesOf,
+  wikiPurges,
+} from './review.ts'
 import { hasPermission, keyName } from './writers.ts'
 
 // A page is unreviewed while a change no person saw left it at a newer revision (CA-A9).
@@ -349,6 +358,16 @@ export type ChangePart = {
   // The operation that made it, in its own words (usability T1, M2): its reason, and for a link, move, merge or status
   // what it linked, where it moved, what it took in, the status it set. Null for a part with no operation known.
   operation: PartOperation | null
+  // What it changed besides the body, each before and after, and only what changed (spec rsc-brain-agent-review, CA4:
+  // only what was read is kept). A new page has nothing before. The sources name entries by id: `sourceEntries`.
+  fields: ChangedField[]
+}
+// `purged`: a revision of the part was purged, so whether this changed, and from what to what, is gone.
+export type ChangedField = {
+  field: Compared | 'supersededBy' | 'address'
+  before: unknown
+  after: unknown
+  purged?: true
 }
 export type PartOperation = {
   op: string
@@ -370,6 +389,47 @@ function operationOf(o: Op | undefined, addressBefore: string | null): PartOpera
   return out
 }
 
+type Revision = Record<Compared, unknown> & {
+  revision: number
+  body: string
+  purged_at: Date | null
+  links: { to: string }[]
+}
+// What a purge takes from a revision (purge.ts); its type, status and address stay.
+const PURGED: readonly Compared[] = ['title', 'summary', 'tags', 'sources', 'links']
+const isEmpty = (v: unknown) => v === '' || (Array.isArray(v) && v.length === 0)
+
+// The fields of a part, from the revisions it goes between and what the part itself keeps (address, what supersedes it).
+function fieldsOf(
+  r: Row,
+  before: Revision | undefined,
+  after: Revision | undefined,
+  purged: boolean,
+): ChangedField[] {
+  const out: ChangedField[] = []
+  const created = Boolean(r.created)
+  const changed = new Set(after ? changedFields(created ? null : (before ?? null), after) : [])
+  for (const field of COMPARED) {
+    if (purged && PURGED.includes(field)) out.push({ field, before: null, after: null, purged: true })
+    else if (created) {
+      // Of a new page, what it holds; that it is current goes without saying.
+      const v = after?.[field]
+      if (changed.has(field) && !isEmpty(v) && !(field === 'status' && v === 'current'))
+        out.push({ field, before: null, after: v })
+    } else if (changed.has(field)) out.push({ field, before: before?.[field] ?? null, after: after?.[field] })
+  }
+  // Recorded with the state the change left, since v0.8.0.
+  if (r.status_after != null && (r.superseded_before ?? null) !== (r.superseded_after ?? null))
+    out.push({
+      field: 'supersededBy',
+      before: r.superseded_before ?? null,
+      after: r.superseded_after ?? null,
+    })
+  if (!created && r.address_before !== r.address_after)
+    out.push({ field: 'address', before: r.address_before, after: r.address_after })
+  return out
+}
+
 // The parts of a change and what each needs to stay (plan §2.5): a part needs the parts of the same operation (a merge,
 // a «supersedes» link: one gesture, several pages), the parts that created a page it links to, and — for a proposal —
 // the parts of the operations its own operation needed (dependencies of a proposal).
@@ -377,7 +437,12 @@ export async function partsOf(
   db: Db,
   row: Row,
 ): Promise<(ChangePart & { pageId: string; opIndex: number | null })[]> {
-  const rows = await db.query('SELECT * FROM wiki_change_parts WHERE change_id = $1 ORDER BY part', [row.id])
+  const rows = await db.query(
+    `SELECT x.*, b.address AS superseded_before, a.address AS superseded_after
+       FROM wiki_change_parts x LEFT JOIN pages b ON b.id = x.superseded_by_before
+       LEFT JOIN pages a ON a.id = x.superseded_by_after WHERE x.change_id = $1 ORDER BY x.part`,
+    [row.id],
+  )
   const ops =
     row.proposal_id == null
       ? new Map<number, Op>()
@@ -395,13 +460,9 @@ export async function partsOf(
   type Built = { part: ChangePart & { pageId: string }; links: Set<string>; opIndex: number | null }
   const built: Built[] = []
   for (const r of rows) {
-    const revs = await db.query<{
-      revision: number
-      body: string
-      purged_at: Date | null
-      links: { to: string }[]
-    }>(
-      'SELECT revision, body, purged_at, links FROM page_revisions WHERE page_id = $1 AND revision = ANY($2)',
+    const revs = await db.query<Revision>(
+      `SELECT revision, type, title, summary, body, tags, status, sources, links, purged_at
+         FROM page_revisions WHERE page_id = $1 AND revision = ANY($2)`,
       [r.page_id, [r.revision_before ?? -1, r.revision_after]],
     )
     const before = revs.find((x) => x.revision === r.revision_before)
@@ -426,6 +487,7 @@ export async function partsOf(
           opIndex == null ? undefined : ops.get(opIndex),
           r.address_before == null ? null : String(r.address_before),
         ),
+        fields: fieldsOf(r, before, after, purged),
       },
     })
   }
@@ -474,15 +536,30 @@ export async function changeFingerprint(db: Db, row: Row): Promise<string> {
     .digest('hex')
 }
 
-export type ChangeDetail = { change: ChangeView; parts: ChangePart[]; fingerprint: string }
+export type ChangeDetail = {
+  change: ChangeView
+  parts: ChangePart[]
+  // The journal entries among the sources it changed, named as the reader may read them, as a proposal's review does: a
+  // forgotten one keeps its words only for a curator, a purged one for nobody.
+  sourceEntries: SourceEntry[]
+  fingerprint: string
+}
 
 // The change as it is read. The fingerprint comes first: whatever changes while the rest is read leaves it old, and
 // keeping with it is refused, never the other way round.
-export async function changeDetail(db: Db, row: Row): Promise<ChangeDetail> {
+// It comes last too, so whoever reads a long one in parts has it only after the rest.
+export async function changeDetail(db: Db, row: Row, curator: boolean): Promise<ChangeDetail> {
   const fingerprint = await changeFingerprint(db, row)
+  const parts = (await partsOf(db, row)).map(({ pageId: _p, opIndex: _o, ...p }) => p)
+  const sources = parts.flatMap((p) =>
+    p.fields.flatMap((f) =>
+      f.field === 'sources' ? [f.before, f.after].flatMap((x) => (x as Source[] | null) ?? []) : [],
+    ),
+  )
   return {
     change: await viewOfChange(db, String(row.id)),
-    parts: (await partsOf(db, row)).map(({ pageId: _p, opIndex: _o, ...p }) => p),
+    parts,
+    sourceEntries: await sourceEntriesOf(db, String(row.brain_id), sources, curator),
     fingerprint,
   }
 }
@@ -490,5 +567,5 @@ export async function changeDetail(db: Db, row: Row): Promise<ChangeDetail> {
 export async function getChange(ctx: Ctx, id: string): Promise<ChangeDetail> {
   const { row, brain, role } = await changeOf(ctx, id)
   await mayRead(ctx, brain, role)
-  return changeDetail(ctx.db, row)
+  return changeDetail(ctx.db, row, role === 'curator')
 }

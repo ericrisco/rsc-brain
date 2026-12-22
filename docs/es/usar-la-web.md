@@ -21,7 +21,8 @@ Una guía corta para curadores y para quien trabaja con la web en lugar de con u
 - **Propuestas** son cambios que aún no están en la wiki. Un curador los aprueba, todos o por partes, o los
   devuelve con un comentario.
 - **Revisar después** (curadores) guarda lo que agentes, y colaboradores desde la web, ya cambiaron en un
-  cerebro que aplica los cambios al momento. Un curador conserva cada cambio o lo deshace, entero o por partes.
+  cerebro que aplica los cambios al momento. Cada cambio enseña todo lo que cambió: el texto y también el título, el
+  resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección. Un curador conserva cada cambio o lo deshace, entero o por partes.
   Solo los cambios que un curador hace en la web cuentan como revisados al escribirse. **Conservado por un agente**
   lista lo que conservó por su cuenta una clave a la que dejaste escribir en la wiki, con su motivo. Consérvalo tú
   también, y cuenta como revisado por una persona, o deshazlo. La página dice siempre cuál de los dos la revisó.

@@ -16,6 +16,8 @@ forward.
   your other agents change with your tokens.
 - **Only what it read.** Reading a change gives a fingerprint and keeping sends it back. If the change or a page it
   touched is not the same any more, nothing is kept and the answer brings what is there now (`change_changed`).
+- **A change shows all it changed.** Besides the text: title, summary, type, tags, status, sources, links and address,
+  before and after, in the web, the API and MCP (`fields`). Before, a change of only the title said nothing of it.
 - **An agent's review is never a person's.** The page says **Reviewed by the agent …** with why and when, Review later
   has a **Kept by an agent** tab, and the API, MCP and both exports say it too (`reviewedByAgent`, `agentReview`,
   `kept_by_agent`). `unreviewed` still means no person has seen the page. A curator can keep the change as well, and

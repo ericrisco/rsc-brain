@@ -603,6 +603,14 @@ const chunkSchema = (kind: ChunkKind) =>
     }),
     howToProceed: s('How to obtain the whole response.'),
   })
+const SOURCE_ENTRIES = list(
+  obj({
+    id: s('Entry id.'),
+    title: nul(s('Its title; null when it was purged, or forgotten and you are not a curator.')),
+    state: s('active, forgotten or purged.'),
+  }),
+  'The journal entries it cites, named without opening them (opening an entry is a read).',
+)
 const REVIEW = obj({
   proposal: PROPOSAL_NAMED,
   fingerprint: s('The version seen: approving and returning send it back.'),
@@ -626,14 +634,7 @@ const REVIEW = obj({
   warnings: list(WARNING, 'About the whole proposal.'),
   canDecide: b('Whether you may approve or return it (a curator of an active brain, in the web).'),
   purges: n('How many times text was purged from this wiki; a correction echoes it.'),
-  sourceEntries: list(
-    obj({
-      id: s('Entry id.'),
-      title: nul(s('Its title; null when it was purged, or forgotten and you are not a curator.')),
-      state: s('active, forgotten or purged.'),
-    }),
-    'The journal entries the operations cite, named without opening them (opening an entry is a read).',
-  ),
+  sourceEntries: SOURCE_ENTRIES,
 })
 const DECISION = obj({
   proposal: PROPOSAL_NAMED,
@@ -2010,7 +2011,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
-      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, and the difference of the body ("purged" when a revision was purged). A key that keeps it sends back its "fingerprint". A change longer than one answer comes in parts (changeChunk), its fingerprint at the end of the text.',
+      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, the difference of the body ("purged" when a revision was purged) and every other field that changed, before and after. A key that keeps it sends back its "fingerprint". A change longer than one answer comes in parts (changeChunk), its fingerprint at the end of the text.',
     query: chunkQuery('change'),
     reply: {
       oneOf: [
@@ -2041,8 +2042,25 @@ const HAND: Record<string, Op> = {
                   ['kind', 'to', 'from', 'status'],
                 ),
               ),
+              fields: list(
+                obj(
+                  {
+                    field: s(
+                      'type, title, summary, tags, status, sources, links, supersededBy (the address of a page) or address.',
+                    ),
+                    before: { description: 'What it was; null when there was nothing, or it was purged.' },
+                    after: {
+                      description: 'What the change left; null when it left nothing, or it was purged.',
+                    },
+                    purged: b('A revision of the part was purged: whether this changed, and how, is gone.'),
+                  },
+                  ['purged'],
+                ),
+                'What it changed besides the body: only what changed. For a new page, what it holds.',
+              ),
             }),
           ),
+          sourceEntries: SOURCE_ENTRIES,
         }),
         chunkSchema('change'),
       ],

@@ -117,7 +117,7 @@ async function keepWithKey(ctx: Ctx, row: Row, brain: Brain, role: string, input
       'The change, or a page it touched, is not as you read it; nothing was kept.',
       'Read it again (it is in "current", with its new fingerprint) before you keep it.',
     )
-    err.current = await changeDetail(db, row)
+    err.current = await changeDetail(db, row, role === 'curator')
     throw err
   }
   const now = ctx.clock()

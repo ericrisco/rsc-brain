@@ -442,7 +442,10 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   becomes a correction for whoever made the change. A partly undone change still waits until kept.
 - **An agent that reviews.** A key with the wiki write permission keeps changes on its own with `brain_keep`, or
   `POST /v1/wiki/changes/:id/keep` with `{fingerprint, reason, requestKey?}`:
-  - It reads the change first (`brain_changes` with its `id`): the parts, the difference of each and a `fingerprint`.
+  - It reads the change first (`brain_changes` with its `id`): the parts and a `fingerprint`. Each part has the
+    difference of the body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type,
+    tags, status, sources, links, what supersedes it, address). `sourceEntries` names the entries among the sources. What
+    was purged is marked `purged` and not shown; a forgotten entry keeps its title only for a curator.
     Keeping sends the fingerprint back. If the change or a page it touched changed since, nothing is kept and the
     answer is `409 change_changed` with what is there now in `current`.
   - It says why (`reason`, up to 2000 characters). The page and Review later show it.

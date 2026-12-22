@@ -507,7 +507,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_changes',
     title: 'Review later',
     description:
-      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions and the difference, and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
+      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions, the difference of the body and every other field it changed ("fields", before and after: title, summary, type, tags, status, sources, links, address), and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
