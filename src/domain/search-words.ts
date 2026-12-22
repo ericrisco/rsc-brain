@@ -1,0 +1,83 @@
+// The words of a search (spec rsc-brain-search-at-scale «Palabras de una búsqueda»): as they were written, with their
+// accents, because the Catalan stemmer needs them (migration 0043 takes them off). Not the words of `entries.ts`, which
+// decide what is almost the same entry and what is similar: those stay as they are.
+
+// Words that only join others, and the ones a question starts with, in Catalan, Spanish and English, without accents.
+const STOP = new Set(
+  `a al algun alguna algunes alguns allo als amb aquest aquesta aquestes aquests aixo cada com d de del dels des el ell
+   ella elles ells els en encara ens entre era es ha han hi ho i l la les li me mes mi molt n no o on pel pels per perque
+   pero qual quals quan quant quanta quantes quants que qui quin quina quines quins s se sense ser seu seus seva seves si
+   sobre som son tambe te un una unes uns va
+   ante como con contra cual cuales cuando cuanta cuantas cuanto cuantos donde e ellas ellos esta estan estas este estos
+   esa ese eso esto fue hace hacia hasta hay las lo los mas muy ni nos os otra otras otro otros para pero por porque pues
+   quien quienes sea segun sin sino sobre son su sus tambien tiene tienen todo todos u unas uno unos y ya
+   an and any are as at be been but by can did do does for from had has have he her his how if in into is it its many much
+   my not of or our she should so than that the their them then there these they this those to us was we were what when
+   where which while who whom whose why will with would you your`.split(/\s+/),
+)
+const plain = (w: string) => w.normalize('NFKD').replace(/\p{M}/gu, '')
+
+// The signs a number may have inside: «18/2026», «12.3», «v0.9.0», «INV-2026-014», «2026-03-14», «1.234,56».
+const SIGNS = /[-/.:,_]/
+export const withSigns = (w: string): boolean => /\p{N}/u.test(w) && SIGNS.test(w)
+
+export const MAX_WORDS = 40
+// Longer than this, the pieces of a chunk are searched but not the chunk (migration 0043, brain_numbers).
+const MAX_NUMBER = 40
+
+export type Chunk = {
+  words: string[] // a number with signs inside: whole first, then its parts
+  next: boolean // only a space between it and the one before
+}
+
+// Every word of a text, in order.
+export function chunks(text: string): Chunk[] {
+  const out: Chunk[] = []
+  let end = 0
+  const t = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/ŀ/gu, 'l·')
+    .replace(/l·(?=l)/gu, 'l')
+  for (const m of t.matchAll(/[\p{L}\p{M}\p{N}]+(?:[-/.:,_][\p{L}\p{M}\p{N}]+)*/gu)) {
+    const parts = m[0].split(SIGNS)
+    out.push({
+      words: withSigns(m[0]) && m[0].length <= MAX_NUMBER ? [m[0], ...parts] : parts,
+      next: out.length > 0 && t.slice(end, m.index).trim() === '',
+    })
+    end = m.index + m[0].length
+  }
+  return out
+}
+
+const kept = (w: string) => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(plain(w)))
+
+// The words to look for: what has a figure in it, however short, and words of three letters or more that say something.
+// A text with nothing else is looked for as it is.
+export function searchWords(text: string): string[] {
+  const all = chunks(text).flatMap((c) => c.words)
+  const some = all.filter(kept)
+  const out = new Map<string, string>()
+  for (const w of some.length > 0 ? some : all) if (!out.has(plain(w))) out.set(plain(w), w)
+  return [...out.values()].slice(0, MAX_WORDS)
+}
+
+// The parts of the numbers with signs inside: they count less than the number itself.
+export function partsOf(words: string[]): Set<string> {
+  return new Set(words.filter(withSigns).flatMap((w) => w.split(SIGNS)))
+}
+
+// A number says little without the word next to it («article 12», «7 bis»): the pairs of neighbours with a figure in
+// one of them, which count more when they are together in a page too.
+export function numberPairs(text: string): string[] {
+  const all = chunks(text)
+  const out = new Set<string>()
+  for (const [i, c] of all.entries()) {
+    const last = all[i - 1]
+    if (!last || !c.next) continue
+    const a = (withSigns(last.words[0] ?? '') ? last.words[0] : last.words.at(-1)) ?? ''
+    const b = c.words[0] ?? ''
+    if (/\p{N}/u.test(a + b) && kept(a) && kept(b)) out.add(`${a} ${b}`)
+  }
+  return [...out].slice(0, MAX_WORDS)
+}

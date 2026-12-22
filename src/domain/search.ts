@@ -6,7 +6,6 @@ import { AppError, invalid } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
 import {
   BM25_FIELDS,
-  type Bm25Table,
   bm25Expr,
   forgetSearchFeatures,
   type SearchFeatures,
@@ -14,9 +13,11 @@ import {
 } from '../db/extensions.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
-import { ENTRY_TYPES, words } from './entries.ts'
+import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
+import { type Ranking, rankingOf, scoreSql, type Table, textIndexOnly } from './rarity.ts'
+import { searchWords, withSigns } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
@@ -85,6 +86,7 @@ export type SearchResult = {
 }
 
 export type ParsedQuery = {
+  text: string // the free words, as they were written
   anyWords: string[]
   phrases: string[]
   excluded: string[]
@@ -106,17 +108,21 @@ export function parseQuery(q: string): ParsedQuery {
     if (token.startsWith('-') && token.length > 1) excluded.push(token.slice(1))
     else free.push(token)
   }
+  const text = free.join(' ')
   return {
-    anyWords: words(free.join(' ')),
+    text,
+    anyWords: searchWords(text),
     phrases,
-    excluded: excluded.flatMap((x) => words(x)),
+    // A number with signs inside is left out as it is written, not every page with one of its parts.
+    excluded: excluded.flatMap((x) => (withSigns(x) ? searchWords(x).slice(0, 1) : searchWords(x))),
     excludedPhrases,
   }
 }
 
 // Two results are "about as relevant" when their scores are within this ratio: they share a band,
-// and inside a band a current page goes first, then the most recent (spec B3 «El orden»).
-const BAND = Math.log(1.15)
+// and inside a band a current page goes first, then the most recent (spec B3 «El orden»). By rarity (rarity.ts) every
+// word of the search adds up, so one word more in a long question is a small part of the score, and the band is narrow.
+const BAND = { bm25: Math.log(1.15), rarity: Math.log(1.05) }
 // How much a current page is lifted over entries and stale pages of similar relevance.
 const CURRENT_LIFT = 1.25
 // With BM25 (spec v0.6), how much more a word in the title counts than the same word in the rest.
@@ -131,8 +137,9 @@ type Candidate = {
   at: Date
   depth: number // how many replacements away from something not superseded (0: not superseded)
   byWords: boolean // false: found by meaning only
-  // Before `band`: 1 for results found by words, 0 for those found only by meaning; all 1 when the two are
-  // mixed by RRF (spec v0.6), where neither list goes first by itself.
+  // Before `band`: 1 for what has one of the rarest words of the search, 0 for what only has the common ones
+  // (rarity.ts) or was found only by meaning; all 1 when words and meaning are mixed by RRF (spec v0.6), where neither
+  // list goes first by itself.
   tier: number
   word: number | null // the score by words, when found by them
   sim: number | null // how close in meaning, when found by meaning
@@ -157,7 +164,7 @@ function fuse(all: Candidate[]): void {
   }
   const byWords = position(
     all.filter((c) => c.word !== null),
-    (c) => (c.word ?? 0) * (c.first ? CURRENT_LIFT : 1),
+    (c) => c.tier * 1e6 + (c.word ?? 0) * (c.first ? CURRENT_LIFT : 1),
   )
   const byMeaning = position(
     all.filter((c) => c.sim !== null),
@@ -236,25 +243,57 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
           query.anyWords.join(' '),
           [...(entriesToo ? ['entry' as const] : []), ...(pagesToo ? ['page' as const] : [])],
         )
-  const gather = async (bm25: boolean) => [
-    ...(entriesToo
-      ? await entryCandidates(ctx, r, targets, include, query, empty, prefix, want, meaning.entries, bm25)
-      : []),
-    ...(pagesToo
-      ? await pageCandidates(ctx, r, targets, include, query, empty, prefix, want, meaning.pages, bm25)
-      : []),
+  const kinds: Table[] = [
+    ...(entriesToo ? ['entries' as const] : []),
+    ...(pagesToo ? ['pages' as const] : []),
   ]
-  // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking
-  // of PostgreSQL's own text search, so a search never fails because of the extension.
+  const gather = async (
+    db: Db,
+    by: Map<Table, Ranking> | 'bm25' | null,
+    part: Part,
+  ): Promise<Candidate[]> => {
+    const out: Candidate[] = []
+    for (const kind of kinds) {
+      const ranked = by === 'bm25' ? by : (by?.get(kind) ?? null)
+      const o = { r, targets, include, query, empty, prefix, want, ranked, part }
+      out.push(
+        ...(kind === 'entries'
+          ? await entryCandidates({ ...ctx, db }, { ...o, near: meaning.entries })
+          : await pageCandidates({ ...ctx, db }, { ...o, near: meaning.pages })),
+      )
+    }
+    return out
+  }
+  // What has the rarest words, and then, only when the page of results asked for is not full with it, the rest. With
+  // superseded results always both: what replaced one goes before it, whatever words each has.
+  const byRarity = () =>
+    ctx.db.tx(async (db) => {
+      await textIndexOnly(db)
+      const ranking = await rankingOf(
+        db,
+        kinds,
+        targets.map((t) => t.id),
+        query.anyWords,
+        query.text,
+        query.phrases.length > 0,
+      )
+      const found = await gather(db, ranking, 'first')
+      if (found.length < want || include.has('superseded')) found.push(...(await gather(db, ranking, 'rest')))
+      return found
+    })
+  // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
+  // rarity.ts, so a search never fails because of the extension.
   const features: SearchFeatures = await searchFeatures(ctx.db)
   let candidates: Candidate[]
-  try {
-    candidates = await gather(features.bm25)
-  } catch (err) {
-    if (!features.bm25) throw err
-    forgetSearchFeatures(ctx.db)
-    candidates = await gather(false)
-  }
+  if (empty) candidates = await gather(ctx.db, null, 'first')
+  else if (!features.bm25) candidates = await byRarity()
+  else
+    try {
+      candidates = await gather(ctx.db, 'bm25', 'first')
+    } catch {
+      forgetSearchFeatures(ctx.db)
+      candidates = await byRarity()
+    }
   if (candidates.some((c) => c.sim !== null)) fuse(candidates)
   const ordered = candidates.sort(byOrder)
   const slice = ordered.slice(offset, offset + limit)
@@ -332,27 +371,53 @@ function paramList() {
 }
 
 type Near = { ids: string[]; sims: number[] }
+type Part = 'first' | 'rest'
+// What the candidates of one kind are chosen with. `ranked`: by BM25, by how rare the words are (rarity.ts), or, for an
+// empty search, by nothing.
+type Choice = {
+  r: SearchRequest
+  targets: Target[]
+  include: Set<Include>
+  query: ParsedQuery
+  empty: boolean
+  prefix: string | undefined
+  want: number
+  near: Near
+  ranked: Ranking | 'bm25' | null
+  part: Part
+}
 
 // The match and the score of a search over one kind. With results close in meaning, a result matches by
 // words or by meaning; `byWords` says which.
-// `ranked`: rank by BM25 over this table's index (spec v0.6), for the brains in `scope`. What matches is still
+// With pg_search, ranked by BM25 over this table's index (spec v0.6), for the brains in `scope`. What matches is still
 // decided by the text search below (words, phrases, exclusions as before); BM25 only scores it, through `with`,
 // a query of its own the caller puts in front. A match the index does not score goes after those it does.
+// `from` goes after the tables, for what the score is computed on.
+type Text = {
+  score: string
+  byWords: string
+  tier: string
+  word: string
+  sim: string
+  with?: string
+  from: string
+}
 function textConditions(
-  col: string,
-  idCol: string,
-  q: ParsedQuery,
-  empty: boolean,
+  table: Table,
+  alias: string,
+  o: Choice,
+  scope: string,
   p: (v: unknown) => string,
   conditions: string[],
-  near: Near,
-  ranked: { table: Bm25Table; scope: string } | null = null,
-): { score: string; byWords: string; word: string; sim: string; with?: string } {
+): Text {
+  const { query: q, near, ranked, part } = o
+  const col = `${alias}.search`
+  const idCol = `${alias}.id`
   // Exclusions apply on their own, also with nothing else asked: a result with any excluded word, in
   // any of the three word forms, or with an excluded phrase, is left out.
   if (q.excluded.length > 0) {
     conditions.push(
-      `NOT coalesce(${col} @@ brain_query(${p(q.excluded)}::text[], '{}'::text[], '{}'::text[]), false)`,
+      `coalesce(${col} @@ brain_query('{}'::text[], '{}'::text[], ${p(q.excluded)}::text[]), true)`,
     )
   }
   for (const phrase of q.excludedPhrases) {
@@ -360,43 +425,65 @@ function textConditions(
       `NOT coalesce(${col} @@ brain_query('{}'::text[], ${p([phrase])}::text[], '{}'::text[]), false)`,
     )
   }
-  if (empty) return { score: '1', byWords: 'true', word: 'NULL::real', sim: 'NULL::real' }
-  const tsq = `brain_query(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
+  if (o.empty || ranked === null)
+    return { score: '1', byWords: 'true', tier: '1', word: 'NULL::real', sim: 'NULL::real', from: '' }
+  const matching = (words: string[]) =>
+    `${col} @@ brain_query(${p(words)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
   // A bare match, so the text index can serve it.
-  const words = `${col} @@ ${tsq}`
-  // Normalised by the length of the text, so a long page and a short entry compare. ts_rank, not the
-  // cover-density ts_rank_cd: much cheaper on long pages, and the order is close (CA18).
-  let rank = `ts_rank(${col}, ${tsq}, 1)`
+  const first = matching(ranked === 'bm25' ? q.anyWords : ranked.first)
+  let rank = 'k.score'
+  let from = ''
   let bm: string | undefined
-  const text = [...q.anyWords, ...q.phrases].join(' ')
-  if (ranked && text.trim()) {
-    const t = p(text)
+  if (ranked === 'bm25') {
+    // Each part of a number with signs inside is a word of its own for the index.
+    const t = p([...q.anyWords.filter((w) => !withSigns(w)), ...q.phrases].join(' '))
     // Each field read three ways (plain, Spanish, English); the title weighs TITLE_BOOST times the rest.
     const match = BM25_FIELDS.map(
       (f) =>
-        `${bm25Expr(ranked.table, f.part, 'x.')}::pdb.alias('${f.alias}') ||| ${t}::text${
+        `${bm25Expr(table, f.part, 'x.')}::pdb.alias('${f.alias}') ||| ${t}::text${
           f.part === 'title' ? `::pdb.boost(${TITLE_BOOST})` : ''
         }`,
     ).join(' OR ')
-    bm = `bm AS MATERIALIZED (SELECT x.id, pdb.score(x.id) AS s FROM ${ranked.table} x
-                               WHERE x.brain_id = ANY(${ranked.scope}::text[]) AND (${match}))`
+    bm = `bm AS MATERIALIZED (SELECT x.id, pdb.score(x.id) AS s FROM ${table} x
+                               WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
     rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}), 0)`
+  } else {
+    // The words of the row are read from where they are stored once, not once per word of the search.
+    from = `CROSS JOIN LATERAL (SELECT ${col} || ''::tsvector AS v OFFSET 0) t
+            CROSS JOIN LATERAL (SELECT ${scoreSql('t.v', ranked, p)} AS score OFFSET 0) k`
+    if (part === 'rest') {
+      if (ranked.rest.length === 0) conditions.push('false')
+      conditions.push(matching(ranked.rest.length > 0 ? ranked.rest : ['']), `NOT ${first}`)
+      if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
+      return { score: rank, byWords: 'true', tier: '0', word: `${rank}::real`, sim: 'NULL::real', from }
+    }
   }
   const withBm = bm ? { with: bm } : {}
   if (near.ids.length === 0) {
-    conditions.push(words)
-    return { score: rank, byWords: 'true', word: `(${rank})::real`, sim: 'NULL::real', ...withBm }
+    conditions.push(first)
+    return {
+      score: rank,
+      byWords: 'true',
+      tier: '1',
+      word: `(${rank})::real`,
+      sim: 'NULL::real',
+      from,
+      ...withBm,
+    }
   }
+  const words = ranked === 'bm25' || ranked.rest.length === 0 ? first : matching(q.anyWords)
   const ids = p(near.ids)
   const sim = `(SELECT u.s FROM unnest(${ids}::text[], ${p(near.sims)}::real[]) AS u(i, s) WHERE u.i = ${idCol})`
-  conditions.push(`(${words} OR ${idCol} = ANY(${ids}::text[]))`)
+  conditions.push(`(${first} OR ${idCol} = ANY(${ids}::text[]))`)
   return {
     // What the database orders by to choose the candidates: words first, then closeness. The order shown
     // mixes the two by RRF (fuse), from `word` and `sim`.
     score: `(CASE WHEN ${words} THEN ${rank} ELSE coalesce(${sim}, 0) END)`,
     byWords: `coalesce(${words}, false)`,
+    tier: `coalesce(${first}, false)::int`,
     word: `(CASE WHEN ${words} THEN ${rank} END)::real`,
     sim: `${sim}::real`,
+    from,
     ...withBm,
   }
 }
@@ -414,20 +501,11 @@ const depthOf = (table: 'entries' | 'pages', alias: string) =>
         WHERE x.superseded_by IS NOT NULL AND c.d < 20)
      SELECT max(d) FROM chain) END`
 
-const bandOf = (score: string) => `floor(ln(greatest(${score}, 1e-9)) / ${BAND})::int`
+const bandOf = (score: string, by: Choice['ranked']) =>
+  `floor(ln(greatest(${score}, 1e-9)) / ${by === 'bm25' ? BAND.bm25 : BAND.rarity})::int`
 
-async function entryCandidates(
-  ctx: Ctx,
-  r: SearchRequest,
-  targets: Target[],
-  include: Set<Include>,
-  query: ParsedQuery,
-  empty: boolean,
-  prefix: string | undefined,
-  want: number,
-  near: Near,
-  bm25 = false,
-): Promise<Candidate[]> {
+async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
+  const { r, targets, include, empty, prefix, want, near } = o
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
   const conditions = [`e.brain_id = ANY(${scope})`, "e.state <> 'purged'"]
@@ -464,31 +542,16 @@ async function entryCandidates(
       `EXISTS (SELECT 1 FROM entry_revisions rv WHERE rv.entry_id = e.id AND rv.stamped_ref = ${p(r.ref)})`,
     )
   }
-  const {
-    score,
-    byWords,
-    with: bm,
-    word,
-    sim,
-  } = textConditions(
-    'e.search',
-    'e.id',
-    query,
-    empty,
-    p,
-    conditions,
-    near,
-    bm25 ? { table: 'entries', scope } : null,
-  )
-  const band = empty ? '0' : bandOf(score)
+  const x = textConditions('entries', 'e', o, scope, p, conditions)
+  const band = empty ? '0' : bandOf(x.score, o.ranked)
   const rows = await ctx.db.query<Row>(
     chosen(
-      bm,
-      `SELECT e.id, b.slug, e.created_at AS at, ${depthOf('entries', 'e')} AS depth, ${band} AS band, ${byWords} AS by_words,
-              ${word} AS word, ${sim} AS sim, row_number() OVER (ORDER BY ${byWords} DESC, ${word} DESC NULLS LAST) AS wr
-         FROM entries e JOIN brains b ON b.id = e.brain_id
+      x.with,
+      `SELECT e.id, b.slug, e.created_at AS at, ${depthOf('entries', 'e')} AS depth, ${band} AS band, ${x.byWords} AS by_words, ${x.tier} AS tier,
+              ${x.word} AS word, ${x.sim} AS sim, row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
+         FROM entries e JOIN brains b ON b.id = e.brain_id ${x.from}
         WHERE ${conditions.join(' AND ')}`,
-      'depth, by_words DESC, band DESC, at DESC, id',
+      'depth, tier DESC, band DESC, at DESC, id',
       p(want),
       near.ids.length > 0,
     ),
@@ -503,25 +566,15 @@ async function entryCandidates(
     at: x.at as Date,
     depth: Number(x.depth),
     byWords: x.by_words !== false,
-    tier: x.by_words !== false ? 1 : 0,
+    tier: Number(x.tier),
     word: x.word == null ? null : Number(x.word),
     sim: x.sim == null ? null : Number(x.sim),
     fused: 0,
   }))
 }
 
-async function pageCandidates(
-  ctx: Ctx,
-  r: SearchRequest,
-  targets: Target[],
-  include: Set<Include>,
-  query: ParsedQuery,
-  empty: boolean,
-  prefix: string | undefined,
-  want: number,
-  near: Near,
-  bm25 = false,
-): Promise<Candidate[]> {
+async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
+  const { r, targets, include, empty, prefix, want, near } = o
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
   const conditions = [`p.brain_id = ANY(${scope})`, `p.status = ANY(${p(pageStatuses(include))}::text[])`]
@@ -545,33 +598,20 @@ async function pageCandidates(
       `EXISTS (SELECT 1 FROM page_revisions rv WHERE rv.page_id = p.id AND rv.credential_id = ${p(r.client)})`,
     )
   }
-  const {
-    score: raw,
-    byWords,
-    with: bm,
-    word,
-    sim,
-  } = textConditions(
-    'p.search',
-    'p.id',
-    query,
-    empty,
-    p,
-    conditions,
-    near,
-    bm25 ? { table: 'pages', scope } : null,
-  )
+  const x = textConditions('pages', 'p', o, scope, p, conditions)
   const first = empty ? '0' : "(p.status = 'current')::int"
-  const band = empty ? '0' : bandOf(`${raw} * CASE WHEN p.status = 'current' THEN ${CURRENT_LIFT} ELSE 1 END`)
+  const band = empty
+    ? '0'
+    : bandOf(`${x.score} * CASE WHEN p.status = 'current' THEN ${CURRENT_LIFT} ELSE 1 END`, o.ranked)
   const rows = await ctx.db.query<Row>(
     chosen(
-      bm,
+      x.with,
       `SELECT p.id, b.slug, p.updated_at AS at, ${depthOf('pages', 'p')} AS depth, ${band} AS band, ${first} AS first,
-              ${byWords} AS by_words, ${word} AS word, ${sim} AS sim,
-              row_number() OVER (ORDER BY ${byWords} DESC, ${word} DESC NULLS LAST) AS wr
-         FROM pages p JOIN brains b ON b.id = p.brain_id
+              ${x.byWords} AS by_words, ${x.tier} AS tier, ${x.word} AS word, ${x.sim} AS sim,
+              row_number() OVER (ORDER BY ${x.tier} DESC, ${x.word} DESC NULLS LAST) AS wr
+         FROM pages p JOIN brains b ON b.id = p.brain_id ${x.from}
         WHERE ${conditions.join(' AND ')}`,
-      'depth, by_words DESC, band DESC, first DESC, at DESC, id',
+      'depth, tier DESC, band DESC, first DESC, at DESC, id',
       p(want),
       near.ids.length > 0,
     ),
@@ -586,7 +626,7 @@ async function pageCandidates(
     at: x.at as Date,
     depth: Number(x.depth),
     byWords: x.by_words !== false,
-    tier: x.by_words !== false ? 1 : 0,
+    tier: Number(x.tier),
     word: x.word == null ? null : Number(x.word),
     sim: x.sim == null ? null : Number(x.sim),
     fused: 0,
@@ -617,15 +657,24 @@ function byOrder(a: Candidate, b: Candidate): number {
 
 const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,FragmentDelimiter= … '"
 
-// A fragment with what matched marked. The words are read as plain words first, then as Spanish and
-// as English, so a form of the word ("claras" for "claro") is marked too. Only the start of a long
+// A fragment with what matched marked. The words are read as plain words first, then as Spanish, as English and as
+// Catalan, so a form of the word ("claras" for "claro") is marked too. Only the start of a long
 // text is read (a page body can hold 120 000 characters), so the cost of a page of results is bounded.
+// PostgreSQL reads «18/2026» as one word, and in some locales «l’article» too, but they are searched by their parts: the
+// parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
+const APART = "E'\\uE000'"
 const headline = (text: string, tsq: string) =>
-  `(SELECT h FROM (SELECT left(${text}, ${SNIPPET_WINDOW}) AS t) w,
-     LATERAL (SELECT 1 AS o, ts_headline('simple', w.t, ${tsq}, ${HEADLINE}) AS h
-              UNION ALL SELECT 2, ts_headline('spanish', w.t, ${tsq}, ${HEADLINE})
-              UNION ALL SELECT 3, ts_headline('english', w.t, ${tsq}, ${HEADLINE})) v
+  `(SELECT replace(replace(regexp_replace(h, '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
+            ' ' || ${APART}, ''), ${APART} || ' ', '')
+      FROM (SELECT replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
+                     '([0-9])([-/.:,_])(?=[0-9a-zA-Z])|([a-zA-Z])([-/.:,_])(?=[0-9])',
+                     '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' ') AS t,
+                   ${tsq} AS q) w,
+     LATERAL (SELECT 1 AS o, ts_headline('simple', w.t, w.q, ${HEADLINE}) AS h
+              UNION ALL SELECT 2, ts_headline('spanish', w.t, w.q, ${HEADLINE})
+              UNION ALL SELECT 3, ts_headline('english', w.t, w.q, ${HEADLINE})
+              UNION ALL SELECT 4, ts_headline('catalan', w.t, replace(w.q::text, '''~', '''')::tsquery, ${HEADLINE})) v
      ORDER BY position('«' IN h) > 0 DESC, o LIMIT 1)`
 
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so

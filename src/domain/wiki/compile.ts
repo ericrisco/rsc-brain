@@ -4,7 +4,8 @@
 import { invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
-import { type Entry, entryOf, words } from '../entries.ts'
+import { type Entry, entryOf } from '../entries.ts'
+import { rowsAbout } from '../rarity.ts'
 import { mentionsOf } from './model.ts'
 import { OP_EXAMPLES } from './op-schema.ts'
 import { settingsOf, wikiMap } from './pages.ts'
@@ -125,14 +126,15 @@ export async function compilePack(
     }
   }
   // 3. Pages found by the words of the entries' titles (meaning search comes with B3).
-  const ws = words(all.map((e) => e.title).join(' ')).slice(0, 30)
-  if (ws.length > 0) {
+  const found = await rowsAbout(ctx.db, 'pages', brain.id, all.map((e) => e.title).join('. '), {
+    where: "p.status <> 'retired'",
+    params: [],
+    limit: 15,
+  })
+  if (found.length > 0) {
     for (const r of await ctx.db.query(
-      `SELECT p.*, ts_rank_cd(p.search, q) AS rank
-         FROM pages p, brain_query($2::text[], '{}'::text[], '{}'::text[]) q
-        WHERE p.brain_id = $1 AND p.status <> 'retired' AND p.search @@ q
-        ORDER BY rank DESC, p.address LIMIT 15`,
-      [brain.id, ws],
+      'SELECT p.* FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) ORDER BY array_position($2::text[], p.id)',
+      [brain.id, found],
     )) {
       add(r, 'words')
     }
