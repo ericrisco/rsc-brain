@@ -57,6 +57,13 @@ forward.
   503. The server recovers by itself when they end.
 - Reading a page no longer waits for a purge of its brain to end, as long as the server has a connection free. Deleting a
   brain, relating two entries, editing entries or closing sessions while others write no longer fails now and then.
+- **If you turned on the second factor with a double click, check in Profile that it is on.** Two requests at once both said
+  it was on and left it off. Now it is on, and both say so. This was so in earlier versions too.
+- **Text goes to a provider of meaning search only where the warning was accepted for.** While the address or the key of the
+  provider in use was being changed, some text could go to the new one before anyone accepted it. Where it sends is now
+  compared with what was accepted right before every send.
+- Importing a file made on purpose, small but with thousands of rows of one page, no longer stops the server while it is
+  read.
 - Search no longer stays without its extensions (BM25, pgvector) until a restart when the server was busy the first time
   it looked for them.
 - The activity reads a name with a colon or quotes in it for what it is, not as part of the title.
