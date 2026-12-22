@@ -25,7 +25,8 @@ Una guía corta para curadores y para quien trabaja con la web en lugar de con u
   Solo los cambios que un curador hace en la web cuentan como revisados al escribirse. **Conservado por un agente**
   lista lo que conservó por su cuenta una clave a la que dejaste escribir en la wiki, con su motivo. Consérvalo tú
   también, y cuenta como revisado por una persona, o deshazlo. La página dice siempre cuál de los dos la revisó.
-  Un agente nunca conserva los cambios de su propia cuenta. Si usa un token tuyo, conserva lo que cambia una cuenta
+  Un agente nunca conserva un cambio que hizo o propuso su propia cuenta, ni uno que devuelve a la página una versión
+  que escribió su cuenta, o que aún lleva texto de su cuenta que ninguna persona ha revisado. Si usa un token tuyo, conserva lo que cambia una cuenta
   de servicio como RSC Factory, pero no lo que cambian tus otros agentes con tus tokens.
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas

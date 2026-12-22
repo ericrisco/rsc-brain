@@ -10,7 +10,8 @@ forward.
   MCP (`brain_keep`) and the API, with a reason. It is the permission that already lets a key write, decide proposals
   and undo: there is no new one to give, and **the keys that have it today can keep changes after this update**. Take
   it back in Profile and it stops at the next request.
-- **Never its own.** A key cannot keep a change its own account made or proposed, through any key
+- **Never its own.** A key cannot keep a change its own account made or proposed, nor one that puts back (an undo, a
+  revert) a version its account wrote or one that still carries text of its account no person has reviewed
   (`own_change`). An agent with a token of yours keeps what a service account such as RSC Factory changes, and not what
   your other agents change with your tokens.
 - **Only what it read.** Reading a change gives a fingerprint and keeping sends it back. If the change or a page it
@@ -25,6 +26,12 @@ forward.
 - The comment of an undo can have the 4000 characters the API says. Over about 2600 it failed. A purge no longer fails
   either when its mark makes a stored reason or comment longer than it may be.
 - Reading a change whose text was purged no longer fails.
+- Purging a proposal now reaches the undos of its undos: their comments, their corrections, their lines in the log and
+  the activity, and why an agent kept them.
+- A decision refused because the proposal changed no longer names a forgotten source to a key of a contributor.
+- Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
+  waits for the other.
+- An import keeps an agent's review as an agent's, named «(imported)», never as a person's; the readable export too.
 
 ## v0.9.0
 

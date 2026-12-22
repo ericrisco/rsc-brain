@@ -446,15 +446,20 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     Keeping sends the fingerprint back. If the change or a page it touched changed since, nothing is kept and the
     answer is `409 change_changed` with what is there now in `current`.
   - It says why (`reason`, up to 2000 characters). The page and Review later show it.
-  - Never a change of its own account (`403 own_change`). What counts is the account, not the key: whoever applied the
-    change and whoever wrote its proposal. For an undo, whoever wrote the text it put back counts too. So an agent that
+  - Never a change its own account made or proposed, nor one that puts back (an undo, a revert) a version its account
+    wrote or one that still carries text of its account no person has reviewed (`403 own_change`). What counts is the
+    account, not the key. So an agent that
     uses a token of yours cannot keep what you or your other agents do with your tokens; it can keep what a service
     account does, such as RSC Factory, in the jobs you launch too.
   - The change becomes `kept_by_agent`, never `kept`, which is what people kept. Its pages read `reviewedByAgent: true`
     with `agentReview` (which agent, its key, why and when), and `unreviewed: true` stays, because no person has seen
-    them. A page counts as reviewed by an agent only when nothing under it still waits for review.
+    them. A page counts as reviewed by an agent only when nothing on it still waits for review: undo one part of the
+    change and the pages left wait again, until it is kept again. What a person kept stays seen by a person.
   - A curator can keep the change in the web too, and then its pages count as reviewed by a person; or undo it.
   - The audit (`wiki.keep`) and the activity name the key and its owner.
+  - Purging a proposal takes the reason away too, also from the undos of it an agent kept.
+  - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
+    «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
   permission wait for a person (`held`, reason `protected`).
 - **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
