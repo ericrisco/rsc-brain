@@ -83,7 +83,7 @@ export const KINDS: readonly Kind[] = [
     name: 'page_revisions',
     sql: `SELECT r.page_id, r.revision, r.address, r.type, r.title, r.summary, r.body, r.tags, r.status, r.sources,
                  r.links, r.kind, r.author_id, r.proposal_id, r.op_index, r.corrected, r.base_reviewed, r.note,
-                 r.created_at, r.purged_by, r.purged_at, r.purged_reason, r.reason
+                 r.created_at, r.purged_by, r.purged_at, r.purged_reason, r.reason, r.restores
             FROM page_revisions r JOIN pages p ON p.id = r.page_id
            WHERE p.brain_id = $1 ORDER BY r.page_id, r.revision`,
     people: ['author_id', 'purged_by'],

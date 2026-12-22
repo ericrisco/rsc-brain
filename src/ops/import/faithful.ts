@@ -134,7 +134,7 @@ export const FILES: Record<string, Spec> = {
     table: 'page_revisions',
     columns:
       `page_id revision address type title summary body tags status sources links kind author proposal_id op_index
-      corrected base_reviewed note created_at purged_by purged_at purged_reason reason`.split(/\s+/),
+      corrected base_reviewed note created_at purged_by purged_at purged_reason reason restores`.split(/\s+/),
     people: people('author_id', 'purged_by'),
     refs: { page_id: 'page', proposal_id: 'proposal' },
   },
@@ -430,6 +430,27 @@ export async function writeFaithful(
     who.set(p.ref, id)
     authors += 1
   }
+  // Who reviewed a page through their agent, always as an author of the import, also when they are a member here: that
+  // review was not made in this installation (spec rsc-brain-agent-review).
+  const reviewers = new Map<string, { id: string; service: string | null }>()
+  const reviewerOf = async (r: string) => {
+    const known = reviewers.get(r)
+    if (known) return known
+    const p = plan.people.find((x) => x.ref === r)
+    let id = who.get(r)
+    if (!p || !id) throw bad(`pages names someone (${r.slice(0, 20)}) its manifest does not`)
+    if ((await db.one('SELECT kind FROM accounts WHERE id = $1', [id]))?.kind !== 'author') {
+      id = newId('acc')
+      await db.query("INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', $2, $3)", [
+        id,
+        authorName(p.name),
+        o.now,
+      ])
+    }
+    const made = { id, service: p.kind === 'service' ? p.name : null }
+    reviewers.set(r, made)
+    return made
+  }
   // The ids of the export, kept unless one is already here.
   const own: Record<IdKind, Set<string>> = {
     session: new Set(),
@@ -531,6 +552,12 @@ export async function writeFaithful(
         const byAgent = row.agent_reviewed_at != null
         row.reviewed_revision = byAgent ? 0 : row.revision
         row.agent_reviewed_revision = byAgent ? row.revision : 0
+        // Named as imported, the agent as well as whose it is. A service is the agent itself, whatever its key is called.
+        if (typeof raw.agent_reviewed_by === 'string') {
+          const by = await reviewerOf(raw.agent_reviewed_by)
+          row.agent_reviewed_by = by.id
+          row.agent_reviewed_key = authorName(by.service ?? String(row.agent_reviewed_key ?? ''))
+        }
       }
       if (name === 'sessions' && row.status === 'open') {
         row.status = 'closed'

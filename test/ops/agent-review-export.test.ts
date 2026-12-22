@@ -121,11 +121,95 @@ describe('an agent’s review in the exports and the import (CA5)', { skip: skip
     assert.deepEqual([agent.page.unreviewed, agent.page.reviewedByAgent], [true, true])
     assert.deepEqual(
       [agent.agentReview?.agent, agent.agentReview?.reason, agent.agentReview?.at, agent.agentReview?.change],
-      ['Hermes', 'It says what its source says.', at, null],
+      ['Hermes (imported)', 'It says what its source says.', at, null],
     )
+    assert.equal((agent.agentReview as { owner?: Json }).owner?.name, 'Hermes (imported)')
     for (const address of ['person', 'nobody']) {
       const p = await page(address)
       assert.deepEqual([p.page.unreviewed, p.page.reviewedByAgent, p.agentReview], [false, false, null])
     }
+  })
+
+  // What an import of `format` made of each page, in a new brain of the other installation.
+  const importInto = async (slug: string, format: string, before = async () => {}) => {
+    const eric = await b.person(`Eric-${slug}`)
+    await b.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Arrives.' })
+    await before()
+    await importTree(
+      { db: b.db, clock: b.clock, who: await principalOfSession(b, await b.web(eric.id)) },
+      slug,
+      treeFromZip(await get(format)),
+      { from: 'out.zip' },
+    )
+    return async (address: string) =>
+      (await b.call(eric.key, 'GET', `/v1/brains/${slug}/pages/${address}`)).body as unknown as {
+        page: { unreviewed: boolean; reviewedByAgent: boolean }
+        agentReview: {
+          agent: string
+          keyName: string
+          owner: { id: string; name: string }
+          reason: string
+          at: string
+        } | null
+      }
+  }
+
+  it('the readable export, imported again: an agent’s review stays an agent’s', async () => {
+    const page = await importInto('again', 'readable')
+    const { page: p, agentReview: r } = await page('agent')
+    assert.deepEqual([p.unreviewed, p.reviewedByAgent], [true, true])
+    assert.deepEqual(
+      [r?.agent, r?.owner.name, r?.reason, r?.at],
+      ['Hermes (imported)', 'Hermes (imported)', 'It says what its source says.', at],
+    )
+    for (const address of ['person', 'nobody']) {
+      const x = await page(address)
+      assert.deepEqual([x.page.unreviewed, x.page.reviewedByAgent, x.agentReview], [false, false, null])
+    }
+  })
+
+  it('a person’s agent comes in as imported too, also when that person is a member here', async () => {
+    const cole = await a.db.one("SELECT id, email FROM accounts WHERE name = 'Cole'")
+    const t = await a.callWeb(await a.web(String(cole?.id)), 'POST', '/v1/me/tokens', {
+      name: 'Claude at home',
+      perm: 'write',
+      brains: ['out'],
+      days: 30,
+    })
+    const key = t.body.token as { id: string; secret: string }
+    assert.equal((await a.callWeb(web, 'PUT', `/v1/brains/out/wiki/writers/${key.id}`)).status, 200)
+    const hermes = await a.db.one("SELECT id FROM accounts WHERE name = 'Hermes'")
+    const p = await a.call(await a.token(String(hermes?.id)), 'POST', '/v1/brains/out/proposals', {
+      title: 'home',
+      ops: [
+        {
+          op: 'create',
+          address: 'home',
+          type: 'topic',
+          title: 'Home',
+          summary: 'S.',
+          body: 'B.',
+          sources: [{ url: 'https://example.test/home' }],
+          reason: 'R.',
+        },
+      ],
+    })
+    assert.equal(p.status, 201, p.text)
+    const { fingerprint } = (await a.call(key.secret, 'GET', `/v1/wiki/changes/${p.body.undo}`)).body
+    const body = { fingerprint, reason: 'Fine.' }
+    const k = await a.call(key.secret, 'POST', `/v1/wiki/changes/${p.body.undo}/keep`, body)
+    assert.equal(k.status, 200, k.text)
+
+    const same = await b.person('Cole')
+    const page = await importInto('home', 'faithful', async () => {
+      await b.db.query('UPDATE accounts SET email = $2 WHERE id = $1', [same.id, cole?.email])
+      await b.member('home', same.id, 'contributor')
+    })
+    const { agentReview: r } = await page('home')
+    assert.deepEqual(
+      [r?.agent, r?.keyName, r?.owner.name],
+      ['Claude at home (imported)', 'Claude at home (imported)', 'Cole (imported)'],
+    )
+    assert.notEqual(r?.owner.id, same.id, 'never as if that member had reviewed it here')
   })
 })

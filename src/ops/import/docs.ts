@@ -56,6 +56,8 @@ export type PlannedPage = {
   tags: string[]
   sources: PlannedSource[]
   links: Array<{ kind: LinkKind; to: string }>
+  // An agent reviewed it and no person did, as an export of rsc-brain says in the header.
+  agentReview: { agent: string; reason: string | null; at: string | null } | null
 }
 export type PlannedNote = {
   // The file it comes from: the sources of a page that links to it.
@@ -66,6 +68,18 @@ export type PlannedNote = {
   content: string
   tags: string[]
 }
+// Never more than the file says of itself: an agent's review, which counts for less than the person's who imports.
+function agentReviewOf(fm: Fields): PlannedPage['agentReview'] {
+  if (field(fm, 'review') !== 'agent') return null
+  const at = new Date(field(fm, 'agent-review-date') ?? '')
+  const reason = field(fm, 'agent-review-reason')
+  return {
+    agent: field(fm, 'reviewed-by-agent') ?? '',
+    reason: reason === undefined ? null : redactText(reason).slice(0, WIKI_LIMITS.reason),
+    at: Number.isNaN(at.getTime()) ? null : at.toISOString(),
+  }
+}
+
 export type DocsPlan = {
   pages: PlannedPage[]
   notes: PlannedNote[]
@@ -395,6 +409,7 @@ export async function planDocs(tree: FileTree): Promise<DocsPlan> {
       tags: tagsOf(d.fm, WIKI_LIMITS.tags, WIKI_LIMITS.tag),
       sources: dedupeSources(sources).slice(0, WIKI_LIMITS.sources),
       links: links.slice(0, WIKI_LIMITS.links),
+      agentReview: agentReviewOf(d.fm),
     })
   }
   // A page still too long once its links are written as the wiki's: left out after all.
