@@ -136,6 +136,23 @@ describe('the turn is not held for what others left (spec learning-memory C2)', 
     )
   })
 
+  it('closing with lessons looks once for the entries that share words, for the summary whose receipt names them', async () => {
+    const session = await open()
+    const db = measured(me.db)
+    const r = await summarizeSession({ ...me, db }, session, {
+      content: 'Kestrel nests again.',
+      used: [],
+      learnings: [1, 2, 3].map((n) => ({ title: `Kestrel lesson ${n}`, content: `Kestrel nests, ${n}.` })),
+    })
+    assert.deepEqual(
+      r.closed?.learnings.map((l) => l.status),
+      ['saved', 'saved', 'saved'],
+    )
+    assert.ok(r.similar.some((x) => x.title === 'Kestrel' && x.why === 'words'))
+    // Each look goes through every entry of the brain that has one of the words.
+    assert.equal(db.each.filter((x) => x.sql.includes('to_tsquery')).length, 1)
+  })
+
   it('purging an entry', async () => {
     await small('purging', boss, (c) => purgeEntry(c, items[0] as string, 'Personal data.'))
   })

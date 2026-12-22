@@ -338,7 +338,8 @@ async function write(
   brainId: string,
   p: Prepared,
   w: Writer,
-  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning },
+  // `alike`: whether its receipt names the entries that share words with it.
+  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning; alike?: boolean },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -613,7 +614,7 @@ async function write(
     brainId,
     receipt.entryId,
     p.topic,
-    `${p.title} ${p.content}`,
+    o.alike === false ? '' : `${p.title} ${p.content}`,
     (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY).map((x) => x.id),
     now,
   )
@@ -1123,6 +1124,9 @@ export async function summarizeSession(
       const n = near.get(l.index)
       const r = await write(ctx, db, brain.id, l.p, agentWriter(ctx), {
         sessionId,
+        // The answer of a close names only what is close to a lesson in meaning, and looking for the rest goes through
+        // every entry with one of its words, lesson after lesson, with the turn shared.
+        alike: false,
         ...(n ? { near: n } : {}),
       })
       const similar = r.similar.filter((x) => x.why === 'meaning')
