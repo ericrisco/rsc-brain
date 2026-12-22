@@ -12,6 +12,7 @@ export type Table = 'pages' | 'entries'
 export type Ranking = {
   words: { word: string; weight: number }[]
   pairs: { pair: string; weight: number }[]
+  phrases: string[]
   first: string[]
   rest: string[]
 }
@@ -24,18 +25,20 @@ const PLACES = [0.2, 0.3, 0.5, 1]
 const RARE = 1.5
 // The parts of a number with signs inside, next to the number itself.
 const PART = 0.5
+// A phrase, next to words that weigh from 0 to some 35.
+const PHRASE = 10
 // What ts_rank gives a word said once, of what it gives at most: a pair is not counted beyond that.
 const ONCE = 0.6
 
-// How many rows of each table have each word, in these brains, and what follows from it for each table. `whole`: rank all
-// that is found, because something else (a phrase) already makes it few.
+// How many rows of each table have each word, in these brains, and what follows from it for each table. With a
+// phrase, which makes them few, all that is found is ranked.
 export async function rankingOf(
   db: Db,
   tables: Table[],
   brainIds: string[],
   words: string[],
   text: string,
-  whole = false,
+  phrases: string[] = [],
 ): Promise<Map<Table, Ranking>> {
   const out = new Map<Table, Ranking>()
   if (tables.length === 0) return out
@@ -69,12 +72,12 @@ export async function rankingOf(
     const first: string[] = []
     let gathered = 0
     for (const r of mine) {
-      if (!whole && first.length > 0 && gathered + r.n > GATHER) break
+      if (phrases.length === 0 && first.length > 0 && gathered + r.n > GATHER) break
       first.push(words[r.i - 1] as string)
       gathered += r.n
     }
     const rest = mine.slice(first.length).map((r) => words[r.i - 1] as string)
-    out.set(t, { words: weighed, pairs, first, rest })
+    out.set(t, { words: weighed, pairs, phrases, first, rest })
   }
   return out
 }
@@ -90,6 +93,8 @@ export function scoreSql(v: string, r: Ranking, p: (v: unknown) => string): stri
       `${x.weight.toFixed(4)} * CASE WHEN NOT ${v} @@ ${q} THEN 0 WHEN ts_filter(${v}, '{a}') @@ ${q} THEN ${ONCE * (PLACES[3] as number)} ELSE ${ONCE * (PLACES[0] as number)} END`,
     )
   }
+  // Every result has the phrases asked for: what differs is where, and how many times.
+  for (const x of r.phrases) adds.push(`${PHRASE} * ts_rank('{${PLACES}}', ${v}, brain_phrase(${p(x)}))`)
   // Of two titles with the same words, the one that says nothing else is the page asked for.
   return `(${adds.join(' + ') || '0'}) * (1 + 5.0 / (10 + length(ts_filter(${v}, '{a}'))))`
 }

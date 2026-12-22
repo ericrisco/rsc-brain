@@ -50,7 +50,8 @@ export function chunks(text: string): Chunk[] {
   return out
 }
 
-const kept = (w: string) => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(plain(w)))
+// Whether a word says something by itself.
+export const kept = (w: string): boolean => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(plain(w)))
 
 // The words to look for: what has a figure in it, however short, and words of three letters or more that say something.
 // A text with nothing else is looked for as it is.

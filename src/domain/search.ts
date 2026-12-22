@@ -17,7 +17,7 @@ import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import { type Ranking, rankingOf, scoreSql, type Table, textIndexOnly } from './rarity.ts'
-import { searchWords, withSigns } from './search-words.ts'
+import { kept, partsOf, searchWords, withSigns } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
@@ -134,7 +134,9 @@ export function parseQuery(q: string): ParsedQuery {
     anyWords: searchWords(text),
     phrases,
     // A number with signs inside is left out as it is written, not every page with one of its parts.
-    excluded: excluded.flatMap((x) => (withSigns(x) ? searchWords(x).slice(0, 1) : searchWords(x))),
+    excluded: excluded.flatMap((x) =>
+      withSigns(x) ? searchWords(x).slice(0, 1) : searchWords(x).filter(kept),
+    ),
     excludedPhrases,
   }
 }
@@ -256,13 +258,14 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   // Close in meaning, when meaning search is on: never for an empty search, nor with an exact phrase
   // (it asks for those words, not for their meaning). Only the words searched for are sent, not the
   // excluded ones.
+  const parts = partsOf(query.anyWords)
   const meaning =
     empty || query.phrases.length > 0
       ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
       : await meaningMatches(
           ctx,
           targets.map((t) => t.id),
-          query.anyWords.join(' '),
+          query.anyWords.filter((w) => !parts.has(w)).join(' '),
           [...(entriesToo ? ['entry' as const] : []), ...(pagesToo ? ['page' as const] : [])],
         )
   const kinds: Table[] = [
@@ -301,7 +304,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         targets.map((t) => t.id),
         query.anyWords,
         query.text,
-        query.phrases.length > 0,
+        query.phrases,
       )
       const found = await gather(db, ranking, 'first')
       if (found.length < want || include.has('superseded')) found.push(...(await gather(db, ranking, 'rest')))
@@ -540,7 +543,8 @@ function textConditions(
   const matching = (words: string[]) =>
     `${col} @@ brain_query(${p(words)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
   // A bare match, so the text index can serve it.
-  const first = matching(ranked === 'bm25' ? q.anyWords : ranked.first)
+  // With a phrase, all the words asked for: it has to have one of them too, and there is no rest.
+  const first = matching(ranked === 'bm25' || q.phrases.length > 0 ? q.anyWords : ranked.first)
   let rank = 'k.score'
   let from = ''
   let bm: string | undefined

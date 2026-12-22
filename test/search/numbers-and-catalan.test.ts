@@ -244,6 +244,24 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
     )
   })
 
+  it('phrases and excluded words as before', async () => {
+    await brain('phrases')
+    await pages('phrases', [
+      { address: 'title', title: 'The blue door', body: 'Opens at 8.' },
+      { address: 'body', title: 'Doors', body: 'We painted the blue door again, after the red one.' },
+      { address: 'apart', title: 'Doors', body: 'A door that is blue, the only one.' },
+    ])
+    const at = async (q: string) => (await find('phrases', q)).map((h) => h.address)
+    assert.deepEqual(await at('"blue door"'), ['title', 'body'])
+    // With words beside it, one of them has to be there too.
+    assert.deepEqual(await at('"blue door" red'), ['body'])
+    assert.deepEqual(await at('"blue door" zzyzx'), [])
+    assert.deepEqual(await at('door -red'), ['title', 'apart'])
+    assert.deepEqual(await at('door -"blue door"'), ['apart'])
+    // Leaving out a word that only joins others leaves out nothing.
+    assert.equal((await at('door -the')).length, 3)
+  })
+
   it('entries too: by number, in Catalan, and marked', async () => {
     const r = await w.call(key, 'POST', '/v1/brains/stop/entries', {
       type: 'fact',
