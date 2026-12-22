@@ -310,3 +310,41 @@ test('an agent of another account keeps a change over MCP; the web says it was a
   await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.getByText('Undone: 1 page back as they were.')).toBeVisible()
 })
+
+// Spec rsc-brain-agent-review, CA4: what a person (or an agent) keeps is all there to read, not only the body.
+test('a change of only the title, or only the sources, shows it, in the web and to a program', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  await propose(request, 'Fields', [create('fields/one')])
+  const title = await propose(request, 'Only the title', [
+    { op: 'edit', address: 'fields/one', baseRevision: 1, title: 'A better name', reason: 'Clearer.' },
+  ])
+  const sources = await propose(request, 'Only the sources', [
+    {
+      op: 'edit',
+      address: 'fields/one',
+      baseRevision: 2,
+      sources: [{ url: 'https://example.test/report', title: 'The report' }],
+      reason: 'It is where it comes from.',
+    },
+  ])
+  const field = (name: string) => page.locator(`[data-part="0"] [data-field="${name}"]`)
+  await page.goto(`${LIST}/${title.undo}`)
+  await expect(field('title').locator('ins').last()).toContainText('better name')
+  await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)
+  await page.goto(`${LIST}/${sources.undo}`)
+  await expect(field('sources').locator('del')).toContainText('Short intros keep viewers')
+  await expect(field('sources').locator('ins')).toContainText('The report (https://example.test/report)')
+  await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)
+  await shot(page, 'change-only-sources')
+  const read = (await (await page.request.get(`/v1/wiki/changes/${title.undo}`)).json()) as {
+    parts: Array<{ diff: string; fields: unknown[] }>
+  }
+  expect([read.parts[0]?.diff, read.parts[0]?.fields]).toEqual([
+    '',
+    [{ field: 'title', before: 'Page fields/one', after: 'A better name' }],
+  ])
+})

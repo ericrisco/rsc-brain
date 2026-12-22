@@ -50,8 +50,19 @@ export type Part = {
     from?: string
     status?: string
   } | null
+  // What it changed besides the body, before and after; `purged`: it went with a purge, so it cannot be shown.
+  fields: Field[]
 }
-export type ChangeDetail = { change: Change; parts: Part[] }
+export type SourceRef = { entryId: string } | { url: string; title?: string | null }
+type Of<K extends string, V> = { field: K; before: V | null; after: V | null; purged?: boolean }
+export type Field =
+  | Of<'type' | 'title' | 'summary' | 'status' | 'supersededBy' | 'address', string>
+  | Of<'tags', string[]>
+  | Of<'sources', SourceRef[]>
+  | Of<'links', Array<{ kind: string; to: string }>>
+// An entry among the sources, named as this person may read it: no title when it is forgotten or purged for them.
+export type SourceEntry = { id: string; title: string | null; state: 'active' | 'forgotten' | 'purged' }
+export type ChangeDetail = { change: Change; parts: Part[]; sourceEntries: SourceEntry[] }
 export type UndoAnswer =
   | {
       change: Change

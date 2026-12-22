@@ -1752,6 +1752,7 @@ const english = {
       address: 'Address',
       sources: 'Sources',
       links: 'Typed links',
+      supersededBy: 'Superseded by',
     } as Record<string, string>,
     why: (reason: string) => `Why: ${reason}`,
     restore: (n: number) => `Restore revision ${fmt(n)}`,
@@ -2357,8 +2358,11 @@ const english = {
     revisions: (before: number | null, after: number) =>
       before === null ? `created at revision ${after}` : `revision ${before} → ${after}`,
     needs: (parts: number[]) => `goes with part ${parts.map((p) => p + 1).join(', ')}`,
-    purgedDiff: 'A revision of this part was purged: its difference cannot be shown.',
-    noDiff: 'The text did not change (links, status or address did).',
+    purgedDiff:
+      'A revision of this part was purged: what it changed in the text, title, summary, tags, sources and links cannot be shown.',
+    noDiff: 'Nothing on the page itself changed.',
+    sourceIs: (name: string, state: string) => `${name} (${state})`,
+    sourceStates: { forgotten: 'forgotten', purged: 'purged' } as Record<string, string>,
     partUndone: 'undone',
     keep: 'Keep',
     keeping: 'Keeping…',

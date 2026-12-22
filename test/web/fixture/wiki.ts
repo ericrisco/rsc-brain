@@ -84,6 +84,10 @@ export type FxPart = {
   created: boolean
   dependsOn: number[]
   state: 'applied' | 'undone'
+  // What the page was and what the change left, for a part whose page holds no revisions of it.
+  sides?: { before: Partial<Rev>; after: Partial<Rev> }
+  // A revision of it was purged.
+  purged?: true
 }
 export type FxChange = {
   id: string
@@ -96,6 +100,8 @@ export type FxChange = {
   state: 'pending_review' | 'kept' | 'kept_by_agent' | 'undone' | 'partly_undone'
   // A person kept it before undoing some of it: what stays, they saw.
   seen?: boolean
+  // Opened by its address only: not in the tray, so what the tray counts stays as it is.
+  hidden?: boolean
   decidedBy: string | null
   decidedAt: string | null
   parts: FxPart[]
@@ -1055,6 +1061,16 @@ function seededChanges(): FxChange[] {
           created: false,
           dependsOn: [0],
           state: 'applied',
+          sides: {
+            before: { body: RETENTION_BODY(2), links: [{ kind: 'related', to: 'audience/intros' }] },
+            after: {
+              body: RETENTION_BODY(3),
+              links: [
+                { kind: 'related', to: 'audience/intros' },
+                { kind: 'related', to: 'people/ana' },
+              ],
+            },
+          },
         },
       ],
     }),
@@ -1111,11 +1127,68 @@ function seededChanges(): FxChange[] {
         },
       ],
     }),
+    // One field each, and a page nobody else touches: opened by their address.
+    ...(
+      [
+        ['chg_fx_title', { title: 'Weekly review' }, { title: 'The Monday review' }],
+        [
+          'chg_fx_sources',
+          { sources: [{ entryId: 'ent_fx_intros' }, { entryId: 'ent_fx_gone' }] },
+          { sources: [{ entryId: 'ent_fx_hooks' }, { url: 'https://example.test/monday', title: 'Monday' }] },
+        ],
+        ['chg_fx_purged', { type: 'topic' }, { type: 'guide' }],
+        [
+          'chg_fx_fields',
+          {
+            type: 'topic',
+            summary: 'How we review the week.',
+            tags: ['weekly'],
+            status: 'current',
+            links: [{ kind: 'related', to: 'audience/intros' }],
+            address: 'guides/weekly',
+            body: 'We meet on Friday.',
+          },
+          {
+            type: 'guide',
+            summary: 'How we review the month.',
+            tags: ['monthly'],
+            status: 'stale',
+            links: [{ kind: 'depends-on', to: 'audience/retention' }],
+            address: 'guides/weekly-review',
+            body: 'We meet on Monday.',
+          },
+        ],
+      ] as Array<[string, Partial<Rev>, Partial<Rev>]>
+    ).map(([id, before, after]) =>
+      change({
+        id,
+        at: '2026-10-23T10:00:00.000Z',
+        actor: KEY_FACTORY,
+        keyName: 'Factory compiler',
+        ref: 'run_119',
+        proposalId: null,
+        title: `The weekly review: ${id.slice(7)}`,
+        hidden: true,
+        parts: [
+          {
+            part: 0,
+            address: 'guides/weekly-review',
+            revisionBefore: 1,
+            revisionAfter: 9,
+            created: false,
+            dependsOn: [],
+            state: 'applied',
+            sides: { before, after },
+            ...(id === 'chg_fx_purged' ? { purged: true as const } : {}),
+          },
+        ],
+      }),
+    ),
   ]
 }
 
 function changeView(w: Wiki, c: FxChange) {
-  const { parts, answers: _a, comment, correction, agentReview, ...rest } = c
+  const { parts, answers: _a, comment, correction, agentReview, seen: _s, hidden: _h, ...rest } = c
   return {
     ...rest,
     parts: parts.length,
@@ -1162,7 +1235,8 @@ function agentReviewAt(w: Wiki, p: FxPage) {
   const { account, ...r } = c.agentReview
   return { ...r, owner: account, change: c.id }
 }
-export const pendingReviewOf = (w: Wiki) => (w.changes ?? []).filter((c) => AWAITING.includes(c.state)).length
+export const pendingReviewOf = (w: Wiki) =>
+  (w.changes ?? []).filter((c) => AWAITING.includes(c.state) && !c.hidden).length
 // The latest change awaiting review that left the page as it is, for «Review it» (usability T1, B1).
 function reviewChangeOf(w: Wiki, p: FxPage): string | null {
   if (!unreviewedAt(w, p)) return null
@@ -1205,6 +1279,7 @@ export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
     )
   // «Awaiting review» holds the changes partly undone too, as on the server (usability T1, B2).
   const items = (w.changes ?? [])
+    .filter((c) => !c.hidden)
     .filter(
       (c) =>
         state === 'all' || c.state === state || (state === 'pending_review' && AWAITING.includes(c.state)),
@@ -1231,12 +1306,27 @@ export function findChange(w: Wiki, id: string): FxChange | undefined {
   return (w.changes ?? []).find((c) => c.id === id)
 }
 
+// What a part changed besides the body, as the server says it (domain/wiki/changes.ts).
+const FIELDS = ['type', 'title', 'summary', 'tags', 'status', 'sources', 'links', 'address'] as const
+function fieldsOf(x: FxPart, before: Partial<Rev> | undefined, after: Partial<Rev> | undefined) {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  return FIELDS.flatMap((field) => {
+    const [a, b] = [x.created ? undefined : before?.[field], after?.[field]]
+    if (b === undefined || same(a, b)) return []
+    const empty = b === '' || (Array.isArray(b) && b.length === 0)
+    if (x.created && (empty || field === 'address' || (field === 'status' && b === 'current'))) return []
+    return [{ field, before: a ?? null, after: b }]
+  })
+}
+
 export function changeOf(w: Wiki, id: string): Answer {
   const c = findChange(w, id)
   if (!c) return noChange(id)
   const parts = c.parts.map((x) => {
     const p = find(w, x.address)
-    const body = (n: number | null) => (n === null ? '' : (p?.revs.find((r) => r.revision === n)?.body ?? ''))
+    const rev = (n: number | null) => (n === null ? undefined : p?.revs.find((r) => r.revision === n))
+    const before = x.sides ? x.sides.before : rev(x.revisionBefore)
+    const after = x.sides ? x.sides.after : rev(x.revisionAfter)
     return {
       part: x.part,
       op: null,
@@ -1245,13 +1335,43 @@ export function changeOf(w: Wiki, id: string): Answer {
       revisionAfter: x.revisionAfter,
       created: x.created,
       dependsOn: x.dependsOn,
-      diff: diffOf(body(x.revisionBefore), body(x.revisionAfter)),
+      diff: x.purged
+        ? 'purged'
+        : (before?.body ?? '') === (after?.body ?? '')
+          ? ''
+          : diffOf(before?.body ?? '', after?.body ?? ''),
       state: x.state,
       operation: x.operation ?? null,
+      fields: [
+        ...fieldsOf(x, before, after),
+        ...(x.purged
+          ? ['title', 'summary', 'tags', 'sources', 'links'].map((field) => ({
+              field,
+              before: null,
+              after: null,
+              purged: true,
+            }))
+          : []),
+      ],
     }
   })
+  const cited = new Set(
+    parts.flatMap((x) =>
+      x.fields.flatMap((f) =>
+        f.field === 'sources'
+          ? [...((f.before ?? []) as Src[]), ...((f.after ?? []) as Src[])].flatMap((s) =>
+              'entryId' in s ? [s.entryId] : [],
+            )
+          : [],
+      ),
+    ),
+  )
+  const sourceEntries = [...cited].sort().map((e) => {
+    const entry = ENTRIES[e]
+    return { id: e, title: entry?.title || null, state: entry?.state ?? 'purged' }
+  })
   const fingerprint = `fx-${c.id}-${c.state}-${parts.map((x) => x.state).join('-')}`
-  return { status: 200, body: { change: changeView(w, c), parts, fingerprint } }
+  return { status: 200, body: { change: changeView(w, c), parts, sourceEntries, fingerprint } }
 }
 
 export function keepChange(w: Wiki, id: string, who: Who, curator: boolean): Answer {
