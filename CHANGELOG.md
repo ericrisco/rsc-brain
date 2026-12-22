@@ -4,6 +4,24 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.10.0
+
+- **An agent you trust can review «Review later».** A key a curator let write to the wiki now also keeps a change, over
+  MCP (`brain_keep`) and the API, with a reason. It is the permission that already lets a key write, decide proposals
+  and undo: there is no new one to give, and **the keys that have it today can keep changes after this update**. Take
+  it back in Profile and it stops at the next request.
+- **Never its own.** A key cannot keep a change its own account made or proposed, through any key
+  (`own_change`). An agent with a token of yours keeps what a service account such as RSC Factory changes, and not what
+  your other agents change with your tokens.
+- **Only what it read.** Reading a change gives a fingerprint and keeping sends it back. If the change or a page it
+  touched is not the same any more, nothing is kept and the answer brings what is there now (`change_changed`).
+- **An agent's review is never a person's.** The page says **Reviewed by the agent …** with why and when, Review later
+  has a **Kept by an agent** tab, and the API, MCP and both exports say it too (`reviewedByAgent`, `agentReview`,
+  `kept_by_agent`). `unreviewed` still means no person has seen the page. A curator can keep the change as well, and
+  then it counts as a person's, or undo it as before.
+- Over MCP, a conflict now brings what is there now with the error, as the API does, when it fits in the answer.
+- Reading a change whose text was purged no longer fails.
+
 ## v0.9.0
 
 - **Connect once for all your brains.** The sign-in page has **All my brains, including ones I create or join
