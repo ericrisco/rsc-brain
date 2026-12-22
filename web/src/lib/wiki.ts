@@ -25,6 +25,8 @@ export type MapPage = {
   tags: string[]
   status?: string
   unreviewed?: boolean
+  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 export type MapGroup = { type: string; area: string; pages: MapPage[] }
 export type MapFilter = {
@@ -47,7 +49,7 @@ export function filterMap(groups: MapGroup[], f: MapFilter): MapGroup[] {
       (p) =>
         (!f.tag || p.tags.includes(f.tag)) &&
         (!f.status || (p.status ?? 'current') === f.status) &&
-        (!f.unreviewed || p.unreviewed === true) &&
+        (!f.unreviewed || (p.unreviewed === true && !p.reviewedByAgent)) &&
         (!q || has(p.title, q) || has(p.address, q) || has(p.summary, q)),
     )
     if (pages.length) out.push({ ...g, pages })

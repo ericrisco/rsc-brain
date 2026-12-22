@@ -54,6 +54,17 @@ function When({ at }: { at: string }) {
   )
 }
 
+// Which agent kept it, when, with whose key and why (spec rsc-brain-agent-review).
+function AgentReview({ review, brief }: { review: NonNullable<Change['agentReview']>; brief?: boolean }) {
+  return (
+    <>
+      {w.byAgentOn(review.agent, T.dateTime(review.at))}
+      {brief ? '.' : <> {w.byAgentKey(review.keyName, review.account.name)}</>}
+      {review.reason ? <> {w.byAgentWhy(review.reason)}</> : null}
+    </>
+  )
+}
+
 function StateTag({ state }: { state: Change['state'] }) {
   const tone = state === 'pending_review' ? ' warn' : state === 'kept' ? ' ok' : ''
   return <span class={`tag${tone}`}>{w.states[state] ?? state}</span>
@@ -189,6 +200,11 @@ function CuratorList({ slug }: { slug: string }) {
                 <p class="meta">
                   {whoLine(c)} · <When at={c.at} />
                 </p>
+                {c.state === 'kept_by_agent' && c.agentReview ? (
+                  <p>
+                    <AgentReview review={c.agentReview} brief />
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -522,7 +538,9 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   const { change, parts } = d
   const nextId = awaiting.data.value?.items.find((c) => c.id !== id)?.id ?? null
   const curator = isCurator(brain)
-  const open = change.state === 'pending_review' || change.state === 'partly_undone'
+  // What an agent kept is still a person's to keep or undo.
+  const byAgent = change.state === 'kept_by_agent'
+  const open = change.state === 'pending_review' || change.state === 'partly_undone' || byAgent
   const keep = async () => {
     if (keeping) return
     setKeeping(true)
@@ -566,6 +584,11 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           </a>
         </p>
       ) : null}
+      {change.agentReview ? (
+        <p class="agent-review" data-agent-review="">
+          <AgentReview review={change.agentReview} />
+        </p>
+      ) : null}
       {change.comment ? (
         <p class="note undone-why">
           {w.undoneWhy(change.comment)}
@@ -591,7 +614,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
             {w.undo}
           </Button>
-          <p class="hint">{w.keepHint}</p>
+          <p class="hint">{byAgent ? w.keepHintAgent : w.keepHint}</p>
         </div>
       ) : null}
       <section class="card pad" aria-labelledby="parts-title">

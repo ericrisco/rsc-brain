@@ -559,7 +559,7 @@ const english = {
     // Spec v0.6: writing to a wiki directly, without a proposal.
     wikiWrite: 'Writes to the wiki directly',
     wikiWriteHint:
-      'Without this, its agent proposes changes and a curator approves them. With it, its changes apply at once; each one is in the log and can be undone.',
+      'Without this, its agent proposes changes and a curator approves them. With it, its changes apply at once; each one is in the log and can be undone. It also decides what others propose, and keeps or undoes what other accounts changed.',
     wikiWriteIn: (brain: string) => `Can write to the wiki of ${brain}`,
     wikiWriteOn: (name: string, brain: string) => `${name} can now write to the wiki of ${brain} directly.`,
     wikiWriteOff: (name: string, brain: string) => `${name} proposes again in ${brain}.`,
@@ -1611,6 +1611,15 @@ const english = {
     unreviewed: 'Unreviewed',
     unreviewedTitle: 'An agent changed it and no person has looked at it yet.',
     unreviewedOnly: 'Unreviewed only',
+    // Spec rsc-brain-agent-review: never the words of a person's review.
+    byAgent: 'Reviewed by an agent',
+    byAgentTitle: 'An agent reviewed it; no person has looked at it yet.',
+    byAgentNamed: (agent: string) => `Reviewed by the agent ${agent}`,
+    byAgentOn: (agent: string, when: string) => `Reviewed by the agent ${agent} on ${when}`,
+    byAgentKey: (key: string, owner: string) => `(key ${key} of ${owner}).`,
+    byAgentNoPerson: 'No person has looked at it yet.',
+    byAgentWhy: (reason: string) => `Why: ${reason}`,
+    byAgentChange: 'See the change',
     openReview: 'Review it',
     protectedTag: 'Protected',
     protection: 'Protection',
@@ -2318,12 +2327,13 @@ const english = {
   // «Review later» (spec learning-memory A2).
   review: {
     title: 'Review later',
-    lead: 'What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.',
+    lead: 'What agents already changed in the wiki and nobody has reviewed yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.',
     list: 'Changes to review later',
     count: (n: number) => plural(n, 'change'),
     states: {
       pending_review: 'To review',
       kept: 'Kept',
+      kept_by_agent: 'Kept by an agent',
       undone: 'Undone',
       partly_undone: 'Partly undone',
       all: 'All',
@@ -2335,7 +2345,8 @@ const english = {
     parts: (n: number) => plural(n, 'part'),
     ago: (when: string) => `applied ${when}`,
     noneTitle: 'Nothing to review',
-    noneLead: 'When an agent changes the wiki, the change shows here until a curator keeps or undoes it.',
+    noneLead:
+      'When an agent changes the wiki, the change shows here until a curator, or an agent a curator trusts, keeps or undoes it.',
     noneIn: (state: string) => `No changes: ${state.toLowerCase()}.`,
     keys: 'j and k move through the list; Enter opens a change.',
     back: '← Review later',
@@ -2353,6 +2364,11 @@ const english = {
     keeping: 'Keeping…',
     kept: 'Kept. Its pages count as reviewed.',
     keepHint: 'Keep says you looked at it: the pages lose the «Unreviewed» mark.',
+    keepHintAgent:
+      'An agent reviewed it and no person has yet. Keep says you looked at it too, and its pages count as reviewed by a person.',
+    byAgentOn: (agent: string, when: string) => `Reviewed by the agent ${agent} on ${when}`,
+    byAgentKey: (key: string, owner: string) => `(key ${key} of ${owner}).`,
+    byAgentWhy: (reason: string) => `Why: ${reason}`,
     undo: 'Undo…',
     undoTitle: 'Undo this change',
     undoLead: 'Each page goes back exactly as it was before this change. A page it created is retired.',
@@ -2750,6 +2766,8 @@ const english = {
       applied: 'applied to the wiki:',
       undone: 'undid a change to the wiki:',
       written: 'wrote to the wiki:',
+      keptByAgent: 'reviewed as an agent, and kept:',
+      withKey: (what: string, key: string) => `${what} (with the key ${key})`,
       debate: 'marked as a known debate:',
       undebate: 'unmarked the known debate:',
       op: {
@@ -2897,7 +2915,7 @@ const english = {
       },
       {
         term: 'Review later',
-        says: 'Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.',
+        says: 'Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them. An agent a curator lets write to the wiki can do it too, and the page says which of the two reviewed it.',
       },
       {
         term: 'Roles',

@@ -488,9 +488,12 @@ export function editBehind(
 type Q = URLSearchParams
 type Answer = { status: number; body: unknown }
 
-export function readPage(w: Wiki, address: string, query: Q): Answer {
+// `curator`: who may open «Review later»; anyone else reads an agent's review without the change it kept.
+export function readPage(w: Wiki, address: string, query: Q, curator = true): Answer {
   const p = find(w, address)
   if (!p) return pageNotFound(address)
+  const forWho = (r: ReturnType<typeof reading>) =>
+    curator || !r.agentReview ? r : { ...r, agentReview: { ...r.agentReview, change: null } }
   const rev = query.get('revision')
   const one = (n: number) => p.revs.find((r) => r.revision === n)
   const noRev = (n: string) =>
@@ -512,8 +515,8 @@ export function readPage(w: Wiki, address: string, query: Q): Answer {
   if (include && include !== 'history')
     return err(400, 'invalid_request', '"include" is "history", or left out.', 'Fix "include".')
   if (include === 'history')
-    return { status: 200, body: { ...reading(w, p, address), history: p.revs.map(summaryOf) } }
-  return { status: 200, body: reading(w, p, address) }
+    return { status: 200, body: { ...forWho(reading(w, p, address)), history: p.revs.map(summaryOf) } }
+  return { status: 200, body: forWho(reading(w, p, address)) }
 }
 
 export function mapOf(w: Wiki, extra: GenPage[], every = false) {

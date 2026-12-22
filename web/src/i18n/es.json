@@ -270,7 +270,7 @@
     "Read and write": "Lectura y escritura",
     "Read only: you are a reader in these brains, so a token cannot write there.": "Solo lectura: eres lector en estos cerebros, así que un token no puede escribir en ellos.",
     "Writes to the wiki directly": "Escribe directamente en la wiki",
-    "Without this, its agent proposes changes and a curator approves them. With it, its changes apply at once; each one is in the log and can be undone.": "Sin esto, su agente propone cambios y un curador los aprueba. Con esto, sus cambios se aplican al momento; cada uno queda en el registro y se puede deshacer.",
+    "Without this, its agent proposes changes and a curator approves them. With it, its changes apply at once; each one is in the log and can be undone. It also decides what others propose, and keeps or undoes what other accounts changed.": "Sin esto, su agente propone cambios y un curador los aprueba. Con esto, sus cambios se aplican al momento; cada uno queda en el registro y se puede deshacer. También decide lo que otros proponen, y conserva o deshace lo que cambiaron otras cuentas.",
     "Expires in": "Caduca en",
     "Create token": "Crear token",
     "Creating…": "Creando…",
@@ -1759,7 +1759,7 @@
     "Undone": "Deshecho",
     "Partly undone": "Deshecho en parte",
     "Changes by state": "Cambios por estado",
-    "When an agent changes the wiki, the change shows here until a curator keeps or undoes it.": "Cuando un agente cambia la wiki, el cambio aparece aquí hasta que un curador lo conserva o lo deshace.",
+    "When an agent changes the wiki, the change shows here until a curator, or an agent a curator trusts, keeps or undoes it.": "Cuando un agente cambia la wiki, el cambio aparece aquí hasta que un curador, o un agente de confianza de un curador, lo conserva o lo deshace.",
     "j and k move through the list; Enter opens a change.": "j y k recorren la lista; Intro abre un cambio.",
     "← Review later": "← Revisar después",
     "Parts": "Partes",
@@ -1855,7 +1855,7 @@
     "No proposal waits for approval": "Ninguna propuesta espera aprobación",
     "not in the wiki until a curator approves them": "no entran en la wiki hasta que un curador las aprueba",
     "Changes to review later": "Cambios para revisar después",
-    "What agents already changed in the wiki and no person has looked at yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y ninguna persona ha mirado todavía, de lo más antiguo a lo más reciente. Consérvalo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas.",
+    "What agents already changed in the wiki and nobody has reviewed yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.": "Lo que los agentes ya cambiaron en la wiki y nadie ha revisado todavía, de lo más antiguo a lo más reciente. Consérvalo o deshazlo, entero o por partes. Las propuestas que aún no están en la wiki esperan en Propuestas.",
     "decisions": "decisiones",
     "learnings": "aprendizajes",
     "attempts": "intentos",
@@ -1904,7 +1904,7 @@
     "Knowledge compiled from the journal, one page per topic. Agents read it first; every change keeps its history.": "Conocimiento compilado a partir del diario, una página por tema. Los agentes la leen primero; cada cambio guarda su historial.",
     "Proposal": "Propuesta",
     "Changes to the wiki that wait for a curator. They are not in the wiki until a curator approves them; a curator can also return them with a comment.": "Cambios en la wiki que esperan a un curador. No entran en la wiki hasta que un curador los aprueba; también puede devolverlos con un comentario.",
-    "Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them.": "Cambios que los agentes ya hicieron en la wiki, en un cerebro que los aplica al momento. Ya están en la wiki; un curador los conserva o los deshace.",
+    "Changes agents already made to the wiki, in a brain that applies them at once. They are in the wiki now; a curator keeps or undoes them. An agent a curator lets write to the wiki can do it too, and the page says which of the two reviewed it.": "Cambios que los agentes ya hicieron en la wiki, en un cerebro que los aplica al momento. Ya están en la wiki; un curador los conserva o los deshace. Un agente al que un curador deja escribir en la wiki también puede hacerlo, y la página dice cuál de los dos la revisó.",
     "Roles": "Roles",
     "Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, reviews changes and changes the settings of the brain.": "Lector: lee. Colaborador: además escribe en el diario y propone cambios. Curador: además aprueba propuestas, revisa cambios y cambia los ajustes del cerebro.",
     "A note from a person that says something an agent did or wrote is wrong. Agents get it first when they work on that subject.": "Una nota de una persona que dice que algo que hizo o escribió un agente está mal. Los agentes la reciben primero cuando trabajan en ese tema.",
@@ -1938,7 +1938,14 @@
     "That is a folder on your machine. Give the remote of the repository instead.": "Eso es una carpeta de tu máquina. Indica el remoto del repositorio.",
     "https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#using-the-web": "https://github.com/ericrisco/rsc-brain/blob/main/docs/es/usar-la-web.md",
     "https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#from-this-machine-to-a-server": "https://github.com/ericrisco/rsc-brain/blob/main/docs/es/usar-la-web.md#de-esta-máquina-a-un-servidor",
-    "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you.": "Comprueba la dirección en la lista de cerebros. Si eres miembro y la clave o la conexión de tu agente no lo incluye, vuelve a iniciar sesión (claude mcp login rsc-brain) y márcalo o marca «Todos mis cerebros», o usa un token de tu perfil que lo incluya; si no, pide a un curador de ese cerebro que te añada."
+    "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you.": "Comprueba la dirección en la lista de cerebros. Si eres miembro y la clave o la conexión de tu agente no lo incluye, vuelve a iniciar sesión (claude mcp login rsc-brain) y márcalo o marca «Todos mis cerebros», o usa un token de tu perfil que lo incluya; si no, pide a un curador de ese cerebro que te añada.",
+    "Reviewed by an agent": "Revisada por un agente",
+    "An agent reviewed it; no person has looked at it yet.": "Un agente la revisó; ninguna persona la ha mirado todavía.",
+    "No person has looked at it yet.": "Ninguna persona la ha mirado todavía.",
+    "See the change": "Ver el cambio",
+    "Kept by an agent": "Conservado por un agente",
+    "An agent reviewed it and no person has yet. Keep says you looked at it too, and its pages count as reviewed by a person.": "Lo revisó un agente y todavía ninguna persona. Conservar indica que tú también lo has mirado, y sus páginas cuentan como revisadas por una persona.",
+    "reviewed as an agent, and kept:": "revisó como agente y conservó:"
   },
   "functions": {
     "shell.yourRole": {
@@ -6558,6 +6565,14 @@
         {
           "from": "companion: ⟦a0⟧ at ⟦a1⟧",
           "to": "desde rsc-factory: ⟦a0⟧ en ⟦a1⟧"
+        },
+        {
+          "from": "Kept by ⟦a0⟧ with the key ⟦a1⟧: ⟦a2⟧",
+          "to": "Conservado por ⟦a0⟧ con la clave ⟦a1⟧: ⟦a2⟧"
+        },
+        {
+          "from": "with the key ⟦a0⟧ of ⟦a1⟧",
+          "to": "con la clave ⟦a0⟧ de ⟦a1⟧"
         }
       ]
     },
@@ -7042,6 +7057,78 @@
         {
           "from": "A repository with no remote: put a file .rsc-brain at its root that holds ⟦a0⟧, this brain's address, and agents find it from there. The file counts only when the repository has no remote; with one, the linked remote decides.",
           "to": "Un repositorio sin remoto: pon en su raíz un archivo .rsc-brain que contenga ⟦a0⟧, la dirección de este cerebro, y los agentes lo encontrarán desde ahí. El archivo solo cuenta cuando el repositorio no tiene remoto; si lo tiene, decide el remoto vinculado."
+        }
+      ]
+    },
+    "wiki.byAgentNamed": {
+      "args": ["agent"],
+      "entries": [
+        {
+          "from": "Reviewed by the agent ⟦a0⟧",
+          "to": "Revisada por el agente ⟦a0⟧"
+        }
+      ]
+    },
+    "wiki.byAgentOn": {
+      "args": ["agent", "when"],
+      "entries": [
+        {
+          "from": "Reviewed by the agent ⟦a0⟧ on ⟦a1⟧",
+          "to": "Revisada por el agente ⟦a0⟧ el ⟦a1⟧"
+        }
+      ]
+    },
+    "wiki.byAgentKey": {
+      "args": ["key", "owner"],
+      "entries": [
+        {
+          "from": "(key ⟦a0⟧ of ⟦a1⟧).",
+          "to": "(clave ⟦a0⟧ de ⟦a1⟧)."
+        }
+      ]
+    },
+    "wiki.byAgentWhy": {
+      "args": ["reason"],
+      "entries": [
+        {
+          "from": "Why: ⟦a0⟧",
+          "to": "Por qué: ⟦a0⟧"
+        }
+      ]
+    },
+    "review.byAgentOn": {
+      "args": ["agent", "when"],
+      "entries": [
+        {
+          "from": "Reviewed by the agent ⟦a0⟧ on ⟦a1⟧",
+          "to": "Revisado por el agente ⟦a0⟧ el ⟦a1⟧"
+        }
+      ]
+    },
+    "review.byAgentKey": {
+      "args": ["key", "owner"],
+      "entries": [
+        {
+          "from": "(key ⟦a0⟧ of ⟦a1⟧).",
+          "to": "(clave ⟦a0⟧ de ⟦a1⟧)."
+        }
+      ]
+    },
+    "review.byAgentWhy": {
+      "args": ["reason"],
+      "entries": [
+        {
+          "from": "Why: ⟦a0⟧",
+          "to": "Por qué: ⟦a0⟧"
+        }
+      ]
+    },
+    "activity.wiki.withKey": {
+      "args": ["what", "key"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ (with the key ⟦a1⟧)",
+          "to": "⟦a0⟧ (con la clave ⟦a1⟧)"
         }
       ]
     }

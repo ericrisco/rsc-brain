@@ -19,6 +19,8 @@ export type WikiPage = {
   // Spec learning-memory A3, A1 (older servers do not send them).
   protected?: boolean
   unreviewed?: boolean
+  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
   revision: number
   createdAt: string
   updatedAt: string
@@ -54,6 +56,15 @@ export type Reading = {
   history?: RevisionSummary[]
   // The latest change awaiting review that touched it, for «Review it».
   reviewChange?: string | null
+  // The agent's review it stands on while no person has seen it (spec rsc-brain-agent-review).
+  agentReview?: {
+    agent: string
+    keyName: string
+    owner: { id: string; name: string }
+    reason: string | null
+    at: string
+    change: string | null
+  } | null
 }
 export type RevisionSummary = {
   revision: number
@@ -204,6 +215,8 @@ export type PageRow = {
   out: number
   updatedAt: string
   unreviewed?: boolean
+  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
+  reviewedByAgent?: boolean
 }
 
 // The full list beside the graph (G9), by pages, filtered and sorted.

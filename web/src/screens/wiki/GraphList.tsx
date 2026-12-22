@@ -11,7 +11,7 @@ import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { Dash } from '../../ui/Dash.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, StatusTag, UnreviewedTag } from './common.tsx'
+import { pageHref, ReviewTag, StatusTag } from './common.tsx'
 import { type PageRow, pagesResource } from './data.ts'
 import { groupName, type Target } from './Graph.tsx'
 
@@ -444,7 +444,7 @@ function PagesTable({
                   {p.unreviewed ? (
                     <>
                       {' '}
-                      <UnreviewedTag />
+                      <ReviewTag page={p} />
                     </>
                   ) : null}
                 </th>

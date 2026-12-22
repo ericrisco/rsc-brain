@@ -288,6 +288,7 @@ test('an audit detail that lists several grants reads in Spanish, part by part (
     auditDetail('curator of growth, reader of support, administrator'),
     'curador de growth, lector de support, administrador',
   )
+  assert.equal(auditDetail('with the key main of Hermes'), 'con la clave main de Hermes')
   assert.equal(
     auditDetail('web from 127.0.0.1: Pixel&Pan rsc-brain at http://localhost:18091'),
     'desde la web (127.0.0.1): Pixel&Pan rsc-brain en http://localhost:18091',

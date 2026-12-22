@@ -2355,9 +2355,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'GET /v1/brains/{slug}/pages/{address}': {
     screen: 'page',
     run: (c) =>
-      inWiki(c, (w) => {
+      inWiki(c, (w, curator) => {
         const seeded = c.s.seeded ? G.seededReading(wikiData(c, w), c.params.address as string) : null
-        return seeded ?? readPage(w, c.params.address as string, c.query)
+        return seeded ?? readPage(w, c.params.address as string, c.query, curator)
       }),
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
