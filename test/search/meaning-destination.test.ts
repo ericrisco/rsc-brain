@@ -128,6 +128,28 @@ describe('text goes only where the warning was accepted for', { skip: skipPg }, 
     assert.deepEqual([a.got, b.got], [[], []])
   })
 
+  it('turned to another address, and that one accepted, after the texts were read: nothing goes to the old one', async () => {
+    let changed = 0
+    const db: Pool = {
+      ...w.db,
+      query: (async (sql: string, params?: unknown[]) => {
+        const rows = await w.db.query(sql, params)
+        if (/meaning_excluded AND brain_id/.test(sql) && changed++ === 0) {
+          await setProvider(ctx, 'ollama', { url: b.url })
+          await enableMeaning(ctx, { provider: 'ollama', accept: true })
+        }
+        return rows
+      }) as Pool['query'],
+    }
+    assert.equal(await embedPending(db, live, w.clock(), TEST_SECRET), 0)
+    assert.equal(changed, 1)
+    assert.deepEqual([a.got, b.got], [[], []])
+    // The next batch goes where it was accepted for.
+    assert.ok((await works()) > 0)
+    assert.deepEqual(a.got, [])
+    assert.ok(b.got.length > 0)
+  })
+
   it('when the change fails, and all that follows too, it goes on to the old address', async () => {
     let down = false
     const lost = async (): Promise<never> => {
