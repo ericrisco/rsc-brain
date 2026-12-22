@@ -691,6 +691,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   429 `rate_limited`, with `Retry-After` and `retryAfter` in seconds; over MCP the same refusal comes
   as a JSON-RPC error. The administration changes the limit with `PUT /v1/admin/settings`
   (`{ "rateLimit": 1200 }`). The count lives in the memory of the server process.
+- One change at a time is written in each wiki; the others wait their turn. If the server cannot take one in 15 to 20
+  seconds it answers 503 `busy`, with `Retry-After`, and nothing is done: send it again.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
   the next one. An answer that would still pass the limit is cut: it comes as
   `{ "cut": { "message", "howToProceed", … }, "partial": "…" }` with the header `X-Brain-Cut: true`.

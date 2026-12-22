@@ -37,6 +37,13 @@ forward.
 - An undo sent before a purge that is still waiting for its turn is refused, so its comment does not bring the text back.
 - Purging a page no longer empties the wrong operation of a proposal when the revision purged was that of an undo.
 - Importing a folder with a review date no database can keep says which page has it, instead of failing.
+- **Many refusals at once no longer stop the server.** Ten or more refused requests at the same time could leave every
+  request unanswered until a restart. Whoever may not do something is now told at once, without waiting for others. And
+  if the server cannot take a change in 15 to 20 seconds, it says so (`503 busy`, with `Retry-After`) and nothing is
+  done.
+- A purge no longer makes the reading of pages wait, and deleting a brain, editing entries or closing sessions while
+  others write no longer fails now and then.
+- The activity reads a name with a colon or quotes in it for what it is, not as part of the title.
 - A decision refused because the proposal changed no longer names a forgotten source to a key of a contributor.
 - Keeping or undoing a change in the web while an administrator purges a page of the same brain no longer fails: one
   waits for the other.
