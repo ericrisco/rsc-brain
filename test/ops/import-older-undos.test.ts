@@ -85,6 +85,24 @@ describe('a purge in a brain that was imported', { skip: skipPg }, () => {
     }
   })
 
+  // Corrections of v0.9.0 name the change they are of, and both copies keep that id.
+  it('the same export twice, side by side: purging one leaves the other whole', async () => {
+    const [one, two] = [
+      await bring(treeFromZip(await readFile(V09))),
+      await bring(treeFromZip(await readFile(V09))),
+    ]
+    const words = ['Alphavia', 'Betavia', 'Deltavia', 'Thetavia', 'Iotavia']
+    const whole = () => Promise.all(words.map((x) => left(two, x)))
+    const was = await whole()
+    assert.ok(was.flat().includes('entries'))
+    await purgeAll(one)
+    assert.deepEqual(
+      await Promise.all(words.map((x) => left(one, x))),
+      words.map(() => []),
+    )
+    assert.deepEqual(await whole(), was)
+  })
+
   it('a brain imported before this update, exported and imported again: its undos are joined then', async () => {
     const old = await bring(treeFromZip(await readFile(V09)))
     // As the import of v0.9 left it.
