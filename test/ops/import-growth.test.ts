@@ -91,7 +91,7 @@ describe('reading an export grows with it, never with its square', () => {
       })),
     }))
     grows((n) => ({
-      page_revisions: each(n, (i) => ({
+      page_revisions: each(4 * n, (i) => ({
         page_id: `pg_${i}`,
         revision: 2,
         address: `a/${i}`,
@@ -104,7 +104,7 @@ describe('reading an export grows with it, never with its square', () => {
           kind: 'undo',
           at: AT,
           actor: 'p1',
-          pages: each(n, (i) => ({ i })).map((x) => `a/${x.i}`),
+          pages: each(4 * n, (i) => ({ i })).map((x) => `a/${x.i}`),
           summary: 'Undone: X',
         },
       ],
