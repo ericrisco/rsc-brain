@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.13.1
+
+- 👷 GitHub runs the tests of functions only, in minutes (#87)
+
 ## v0.13.0
 
 The web, where people decide.
