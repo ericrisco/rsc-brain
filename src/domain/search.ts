@@ -36,6 +36,9 @@ import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.t
 import { pageNotFound } from './wiki/pages.ts'
 
 export const MAX_QUERY = 1000
+// Each phrase left out is looked for, word after word, in every row that has any of the words asked for. In 60 000 pages
+// four of them add a fifth to a third to the slowest search, five or more a half to all of it again.
+export const MAX_LEFT_OUT = 4
 export const MAX_OFFSET = 10_000
 export const SEARCH_TYPES: readonly string[] = [...new Set<string>([...ENTRY_TYPES, ...PAGE_TYPES])]
 
@@ -265,6 +268,13 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   // A phrase with nothing to search for ("!!!") is no phrase.
   query.phrases = query.phrases.filter((x) => /[\p{L}\p{N}]/u.test(x))
   query.excludedPhrases = query.excludedPhrases.filter((x) => /[\p{L}\p{N}]/u.test(x))
+  // Never fewer in silence: what was asked to be left out would be shown.
+  if (query.excludedPhrases.length > MAX_LEFT_OUT) {
+    throw invalid(
+      `A search leaves out at most ${MAX_LEFT_OUT} phrases (-"…"); this one has ${query.excludedPhrases.length}.`,
+      'Keep the ones that matter most, or leave out single words (-word), which have no such limit.',
+    )
+  }
   const empty = query.anyWords.length === 0 && query.phrases.length === 0
   const want = offset + limit + 1
   // A session or a reference belongs to the journal: with either, pages are left out.

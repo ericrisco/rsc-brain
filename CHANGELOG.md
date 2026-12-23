@@ -11,6 +11,8 @@ forward.
   the number, and `m²` is `m2`.
 - **What is left out and quoted phrases read a number as it is written**: `-2026` leaves out 2026, `"7a"` is not `7`, and
   a text with `-32601` is not left out by `-32601`. A minus with one or two characters (`-20`) is still a number.
+- **A search leaves out four quoted phrases at most** (`-"…"`); with more it is refused and says so (`400`). Single words
+  (`-word`) have no such limit.
 - **Catalan is read like Spanish and English**: `sancions` finds `sanció`, with accents or without them, and the words
   that only join others no longer count. What was found before is still found.
 - **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the

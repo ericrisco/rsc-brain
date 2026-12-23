@@ -392,7 +392,8 @@ A short guide for curators and anyone who works with the web rather than with an
   `m²` is `m2`.
 - `"quoted phrases"` must be there as they are; `-word` leaves out what has it. Both read a number as it is written: `"7a"`
   is not `7`. `-2026` leaves out 2026, and `-2019/2020` both years; `-"18/2026"` only that number. A minus and one or two
-  characters (`-20`, `-5`) is a number, not something to leave out: `-"20"` leaves it out.
+  characters (`-20`, `-5`) is a number, not something to leave out: `-"20"` leaves it out. A search leaves out four
+  phrases at most (words, as many as fit); with more it is refused with a `400`.
 - **A number written with its minus** (`-32601` in a text) is found as `32601` or `"-32601"`. Searched for as `-32601` it
   leaves out what has 32601 without the minus, and says nothing of what has it: quote it.
 - **The order**: each word weighs by how rare it is in the brains searched (with more than 24 words, the rarest 24 decide
