@@ -35,7 +35,7 @@ type Item = {
 // Seven places at most (spec web-decidir-brain-factory, B5): what belongs together is one entry here and tabs inside. The
 // two queues a curator decides on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of
 // how healthy the brain is.
-function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined): Item[] {
+function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Item[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
   const curator = brain.role === 'curator'
   const under = (p: string): boolean | 'inside' =>
@@ -46,6 +46,7 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined): Item[
   const waiting = waitingIn({
     slug: brain.slug,
     role: brain.role,
+    ...(status ? { status } : {}),
     stats: { pendingProposals: 0, ...stats },
   })
   return [
@@ -133,9 +134,7 @@ function RailLink({ item }: { item: Item }) {
 export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
   const { path } = useLocation()
   // How much waits in this brain, beside its section (from the brains and their numbers).
-  const stats = brain
-    ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug)?.stats
-    : undefined
+  const card = brain ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug) : undefined
   const home: Item = { href: '/', label: T.shell.allBrains, icon: 'home', here: path === '/' }
   return (
     <nav class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
@@ -165,7 +164,7 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
       </ul>
       {brain ? (
         <ul class="rail-group">
-          {itemsOf(brain, path, stats).map((i) => (
+          {itemsOf(brain, path, card?.stats, card?.status).map((i) => (
             <li key={i.href}>
               <RailLink item={i} />
             </li>
