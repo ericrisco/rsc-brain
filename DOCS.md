@@ -795,6 +795,11 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
+- **Deleting a brain** is one change: all of it goes or nothing does. It takes a few seconds for each 50 000 pages on a
+  laptop, more on a small server. The other brains go on as always. What is asked of the brain that goes waits until it
+  ends, each request with a connection of its own, and is then told `404 brain_not_found`; a change to its wiki waits 15
+  seconds at most (`503 busy`). If your client gives up before the answer, the brain is deleted all the same: look at the
+  list before you ask again.
 - **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
   API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
   503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a

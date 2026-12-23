@@ -11,7 +11,7 @@
 // goes in `afterwards`: it cannot turn a saved change into an error.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import pg from 'pg'
-import { AppError } from '../core/errors.ts'
+import { AppError, brainNotFound } from '../core/errors.ts'
 import { failureFields, type Log, stdoutLog } from '../core/log.ts'
 
 export type Params = readonly unknown[]
@@ -82,7 +82,9 @@ export const busy = (
 }
 // No free connection in time (pg-pool says it only in words), a lock not had in time, two that waited for each other.
 const translated = (err: unknown): unknown => {
-  const e = err as { code?: string; message?: string }
+  const e = err as { code?: string; message?: string; constraint?: string }
+  // What it was going to add to a brain (a line of the trail, an entry) waited for that brain to be deleted.
+  if (e?.code === '23503' && e.constraint?.endsWith('_brain_id_fkey')) return brainNotFound()
   return e?.message === 'timeout exceeded when trying to connect' ||
     e?.code === '55P03' ||
     e?.code === '40P01'

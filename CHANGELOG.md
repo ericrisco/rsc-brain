@@ -16,6 +16,11 @@ forward.
   when it began as the purged text does.
 - **A purge of wiki text no longer reads again all that is left every 500 rows**: with 60 000 pages and 200 000 events it
   takes 2 seconds, and took 19.
+- **Deleting a large brain takes seconds, not minutes.** For every page that went, the database read whole tables looking for
+  what pointed to it. A brain of 21 881 pages takes 2 seconds on a laptop, where it took 40, and one of 60 000 pages with
+  120 000 entries and their memory of use, 7. The other brains are read and written as always meanwhile; what is asked of
+  the one that goes waits, and is then told that there is no such brain (a read got a `500`). The update adds the indexes:
+  less than a second, and 11 MB in a brain of that size.
 - A save of a step that says what it used no longer waits for the same step of other jobs, nor locks them.
 
 ## v0.12.0
