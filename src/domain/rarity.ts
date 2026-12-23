@@ -3,9 +3,9 @@
 // and grows little when it is repeated, so having more of the words wins over saying one many times.
 //
 // In a large brain a common word is in most pages, and reading them all to rank them is slow. So what is ranked is what
-// has one of the rarest words, or one of the others in its title. The most a row with none of those can score is known
-// (`most`): when it could still go among the results asked for, what is missing is read too, so the results are always
-// the ones that ranking everything would give.
+// has one of the rarest words, or one of the others in its title. Then it is known what a row has to score to go among
+// the results asked for, and which words it needs for that (`reaching`): the text index alone says which rows have them,
+// and only those are read. So the results are always the ones that ranking everything would give.
 import type { Db } from '../db/db.ts'
 import { askedIn, numberPairs, partsOf, plain, searchWords, wordsOf } from './search-words.ts'
 
@@ -21,10 +21,39 @@ export type Ranking = {
   phrases: string[]
   // In how many rows of this table each word is, and in how many at the top.
   rows: Map<string, { any: number; top: number }>
+  // How many rows of this table there are, in the brains searched.
+  size: number
+  // The words as the text index is asked for them, and then the pairs and the phrases (`runs`).
+  forms: Map<string, Forms>
+  runs: string[]
+}
+// A word, as a query: in any of its forms (what brain_word gives), as it is written (brain_word without `loose`), in another
+// way, of a number (brain_other), and at the top (brain_any).
+export type Forms = { any: string | null; exact: string | null; other: string | null; top: string | null }
+
+// The words of a search as queries, worked out once in each. Left in each question to the database, they are worked out
+// again every time it plans one: in a small server that took longer than finding the rows. At the top, what is too long to
+// be kept there (brain_top) is not asked for: marked, it could be longer than what a query takes.
+export async function formsOf(db: Db, words: string[]): Promise<Map<string, Forms>> {
+  if (words.length === 0) return new Map()
+  const query = (l: string, which: string) =>
+    `(string_agg(quote_literal(${l}), '|') FILTER (WHERE ${which}))::tsquery::text`
+  const rows = await db.query<{ word: string } & Forms>(
+    `SELECT w AS word, ${query('l', 'loose')} AS any, ${query('l', 'exact')} AS exact,
+            ${query("'^' || l", 'loose AND octet_length(l) <= 2000')} AS top,
+            ${query('l', "loose AND NOT exact AND left(l, 1) NOT IN ('~', '#')")} AS other
+       FROM (SELECT w, l, bool_or(x.loose) AS loose, bool_or(NOT x.loose) AS exact
+               FROM unnest($1::text[]) w, (VALUES (true), (false)) x(loose), brain_forms(w, x.loose) l GROUP BY 1, 2) f
+      GROUP BY 1`,
+    [[...new Set(words)]],
+  )
+  return new Map(rows.map(({ word, ...f }) => [word, f]))
 }
 
-// About how many rows are read before knowing what they score. Only the time depends on it, never the results.
-export const cut = { rows: 4000 }
+// About how many rows are read before knowing what they score; and with how many words it may be said what the others
+// need: more of them leave out more rows, and cost more in each one the index looks at. Only the time depends on these,
+// never the results.
+export const cut = { rows: 200, said: 80 }
 // What a word adds in the text, the summary, the address or the tags, and the title.
 const PLACES = [0.2, 0.3, 0.5, 1]
 // Above 1, so that a word in three pages, in their text, goes before one in ten thousand, in their title.
@@ -47,7 +76,8 @@ const MAX_PAIRS = 5
 const MAX_PHRASES = 5
 
 // How many rows of each table have each word, in these brains, and what follows from it for each table. `question`: when
-// the text is what somebody asks, so the words of the question itself count more than those around it.
+// the text is what somebody asks, so the words of the question itself count more than those around it. `known`: the words
+// as queries, when they were worked out already.
 export async function rankingOf(
   db: Db,
   tables: Table[],
@@ -56,19 +86,21 @@ export async function rankingOf(
   text: string,
   phrases: string[] = [],
   question?: string,
+  known?: Map<string, Forms>,
 ): Promise<Map<Table, Ranking>> {
   const out = new Map<Table, Ranking>()
   if (tables.length === 0) return out
+  const forms = known ?? (await formsOf(db, words))
   const counts = tables.flatMap((t) => [
     `SELECT '${t}' AS t, 0 AS i, false AS top, count(*)::int AS n FROM ${t} WHERE brain_id = ANY($1::text[])`,
     ...words.flatMap((_, i) => [
-      `SELECT '${t}', ${i + 1}, false, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ brain_word($${i + 2})`,
-      `SELECT '${t}', ${i + 1}, true, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ brain_any('{}', ARRAY[$${i + 2}])`,
+      `SELECT '${t}', ${i + 1}, false, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ $${2 * i + 2}::tsquery`,
+      `SELECT '${t}', ${i + 1}, true, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ $${2 * i + 3}::tsquery`,
     ]),
   ])
   const rows = await db.query<{ t: Table; i: number; top: boolean; n: number }>(counts.join(' UNION ALL '), [
     brainIds,
-    ...words,
+    ...words.flatMap((w) => [forms.get(w)?.any ?? null, forms.get(w)?.top ?? null]),
   ])
   const total = new Array<number>(words.length + 1).fill(0)
   const tops = [...total]
@@ -98,10 +130,29 @@ export async function rankingOf(
     w.weight = 0
     w.top = 0
   }
+  const scored = phrases.slice(0, MAX_PHRASES)
+  const runs =
+    pairs.length + scored.length === 0
+      ? []
+      : await db.query<{ q: string }>(
+          `SELECT (CASE WHEN pair THEN brain_pair(x) ELSE brain_phrase(x) END)::text AS q
+             FROM unnest($1::text[], $2::boolean[]) WITH ORDINALITY AS u(x, pair, i) ORDER BY i`,
+          [
+            [...pairs.map((x) => x.pair), ...scored],
+            [...pairs.map(() => true), ...scored.map(() => false)],
+          ],
+        )
   for (const t of tables) {
     const n = (i: number, top: boolean) => rows.find((r) => r.t === t && r.i === i && r.top === top)?.n ?? 0
-    const by = new Map(words.map((w, i) => [w, { any: n(i + 1, false), top: n(i + 1, true) }]))
-    out.set(t, { words: weighed, pairs, phrases: phrases.slice(0, MAX_PHRASES), rows: by })
+    out.set(t, {
+      words: weighed,
+      pairs,
+      phrases: scored,
+      rows: new Map(words.map((w, i) => [w, { any: n(i + 1, false), top: n(i + 1, true) }])),
+      size: n(0, false),
+      forms,
+      runs: runs.map((x) => x.q),
+    })
   }
   return out
 }
@@ -112,72 +163,33 @@ export function scoreSql(column: string, r: Ranking, p: (v: unknown) => string):
   const scored = r.words.filter((w) => w.top > 0)
   // A number written in another way is ranked apart, so the ones written so do not lose for it.
   const number = (w: string) => /^\p{N}+\p{L}{0,2}$/u.test(w)
-  const words = scored.map((w) => `brain_word(${p(w.word)}${number(w.word) ? ', false' : ''})`)
-  const others = scored.map((w) => (number(w.word) ? `brain_other(${p(w.word)})` : 'NULL'))
+  const query = (q: string | null | undefined) => (q ? `${p(q)}::tsquery` : 'NULL')
+  const forms = scored.map(({ word }) => ({ ...r.forms.get(word), number: number(word) }))
+  const words = forms.map((f) => query(f.number ? f.exact : f.any))
+  const others = forms.map((f) => query(f.number ? f.other : null))
   const weights = scored.map((w) => w.top)
   const below = scored.map((w) => w.weight / w.top)
   // Every result has the phrases asked for: what differs is where.
-  const runs = [
-    ...r.pairs.map((x) => `brain_pair(${p(x.pair)})`),
-    ...r.phrases.map((x) => `brain_phrase(${p(x)})`),
-  ]
   const heavy = [...r.pairs.map((x) => x.weight), ...r.phrases.map(() => PHRASE)]
-  return `brain_score(${column}, ${list('tsquery', words)}, ${list('tsquery', others)}, ${p(weights)}::real[], ${p(below)}::real[], ${list('tsquery', runs)},
+  return `brain_score(${column}, ${list('tsquery', words)}, ${list('tsquery', others)}, ${p(weights)}::real[], ${p(below)}::real[], ${list('tsquery', r.runs.map(query))},
                       ${p(heavy)}::real[], ${p(PLACES)}::real[])`
 }
-
-// The rows of `read`, as SQL. Bare, so the text index can serve it.
-export const readSql = (column: string, read: Read, p: (v: unknown) => string): string =>
-  read.any.length + read.top.length === 0
-    ? 'false'
-    : `${column} @@ brain_any(${p(read.any)}::text[], ${p(read.top)}::text[])`
 
 // What brain_score gives a word at most, by where it is: ts_rank never goes over the weight of the place, and a title
 // of nothing else counts half as much again.
 const AT_TOP = 1.5
 const BELOW = 0.3 * 1.5
 
-// The most a row of this table can score when it is not in `read`.
-export function most(r: Ranking, read: Read): number {
-  const any = new Set(read.any.map(plain))
-  const top = new Set(read.top.map(plain))
-  const rows = new Map([...r.rows].map(([w, n]) => [plain(w), n]))
-  const place = (w: string) => {
-    const n = rows.get(plain(w))
-    if (any.has(plain(w)) || n?.any === 0) return 0
-    return top.has(plain(w)) || n?.top === 0 ? BELOW : AT_TOP
-  }
-  const words = r.words.reduce((s, w) => {
-    const at = place(w.word)
-    return s + at * (at === AT_TOP ? w.top : w.weight)
-  }, 0)
-  // Two neighbours need the figures of both, at the top to count as there (a word that a language passes over may miss).
-  const pairs = r.pairs.reduce(
-    (s, x) =>
-      s +
-      x.weight *
-        Math.min(
-          ...wordsOf(x.pair)
-            .filter((w) => /\p{N}/u.test(w))
-            .map(place),
-        ),
-    0,
-  )
-  // As it is kept, a score has some seven figures.
-  return (words + pairs) * 1.0001
-}
-
 export const everything = (r: Ranking): Read => ({ any: r.words.map((w) => w.word), top: [] })
 
-// What to read next, besides `read`: each time, what takes most off the score of the rest for the rows it has.
-// Until `enough`, which is given the most the rest can score and how many rows there are so far.
-export function readMore(r: Ranking, read: Read, enough: (rest: number, rows: number) => boolean): Read {
-  const any = new Set(read.any)
-  const top = new Set(read.top)
-  const more: Read = { any: [], top: [] }
-  let rows = 0
-  while (!enough(most(r, { any: [...any], top: [...top] }), rows)) {
-    let best: { word: string; top: boolean; rows: number; worth: number } | undefined
+// What is read first: each time, what adds most to the score for the rows it has, up to about `cut.rows`. With a phrase,
+// which makes them few, everything.
+export function readFirst(r: Ranking): Read {
+  if (r.phrases.length > 0) return everything(r)
+  const any = new Set<string>()
+  const top = new Set<string>()
+  for (let rows = 0; rows < cut.rows; ) {
+    let best: { word: string; top: boolean; rows: number; per: number } | undefined
     for (const { word, weight, top: heavy } of r.words) {
       const n = r.rows.get(word)
       if (!n || n.any === 0 || any.has(word)) continue
@@ -187,29 +199,142 @@ export function readMore(r: Ranking, read: Read, enough: (rest: number, rows: nu
         ...(seen ? [] : [{ top: true, rows: n.top, off: heavy * AT_TOP - weight * BELOW }]),
       ]
       for (const o of options) {
-        const worth = o.off / (o.rows + 1)
-        if (!best || worth > best.worth) best = { word, top: o.top, rows: o.rows, worth }
+        const per = o.off / (o.rows + 1)
+        if (!best || per > best.per) best = { word, top: o.top, rows: o.rows, per }
       }
     }
     if (!best) break
-    if (best.top) {
-      top.add(best.word)
-      more.top.push(best.word)
-    } else {
-      any.add(best.word)
-      more.any.push(best.word)
-    }
+    if (best.top) top.add(best.word)
+    else any.add(best.word)
     rows += best.rows
   }
   // What has a word anywhere has it at the top too.
-  return { any: more.any, top: more.top.filter((w) => !any.has(w)) }
+  return { any: [...any], top: [...top].filter((w) => !any.has(w)) }
 }
 
-// What is read first: the rarest, up to about `cut.rows`. With a phrase, which makes them few, everything.
-export const readFirst = (r: Ranking): Read =>
-  r.phrases.length > 0 ? everything(r) : readMore(r, { any: [], top: [] }, (_, rows) => rows >= cut.rows)
+// What a row needs to have for its score to be `need` or more, as far as its words tell: some of these words (`any` of them
+// anywhere, or `top` of them at the top), all of several things, or one of several. Every row that scores so much has it;
+// some that have it score less.
+export type Needs = Read | { all: Needs[] } | { one: Needs[] }
+type Worth = { word: string; top: number; below: number; rows: { any: number; top: number } }
+// How much is worked out to say it: with more words, less deep. A few milliseconds at most.
+const MAX_WORK = 2000
 
-export const both = (a: Read, b: Read): Read => ({ any: [...a.any, ...b.any], top: [...a.top, ...b.top] })
+export function reaching(r: Ranking, need: number): Needs | null {
+  const worth: Worth[] = []
+  for (const { word, weight, top } of r.words) {
+    const n = r.rows.get(word)
+    if (top > 0 && n && n.any > 0)
+      worth.push({ word, top: top * AT_TOP, below: weight * BELOW, rows: { ...n } })
+  }
+  // A figure of a pair among the words, as it is written, or else with an accent more or less.
+  const same = <T>(xs: T[], word: (x: T) => string, w: string) =>
+    xs.find((x) => word(x) === w) ?? xs.find((x) => plain(word(x)) === plain(w))
+  // Two neighbours count where the figures of both are: no more than where one of them is, which says it for the two.
+  let left = need * 0.9999
+  for (const { pair, weight } of r.pairs) {
+    const figures = wordsOf(pair).filter((w) => /\p{N}/u.test(w))
+    if (figures.some((w) => same([...r.rows], (x) => x[0], w)?.[1].any === 0)) continue
+    const one = figures
+      .flatMap((w) => same(worth, (x) => x.word, w) ?? [])
+      .sort((a, b) => a.rows.any - b.rows.any)[0]
+    if (one) {
+      one.top += weight * AT_TOP
+      one.below += weight * BELOW
+    } else left -= weight * AT_TOP
+  }
+  if (left <= 0) return everything(r)
+  worth.sort((a, b) => mostOf(b) - mostOf(a))
+  let out = needs(worth, left, 0)
+  for (let deep = 1; 3 ** deep * worth.length <= MAX_WORK; deep++) {
+    const more = needs(worth, left, deep)
+    if (typeof more === 'boolean' || said(more) > cut.said) break
+    out = more
+  }
+  return out === true ? everything(r) : out === false ? null : out
+}
+
+const mostOf = (w: Worth) => (w.rows.top > 0 ? w.top : w.below)
+const said = (n: Needs): number =>
+  'any' in n ? n.any.length + n.top.length : ('all' in n ? n.all : n.one).reduce((s, x) => s + said(x), 0)
+
+// With the word worth most at the top, below it or without it, what the others have to add; and so on, `deep` words. Then
+// just some of those without which the rest do not add up to it, the ones in fewest rows.
+function needs(worth: Worth[], need: number, deep: number): Needs | boolean {
+  if (need <= 0) return true
+  const [first, ...rest] = worth
+  if (!first || worth.reduce((s, w) => s + mostOf(w), 0) < need) return false
+  if (deep === 0) return someOf(worth, need)
+  const has = (at: Read, then: Needs | boolean): Needs | boolean =>
+    typeof then === 'boolean' ? then && at : { all: [at, then] }
+  const ways = [
+    first.rows.top > 0 && has({ any: [], top: [first.word] }, needs(rest, need - first.top, deep - 1)),
+    has({ any: [first.word], top: [] }, needs(rest, need - first.below, deep - 1)),
+    needs(rest, need, deep - 1),
+  ]
+  if (ways.includes(true)) return true
+  const some = ways.filter((x) => typeof x !== 'boolean')
+  const bare = some.filter((x) => 'any' in x)
+  const other = some.filter((x) => !('any' in x))
+  const one = [...(bare.length > 0 ? [bare.reduce(both)] : []), ...other]
+  return one.length === 0 ? false : one.length === 1 ? (one[0] as Needs) : { one }
+}
+
+function someOf(worth: Worth[], need: number): Read {
+  const any = new Set<Worth>()
+  const top = new Set<Worth>()
+  const left = () => worth.reduce((s, w) => s + (any.has(w) ? 0 : top.has(w) ? w.below : mostOf(w)), 0)
+  while (left() >= need) {
+    let best: { w: Worth; top: boolean; per: number } | undefined
+    for (const w of worth) {
+      if (any.has(w)) continue
+      const seen = top.has(w) || w.rows.top === 0
+      const per = seen ? w.below / (w.rows.any - w.rows.top + 1) : w.top / (w.rows.any + 1)
+      if (!best || per > best.per) best = { w, top: false, per }
+      const atTop = (w.top - w.below) / (w.rows.top + 1)
+      if (!seen && atTop > best.per) best = { w, top: true, per: atTop }
+    }
+    if (!best) break
+    if (best.top) top.add(best.w)
+    else any.add(best.w)
+  }
+  const words = (xs: Iterable<Worth>) => [...xs].map((w) => w.word)
+  return { any: words(any), top: words([...top].filter((w) => !any.has(w))) }
+}
+
+const both = (a: Read, b: Read): Read => ({
+  any: [...new Set([...a.any, ...b.any])],
+  top: [...new Set([...a.top, ...b.top])],
+})
+
+// The rows that have what `n` says and were not in `not`, as SQL: one question to the text index, which answers it alone.
+// Of `not` it may give some while rows are saved (it is only so that they are not read twice): who asks takes them off.
+export function needsSql(
+  column: string,
+  r: Ranking,
+  n: Needs,
+  not: Read | undefined,
+  p: (v: unknown) => string,
+): string {
+  const words = (x: Read) => {
+    const all = [...x.any.map((w) => r.forms.get(w)?.any), ...x.top.map((w) => r.forms.get(w)?.top)]
+    return all.filter(Boolean).join(' | ')
+  }
+  const query = (x: Needs): string =>
+    'any' in x
+      ? words(x)
+      : ('all' in x ? x.all : x.one).map((y) => `(${query(y)})`).join('all' in x ? ' & ' : ' | ')
+  const has = query(n)
+  if (has === '') return 'false'
+  const before = not ? words(not) : ''
+  return `${column} @@ ${p(before === '' ? has : `(${has}) & !(${before})`)}::tsquery`
+}
+
+// The rows of these brains, as SQL. In many rows, so that no index serves it: finding all of a brain and then reading the
+// words of each to see if it has those asked for takes far longer than what the planner thinks.
+const MANY = 2000
+export const inBrains = (is: string, r: Ranking | null): string =>
+  r && r.size > MANY ? `(${is}) IS TRUE` : is
 
 // Inside a transaction: the text index and never a walk through the table. The planner does not know what it costs to
 // read the words of each row, which are stored apart. Nor is the query compiled first (jit): what it is thought to cost
@@ -237,8 +362,7 @@ export async function rowsAbout(
     )
     if (!r) return []
     const found: { id: string; score: number; updated_at: Date }[] = []
-    const pass = async (read: Read, not?: Read) => {
-      if (read.any.length + read.top.length === 0) return
+    const pass = async (read: Needs, not?: Read) => {
       const params = [...o.params]
       const p = (v: unknown) => {
         params.push(v)
@@ -246,25 +370,24 @@ export async function rowsAbout(
       }
       const rows = await tx.query<{ id: string; score: number; updated_at: Date }>(
         `SELECT * FROM (SELECT ${x}.id, ${x}.updated_at, ${scoreSql(`${x}.search`, r, p)} AS score FROM ${table} ${x}
-          WHERE ${x}.brain_id = ${p(brainId)} AND ${o.where} AND ${readSql(`${x}.search`, read, p)}
-            ${not ? `AND NOT ${readSql(`${x}.search`, not, p)}` : ''}
+          WHERE ${inBrains(`${x}.brain_id = ${p(brainId)}`, r)} AND ${o.where} AND ${needsSql(`${x}.search`, r, read, not, p)}
           OFFSET 0) k ORDER BY score DESC, updated_at DESC, id LIMIT ${p(o.limit)}`,
         params,
       )
-      found.push(...rows)
+      // While rows are saved, the text index may give again what it was told to leave out.
+      const seen = new Set(found.map((x) => x.id))
+      found.push(...rows.filter((x) => !seen.has(x.id)))
     }
-    const first = readFirst(r)
-    await pass(first)
-    const least = found[o.limit - 1]?.score ?? 0
-    await pass(
-      readMore(r, first, (rest) => rest < least),
-      first,
-    )
-    return found
-      .sort(
+    const inOrder = () =>
+      found.sort(
         (a, b) =>
           b.score - a.score || b.updated_at.getTime() - a.updated_at.getTime() || (a.id < b.id ? -1 : 1),
       )
+    const first = readFirst(r)
+    await pass(first)
+    const more = reaching(r, inOrder()[o.limit - 1]?.score ?? 0)
+    if (more) await pass(more, first)
+    return inOrder()
       .slice(0, o.limit)
       .map((r) => r.id)
   })

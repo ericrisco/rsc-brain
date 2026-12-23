@@ -4,6 +4,20 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.13.2
+
+- **Search takes about half the time in a large brain**, with the same results in the same order. Measured with 60 searches
+  agents had made, in a brain of 69 000 pages on a small server shared with other programs: half of them took 1.2 seconds
+  or more, and now 0.6 to 0.7; one in twenty took 2.1 or more, and now 1 to 1.5.
+  - Only the pages with enough of the words to go among the results are ranked. The text index says which, so of some
+    17 000 pages with some word, about 2 000 are read.
+  - The words of a search are worked out once, and not again for each question to the database.
+- **With search by meaning on, a place counts among all the results** also in a brain where not all is read at once: the
+  order, and what is said to be left out, could change a little with more than 4 000 pages that had some word.
+- Of a search with more than 24 words, pages that only have the commonest are given newest first, also in a large brain.
+- A word of 682 characters of three bytes, and no other length, answered `500`.
+- A search in all your brains while one of them is deleted is written once in the trail of the others, not twice.
+
 ## v0.13.1
 
 - 👷 GitHub runs the tests of functions only, in minutes (#87)
