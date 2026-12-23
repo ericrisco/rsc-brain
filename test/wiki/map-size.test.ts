@@ -53,6 +53,39 @@ describe('loading a large wiki map (#55)', { skip: skipPg }, () => {
     }
   })
 
+  it('B2: asked by areas, a small wiki still comes whole and a big one as its areas, in one short answer', async () => {
+    const small = await get('?status=all&areas=1&max=2048')
+    assert.ok(small.body.mapChunk, 'under the limit the whole map comes, in parts as ever')
+    await w.db.query(`INSERT INTO pages
+      (id,brain_id,address,type,title,summary,tags,status,revision,reviewed_revision,created_at,updated_at)
+      SELECT 'big'||i,b.id,CASE WHEN i<=40 THEN 'law'||i ELSE 'law'||(i%40+1)||'/art-'||i END,
+        CASE WHEN i<=40 THEN 'source' ELSE 'topic' END,'Law or article '||i,'','{}','current',
+        2,CASE WHEN i%2=0 THEN 1 ELSE 2 END,now(),now()-(i||' seconds')::interval
+      FROM brains b CROSS JOIN generate_series(1,1200) i WHERE b.slug='sample'`)
+    try {
+      const r = await get('?status=all&areas=1')
+      assert.equal(r.status, 200, r.text)
+      const areas = r.body.areas as Array<Record<string, unknown>>
+      assert.equal(r.body.mapChunk, undefined)
+      assert.equal(r.body.count, 1788)
+      assert.equal(areas.length, 19 + 40)
+      assert.equal(
+        areas.reduce((n, a) => n + Number(a.count), 0),
+        1788,
+      )
+      const law = areas.find((a) => a.area === 'law1')
+      assert.deepEqual([law?.title, law?.count, law?.types], ['Law or article 1', 30, ['source', 'topic']])
+      assert.equal(areas.find((a) => a.area === 'area1')?.title, null)
+      assert.ok(Number(law?.unreviewed) > 0 && Number(law?.unreviewed) < 30)
+      const at = areas.map((a) => String(a.updatedAt))
+      assert.deepEqual(at, [...at].sort().reverse(), 'the last to change first')
+      // Whoever does not ask by areas (an agent, an older web) gets every page, as always.
+      assert.ok((await get('?status=all')).body.mapChunk)
+    } finally {
+      await w.db.query("DELETE FROM pages WHERE id LIKE 'big%'")
+    }
+  })
+
   it('rejects continuation after a map edit', async () => {
     const first = await get('?status=all')
     const part = first.body.mapChunk as { snapshot: string; next: number }

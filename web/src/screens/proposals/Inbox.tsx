@@ -1,7 +1,7 @@
 // The proposals inbox (spec B6 «Proposals: la bandeja», CA17; T026). Who: any member reads; a curator of an
 // active brain decides. Job: see what agents propose for the wiki, by status, and open one to decide.
 // Done when: the person opened the one to decide, or knows nothing waits. The pending ones first (the
-// old ones marked «old», in words), then a tab per status with its count; a reader reads it all and is
+// old ones marked «old», in words), then each status that has any, with its count; a reader reads it all and is
 // told whom to ask for the curator role. It comes by pages and follows the live feed of the brain.
 import { useMemo } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
@@ -13,7 +13,7 @@ import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { curatorNames, membersResource } from '../journal/data.ts'
 import { More, usePages } from '../journal/Lists.tsx'
-import { useBrain, WikiHead } from '../wiki/common.tsx'
+import { ReviewNav, useBrain, WikiHead } from '../wiki/common.tsx'
 import {
   type InboxItem,
   type InboxPage,
@@ -110,8 +110,9 @@ export function ProposalsInbox({ slug }: { slug: string }) {
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
-      <nav class="tabs" aria-label={w.nav}>
-        {STATUSES.map((s) => (
+      <ReviewNav brain={brain} at="proposals" />
+      <nav class="chips" aria-label={w.nav}>
+        {STATUSES.filter((s) => s === 'pending' || s === status || counts?.[s]).map((s) => (
           <a key={s} href={inboxHref(slug, s)} aria-current={s === status ? 'page' : undefined}>
             {w.statuses[s]}
             {counts?.[s] ? (

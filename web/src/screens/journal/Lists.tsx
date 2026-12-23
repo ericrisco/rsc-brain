@@ -3,12 +3,14 @@
 // — with a confirmation that says the one replaced leaves the agents' context (CA11). Only what the server
 // allows is offered: superseding an entry, or dismissing a correction, is for its author or a curator. Forgotten (curators): who forgot each entry and
 // why, and «Recover». To review: entries past their review date, and «Mark reviewed». Each comes by pages.
+
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { byline, conflictActions, entryPowers } from '../../lib/journal.ts'
 import { plainText } from '../../lib/markdown.ts'
+import { rememberRows, rowsBefore } from '../../lib/place.ts'
 import { me, online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -64,6 +66,16 @@ export function usePages<T>(
   const seen = new Set((first?.items ?? []).map(idOf))
   const items = first ? [...first.items, ...extra.filter((x) => !seen.has(idOf(x)))] : []
   const nextPage = next === undefined ? first?.next : next
+  // Going back, or a list read again while it is on the screen, shows as many as before.
+  const want = useRef({ at: location.search, n: rowsBefore() })
+  if (want.current.at !== location.search) want.current = { at: location.search, n: rowsBefore() }
+  useEffect(() => {
+    if (!first) return
+    if (items.length >= want.current.n || !nextPage) {
+      want.current.n = items.length
+      rememberRows(items.length)
+    } else if (!loading && !error) void load()
+  })
   const load = async () => {
     if (!nextPage) return
     setLoading(true)

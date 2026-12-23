@@ -40,8 +40,8 @@ test('the overview leads to what it counts', async ({ page, context, baseURL }) 
     'href',
     `${J}/sessions/ses_growth001`,
   )
-  // A session without a purpose opens too, named in words.
-  await expect(today.getByRole('link', { name: 'Unnamed work · an API client' })).toHaveAttribute(
+  // A session without a purpose opens too, named by what it wrote.
+  await expect(today.getByRole('link', { name: 'Read the numbers of October' })).toHaveAttribute(
     'href',
     `${J}/sessions/ses_growth003`,
   )

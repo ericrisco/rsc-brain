@@ -352,6 +352,7 @@ const SESSION_VIEW = {
     entries: n('Its active entries, the summary aside.'),
     forgotten: n('Its entries forgotten since (not counted in "entries").'),
     summary: nul(s('Its summary (the first 300 characters), once closed with one.')),
+    headline: nul(s('The title of the last entry written in it (the summary aside).')),
     viaService: b(
       'A service account opened it (its main key or a short key): only then is the reference the service’s own, such as an rsc-factory run.',
     ),
@@ -856,7 +857,7 @@ const HAND: Record<string, Op> = {
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
       tag: 'Only pages with this tag.',
       unreviewed:
-        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent).',
+        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent). nobody: only those no agent has reviewed either.',
       linkKind:
         'Only pages with a link of this kind, either way: mentions, related, depends-on, contradicts, supersedes, part-of or example-of.',
       sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',
@@ -1003,9 +1004,29 @@ const HAND: Record<string, Op> = {
   'GET /v1/brains/{slug}/wiki/map': {
     summary:
       'The map: every current page by type and first part of its address, with its summary; status=all for every page whatever its status.',
-    query: { status: '"all" for every status; left out, current pages only.', ...chunkQuery('map') },
+    query: {
+      status: '"all" for every status; left out, current pages only.',
+      areas:
+        '1 to get a wiki of more than 1 500 pages by areas (the first part of the address) in one short answer; a smaller one comes whole. The pages of an area: GET /v1/brains/{slug}/wiki/pages?prefix=…',
+      ...chunkQuery('map'),
+    },
     reply: {
       oneOf: [
+        obj({
+          intro: s('The curators’ introduction.'),
+          count: n('Pages of the wiki, whatever their status.'),
+          areas: list(
+            obj({
+              area: s('First part of the address.'),
+              title: nul(s('The title of the page at that address, when there is one.')),
+              count: n('Its pages.'),
+              types: list(PAGE_TYPE, 'The types it holds.'),
+              unreviewed: n('Its pages that no person and no agent has reviewed.'),
+              updatedAt: s('When one of them last changed.'),
+            }),
+            'The last to change first.',
+          ),
+        }),
         obj({
           intro: s('The curators’ introduction.'),
           groups: list(
@@ -1376,8 +1397,14 @@ const HAND: Record<string, Op> = {
             s('A name.'),
             'The administrators to ask about the installation (up to 5); only for a web session.',
           ),
+          version: obj({
+            installed: s('The version that runs, such as v1.2.0. This part is only for a web session.'),
+            latest: nul(s('The newest published version, when it is known.')),
+            newer: b('The newest published version is newer than the one that runs.'),
+            checkedAt: nul(s('When the repository last said what is published.')),
+          }),
         },
-        ['admins'],
+        ['admins', 'version'],
       ),
       key: obj({
         id: s('Credential id.'),
@@ -1594,6 +1621,7 @@ const HAND: Record<string, Op> = {
           status: s('open, closed or closed_no_summary.'),
           entries: n('Entries written in it (its summary aside).'),
           summary: nul(s('The start of its summary, once closed with one.')),
+          headline: nul(s('The title of the last entry written in it (the summary aside).')),
           openedAt: s('When.', { format: 'date-time' }),
           lastActivityAt: s('Last write.', { format: 'date-time' }),
         }),
@@ -2255,7 +2283,25 @@ const HAND: Record<string, Op> = {
       cursor: 'The next page.',
       limit: 'How many (1–200).',
     },
-    reply: obj({ items: list(CHANGE, 'Oldest first.'), next: NEXT, total: n('How many in this state.') }),
+    reply: obj({
+      items: list(CHANGE, 'Oldest first.'),
+      next: NEXT,
+      total: n('How many in this state.'),
+      asOf: s('When the list was read: the "until" that keeps what it showed.'),
+    }),
+  },
+  'POST /v1/brains/{slug}/wiki/changes/keep': {
+    summary:
+      'Keep several changes of «Review later» at once (a curator in the web; a key gets 403 web_only and keeps them one by one): the ones in "ids", or everything still waiting that was made up to "until". Each ends as if it had been kept alone; what somebody decided meanwhile stays as it is and does not count. At most 500 in one request: "left" says how many of those up to "until" still wait.',
+    body: obj(
+      {
+        ids: list(s('Change.'), 'These changes (1–500).'),
+        until: s('Everything still waiting made up to this date and time (ISO 8601).'),
+        since: s('With "until": only what was made from this date and time on.'),
+      },
+      ['ids', 'until', 'since'],
+    ),
+    reply: obj({ kept: n('How many it kept.'), left: n('How many still wait, up to "until".') }),
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
@@ -2271,6 +2317,7 @@ const HAND: Record<string, Op> = {
               part: n('Its number.'),
               op: nul(s('The operation that made it, when known (a proposal).')),
               address: s('The page, at its address now.'),
+              title: nul(s('Its title once the change was made; null when it was purged.')),
               revisionBefore: nul(n('The revision before; null for a page it created.')),
               revisionAfter: n('The revision it left.'),
               created: b('It created the page.'),

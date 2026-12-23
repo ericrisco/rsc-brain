@@ -13,6 +13,7 @@ import { resource } from '../../api/resource.ts'
 import { factoryProblem, localWhen, logoProblem, progressLabel, rateProblem } from '../../lib/admin.ts'
 import { lastUpdateText, sizeLabel } from '../../lib/backups.ts'
 import { ago } from '../../lib/brains.ts'
+import { renderMarkdown } from '../../lib/markdown.ts'
 import { lastUpdateFor, type UpdateInfo, updateView } from '../../lib/updates.ts'
 import { formatNumber } from '../../locale.ts'
 import { branding, me } from '../../session.ts'
@@ -175,7 +176,7 @@ type System = {
   }
   update?: UpdateInfo
 }
-const systemResource = () => resource<System>('admin:system', () => api.call<System>('system'))
+export const systemResource = () => resource<System>('admin:system', () => api.call<System>('system'))
 
 function Service() {
   const r = systemResource()
@@ -320,14 +321,17 @@ function Factory({ account }: { account: string }) {
 
 // The version running against what is published (rsc-updates §0, §3.9). A newer one it knows is always said; apart
 // from that, a check that failed is said as failed, and never as up to date (CA29b).
-function Release({
+export function Release({
   r,
   update,
   reload,
+  page = false,
 }: {
   r: NonNullable<System['release']>
   update: UpdateInfo | undefined
   reload: () => void
+  // On its own page the title is the page's, the button is the main one and comes first, and what changes is read under it.
+  page?: boolean
 }) {
   const view = updateView(r, update, new Date())
   const last = lastUpdateFor(r.installed, update?.last)
@@ -347,7 +351,7 @@ function Release({
             : 'not-checked'
   return (
     <div class="release" data-state={state}>
-      <h3 class="part-title">{A.release}</h3>
+      {page ? null : <h3 class="part-title">{A.release}</h3>}
       {state === 'newer' && r.latest ? (
         <p>
           <strong>{A.releaseNewer(r.installed, r.latest)}</strong>
@@ -392,7 +396,7 @@ function Release({
       ) : null}
       {state === 'newer' && r.latest ? (
         <>
-          {r.notes ? (
+          {r.notes && !page ? (
             <details>
               <summary>{A.releaseNotes(r.latest)}</summary>
               <pre class="notes">{r.notes}</pre>
@@ -401,8 +405,19 @@ function Release({
           {view.kind === 'terminal' ? <p class="meta">{A.releaseHow}</p> : null}
         </>
       ) : null}
-      <UpdatePart view={view} reload={reload} />
+      <UpdatePart view={view} reload={reload} main={page} />
       {last ? <p class="meta">{lastUpdateText({ ...last, log: null })}</p> : null}
+      {page && state === 'newer' && r.latest && r.notes ? (
+        <>
+          <h2 class="part-title">{A.releaseNotes(r.latest)}</h2>
+          {/* The notes are the repository's, in English: read with the renderer of the wiki, which lets no HTML in. */}
+          <div
+            class="prose release-notes"
+            lang="en"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(r.notes, { slug: '', links: [] }) }}
+          />
+        </>
+      ) : null}
     </div>
   )
 }

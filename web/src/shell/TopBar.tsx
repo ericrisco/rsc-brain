@@ -1,30 +1,29 @@
 // The bar across the top of every signed-in screen, on the frame's ground with the rail (no line between
-// them): where the person is (the brain and its section), and the search. On a phone the rail is that bar.
+// them): where the person is (the brain and its section). On a phone the rail is that bar.
 import { useLocation } from 'preact-iso'
 import { T } from '../text.ts'
-import { Icon } from '../ui/icons.tsx'
-import { searchOpen } from './keys.ts'
 import type { BrainNav } from './Rail.tsx'
 
 type Crumb = { label: string; href?: string }
 
-// The section a path is in, by the names of the rail.
-function sectionOf(path: string, base: string): string | null {
+// The section a path is in: the entry of the rail and, inside it, the tab.
+function sectionOf(path: string, base: string): Crumb[] {
   const s = T.shell
   const rest = path.slice(base.length)
-  if (rest === '' || rest === '/') return s.overview
-  if (rest.startsWith('/proposals')) return s.proposals
-  if (rest.startsWith('/review-later')) return s.reviewLater
-  if (rest === '/wiki/decisions') return s.decisions
-  if (rest === '/wiki/log') return s.log
-  if (rest.startsWith('/wiki/graph')) return s.graph
-  if (rest.startsWith('/wiki') || rest.startsWith('/pages/')) return s.wiki
-  if (rest.startsWith('/journal')) return s.journal
-  if (rest.startsWith('/activity')) return s.activity
-  if (rest.startsWith('/health')) return s.health
-  if (rest.startsWith('/memory')) return s.memory
-  if (rest.startsWith('/settings')) return s.settings
-  return null
+  const wiki: Crumb = { label: s.wiki, href: `${base}/wiki` }
+  if (rest === '' || rest === '/') return [{ label: s.overview }]
+  if (rest.startsWith('/proposals')) return [{ label: s.proposals, href: `${base}/proposals` }]
+  if (rest.startsWith('/review-later')) return [{ label: s.reviewLater, href: `${base}/review-later` }]
+  if (rest === '/wiki/decisions') return [wiki, { label: s.decisions }]
+  if (rest === '/wiki/log') return [wiki, { label: s.log }]
+  if (rest.startsWith('/wiki/graph')) return [wiki, { label: s.graph }]
+  if (rest.startsWith('/wiki') || rest.startsWith('/pages/')) return [wiki]
+  if (rest.startsWith('/journal')) return [{ label: s.journal, href: `${base}/journal` }]
+  if (rest.startsWith('/activity')) return [{ label: s.activity }]
+  if (rest.startsWith('/health')) return [{ label: s.health }]
+  if (rest.startsWith('/memory')) return [{ label: s.health, href: `${base}/health` }, { label: s.memory }]
+  if (rest.startsWith('/settings')) return [{ label: s.settings }]
+  return []
 }
 
 // Where the person is. Only what the screen already shows by name: a brain that cannot be read gives none
@@ -33,15 +32,13 @@ export function whereOf(path: string, brain: BrainNav | null): Crumb[] {
   const s = T.shell
   if (brain) {
     const base = `/b/${encodeURIComponent(brain.slug)}`
-    const section = sectionOf(path, base)
-    return section
-      ? [{ label: brain.name, href: base }, { label: section }]
-      : [{ label: brain.name, href: base }]
+    return [{ label: brain.name, href: base }, ...sectionOf(path, base)]
   }
   if (path === '/') return [{ label: s.allBrains }]
   if (path === '/people') return [{ label: s.people }]
   if (path.startsWith('/admin')) return [{ label: s.admin }]
   if (path === '/profile') return [{ label: s.profile }]
+  if (path === '/version') return [{ label: T.version.title }]
   if (path === '/connect') return [{ label: s.connect }]
   return []
 }
@@ -64,16 +61,6 @@ export function TopBar({ brain }: { brain: BrainNav | null }) {
           ))}
         </ol>
       </nav>
-      <button
-        type="button"
-        class="topbar-search"
-        onClick={() => (searchOpen.value = true)}
-        aria-keyshortcuts="Meta+K Control+K"
-      >
-        <Icon name="search" size={16} />
-        <span class="topbar-search-label">{T.shell.searchHint}</span>
-        <kbd>⌘K</kbd>
-      </button>
     </div>
   )
 }

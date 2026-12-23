@@ -14,6 +14,7 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { invalidate } from '../../api/resource.ts'
 import { clip, LONG_TITLE, short } from '../../lib/clip.ts'
+import { splitFront } from '../../lib/front.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import { groupLinks, groupReaders, withoutRedundantMentions } from '../../lib/wiki.ts'
 import { online } from '../../session.ts'
@@ -476,7 +477,9 @@ function ReadView({ slug, brain, reading }: { slug: string; brain: BrainOne; rea
   const { page } = reading
   const { path, query, route } = useLocation()
   const w = T.wiki
-  const html = renderMarkdown(page.body, { slug, links: reading.links.out })
+  // Metadata a tool wrote at the start is no part of what a person reads; it is a click away, and stays in the text.
+  const { front, body } = splitFront(page.body)
+  const html = renderMarkdown(body, { slug, links: reading.links.out })
   const source = query.source
   return (
     <div class="wiki-page">
@@ -492,6 +495,12 @@ function ReadView({ slug, brain, reading }: { slug: string; brain: BrainOne; rea
         {/* The one HTML the web did not build itself: markdown rendered with raw HTML off and links checked
             (lib/markdown.ts, plan risk 5). */}
         <div class="prose" dangerouslySetInnerHTML={{ __html: html }} />
+        {front ? (
+          <details class="front">
+            <summary>{w.frontTitle}</summary>
+            <pre class="code">{front}</pre>
+          </details>
+        ) : null}
         {page.tags.length ? (
           <p class="meta tags">
             {page.tags.map((t) => (

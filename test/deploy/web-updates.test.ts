@@ -235,6 +235,122 @@ describe('web-updates: off in a new installation (CA15)', () => {
   })
 })
 
+describe('install asks about the button of the web', () => {
+  const install = async (c: Case, ...more: string[]) => [
+    'install',
+    '--local',
+    '--db',
+    'bundled',
+    '--dir',
+    c.dir,
+    '--port',
+    String(await freePort()),
+    '--image',
+    'rsc-brain:test',
+    ...more,
+  ]
+  const on = (c: Case) => existsSync(join(c.dir, 'updater', 'loop.sh'))
+
+  it('Enter is yes, after saying what it means: the updater starts once the service answers, and the installation key is still shown', async () => {
+    const c = fresh()
+    const r = launch(c, await install(c), { answers: '\n\n' })
+    assert.equal(r.code, 0, r.stderr)
+    const asked = r.stderr.indexOf('Turn the button on? [Y/n]')
+    const risk = r.stderr.indexOf('full control of Docker')
+    assert.ok(risk >= 0 && risk < asked, 'what it means is said before it is asked')
+    assert.equal(on(c), true)
+    assert.ok(upd(r.calls).some((l) => / up -d/.test(l)))
+    assert.match(r.stdout, /The installation key/)
+    assert.match(r.stdout, /an administrator installs it there with a button/)
+    assert.equal(existsSync(join(c.dir, '.rsc-brain', 'lock')), false)
+    assert.match(launch(c, ['web-updates', 'status', '--dir', c.dir]).stdout, /Updates from the web are on\./)
+  })
+
+  it('no, or --yes without the option: it stays off, and says nothing more of it', async () => {
+    for (const [answers, more] of [
+      ['n\n\n', []],
+      // Only a yes is a yes.
+      ['nope\n\n', []],
+      [undefined, ['--yes']],
+    ] as Array<[string | undefined, string[]]>) {
+      const c = fresh()
+      const r = launch(c, await install(c, ...more), answers === undefined ? {} : { answers })
+      assert.equal(r.code, 0, r.stderr)
+      assert.equal(on(c), false)
+      assert.equal(upd(r.calls).length, 0)
+      assert.equal(/Turn the button on/.test(r.stderr), answers !== undefined)
+      assert.doesNotMatch(r.stdout, /button/)
+    }
+  })
+
+  it('--web-updates and --no-web-updates answer it; --json still prints only its summary', async () => {
+    const c = fresh()
+    const r = launch(c, await install(c, '--yes', '--json', '--web-updates'))
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(on(c), true)
+    assert.equal(r.stdout.trim().split('\n').length, 1, r.stdout)
+    assert.equal(JSON.parse(r.stdout).webUpdates, 'on')
+    const f = fresh()
+    const failed = launch(f, await install(f, '--yes', '--json', '--web-updates'), {
+      env: { FAKE_ACCESS_EXIT: '1' },
+    })
+    assert.equal(failed.code, 0, failed.stderr)
+    assert.equal(JSON.parse(failed.stdout).webUpdates, 'failed')
+    const d = fresh()
+    const no = launch(d, await install(d, '--no-web-updates'), { answers: '\n' })
+    assert.equal(no.code, 0, no.stderr)
+    assert.doesNotMatch(no.stderr, /Turn the button on/)
+    assert.equal(on(d), false)
+  })
+
+  it('it could not be turned on: the installation stands, says so and how to try again, and nothing of it is left', async () => {
+    const c = fresh()
+    const r = launch(c, await install(c), { answers: 'y\n\n', env: { FAKE_ACCESS_EXIT: '1' } })
+    assert.equal(r.code, 0, r.stderr)
+    assert.match(r.stderr, /does not answer with that access/)
+    assert.match(r.stdout, /The installation key/)
+    assert.match(r.stdout, /could not be turned on/)
+    assert.match(r.stdout, /web-updates enable --dir/)
+    assert.equal(existsSync(join(c.dir, 'updater')), false)
+  })
+
+  it('installing again does not ask, and with the option turns it on in an installation that had none', async () => {
+    const c = await installed()
+    const again = launch(c, ['install', '--dir', c.dir], { answers: 'y\n' })
+    assert.equal(again.code, 0, again.stderr)
+    assert.doesNotMatch(again.stderr, /Turn the button on/)
+    assert.equal(on(c), false)
+    const r = launch(c, ['install', '--yes', '--web-updates', '--dir', c.dir])
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(on(c), true)
+    // One that a disable left half turned off is repaired, not taken for one that is on.
+    writeFileSync(join(c.dir, 'updater', 'disabling'), '')
+    const repaired = launch(c, ['install', '--yes', '--web-updates', '--dir', c.dir])
+    assert.equal(repaired.code, 0, repaired.stderr)
+    assert.equal(existsSync(join(c.dir, 'updater', 'disabling')), false)
+  })
+
+  it('--companion with --web-updates is wrong usage: rsc-factory updates the rsc-brain it installed', async () => {
+    const c = fresh()
+    const r = launch(c, [
+      'install',
+      '--local',
+      '--companion',
+      '--attach-network',
+      'rsc-shared',
+      '--factory-url',
+      'http://localhost:8080',
+      '--web-updates',
+      '--yes',
+      '--dir',
+      c.dir,
+    ])
+    assert.equal(r.code, 2, r.stderr)
+    assert.match(r.stderr, /--web-updates does not go with --companion/)
+    assert.equal(existsSync(c.dir), false)
+  })
+})
+
 describe('web-updates enable', () => {
   it('in an installation made by rsc-factory: exit 2, says where to update, touches nothing and calls nothing', async () => {
     const c = await installed()

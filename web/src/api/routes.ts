@@ -92,6 +92,7 @@ export const ROUTE_TABLE = {
   changes: { route: 'GET /v1/brains/{slug}/wiki/changes' },
   change: { route: 'GET /v1/wiki/changes/{id}' },
   keepChange: { route: 'POST /v1/wiki/changes/{id}/keep' },
+  keepChanges: { route: 'POST /v1/brains/{slug}/wiki/changes/keep' },
   undoChange: { route: 'POST /v1/wiki/changes/{id}/undo' },
   protectPage: { route: 'PUT /v1/brains/{slug}/protection/{address}' },
   // Health (PR23).

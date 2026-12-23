@@ -8,13 +8,14 @@ import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
 const M = '/b/growth/memory'
 
-test('a curator finds Memory use in the rail and reads the key figures, the trend and what is not counted', async ({
+test('a curator finds Memory use beside the health of the wiki and reads the key figures, the trend and what is not counted', async ({
   page,
   context,
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
+  await page.getByRole('link', { name: 'Health', exact: true }).first().click()
   await page.getByRole('link', { name: 'Memory use', exact: true }).first().click()
   await expect(page).toHaveURL(/\/b\/growth\/memory$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Memory use' })).toBeVisible()

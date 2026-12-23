@@ -15,6 +15,9 @@ export type Shortcut = {
     | 'go-proposals'
     | 'edit'
     | 'approve'
+    | 'parts'
+    | 'seen'
+    | 'decide'
     | 'return'
   keys: string[]
   label: string
@@ -70,14 +73,14 @@ export const SHORTCUTS: Shortcut[] = [
     id: 'go-decisions',
     keys: ['g', 'd'],
     label: 'Go to the decisions of this brain',
-    control: '"Decisions" in the side bar',
+    control: 'The "Decisions" tab of the wiki',
     inBrain: true,
   },
   {
     id: 'go-log',
     keys: ['g', 'l'],
     label: 'Go to the log of this brain’s wiki',
-    control: '"Log" in the side bar',
+    control: 'The "Log" tab of the wiki',
     inBrain: true,
   },
   {
@@ -91,14 +94,35 @@ export const SHORTCUTS: Shortcut[] = [
     id: 'go-proposals',
     keys: ['g', 'r'],
     label: 'Go to the proposals to review in this brain',
-    control: '"Proposals" in the side bar',
+    control: '"To review" in the side bar',
     inBrain: true,
   },
   {
     id: 'approve',
     keys: ['a'],
-    label: 'Approve all of the proposal you are reading (curators)',
+    label: 'Go to «Approve all» of the proposal you are reading; Enter approves (curators)',
     control: 'The "Approve all" button of the proposal',
+    inBrain: true,
+  },
+  {
+    id: 'parts',
+    keys: ['j', 'k'],
+    label: 'Next and previous: a change of the list, or a part of the one you are reading',
+    control: 'The list, or the index of parts',
+    inBrain: true,
+  },
+  {
+    id: 'seen',
+    keys: ['v'],
+    label: 'Mark as seen the part you are on',
+    control: 'The "Seen" box of the part',
+    inBrain: true,
+  },
+  {
+    id: 'decide',
+    keys: ['d'],
+    label: 'Go to the decision of the change you are reading; Enter takes it (curators)',
+    control: 'The buttons at the foot of the change',
     inBrain: true,
   },
   {

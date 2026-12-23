@@ -27,7 +27,9 @@ test('inside a brain it searches that brain; each result says why', async ({ pag
   await d.getByLabel('Search for').press('Enter')
   const results = d.getByRole('list', { name: 'Results' }).getByRole('listitem')
   await expect(results.first()).toBeVisible()
-  await expect(results.first()).toContainText('matched by words')
+  // This installation searches by words alone: said once above, not on every result.
+  await expect(d.getByText('This search used words only.')).toBeVisible()
+  await expect(results.first()).not.toContainText('matched by words')
   expect(asked.at(-1)).toContain('brains=growth')
   await d.getByRole('radio', { name: 'All my brains' }).check()
   await expect.poll(() => asked.at(-1) ?? '').not.toContain('brains=')

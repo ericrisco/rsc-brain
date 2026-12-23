@@ -183,6 +183,32 @@ test('Enter then the typing pause sends once; the same words typed again after c
   await expect.poll(() => asked.length).toBe(2)
 })
 
+test('Enter after the typing pause has sent the words does not send them again', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth')
+  await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const d = page.getByRole('dialog', { name: 'Search' })
+  let asked = 0
+  page.on('request', (r) => {
+    if (r.url().includes('/v1/search')) asked += 1
+  })
+  const field = d.getByLabel('Search for')
+  await field.fill('retention')
+  await expect.poll(() => asked).toBe(1)
+  await field.press('Enter')
+  await expect(d.getByRole('list', { name: 'Results' })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(asked).toBe(1)
+  // Pressed once more, it is the person who asks again.
+  await field.press('Enter')
+  await expect.poll(() => asked).toBe(2)
+})
+
 test('the meaning-search hint is hidden when the answer says meaning search is on', async ({
   page,
   context,

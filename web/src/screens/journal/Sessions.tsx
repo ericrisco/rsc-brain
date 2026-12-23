@@ -12,13 +12,14 @@ import { api } from '../../api/index.ts'
 import { useOnChange } from '../../lib/follow.ts'
 import {
   byline,
+  byRun,
   mergeById,
   SESSION_FILTERS,
   type SessionFilters,
-  sessionLabel,
   sessionQuery,
+  sessionWhat,
   statusWord,
-  withoutSummaryNote,
+  stepOf,
 } from '../../lib/journal.ts'
 import { plainText } from '../../lib/markdown.ts'
 import { useLive } from '../../live/follow.ts'
@@ -161,33 +162,52 @@ function Filters({
   )
 }
 
-// A session in progress is live, one closed with its summary is done, one closed without it wants a look.
-const SESSION_TONE: Record<string, string> = { open: ' live', closed: ' ok', closed_no_summary: ' warn' }
-
-function SessionItem({ slug, s }: { slug: string; s: SessionView }) {
+// A session in progress is live. A closed one says so; whether it left a summary shows by itself, so the word is said
+// once and in no colour: most agents close without one and nothing is wrong with that.
+function SessionItem({ slug, s, inRun = false }: { slug: string; s: SessionView; inRun?: boolean }) {
   const j = T.journal
   const summary = s.summary ? plainText(s.summary) : null
+  const { title, as } = sessionWhat(s)
+  const step = inRun ? stepOf(s.ref) : null
   return (
     <li>
       <p class="list-title">
-        <a href={sessionHref(slug, s.id)}>{sessionLabel(s)}</a>{' '}
-        <span class={`tag${SESSION_TONE[s.status] ?? ''}`}>{statusWord(s, j.statuses)}</span>
+        <a href={sessionHref(slug, s.id)}>{title}</a>{' '}
+        {s.status === 'closed' ? null : (
+          <span class={`tag${s.status === 'open' ? ' live' : ''}`}>{statusWord(s, j.statuses)}</span>
+        )}
       </p>
       <p class="meta">
+        {step ? <>{j.step(step)} · </> : null}
+        {as ? <>{as} · </> : null}
         {byline({ author: s.author, onBehalf: null, client: s.client, ref: null })} · {j.entriesIn(s.entries)}{' '}
         · <span class="mono">{T.dateTime(s.openedAt)}</span>
-        {s.ref ? (
+        {s.ref && !inRun ? (
           <>
             {' '}
             · <span class="mono">{s.ref}</span>
           </>
         ) : null}
       </p>
-      {summary ? (
-        <p class="summary">{summary}</p>
-      ) : (
-        <p class="muted small">{withoutSummaryNote(s, j.stillOpen, j.noSummary)}</p>
-      )}
+      {summary ? <p class="summary">{summary}</p> : null}
+    </li>
+  )
+}
+
+// The sessions of one run, together under its name.
+function RunItem({ slug, run, items }: { slug: string; run: string; items: SessionView[] }) {
+  const j = T.journal
+  const id = `run-${items[0]?.id}`
+  return (
+    <li class="run-group">
+      <p class="run-title" id={id}>
+        {j.runTitle} <span class="mono">{run}</span> <span class="meta">{j.sessionsCount(items.length)}</span>
+      </p>
+      <ul class="list" aria-labelledby={id}>
+        {items.map((s) => (
+          <SessionItem key={s.id} slug={slug} s={s} inRun />
+        ))}
+      </ul>
     </li>
   )
 }
@@ -281,9 +301,13 @@ export function JournalSessions({ slug }: { slug: string }) {
             <ErrorState error={r.error.value} onRetry={() => void r.reload()} focus={false} />
           ) : null}
           <ul class="list sessions" aria-label={j.sessionsList}>
-            {items.map((s) => (
-              <SessionItem key={s.id} slug={slug} s={s} />
-            ))}
+            {byRun(items).map((x) =>
+              x.run && x.items.length > 1 ? (
+                <RunItem key={x.items[0]?.id} slug={slug} run={x.run} items={x.items} />
+              ) : (
+                x.items.map((s) => <SessionItem key={s.id} slug={slug} s={s} />)
+              ),
+            )}
           </ul>
           {moreError ? <ErrorState error={moreError} onRetry={() => void loadMore()} focus={false} /> : null}
           {nextPage ? (

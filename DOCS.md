@@ -190,9 +190,16 @@ automatic patch, Actions also fast-forwards `main` to the versioned commit while
 is still the tip. Concurrent merges keep their own versions. Existing installations discover
 a release on their next update check. Each administrator chooses when to apply it.
 
-### Updating from the web (off until you turn it on)
+### Which version runs, and updating from the web
 
-By default only the terminal updates. To let an administrator do it from the web:
+The foot of the side bar says which version runs, on every screen, to everyone signed in. When a newer one is published it
+says so there. It opens **Version**: what changes, and for an administrator the button **Update to vX.Y.Z**; anyone else reads
+who the administrators are. `GET /v1/me` carries the same for a web session (`installation.version`), never for a key.
+
+The button needs the updater. `install` asks whether to turn it on, after saying what it means: Enter is yes. With `--yes` it
+stays off unless you pass `--web-updates` (`--no-web-updates` answers no without asking). If it cannot be turned on, the
+installation stands and says how to try again. With `--json` the summary says it too
+(`webUpdates`: `on` or `failed`), when you passed the option. In an installation you already have, turn it on once:
 
 ```sh
 sh rsc-brain.sh web-updates enable [--repo-token-file F | --repo-key F]   # then: status, disable
@@ -352,27 +359,32 @@ ports»): an installation on one of them answers `curl` but not the web, the bri
 
 [En español](docs/es/usar-la-web.md)
 
-A short guide for curators and anyone who works with the web rather than with an agent. The side bar's
-**What the words mean** says what each word is, in one screen.
+A short guide for curators and anyone who works with the web rather than with an agent. **What the words
+mean**, in the menu of your account, says what each word is, in one screen.
 
 - **Home** lists your brains with what waits for you: proposals to approve, changes to review later.
 - **Overview** (a brain) shows its numbers, today's sessions, the proposals waiting for approval and the
   health of the wiki. A new brain shows three first steps: connect your agent, ask it to save its first entry, import a documentation folder.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
-- **Wiki** is the compiled knowledge: the map of pages, the decisions, the log and the graph. **New page**
+- **Wiki** is the compiled knowledge, in four tabs: the pages, the decisions, the graph and the log. A wiki of more
+  than 1500 pages opens by its areas (the first part of each address), the one written last first, and its filter
+  looks through every title and address. **New page**
   writes a page by hand. A curator's goes straight into the wiki. A contributor's goes in as a proposal: in a
   brain that applies changes at once (the default) it is in the wiki at once and waits in the curators' Review
   later; with Ask first it waits in Proposals. Each page keeps its history; a curator can protect it.
-- **Proposals** are changes that are not in the wiki yet. A curator approves them, all or by parts, or returns
+- **To review** holds, in two tabs, everything that waits for a decision. **Proposals** are changes that are not in
+  the wiki yet. A curator approves them, all or by parts, or returns
   them with a comment.
-- **Review later** (curators) holds what agents, and contributors from the web, already changed in a brain that
+- **Review later**, its other tab (curators), holds what agents, and contributors from the web, already changed in a brain that
   applies changes at once. A curator keeps each change or undoes it, whole or by parts. Only a curator's own
-  changes from the web count as reviewed when written. **Kept by an agent** lists what a key you let write to the wiki
+  changes from the web count as reviewed when written. A change of many pages opens with an index: each part says how
+  many lines came and went, folds, and can be marked as seen (`j` and `k` go from part to part, `v` marks one; no key
+  keeps or undoes). In the list you can choose several, or all, and keep them together. **Kept by an agent** lists what a key you let write to the wiki
   kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
-- **Memory use** (curators) shows how much of what agents are shown they use, what misled them, with its links to
+- **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
   repositories linked to the brain, how agents write to the wiki, how long entries last, import and export,
@@ -478,6 +490,9 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   page's own text, status, addresses and links out anyway; the links into it from other pages, and an address another
   page took, stay as they are (the answer lists them), and what came after stays in the history. A comment
   becomes a correction for whoever made the change. A partly undone change still waits until kept.
+- **Several at once.** `POST /v1/brains/:slug/wiki/changes/keep`, for a curator signed in to the web (never a key): `ids`
+  names up to 500 changes, or `until` (the `asOf` of the list), with `since` if the list had it, keeps what waited then,
+  500 at a time. It answers `kept` and `left`; a change somebody decided meanwhile does not count.
 - **An agent that reviews.** A key with the wiki write permission keeps changes on its own with `brain_keep`, or
   `POST /v1/wiki/changes/:id/keep` with `{fingerprint, reason, requestKey?}`:
   - It reads the change first (`brain_changes` with its `id`): the parts and a `fingerprint`. Each part has the
@@ -717,7 +732,8 @@ joined text, so an agent has it only after the rest. On `409 change_changed`, st
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
 every part. On `409 map_changed`, request the first part again. The web loads the complete map
-automatically, including page summaries and tags.
+automatically, including page summaries and tags. With `areas=1` a wiki of more than 1500 pages answers instead with
+its areas, in one short answer: how many pages each has, how many are unreviewed and when it was last written.
 
 ## Connect your agent
 

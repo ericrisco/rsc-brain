@@ -10,7 +10,7 @@ test('"?" opens the list on every screen, signed in or not', async ({ page, cont
     await page.keyboard.press('?')
     const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
     await expect(help).toBeVisible()
-    await expect(help.locator('[data-shortcut]')).toHaveCount(path === '/' ? 4 : 13)
+    await expect(help.locator('[data-shortcut]')).toHaveCount(path === '/' ? 4 : 16)
     await page.keyboard.press('Escape')
     await expect(help).toBeHidden()
   }
@@ -60,7 +60,7 @@ test('each shortcut and its visible control do the same', async ({ page, context
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeHidden()
   await page
-    .locator('.topbar')
+    .locator('.rail')
     .getByRole('button', { name: /Search/ })
     .click()
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible()
@@ -132,7 +132,7 @@ test('each shortcut and its visible control do the same', async ({ page, context
   await page.goto('/b/growth')
   await page
     .getByRole('navigation', { name: 'Sections of this brain' })
-    .getByRole('link', { name: /^Proposals/ })
+    .getByRole('link', { name: /^To review/ })
     .click()
   await expect(page).toHaveURL(/\/b\/growth\/proposals$/)
 })

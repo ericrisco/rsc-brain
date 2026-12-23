@@ -174,7 +174,9 @@ export async function brainOverview(ctx: Ctx, slug: string) {
     `SELECT s.id, s.purpose, s.day, s.ref, s.status, s.opened_at, s.last_activity_at, a.name AS who,
             s.client, se.content AS summary,
             (SELECT count(*)::int FROM entries e WHERE e.session_id = s.id AND e.state = 'active'
-                AND e.type <> 'summary') AS entries
+                AND e.type <> 'summary') AS entries,
+            (SELECT e.title FROM entries e WHERE e.session_id = s.id AND e.state = 'active' AND e.type <> 'summary'
+              ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS headline
        FROM sessions s JOIN accounts a ON a.id = s.account_id
        LEFT JOIN entries se ON se.id = s.summary_entry_id AND se.state = 'active'
       WHERE s.brain_id = $1
@@ -236,6 +238,8 @@ export async function brainOverview(ctx: Ctx, slug: string) {
       status: String(r.status),
       entries: Number(r.entries),
       summary: r.summary == null ? null : String(r.summary).slice(0, SUMMARY_CHARS),
+      // The title of the last thing written in it: what it did, for one nobody closed with a summary.
+      headline: r.headline == null ? null : String(r.headline).slice(0, 200),
       openedAt: (r.opened_at as Date).toISOString(),
       lastActivityAt: (r.last_activity_at as Date).toISOString(),
     })),

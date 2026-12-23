@@ -1640,6 +1640,12 @@ describe('the fixture API', () => {
       'csrf',
     )
     assert.equal(code(await call('GET', '/v1/wiki/changes/chg_nowhere', o)), 'not_found')
+    // Several at once: what was decided does not count, and a key may not.
+    const many = await call('POST', '/v1/brains/growth/wiki/changes/keep', {
+      ...o,
+      body: { ids: ['chg_fx_intros', 'chg_fx_agent'] },
+    })
+    assert.deepEqual(many.body, { kept: 1, left: 0 })
     // The protect switch.
     const on = await call('PUT', '/v1/brains/growth/protection/audience%2Fintros', {
       ...o,

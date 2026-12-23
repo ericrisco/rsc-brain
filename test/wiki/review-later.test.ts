@@ -26,6 +26,7 @@ type Part = {
   address: string
   revisionBefore: number | null
   revisionAfter: number
+  title: string | null
   created: boolean
   dependsOn: number[]
   diff: string
@@ -172,6 +173,7 @@ describe('the «Review later» tray, Keep and parts that wait (spec learning-mem
       [p.part, p.address, p.revisionBefore, p.revisionAfter, p.created, p.state],
       [0, 'alpha', 1, 2, false, 'applied'],
     )
+    assert.equal(p.title, 'Page alpha', 'the page is named, also when its title did not change')
     assert.match(p.diff, /-Text of alpha\./)
     assert.match(p.diff, /\+Alpha, better\./)
     const c = await w.call(writer, 'GET', `/v1/wiki/changes/${first}`)

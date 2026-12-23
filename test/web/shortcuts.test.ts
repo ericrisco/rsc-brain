@@ -69,6 +69,7 @@ describe('keyboard shortcuts', () => {
     }
     assert.deepEqual([...ids].sort(), [
       'approve',
+      'decide',
       'edit',
       'go-decisions',
       'go-home',
@@ -79,8 +80,10 @@ describe('keyboard shortcuts', () => {
       'go-proposals',
       'go-wiki',
       'help',
+      'parts',
       'return',
       'search',
+      'seen',
     ])
   })
 

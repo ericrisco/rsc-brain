@@ -4,11 +4,13 @@
 import type { ComponentChildren } from 'preact'
 import { useLocation } from 'preact-iso'
 import { pageHref } from '../../lib/markdown.ts'
+import { formatNumber } from '../../locale.ts'
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { viewState, writeBlocked } from '../../ui/state.ts'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { type BrainOne, brainResource } from '../Brain.tsx'
+import { brainsResource } from '../Home.tsx'
 
 export { pageHref }
 export const mapHref = (slug: string) => `/b/${encodeURIComponent(slug)}/wiki`
@@ -90,6 +92,91 @@ export function Said({ text, tone = 'ok' }: { text: string | null; tone?: 'ok' |
     <p class={`said ${tone}`} role={tone === 'ok' ? 'status' : 'alert'}>
       {text}
     </p>
+  )
+}
+
+// The tabs of an entry of the side bar that holds several screens (spec web-decidir-brain-factory, B5). The one shown is
+// marked; a count is how much waits there.
+export type Tab = { href: string; label: string; here: boolean; count?: number }
+export function Tabs({ label, items }: { label: string; items: Tab[] }) {
+  if (items.length < 2) return null
+  return (
+    <nav class="tabs" aria-label={label}>
+      {items.map((i) => (
+        <a key={i.href} href={i.href} aria-current={i.here ? 'page' : undefined}>
+          {i.label}
+          {i.count ? (
+            <>
+              {' '}
+              <span class="tag tab-count">{formatNumber(i.count)}</span>
+            </>
+          ) : null}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
+// «To review»: what is not in the wiki yet, and what already is and nobody looked at. The second is the curators'.
+export function ReviewNav({ brain, at }: { brain: BrainOne | undefined; at: 'proposals' | 'changes' }) {
+  if (!brain) return null
+  const base = `/b/${encodeURIComponent(brain.slug)}`
+  // The live numbers of the brains, as the side bar shows them; the brain's own until they come.
+  const stats = brainsResource().data.value?.brains.find((b) => b.slug === brain.slug)?.stats ?? brain.stats
+  const s = T.shell
+  return (
+    <Tabs
+      label={s.review}
+      items={[
+        {
+          href: `${base}/proposals`,
+          label: s.proposals,
+          here: at === 'proposals',
+          count: stats?.pendingProposals ?? 0,
+        },
+        ...(brain.role === 'curator' || at === 'changes'
+          ? [
+              {
+                href: `${base}/review-later`,
+                label: s.reviewLater,
+                here: at === 'changes',
+                count: stats?.pendingReview ?? 0,
+              },
+            ]
+          : []),
+      ]}
+    />
+  )
+}
+
+export function WikiNav({ slug, at }: { slug: string; at: 'pages' | 'decisions' | 'graph' | 'log' }) {
+  const s = T.shell
+  return (
+    <Tabs
+      label={s.wiki}
+      items={[
+        { href: mapHref(slug), label: s.pages, here: at === 'pages' },
+        { href: decisionsHref(slug), label: s.decisions, here: at === 'decisions' },
+        { href: `${mapHref(slug)}/graph`, label: s.graph, here: at === 'graph' },
+        { href: logHref(slug), label: s.log, here: at === 'log' },
+      ]}
+    />
+  )
+}
+
+// Memory use is for curators (spec learning-memory E3); anyone else has the health of the wiki alone.
+export function HealthNav({ brain, at }: { brain: BrainOne | undefined; at: 'wiki' | 'memory' }) {
+  if (brain?.role !== 'curator') return null
+  const base = `/b/${encodeURIComponent(brain.slug)}`
+  const s = T.shell
+  return (
+    <Tabs
+      label={s.health}
+      items={[
+        { href: `${base}/health`, label: s.wiki, here: at === 'wiki' },
+        { href: `${base}/memory`, label: s.memory, here: at === 'memory' },
+      ]}
+    />
   )
 }
 

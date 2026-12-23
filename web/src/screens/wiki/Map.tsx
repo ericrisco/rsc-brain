@@ -2,7 +2,8 @@
 // and open a page. Done when: the person opens the page they want. The map lists every page by type and
 // first part of its address, with its summary and, when it is not current, its status in words (review
 // of PR19: a stale or retired page must be findable too); filters by status (all by default), type, tag
-// and words live in the address. With many pages each group shows a few and opens whole.
+// and words live in the address. With many pages each group shows a few and opens whole; a wiki of thousands
+// opens by its areas (Areas.tsx).
 import { useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
 import { clip } from '../../lib/clip.ts'
@@ -12,7 +13,8 @@ import { T } from '../../text.ts'
 import { SectionHead } from '../../ui/Section.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, ReviewTag, StatusTag, useBrain, useFilters, WikiHead } from './common.tsx'
+import { BigMap } from './Areas.tsx'
+import { pageHref, ReviewTag, StatusTag, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import { mapResource } from './data.ts'
 import { newPageHref, newPageWay } from './NewPage.tsx'
 
@@ -74,7 +76,9 @@ export function WikiMap({ slug }: { slug: string }) {
   const f = useFilters(['q', 'status', 'type', 'tag', 'unreviewed'] as const)
   if (!brain) return gate
   const w = T.wiki
-  const data = r.data.value
+  const answer = r.data.value
+  const big = answer && 'areas' in answer ? answer : null
+  const data = answer && 'groups' in answer ? answer : undefined
   const groups = data ? filterMap(data.groups, f.values) : []
   const state = viewState({
     loading: r.loading.value,
@@ -90,7 +94,8 @@ export function WikiMap({ slug }: { slug: string }) {
   const count = groups.reduce((n, g) => n + g.pages.length, 0)
   return (
     <>
-      <WikiHead title={w.map} lead={data?.intro || w.noIntro}>
+      <WikiHead title={w.map} lead={answer?.intro || w.noIntro}>
+        {big ? <span class="tag">{w.pages(big.count)}</span> : null}
         {data?.count ? <span class="tag">{w.pages(f.active ? count : data.count)}</span> : null}
         {newPageWay(brain) ? (
           <a class="button secondary new-page-link" href={newPageHref(slug)}>
@@ -98,6 +103,7 @@ export function WikiMap({ slug }: { slug: string }) {
           </a>
         ) : null}
       </WikiHead>
+      <WikiNav slug={slug} at="pages" />
       {data?.count ? (
         <search aria-label={w.filters}>
           <form class="filters" onSubmit={(e) => e.preventDefault()}>
@@ -179,7 +185,9 @@ export function WikiMap({ slug }: { slug: string }) {
           </form>
         </search>
       ) : null}
-      {state === 'loading' ? (
+      {big ? (
+        <BigMap slug={slug} data={big} />
+      ) : state === 'loading' ? (
         <Skeleton rows={4} />
       ) : state === 'error' || state === 'offline' || state === 'forbidden' ? (
         r.error.value ? (

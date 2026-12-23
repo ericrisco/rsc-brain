@@ -13,11 +13,13 @@ import {
   type Direction,
   type Filters,
   focusView,
+  groupTitle,
   hit,
   hubs,
   type Item,
   keepInView,
   keyOf,
+  largestOf,
   linksOf,
   type Model,
   modelOf,
@@ -40,7 +42,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { CanvasSkeleton, CommunitiesPanel, hiddenKey, KINDS } from './CanvasChrome.tsx'
-import { useBrain, useFilters, WikiHead } from './common.tsx'
+import { useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import { graphResource, pagesResource } from './data.ts'
 import { GraphList } from './GraphList.tsx'
 import { groupName, Inspector, type Target } from './Inspector.tsx'
@@ -64,7 +66,7 @@ const areaOf = (address: string) => address.split('/', 1)[0] as string
 export function WikiGraph({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
   if (!brain) return gate
-  return <GraphScreen slug={slug} brainName={brain.name} />
+  return <GraphScreen slug={slug} />
 }
 
 const KEYS = [
@@ -102,7 +104,7 @@ const BAND_GAP = 8
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
-function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
+function GraphScreen({ slug }: { slug: string }) {
   const g = T.graph
   const w = T.wiki
   const f = useFilters(KEYS)
@@ -114,7 +116,11 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
   const r = graphResource(slug, group, {}, loose)
   useFresh(r)
   const data = r.data.value
-  const model = useMemo(() => (data ? modelOf(data) : null), [data])
+  // Every group; the picture of a huge wiki draws the largest ones, unless something is looked for in it.
+  const whole = useMemo(() => (data ? modelOf(data) : null), [data])
+  const some = v.view !== 'list' && !v.focus && !filtering
+  const model = useMemo(() => (data && some ? modelOf(largestOf(data)) : whole), [data, whole, some])
+  const left = (whole?.items.length ?? 0) - (model?.items.length ?? 0)
   // The server's answer under the filters: by groups, how many pages each group has; in one group (or the
   // gathered pages), which pages have a link of the kind asked for (links out of a group carry no kind here).
   const counted =
@@ -218,7 +224,7 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
     () =>
       model
         ? communitiesOf(model, (it) =>
-            it.kind === 'page' ? it.title : it.loose ? g.otherPages(it.prefix) : it.prefix,
+            it.kind === 'page' ? it.title : it.loose ? g.otherPages(it.prefix) : groupTitle(it),
           )
         : null,
     [model],
@@ -283,15 +289,15 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
     // pages gathered at this level); outside the group open, its own area.
     let sub = group
     let gathered = loose
-    if (model?.mode === 'groups' && !model.index.has(`p:${address}`)) {
-      const inside = model.items.find(
+    if (whole?.mode === 'groups' && !whole.index.has(`p:${address}`)) {
+      const inside = whole.items.find(
         (it) =>
           it.kind === 'group' && !it.loose && (address === it.prefix || address.startsWith(`${it.prefix}/`)),
       )
       if (inside?.kind === 'group') {
         sub = inside.prefix
         gathered = false
-      } else if (model.items.some((it) => it.kind === 'group' && it.loose)) gathered = true
+      } else if (whole.items.some((it) => it.kind === 'group' && it.loose)) gathered = true
     } else if (group && address !== group && !address.startsWith(`${group}/`)) {
       sub = areaOf(address)
       gathered = false
@@ -530,7 +536,7 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
             {[...vis.focused.hiddenVia]
               .map((i) => {
                 const it = model?.items[i]
-                return g.viaHidden(it?.kind === 'page' ? short(it.title) : (it?.prefix ?? ''))
+                return g.viaHidden(it?.kind === 'page' ? short(it.title) : it ? groupTitle(it) : '')
               })
               .join('; ')}
           </p>
@@ -577,7 +583,18 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
   const notes = (
     <>
       {byGroups && !list && !focusItem ? (
-        <p class="graph-note">{group ? g.nested(group, model?.total ?? 0) : g.huge(model?.total ?? 0)}</p>
+        <p class="graph-note">
+          {left > 0
+            ? g.largest(model?.items.length ?? 0, whole?.items.length ?? 0)
+            : group
+              ? g.nested(group, model?.total ?? 0)
+              : g.huge(model?.total ?? 0)}{' '}
+          {left > 0 ? (
+            <button type="button" class="linkish" onClick={() => setView('list')}>
+              {g.seeAllGroups}
+            </button>
+          ) : null}
+        </p>
       ) : null}
       {loose && !focusItem ? <p class="graph-note">{g.otherPagesNote(group, model?.total ?? 0)}</p> : null}
     </>
@@ -586,6 +603,7 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
   const head = list ? (
     <>
       <WikiHead title={g.title} lead={g.lead} />
+      <WikiNav slug={slug} at="graph" />
       <div class="graph-bar">
         <div class="graph-center in-page">
           {viewsToggle}
@@ -604,11 +622,8 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
       {/* The strip along the top of the canvas: its name and what it is about, and how much it holds;
           Graph | List, the filters and the inspector's switch sit in it. */}
       <div class="graph-strip sec-head">
-        <h1 class="title sec-title">{g.title}</h1>
-        <span class="sec-about">
-          <span aria-hidden="true">· </span>
-          {g.stripAbout(brainName)}
-        </span>
+        <h1 class="title sec-title sr-only">{g.title}</h1>
+        <WikiNav slug={slug} at="graph" />
         {vis && model ? <span class="sec-meta">{g.stripMeta(vis.pages, linksDrawn)}</span> : null}
       </div>
       <div class="graph-left">
@@ -822,17 +837,25 @@ function sceneOf(model: Model, colour: Uint8Array): Scene {
   }
 }
 
-// The names the picture may write: the most linked items first (those with a link at least), at most 400.
+// The names the picture may write: the largest groups and the most linked pages first, at most 400.
 function namesOf(model: Model): { labelOf: Uint32Array; labelText: string[] } {
   const order: number[] = []
-  for (let i = 0; i < model.items.length; i++) if ((model.degree[i] as number) > 0) order.push(i)
-  order.sort((a, b) => (model.degree[b] as number) - (model.degree[a] as number) || a - b)
+  // A group has a name whatever its links: without it, it is only a circle. The largest ones first.
+  const weight = (i: number) => {
+    const it = model.items[i] as Item
+    return it.kind === 'group' ? it.count : (model.degree[i] as number)
+  }
+  for (let i = 0; i < model.items.length; i++)
+    if (model.items[i]?.kind === 'group' || (model.degree[i] as number) > 0) order.push(i)
+  order.sort((a, b) => weight(b) - weight(a) || a - b)
   const top = order.slice(0, 400)
   return {
     labelOf: Uint32Array.from(top),
     labelText: top.map((i) => {
       const it = model.items[i] as Item
-      return shortName(it.kind === 'page' ? it.title : (it.prefix.split('/').at(-1) ?? it.prefix))
+      return shortName(
+        it.kind === 'page' ? it.title : it.loose ? T.graph.otherPages(it.prefix) : groupName(it),
+      )
     }),
   }
 }

@@ -22,10 +22,10 @@ export const reviewedByAgentSql = (p: string) =>
 export const agentNameSql = (account: string, key: string) =>
   `CASE WHEN ${account}.kind = 'service' THEN ${account}.name ELSE ${key} END`
 
-// Works out again what agents reviewed of the pages a change touched, once it is kept (by an agent or by a person).
+// Works out again what agents reviewed of the pages a change (or several) touched, once it is kept (by an agent or by a person).
 // A page counts up to the last revision an agent kept with nothing still awaiting under it: a change that waits keeps
 // the page unreviewed, so an agent cannot cover its own change by keeping somebody else's on top of it.
-export async function markAgentReviewed(db: Db, changeId: string): Promise<void> {
+export async function markAgentReviewed(db: Db, changes: string | string[]): Promise<void> {
   await db.query(
     `UPDATE pages p SET agent_reviewed_revision = v.revision_after, agent_reviewed_by = v.agent_reviewed_by,
             agent_reviewed_key = v.agent_reviewed_key, agent_reviewed_reason = v.agent_reviewed_reason,
@@ -37,14 +37,14 @@ export async function markAgentReviewed(db: Db, changeId: string): Promise<void>
            JOIN pages q ON q.id = t.page_id
            JOIN wiki_change_parts x ON x.page_id = q.id AND x.state = 'applied'
            JOIN wiki_changes c ON c.id = x.change_id AND c.state = 'kept_by_agent'
-          WHERE t.change_id = $1 AND x.revision_after > q.reviewed_revision
+          WHERE t.change_id = ANY($1) AND x.revision_after > q.reviewed_revision
             AND NOT EXISTS (
               SELECT 1 FROM wiki_change_parts y JOIN wiki_changes w ON w.id = y.change_id
                WHERE y.page_id = q.id AND y.state = 'applied' AND w.state = ANY($2)
                  AND y.revision_after > q.reviewed_revision AND y.revision_after < x.revision_after)
           ORDER BY x.page_id, x.revision_after DESC) v
       WHERE p.id = v.page_id AND v.revision_after >= p.agent_reviewed_revision`,
-    [changeId, [...AWAITING]],
+    [Array.isArray(changes) ? changes : [changes], [...AWAITING]],
   )
 }
 

@@ -94,6 +94,15 @@ test.describe('the map', () => {
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
+    // The whole map, as a wiki of up to 1500 pages (or a server that knows no areas) answers.
+    await page.route('**/v1/brains/growth/wiki/map*', (r) =>
+      r.continue({
+        url: r
+          .request()
+          .url()
+          .replace(/&?areas=1/, ''),
+      }),
+    )
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/b/growth/wiki')
     const first = page.getByRole('button', { name: /^Show all \d+$/ }).first()
@@ -741,6 +750,10 @@ test.describe('decisions', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
+      .getByRole('link', { name: 'Wiki' })
+      .click()
+    await page
+      .getByRole('navigation', { name: 'Wiki', exact: true })
       .getByRole('link', { name: 'Decisions' })
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Decisions' })).toBeFocused()
@@ -792,6 +805,10 @@ test.describe('the log', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
+      .getByRole('link', { name: 'Wiki' })
+      .click()
+    await page
+      .getByRole('navigation', { name: 'Wiki', exact: true })
       .getByRole('link', { name: 'Log' })
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Log' })).toBeFocused()

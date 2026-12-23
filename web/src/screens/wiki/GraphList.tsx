@@ -6,7 +6,7 @@
 // drawn by groups, a table of the groups to open one by one.
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
-import { countKey, type Filters, keyOf, linksOf, type Model } from '../../graph/model.ts'
+import { countKey, type Filters, groupTitle, keyOf, linksOf, type Model } from '../../graph/model.ts'
 import { clip, LONG_TITLE, short } from '../../lib/clip.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
@@ -177,8 +177,9 @@ function GroupsTable({
             const name = groupName(it, n)
             return (
               <tr key={countKey(it)} aria-current={selected === keyOf(it) ? 'true' : undefined}>
-                <th scope="row" class={it.loose ? undefined : 'mono'}>
+                <th scope="row" class={it.loose || it.title ? undefined : 'mono'}>
                   {name}
+                  {it.title ? <span class="meta mono group-address">{it.prefix}</span> : null}
                 </th>
                 <td class="num">{formatNumber(n)}</td>
                 <td>
@@ -239,7 +240,7 @@ function FocusTable({
   if (centre?.kind !== 'page') return null
   const name = (i: number) => {
     const it = model.items[i]
-    return it?.kind === 'page' ? short(it.title) : (it?.prefix ?? '')
+    return it?.kind === 'page' ? short(it.title) : it ? groupTitle(it) : ''
   }
   // How each neighbour is linked with the page in focus: "Caching → mentions → Research overview".
   const direct = new Map<number, string[]>()
@@ -285,8 +286,8 @@ function FocusTable({
             if (it.kind === 'group')
               return (
                 <tr key={`g:${it.prefix}`}>
-                  <th scope="row" class="mono">
-                    {it.prefix}
+                  <th scope="row" class={it.title ? undefined : 'mono'}>
+                    {groupTitle(it)}
                   </th>
                   <td>—</td>
                   <td>{g.col.group}</td>

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import {
   aboutOf,
   byline,
+  byRun,
   conflictActions,
   correctionAbout,
   dayOf,
@@ -19,7 +20,9 @@ import {
   relationWords,
   sessionLabel,
   sessionQuery,
+  sessionWhat,
   statusWord,
+  stepOf,
   withoutSummaryNote,
 } from '../../web/src/lib/journal.ts'
 import { plainText } from '../../web/src/lib/markdown.ts'
@@ -360,5 +363,53 @@ describe('sessions the web or a key opened by writing (e2e finding 6)', () => {
     assert.match(withoutSummaryNote(implicit, 'still open', 'closed'), /no summary is expected/)
     assert.equal(withoutSummaryNote({ status: 'open', day: null }, 'still open', 'closed'), 'still open')
     assert.equal(withoutSummaryNote({ status: 'closed', day: null }, 'still open', 'closed'), 'closed')
+  })
+})
+
+describe('a session by what it did (spec web-decidir-brain-factory, B6)', () => {
+  const run = { purpose: 'Implementer of the store', day: null, ref: 'run r_1, step 3' }
+  it('a run names every session by its role: it goes by the last thing it wrote, the role after it', () => {
+    assert.deepEqual(sessionWhat({ ...run, headline: 'The cart keeps its **total**' }), {
+      title: 'The cart keeps its total',
+      as: 'Implementer of the store',
+    })
+    assert.deepEqual(sessionWhat({ ...run, headline: null }), { title: 'Implementer of the store', as: null })
+  })
+  it('what a person or an agent called it stays; one with no name goes by what it wrote', () => {
+    const named = { purpose: 'Fix the emails', day: null, ref: null, headline: 'Sent twice' }
+    assert.deepEqual(sessionWhat(named), { title: 'Fix the emails', as: null })
+    assert.deepEqual(sessionWhat({ ...named, purpose: '' }), { title: 'Sent twice', as: null })
+    assert.deepEqual(sessionWhat({ ...named, purpose: '', day: '2026-10-29', client: 'Codex' }), {
+      title: 'Sent twice',
+      as: null,
+    })
+    const mention = { ...named, ref: 'repo web, branch emails, run r_0b' }
+    assert.equal(sessionWhat(mention).title, 'Fix the emails', 'a reference that mentions a run is no run')
+    const web = { purpose: '', day: '2026-10-29', client: 'web', author: eric, ref: null, headline: 'x' }
+    assert.equal(sessionWhat(web).title, 'Web edits · Eric')
+    assert.ok(sessionWhat({ ...named, purpose: '', headline: 'word '.repeat(60) }).title.length <= 90)
+  })
+  it('the sessions of a run that follow each other go together; the others stay alone and in order', () => {
+    const s = (id: string, ref: string | null) => ({ id, ref })
+    const list = [
+      s('a', 'run r_1, step 2'),
+      s('b', 'run r_1 step 1'),
+      s('c', null),
+      s('d', 'run r_1'),
+      s('e', 'x'),
+    ]
+    assert.deepEqual(
+      byRun(list).map((g) => [g.run, g.items.map((i) => i.id).join('')]),
+      [
+        ['r_1', 'ab'],
+        [null, 'c'],
+        ['r_1', 'd'],
+        [null, 'e'],
+      ],
+    )
+    assert.deepEqual(
+      [stepOf('run r_1, step 3'), stepOf('run r_1 step 2'), stepOf('issue 4'), stepOf(null)],
+      ['3', '2', null, null],
+    )
   })
 })

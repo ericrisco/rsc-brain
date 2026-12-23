@@ -136,9 +136,11 @@ test.describe('U4: the setup form', () => {
     })
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Set up rsc-brain' })).toBeVisible()
-    const top = await page.getByLabel('Name of this installation').boundingBox()
-    await page.getByRole('button', { name: 'Set up and sign in' }).click()
     const name = page.getByLabel('Name of this installation')
+    // Where it is in the page, whatever the page scrolled to reach the button.
+    const topOf = () => name.evaluate((e) => Math.round(e.getBoundingClientRect().top + window.scrollY))
+    const top = await topOf()
+    await page.getByRole('button', { name: 'Set up and sign in' }).click()
     await expect(name).toBeFocused()
     await expect(name).toHaveAttribute('aria-invalid', 'true')
     await expect(name).toHaveAccessibleDescription(/Enter a name for this installation\./)
@@ -149,7 +151,7 @@ test.describe('U4: the setup form', () => {
     )
     // No banner pushes the form down.
     await expect(page.getByRole('alert')).toHaveCount(0)
-    expect((await name.boundingBox())?.y).toBe(top?.y)
+    expect(await topOf()).toBe(top)
     await name.fill('rsc-brain')
     await page.getByLabel('Your name').fill('Eric')
     await page.getByLabel('Your email').fill('eric@')
