@@ -104,6 +104,42 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
       return () => purge(a, named, named.length)
     }))
 
+  it('as many labels with a start of the name that a cut left, of the page and of another that was written as often', () =>
+    grows('cut copies', async (n) => {
+      const a = await page(n, { body: `'Ana Secreta ' || i` })
+      const brain = '(SELECT id FROM brains WHERE slug = $1)'
+      await w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, revision, created_at, updated_at)
+         VALUES ('pg_other_' || $1, ${brain}, 'page/two', 'topic', 'Ana Seca', 'S.', 'B.', 'current', $2, now(), now())`,
+        [a, n],
+      )
+      await w.db.query(
+        `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, kind, author_id,
+           credential_id, created_at)
+         SELECT 'pg_other_' || $1, i, 'page/two', 'topic', 'Ana Seca ' || i, 'S.', 'B.', '{}', 'current', 'import', $2,
+                'crd_import', now() FROM generate_series(1, $3::int) i`,
+        [a, boss, n],
+      )
+      await w.db.query(
+        `INSERT INTO events (at, brain_id, account_id, kind, target_id, label)
+         SELECT now(), b.id, $2, 'wiki.changed', p.id, i || ': Ana Sec…'
+           FROM generate_series(1, $3::int) i, brains b JOIN pages p ON p.brain_id = b.id WHERE b.slug = $1`,
+        [a, boss, n],
+      )
+      return async () => {
+        await purge(a, [1], 1)
+        const left = await w.db.query(
+          "SELECT p.address, count(*)::int AS n FROM events e JOIN pages p ON p.id = e.target_id WHERE p.brain_id = (SELECT id FROM brains WHERE slug = $1) AND e.label LIKE '%Ana Sec…' GROUP BY 1",
+          [a],
+        )
+        // Those of the other page say how that one begins.
+        assert.deepEqual(
+          left.map((r) => ({ ...r })),
+          [{ address: 'page/two', n }],
+        )
+      }
+    }))
+
   // What the database does is counted by the rows it reads for it, of every table, inside one transaction.
   const rowsRead = async (db: Db, work: () => Promise<unknown>) => {
     const read = async () =>

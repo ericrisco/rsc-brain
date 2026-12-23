@@ -26,6 +26,9 @@ forward.
 - **`brain_pages`: list and count.** A new tool, and `GET /v1/brains/:slug/wiki/list`: every page that meets some
   filters, with the exact total and by parts. A search gives only the best matches. The filter by words of the list of
   pages and of the graph no longer minds accents nor the kind of apostrophe.
+- **A purge of wiki text takes away the copies of it that were cut too**: the name of a proposal, a line of the log or a
+  label of the activity that keeps only the start of what is purged. Purge it again with the same text to finish what an
+  earlier version left.
 - **A page's title holds up to 700 characters** (200 before), as the titles of rules need. The page shows it whole; lists,
   the map, the graph, the results of a search and what links to it show its start, and the whole of it on hover. In a
   search its first 200 characters count as a title and the rest as text. The titles of entries, and what a proposal is

@@ -14,7 +14,8 @@ import { lockMeaning } from '../meaning.ts'
 import type { Text } from '../quotes.ts'
 import { changesOfProposal, logOfProposal } from './chain.ts'
 import { taughtBy } from './changes.ts'
-import { mentionsOf, type Source } from './model.ts'
+import { Cuts, type Span } from './cuts.ts'
+import { mentionsOf, type Source, WIKI_LIMITS } from './model.ts'
 import { pageNotFound } from './pages.ts'
 import { webOnly } from './review.ts'
 import { purgeTurn } from './turn.ts'
@@ -43,18 +44,30 @@ async function scrubOp(db: Db, proposalId: unknown, index: unknown): Promise<voi
 // Where wiki text of a brain lives, for the scrub: each table with its text, text-array and JSON columns.
 // Where text of a brain's wiki lives, for the scrub: each table, its free-text columns with their
 // stored limit, its text-array columns, and its JSON columns (only their free-text keys are touched).
+// `cut`: how long a text of a column is when something cut it to fit (a label, a line of the log, an import, a purge of
+// an older version). `owner`: the columns that say which page or proposal the row is of or about.
+// What is copied comes before its copies.
 type Target = {
   table: string
   scope: string
   text: Record<string, number | null>
+  cut?: Record<string, number[]>
+  names?: string[] // the columns that say what was done and then, after «: », the name of a proposal
+  owner?: string[]
   arrays: string[]
   json: string[]
 }
+// What the name of a proposal holds: whoever sends one cuts it to that.
+const NAME = WIKI_LIMITS.proposal
+// Where the name of a proposal, or the title, the summary or the reason of a page, was cut to fit.
+const FILLED = [NAME, 260, 400, 500, 900, 2600, 5200]
 const TARGETS: Target[] = [
   {
     table: 'pages',
     scope: 'brain_id = $1',
     text: { title: 900, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
+    cut: { title: [260, 900], summary: [400], body: [120_000], agent_reviewed_reason: [2000, 2600] },
+    owner: ['id'],
     arrays: ['tags'],
     json: [],
   },
@@ -62,6 +75,8 @@ const TARGETS: Target[] = [
     table: 'page_revisions',
     scope: 'page_id IN (SELECT id FROM pages WHERE brain_id = $1)',
     text: { title: null, summary: null, body: null, note: null, purged_reason: null, reason: 5200 },
+    cut: { reason: [500, 5200] },
+    owner: ['page_id'],
     arrays: ['tags'],
     json: ['sources'],
   },
@@ -69,13 +84,8 @@ const TARGETS: Target[] = [
     table: 'page_sources',
     scope: 'page_id IN (SELECT id FROM pages WHERE brain_id = $1)',
     text: { url: 2000, title: 300 },
-    arrays: [],
-    json: [],
-  },
-  {
-    table: 'proposals',
-    scope: 'brain_id = $1',
-    text: { title: 260, reason: 2600, comment: null, agent: null, last_error: null, purged_reason: null },
+    cut: { url: [2000], title: [300] },
+    owner: ['page_id'],
     arrays: [],
     json: [],
   },
@@ -83,15 +93,36 @@ const TARGETS: Target[] = [
     table: 'proposal_ops',
     scope: 'proposal_id IN (SELECT id FROM proposals WHERE brain_id = $1)',
     text: {},
+    owner: ['proposal_id'],
     arrays: [],
     json: ['op'],
   },
-  { table: 'wiki_log', scope: 'brain_id = $1', text: { summary: 500, reason: 5200 }, arrays: [], json: [] },
+  {
+    table: 'proposals',
+    scope: 'brain_id = $1',
+    text: { title: 260, reason: 2600, comment: null, agent: null, last_error: null, purged_reason: null },
+    cut: { title: [NAME, 260], reason: [2600], agent: [80] },
+    owner: ['id'],
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_log',
+    scope: 'brain_id = $1',
+    text: { summary: 500, reason: 5200 },
+    cut: { summary: [500], reason: [5200] },
+    names: ['summary'],
+    owner: ['proposal_id', 'pages'],
+    arrays: [],
+    json: [],
+  },
   // The comment of an undo (spec learning-memory A2; plan §8.3 H4), and why an agent kept the change.
   {
     table: 'wiki_changes',
     scope: 'brain_id = $1',
     text: { comment: 5200, agent_reviewed_reason: 2600 },
+    cut: { comment: [5200], agent_reviewed_reason: [2600] },
+    owner: ['proposal_id'],
     arrays: [],
     json: [],
   },
@@ -99,12 +130,23 @@ const TARGETS: Target[] = [
     table: 'wiki_settings',
     scope: 'brain_id = $1',
     text: { guide: 20_000, map_intro: 4000, usage_note: 2000 },
+    cut: { guide: [20_000], map_intro: [4000], usage_note: [2000] },
     arrays: [],
     json: [],
   },
-  { table: 'events', scope: 'brain_id = $1', text: { label: null, query: null }, arrays: [], json: [] },
+  {
+    table: 'events',
+    scope: 'brain_id = $1',
+    text: { label: null, query: null },
+    cut: { label: [200], query: [1000] },
+    names: ['label'],
+    owner: ['target_id'],
+    arrays: [],
+    json: [],
+  },
   { table: 'trail', scope: 'brain_id = $1', text: { query: null }, arrays: [], json: [] },
 ]
+const NOTE_CUT = [500]
 const MARK = '[purged]'
 // Inside JSON (operations, revision sources) only these keys hold free text; the rest (op, address,
 // type, kind, to, from, entryId…) is structure and is never touched.
@@ -121,11 +163,243 @@ const pattern = (texts: string[]) =>
   )
 
 type Hits = Map<string, number>
-// Each match goes to the text it is: tested with that text's own pattern, the way the scrub matched it.
-const count = (hits: Hits, found: RegExpMatchArray | null, needles: string[]) => {
-  for (const m of found ?? []) {
-    const k = needles.find((n) => new RegExp(`^${pattern([n]).source}$`, 'iu').test(m)) ?? m
-    hits.set(k, (hits.get(k) ?? 0) + 1)
+const same = (t: string) => t.normalize('NFC').toLowerCase()
+
+// What a purge knows while it goes through a brain.
+class Scrub {
+  readonly hits: Hits = new Map()
+  // The texts found only by a start of them that a cut left.
+  readonly cutHits: Hits = new Map()
+  private readonly cuts: Cuts
+  private readonly known: Map<string, number>
+  // Pages and proposals where one of the texts stood whole: what is cut in what is said of them is of it.
+  private readonly touched = new Set<string>()
+  private readonly owned = new Map<string, number[]>()
+  private addresses: Map<string, string[]> | null = null
+  private readonly re: RegExp
+  private readonly needles: string[]
+  private readonly brainId: string
+
+  constructor(re: RegExp, needles: string[], brainId: string) {
+    this.re = re
+    this.needles = needles
+    this.brainId = brainId
+    this.cuts = new Cuts(needles)
+    this.known = new Map(needles.map((n, i) => [same(n), i]))
+  }
+
+  // Each match goes to the text it is: tested with that text's own pattern, the way the scrub matched it.
+  private which(found: string): number {
+    const key = same(found)
+    let i = this.known.get(key)
+    if (i === undefined) {
+      i = this.needles.findIndex((n) => new RegExp(`^${pattern([n]).source}$`, 'iu').test(found))
+      this.known.set(key, i)
+    }
+    return i
+  }
+
+  // Reads what the copies were made of, before anything is taken away.
+  async learn(db: Db): Promise<void> {
+    for (const t of TARGETS.slice(0, SOURCES))
+      await eachRow(db, t, this.brainId, async (r) => {
+        for (const v of strings(t, r)) {
+          const n = v.normalize('NFC')
+          for (const m of n.matchAll(this.re)) {
+            this.cuts.learn(n, m.index, this.which(m[0]))
+            for (const c of t.owner ?? []) this.touched.add(String(r[c]))
+          }
+        }
+      })
+  }
+
+  // The pages and proposals a row is of or about, by id.
+  private async ownersOf(db: Db, t: Target, r: Row): Promise<string[]> {
+    const out: string[] = []
+    for (const c of t.owner ?? []) {
+      if (!Array.isArray(r[c])) {
+        if (r[c] != null) out.push(String(r[c]))
+        continue
+      }
+      if (!this.addresses) {
+        this.addresses = new Map()
+        for (const a of await db.query('SELECT address, page_id FROM page_addresses WHERE brain_id = $1', [
+          this.brainId,
+        ]))
+          this.addresses.set(String(a.address), [
+            ...(this.addresses.get(String(a.address)) ?? []),
+            String(a.page_id),
+          ])
+      }
+      for (const a of r[c] as string[]) out.push(...(this.addresses.get(a) ?? []))
+    }
+    return out
+  }
+
+  // How much of the start of each text is said, and goes on after, by what none of them stood whole in: the copy that was
+  // cut there may be of that, so it is left as it is. Null: it is not of somebody else.
+  private async ofOthers(db: Db, t: Target, r: Row): Promise<number[] | null> {
+    const owners = await this.ownersOf(db, t, r)
+    if (owners.some((o) => this.touched.has(o))) return null
+    const most = this.needles.map(() => 0)
+    for (const o of owners) {
+      let own = this.owned.get(o)
+      if (!own) {
+        const rows = o.startsWith('prp_')
+          ? await db.query(
+              `SELECT jsonb_build_array(title, reason) AS v FROM proposals WHERE id = $1
+               UNION ALL SELECT op FROM proposal_ops WHERE proposal_id = $1`,
+              [o],
+            )
+          : await db.query(
+              `SELECT jsonb_build_array(title, summary) AS v FROM pages WHERE id = $1
+               UNION SELECT jsonb_build_array(title, summary, reason) FROM page_revisions WHERE page_id = $1`,
+              [o],
+            )
+        own = this.cuts.own(
+          rows.flatMap((x) => freeStrings(x.v, Array.isArray(x.v))),
+          FILLED,
+        )
+        this.owned.set(o, own)
+      }
+      for (const [i, n] of own.entries()) most[i] = Math.max(most[i] as number, n)
+    }
+    return most
+  }
+
+  // A text without what must go: whole, or a start of it a cut left. `cut`: the lengths that say it was cut to fit;
+  // `limit`: the most its column holds.
+  private one(
+    v: string,
+    others: number[] | null,
+    cut: number[] = [],
+    limit: number | null = null,
+    names = false,
+  ): string {
+    const fills = (t: string) =>
+      cut.includes(t.length) || (names && t.length > NAME + 2 && t.slice(-NAME - 2, -NAME) === ': ')
+    let text = v
+    // What is left is looked at again: what was put in may have made it be cut somewhere else.
+    for (let again = true; again; ) {
+      const n = text.normalize('NFC')
+      const full = fills(text)
+      const spans: Span[] = [...n.matchAll(this.re)].map((m) => ({
+        from: m.index,
+        to: m.index + m[0].length,
+        needle: this.which(m[0]),
+        letters: 0,
+      }))
+      const starts = this.cuts
+        .find(n, full, spans)
+        .filter((s) => !others || (others[s.needle] as number) < s.letters)
+      if (spans.length + starts.length === 0) return text
+      for (const [found, hits] of [
+        [spans, this.hits],
+        [starts, this.cutHits],
+      ] as const)
+        for (const s of found) {
+          const k = this.needles[s.needle] as string
+          hits.set(k, (hits.get(k) ?? 0) + 1)
+        }
+      let out = ''
+      let at = 0
+      for (const s of [...spans, ...starts].sort((a, b) => a.from - b.from)) {
+        out += n.slice(at, s.from) + MARK
+        at = s.to
+      }
+      out += n.slice(at)
+      again = limit !== null && out.length > limit
+      if (again) out = out.slice(0, limit as number)
+      // It no longer fills its column, and it is still cut there: a later purge has to know.
+      else if (full && at < n.length && !fills(out) && !out.endsWith('…')) out += '…'
+      again ||= fills(out)
+      text = out
+    }
+    return text
+  }
+
+  private value(v: unknown, free: boolean, others: number[] | null): unknown {
+    if (typeof v === 'string') return free ? this.one(v, others) : v
+    if (Array.isArray(v)) return v.map((x) => this.value(x, free, others))
+    if (v && typeof v === 'object')
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.value(x, FREE.has(k), others)]))
+    return v
+  }
+
+  // The columns of a row that change, as they are left.
+  async row(db: Db, t: Target, r: Row): Promise<Map<string, unknown>> {
+    const count = () => [...this.hits.values(), ...this.cutHits.values()].reduce((a, b) => a + b, 0)
+    const read = (others: number[] | null) => {
+      const out = new Map<string, unknown>()
+      for (const c of columnsOf(t)) {
+        const was = count()
+        const v =
+          typeof r[c] === 'string' && c in t.text
+            ? this.one(r[c] as string, others, t.cut?.[c], t.text[c], t.names?.includes(c))
+            : this.value(r[c], !t.json.includes(c), others)
+        if (count() > was) out.set(c, v)
+      }
+      return out
+    }
+    const kept = [new Map(this.hits), new Map(this.cutHits)] as const
+    const starts = () => [...this.cutHits.values()].reduce((a, b) => a + b, 0)
+    const before = starts()
+    const out = read(null)
+    if (starts() === before) return out
+    // Some start of a text was found: is it of what this row is about, or of what somebody else wrote?
+    const others = await this.ofOthers(db, t, r)
+    if (!others) return out
+    for (const [i, to] of [this.hits, this.cutHits].entries()) {
+      to.clear()
+      for (const [k, n] of kept[i as 0 | 1]) to.set(k, n)
+    }
+    return read(others)
+  }
+
+  // Whether a note holds any of it.
+  async note(db: Db, r: Row): Promise<boolean> {
+    const t: Target = {
+      table: 'evidence',
+      scope: '',
+      text: { note: null },
+      cut: { note: NOTE_CUT },
+      owner: ['item_id'],
+      arrays: [],
+      json: [],
+    }
+    return (await this.row(db, t, r)).size > 0
+  }
+}
+
+const columnsOf = (t: Target) => [...Object.keys(t.text), ...t.arrays, ...t.json]
+// The tables whose texts are copied into the others: the first of TARGETS.
+const SOURCES = 5
+
+// Every free-text string inside a value.
+function freeStrings(v: unknown, free: boolean): string[] {
+  if (typeof v === 'string') return free ? [v] : []
+  if (Array.isArray(v)) return v.flatMap((x) => freeStrings(x, free))
+  if (v && typeof v === 'object') return Object.entries(v).flatMap(([k, x]) => freeStrings(x, FREE.has(k)))
+  return []
+}
+const strings = (t: Target, r: Row) => columnsOf(t).flatMap((c) => freeStrings(r[c], !t.json.includes(c)))
+
+// Every row of a table in this brain, in batches.
+async function eachRow(db: Db, t: Target, brainId: string, run: (r: Row) => Promise<void>): Promise<void> {
+  const cols = [
+    ...new Set([...columnsOf(t), ...(t.owner ?? []), ...(t.table === 'page_sources' ? ['page_id'] : [])]),
+  ]
+  let after = '(0,0)'
+  for (;;) {
+    const rows = await db.query(
+      `SELECT ctid::text AS _at, ${cols.join(', ')} FROM ${t.table}
+        WHERE ${t.scope} AND ctid > $2::tid ORDER BY ctid LIMIT 500`,
+      [brainId, after],
+    )
+    if (rows.length === 0) break
+    after = String(rows.at(-1)?._at)
+    for (const r of rows) await run(r)
+    if (rows.length < 500) break
   }
 }
 
@@ -153,104 +427,47 @@ function inStructure(v: unknown, re: RegExp, isAddress = false): string | null {
   return null
 }
 
-// Every free-text string inside a value, replaced where it holds a purged text (NFC-normalized).
-function scrubbed(v: unknown, re: RegExp, hits: Hits, needles: string[], free = true): unknown {
-  if (typeof v === 'string') {
-    if (!free) return v
-    const n = v.normalize('NFC')
-    const found = n.match(re)
-    if (!found) return v
-    count(hits, found, needles)
-    return n.replace(re, MARK)
-  }
-  if (Array.isArray(v)) return v.map((x) => scrubbed(x, re, hits, needles, free))
-  if (v && typeof v === 'object') {
-    return Object.fromEntries(
-      Object.entries(v).map(([k, x]) => [k, scrubbed(x, re, hits, needles, FREE.has(k))]),
-    )
-  }
-  return v
-}
-
 // Scrubs (or only counts, when `dry`) every copy of the purged texts in a brain's wiki, in batches.
-async function scrubWiki(
-  db: Db,
-  brainId: string,
-  re: RegExp,
-  needles: string[],
-  dry: boolean,
-): Promise<Hits> {
-  const total: Hits = new Map()
+async function scrubWiki(db: Db, brainId: string, scrub: Scrub, dry: boolean): Promise<void> {
+  scrub.hits.clear()
+  scrub.cutHits.clear()
   // A vector of meaning is computed from the text: the brain's vectors go and are computed again from
   // what is left (spec B3).
   if (!dry) {
     await lockMeaning(db, brainId)
     await db.query('DELETE FROM meaning_vectors WHERE brain_id = $1', [brainId])
   }
-  for (const t of TARGETS) {
-    const cols = [...Object.keys(t.text), ...t.arrays, ...t.json]
-    let after = '(0,0)'
-    for (;;) {
-      const rows = await db.query(
-        `SELECT ctid::text AS _at, ${cols.join(', ')}${t.table === 'page_sources' ? ', page_id' : ''} FROM ${t.table}
-          WHERE ${t.scope} AND ctid > $2::tid ORDER BY ctid LIMIT 500`,
-        [brainId, after],
-      )
-      if (rows.length === 0) break
-      after = String(rows.at(-1)?._at)
-      for (const r of rows) {
-        const sets: string[] = []
-        const values: unknown[] = []
-        for (const c of cols) {
-          const hits: Hits = new Map()
-          let out = t.json.includes(c)
-            ? scrubbed(r[c], re, hits, needles, false)
-            : scrubbed(r[c], re, hits, needles)
-          if (hits.size === 0) continue
-          for (const [k, n] of hits) total.set(k, (total.get(k) ?? 0) + n)
-          // What is stored must still fit the column.
-          const limit = t.text[c]
-          if (typeof out === 'string' && typeof limit === 'number' && out.length > limit)
-            out = out.slice(0, limit)
-          values.push(t.json.includes(c) ? JSON.stringify(out) : out)
-          sets.push(`${c} = $${values.length + 1}`)
-        }
-        if (dry || sets.length === 0) continue
-        if (t.table === 'page_sources' && cols.includes('url')) {
-          const i = sets.findIndex((x) => x.startsWith('url = '))
-          const url = i === -1 ? null : values[i]
-          // Two sources that become the same address are one source.
-          if (
-            url !== null &&
-            (await db.one('SELECT 1 FROM page_sources WHERE page_id = $1 AND url = $2', [r.page_id, url]))
-          ) {
-            await db.query('DELETE FROM page_sources WHERE ctid = $1::tid', [r._at])
-            continue
-          }
-        }
-        await db.query(`UPDATE ${t.table} SET ${sets.join(', ')} WHERE ctid = $1::tid`, [r._at, ...values])
+  for (const t of TARGETS)
+    await eachRow(db, t, brainId, async (r) => {
+      const changed = await scrub.row(db, t, r)
+      if (dry || changed.size === 0) return
+      const url = changed.get('url')
+      // Two sources that become the same address are one source.
+      if (
+        t.table === 'page_sources' &&
+        url !== undefined &&
+        (await db.one('SELECT 1 FROM page_sources WHERE page_id = $1 AND url = $2', [r.page_id, url]))
+      ) {
+        await db.query('DELETE FROM page_sources WHERE ctid = $1::tid', [r._at])
+        return
       }
-      if (rows.length < 500) break
-    }
-  }
+      const sets = [...changed.keys()].map((c, i) => `${c} = $${i + 2}`)
+      const values = [...changed].map(([c, v]) => (t.json.includes(c) ? JSON.stringify(v) : v))
+      await db.query(`UPDATE ${t.table} SET ${sets.join(', ')} WHERE ctid = $1::tid`, [r._at, ...values])
+    })
   // A misleading note can quote the page it is about (spec learning-memory C2): one that holds the text is emptied,
   // not edited, with the register opened for that statement only.
   const emptied: unknown[] = []
-  for (const r of await db.query<{ id: string; note: string }>(
-    "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+  for (const r of await db.query(
+    "SELECT id, note, item_id FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
     [brainId],
-  )) {
-    const found = r.note.normalize('NFC').match(re)
-    if (!found) continue
-    count(total, found, needles)
-    emptied.push(r.id)
-  }
+  ))
+    if (await scrub.note(db, r)) emptied.push(r.id)
   if (!dry && emptied.length > 0) {
     await db.query("SET LOCAL rsc.purge = 'on'")
     await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [emptied])
     await db.query("SET LOCAL rsc.purge = 'off'")
   }
-  return total
 }
 
 // These revisions, and with each one, every other that puts it back (an undo, a revert, an earlier purge: `restores`) or
@@ -401,7 +618,13 @@ export async function purgePageRevisions(
       }
     }
     const joined = await joinAsAdmin(c, brainId, 'joined to purge a wiki revision')
-    const found = await scrubWiki(db, brainId, re, needles, false)
+    const scrub = new Scrub(re, needles, brainId)
+    await scrub.learn(db)
+    await scrubWiki(db, brainId, scrub, false)
+    // Only a start of it left by a cut is enough when the revisions were purged before: it finishes what an older version left.
+    const finishing = wanted.every((n) => rows.get(n)?.purged_at)
+    const found: Hits = new Map(scrub.hits)
+    for (const [k, n] of scrub.cutHits) if (finishing || found.has(k)) found.set(k, (found.get(k) ?? 0) + n)
     // A named text found nowhere was mistyped (or written another way): say so instead of a false success.
     // (A text inside a longer one that was found went with it.)
     const low = (x: string) => x.normalize('NFC').toLowerCase()
@@ -498,8 +721,8 @@ export async function purgePageRevisions(
         [brainId, page.id, a],
       )
     }
-    const left = await scrubWiki(db, brainId, re, needles, true)
-    if (left.size > 0) {
+    await scrubWiki(db, brainId, scrub, true)
+    if (scrub.hits.size + scrub.cutHits.size > 0) {
       throw conflict(
         'purge_incomplete',
         'Some copy of the text could not be removed; nothing was purged.',
