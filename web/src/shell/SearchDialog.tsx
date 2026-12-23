@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../api/client.ts'
 import { api } from '../api/index.ts'
+import { clip } from '../lib/clip.ts'
 import { pageHref } from '../lib/markdown.ts'
 import {
   activeFilters,
@@ -40,12 +41,20 @@ type Hit = {
   reviewedByAgent?: boolean
 }
 
+// What the search left out because it is no longer in force, and the best of it.
+type LeftOut = {
+  count: number
+  best: (Pick<Hit, 'kind' | 'id' | 'address' | 'brain' | 'title' | 'state'> & {
+    supersededBy?: { id: string; address?: string; title: string }
+  })[]
+}
+
 type Filters = Pick<SearchForm, 'what' | 'type' | 'from'>
 // How long the field rests before the search runs by itself, in ms.
 const TYPING_PAUSE = 150
 const NONE: Filters = { what: '', type: '', from: '' }
 
-const hrefOf = (h: Hit) =>
+const hrefOf = (h: Pick<Hit, 'kind' | 'address' | 'brain' | 'id'>) =>
   h.kind === 'page' && h.address
     ? pageHref(h.brain, h.address)
     : h.kind === 'entry'
@@ -61,6 +70,7 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
   const [asked, setAsked] = useState('')
   const [hits, setHits] = useState<Hit[] | null>(null)
   const [next, setNext] = useState<number | null>(null)
+  const [leftOut, setLeftOut] = useState<LeftOut | null>(null)
   // The server omits meaning when this request searched by words alone, including exact phrases.
   const [meaning, setMeaning] = useState<string | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -83,6 +93,7 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
     clearTimeout(timer.current)
     setHits(null)
     setNext(null)
+    setLeftOut(null)
     setMeaning(null)
     setAsked('')
     setError(null)
@@ -120,14 +131,26 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
     setPending(true)
     setError(null)
     try {
-      const r = await api.call<{ items: Hit[]; next: number | null; meaning?: string }>('search', {
-        query: searchParams(form, offset),
-      })
+      const r = await api.call<{
+        items: Hit[]
+        next: number | null
+        meaning?: string
+        leftOut?: LeftOut
+      }>('search', { query: searchParams(form, offset) })
       if (mine !== seq.current) return
       if (offset) {
         grown.current = hits?.length ?? 0
         setHits([...(hits ?? []), ...r.items])
       } else setHits(r.items)
+      const was = offset ? leftOut : null
+      setLeftOut(
+        was || r.leftOut
+          ? {
+              count: (was?.count ?? 0) + (r.leftOut?.count ?? 0),
+              best: [...(was?.best ?? []), ...(r.leftOut?.best ?? [])].slice(0, 3),
+            }
+          : null,
+      )
       shown.current = form
       setMeaning(r.meaning ?? null)
       setNext(r.next)
@@ -361,11 +384,11 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                             {T.dateTime(h.at)}
                           </span>
                           {href ? (
-                            <a class="rt" href={href} onClick={close}>
+                            <a href={href} onClick={close} {...clip(h.title, 'rt')}>
                               {h.title || h.id}
                             </a>
                           ) : (
-                            <span class="rt">{h.title}</span>
+                            <span {...clip(h.title, 'rt')}>{h.title}</span>
                           )}
                           <span class="snippet">
                             {snippetParts(h.snippet).map((p, k) =>
@@ -382,6 +405,38 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                       )
                     })}
                   </ul>
+                ) : null}
+                {leftOut ? (
+                  <div class="left-out">
+                    <p class="hint">{s.leftOut(leftOut.count)}</p>
+                    <ul aria-label={s.leftOutList}>
+                      {leftOut.best.map((h) => {
+                        const by = h.supersededBy
+                        const close = () => (searchOpen.value = false)
+                        return (
+                          <li key={`${h.kind}:${h.id}`}>
+                            <a href={hrefOf(h) ?? undefined} onClick={close} {...clip(h.title)}>
+                              {h.title || h.id}
+                            </a>{' '}
+                            <span class="tag warn">{s.states[h.state] ?? h.state}</span>
+                            {by ? (
+                              <span class="meta">
+                                {' '}
+                                {s.replacedBy}{' '}
+                                <a
+                                  href={hrefOf({ ...by, kind: h.kind, brain: h.brain }) ?? undefined}
+                                  onClick={close}
+                                  {...clip(by.title)}
+                                >
+                                  {by.title}
+                                </a>
+                              </span>
+                            ) : null}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
                 ) : null}
                 {next !== null && hits.length ? (
                   <Button pending={pending} pendingLabel="…" onClick={more}>

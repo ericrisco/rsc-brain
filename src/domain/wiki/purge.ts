@@ -14,6 +14,7 @@ import { lockMeaning } from '../meaning.ts'
 import type { Text } from '../quotes.ts'
 import { changesOfProposal, logOfProposal } from './chain.ts'
 import { taughtBy } from './changes.ts'
+import { KEPT, withoutStarts } from './cuts.ts'
 import { mentionsOf, type Source } from './model.ts'
 import { pageNotFound } from './pages.ts'
 import { webOnly } from './review.ts'
@@ -54,7 +55,7 @@ const TARGETS: Target[] = [
   {
     table: 'pages',
     scope: 'brain_id = $1',
-    text: { title: 260, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
+    text: { title: 900, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
     arrays: ['tags'],
     json: [],
   },
@@ -292,6 +293,87 @@ function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp):
   return gone
 }
 
+// The proposals that wrote these revisions of a page, and those that proposed for it words with what must go (`re`).
+async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: RegExp): Promise<string[]> {
+  const one = new RegExp(re.source, 'iu')
+  const holds = (v: unknown, free: boolean): boolean => {
+    if (typeof v === 'string') return free && one.test(v.normalize('NFC'))
+    if (Array.isArray(v)) return v.some((x) => holds(x, free))
+    return v !== null && typeof v === 'object' && Object.entries(v).some(([k, x]) => holds(x, FREE.has(k)))
+  }
+  const out = new Set(gone.flatMap((r) => (r.proposal_id == null ? [] : [String(r.proposal_id)])))
+  for (const o of await db.query(
+    `SELECT o.proposal_id, o.op FROM proposal_ops o JOIN proposals p ON p.id = o.proposal_id
+      WHERE p.brain_id = $1 AND o.op ->> 'address' IN (SELECT address FROM page_addresses WHERE page_id = $2)`,
+    [brainId, page.id],
+  ))
+    if (holds(o.op, false)) out.add(String(o.proposal_id))
+  return [...out]
+}
+
+// The names of those proposals, and the lines of the log and the labels of the activity of them and of the page. They are
+// found by what they are of, never by their words.
+type Named = { table: string; column: string; most?: number; ids: unknown[] } // `most`: what the column holds
+async function namesOf(db: Db, brainId: string, page: Row, proposals: string[]): Promise<Named[]> {
+  const lines = new Set<string>()
+  for (const id of proposals)
+    for (const l of await logOfProposal(db, id, await changesOfProposal(db, id))) lines.add(l)
+  for (const l of await db.query(
+    `SELECT id FROM wiki_log WHERE brain_id = $1 AND at >= $3
+        AND pages && ARRAY(SELECT address FROM page_addresses WHERE page_id = $2)
+     UNION SELECT unnest(ARRAY[c.log_id, c.undo_log_id]) FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id
+      WHERE x.page_id = $2`,
+    [brainId, page.id, page.created_at],
+  ))
+    if (l.id !== null) lines.add(String(l.id))
+  // The labels of all these, and of the correction an undo of them left in the journal (it is called as the change was).
+  // One that does not say what it is of (what a key wrote directly, and anything before v0.10) is told by its line of
+  // the log, whose words it has: the same account, about the same minute. That of an agent that kept such a change, by the
+  // change, in the same way. When it could be of another line as well, it is left: what is taken cannot come back.
+  const labels = await db.query(
+    `WITH said AS (
+       SELECT l.actor_id AS who, left(l.summary, 200) AS label, date_trunc('minute', l.at, 'UTC') + m * interval '1 minute' AS minute,
+              bool_and(l.id = ANY($3)) AS its
+         FROM wiki_log l CROSS JOIN generate_series(-1, 1) m WHERE l.brain_id = $1 GROUP BY 1, 2, 3),
+     keeps AS (
+       SELECT c.agent_reviewed_by AS who, c.agent_reviewed_at AS at, l.summary, l.id = ANY($3) AS its
+         FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id WHERE c.brain_id = $1 AND c.agent_reviewed_by IS NOT NULL),
+     kept AS (
+       SELECT id, account_id, at, regexp_replace(label, $4, '') AS name FROM events
+        WHERE brain_id = $1 AND kind = 'wiki.changed' AND target_id IS NULL AND label ~ $4)
+     SELECT id FROM events WHERE brain_id = $1 AND target_id = ANY($2)
+     UNION SELECT e.id FROM wiki_log l JOIN events e ON e.target_id = l.proposal_id AND e.kind = 'wiki.changed'
+      WHERE l.id = ANY($3) AND e.brain_id = $1
+     UNION SELECT e.id FROM wiki_changes c JOIN events e ON e.target_id = c.correction_id
+      WHERE c.brain_id = $1 AND c.log_id = ANY($3) AND e.brain_id = $1
+     UNION SELECT e.id FROM events e JOIN said s ON s.who = e.account_id AND s.label = e.label
+        AND s.minute = date_trunc('minute', e.at, 'UTC')
+      WHERE e.brain_id = $1 AND e.kind = 'wiki.changed' AND e.target_id IS NULL GROUP BY e.id HAVING bool_and(s.its)
+     UNION SELECT e.id FROM kept e JOIN keeps c ON c.who = e.account_id AND starts_with(c.summary, e.name)
+        AND c.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute' GROUP BY e.id HAVING bool_and(c.its)`,
+    [brainId, [...proposals, String(page.id)], [...lines], KEPT],
+  )
+  return [
+    { table: 'proposals', column: 'title', most: 260, ids: proposals },
+    { table: 'wiki_log', column: 'summary', most: 500, ids: [...lines] },
+    { table: 'events', column: 'label', ids: labels.map((e) => e.id) },
+  ]
+}
+
+// Takes the starts of what must go out of those names, and says how many had one.
+async function scrubNames(db: Db, names: Named[], texts: string[]): Promise<number> {
+  let n = 0
+  for (const { table, column, most, ids } of names)
+    for (const r of await db.query(`SELECT id, ${column} AS said FROM ${table} WHERE id = ANY($1)`, [ids])) {
+      if (r.said == null) continue
+      const is = withoutStarts(String(r.said), texts, MARK)
+      if (is === r.said) continue
+      n += 1
+      await db.query(`UPDATE ${table} SET ${column} = $2 WHERE id = $1`, [r.id, is.slice(0, most)])
+    }
+  return n
+}
+
 // Purging wiki text (spec B2 «Historia», CA25). The administration names the revisions that cannot
 // stay and the exact text that must go (a name, an id number): the revisions are emptied, the page
 // goes back to the last revision left if its current one was purged, and the text is replaced by a
@@ -401,7 +483,14 @@ export async function purgePageRevisions(
       }
     }
     const joined = await joinAsAdmin(c, brainId, 'joined to purge a wiki revision')
+    const gone = goneWith(rows, wanted, re)
+    const wrote = [...gone].map((n) => rows.get(n) as Row)
+    const names = await namesOf(db, brainId, page, await proposalsOf(db, brainId, page, wrote, re))
+    // Before the whole texts go: where a piece of one stood tells the start of the next.
+    await scrubNames(db, names, needles)
     const found = await scrubWiki(db, brainId, re, needles, false)
+    // A mark is longer than some words: what no longer fits may have been cut in another place.
+    for (let again = 0; again < 5 && (await scrubNames(db, names, needles)) > 0; ) again += 1
     // A named text found nowhere was mistyped (or written another way): say so instead of a false success.
     // (A text inside a longer one that was found went with it.)
     const low = (x: string) => x.normalize('NFC').toLowerCase()
@@ -418,7 +507,6 @@ export async function purgePageRevisions(
     }
     const now = ctx.clock()
     const proposalIds = new Set<string>()
-    const gone = goneWith(rows, wanted, re)
     const named = new Set(wanted)
     const purged = [...rows.keys()].filter((n) => gone.has(n) && (!rows.get(n)?.purged_at || named.has(n)))
     // The revision whose words the page shows: the last one, or, if that was purged before, the one it fell back to.
@@ -452,7 +540,7 @@ export async function purgePageRevisions(
           [
             page.id,
             left.type,
-            String(left.title).slice(0, 260),
+            String(left.title).slice(0, 900),
             String(left.summary).slice(0, 400),
             String(left.body).slice(0, 120_000),
             left.tags,
@@ -499,7 +587,7 @@ export async function purgePageRevisions(
       )
     }
     const left = await scrubWiki(db, brainId, re, needles, true)
-    if (left.size > 0) {
+    if (left.size > 0 || (await scrubNames(db, names, needles)) > 0) {
       throw conflict(
         'purge_incomplete',
         'Some copy of the text could not be removed; nothing was purged.',

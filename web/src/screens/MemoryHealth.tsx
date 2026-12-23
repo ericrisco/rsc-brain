@@ -7,6 +7,7 @@ import { useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
+import { clip } from '../lib/clip.ts'
 import { online } from '../session.ts'
 import { T } from '../text.ts'
 import { Dash } from '../ui/Dash.tsx'
@@ -368,7 +369,9 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               return (
                 <li key={`${x.id}-${x.at}`} data-state={x.state}>
                   <p class="list-title">
-                    <a href={`${itemHref(slug, x)}#evidence`}>{x.title}</a>{' '}
+                    <a href={`${itemHref(slug, x)}#evidence`} {...clip(x.title)}>
+                      {x.title}
+                    </a>{' '}
                     {x.state === 'corrected' ? (
                       <span class="tag ok">{m.corrected}</span>
                     ) : x.state === 'forgotten' ? (
@@ -419,7 +422,9 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
             {data.mostUsed.map((x) => (
               <li key={x.id}>
                 <p class="list-title">
-                  <a href={itemHref(slug, x)}>{x.title}</a>
+                  <a href={itemHref(slug, x)} {...clip(x.title)}>
+                    {x.title}
+                  </a>
                 </p>
                 <p class="meta">
                   <span class="mono">{m.forAgainst(x.for, x.against)}</span> ·{' '}

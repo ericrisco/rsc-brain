@@ -4,6 +4,51 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.12.0
+
+- **Search finds numbers as they are written.** `18/2026`, `12.3`, `7 bis`, `v0.9.0` or `INV-2026-014`, whole or by their
+  parts; before, anything under three characters was dropped and `18/2026` matched nothing. `30º`, `30è` or `3rd` find
+  the number, and `m²` is `m2`.
+- **What is left out and quoted phrases read a number as it is written**: `-2026` leaves out 2026, `"7a"` is not `7`, and
+  a text with `-32601` is not left out by `-32601`. A minus with one or two characters (`-20`) is still a number.
+- **A search leaves out four quoted phrases at most** (`-"…"`); with more it is refused and says so (`400`). Single words
+  (`-word`) have no such limit.
+- **Catalan is read like Spanish and English**: `sancions` finds `sanció`, with accents or without them, and the words
+  that only join others no longer count. What was found before is still found.
+- **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the
+  title counts most, and more of the words wins over one repeated; when a question comes among other things, its words
+  count more. Measured on a made-up company wiki of 60 000 pages with 280 fixed searches (`scripts/search-quality.ts`):
+  the page looked for is among the first five in 92 % of them (34 % before) and the first in 83 % (15 % before), and 95 %
+  of the long questions answer in about 0.3 seconds (0.8 before). With 240 other questions, drawn when all was done, 82 %
+  (18 % before) and 62 % (8 % before). The start context of a task and the pack to compile find their pages the same
+  way.
+- **What a search leaves out is said.** When something superseded, expired or stale would have been on the page of
+  results, `leftOut` says how many, in which state, how to ask for them, and names the best three with what is in force
+  in their place. `mem_search` takes `include` too, and the search of the web shows it.
+- **`brain_pages`: list and count.** A new tool, and `GET /v1/brains/:slug/wiki/list`: every page that meets some
+  filters, with the exact total and by parts. A search gives only the best matches. The filter by words of the list of
+  pages and of the graph no longer minds accents nor the kind of apostrophe.
+- **A purge of wiki text takes away its start too in the names cut from it**: the proposals that wrote or proposed it, and
+  the lines of the log and the labels of the activity about them and about the page. Anywhere else only the exact words
+  go, as before: see DOCS for what it finds and what it does not.
+- **A page's title holds up to 700 characters** (200 before), as the titles of rules need. The page shows it whole; lists,
+  the map, the graph, the results of a search and what links to it show its start, and the whole of it on hover. In a
+  search its first 200 characters count as a title and the rest as text. The titles of entries, and what a proposal is
+  called, keep their 200: when a contributor makes a page with a longer title from the web, both take the address of the
+  page, and the note has the title in its text. A copy or an export with longer titles does not go back into an older version.
+- With `pg_search`, results keep being ranked by BM25. Its stemmers have no Catalan: see DOCS, "Better ranking with
+  optional extensions".
+- **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,
+  during the maintenance. 60 000 pages took 80 seconds on a laptop, and four minutes on the same one busy with other
+  work. No text, revision or date changes, and no text stops it: one with too many different words to be read in every
+  way is read in fewer.
+- Saving under the topic of an entry by who may not change its dates leaves the date to review it as it was too, unless
+  it has passed, as 0.11.0 did with the date it lapses. And a save under a new topic no longer reads every entry of the
+  brain to say whether that topic was forgotten.
+- `markdown-it` 15.0.3: a page with one very long link definition no longer keeps the browser of who reads it busy.
+- A cursor the list did not give is refused (400) in every list, also with characters the database does not take; it gave
+  a 500.
+
 ## v0.11.0
 
 - **The brain learns what helps.** Every time an agent is shown an entry or a page (context, search, a read), the

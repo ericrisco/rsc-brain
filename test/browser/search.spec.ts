@@ -309,3 +309,33 @@ test('new words sent while a search is on its way replace it; old answers never 
   await expect(d.getByRole('list', { name: 'Results' })).toHaveCount(0)
   expect(n).toBe(2)
 })
+
+test('what is left out because it is no longer in force is said, with what replaced it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth')
+  await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const d = dialog(page)
+  await d.getByLabel('Search for').fill('old intros')
+  await expect(d.getByText('Nothing found for "old intros".')).toBeVisible()
+  await expect(d.getByText('1 more matches, but it is no longer in force:')).toBeVisible()
+  // Beside results too, and never among them.
+  await d.getByLabel('Search for').fill('intros')
+  const old = d.getByRole('list', { name: 'Left out' }).getByRole('listitem').first()
+  await expect(old).toContainText('Old intros')
+  await expect(old).toContainText('superseded')
+  await expect(old).toContainText('Replaced by')
+  await expect(d.getByRole('list', { name: 'Results' })).not.toContainText('Old intros')
+  await old.getByRole('link', { name: 'Old intros' }).click()
+  await expect(d).toBeHidden()
+  await expect(page).toHaveURL(/audience\/old-intros$/)
+  // With nothing left out, nothing is said.
+  await page.keyboard.press('Control+k')
+  await dialog(page).getByLabel('Search for').fill('annual')
+  await expect(dialog(page).getByRole('list', { name: 'Results' })).toBeVisible()
+  await expect(dialog(page).getByRole('list', { name: 'Left out' })).toHaveCount(0)
+})

@@ -218,6 +218,10 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       args: () => ({ brain: 'par', address: 'audience/retention', session: readSession }),
       api: () => ['GET', `/v1/brains/par/pages/audience/retention?session=${readSession}`],
     },
+    brain_pages: {
+      args: () => ({ brain: 'par', q: 'retention', status: ['current', 'stale'], limit: 5 }),
+      api: () => ['GET', '/v1/brains/par/wiki/list?q=retention&status=current,stale&limit=5'],
+    },
     brain_neighbors: {
       args: () => ({ brain: 'par', address: 'audience/retention', hops: 2, direction: 'both' }),
       api: () => ['GET', '/v1/brains/par/neighbours?address=audience%2Fretention&hops=2&direction=both'],

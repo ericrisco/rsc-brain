@@ -50,7 +50,7 @@ describe('dependencies', () => {
 describe('the markdown renderer bundled into the web', () => {
   const BUNDLED = ['markdown-it', 'mdurl', 'uc.micro', 'linkify-it', 'entities', 'punycode.js']
   it('carries permissive licences, pinned', () => {
-    assert.equal(pkg.devDependencies?.['markdown-it'], '15.0.2')
+    assert.equal(pkg.devDependencies?.['markdown-it'], '15.0.3')
     for (const name of BUNDLED) {
       const p = lock.packages[`node_modules/${name}`]
       assert.ok(p, `${name} is installed`)
@@ -80,7 +80,7 @@ describe('the licence notices of the bundled web', () => {
     const text = readFileSync(file, 'utf8')
     assert.match(text, /qrcode-generator@2\.0\.4 \(MIT\)/)
     assert.match(text, /Copyright \(c\) 2009 Kazuhiko Arase/)
-    assert.match(text, /markdown-it@15\.0\.2 \(MIT\)/)
+    assert.match(text, /markdown-it@15\.0\.3 \(MIT\)/)
     assert.match(text, /preact@\S+ \(MIT\)/)
     assert.match(text, /Permission is hereby granted, free of charge/)
   })

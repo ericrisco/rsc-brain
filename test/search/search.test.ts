@@ -453,4 +453,36 @@ describe('search: entries and pages', { skip: skipPg }, () => {
     assert.equal(found.items.length, 2)
     assert.deepEqual(found.neighbours, [])
   })
+
+  it('up to four phrases are left out; with more it is refused, and says how many: none is passed over', async () => {
+    const less = (n: number) => Array.from({ length: n }, (_, i) => `-"left out ${i}"`).join(' ')
+    await page('yt', 'x/kept', { title: 'Harvest kept', body: 'The harvest.' })
+    for (let i = 0; i < 5; i++)
+      await page('yt', `x/out-${i}`, { title: `Harvest ${i}`, body: `The harvest, left out ${i}.` })
+    const four = await find(eric.key, `${q(`harvest ${less(4)}`)}&in=pages`)
+    assert.deepEqual(four.items.map((h) => h.address).sort(), ['x/kept', 'x/out-4'])
+    // Said twice, it is one; and one with no word in it asks for nothing.
+    const twice = await find(eric.key, `${q(`harvest ${less(4)} ${less(4)} -"!!"`)}&in=pages`)
+    assert.equal(twice.items.length, 2)
+    for (const said of [less(5), `harvest ${less(5)}`]) {
+      const r = await w.call(eric.key, 'GET', `/v1/search?${q(said)}`)
+      assert.equal(r.status, 400, r.text)
+      assert.match(r.body.error?.message ?? '', /at most 4 phrases/)
+    }
+  })
+
+  it('a task or a title with many of them is no search somebody wrote: the start context and the pack never refuse it', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `-"part ${i}"`).join(' ')
+    const saved = await w.call(eric.key, 'POST', '/v1/brains/yt/entries', {
+      type: 'note',
+      title: `Harvest ${many}`,
+      content: many,
+    })
+    assert.equal(saved.status, 201, saved.text)
+    for (const path of [`context?task=${encodeURIComponent(`harvest ${many}`)}`, 'wiki/compile']) {
+      const r = await w.call(eric.key, 'GET', `/v1/brains/yt/${path}`)
+      assert.equal(r.status, 200, r.text)
+      assert.match(r.text, /arvest/)
+    }
+  })
 })

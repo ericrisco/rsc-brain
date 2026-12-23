@@ -5,6 +5,7 @@
 // and words live in the address. With many pages each group shows a few and opens whole.
 import { useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
+import { clip } from '../../lib/clip.ts'
 import { filterMap, type MapGroup, mapTags, mapTypes, PAGE_STATUSES, PAGE_TYPES } from '../../lib/wiki.ts'
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
@@ -31,7 +32,9 @@ function Group({ slug, group }: { slug: string; group: MapGroup }) {
         {shown.map((p) => (
           <li key={p.address}>
             <p class="list-title">
-              <a href={pageHref(slug, p.address)}>{p.title}</a>
+              <a href={pageHref(slug, p.address)} {...clip(p.title)}>
+                {p.title}
+              </a>
               {p.status && p.status !== 'current' ? (
                 <>
                   {' '}

@@ -495,7 +495,7 @@ function Card({
               label={w.partTitle}
               value={form.title ?? ''}
               onValue={(v) => setForm({ ...form, title: v })}
-              maxLength={200}
+              maxLength={700}
               id={`op-${o.index}-title-field`}
             />
           ) : null}

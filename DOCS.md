@@ -380,6 +380,39 @@ A short guide for curators and anyone who works with the web rather than with an
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **People** and **Administration** are for those who invite and run the installation.
 
+## Searching, and listing
+
+`mem_search` and `GET /v1/search` look through pages and journal entries together:
+
+- **Any of the words**, without accents and in their Catalan, Spanish and English forms: `sancio`, `sanció` and
+  `sancions` are the same word. Words that only join others, and those a question starts with, are left out unless
+  there is nothing else.
+- **Numbers as they are written**, however short: `18/2026`, `12.3`, `7 bis`, `v0.9.0`, `INV-2026-014`. Whole they count
+  more than their parts, and any sign between the parts will do. `30º`, `30è`, `30a` or `3rd` find the number too, and
+  `m²` is `m2`.
+- `"quoted phrases"` must be there as they are; `-word` leaves out what has it. Both read a number as it is written: `"7a"`
+  is not `7`. `-2026` leaves out 2026, and `-2019/2020` both years; `-"18/2026"` only that number. A minus and one or two
+  characters (`-20`, `-5`) is a number, not something to leave out: `-"20"` leaves it out. A search leaves out four
+  phrases at most (words, as many as fit); with more it is refused with a `400`.
+- **A number written with its minus** (`-32601` in a text) is found as `32601` or `"-32601"`. Searched for as `-32601` it
+  leaves out what has 32601 without the minus, and says nothing of what has it: quote it.
+- **The order**: each word weighs by how rare it is in the brains searched (with more than 24 words, the rarest 24 decide
+  the order and the others only find); the title counts most, then the address and the tags, then the summary, then the
+  text; a word that few titles have counts more there; having more of the words wins over repeating one. Of two that
+  match about as well, a current page goes first, then the newest.
+- **A page's title** holds up to 700 characters. Its first 200 count as a title; the rest is found too, and counts as
+  text, so a long title puts its page neither before nor after the others.
+- **A question among other things**: when a search says more than what it asks, the words of the sentence with the
+  question mark (or, with none, of the one with a word like "which" or "how") count twice as much as the others.
+- **What is left out is said.** A search shows what is in force. When something superseded, expired or stale would have
+  been on that page of results, the answer has `leftOut`: how many (`count`), in which `states`, the `include` that
+  brings them, and the best three (`best`: address or id, title, state and what is in force in its place), so they can
+  be opened at once. With `include=superseded`, what is superseded comes after everything in force.
+
+A search gives the best matches, never all of them. **To count or to list** pages use `brain_pages`
+(`GET /v1/brains/:slug/wiki/list`): every page that meets the filters (`q`, a part of the title or the address;
+`prefix`, `tag`, `type`, `status`), whatever its status, with the exact `total`, in short rows and by parts (`next`).
+
 ## Search by meaning (optional)
 
 Off by default; search by words works without it. The server offers a provider when its setting is
@@ -393,11 +426,14 @@ A curator can exclude a brain: its vectors are deleted and nothing more of it is
 ## Better ranking with optional extensions
 
 Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
-results; rsc-brain uses them when they are installed in its database and works as before when they are not:
+results; rsc-brain uses them when they are installed in its database, and without them orders by itself as
+"Searching, and listing" says:
 
-- **`pg_search`**: results are ranked by BM25, so a rare word counts more than a common one repeated, and a
-  word in the title counts twice as much as the same word in the text. Words still match without accents and
-  in their Spanish and English forms, and quoted phrases and excluded words filter as always.
+- **`pg_search`**: results are ranked by BM25, by an index made for it, and a word in the title counts twice as much
+  as the same word in the text. What is found does not change: words match in their Catalan, Spanish and English
+  forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
+  Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
+  form of a word goes after those it scores.
 - **`pgvector`**: with search by meaning on, closeness is worked out by its operator. Words and meaning are
   mixed by reciprocal rank fusion, so a result found both ways comes before one found only one way.
 
@@ -465,6 +501,15 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
     a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
     the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
+  - **What a purge of words of a page finds.** The exact words, whole, in any case: in every page, revision, proposal, line
+    of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
+    proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
+    page: from the second word that says something (`Maria Q`), or, at the end of the name, from the third letter of a
+    broken word (`Mar…`).
+  - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
+    guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
+    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. And
+    the journal: its entries are purged one by one, there. What you see left, purge it as it is written there.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
     «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
@@ -505,8 +550,9 @@ moves it:
   and `git branch -D` too, so say in words what a capital changes. It lasts at least as long as the new save would (its
   days start again, and of two dates by hand the later stays), and the receipt says until when (`lapsesAt`). A date by
   hand is moved only by who may change it, the author or a curator: the same text saved by anybody else is an entry of
-  its own, and a revision of its topic by anybody else changes the text and leaves the date as it was, unless
-  it has passed (the receipt of a revision says `lapsesAt` too).
+  its own, and a revision of its topic by anybody else changes the text and leaves the dates as they were, the one to
+  lapse (`expiresAt`) and the one to be reviewed (`reviewAfter`): a date they send with it is not applied, unless the
+  one that was there has passed (the receipt of a revision says `lapsesAt` too).
 - **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
   that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
   there. Nothing is merged nor counted for it.
@@ -603,7 +649,7 @@ their role in each. Without it, a brain created after connecting needs a new sig
 (the overview of a new brain says so).
 
 The standard sign-in never creates brains: `brain_create` needs a personal token from the profile, even for a
-person allowed to create brains. So a curator signed in with read + write sees 24 tools, and 25 only with a token.
+person allowed to create brains. So a curator signed in with read + write sees 26 tools, and 27 only with a token.
 
 - An access key lasts an hour. The refresh token changes on every use, and using an old one again
   ends the connection.
@@ -619,10 +665,10 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 31 tools. A key sees only the ones it may use:
-  - **14 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
-    `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`, `brain_health`,
-    `brain_compile_pack`, `brain_check`, `brain_proposals`.
+- 32 tools. A key sees only the ones it may use:
+  - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
+    `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
+    `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
   - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
     `mem_session_end`, `brain_propose`, `brain_withdraw`.
@@ -630,9 +676,9 @@ works, never save secrets, close with a summary.
   - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
     the wiki.
 
-  So a read key sees 14 (15 for a curator), a read + write key 24 (25 for a curator, 26 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  31 only with the wiki write permission.
+  32 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -749,7 +795,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
-  the next one. An answer that would still pass the limit is cut: it comes as
+  the next one. One that would still pass the limit has the titles over 200 characters of its lists shortened (`…`),
+  and if that is not enough it is cut: it comes as
   `{ "cut": { "message", "howToProceed", … }, "partial": "…" }` with the header `X-Brain-Cut: true`.
 
 ## Following a brain live

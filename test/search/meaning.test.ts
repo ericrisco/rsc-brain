@@ -128,6 +128,32 @@ describe('search by meaning', { skip: skipPg }, () => {
     assert.equal((await find(q('retention'))).items[0]?.why, 'words')
   })
 
+  it('what is left out by its state is said when it is close in meaning too (0.12.0, CA8)', async () => {
+    await page('yt', 'dropoff-old', 'Leaving early', 'Why viewers stay or go, as we saw it before.')
+    const r = await w.callWeb(ericWeb, 'POST', '/v1/brains/yt/wiki/changes', {
+      op: 'status',
+      address: 'dropoff-old',
+      status: 'superseded',
+      supersededBy: 'retention',
+      reason: 'Replaced.',
+    })
+    assert.ok(r.status < 300, r.text)
+    await process()
+    const f = (await find(q('audience drop-off'))) as Found & {
+      leftOut?: {
+        count: number
+        include: string
+        best: { address: string; supersededBy?: { address: string } }[]
+      }
+    }
+    assert.ok(!f.items.some((h) => h.address === 'dropoff-old'))
+    assert.deepEqual([f.leftOut?.count, f.leftOut?.include], [1, 'superseded'])
+    assert.deepEqual(
+      [f.leftOut?.best[0]?.address, f.leftOut?.best[0]?.supersededBy?.address],
+      ['dropoff-old', 'retention'],
+    )
+  })
+
   it('CA5: with the provider down, results by words and a note, never an error', async () => {
     test.failing = true
     const f = await find(q('retention'))

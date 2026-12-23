@@ -14,6 +14,7 @@ import { PG_URL, skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const run = promisify(execFile)
+const LONG = `${'Rule on the use and the upkeep of the common stores '.repeat(14).slice(0, 690)} cooperage`
 
 // pg_dump refuses a server of a newer major version: then the test cannot run here, and says so.
 async function toolsFor(url: string): Promise<string | null> {
@@ -49,7 +50,7 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
       const r = await w.call(eric.key, 'POST', '/v1/brains/yt/entries', {
         type: 'fact',
         title: `Fact ${i}`,
-        content: `The canción number ${i} uses Louvain communities.`,
+        content: `The canción number ${i} uses Louvain communities. Rule 18/202${i}, dues sancions.`,
       })
       assert.equal(r.status, 201, r.text)
       const p = await w.callWeb(web, 'POST', '/v1/brains/yt/wiki/changes', {
@@ -58,10 +59,20 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
         type: 'topic',
         title: `Song ${i}`,
         summary: 'A song.',
-        body: `Canción ${i}: about Louvain.`,
+        body: `Canción ${i}: about Louvain. Rule 18/202${i}, dues sancions.`,
       })
       assert.equal(p.status, 201, p.text)
     }
+    // The longest title there is (CA10 of rsc-brain-search-at-scale).
+    const long = await w.callWeb(web, 'POST', '/v1/brains/yt/wiki/changes', {
+      op: 'create',
+      address: 'rules/long',
+      type: 'topic',
+      title: LONG,
+      summary: '',
+      body: 'x',
+    })
+    assert.equal(long.status, 201, long.text)
     dir = await mkdtemp(join(tmpdir(), 'rscb-dump-'))
   })
   after(async () => {
@@ -101,6 +112,10 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
       for (const table of ['pages', 'entries', 'page_revisions']) {
         assert.equal(await count(u.toString(), table), await count(w.url, table), table)
       }
+      const long = await c.query(
+        "SELECT title FROM pages WHERE search @@ brain_query(ARRAY['cooperage'], '{}', '{}')",
+      )
+      assert.deepEqual(long.rows, [{ title: LONG }])
       const found = await c.query(
         "SELECT count(*)::int AS n FROM pages WHERE search @@ brain_query(ARRAY['cancion'], '{}', '{}')",
       )
@@ -109,6 +124,18 @@ describe('a pg_dump copy restores into a new database (CA16)', { skip: skipPg },
         "SELECT count(*)::int AS n FROM entries WHERE search @@ brain_query(ARRAY['louvain'], '{}', '{}')",
       )
       assert.equal(entries.rows[0].n, 3)
+      // Spec rsc-brain-search-at-scale, CA6: by number and in Catalan too, with every column as it was.
+      for (const table of ['pages', 'entries'])
+        for (const [q, n] of [
+          ['18/2022', 1],
+          ['sancio', 3],
+        ] as const) {
+          const r = await c.query(
+            `SELECT count(*)::int AS n FROM ${table} WHERE search @@ brain_query($1::text[], '{}', '{}')`,
+            [[q]],
+          )
+          assert.equal(r.rows[0].n, n, `${table} ${q}`)
+        }
       // Spec learning-memory (plan §3.1): the expiry of each type is a function of the schema, and it restores too.
       const days = await c.query("SELECT public.brain_entry_days('step', '{}') AS d")
       assert.equal(days.rows[0].d, 7)

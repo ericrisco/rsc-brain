@@ -1,0 +1,478 @@
+// A purge of wiki text and the names cut from it (last reviews of v0.12.0). A proposal is often named with the start of the
+// title it writes, and the log and the activity say that name: the whole text is not there, and its start would stay. So
+// that start goes from the names and the lines of what is purged, found by what they are of. In any other text the same
+// words are somebody else's, and what is taken cannot come back: there only the whole text goes.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { withoutStarts } from '../../src/domain/wiki/cuts.ts'
+import { skipPg } from '../helpers/pg.ts'
+import { type World, world } from '../helpers/world.ts'
+
+type Json = Record<string, unknown>
+const NAME = 'Maria Quintana Puig'
+
+describe('a name written to be slow to read', () => {
+  it('is read at once, however many times it says that there is more', () => {
+    const title = 'Maria Quintana Roca of the flat'
+    // The first would take seconds, and the second, as long as a name can be, an hour, if «(cont)» could be read in two ways.
+    for (const more of ['(cont)', '(cont.)', '(', '(3 waiting parts discarded)'])
+      for (const size of [155, 200]) {
+        const name = `Maria ${more.repeat(40)}`.slice(0, size - 2)
+        const from = performance.now()
+        assert.equal(withoutStarts(`${name} x`, [title], '[purged]'), `${name} x`)
+        assert.ok(performance.now() - from < 2000, `${more} ${size}: ${performance.now() - from} ms`)
+      }
+    assert.equal(withoutStarts('Mari (cont.)', [title], '[purged]'), '[purged] (cont.)')
+    assert.equal(withoutStarts('Mari cont)', [title], '[purged]'), '[purged] cont)')
+  })
+})
+
+describe('the start of a purged text in a name', () => {
+  const left = (line: string, ...texts: string[]) => withoutStarts(line, texts, '[#]')
+
+  it('goes when it reaches the second word that says something, with a mark after it or none', () => {
+    for (const end of [
+      '…',
+      '...',
+      '',
+      ' […]',
+      ' (…)',
+      '..',
+      '--',
+      ' (cont.)',
+      ' \ufffd',
+      ' … (1 waiting part discarded)',
+    ])
+      for (const start of ['Maria Q', 'Maria Quint', 'MARIA QUINTANA'])
+        assert.equal(
+          left(`Applied at once: New page: ${start}${end}`, NAME),
+          `Applied at once: New page: [#]${end}`,
+        )
+    assert.equal(left('Flat of Maria Quintana, and more', NAME), 'Flat of [#], and more')
+    assert.equal(left('Maria Quint and Maria Q', NAME), '[#] and [#]')
+    // The cut left an accent out.
+    assert.equal(left('Undone: Ana O', 'Ana Óscarez'), 'Undone: [#]')
+    assert.equal(left('Undone: Ana O\u0301s', 'Ana Óscarez'), 'Undone: [#]')
+  })
+
+  it('a word broken at the end goes from its third letter, also when the text is one word', () => {
+    assert.equal(left('Flat of Mar…', NAME), 'Flat of [#]…')
+    assert.equal(left('Flat of Ma…', NAME), 'Flat of Ma…')
+    assert.equal(left('New page: Maria Quint…', 'Quintana'), 'New page: Maria [#]…')
+    assert.equal(left('Maria Quint is there', 'Quintana'), 'Maria Quint is there')
+    assert.equal(left('Id 1234', '12345678Z'), 'Id [#]')
+    assert.equal(left('担当は山田太…', '山田太郎'), '担当は[#]…')
+  })
+
+  it('one word alone stays, and what goes on in another way, and what the product writes before the name', () => {
+    for (const [line, text] of [
+      ['Flat of Maria…', NAME],
+      ['Maria Quesada', NAME],
+      ['Annamaria Quintana P', NAME],
+      ['Contract of the…', 'Contract of the flat of Joan'],
+      ['Applied at once: New page: Prices', 'Applied at home by Joan'],
+      ['Applied at once: New page: Prices', 'New page layout of Joan'],
+      ['Approved by Ana with the key "Maria Quint": Prices', NAME],
+      ['Written directly by "the \\"Maria Q": Prices', NAME],
+      ['[#]', '#1 of Ana'],
+    ] as const)
+      assert.equal(left(line, text), line)
+    assert.equal(left('Maria Quintana Puig', NAME), NAME, 'the whole of it is for the scrub')
+  })
+
+  it('after a piece of the same text any letter goes', () => {
+    const pieces = ['Rule on the flat of Maria', 'Quintana Puig, and the end']
+    assert.equal(
+      left('New page: Rule on the flat of Maria Q…', ...pieces),
+      'New page: Rule on the flat of Maria [#]…',
+    )
+    assert.equal(left('Rule on the flat of Maria Quintana', ...pieces), 'Rule on the flat of Maria [#]')
+    assert.equal(left('Rule on the flat of Maria', ...pieces), 'Rule on the flat of Maria')
+    // A piece that ends inside a word.
+    assert.equal(left('Rule on the fla…', 'Rule on the f', 'lat of Maria'), 'Rule on the f[#]…')
+  })
+
+  it('a mark is nobody’s word, and what was looked at once stays the same', () => {
+    for (const line of ['New: [purged]', 'New: [pur', 'New: [purged] of'])
+      assert.equal(withoutStarts(line, ['Purgedale of Ana', 'purging'], '[purged]'), line)
+    const once = withoutStarts('Maria Quint…', [NAME], '[purged]')
+    assert.equal(withoutStarts(once, [NAME], '[purged]'), once)
+  })
+})
+
+describe('a purge, the names cut from what goes, and everybody else', { skip: skipPg }, () => {
+  let w: World
+  let web: string
+  let ana: { id: string; key: string }
+  let hermes: { id: string; key: string }
+  let iris: { id: string; key: string }
+  let reader: { id: string; key: string }
+  let n = 0
+  const good = <T extends { status: number; text: string }>(r: T): T => {
+    assert.ok(r.status < 300, `${r.status} ${r.text}`)
+    return r
+  }
+  before(async () => {
+    w = await world()
+    web = await w.web((await w.person('Bruna', { isAdmin: true })).id)
+    ana = await w.person('Ana')
+    reader = await w.person('Rita')
+    hermes = await w.service('Hermes')
+    iris = await w.service('Iris')
+  })
+  after(async () => w?.close())
+
+  const brain = async () => {
+    n += 1
+    const slug = `cut${n}`
+    good(await w.callWeb(web, 'POST', '/v1/brains', { slug, purpose: 'Cuts.' }))
+    for (const a of [ana, hermes, iris]) await w.member(slug, a.id, 'contributor')
+    await w.member(slug, reader.id, 'reader')
+    for (const a of [hermes, iris]) {
+      const key = (await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [a.id]))?.id
+      good(await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/writers/${key}`))
+    }
+    return slug
+  }
+  const change = async (slug: string, op: Json) =>
+    good(await w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/changes`, { reason: 'R.', ...op }))
+  const create = (slug: string, address: string, title: string, body = 'B.', summary = '') =>
+    change(slug, { op: 'create', address, type: 'topic', title, summary, body })
+  const pageOp = (address: string, title: string, body = 'B.') => ({
+    op: 'create',
+    address,
+    type: 'topic',
+    title,
+    summary: '',
+    body,
+    reason: 'R.',
+    sources: [{ url: 'https://example.com/a' }],
+  })
+  const propose = async (slug: string, title: string, ops: Json[]) =>
+    good(await w.call(ana.key, 'POST', `/v1/brains/${slug}/proposals`, { title, reason: 'R.', ops }))
+      .body as {
+      proposal: { id: string; status: string }
+      undo: string
+    }
+  const write = async (slug: string, title: string, ops: Json[]) =>
+    good(await w.call(hermes.key, 'POST', `/v1/brains/${slug}/wiki/write`, { title, reason: 'R.', ops }))
+      .body as {
+      undo: string
+    }
+  const keep = async (id: string) => {
+    const { fingerprint } = good(await w.call(iris.key, 'GET', `/v1/wiki/changes/${id}`)).body
+    good(await w.call(iris.key, 'POST', `/v1/wiki/changes/${id}/keep`, { fingerprint, reason: 'Right.' }))
+  }
+  const purge = (slug: string, address: string, text: string[], revisions = [1]) =>
+    w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/purge`, { address, revisions, text, reason: 'Private.' })
+
+  // Every row of every table with a primary key; not what the server notes on its own.
+  const everything = async () => {
+    const out = new Map<string, Json>()
+    for (const { t, cols } of await w.db.query<{ t: string; cols: string[] }>(
+      `SELECT c.relname::text AS t, array_agg(a.attname::text ORDER BY a.attnum) AS cols
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey)
+        WHERE i.indisprimary AND c.relnamespace = 'public'::regnamespace GROUP BY c.relname`,
+    )) {
+      if (['audit', 'credentials', 'schema_migrations'].includes(t)) continue
+      for (const { r } of await w.db.query<{ r: Json }>(
+        `SELECT to_jsonb(x) - 'seq' - 'search' AS r FROM ${t} x`,
+      ))
+        out.set(`${t} ${cols.map((c) => r[c]).join(' ')}`, r)
+    }
+    return out
+  }
+  const moved = (was: Map<string, Json>, is: Map<string, Json>) =>
+    [...was.keys()].filter((k) => JSON.stringify(was.get(k)) !== JSON.stringify(is.get(k))).sort()
+  const pageId = async (slug: string, address: string) =>
+    String(
+      (
+        await w.db.one(
+          'SELECT p.id FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.address = $2',
+          [slug, address],
+        )
+      )?.id,
+    )
+  // What is said in the log and the activity of a brain, and how its proposals are called.
+  const lines = async (slug: string) =>
+    (
+      await w.db.query<{ s: string }>(
+        `SELECT x.s FROM brains b, LATERAL (
+           SELECT 'log ' || summary AS s FROM wiki_log WHERE brain_id = b.id
+           UNION ALL SELECT 'name ' || title FROM proposals WHERE brain_id = b.id
+           UNION ALL SELECT kind || ' ' || label FROM events WHERE brain_id = b.id AND label IS NOT NULL) x WHERE b.slug = $1`,
+        [slug],
+      )
+    ).map((r) => r.s)
+
+  const START = `Rule on the use of the flat of ${NAME} and of whoever lives in it with her, `
+  const LONG = `${START.repeat(8).slice(0, 690)} the end`
+
+  // What others wrote that has a start of what goes, or looks like it: [what is purged, their words].
+  const THEIRS: [string, string][] = [
+    ['Article 12 signed by Joan Ferrer Vidal', 'Contents\n\nArticle 1 ........ 5\nArticle 2 ........ 9'],
+    ['Article 12 signed by Joan Ferrer Vidal', 'See Article 1... Article 9.'],
+    ['Article 12 signed by Joan Ferrer Vidal', 'They said that Article 12 signed… was never read.'],
+    ['Article 12 signed by Joan Ferrer Vidal', 'Which one is Article 1…'],
+    [
+      'Conveni de col·laboració amb Maria Quintana Roca',
+      'Tots els documents comencen igual: Conveni de col·laboració… i després el nom de cada empresa',
+    ],
+    ['Conveni de col·laboració amb Maria Quintana Roca', 'Conveni de col·laboració amb... (posa-hi el nom)'],
+    [
+      'Conveni de col·laboració amb Maria Quintana Roca',
+      'It says Conveni de col·laboració… but since May… Ask Joan before you use it.',
+    ],
+    [NAME, 'Maria Quesada has the garden. Ask Maria Q… before you go in.'],
+    [NAME, 'When Maria Q… is away'],
+    [NAME, 'It is of Maria Quintana'],
+    [
+      'Rule on the use of the common room by Ana Pi',
+      'We never agreed a rule on the use of… well, of anything.',
+    ],
+    ['Rule on the use of the common room by Ana Pi', 'The rule on the use… is right, this is not'],
+  ]
+
+  it('no word of anybody else goes: pages, revisions, operations, the guide, notes; nor of the page itself', async () => {
+    for (const text of new Set(THEIRS.map(([t]) => t))) {
+      const slug = await brain()
+      const theirs = THEIRS.filter(([t]) => t === text).map(([, x]) => x)
+      await create(slug, 'p/a', 'Keys', `Held: ${text}.`)
+      // Whole titles as long as a column or a name can be.
+      for (const [i, size] of [200, 260].entries())
+        await create(slug, `o/size-${i}`, `${'z'.repeat(size - 9)} Rule Mar`)
+      const session = String(
+        (
+          good(await w.call(ana.key, 'POST', `/v1/brains/${slug}/sessions`, { purpose: 'work' })).body
+            .session as Json
+        )?.id,
+      )
+      for (const [i, said] of theirs.entries()) {
+        await create(slug, `o/${i}`, said.replace(/\n/g, ' '), said, said.replace(/\n/g, ' '))
+        await change(slug, {
+          op: 'edit',
+          address: `o/${i}`,
+          baseRevision: 1,
+          body: `${said} Again.`,
+          reason: said,
+        })
+        await propose(slug, `Other ${i}`, [pageOp(`q/${i}`, said.replace(/\n/g, ' '), said)])
+        await change(slug, {
+          op: 'edit',
+          address: 'p/a',
+          baseRevision: i + 1,
+          summary: said.replace(/\n/g, ' '),
+          body: said,
+        })
+        const item = await pageId(slug, `o/${i}`)
+        good(await w.call(ana.key, 'GET', `/v1/brains/${slug}/pages/o/${i}?session=${session}`))
+        good(
+          await w.call(ana.key, 'POST', `/v1/brains/${slug}/ratings`, {
+            item,
+            verdict: 'misleading',
+            note: said,
+            session,
+          }),
+        )
+      }
+      await w.db.query(
+        `INSERT INTO wiki_settings (brain_id, guide, map_intro) SELECT id, $2, $2 FROM brains WHERE slug = $1
+         ON CONFLICT (brain_id) DO UPDATE SET guide = $2, map_intro = $2`,
+        [slug, theirs.join(' ')],
+      )
+      const was = await everything()
+      good(await purge(slug, 'p/a', [text]))
+      const is = await everything()
+      const page = await pageId(slug, 'p/a')
+      const brainRow = `brains ${was.get(`pages ${page}`)?.brain_id}`
+      assert.ok(was.size > 60)
+      assert.deepEqual(moved(was, is), [brainRow, `page_revisions ${page} 1`], text)
+    }
+  })
+
+  it('the name, the log and the labels of what is purged lose the start of the title, however it was cut', async () => {
+    const title = LONG.slice(0, 300)
+    const names = [
+      `New page: ${title.slice(0, 180)}…`,
+      title.slice(0, 200).trim(),
+      `${title.slice(0, 60)} […]`,
+      `${title.slice(0, 41)} (…)`,
+      `${title.slice(0, 44)}..`,
+      `Add: ${title.slice(0, 38)}--`,
+      `${title.slice(0, 50)} (cont.)`,
+      'Rul…',
+    ]
+    for (const name of names) {
+      const slug = await brain()
+      await propose(slug, name, [pageOp('p/a', title)])
+      assert.match((await lines(slug)).join('\n'), /Rul/)
+      good(await purge(slug, 'p/a', [title]))
+      const log = good(await w.call(reader.key, 'GET', `/v1/brains/${slug}/wiki/log`)).text
+      for (const text of [log, ...(await lines(slug))])
+        assert.doesNotMatch(text, /Rul|Maria|Quint|flat/, name)
+      assert.match(log, /Applied at once: (New page: |Add: )?\[purged\]/)
+    }
+  })
+
+  it('a title purged in two pieces, wherever it was cut; and a name alone that fell on the cut', async () => {
+    const title = LONG.slice(0, 260).trim()
+    for (const at of [40, 41, 100, 131]) {
+      const slug = await brain()
+      await propose(slug, `New: ${title.slice(0, at + 3)}`, [pageOp('p/a', title)])
+      good(await purge(slug, 'p/a', [title.slice(0, at).trim(), title.slice(at).trim()]))
+      assert.doesNotMatch((await lines(slug)).join('\n'), /Rule|Maria|Quint|whoever|lives|Puig/)
+    }
+    // One letter of the second piece is left.
+    const one = await brain()
+    await propose(one, `New: ${title.slice(0, 41)}…`, [pageOp('p/a', title)])
+    good(await purge(one, 'p/a', [title.slice(0, 40).trim(), title.slice(40).trim()]))
+    assert.ok((await lines(one)).includes('name New: [purged][purged]…'), (await lines(one)).join('\n'))
+    for (const text of [NAME, 'Quintana']) {
+      const slug = await brain()
+      await propose(slug, `New page: ${title.slice(0, title.indexOf('Quint') + 4)}…`, [pageOp('p/a', title)])
+      good(await purge(slug, 'p/a', [text]))
+      assert.doesNotMatch((await lines(slug)).join('\n'), /Quin/)
+    }
+  })
+
+  it('a label or a line that was full, a second look after a mark that is longer, and half a letter at the cut', async () => {
+    const slug = await brain()
+    const { proposal } = await propose(slug, 'A name', [pageOp('p/a', `Of ${START}`)])
+    const full = `${'Ann '.repeat(100)}${'y '.repeat(27)}${START}`.slice(0, 500)
+    await w.db.query('UPDATE wiki_log SET summary = $2 WHERE proposal_id = $1', [proposal.id, full])
+    await w.db.query('UPDATE events SET label = $2 WHERE target_id = $1', [
+      proposal.id,
+      `${'x'.repeat(157)} ${START}`.slice(0, 199).concat('\ufffd'),
+    ])
+    good(await purge(slug, 'p/a', [START.trim()]))
+    assert.doesNotMatch((await lines(slug)).join('\n'), /Rule|Maria/)
+    // The mark fits whole in a label that was full.
+    assert.ok((await lines(slug)).some((l) => /x \[purged\]\ufffd$/.test(l)))
+    const again = await brain()
+    const p = await propose(again, 'A name', [pageOp('p/a', `Ann ${START}`)])
+    await w.db.query('UPDATE wiki_log SET summary = $2 WHERE proposal_id = $1', [p.proposal.id, full])
+    // Every «Ann» becomes a longer mark, so the line is cut again: now it ends in three letters of the rule.
+    const rulers = `${'Ann '.repeat(20)}${'y'.repeat(316)} Rulers and more`
+    await w.db.query('UPDATE wiki_log SET summary = $2 WHERE proposal_id = $1', [p.proposal.id, rulers])
+    good(await purge(again, 'p/a', ['Ann', START.trim()]))
+    assert.doesNotMatch((await lines(again)).join('\n'), /Rule|Maria|Ann/)
+  })
+
+  it('what a key wrote directly, what an agent kept, what was undone: also the labels that do not say what they are of', async () => {
+    const title = LONG.slice(0, 300)
+    const name = `${title.slice(0, 120)}…`
+    const slug = await brain()
+    const direct = await write(slug, name, [pageOp('p/a', title)])
+    await keep(direct.undo)
+    const direct2 = await write(slug, `Again: ${name}`, [
+      { op: 'edit', address: 'p/a', baseRevision: 1, body: 'C.', reason: 'R.' },
+    ])
+    good(await w.call(hermes.key, 'POST', `/v1/wiki/changes/${direct2.undo}/undo`, { comment: 'No.' }))
+    const p = await propose(slug, name, [pageOp('p/b', `${title.slice(0, 250)} of another`)])
+    await keep(p.undo)
+    good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${p.undo}/undo`, { comment: 'No.' }))
+    const said = await lines(slug)
+    assert.ok(said.filter((l) => /Rule on/.test(l)).length >= 9, said.join('\n'))
+    good(await purge(slug, 'p/a', [title]))
+    // What is said of the other page, which had the same title, is not of this one.
+    const its = (await lines(slug)).filter((l) => /Rule on/.test(l))
+    assert.ok(its.length > 0)
+    assert.ok(!its.some((l) => /directly|Again/.test(l)), its.join('\n'))
+    const { id } = p.proposal
+    const rows = await w.db.query(
+      `SELECT 1 FROM events e WHERE label LIKE '%Rule on%' AND brain_id = (SELECT id FROM brains WHERE slug = $2)
+          AND target_id IS DISTINCT FROM $1 AND target_id NOT IN (SELECT correction_id FROM wiki_changes WHERE proposal_id = $1)`,
+      [id, slug],
+    )
+    assert.deepEqual(rows, [])
+  })
+
+  it('what was proposed for that page and not applied, and what was done to it later under such a name', async () => {
+    const slug = await brain()
+    const title = LONG.slice(0, 300)
+    await create(slug, 'p/a', title)
+    await change(slug, { op: 'edit', address: 'p/a', baseRevision: 1, title: 'Short' })
+    const edit = (more: Json) => ({ op: 'edit', address: 'p/a', reason: 'R.', ...more })
+    // Written on an old revision: it is returned, and nothing of it is on the page.
+    const back = await propose(slug, `${title.slice(0, 90)}…`, [edit({ baseRevision: 1, title })])
+    assert.notEqual(back.proposal.status, 'applied')
+    const later = await propose(slug, `After ${title.slice(0, 80)}`, [edit({ baseRevision: 2, body: 'C.' })])
+    assert.equal(later.proposal.status, 'applied')
+    // One a curator approved is no change to review: its line says of which page it is.
+    good(await w.callWeb(web, 'PUT', `/v1/brains/${slug}/protection/p/a`, { protected: true }))
+    const approved = await propose(slug, `Then ${title.slice(0, 70)}`, [
+      edit({ baseRevision: 3, body: 'D.' }),
+    ])
+    const review = good(await w.callWeb(web, 'GET', `/v1/proposals/${approved.proposal.id}/review`)).body
+    good(
+      await w.callWeb(web, 'POST', `/v1/proposals/${approved.proposal.id}/approve`, {
+        fingerprint: review.fingerprint,
+      }),
+    )
+    good(await purge(slug, 'p/a', [title]))
+    // Of the later ones only the names are left: they wrote nothing of what is purged.
+    assert.deepEqual((await lines(slug)).filter((l) => /Rule/.test(l)).sort(), [
+      `name After ${title.slice(0, 80)}`.trim(),
+      `name Then ${title.slice(0, 70)}`.trim(),
+      `proposal.submitted After ${title.slice(0, 80)}`.trim(),
+      `proposal.submitted Then ${title.slice(0, 70)}`.trim(),
+    ])
+  })
+
+  it('a label that may be of another line too is left', async () => {
+    const title = LONG.slice(0, 600)
+    const slug = await brain()
+    // The same key, the same minute, and labels cut to the same words.
+    const name = title.slice(0, 199)
+    await write(slug, name, [pageOp('p/a', title)])
+    await write(slug, name, [pageOp('o/a', `${title.slice(0, 300)} of somebody else`)])
+    const labels = async () => (await lines(slug)).filter((l) => /^wiki.changed Written/.test(l))
+    assert.equal(new Set(await labels()).size, 1)
+    good(await purge(slug, 'p/a', [title.slice(0, 500), title.slice(500)]))
+    assert.equal((await labels()).filter((l) => /Rule on/.test(l)).length, 2)
+    const log = (await lines(slug)).filter((l) => /^log Written/.test(l))
+    assert.equal(log.filter((l) => /Rule on/.test(l)).length, 1)
+  })
+
+  it('a change of several pages is one line about them all; the names of others that begin the same stay', async () => {
+    const slug = await brain()
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const own = await propose(slug, 'Contract of the flat of Joan… and the garden', [
+      pageOp('p/a', text),
+      pageOp('p/garden', 'The garden'),
+    ])
+    const others = [
+      await propose(slug, 'Contract of the flat of Joan…', [
+        pageOp('o/a', 'Contract of the flat of Joan Mas'),
+      ]),
+      await propose(slug, 'Contract of the…', [pageOp('o/b', 'Contract of the car')]),
+      await propose(slug, 'Contract of the flat of Joan F', [
+        pageOp('o/c', 'Contract of the flat of Joan Font'),
+      ]),
+    ]
+    const page = await pageId(slug, 'p/a')
+    const was = await everything()
+    good(await purge(slug, 'p/a', [text]))
+    const is = await everything()
+    const of = (k: string) => was.get(k) ?? {}
+    const changed = moved(was, is)
+    const expected = [
+      `brains ${of(`pages ${page}`).brain_id}`,
+      `pages ${page}`,
+      `page_revisions ${page} 1`,
+      `proposals ${own.proposal.id}`,
+      `proposal_ops ${own.proposal.id} 0`,
+      ...[...was.keys()].filter(
+        (k) =>
+          (k.startsWith('wiki_log ') && of(k).proposal_id === own.proposal.id) ||
+          (k.startsWith('events ') && of(k).target_id === own.proposal.id),
+      ),
+    ].sort()
+    const its = (k: string) => !/^(page_sources|evidence|session_|trail_)/.test(k)
+    assert.deepEqual(changed.filter(its), expected)
+    assert.equal(is.get(`proposals ${own.proposal.id}`)?.title, '[purged]… and the garden')
+    for (const o of others)
+      assert.deepEqual(is.get(`proposals ${o.proposal.id}`), was.get(`proposals ${o.proposal.id}`))
+  })
+})

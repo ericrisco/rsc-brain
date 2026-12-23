@@ -8,7 +8,7 @@ import { useLocation } from 'preact-iso'
 import { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { slugOf } from '../../lib/brains.ts'
-import { PAGE_TYPES } from '../../lib/wiki.ts'
+import { noteOf, PAGE_TYPES, proposalName } from '../../lib/wiki.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Field } from '../../ui/Field.tsx'
@@ -59,6 +59,7 @@ function Form({ slug, way }: { slug: string; way: 'direct' | 'propose' }) {
     const first = p.title ? 'new-title' : p.address ? 'new-address' : null
     if (first) return document.getElementById(first)?.focus()
     setPending(true)
+    const name = proposalName(w.newPageProposal, title.trim(), address)
     const op = {
       op: 'create',
       address,
@@ -78,7 +79,7 @@ function Form({ slug, way }: { slug: string; way: 'direct' | 'propose' }) {
         // The only problem expected here is the missing source, which the note below provides.
         const checked = await api.call<{ problems: { op: number | null; message: string }[] }>('wikiCheck', {
           path: { slug },
-          body: { title: w.newPageProposal(title.trim()), ops: [{ ...op, sources: [] }] },
+          body: { title: name, ops: [{ ...op, sources: [] }] },
         })
         const blocking = checked.problems.filter((x) => !/cites no sources/.test(x.message))
         if (blocking.length > 0) {
@@ -91,12 +92,12 @@ function Form({ slug, way }: { slug: string; way: 'direct' | 'propose' }) {
         // What the person wrote is theirs in the journal first; the page cites it, as every proposed page does.
         const note = await api.call<{ receipt: { entryId: string } }>('createEntry', {
           path: { slug },
-          body: { type: 'note', title: title.trim(), content: body.trim() || summary.trim() || title.trim() },
+          body: { type: 'note', ...noteOf(name, title.trim(), body.trim() || summary.trim()) },
         })
         const sent = await api.call<Proposed>('propose', {
           path: { slug },
           body: {
-            title: w.newPageProposal(title.trim()),
+            title: name,
             reason: w.newPageReason,
             ops: [{ ...op, sources: [{ entryId: note.receipt.entryId }] }],
           },
@@ -139,7 +140,7 @@ function Form({ slug, way }: { slug: string; way: 'direct' | 'propose' }) {
         label={w.newTitle}
         name="title"
         autocomplete="off"
-        maxLength={200}
+        maxLength={700}
         value={title}
         problem={problems.title}
         onValue={(v) => {

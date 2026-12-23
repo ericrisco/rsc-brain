@@ -10,6 +10,7 @@ import {
   getPage,
   historyOf,
   listPages,
+  listShort,
   pageHistory,
   pageRevision,
   wikiDecisions,
@@ -97,6 +98,23 @@ export const wikiRoutes: Route[] = [
         status: q(r.query.get('status')),
         tag: q(r.query.get('tag')),
         linkKind: q(r.query.get('linkKind')),
+        sort: q(r.query.get('sort')),
+        cursor: q(r.query.get('cursor')),
+        limit: limitOf(r.query.get('limit')),
+      }),
+    ),
+  })),
+  // The same list for an agent that lists or counts (the MCP tool brain_pages): short rows.
+  route('GET /v1/brains/:slug/wiki/list', async (r) => ({
+    body: await listShort(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        q: q(r.query.get('q')),
+        prefix: q(r.query.get('prefix')),
+        type: q(r.query.get('type')),
+        status: q(r.query.get('status')),
+        tag: q(r.query.get('tag')),
         sort: q(r.query.get('sort')),
         cursor: q(r.query.get('cursor')),
         limit: limitOf(r.query.get('limit')),

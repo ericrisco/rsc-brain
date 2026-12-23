@@ -262,6 +262,22 @@ h1.title:focus {
   font: 600 var(--fs-title) / var(--lh-title) var(--font-sans);
 }
 
+/* A title as long as a page's may be: whole at the head of its page, two lines in a list (web/src/lib/clip.ts). */
+.title.long {
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  max-width: 90ch;
+}
+
+.clip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .lead {
   color: var(--muted);
   font-size: var(--fs-body);
@@ -3928,6 +3944,14 @@ dialog.search-dialog {
 .search-layout > .search-filters {
   grid-column: 2;
   grid-row: 1 / span 2;
+}
+
+.search-results .left-out {
+  margin-top: var(--space-4);
+}
+
+.search-results .left-out li {
+  margin-top: var(--space-2);
 }
 
 .search-results {

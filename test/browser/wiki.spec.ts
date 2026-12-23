@@ -626,10 +626,10 @@ test.describe('editing a page', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto(EDIT)
-    await page.getByLabel('Title', { exact: true }).fill('x'.repeat(201))
+    await page.getByLabel('Title', { exact: true }).fill('x'.repeat(701))
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByRole('alert')).toContainText('"title" is longer than 200 characters.')
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('x'.repeat(201))
+    await expect(page.getByRole('alert')).toContainText('"title" is longer than 700 characters.')
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('x'.repeat(701))
     await context.setOffline(true)
     await expect(page.getByText('You are offline.').first()).toBeVisible()
     const save = page.getByRole('button', { name: 'Save changes' })

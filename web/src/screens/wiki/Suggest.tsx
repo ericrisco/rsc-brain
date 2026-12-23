@@ -5,6 +5,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { api } from '../../api/index.ts'
+import { clip } from '../../lib/clip.ts'
 import { stepActive } from '../../lib/wiki.ts'
 import { T } from '../../text.ts'
 
@@ -229,7 +230,7 @@ export function SuggestList({
       over={over}
       show={(p) => (
         <>
-          <span class="mono">{p.address}</span> <span class="meta">{p.title}</span>
+          <span class="mono">{p.address}</span> <span {...clip(p.title, 'meta')}>{p.title}</span>
           {p.status !== 'current' ? (
             <span class="tag warn">{T.wiki.statuses[p.status] ?? p.status}</span>
           ) : null}

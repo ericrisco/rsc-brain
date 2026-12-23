@@ -168,6 +168,14 @@ describe('reading a documentation folder (CA14, CI)', () => {
     ])
   })
 
+  it('takes the first 700 characters of a title that is longer', async () => {
+    const title = 'a title that goes on '.repeat(41).trim()
+    const plan = await planDocs(memTree({ 'wiki/long.md': `# ${title}\n\nText.` }))
+    assert.equal(title.length, 860)
+    const made = plan.pages[0]?.title ?? ''
+    assert.ok(made.length <= 700 && made.length > 670, String(made.length))
+  })
+
   it('keeps inline code literal in an inferred summary', async () => {
     const plan = await planDocs(
       memTree({

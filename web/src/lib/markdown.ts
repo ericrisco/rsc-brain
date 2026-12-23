@@ -6,6 +6,7 @@
 // page, or a retired or superseded one, looks different and says so in words, not only in colour.
 import MarkdownIt from 'markdown-it'
 import { localizeMessage } from '../text.ts'
+import { short } from './clip.ts'
 
 // The same rule as the server's (src/domain/wiki/model.ts): lowercase words, hyphens, levels split by "/".
 export const ADDRESS = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
@@ -99,10 +100,10 @@ function build(): Parser {
     const cls = state === 'ok' ? 'wikilink' : `wikilink ${state}`
     const note = state === 'ok' ? '' : `<span class="link-note"> (${localizeMessage(NOTE[state])})</span>`
     // The page's title reads better than its address, but only its head: a paper's title runs on after a colon
-    // ("AWQ: Activation-aware Weight Quantization …") and would swallow the sentence. The full title (or else
+    // ("AWQ: Activation-aware Weight Quantization …") and would swallow the sentence, as a long one would. The full title (or else
     // the address) shows on hover. An alias the author wrote always wins.
     const full = env.titles.get(address)
-    const shown = text || (full ? headOfTitle(full) : address)
+    const shown = text || (full ? short(headOfTitle(full)) : address)
     const hover = !text && full && shown !== full ? full : address
     return `<a href="${esc(pageHref(env.slug, address))}" class="${cls}" title="${esc(hover)}">${esc(shown)}${note}</a>`
   }

@@ -14,6 +14,7 @@ import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { draft } from '../../api/draft.ts'
 import { api } from '../../api/index.ts'
+import { clip } from '../../lib/clip.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   canRebase,
@@ -1054,7 +1055,8 @@ function LinksEditor({ slug, reading, say }: { slug: string; reading: Reading; s
             <li key={`${l.kind}:${l.address}`} class="with-actions">
               <div>
                 <p>
-                  <span class="meta">{w.kinds[l.kind] ?? l.kind}</span> <span>{l.title ?? l.address}</span>{' '}
+                  <span class="meta">{w.kinds[l.kind] ?? l.kind}</span>{' '}
+                  <span {...clip(l.title ?? l.address)}>{l.title ?? l.address}</span>{' '}
                   <span class="meta mono">{l.address}</span>
                 </p>
               </div>

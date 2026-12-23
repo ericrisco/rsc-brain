@@ -7,7 +7,7 @@ import { bearer, resolveKey } from '../auth/principal.ts'
 import { AppError, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
 import { installation } from '../domain/installation.ts'
-import { CUT_HOW, head, MAX_REPLY_CHARS } from '../http/bounds.ts'
+import { CUT_HOW, head, MAX_REPLY_CHARS, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
 import { match, type PublicReq, type Reply, type Route } from '../http/router.ts'
 import { headerValue, NAMED_METHODS } from './headers.ts'
@@ -451,7 +451,7 @@ export const MAX_ID_CHARS = 10_000
 // written as JSON (quotes and line breaks in the text are escaped), so the whole answer stays within
 // the limit of the API (spec B5 «Respuestas acotadas»).
 export function toolResult(body: Json, idChars = 0): Json {
-  const full = JSON.stringify(body)
+  let full = JSON.stringify(body)
   const sent = (text: string, structured?: Json) =>
     JSON.stringify({ content: [{ type: 'text', text }], structuredContent: structured }).length +
     ENVELOPE +
@@ -459,6 +459,8 @@ export function toolResult(body: Json, idChars = 0): Json {
   if (!Array.isArray(body) && sent(full, body) <= MAX_REPLY_CHARS) {
     return { content: [{ type: 'text', text: full }], structuredContent: body, isError: false }
   }
+  if (sent(full) <= MAX_REPLY_CHARS) return { content: [{ type: 'text', text: full }], isError: false }
+  full = JSON.stringify(shortTitles(JSON.parse(full)))
   if (sent(full) <= MAX_REPLY_CHARS) return { content: [{ type: 'text', text: full }], isError: false }
   const note = `\n[cut at ${MAX_REPLY_CHARS} characters. ${CUT_HOW}]`
   let keep = MAX_REPLY_CHARS - note.length - ENVELOPE - idChars

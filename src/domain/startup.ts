@@ -6,13 +6,16 @@
 import { invalid } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
 import { type Ctx, inBrain } from './context.ts'
-import { words } from './entries.ts'
 import { lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
+import { rowsAbout } from './rarity.ts'
 import { neighboursOf } from './search.ts'
 import { pageOrigin, type Served, track, type Via } from './trail.ts'
 import { isReviewedByAgent } from './wiki/agent-reviews.ts'
 import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
+
+// How much of a page's title its line of the map has.
+const MAP_TITLE = 200
 
 export const CONTEXT = { default: 32_000, min: 4_000, max: 128_000 }
 
@@ -130,29 +133,28 @@ export async function startContext(
     'ARRAY[$1]',
   )}`
 
-  const taskWords = words(o.task ?? '')
-  const relevantIds: string[] = taskWords.length
-    ? (
-        await ctx.db.query<{ id: string }>(
-          `SELECT e.id FROM entries e WHERE e.brain_id = $1 AND ${VIGENT} AND e.type <> 'summary'
-             AND e.search @@ brain_query($3, '{}', '{}')
-           ORDER BY ts_rank_cd(e.search, brain_query($3, '{}', '{}')) DESC, e.created_at DESC LIMIT 15`,
-          [...p, taskWords],
-        )
-      ).map((r) => r.id)
-    : []
+  // Found and ordered as a search does it without extensions (rarity.ts).
+  const relevantIds = await rowsAbout(ctx.db, 'entries', brain.id, o.task ?? '', {
+    where: `e.brain_id = $1 AND ${VIGENT} AND e.type <> 'summary'`,
+    params: p,
+    limit: 15,
+    question: true,
+  })
 
   // The pages about the task (current or stale, never superseded or retired), and the ones they
   // depend on.
-  const taskPages = taskWords.length
+  const taskPageIds = await rowsAbout(ctx.db, 'pages', brain.id, o.task ?? '', {
+    where: "p.status IN ('current', 'stale')",
+    params: [],
+    limit: 5,
+    question: true,
+  })
+  const taskPages = taskPageIds.length
     ? await ctx.db.query(
-        `SELECT p.* FROM pages p WHERE p.brain_id = $1 AND p.status IN ('current', 'stale')
-           AND p.search @@ brain_query($2, '{}', '{}')
-         ORDER BY ts_rank_cd(p.search, brain_query($2, '{}', '{}'), 1) DESC, p.updated_at DESC, p.id LIMIT 5`,
-        [brain.id, taskWords],
+        'SELECT p.* FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) ORDER BY array_position($2::text[], p.id)',
+        [brain.id, taskPageIds],
       )
     : []
-  const taskPageIds = taskPages.map((r) => String(r.id))
   const dependsOn = await neighboursOf(ctx.db, taskPageIds, {
     hops: 1,
     direction: 'out',
@@ -212,7 +214,11 @@ export async function startContext(
     "SELECT address, title FROM pages WHERE brain_id = $1 AND status = 'current' ORDER BY type, split_part(address, '/', 1), address LIMIT 2000",
     [brain.id],
   )
-  const mapLines = mapRows.map((r) => `- ${r.address} — ${neutralize(String(r.title)).replace(/\n/g, ' ')}`)
+  // Enough of a long title to know the page by: whole, a few of them would take all the room.
+  const known = (t: string) => (t.length > MAP_TITLE ? `${t.slice(0, MAP_TITLE - 1).trimEnd()}…` : t)
+  const mapLines = mapRows.map(
+    (r) => `- ${r.address} — ${neutralize(known(String(r.title))).replace(/\n/g, ' ')}`,
+  )
 
   const via = new Map(dependsOn.map((d) => [d.id, `depends-on from ${d.linkedFrom?.address ?? ''}`]))
   const sections: Section[] = [

@@ -2818,7 +2818,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       // The pages of the hand-made wiki first (they open), then the seeded ones; all in the first brain.
       // A snippet is a piece of the body, markdown and all, as the server's.
       const live = wikiOf(s, 'growth')
-      const hand = freshWiki().pages.map((p) => {
+      const hand = live.pages.map((p) => {
         const r = p.revs[p.revs.length - 1] as {
           address: string
           type: string
@@ -2891,13 +2891,45 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const from = query.get('from') ?? ''
       // The words matched are marked «…», as the server marks them.
       const matched = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-      const all = [...pages, ...entries]
+      // What is no longer in force is left out and said, as the server does (spec rsc-brain-search-at-scale, CA8).
+      const inForce = (h: { kind: string; state: string }) => h.kind === 'entry' || h.state === 'current'
+      const out = pages.filter((h) => !inForce(h) && h.state !== 'retired' && (!from || h.at >= from))
+      const leftOut =
+        out.length && !offset
+          ? {
+              leftOut: {
+                count: out.length,
+                states: {
+                  ...(out.some((h) => h.state === 'superseded')
+                    ? { superseded: out.filter((h) => h.state === 'superseded').length }
+                    : {}),
+                  ...(out.some((h) => h.state === 'stale')
+                    ? { stale: out.filter((h) => h.state === 'stale').length }
+                    : {}),
+                },
+                include: [...new Set(out.map((h) => h.state))].sort().reverse().join(','),
+                best: out.slice(0, 3).map((h) => {
+                  const by = h.state === 'superseded' ? pages.find((p) => p.state === 'current') : undefined
+                  return {
+                    kind: h.kind,
+                    brain: h.brain,
+                    id: h.id,
+                    address: h.address,
+                    title: h.title,
+                    state: h.state,
+                    ...(by ? { supersededBy: { id: by.id, address: by.address, title: by.title } } : {}),
+                  }
+                }),
+              },
+            }
+          : {}
+      const all = [...pages.filter(inForce), ...entries]
         .filter((h) => !from || h.at >= from)
         .map((h) => ({ ...h, snippet: String(h.snippet).replace(matched, (m) => `«${m}»`) }))
       const much = st === 'much-data'
       const items = (much ? Array.from({ length: 3 }, () => all).flat() : all).slice(offset, offset + limit)
       const next = offset + limit < (much ? all.length * 3 : all.length) ? offset + limit : null
-      return { status: 200, body: { items, next } }
+      return { status: 200, body: { items, next, ...leftOut } }
     },
   },
 }

@@ -13,6 +13,16 @@ import { MAX_ID_CHARS, MAX_REPLY_CHARS as MCP_MAX, MODERN, toolResult } from '..
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
+const LONG = 'Rule on the use and the upkeep of the common stores '.repeat(14).slice(0, 699).trimEnd()
+const titles = (n: number) => ({
+  page: { title: LONG, body: 'x' },
+  links: Array.from({ length: n }, (_, i) => ({
+    title: LONG,
+    ...(i ? { by: { title: LONG }, ...(i === 1 ? { reason: LONG } : {}) } : { body: 'x' }),
+  })),
+  similar: [{ aTitle: LONG }],
+})
+
 describe('bounded answers', { skip: skipPg }, () => {
   let w: World
   let server: Server
@@ -22,10 +32,12 @@ describe('bounded answers', { skip: skipPg }, () => {
   before(async () => {
     w = await world()
     key = (await w.person('Eric')).key
-    // The real routes, plus two that answer too much and just enough.
+    // The real routes, plus some that answer too much and just enough.
     const routes = [
       route('GET /v1/test/big', async () => ({ body: { items: ['é'.repeat(300_000)], next: null } })),
       route('GET /v1/test/fits', async () => ({ body: { text: 'x'.repeat(MAX_REPLY_CHARS - 20) } })),
+      route('GET /v1/test/titles', async () => ({ body: titles(400) })),
+      route('GET /v1/test/few-titles', async () => ({ body: titles(20) })),
       ...ROUTES,
     ]
     server = createServer(createHandler({ db: w.db, clock: w.clock, routes, log: silentLog }))
@@ -71,6 +83,23 @@ describe('bounded answers', { skip: skipPg }, () => {
     assert.match(cut.howToProceed, /limit|filter|next page/)
     assert.equal(typeof r.body.partial, 'string')
     assert.ok((r.body.partial as string).startsWith('{"items":["éé'))
+  })
+
+  it('long titles never make an answer be cut that would fit with those of 200: in lists they are shortened first', async () => {
+    const r = await get('/v1/test/titles')
+    assert.equal(r.headers.get('x-brain-cut'), null)
+    assert.ok(r.text.length <= MAX_REPLY_CHARS)
+    const { page, links, similar } = r.body
+    // What can be written back is whole: the page read, and any page or change that comes with its text.
+    assert.equal(page.title, LONG)
+    assert.equal(links[0].title, LONG)
+    for (const t of [links[1].title, links[1].by.title, similar[0].aTitle])
+      assert.ok(t.length <= 200 && t.endsWith('…') && LONG.startsWith(t.slice(0, -1)), t)
+    assert.equal(links[1].reason, LONG)
+    const mcp = JSON.parse(String((toolResult(titles(400)).content as { text: string }[])[0]?.text))
+    assert.deepEqual([mcp.links.length, mcp.page.title, mcp.links[1].title.length], [400, LONG, 200])
+    // An answer that fits has every title whole.
+    assert.equal((await get('/v1/test/few-titles')).body.links[1].title, LONG)
   })
 
   it('an answer within the limit is untouched', async () => {

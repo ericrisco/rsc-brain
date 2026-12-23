@@ -517,4 +517,41 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg, 
     const retry = { type: 'note', title: 'Keyed', topic: 'w2/dated', content: 'Keyed.', requestKey: 'w2-k' }
     assert.deepEqual(await save(ida.key, retry), await save(ida.key, retry))
   })
+  it('W2: nor does it move the date to review it, unless that has passed', async () => {
+    const at = (days: number) => new Date(w.now.getTime() + days * DAY).toISOString()
+    const review = async (id: string) =>
+      ((await w.call(cur.key, 'GET', `/v1/entries/${id}`)).body.entry as { reviewAfter: string | null })
+        .reviewAfter
+    const uma = await w.person('Uma')
+    await w.member('fr', uma.id, 'contributor')
+    const put = (key: string, content: string, reviewAfter?: string) =>
+      save(key, {
+        title: 'Reviewed',
+        topic: 'w2/review',
+        content,
+        ...(reviewAfter ? { reviewAfter } : {}),
+      })
+    const until = at(5)
+    const { entryId } = await put(con.key, 'One.', until)
+    for (const [i, given] of [undefined, at(90), at(1)].entries()) {
+      assert.equal((await put(uma.key, `Hers ${i}.`, given)).entryId, entryId)
+      assert.equal(await review(entryId), until)
+    }
+    // Its author and a curator say it with each save.
+    await put(con.key, 'His.', at(8))
+    assert.equal(await review(entryId), at(8))
+    await put(cur.key, 'A curator.')
+    assert.equal(await review(entryId), null)
+    // Nor does she give one to an entry of his that has none.
+    await put(uma.key, 'Hers with a date.', at(9))
+    assert.equal(await review(entryId), null)
+    // One that has passed asked for this very review: the date is hers, or there is none.
+    await put(con.key, 'Until tomorrow.', at(1))
+    w.advance(DAY)
+    await put(uma.key, 'Reviewed by her.', at(20))
+    assert.equal(await review(entryId), at(20))
+    w.advance(20 * DAY)
+    await put(uma.key, 'Reviewed again.')
+    assert.equal(await review(entryId), null)
+  })
 })

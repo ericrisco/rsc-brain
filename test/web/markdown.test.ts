@@ -114,6 +114,17 @@ describe('a page body', () => {
     assert.match(html, />my alias</)
   })
 
+  it('a mention of a page with a long title shows its start, the whole of it on hover (CA10)', () => {
+    const title = `${'Rule on the use and the upkeep of the common stores '.repeat(12)}and the end`
+    const html = renderMarkdown('See [[rules/stores]] first.', {
+      slug: 'growth',
+      links: [{ kind: 'mentions', address: 'rules/stores', state: 'ok', title }],
+    })
+    assert.ok(html.includes(`title="${title}"`))
+    const shown = />([^<]*)<\/a>/.exec(html)?.[1] ?? ''
+    assert.ok(shown.startsWith('Rule on the use') && shown.endsWith('…') && shown.length <= 80, shown)
+  })
+
   it('a mention of a page that does not exist looks different and says so in words', () => {
     const html = md('Soon: [[drafts/not-yet]].')
     assert.match(html, /class="wikilink broken"/)
