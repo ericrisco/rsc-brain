@@ -585,7 +585,7 @@ async function write(
       if (o.near?.vector)
         await db.query(
           `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
-           VALUES ('entry', $1, $2, $3, $4, md5($5 || E'\\n' || $6), $7, $8) ON CONFLICT (kind, target_id) DO NOTHING`,
+           VALUES ('entry', $1, $2, $3, $4, md5($5 || E'\\n' || $6), $7, $8) ON CONFLICT (kind, target_id, piece) DO NOTHING`,
           [
             id,
             brainId,

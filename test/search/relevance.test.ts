@@ -34,6 +34,11 @@ describe('the evaluation set of the order by value', { skip: skipPg, timeout: 60
             `${how}, ${half}: ${is.hits} of ${is.of} (${is.mrr}); before, ${was.hits} (${was.mrr})`,
           )
           assert.ok(is.hits >= was.hits, `${half}: ${is.hits}, and before ${was.hits}`)
+          // What is in a long text is found more with its meaning by pieces.
+          const [long, longWas] = [sum(now, half, 'long'), sum({ places: BASE[how] }, half, 'long')]
+          t.diagnostic(`${how}, ${half}, long texts: ${long.hits} of ${long.of}; before, ${longWas.hits}`)
+          if (how === 'meaning')
+            assert.ok(long.hits > longWas.hits, `${half}, long: ${long.hits}, ${longWas.hits}`)
         }
         for (const { q, answer } of QUERIES) {
           // With no evidence yet, only how old a thing is and how much its type is trusted change the order (CA-U4).

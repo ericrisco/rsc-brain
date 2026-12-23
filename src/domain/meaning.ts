@@ -20,6 +20,7 @@ import {
 } from '../meaning/stored.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
+import { sentOf, WHOLE } from './pieces.ts'
 import { webOnly } from './wiki/review.ts'
 
 export const WARNING =
@@ -64,21 +65,24 @@ function adminInWeb(ctx: Ctx): void {
 
 // What can be sent: active entries and pages not retired, of brains not excluded.
 const EMBEDDABLE = `
-  SELECT 'entry' AS kind, e.id, e.brain_id, e.title || E'\\n' || e.content AS text
+  SELECT 'entry' AS kind, e.id, e.brain_id, e.title || E'\\n' || e.content AS text, e.title, NULL AS summary, e.content AS body
     FROM entries e WHERE e.state = 'active'
   UNION ALL
-  SELECT 'page', p.id, p.brain_id, p.title || E'\\n' || p.summary || E'\\n' || p.body
+  SELECT 'page', p.id, p.brain_id, p.title || E'\\n' || p.summary || E'\\n' || p.body, p.title, p.summary, p.body
     FROM pages p WHERE p.status <> 'retired'`
+
+// A text is done when it has the vectors of what it says now: those of its pieces, or, when it is short, the one it had
+// from before there were pieces.
+const DONE = `EXISTS (SELECT 1 FROM meaning_vectors v
+                 WHERE v.kind = x.kind AND v.target_id = x.id AND v.provider = $1 AND v.model = $2
+                   AND v.text_hash = md5(x.text) AND (v.pieces IS NOT NULL OR length(x.text) <= ${WHOLE}))`
 
 const NOT_EXCLUDED = `NOT EXISTS (SELECT 1 FROM wiki_settings ws WHERE ws.brain_id = x.brain_id AND ws.meaning_excluded)`
 
 export async function meaningProgress(db: Db, s: MeaningSettings): Promise<{ done: number; total: number }> {
   const r = await db.one<{ total: number; done: number }>(
     `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE EXISTS (
-              SELECT 1 FROM meaning_vectors v
-               WHERE v.kind = x.kind AND v.target_id = x.id AND v.provider = $1 AND v.model = $2
-                 AND v.text_hash = md5(x.text)))::int AS done
+            count(*) FILTER (WHERE ${DONE})::int AS done
        FROM (${EMBEDDABLE}) x WHERE ${NOT_EXCLUDED}`,
     [s.provider ?? '', s.model ?? ''],
   )
@@ -402,8 +406,8 @@ export async function lockMeaning(db: Db, brainId: string, shared = false): Prom
   )
 }
 
-// Stores one vector if, under the brain's lock, its source still has the same text and may be sent.
-async function store(db: Db, r: Row, vec: number[], p: { name: string; model: string }, now: Date) {
+// Stores the vectors of a text, all at once, if, under the brain's lock, its source still says the same and may be sent.
+async function store(db: Db, r: Row, vecs: number[][], p: { name: string; model: string }, now: Date) {
   await db.tx(async (tx) => {
     await lockMeaning(tx, String(r.brain_id), true)
     const still = await tx.one(
@@ -413,14 +417,20 @@ async function store(db: Db, r: Row, vec: number[], p: { name: string; model: st
       [r.kind, r.id, r.hash],
     )
     if (!still) return
-    await tx.query(
-      `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (kind, target_id) DO UPDATE
-         SET provider = EXCLUDED.provider, model = EXCLUDED.model, text_hash = EXCLUDED.text_hash,
-             vec = EXCLUDED.vec, updated_at = EXCLUDED.updated_at`,
-      [r.kind, r.id, r.brain_id, p.name, p.model, r.hash, vec, now],
-    )
+    await tx.query('DELETE FROM meaning_vectors WHERE kind = $1 AND target_id = $2 AND piece >= $3', [
+      r.kind,
+      r.id,
+      vecs.length,
+    ])
+    for (const [piece, vec] of vecs.entries())
+      await tx.query(
+        `INSERT INTO meaning_vectors (kind, target_id, piece, pieces, brain_id, provider, model, text_hash, vec, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (kind, target_id, piece) DO UPDATE
+           SET pieces = EXCLUDED.pieces, provider = EXCLUDED.provider, model = EXCLUDED.model,
+               text_hash = EXCLUDED.text_hash, vec = EXCLUDED.vec, updated_at = EXCLUDED.updated_at`,
+        [r.kind, r.id, piece, vecs.length, r.brain_id, p.name, p.model, r.hash, vec, now],
+      )
     await tx.query('DELETE FROM meaning_failures WHERE kind = $1 AND target_id = $2', [r.kind, r.id])
   })
 }
@@ -443,12 +453,11 @@ export async function embedPending(
   if (typeof start === 'string') return 0
   const p = start.provider
   let rows = await db.query<Row>(
-    `SELECT x.kind, x.id, x.brain_id, x.text, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
+    `SELECT x.kind, x.id, x.brain_id, x.title, x.summary, x.body, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
        FROM (${EMBEDDABLE}) x
        LEFT JOIN meaning_failures f ON f.kind = x.kind AND f.target_id = x.id
       WHERE ${NOT_EXCLUDED}
-        AND NOT EXISTS (SELECT 1 FROM meaning_vectors v WHERE v.kind = x.kind AND v.target_id = x.id
-                          AND v.provider = $1 AND v.model = $2 AND v.text_hash = md5(x.text))
+        AND NOT ${DONE}
       ORDER BY coalesce(f.attempts, 0), x.kind, x.id LIMIT $3`,
     [p.name, p.model, batch],
   )
@@ -464,18 +473,36 @@ export async function embedPending(
       )
     ).map((r) => r.brain_id),
   )
-  const send = rows.filter((r) => !excluded.has(String(r.brain_id)))
+  // As many texts as go in one batch of pieces; a very long one, alone, in several.
+  const send: { r: Row; texts: string[] }[] = []
+  let pieces = 0
+  for (const r of rows) {
+    if (excluded.has(String(r.brain_id))) continue
+    const texts = sentOf({
+      title: String(r.title),
+      summary: r.summary == null ? null : String(r.summary),
+      body: String(r.body),
+    })
+    if (send.length > 0 && pieces + texts.length > batch) break
+    send.push({ r, texts })
+    pieces += texts.length
+  }
   if (send.length === 0) return 0
-  const to = await accepted(db, providers, secret)
-  if (typeof to === 'string' || to.provider !== p) return 0
-  let vecs: number[][]
+  const all = send.flatMap((x) => x.texts)
+  const vecs: number[][] = []
   try {
-    vecs = await p.embed(
-      send.map((r) => String(r.text).slice(0, SEND_CHARS)),
-      { signal: AbortSignal.timeout(30_000) },
-    )
+    for (let i = 0; i < all.length; i += batch) {
+      const to = await accepted(db, providers, secret)
+      if (typeof to === 'string' || to.provider !== p) return 0
+      const some = await p.embed(
+        all.slice(i, i + batch).map((x) => x.slice(0, SEND_CHARS)),
+        { signal: AbortSignal.timeout(30_000) },
+      )
+      vecs.push(...some)
+    }
+    if (vecs.length !== all.length) throw new Error('The meaning provider gave an unexpected answer.')
   } catch (err) {
-    for (const r of send) {
+    for (const { r } of send) {
       await db.query(
         `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
          SELECT $1, $2, $3, 1, $4
@@ -486,10 +513,7 @@ export async function embedPending(
     }
     throw err
   }
-  for (const [i, r] of send.entries()) {
-    const v = vecs[i]
-    if (v) await store(db, r, v, p, now)
-  }
+  for (const { r, texts } of send) await store(db, r, vecs.splice(0, texts.length), p, now)
   return send.length
 }
 
@@ -516,18 +540,22 @@ export async function embedRound(
   return n
 }
 
+// What is close, the closest first: how much its closest piece is, and which one that is.
+export type Close = { ids: string[]; sims: number[]; pieces: number[] }
+export const NOTHING_CLOSE: Close = { ids: [], sims: [], pieces: [] }
+
 export type MeaningMatches = {
   status: 'off' | 'on' | 'unavailable'
-  entries: { ids: string[]; sims: number[] }
-  pages: { ids: string[]; sims: number[] }
+  entries: Close
+  pages: Close
   // The vector of the text asked, when it was made (spec learning-memory B1: a saved entry keeps it at once).
   vector?: { provider: string; model: string; vec: number[] }
 }
 
 const none = (status: MeaningMatches['status']): MeaningMatches => ({
   status,
-  entries: { ids: [], sims: [] },
-  pages: { ids: [], sims: [] },
+  entries: { ids: [], sims: [], pieces: [] },
+  pages: { ids: [], sims: [], pieces: [] },
 })
 
 // How long the similarity scan may take before the search goes on by words only.
@@ -577,9 +605,9 @@ export async function meaningMatches(
     ctx.db.tx(async (tx) => {
       await tx.query(`SET LOCAL statement_timeout = ${SCAN_TIMEOUT_MS}`)
       return tx.query<Row>(
-        `SELECT top.kind, top.target_id, top.sim FROM (
-           SELECT v.kind, v.target_id, v.text_hash,
-                  ${closeness} AS sim
+        // A text is as close as its closest piece, and takes one place however many of them are close (CA-D11).
+        `SELECT top.kind, top.target_id, top.best[1] AS sim, (-top.best[2])::int AS piece FROM (
+           SELECT v.kind, v.target_id, v.text_hash, max(ARRAY[(${closeness})::double precision, -v.piece]) AS best
              FROM meaning_vectors v
             WHERE v.brain_id = ANY($1) AND v.provider = $2 AND v.model = $3 AND cardinality(v.vec) = $5
               AND v.kind = ANY($6)
@@ -587,12 +615,13 @@ export async function meaningMatches(
                     WHEN 'entry' THEN EXISTS (SELECT 1 FROM entries e WHERE e.id = v.target_id AND e.state <> 'purged')
                     ELSE EXISTS (SELECT 1 FROM pages pg WHERE pg.id = v.target_id AND pg.status <> 'retired')
                   END
-            ORDER BY sim DESC, v.kind, v.target_id LIMIT ${NEAR_LIMIT}) top
+            GROUP BY v.kind, v.target_id, v.text_hash
+            ORDER BY best DESC, v.kind, v.target_id LIMIT ${NEAR_LIMIT}) top
           WHERE top.text_hash = CASE top.kind
             WHEN 'entry' THEN (SELECT md5(e.title || E'\\n' || e.content) FROM entries e WHERE e.id = top.target_id)
             ELSE (SELECT md5(p.title || E'\\n' || p.summary || E'\\n' || p.body) FROM pages p WHERE p.id = top.target_id)
           END
-          ORDER BY top.sim DESC`,
+          ORDER BY top.best[1] DESC`,
         [taking, p.name, p.model, q, q.length, kinds],
       )
     })
@@ -613,6 +642,7 @@ export async function meaningMatches(
     const bucket = r.kind === 'entry' ? out.entries : out.pages
     bucket.ids.push(String(r.target_id))
     bucket.sims.push(sim)
+    bucket.pieces.push(Number(r.piece))
   }
   return out
 }

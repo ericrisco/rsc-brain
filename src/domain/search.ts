@@ -16,7 +16,8 @@ import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
-import { MIN_SIMILARITY, meaningMatches } from './meaning.ts'
+import { MIN_SIMILARITY, meaningMatches, NOTHING_CLOSE } from './meaning.ts'
+import { piecesOf } from './pieces.ts'
 import {
   countedSql,
   ENOUGH,
@@ -191,6 +192,7 @@ export type Candidate = {
   depth: number // how many replacements away from something not superseded (0: not superseded)
   byWords: boolean // false: found by meaning only
   byMeaning: boolean
+  piece?: number // of a long text found by meaning, the piece that is closest (pieces.ts)
   score: number // 0 when nothing is scored: an empty search, or one by date
   factors: Factors | null
   // Left out by its state: what has to be asked for to see it.
@@ -274,8 +276,9 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
           .filter((c) => c.needs.length > 0)
   const ordered = candidates.sort(inOrder)
   const slice = ordered.slice(offset, offset + limit)
-  const items = await describe(ctx.db, ctx.clock(), slice, asked, found.empty || byDate)
-  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, asked) : undefined
+  const words = [...query.anyWords, ...query.phrases.flatMap(wordsOf)]
+  const items = await describe(ctx.db, ctx.clock(), slice, asked, found.empty || byDate, words)
+  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, asked, words) : undefined
 
   const result: SearchResult = {
     items,
@@ -406,7 +409,7 @@ export async function ranked(
   const parts = partsOf(clean)
   const meaning =
     empty || byDate || query.phrases.length > 0 || clean.length === 0
-      ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
+      ? { status: 'off' as const, entries: NOTHING_CLOSE, pages: NOTHING_CLOSE }
       : await meaningMatches(
           ctx,
           targets.map((t) => t.id),
@@ -539,6 +542,10 @@ export async function ranked(
       .sort(inOrder)
       .slice(0, wantOf(k)),
   )
+  const closest = new Map(
+    [meaning.entries, meaning.pages].flatMap((m) => m.ids.map((id, i) => [id, m.pieces[i] ?? 0] as const)),
+  )
+  for (const c of [...firsts, ...out]) if (c.byMeaning) c.piece = closest.get(c.id) ?? 0
   return { candidates: firsts, out, asked, empty, meaning: meaning.status, enough }
 }
 
@@ -600,7 +607,13 @@ const product = (f: Factors) => (f.relevance ?? 1) * f.age * f.confidence * f.us
 
 // How many are left out, in which states, how to ask for them, and the best three, each with what replaced it while
 // that can be read.
-async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, asked: string | null) {
+async function leftOutOf(
+  ctx: Ctx,
+  missing: Candidate[],
+  include: Set<Include>,
+  asked: string | null,
+  words: string[],
+) {
   const states: LeftOut['states'] = {}
   const ask = new Set<Include>(include)
   for (const c of missing) {
@@ -608,7 +621,7 @@ async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, 
     if (state) states[state] = (states[state] ?? 0) + 1
     for (const n of c.needs) ask.add(n)
   }
-  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), asked, false)
+  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), asked, false, words)
   // The end of the chain, what is in force now. When the end cannot be read, or there is none (a loop), nothing is named:
   // what is in between was replaced too.
   const last = (table: Table, address: string, inForce: string) =>
@@ -1008,6 +1021,7 @@ async function describe(
   slice: Candidate[],
   asked: string | null, // what was searched for, as a query
   recent: boolean, // in the order of their dates
+  words: string[],
 ): Promise<Hit[]> {
   const entryIds = slice.filter((c) => c.kind === 'entry').map((c) => c.id)
   const pageIds = slice.filter((c) => c.kind === 'page').map((c) => c.id)
@@ -1024,7 +1038,7 @@ async function describe(
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
             ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
-            NULL::boolean AS unreviewed, NULL::boolean AS by_agent
+            NULL::boolean AS unreviewed, NULL::boolean AS by_agent, length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
      SELECT 'page', p.id, p.address, p.type, p.title, b.slug, p.status,
@@ -1033,11 +1047,16 @@ async function describe(
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
                 : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
             },
-            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}
+            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}, length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
     params,
   )
   const byKey = new Map(rows.map((x) => [`${x.kind}:${x.id}`, x]))
+  if (asked !== null && !recent)
+    for (const [key, snippet] of await deepSnippets(db, slice, byKey, asked, words)) {
+      const x = byKey.get(key)
+      if (x) x.snippet = snippet
+    }
   const out: Hit[] = []
   for (const c of slice) {
     const x = byKey.get(`${c.kind}:${c.id}`)
@@ -1068,6 +1087,53 @@ async function describe(
     }
     out.push(hit)
   }
+  return out
+}
+
+// Of a long text, what is shown is the piece that says why it is there, and not how it begins (CA-D11): the one with most of
+// the words, and, when it is there only for its meaning, the closest one. The first of them, when several do.
+async function deepSnippets(
+  db: Db,
+  slice: Candidate[],
+  rows: Map<string, Row>,
+  asked: string,
+  words: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const deep = slice.filter((c) =>
+    c.byWords ? Number(rows.get(`${c.kind}:${c.id}`)?.size) > SNIPPET_WINDOW : (c.piece ?? 0) > 0,
+  )
+  if (deep.length === 0) return out
+  const idsOf = (kind: Candidate['kind']) => deep.filter((c) => c.kind === kind).map((c) => c.id)
+  const texts = await db.query<{ key: string; title: string; body: string }>(
+    `SELECT 'entry:' || id AS key, title, content AS body FROM entries WHERE id = ANY($1::text[])
+     UNION ALL SELECT 'page:' || id, title, body FROM pages WHERE id = ANY($2::text[])`,
+    [idsOf('entry'), idsOf('page')],
+  )
+  // Without its ending a word is also found in its other forms: enough to choose where to look.
+  const starts = [...new Set(words.map((w) => plain(w)))].map(
+    (w) => new RegExp(`(?<![\\p{L}\\p{N}])${/\p{N}/u.test(w) || w.length < 6 ? w : w.slice(0, -2)}`, 'u'),
+  )
+  const said: { key: string; text: string }[] = []
+  for (const t of texts) {
+    const pieces = piecesOf(t.body)
+    const c = deep.find((x) => `${x.kind}:${x.id}` === t.key)
+    let best = pieces[c?.piece ?? 0]
+    if (c?.byWords) {
+      let most = -1
+      for (const p of pieces) {
+        const text = plain(p.text).toLowerCase()
+        const n = starts.filter((re) => re.test(text)).length
+        if (n > most) [best, most] = [p, n]
+      }
+    }
+    if (best) said.push({ key: t.key, text: `${t.title} — ${best.text}` })
+  }
+  const found = await db.query<{ key: string; snippet: string }>(
+    `SELECT x.key, ${headline('x.text', '$3::tsquery')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
+    [said.map((x) => x.key), said.map((x) => x.text), asked],
+  )
+  for (const x of found) out.set(x.key, x.snippet)
   return out
 }
 
