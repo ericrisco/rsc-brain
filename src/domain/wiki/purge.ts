@@ -293,6 +293,14 @@ function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp):
   return gone
 }
 
+// The addresses that lead to a page ($2), and since when each one does: the first of its revisions that had it, or, when it
+// came with a page merged into it, the last merge. Before that, what was said of the address was said of another page.
+const LED_HERE = `SELECT a.address, own.since AS own, coalesce(own.since, (SELECT max(created_at) FROM page_revisions
+         WHERE page_id = a.page_id AND note LIKE 'merged "%')) AS since
+    FROM page_addresses a LEFT JOIN LATERAL (SELECT min(created_at) AS since FROM page_revisions
+         WHERE page_id = a.page_id AND address = a.address) own ON true
+   WHERE a.page_id = $2`
+
 // The proposals that wrote these revisions of a page, and those that proposed for it words with what must go (`re`).
 async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: RegExp): Promise<string[]> {
   const one = new RegExp(re.source, 'iu')
@@ -304,7 +312,8 @@ async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: 
   const out = new Set(gone.flatMap((r) => (r.proposal_id == null ? [] : [String(r.proposal_id)])))
   for (const o of await db.query(
     `SELECT o.proposal_id, o.op FROM proposal_ops o JOIN proposals p ON p.id = o.proposal_id
-      WHERE p.brain_id = $1 AND o.op ->> 'address' IN (SELECT address FROM page_addresses WHERE page_id = $2)`,
+       JOIN (${LED_HERE}) a ON a.address = o.op ->> 'address'
+      WHERE p.brain_id = $1 AND (a.own IS NOT NULL OR p.created_at >= a.since)`,
     [brainId, page.id],
   ))
     if (holds(o.op, false)) out.add(String(o.proposal_id))
@@ -319,11 +328,10 @@ async function namesOf(db: Db, brainId: string, page: Row, proposals: string[]):
   for (const id of proposals)
     for (const l of await logOfProposal(db, id, await changesOfProposal(db, id))) lines.add(l)
   for (const l of await db.query(
-    `SELECT id FROM wiki_log WHERE brain_id = $1 AND at >= $3
-        AND pages && ARRAY(SELECT address FROM page_addresses WHERE page_id = $2)
+    `SELECT l.id FROM wiki_log l JOIN (${LED_HERE}) a ON a.address = ANY(l.pages) AND l.at >= a.since WHERE l.brain_id = $1
      UNION SELECT unnest(ARRAY[c.log_id, c.undo_log_id]) FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id
       WHERE x.page_id = $2`,
-    [brainId, page.id, page.created_at],
+    [brainId, page.id],
   ))
     if (l.id !== null) lines.add(String(l.id))
   // The labels of all these, and of the correction an undo of them left in the journal (it is called as the change was).

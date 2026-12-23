@@ -475,4 +475,63 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     for (const o of others)
       assert.deepEqual(is.get(`proposals ${o.proposal.id}`), was.get(`proposals ${o.proposal.id}`))
   })
+
+  it('what a page was called before it was merged into the purged one is its own; from then on it is of the purged one', async () => {
+    const slug = await brain()
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    await write(slug, 'New', [pageOp('p/a', text)])
+    // An earlier merge says nothing of the later one.
+    await create(slug, 'o/w', 'The garden')
+    const merge = (from: string, baseRevision: number, fromRevision: number) =>
+      change(slug, { op: 'merge', address: 'p/a', from, baseRevision, fromRevision, body: 'Merged.' })
+    await merge('o/w', 1, 1)
+    w.advance(200_000)
+    await write(slug, theirs, [pageOp('o/x', theirs)])
+    w.advance(200_000)
+    // Proposed for that page while it was another one, with the words that will go: it has them, its name does not.
+    await propose(slug, `${theirs}, again`, [
+      { op: 'edit', address: 'o/x', baseRevision: 1, body: `Not that of ${text}.`, reason: 'R.' },
+    ])
+    w.advance(200_000)
+    await merge('o/x', 2, 2)
+    w.advance(200_000)
+    // Its old address leads to the purged page now.
+    await write(slug, `${text.slice(0, 30)}…`, [
+      { op: 'edit', address: 'o/x', baseRevision: 3, body: 'C.', reason: 'R.' },
+    ])
+    good(await purge(slug, 'p/a', [text]))
+    const now = await lines(slug)
+    for (const l of [
+      `log Written directly by "main": ${theirs}`,
+      `wiki.changed Written directly by "main": ${theirs}`,
+      `log Applied at once: ${theirs}, again`,
+      `wiki.changed Applied at once: ${theirs}, again`,
+      `name ${theirs}, again`,
+    ])
+      assert.ok(now.includes(l), `${l}\n${now.join('\n')}`)
+    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
+  })
+
+  it('what another page was called at an address the purged one took later is its own', async () => {
+    const slug = await brain()
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    await write(slug, 'New', [pageOp('p/a', text)])
+    w.advance(200_000)
+    const wrote = await write(slug, theirs, [pageOp('o/x', theirs)])
+    // Undone, so its address is free, and the purged page moves there.
+    good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${wrote.undo}/undo`, { comment: 'No.' }))
+    w.advance(200_000)
+    await write(slug, `${text.slice(0, 30)}…`, [
+      { op: 'move', address: 'p/a', to: 'o/x', baseRevision: 1, reason: 'R.' },
+    ])
+    // Two pages have had that one: it goes on to another, by which it is purged.
+    await write(slug, 'On', [{ op: 'move', address: 'o/x', to: 'o/y', baseRevision: 2, reason: 'R.' }])
+    good(await purge(slug, 'o/y', [text]))
+    const now = await lines(slug)
+    assert.ok(now.includes(`log Written directly by "main": ${theirs}`), now.join('\n'))
+    assert.ok(now.includes(`wiki.changed Written directly by "main": ${theirs}`), now.join('\n'))
+    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
+  })
 })
