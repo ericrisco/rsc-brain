@@ -17,14 +17,14 @@ import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import {
-  both,
   everything,
+  type Needs,
+  needsSql,
   type Ranking,
   type Read,
   rankingOf,
+  reaching,
   readFirst,
-  readMore,
-  readSql,
   scoreSql,
   type Table,
   textIndexOnly,
@@ -298,7 +298,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     ...(pagesToo ? ['pages' as const] : []),
   ]
   // What a table is read for: what of it, and what of that was read before.
-  type Pass = { read: Read; not?: Read }
+  type Pass = { read: Needs; not?: Read }
   const gather = async (
     db: Db,
     by: Map<Table, Ranking> | 'bm25' | null,
@@ -337,18 +337,29 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         query.text,
       )
       const all = include.has('superseded')
-      const read = new Map([...ranking].map(([k, by]) => [k, { read: all ? everything(by) : readFirst(by) }]))
-      const found = await gather(db, ranking, false, read)
-      const missing = new Map<Table, Pass>()
-      for (const [kind, by] of all ? [] : ranking) {
-        const first = read.get(kind)?.read ?? { any: [], top: [] }
-        const more = readMore(by, first, (rest) => goesAfter(rest, kind, found, want))
-        if (more.any.length + more.top.length === 0) continue
-        missing.set(kind, { read: more, not: first })
-        read.set(kind, { read: both(first, more) })
+      const first = new Map([...ranking].map(([k, by]) => [k, all ? everything(by) : readFirst(by)]))
+      const passes = (of: (kind: Table, by: Ranking) => Pass | null) =>
+        new Map([...ranking].flatMap(([k, by]) => (of(k, by) === null ? [] : [[k, of(k, by) as Pass]])))
+      const found = await gather(
+        db,
+        ranking,
+        false,
+        passes((k) => ({ read: first.get(k) as Read })),
+      )
+      const reach = (kind: Table, by: Ranking, lift: number) =>
+        reaching(by, leastToGo(kind, found, want, lift))
+      if (!all && query.phrases.length === 0) {
+        const rest = passes((k, by) => {
+          const read = reach(k, by, k === 'pages' ? CURRENT_LIFT : 1)
+          return read && { read, not: first.get(k) as Read }
+        })
+        found.push(...(await gather(db, ranking, false, rest)))
       }
-      if (missing.size > 0) found.push(...(await gather(db, ranking, false, missing)))
-      if (told) out.push(...(await gather(db, ranking, true, read)))
+      if (told) {
+        // With none that its words take so far, those that are close in meaning are still looked for.
+        const rest = passes((k, by) => ({ read: reach(k, by, 1) ?? { any: [], top: [] } }))
+        out.push(...(await gather(db, ranking, true, rest)))
+      }
       return found
     })
   // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
@@ -394,29 +405,32 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       )
     ).filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
   }
-  for (const t of targets) {
-    // What is named as left out is shown too: who searched can open it, and use it.
-    const mine = [...items, ...(result.neighbours ?? []), ...(leftOut?.best ?? [])].filter(
-      (h) => h.brain === t.slug,
-    )
-    await track(ctx.db, ctx, {
-      brainId: t.id,
-      kind: 'search',
-      query: r.q,
-      resultIds: mine.map((h) => h.id),
-      // Every result is shown (spec learning-memory C1); found by words, meaning, both, as recent, or by a link.
-      items: mine.map(
-        (h): Served => ({
-          kind: h.kind,
-          id: h.id,
-          type: h.type,
-          via: h.why === 'words' && h.reason === 'matched by words and meaning' ? 'words+meaning' : h.why,
-          origin: h.kind === 'page' ? pageOrigin(h.unreviewed) : 'entry',
-          shown: true,
-        }),
-      ),
-    })
-  }
+  // In all of them or in none: who searches again because one is gone is written down once.
+  await ctx.db.tx(async (db) => {
+    for (const t of targets) {
+      // What is named as left out is shown too: who searched can open it, and use it.
+      const mine = [...items, ...(result.neighbours ?? []), ...(leftOut?.best ?? [])].filter(
+        (h) => h.brain === t.slug,
+      )
+      await track(db, ctx, {
+        brainId: t.id,
+        kind: 'search',
+        query: r.q,
+        resultIds: mine.map((h) => h.id),
+        // Every result is shown (spec learning-memory C1); found by words, meaning, both, as recent, or by a link.
+        items: mine.map(
+          (h): Served => ({
+            kind: h.kind,
+            id: h.id,
+            type: h.type,
+            via: h.why === 'words' && h.reason === 'matched by words and meaning' ? 'words+meaning' : h.why,
+            origin: h.kind === 'page' ? pageOrigin(h.unreviewed) : 'entry',
+            shown: true,
+          }),
+        ),
+      })
+    }
+  })
   if (meaning.status !== 'off') result.meaning = meaning.status
   const notes: string[] = []
   if (meaning.status === 'unavailable') notes.push('Meaning search unavailable: results are by words only.')
@@ -444,17 +458,16 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   return result
 }
 
-// Whether a row of `kind` that scores `score` at most goes after the first `want` found. By words alone it is told by the
-// band, which is what orders them. Mixed with what is close in meaning, by its place among those of its kind.
-function goesAfter(score: number, kind: Table, found: Candidate[], want: number): boolean {
+// What a row of `kind` has to score, at least, to go among the first `want` with those found: 0 when there are not so many.
+// By words alone it is told by the band, which is what orders them (`lift`: what its score counts there). Mixed with what
+// is close in meaning, by its place among those of its kind.
+function leastToGo(kind: Table, found: Candidate[], want: number, lift: number): number {
   if (found.some((c) => c.sim !== null)) {
     const own = found.filter((c) => c.kind === (kind === 'pages' ? 'page' : 'entry') && c.word !== null)
-    const last = own.map((c) => c.word ?? 0).sort((a, b) => b - a)[want - 1]
-    return last !== undefined && score < last
+    return own.map((c) => c.word ?? 0).sort((a, b) => b - a)[want - 1] ?? 0
   }
   const last = inOrder(found.filter((c) => c.depth === 0))[want - 1]
-  const lifted = kind === 'pages' ? score * CURRENT_LIFT : score
-  return last !== undefined && Math.floor(Math.log(lifted) / BAND.rarity) < last.band
+  return last ? Math.exp(last.band * BAND.rarity) / lift : 0
 }
 
 function inOrder(all: Candidate[]): Candidate[] {
@@ -552,7 +565,7 @@ type Choice = {
   want: number
   near: Near
   ranked: Ranking | 'bm25' | null
-  read?: Read // by how rare the words are: what is read of the table
+  read?: Needs // by how rare the words are: what is read of the table
   not?: Read // and what was read of it before
   leftOut: boolean // what the states not asked for leave out, instead of what is asked for
 }
@@ -601,7 +614,7 @@ function textConditions(
       ? `(${col} @@ brain_may(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[]) AND (${matching(q.anyWords)}) IS TRUE)`
       : ranked === 'bm25' || !o.read
         ? matching(q.anyWords)
-        : readSql(col, o.read, p)
+        : needsSql(col, o.read, o.not, p)
   let rank: string
   let bm: string | undefined
   if (ranked === 'bm25') {
@@ -620,7 +633,7 @@ function textConditions(
   } else {
     rank = scoreSql(col, ranked, p)
     if (o.not) {
-      conditions.push(first, `NOT ${readSql(col, o.not, p)}`)
+      conditions.push(first)
       if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
       return { byWords: 'true', word: `(${rank})::real`, sim: 'NULL::real' }
     }

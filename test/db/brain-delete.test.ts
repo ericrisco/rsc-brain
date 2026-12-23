@@ -121,6 +121,11 @@ describe('deleting a brain', { skip: skipPg }, () => {
       const items = found.body.items as { brain: string }[]
       assert.ok(items.length > 0 && items.every((x) => x.brain === 'stays'))
     }
+    // Each of the two is written down once in every brain left, though it was searched again.
+    const said = await w.db.query(
+      "SELECT b.slug, count(*)::int AS n FROM trail t JOIN brains b ON b.id = t.brain_id WHERE t.query = 't' GROUP BY 1",
+    )
+    assert.ok(said.length > 0 && said.every((x) => x.n === 2), JSON.stringify(said))
   })
 
   it('only what waited for a brain says that there is none: another row that is not there is a fault, told as it is', async () => {

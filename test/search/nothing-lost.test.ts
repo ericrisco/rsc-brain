@@ -6,12 +6,11 @@ import type { Ctx } from '../../src/domain/context.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import {
   cut,
-  most,
+  everything,
+  needsSql,
   type Ranking,
-  type Read,
   rankingOf,
-  readFirst,
-  readSql,
+  reaching,
   rowsAbout,
   scoreSql,
 } from '../../src/domain/rarity.ts'
@@ -27,16 +26,30 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
   let w: World
   let eric: { id: string; key: string }
 
-  // No row out of `read` scores more than `most` says.
-  const holds = async (r: Ranking, read: Read, brain: string, what: string) => {
-    const params: unknown[] = [brain]
-    const p = (v: unknown) => `$${params.push(v)}`
-    const top = await w.db.one<{ s: number | null }>(
-      `SELECT max(${scoreSql('p.search', r, p)}) AS s FROM pages p
-        WHERE p.brain_id = $1 AND NOT ${readSql('p.search', read, p)}`,
-      params,
-    )
-    assert.ok(Number(top?.s ?? 0) <= most(r, read), `${what}: ${top?.s} > ${most(r, read)}`)
+  // Every row that scores so much, or more, has what `reaching` says it needs: with the score of the best, of the tenth,
+  // of the one in the middle and of the last. Answers how many rows it left out in all.
+  const holds = async (r: Ranking, brain: string, what: string) => {
+    const query = async (rest: (p: (v: unknown) => string) => string) => {
+      const params: unknown[] = [brain]
+      const p = (v: unknown) => `$${params.push(v)}`
+      return w.db.query<{ id: string; s: number }>(
+        `SELECT p.id, ${scoreSql('p.search', r, p)} AS s FROM pages p WHERE p.brain_id = $1 AND ${rest(p)} ORDER BY s DESC`,
+        params,
+      )
+    }
+    const all = await query((p) => needsSql('p.search', everything(r), undefined, p))
+    let out = 0
+    for (const at of new Set([0, 9, all.length >> 1, all.length - 1])) {
+      const need = all[at]?.s
+      if (need === undefined) continue
+      const read = reaching(r, need)
+      assert.ok(read, `${what}: some row scores ${need}`)
+      const has = new Set((await query((p) => needsSql('p.search', read, undefined, p))).map((x) => x.id))
+      const lost = all.filter((x) => x.s >= need && !has.has(x.id))
+      assert.deepEqual(lost, [], `${what}: with ${need}, needs ${JSON.stringify(read)}`)
+      out += all.length - has.size
+    }
+    return out
   }
 
   before(async () => {
@@ -160,21 +173,17 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     }
   })
 
-  it('no row scores more than what is said of those not read', async () => {
+  it('every row that scores enough has what it is said to need', async () => {
     const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
+    let out = 0
     for (const [i, s] of otherSearches('bound').slice(0, 60).entries()) {
-      // One, two or three words, and all of them; nothing read, and then what is read first.
+      // One, two or three words, and all of them.
       const words = searchWords(s.q).slice(0, i % 4 || undefined)
       const r = (await rankingOf(w.db, ['pages'], [brain], words, words.join(' '))).get('pages')
       assert.ok(r)
-      const was = cut.rows
-      cut.rows = 20
-      const first = readFirst(r)
-      cut.rows = was
-      for (const read of [{ any: [], top: [] }, first]) {
-        await holds(r, read, brain, words.join(' '))
-      }
+      out += await holds(r, brain, words.join(' '))
     }
+    assert.ok(out > 1000, `it left out ${out} rows`)
   })
 
   it('nor with a number and its word, which count together, however many there are', async () => {
@@ -193,12 +202,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
       const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(q), q)).get('pages')
       assert.ok(r)
       assert.ok(r.pairs.length > 0 && r.pairs.length <= 5, q)
-      for (const read of [
-        { any: [], top: [] },
-        { any: ['article'], top: [] },
-        { any: [], top: ['12'] },
-      ])
-        await holds(r, read, brain, q)
+      await holds(r, brain, q)
     }
   })
 
@@ -243,6 +247,21 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
       const all = await ask(Number.POSITIVE_INFINITY)
       assert.ok(all.includes('best') && all.includes('retention'), all.join())
       assert.deepEqual(await ask(1), all)
+      // Stale, and with none of the words, while those that have them score all that their words can give.
+      await m.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+         SELECT 'pg_zinc' || i, b.id, 'zinc/' || i, 'topic', repeat('zinc ', 20), '', 'x', $1, $1
+           FROM brains b, generate_series(1, 12) i WHERE b.slug = 'close'`,
+        [m.now],
+      )
+      await m.db.query("UPDATE pages SET status = 'stale' WHERE address = 'retention'")
+      const r = await m.call(ada.key, 'GET', '/v1/search?brains=close&limit=5&q=zinc%20audience')
+      const { best } = (r.body.leftOut ?? { best: [] }) as { best: { address: string }[] }
+      assert.deepEqual(
+        best.map((h) => h.address),
+        ['retention'],
+        r.text,
+      )
     } finally {
       cut.rows = was
       await m.close()
