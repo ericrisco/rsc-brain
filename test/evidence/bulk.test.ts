@@ -8,6 +8,7 @@ import { summarizeSession } from '../../src/domain/entries.ts'
 import { type FactInput, type FactOutcome, recordFacts, recount } from '../../src/domain/evidence.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfKey } from '../helpers/principal.ts'
+import { measured } from '../helpers/work.ts'
 import { type World, world } from '../helpers/world.ts'
 import { asAccount, record, session } from './helpers.ts'
 
@@ -208,50 +209,74 @@ describe('«unused» all together (spec learning-memory C2)', { skip: skipPg }, 
     )
   })
 
-  it('a close sends as many statements with 400 items shown as with 4', async () => {
+  // Closes with n items shown, all unused; `tag` names them, and `by` the Db it goes through.
+  const close = async <D extends Db>(n: number, tag: string, by: (db: Db) => D): Promise<[D, string]> => {
     const who = await principalOfKey(w, con.key)
-    const close = async (n: number, tag: string) => {
-      const shown: string[] = []
-      for (let i = 0; i < n; i++) shown.push(`ent_${tag}${String(i).padStart(4, '0')}`)
-      await w.db.query(
-        `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash,
+    const shown: string[] = []
+    for (let i = 0; i < n; i++) shown.push(`ent_${tag}${String(i).padStart(4, '0')}`)
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash,
            created_at, updated_at, lapse_from)
          SELECT x, $2, (SELECT id FROM sessions WHERE brain_id = $2 LIMIT 1), 'fact', x, x, $3, $4, x, $5, $5, $5
-           FROM unnest($1::text[]) AS x`,
-        [shown, brainId, cur.id, `crd_${cur.id}`, w.now],
-      )
-      const s = (
-        (await w.call(con.key, 'POST', '/v1/brains/bk/sessions', { purpose: tag })).body.session as {
-          id: string
-        }
-      ).id
-      const trail = await w.db.one<{ id: string }>(
-        `INSERT INTO trail (brain_id, account_id, credential_id, session_id, kind, at)
+           FROM unnest($1::text[]) AS x ON CONFLICT DO NOTHING`,
+      [shown, brainId, cur.id, `crd_${cur.id}`, w.now],
+    )
+    const s = (
+      (await w.call(con.key, 'POST', '/v1/brains/bk/sessions', { purpose: tag })).body.session as {
+        id: string
+      }
+    ).id
+    const trail = await w.db.one<{ id: string }>(
+      `INSERT INTO trail (brain_id, account_id, credential_id, session_id, kind, at)
          VALUES ($1, $2, $3, $4, 'search', $5) RETURNING id`,
-        [brainId, con.id, who.credential.id, s, w.now],
-      )
-      await w.db.query(
-        `INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
+      [brainId, con.id, who.credential.id, s, w.now],
+    )
+    await w.db.query(
+      `INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
            via, origin, shown)
          SELECT $1, o, $2, $3, $4, $5, 'entry', x, 'fact', 'words', 'entry', true
            FROM unnest($6::text[]) WITH ORDINALITY AS u(x, o)`,
-        [trail?.id, brainId, con.id, s, w.now, shown],
-      )
-      const db = counting(w.db)
-      const r = await summarizeSession({ db, clock: w.clock, tz: 'UTC', who }, s, {
-        content: 'Done.',
-        used: [],
-      })
-      assert.equal(r.closed?.unused, n)
+      [trail?.id, brainId, con.id, s, w.now, shown],
+    )
+    const db = by(w.db)
+    const r = await summarizeSession({ db, clock: w.clock, tz: 'UTC', who }, s, {
+      content: 'Done.',
+      used: [],
+    })
+    assert.equal(r.closed?.unused, n)
+    return [db, s]
+  }
+
+  it('a close sends as many statements with 400 items shown as with 4', async () => {
+    const sent = async (n: number, tag: string) => {
+      const [db, s] = await close(n, tag, (d) => counting(d))
       const kept = await w.db.one<{ lines: number; items: number; against: string }>(
         `SELECT (SELECT count(*)::int FROM evidence WHERE session_id = $1 AND fact = 'unused') AS lines,
                 (SELECT count(*)::int FROM session_items WHERE session_id = $1 AND NOT used) AS items,
-                (SELECT sum(ev_against)::text FROM entries WHERE id = ANY($2)) AS against`,
-        [s, shown],
+                (SELECT sum(ev_against)::text FROM entries WHERE starts_with(id, $2)) AS against`,
+        [s, `ent_${tag}`],
       )
       assert.deepEqual({ ...kept }, { lines: n, items: n, against: (n * 1.25).toFixed(2) })
       return db.n.sent
     }
-    assert.equal(await close(400, 'many'), await close(4, 'few'))
+    assert.equal(await sent(400, 'many'), await sent(4, 'few'))
+  })
+
+  it('a close goes through each item a few times, though the database thinks its tables nearly empty', async () => {
+    // Twice the same day: the first gives the «unused» of all, which stands for the second too.
+    for (const state of ['unused', 'covered']) {
+      const [db, s] = await close(3_000, 'lots', (d) => measured(d))
+      assert.deepEqual(
+        db.each.filter((x) => x.rows > 20 * 3_000),
+        [],
+        state,
+      )
+      const guards = await w.db.one(
+        `SELECT count(*)::int AS n FROM evidence_guards g JOIN evidence e ON e.id = g.unused_line AND e.item_id = g.item_id
+          WHERE g.evidence_key = $1 AND g.state = $2`,
+        [s, state],
+      )
+      assert.equal(guards?.n, 3_000)
+    }
   })
 })
