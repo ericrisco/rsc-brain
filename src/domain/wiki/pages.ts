@@ -8,7 +8,7 @@ import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { agentNameSql, isReviewedByAgent, reviewedByAgentSql } from './agent-reviews.ts'
 import { checkFilters } from './graph.ts'
-import type { LinkKind, PageStatus, PageType, Source } from './model.ts'
+import { isAddress, type LinkKind, type PageStatus, type PageType, type Source } from './model.ts'
 import { hasPermission } from './writers.ts'
 
 export const pageNotFound = (address: string) =>
@@ -642,8 +642,7 @@ const cursorOf = (address: string) => Buffer.from(address, 'utf8').toString('bas
 function cursorFrom(cursor: string): { after: string } | { offset: number } {
   const a = Buffer.from(cursor, 'base64url').toString('utf8')
   if (/^#\d{1,7}$/.test(a)) return { offset: Number(a.slice(1)) }
-  if (!a || a.length > 400 || a.startsWith('#'))
-    throw invalid('"cursor" is not one this list gave.', 'Use "next" unchanged.')
+  if (!isAddress(a)) throw invalid('"cursor" is not one this list gave.', 'Use "next" unchanged.')
   return { after: a }
 }
 const likeText = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)

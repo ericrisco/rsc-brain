@@ -23,8 +23,8 @@ export const PAGE = { default: 50, max: 200 }
 
 type Cursor = { at: string; id: string }
 
-// Only what `encode` writes: a full ISO instant (Date.parse alone accepts "1" as a year).
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+// Only what `encode` writes: a full ISO instant (Date.parse alone accepts "1" as a year), and an id the database takes.
+const ISO = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
 export function decode(cursor: string | undefined): Cursor | null {
   if (!cursor) return null
@@ -33,6 +33,7 @@ export function decode(cursor: string | undefined): Cursor | null {
     if (
       typeof c.at === 'string' &&
       typeof c.id === 'string' &&
+      /^[!-~]{1,400}$/.test(c.id) &&
       ISO.test(c.at) &&
       !Number.isNaN(Date.parse(c.at))
     )
