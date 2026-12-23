@@ -22,6 +22,8 @@ Searches and the start context go by what each thing is worth.
 - **With search by meaning on, the second page of results no longer repeats some of the first and skips others.** The order
   came from the place of each result among those read, and that changed with how many were asked for.
 - With search by meaning on, `why` is `words+meaning` for what is found both ways.
+- **Secrets in a search or a task are not sent to the provider of meaning**: they are taken out first, as they were from what is
+  kept. And the warning accepted to turn it on now says that what is searched for is sent too; it always was.
 
 ## v0.13.2
 
