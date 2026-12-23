@@ -27,7 +27,7 @@ import { skipPg } from '../helpers/pg.ts'
 import { principalOfKey } from '../helpers/principal.ts'
 import { type World, world } from '../helpers/world.ts'
 
-describe('the best result is never lost for the time it takes', { skip: skipPg, timeout: 600_000 }, () => {
+describe('the best result is never lost for the time it takes', { skip: skipPg, timeout: 2_400_000 }, () => {
   let w: World
   let eric: { id: string; key: string }
 
@@ -413,6 +413,71 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
       cut.rows = was
       await m.close()
     }
+  })
+
+  it('with meaning, of pages that say the same those in force go first, and the others are said to be left out', async () => {
+    const test = fakeProvider('test', 'fake-1')
+    const m = await world({ meaning: { test } })
+    const was = cut.rows
+    try {
+      const ada = await m.person('Ada', { isAdmin: true })
+      await m.call(ada.key, 'POST', '/v1/brains', { slug: 'same', purpose: 'Meaning.' })
+      const on = await m.callWeb(await m.web(ada.id), 'PUT', '/v1/admin/meaning', {
+        provider: 'test',
+        accept: true,
+      })
+      assert.equal(on.status, 200)
+      // Three in force and two stale ones, newer, with the same text; and three hundred about something else.
+      await m.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+         SELECT 'pg_same' || i, b.id, 's/' || i, 'topic', CASE WHEN i <= 5 THEN 'Invoice' ELSE 'Note' END, '',
+                CASE WHEN i <= 5 THEN 'viewers' ELSE 'nothing here' END, CASE WHEN i IN (4, 5) THEN 'stale' ELSE 'current' END,
+                $1::timestamptz + make_interval(mins => i), $1::timestamptz + make_interval(mins => i)
+           FROM brains b, generate_series(1, 305) i WHERE b.slug = 'same'`,
+        [m.now],
+      )
+      for (let i = 0; i < 20; i++) await embedRound(m.db, { test }, m.clock)
+      const ask = async (rest: string) => {
+        const r = await m.call(ada.key, 'GET', `/v1/search?brains=same&limit=5&q=invoice%20audience${rest}`)
+        assert.equal(r.body.meaning, 'on', r.text)
+        const items = (r.body.items as { address: string }[]).map((h) => h.address)
+        const left = r.body.leftOut as { count: number; best: { address: string }[] } | undefined
+        return { items: items.slice(0, 5), left: left && [left.count, ...left.best.map((h) => h.address)] }
+      }
+      for (const rows of [1, 200, Number.POSITIVE_INFINITY]) {
+        cut.rows = rows
+        const stale = await ask('&include=stale')
+        assert.deepEqual(stale.items, ['s/3', 's/2', 's/1', 's/5', 's/4'], String(rows))
+        const is = await ask('')
+        assert.deepEqual(is.items.slice(0, 3), ['s/3', 's/2', 's/1'], String(rows))
+        assert.deepEqual(is.left, [2, 's/5', 's/4'], String(rows))
+      }
+    } finally {
+      cut.rows = was
+      await m.close()
+    }
+  })
+
+  it('nor what is left out for its state of a search that is only a phrase', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'phrase', purpose: 'Phrases.' })
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+       SELECT 'pg_phrase' || i, b.id, 'p/' || i, 'topic', CASE WHEN i = 1 THEN 'Payment deadline' ELSE 'Note' END, '',
+              CASE WHEN i BETWEEN 2 AND 16 THEN 'the payment deadline' ELSE 'a note' END, CASE WHEN i = 1 THEN 'stale' ELSE 'current' END,
+              $1, $1 FROM brains b, generate_series(1, 60) i WHERE b.slug = 'phrase'`,
+      [w.now],
+    )
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    for (const q of ['"payment deadline"', '"payment deadline" note'])
+      for (const limit of [5, 10, 20]) {
+        const f = await search(ctx, { q, brains: ['phrase'], limit })
+        assert.equal(f.items.length, Math.min(limit, 15), `${q}, ${limit}`)
+        assert.deepEqual(
+          f.leftOut?.best.map((h) => h.address),
+          ['p/1'],
+          `${q}, ${limit}`,
+        )
+      }
   })
 
   it('nor a newer page whose words, of so many, add nothing', async () => {

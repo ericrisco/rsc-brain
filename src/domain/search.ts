@@ -368,7 +368,8 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
             : nearOf(kind)
               ? (inWords(own)[want - 1]?.word ?? 0)
               : leastBand(own, want, lift)
-          const read = reaching(by, least)
+          // What a phrase adds is not in what the words need: with one, what has it is read whole.
+          const read = once ? everything(by) : reaching(by, least)
           if (read) rest.set(kind, found ? { read } : { read, not: first.get(kind) as Read })
         }
         // While pages are saved, the text index may give again what it was told to leave out.
@@ -380,7 +381,10 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         return kinds.flatMap((kind) => {
           const own = [...some, ...more].filter((c) => tableOf(c) === kind)
           if (!nearOf(kind)) return own.sort(byOrder).slice(0, want)
-          return inWords(own).filter((c, i) => i < want || c.sim !== null)
+          // In the order the database gives them: it is what tells apart those that are as close in meaning.
+          return inWords(own)
+            .filter((c, i) => i < want || c.sim !== null)
+            .sort(byOrder)
         })
       }
       const found = await best(false)
