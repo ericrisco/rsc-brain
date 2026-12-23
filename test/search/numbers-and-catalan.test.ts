@@ -2,7 +2,7 @@
 // and a rare word goes before a common one. What search did before (forms, phrases, exclusions) stays.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { numberPairs, searchWords } from '../../src/domain/search-words.ts'
+import { askedIn, numberPairs, searchWords } from '../../src/domain/search-words.ts'
 import { CATALAN, ENGLISH, SPANISH } from '../fixtures/word-forms.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -56,6 +56,29 @@ describe('the words of a search', () => {
     assert.deepEqual(numberPairs('article 7 bis'), ['article 7', '7 bis'])
     assert.deepEqual(numberPairs('sala 3, taula'), ['sala 3'])
     assert.deepEqual(numberPairs('retention hooks'), [])
+  })
+})
+
+describe('what is asked, among what is said around it', () => {
+  it('is the sentence with the question mark or, with none, the one with a word that asks', () => {
+    const words = (s: string) => {
+      const a = askedIn(s)
+      return a && [...a].filter((x) => x.length > 3)
+    }
+    assert.deepEqual(words('The printer stopped. Which form is needed? Thanks a lot.'), [
+      'which',
+      'form',
+      'needed',
+    ])
+    assert.deepEqual(words('S’ha aturat la impressora. Necessito saber quin formulari cal. Gràcies.'), [
+      'necessito',
+      'saber',
+      'quin',
+      'formulari',
+    ])
+    // Nothing told apart: one sentence, all questions, or none.
+    for (const s of ['which form is needed', 'Which form? What date?', 'One thing. Another thing.', ''])
+      assert.equal(askedIn(s), null, s)
   })
 })
 
@@ -126,6 +149,37 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
     assert.equal(await first('rules', 'article 112 de la llei 18/2026'), 'r18-2026/a112')
     assert.equal(await first('rules', 'article 12 de la llei 17/2025'), 'r17-2025/a12')
     assert.equal(await first('rules', 'l’article 1, llei 8/2018'), 'r8-2018/a1')
+  })
+
+  it('CA2: the number next to its word, not the same number somewhere else in the title', async () => {
+    await brain('pairs')
+    await pages('pairs', [
+      { address: 'right', title: 'Article 12 · Llei 18/2026', body: 'Objecte.' },
+      { address: 'point', title: 'Article 5, punt 12 · Llei 18/2026', body: 'Objecte.' },
+      { address: 'annex', title: 'Article 5 · Llei 18/2026 · annex 12', body: 'Objecte.' },
+      ...Array.from({ length: 40 }, (_, i) => ({
+        address: `a${i}`,
+        title: `Article ${20 + i} · Llei ${30 + i}/2020`,
+        body: 'Objecte.',
+      })),
+    ])
+    assert.equal(await first('pairs', 'article 12 de la llei 18/2026'), 'right')
+    assert.equal(await first('pairs', 'annex 12 de la llei 18/2026'), 'annex')
+  })
+
+  it('a Catalan stem is not the word of another language it looks like', async () => {
+    await brain('mark')
+    await pages('mark', [
+      { address: 'san', title: 'San Marino', body: 'Un país.' },
+      { address: 'sancio', title: 'La sanció', body: 'Una multa.' },
+      { address: 'covid', title: 'Covid20', body: 'Un nom.' },
+    ])
+    const at = async (q: string) => (await find('mark', q)).map((h) => h.address)
+    // The newer one would go first if both had the word.
+    assert.equal((await at('san'))[0], 'san')
+    assert.equal((await at('sancions'))[0], 'sancio')
+    assert.ok((await at('marino multa -sancions')).includes('san'))
+    assert.deepEqual(await at('covid19'), [])
   })
 
   it('invoices, versions, amounts and «7 bis», as they are written', async () => {
@@ -262,6 +316,98 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
     assert.equal((await at('door -the')).length, 3)
   })
 
+  it('a number written as an order, or with a sign that is part of it, as the number', async () => {
+    await brain('orders')
+    await pages('orders', [
+      ...Array.from({ length: 40 }, (_, i) => ({
+        address: `es/${i + 1}`,
+        title: `Artículo ${i + 1}${i % 2 ? 'º' : '.º'}`,
+        body: 'Contenido.',
+      })),
+      ...Array.from({ length: 40 }, (_, i) => ({
+        address: `ca/${i + 1}`,
+        title: `Capítol ${i + 1}${['r', 'n', 'r', 't'][i] ?? 'è'}`,
+        body: 'Contingut.',
+      })),
+      { address: 'plain', title: 'Sala 30', body: 'Text.' },
+      { address: 'area', title: 'Rent', body: 'It has 120 m² and costs 45€ at 5°C, 10% off: №7, x³.' },
+    ])
+    const both = ['es/30', 'ca/30', 'plain']
+    for (const q of ['30', '30º', '30.º', '30è', '30a', '30ª', '30th'])
+      assert.deepEqual((await find('orders', q)).map((h) => h.address).sort(), [...both].sort(), q)
+    for (const [q, address] of [
+      ['artículo 30º', 'es/30'],
+      ['artículo 30.º', 'es/30'],
+      ['artículo 30', 'es/30'],
+      ['Artículo 29º', 'es/29'],
+      ['capítol 30è', 'ca/30'],
+      ['capítol 1r', 'ca/1'],
+      ['capítol 1', 'ca/1'],
+      ['artículo n.º 5', 'es/5'],
+      ['m²', 'area'],
+      ['m2', 'area'],
+      ['x³', 'area'],
+      ['45', 'area'],
+      ['45 €', 'area'],
+      ['sala 30ª', 'plain'],
+    ] as const)
+      assert.equal(await first('orders', q), address, q)
+    assert.deepEqual(
+      (await find('orders', '"5 C"')).map((h) => h.address),
+      ['area'],
+    )
+  })
+
+  it('a minus before a figure is part of the number; in quotes it leaves the number out', async () => {
+    await brain('minus')
+    await pages('minus', [
+      { address: 'cold', title: 'Freezer', body: 'Keep it at -20 degrees.' },
+      { address: 'warm', title: 'Freezer', body: 'Keep it at 4 degrees.' },
+      { address: 'code', title: 'Method not found', body: 'The server answers -32601.' },
+    ])
+    const at = async (q: string) => (await find('minus', q)).map((h) => h.address)
+    assert.equal((await at('freezer -20'))[0], 'cold')
+    assert.equal((await at('what does -32601 mean'))[0], 'code')
+    assert.deepEqual(await at('-20'), ['cold'])
+    assert.deepEqual(await at('freezer -"20"'), ['warm'])
+    assert.deepEqual(await at('freezer -degrees'), [])
+  })
+
+  it('a phrase is its words in that order, in whatever way they are read, and not across two texts', async () => {
+    await brain('order')
+    await pages('order', [
+      { address: 'a', title: 'Mar Sol', body: 'Beach.' },
+      { address: 'b', title: 'Sol Mar', body: 'Beach.' },
+      { address: 'c/mar', title: 'About sol', body: 'Mar.' },
+      { address: 'd', title: '12', body: '13 of them', summary: 'Mar de la' },
+    ])
+    const at = async (q: string) => (await find('order', q)).map((h) => h.address)
+    assert.deepEqual(await at('"sol mar"'), ['b'])
+    assert.deepEqual(await at('"mar sol"'), ['a'])
+    assert.deepEqual(await at('"12 mar"'), [])
+    assert.deepEqual(await at('"mar 13"'), [])
+  })
+
+  it('a word of any length is saved, and what is next to it found', async () => {
+    await brain('long')
+    for (const [i, long] of [
+      ...[249, 250, 1999, 2000, 2001, 2044, 2045, 2046, 2047, 2048].map((n) => 'a'.repeat(n)),
+      ...[499, 500, 511, 681, 682, 683].map((n) => '漢'.repeat(n)),
+      ...[1022, 1023, 1024].map((n) => 'ç'.repeat(n)),
+      '\u{20000}'.repeat(511),
+    ].entries()) {
+      const r = await w.call(key, 'POST', '/v1/brains/long/entries', {
+        type: 'fact',
+        topic: `long/n${i}`,
+        title: i % 2 ? `Long ${i}` : `${long.slice(0, 190)} ${i}`,
+        content: `Before${i} ${long} after${i}`,
+        tags: ['long'],
+      })
+      assert.equal(r.status, 201, `${i}: ${r.text}`)
+      assert.equal((await find('long', `after${i}`)).length, 1, String(i))
+    }
+  })
+
   it('entries too: by number, in Catalan, and marked', async () => {
     const r = await w.call(key, 'POST', '/v1/brains/stop/entries', {
       type: 'fact',
@@ -269,6 +415,16 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
       content: 'Hi ha dues sancions pendents de la versió 2.10.',
     })
     assert.equal(r.status, 201, r.text)
+    // By its topic too, which is not in its text.
+    const t = await w.call(key, 'POST', '/v1/brains/stop/entries', {
+      type: 'fact',
+      topic: 'cisterna/nivell-3',
+      title: 'Mesura',
+      content: 'Sis pams.',
+    })
+    assert.equal(t.status, 201, t.text)
+    for (const q of ['cisterna', 'cisternes', 'nivell 3'])
+      assert.equal((await find('stop', q, '&in=entries'))[0]?.title, 'Mesura', q)
     for (const q of ['tck 4711', 'sancio', '2.10']) {
       const got = await find('stop', q, '&in=entries')
       assert.equal(got.length, 1, q)

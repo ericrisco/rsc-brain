@@ -388,15 +388,19 @@ A short guide for curators and anyone who works with the web rather than with an
   `sancions` are the same word. Words that only join others, and those a question starts with, are left out unless
   there is nothing else.
 - **Numbers as they are written**, however short: `18/2026`, `12.3`, `7 bis`, `v0.9.0`, `INV-2026-014`. Whole they count
-  more than their parts, and any sign between the parts will do.
-- `"quoted phrases"` must be there as they are; `-word` leaves out what has it.
+  more than their parts, and any sign between the parts will do. `30º`, `30è`, `30a` or `3rd` find the number too, and
+  `m²` is `m2`.
+- `"quoted phrases"` must be there as they are; `-word` leaves out what has it. A minus before a figure is part of the
+  number (`-20`, `-32601`): to leave a number out, quote it, `-"20"`.
 - **The order**: each word weighs by how rare it is in the brains searched; the title counts most, then the address and
-  the tags, then the summary, then the text; having more of the words wins over repeating one. Of two that match about
-  as well, a current page goes first, then the newest. What has none of the rarest words of a long search goes last.
+  the tags, then the summary, then the text; a word that few titles have counts more there; having more of the words wins
+  over repeating one. Of two that match about as well, a current page goes first, then the newest.
+- **A question among other things**: when a search says more than what it asks, the words of the sentence with the question
+  mark (or, with none, of the one with a word like "which" or "how") count twice as much as the others.
 - **What is left out is said.** A search shows what is in force. When something superseded, expired or stale would have
   been on that page of results, the answer has `leftOut`: how many (`count`), in which `states`, the `include` that
-  brings them, and the best three (`best`: address or id, title, state and what replaced it), so they can be opened at
-  once. With `include=superseded`, what is superseded comes after everything in force.
+  brings them, and the best three (`best`: address or id, title, state and what is in force in its place), so they can
+  be opened at once. With `include=superseded`, what is superseded comes after everything in force.
 
 A search gives the best matches, never all of them. **To count or to list** pages use `brain_pages`
 (`GET /v1/brains/:slug/wiki/list`): every page that meets the filters (`q`, a part of the title or the address;

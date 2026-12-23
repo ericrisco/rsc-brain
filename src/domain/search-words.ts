@@ -15,7 +15,7 @@ const STOP = new Set(
    my not of or our she should so than that the their them then there these they this those to us was we were what when
    where which while who whom whose why will with would you your`.split(/\s+/),
 )
-const plain = (w: string) => w.normalize('NFKD').replace(/\p{M}/gu, '')
+export const plain = (w: string) => w.normalize('NFKD').replace(/\p{M}/gu, '')
 
 // The signs a number may have inside: «18/2026», «12.3», «v0.9.0», «INV-2026-014», «2026-03-14», «1.234,56».
 const SIGNS = /[-/.:,_]/
@@ -34,7 +34,9 @@ export type Chunk = {
 export function chunks(text: string): Chunk[] {
   const out: Chunk[] = []
   let end = 0
+  // As a stored text is read (brain_same, migration 0043).
   const t = text
+    .replace(/([0-9])\.(?=[ºª])/g, '$1')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/ŀ/gu, 'l·')
@@ -49,6 +51,10 @@ export function chunks(text: string): Chunk[] {
   }
   return out
 }
+
+// Every word of a text, the numbers with signs inside by their parts.
+export const wordsOf = (text: string): string[] =>
+  chunks(text).flatMap((c) => (withSigns(c.words[0] ?? '') ? c.words.slice(1) : c.words))
 
 // Whether a word says something by itself.
 export const kept = (w: string): boolean => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(plain(w)))
@@ -81,4 +87,22 @@ export function numberPairs(text: string): string[] {
     if (/\p{N}/u.test(a + b) && kept(a) && kept(b)) out.add(`${a} ${b}`)
   }
   return [...out].slice(0, MAX_WORDS)
+}
+
+// The words a question starts with in the three languages, when it is written without its mark. Accents tell some of them
+// from the words that only join («què», «que»).
+const ASKING = new Set(
+  `què quin quina quins quines qui quan quant quanta quants quantes qué cuál cuáles cuándo cuánto cuánta cuántos cuántas
+   quién quiénes cómo dónde what which who whose how why when where`.split(/\s+/),
+)
+
+// The words of what is asked, when more is said around it: those of the sentences with a question mark or, with none, of
+// those with a word that asks. Nothing when it is not told apart.
+export function askedIn(text: string): Set<string> | null {
+  const all = text.split(/(?<=[.!?\n])\s+/).filter((s) => s.trim() !== '')
+  const marked = all.filter((s) => s.includes('?'))
+  const asked = marked.length > 0 ? marked : all.filter((s) => wordsOf(s).some((w) => ASKING.has(w)))
+  return asked.length === 0 || asked.length === all.length
+    ? null
+    : new Set(wordsOf(asked.join(' ')).map(plain))
 }

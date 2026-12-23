@@ -73,6 +73,8 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
     return JSON.parse(body.result.content[0]?.text ?? '') as Found
   }
 
+  const soon = () => new Date(w.now.getTime() + 2 * 86_400_000).toISOString().slice(0, 10)
+
   before(async () => {
     w = await world()
     eric = await w.person('Eric')
@@ -103,6 +105,30 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
       ['page', 'lo', 'rules/old', 'Quarry permit 18/2020', 'superseded', 'rules/new'],
     )
     assert.match(f.note ?? '', /1 superseded.*include=superseded/)
+  })
+
+  it('what replaced it is what is in force now, not what replaced it first; and a loop ends', async () => {
+    for (const n of ['one', 'two', 'three']) await page(`chain/${n}`, `Granite ${n}`, `Of granite, ${n}.`)
+    await status('chain/one', 'superseded', 'chain/two')
+    await status('chain/two', 'superseded', 'chain/three')
+    const by = async (q: string) =>
+      (await find(q, '&brains=lo&limit=1')).leftOut?.best.map((b) => [b.address, b.supersededBy?.address])
+    assert.deepEqual(await by('granite one'), [['chain/one', 'chain/three']])
+    // The last one retired: the last that can still be read.
+    await status('chain/three', 'retired')
+    assert.deepEqual(await by('granite one'), [['chain/one', 'chain/two']])
+    const first = await save({ topic: 'chain/a', title: 'Basalt one', content: 'Basalt, one.' })
+    const second = await save({ topic: 'chain/b', title: 'Basalt two', content: 'Basalt, two.' })
+    await w.db.query('UPDATE entries SET superseded_by = $2 WHERE id = $1', [first, second])
+    await w.db.query('UPDATE entries SET superseded_by = $1 WHERE id = $2', [first, second])
+    const loop = (await find('basalt', '&brains=lo')).leftOut?.best ?? []
+    assert.deepEqual(
+      loop.map((b) => [b.id, b.supersededBy?.id]).sort(),
+      [
+        [first, second],
+        [second, first],
+      ].sort(),
+    )
   })
 
   it('it is there when asked for as the answer says', async () => {
@@ -172,6 +198,27 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
     )
   })
 
+  it('names the best three, best first', async () => {
+    // Saved from the best to the worst, so the date alone would put them the other way round.
+    const ways: [string, string][] = [
+      ['Tapir', 'tapir, and more on the tapir'],
+      ['Tapir and other animals of the forest', 'short'],
+      ['Zoo', 'a tapir lives here'],
+      ['Notes of the visit', `${'Many other animals are here too. '.repeat(40)} One tapir.`],
+      ['Notes of the other visit', `${'Many other animals are here too. '.repeat(40)} One tapir.`],
+    ]
+    for (const [i, [title, body]] of ways.entries()) {
+      await page(`tapir/${i}`, title, body)
+      await status(`tapir/${i}`, 'stale')
+    }
+    const f = await find('tapir', '&brains=lo')
+    assert.equal(f.leftOut?.count, 5)
+    assert.deepEqual(
+      f.leftOut?.best.map((b) => b.address),
+      ['tapir/0', 'tapir/1', 'tapir/2'],
+    )
+  })
+
   it('names three at most, and counts them all', async () => {
     for (let i = 0; i < 5; i++) {
       await page(`moss/${i}`, `Moss ${i}`, 'moss on the wall')
@@ -204,6 +251,57 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
     const f = await find('ivy', '&brains=lo')
     assert.equal(f.leftOut?.best[0]?.address, 'ivy/old')
     assert.equal(f.leftOut?.best[0]?.supersededBy, undefined)
+    const heron = await save({ title: 'Heron', content: 'heron nests' })
+    const birds = await save({ title: 'A name to forget', content: 'birds' })
+    const rel = await w.call(eric.key, 'POST', '/v1/brains/lo/relations', {
+      from: birds,
+      to: heron,
+      kind: 'supersedes',
+    })
+    assert.equal(rel.status, 201, rel.text)
+    assert.equal((await find('heron', '&brains=lo')).leftOut?.best[0]?.supersededBy?.id, birds)
+    const gone = await w.call(eric.key, 'POST', `/v1/entries/${birds}/forget`, { reason: 'wrong' })
+    assert.equal(gone.status, 200, gone.text)
+    const after = await find('heron', '&brains=lo')
+    assert.equal(after.leftOut?.best[0]?.id, heron)
+    assert.ok(!JSON.stringify(after).includes('A name to forget'), JSON.stringify(after.leftOut))
+  })
+
+  it('one that is both, alone: what the answer says to ask for brings it', async () => {
+    const lynx = await save({ title: 'Lynx', content: 'lynx in the hills', expiresAt: soon() })
+    const cat = await save({ title: 'Wild cats', content: 'in the hills' })
+    const rel = await w.call(eric.key, 'POST', '/v1/brains/lo/relations', {
+      from: cat,
+      to: lynx,
+      kind: 'supersedes',
+    })
+    assert.equal(rel.status, 201, rel.text)
+    w.advance(5 * 86_400_000)
+    web = await w.web(eric.id)
+    const f = await find('lynx', '&brains=lo')
+    assert.deepEqual([f.leftOut?.states, f.leftOut?.include], [{ superseded: 1 }, 'superseded,expired'])
+    assert.deepEqual(
+      (await find('lynx', `&brains=lo&include=${f.leftOut?.include}`)).items.map((h) => h.id),
+      [lynx],
+    )
+  })
+
+  it('the filters hold for what is left out: type and tag, of pages and of entries', async () => {
+    const plum = await save({ title: 'Plum', content: 'plum', tags: ['fruit'], expiresAt: soon() })
+    await page('plum/old', 'Plum tree', 'plum')
+    await status('plum/old', 'stale')
+    await w.db.query("UPDATE pages SET tags = '{tree}' WHERE address = 'plum/old'")
+    w.advance(5 * 86_400_000)
+    web = await w.web(eric.id)
+    const left = async (extra: string) =>
+      ((await find('plum', `&brains=lo${extra}`)).leftOut?.best ?? []).map((b) => b.address ?? b.id).sort()
+    assert.deepEqual(await left(''), [plum, 'plum/old'].sort())
+    assert.deepEqual(await left('&tags=fruit'), [plum])
+    assert.deepEqual(await left('&tags=tree'), ['plum/old'])
+    assert.deepEqual(await left('&tags=other'), [])
+    assert.deepEqual(await left('&types=fact'), [plum])
+    assert.deepEqual(await left('&types=topic'), ['plum/old'])
+    assert.deepEqual(await left('&types=decision'), [])
   })
 
   it('an empty search looks for nothing, so nothing is left out of it', async () => {

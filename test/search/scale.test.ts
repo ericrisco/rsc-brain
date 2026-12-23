@@ -36,10 +36,10 @@ const NOW: Record<Group, number> = {
   number: 39,
   form: 39,
   rare: 37,
-  title: 38,
-  question: 36,
-  plain: 35,
-  long: 22,
+  title: 39,
+  question: 34,
+  plain: 33,
+  long: 27,
 }
 
 describe('the fixed searches over the slice (CA7)', { skip: skipPg }, () => {

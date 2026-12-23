@@ -3,7 +3,8 @@
 // many give the page they are for first and among the first five, and how long they take. Runs outside CI:
 //   RSC_BRAIN_PG_URL=postgres://… node scripts/search-quality.ts
 // BENCH_PAGES sets the size (60 000). BENCH_KEEP=1 leaves the database and prints its address; BENCH_DB=<that address>
-// measures it again, updated to this version, without filling it. BENCH_VERBOSE=1 lists what was not found first.
+// measures it again, updated to this version, without filling it. BENCH_OTHER=<any word> runs another set of searches, its own.
+// BENCH_VERBOSE=1 lists what was not found first.
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import type { Principal } from '../src/auth/principal.ts'
@@ -13,7 +14,7 @@ import { migrate } from '../src/db/migrate.ts'
 import { createAccount } from '../src/domain/accounts.ts'
 import { mintPersonToken } from '../src/domain/keys.ts'
 import { search } from '../src/domain/search.ts'
-import { corpusPage, GROUPS, SLICE, searches } from '../test/fixtures/company-corpus.ts'
+import { corpusPage, GROUPS, otherSearches, SLICE, searches } from '../test/fixtures/company-corpus.ts'
 import { freshDatabase } from '../test/helpers/pg.ts'
 
 const PAGES = Math.max(SLICE, Number(process.env.BENCH_PAGES ?? 60_000))
@@ -79,7 +80,7 @@ try {
     say(`Filled with ${PAGES} pages in ${((performance.now() - f0) / 1000).toFixed(1)} s.`)
   }
   const ctx = { db: t.db, clock, who: await reader(t.db) }
-  const all = searches()
+  const all = process.env.BENCH_OTHER ? otherSearches(process.env.BENCH_OTHER) : searches()
   say(
     `Searches: ${all.length}, sha256 ${createHash('sha256').update(JSON.stringify(all)).digest('hex').slice(0, 12)}.`,
   )
@@ -91,6 +92,7 @@ try {
   say('group        hit@1    hit@5     p50     p95     max')
   for (const g of GROUPS) {
     const mine = all.filter((s) => s.group === g)
+    if (mine.length === 0) continue
     let first = 0
     let five = 0
     const ms: number[] = []

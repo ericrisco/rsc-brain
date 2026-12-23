@@ -313,3 +313,28 @@ export function searches(): Search[] {
   }
   return out
 }
+
+// Other sets, one for each seed, of the two ways people ask, to confirm on searches nothing was adjusted with: other pages,
+// other words around the question, which comes first, last or between, with its question mark or without.
+const OPENERS: Record<Lang, string[]> = {
+  ca: list('Hola,|Bon dia, tinc un dubte:|Necessito saber|M’han demanat|Estic preparant un informe i no sé|Em pots dir'),
+  es: list('Hola,|Buenos días, tengo una duda:|Necesito saber|Me han pedido|Estoy preparando un informe y no sé|Me puedes decir'),
+  en: list('Hi,|Good morning, a quick one:|I need to know|I was asked|I am writing a report and I am not sure|Can you tell me'),
+}
+export function otherSearches(seed = 'other set'): Search[] {
+  return Array.from({ length: 240 }, (_, i) => {
+    const by = (x: string) => roll(seed, i, x)
+    const block = Math.floor(by('block') * (SLICE / 20))
+    const s = Math.floor(by('section') * 12)
+    const v = facts('policy', block)
+    const asked = fill((SECTIONS[v.lang][s] as string[])[2] as string, v)
+    const expected = `policies/p-${block}/s-${s}`
+    const whole = `${pick(OPENERS[v.lang], seed, 'opener', i)} ${asked}${by('mark') < 0.5 ? '?' : '.'}`
+    if (i % 2) return { group: 'question', q: whole, expected }
+    const talk = Array.from({ length: 1 + Math.floor(by('talk') * 3) }, (_, x) =>
+      fill(pick(FILL[v.lang], seed, 'talk', i, x), { ...v, p: pick(SUPPLIERS, seed, 'supplier', i, x) }),
+    )
+    talk.splice(Math.floor(by('place') * (talk.length + 1)), 0, whole)
+    return { group: 'long', q: talk.join(' '), expected }
+  })
+}

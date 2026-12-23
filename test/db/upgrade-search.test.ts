@@ -29,6 +29,9 @@ const TEXTS = [
   'e\u0301e\u0302 sancio\u0301 🚀\u200d✅ \uE000',
   '1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25 a.b@c.example 1..2 --3-- _4_',
   '',
+  // The longest word the old columns kept, and the ones around it.
+  [2044, 2045, 2046, 2047].map((n) => 'a'.repeat(n)).join(' '),
+  [681, 682, 683].map((n) => '漢'.repeat(n)).join(' '),
   longest('abcdefghijklmnopqrstuvwxyzç'),
   longest('абвгдежзийклмнопрстуфхцчшщъыьэюя'),
 ]

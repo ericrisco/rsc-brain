@@ -1,0 +1,187 @@
+// Spec rsc-brain-search-at-scale «Orden sin extensiones»: a search in a large brain does not read every row with a common
+// word, and what it answers is, all the same, what ranking every row would answer.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import type { Ctx } from '../../src/domain/context.ts'
+import { cut, most, rankingOf, readFirst, readSql, rowsAbout, scoreSql } from '../../src/domain/rarity.ts'
+import { type Include, parseQuery, search } from '../../src/domain/search.ts'
+import { searchWords } from '../../src/domain/search-words.ts'
+import { corpusPage, otherSearches, SLICE } from '../fixtures/company-corpus.ts'
+import { skipPg } from '../helpers/pg.ts'
+import { principalOfKey } from '../helpers/principal.ts'
+import { type World, world } from '../helpers/world.ts'
+
+describe('the best result is never lost for the time it takes', { skip: skipPg, timeout: 600_000 }, () => {
+  let w: World
+  let eric: { id: string; key: string }
+
+  before(async () => {
+    w = await world()
+    eric = await w.person('Eric')
+    for (const slug of ['many', 'company', 'lift'])
+      await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Many pages.' })
+  })
+  after(async () => w.close())
+
+  it('a page with all the common words in its title goes before those with only the rare one', async () => {
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_' || x.address, b.id, x.address, 'topic', x.title, '', x.body, $1, $1 FROM brains b,
+         (SELECT 'c/' || i AS address, 'Document ' || i AS title,
+                 CASE WHEN i <= 11000 THEN 'contract supplier payment deadline' ELSE 'note' END AS body FROM generate_series(1, 40000) i
+          UNION ALL SELECT 'z/' || i, 'Minutes ' || i, 'somebody said please at the door' FROM generate_series(1, 30) i
+          UNION ALL SELECT 'best', 'Contract supplier payment deadline', 'sixty days') x WHERE b.slug = 'many'`,
+      [w.now],
+    )
+    for (const q of ['contract supplier payment deadline', 'contract supplier payment deadline please']) {
+      const r = await w.call(eric.key, 'GET', `/v1/search?brains=many&q=${encodeURIComponent(q)}`)
+      assert.equal((r.body.items as { address: string }[])[0]?.address, 'best', q)
+    }
+  })
+
+  it('whatever is read first, the answer is the one of reading everything', async () => {
+    const pages = Array.from({ length: SLICE }, (_, i) => corpusPage(i))
+    // One page in nine is no longer in force, and one in five is a note of the journal too.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+       SELECT 'pg_' || md5(j->>'address'), b.id, j->>'address', j->>'type', j->>'title', j->>'summary', j->>'body',
+              CASE i % 9 WHEN 0 THEN 'stale' ELSE 'current' END, x.at, x.at
+         FROM brains b, jsonb_array_elements($1::jsonb) WITH ORDINALITY y(j, i),
+              LATERAL (SELECT $2::timestamptz - ((j->>'age') || ' minutes')::interval AS at) x WHERE b.slug = 'company'`,
+      [JSON.stringify(pages), w.now],
+    )
+    const saved = await w.call(eric.key, 'POST', '/v1/brains/company/entries', {
+      type: 'fact',
+      title: 'First',
+      content: 'First.',
+    })
+    assert.equal(saved.status, 201, saved.text)
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, topic, title, content, author_id, norm_hash, created_at, updated_at)
+       SELECT 'ent_' || md5(p.address), p.brain_id, s.id, 'fact', p.address, p.title, left(p.body, 600), s.account_id,
+              p.address, p.updated_at, p.updated_at
+         FROM pages p, sessions s WHERE s.brain_id = p.brain_id AND hashtext(p.address) % 5 = 0`,
+    )
+    await w.db.query('ANALYZE')
+    // Words the pages share, from one to twelve of them, by chance but always the same: the searches the shortcut is for.
+    let seed = 7
+    const next = (n: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+      return Math.floor((seed / 2_147_483_648) * n)
+    }
+    const wordAt = () => {
+      const p = pages[next(pages.length)]
+      const ws = (next(3) ? p?.body : p?.title)?.split(/\s+/) ?? []
+      return ws[next(ws.length)] ?? ''
+    }
+    const asked = [
+      ...Array.from({ length: 160 }, () => Array.from({ length: 1 + next(12) }, wordAt).join(' ')),
+      ...otherSearches()
+        .slice(0, 60)
+        .map((s) => s.q),
+    ].map((q) => q.replace(/"/g, ' '))
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const was = cut.rows
+    const answer = async (rows: number, q: string, i: number) => {
+      cut.rows = rows
+      const f = await search(ctx, {
+        q,
+        brains: ['company'],
+        limit: [1, 5, 10, 1][i % 4] ?? 1,
+        offset: i % 7 ? 0 : 10,
+        include: (i % 2 ? [] : ['stale']) as Include[],
+      })
+      return { items: f.items.map((h) => h.id), next: f.next, leftOut: f.leftOut }
+    }
+    try {
+      for (const [i, q] of asked.entries())
+        assert.deepEqual(await answer(i % 3 ? 1 : 100, q, i), await answer(Number.POSITIVE_INFINITY, q, i), q)
+    } finally {
+      cut.rows = was
+    }
+  })
+
+  it('nor a page in force that goes before a stale one that scores a little more', async () => {
+    // «zinc» in three stale pages; each other word, a little less rare, in pages in force: titles that say nothing else.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+       SELECT 'pg_' || md5('lift' || x.address), b.id, x.address, 'topic', x.title, '', 'x', x.status, $1, $1 FROM brains b,
+         (SELECT 'z/' || i AS address, repeat('zinc ', 20) AS title, 'stale' AS status FROM generate_series(1, 3) i
+          UNION ALL SELECT 'w/' || n || '/' || i, repeat('xq' || chr(96 + n) || 'k ', 20), 'current'
+            FROM generate_series(4, 26) n, generate_series(1, n) i
+          UNION ALL SELECT 'other/' || i, 'Other', 'current' FROM generate_series(1, 2000) i) x WHERE b.slug = 'lift'`,
+      [w.now],
+    )
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const was = cut.rows
+    const best = async (rows: number, n: number) => {
+      cut.rows = rows
+      const f = await search(ctx, {
+        q: `zinc xq${String.fromCharCode(96 + n)}k`,
+        brains: ['lift'],
+        limit: 1,
+        include: ['stale'],
+      })
+      return f.items[0]?.state
+    }
+    try {
+      const all: (string | undefined)[] = []
+      for (let n = 4; n <= 26; n++) {
+        all.push(await best(Number.POSITIVE_INFINITY, n))
+        assert.equal(await best(1, n), all.at(-1), String(n))
+      }
+      assert.deepEqual([all[0], all.at(-1)], ['current', 'stale'])
+    } finally {
+      cut.rows = was
+    }
+  })
+
+  it('no row scores more than what is said of those not read', async () => {
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
+    for (const [i, s] of otherSearches('bound').slice(0, 60).entries()) {
+      // One, two or three words, and all of them; nothing read, and then what is read first.
+      const words = searchWords(s.q).slice(0, i % 4 || undefined)
+      const r = (await rankingOf(w.db, ['pages'], [brain], words, words.join(' '))).get('pages')
+      assert.ok(r)
+      const was = cut.rows
+      cut.rows = 20
+      const first = readFirst(r)
+      cut.rows = was
+      for (const read of [{ any: [], top: [] }, first]) {
+        const params: unknown[] = [brain]
+        const p = (v: unknown) => `$${params.push(v)}`
+        const top = await w.db.one<{ s: number | null }>(
+          `SELECT max(${scoreSql('p.search', r, p)}) AS s FROM pages p
+            WHERE p.brain_id = $1 AND NOT ${readSql('p.search', read, p)}`,
+          params,
+        )
+        assert.ok(Number(top?.s ?? 0) <= most(r, read), `${words}: ${top?.s} > ${most(r, read)}`)
+      }
+    }
+  })
+
+  it('nor for what is not a search: the start context of a task, and the pack to compile', async () => {
+    const was = cut.rows
+    const about = (rows: number, q: string) => {
+      cut.rows = rows
+      return rowsAbout(w.db, 'pages', brain, q, { where: "p.status = 'current'", params: [], limit: 5 })
+    }
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
+    try {
+      for (const s of otherSearches().slice(60, 120))
+        assert.deepEqual(await about(1, s.q), await about(Number.POSITIVE_INFINITY, s.q), s.q)
+    } finally {
+      cut.rows = was
+    }
+  })
+
+  it('a phrase said many times is one phrase', async () => {
+    const q = parseQuery('"a" "A" "à." "a b" "a, b" -"c" -"C" -d -D '.repeat(30))
+    assert.deepEqual([q.phrases.length, q.excludedPhrases.length], [2, 1])
+    const many = Array.from({ length: 200 }, (_, i) => `"p${i}"`).join(' ')
+    // All of them have to be there; a few are enough to rank what has them.
+    assert.equal(parseQuery(many).phrases.length, 200)
+    const r = (await rankingOf(w.db, ['pages'], [], [], '', parseQuery(many).phrases)).get('pages')
+    assert.equal(r?.phrases.length, 5)
+  })
+})

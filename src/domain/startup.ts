@@ -135,6 +135,7 @@ export async function startContext(
     where: `e.brain_id = $1 AND ${VIGENT} AND e.type <> 'summary'`,
     params: p,
     limit: 15,
+    question: true,
   })
 
   // The pages about the task (current or stale, never superseded or retired), and the ones they
@@ -143,6 +144,7 @@ export async function startContext(
     where: "p.status IN ('current', 'stale')",
     params: [],
     limit: 5,
+    question: true,
   })
   const taskPages = taskPageIds.length
     ? await ctx.db.query(
