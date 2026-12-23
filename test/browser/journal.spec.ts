@@ -268,6 +268,8 @@ test.describe('An entry', () => {
     await expect(d.getByText('Pick the other entry from the list.')).toBeVisible()
     await expect(d.getByLabel('The other entry')).toBeFocused()
     await d.getByLabel('The other entry').fill('thirty')
+    // It was in the list before the words too: only alone is it the answer to them, and only then does Enter count.
+    await expect(d.getByRole('option')).toHaveCount(1)
     await expect(d.getByRole('option', { name: /Thirty-second intros/ })).toBeVisible()
     await d.getByLabel('The other entry').press('Enter')
     await expect(d.getByText('Picked: Thirty-second intros work best')).toBeVisible()
