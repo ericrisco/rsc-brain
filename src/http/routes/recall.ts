@@ -21,6 +21,7 @@ import { CONTEXT, startContext } from '../../domain/startup.ts'
 import { readTrail } from '../../domain/trail.ts'
 import { compact, day, flag, int, type Obj, obj, reqStr, str, strList, upTo } from '../input.ts'
 import { type Route, route } from '../router.ts'
+import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
@@ -142,26 +143,28 @@ export const recallRoutes: Route[] = [
     // "type" (one) is kept from B1; "types" takes several.
     const types = list(r.query.get('types')) ?? list(r.query.get('type'))
     return {
-      body: await search(
-        ctxOf(r),
-        compact({
-          q: r.query.get('q') ?? '',
-          in: scope as SearchRequest['in'],
-          brains: brains && brains !== 'all' ? (list(brains) as string[]) : undefined,
-          include: include as Include[] | undefined,
-          types,
-          tags: list(r.query.get('tags')),
-          prefix: q(r.query.get('prefix')),
-          from: day(r.query.get('from'), 'from'),
-          ...upTo(day(r.query.get('to'), 'to'), r.query.get('to')),
-          author: q(r.query.get('author')),
-          client: q(r.query.get('client')),
-          session: q(r.query.get('session')),
-          ref: q(r.query.get('ref')),
-          neighbours: flag(r.query.get('neighbours')),
-          limit,
-          offset,
-        }),
+      body: await inTurn(r, () =>
+        search(
+          ctxOf(r),
+          compact({
+            q: r.query.get('q') ?? '',
+            in: scope as SearchRequest['in'],
+            brains: brains && brains !== 'all' ? (list(brains) as string[]) : undefined,
+            include: include as Include[] | undefined,
+            types,
+            tags: list(r.query.get('tags')),
+            prefix: q(r.query.get('prefix')),
+            from: day(r.query.get('from'), 'from'),
+            ...upTo(day(r.query.get('to'), 'to'), r.query.get('to')),
+            author: q(r.query.get('author')),
+            client: q(r.query.get('client')),
+            session: q(r.query.get('session')),
+            ref: q(r.query.get('ref')),
+            neighbours: flag(r.query.get('neighbours')),
+            limit,
+            offset,
+          }),
+        ),
       ),
     }
   }),
@@ -210,16 +213,18 @@ export const recallRoutes: Route[] = [
     if (!Number.isSafeInteger(max))
       throw invalid('"max" must be a whole number of characters.', `Use ${CONTEXT.min} to ${CONTEXT.max}.`)
     return {
-      body: await startContext(
-        ctxOf(r),
-        r.params.slug as string,
-        compact({
-          task: q(r.query.get('task')),
-          agent: q(r.query.get('agent')),
-          max,
-          ref: q(r.query.get('ref')),
-          session: q(r.query.get('session')),
-        }),
+      body: await inTurn(r, () =>
+        startContext(
+          ctxOf(r),
+          r.params.slug as string,
+          compact({
+            task: q(r.query.get('task')),
+            agent: q(r.query.get('agent')),
+            max,
+            ref: q(r.query.get('ref')),
+            session: q(r.query.get('session')),
+          }),
+        ),
       ),
     }
   }),

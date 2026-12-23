@@ -794,6 +794,11 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
+- **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
+  API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
+  503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a
+  person in the web, over all the sessions; a connected app; or, for a service, each person its short keys work for
+  (those that name nobody count with its main key). A search whose client has left keeps its turn until it ends.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
   the next one. One that would still pass the limit has the titles over 200 characters of its lists shortened (`…`),
   and if that is not enough it is cut: it comes as

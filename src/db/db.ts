@@ -66,11 +66,14 @@ function over(q: Queryable, tx: Db['tx'], after: (db: Db, fn: Later) => Promise<
 export const CONNECTION_WAIT_MS = 20_000
 
 // The server could not do it now, and nothing was done: too many at once, or two that waited for each other.
-const busy = (cause: unknown) => {
+export const busy = (
+  cause: unknown,
+  message = 'The server is busy with other changes and could not take this one; nothing was done.',
+) => {
   const err = new AppError(
     503,
     'busy',
-    'The server is busy with other changes and could not take this one; nothing was done.',
+    message,
     'Try again in a few seconds. If it keeps happening, tell an administrator of this installation.',
   )
   err.headers = { 'retry-after': '5' }

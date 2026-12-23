@@ -16,6 +16,7 @@ import type { ReleaseChecker } from '../ops/releases.ts'
 import type { Updates } from '../ops/updates.ts'
 import type { EventHub, EventTimings } from './hub.ts'
 import type { RateLimiter } from './ratelimit.ts'
+import type { SearchTurns } from './turns.ts'
 
 // How a request arrived (spec B4): over TLS or not, from this machine or not, from where and with which
 // client. A request through a proxy counts as local only if nothing says it came from elsewhere, and
@@ -44,6 +45,8 @@ export type PublicReq = {
   // The requests per minute of each key (spec B5); a public route that takes a key (the MCP endpoint)
   // counts it here too.
   rate: RateLimiter
+  // The searches each caller runs at once.
+  searches: SearchTurns
   // The live feed of events, and its rhythm (spec B5 «Flujo de eventos»).
   hub: EventHub
   timings: EventTimings
