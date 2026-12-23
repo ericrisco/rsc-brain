@@ -16,6 +16,7 @@ import {
   reaching,
   rowsAbout,
   scoreSql,
+  textIndexOnly,
 } from '../../src/domain/rarity.ts'
 import { type Include, parseQuery, search } from '../../src/domain/search.ts'
 import { searchWords } from '../../src/domain/search-words.ts'
@@ -189,6 +190,87 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     assert.ok(out > 1000, `it left out ${out} rows`)
   })
 
+  it('nor of the same word twice, with its accent and without it', async () => {
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'lift'"))?.id)
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_' || md5('twice' || x.a), $2, x.a, 'topic', x.t, '', x.b, $1, $1 FROM
+         (SELECT 'twice/' || i AS a, CASE WHEN i <= 5 THEN 'Sanción' ELSE 'Note' END AS t,
+                 CASE WHEN i <= 5 THEN 'x' WHEN i % 2 = 0 THEN 'fence gate' ELSE 'sanción' END AS b FROM generate_series(1, 60) i) x`,
+      [w.now, brain],
+    )
+    for (const words of [
+      ['sanción', 'sancion', 'fence', 'gate'],
+      ['sanción', 'sancion', 'sanciòn', 'fence'],
+    ]) {
+      const r = (await rankingOf(w.db, ['pages'], [brain], words, words.join(' '))).get('pages')
+      assert.ok(r)
+      await holds(r, brain, words.join(' '))
+    }
+  })
+
+  it('nor of a number and its word that are only in the text, nor of one whose number adds nothing by itself', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'below', purpose: 'Numbers in the text.' })
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'below'"))?.id)
+    const rare = Array.from({ length: 26 }, (_, i) => `rare${String.fromCharCode(97 + i)}x`)
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_' || md5('below' || i), $2, 'b/' || i, 'topic', 'Note', '',
+              CASE WHEN i <= 4 THEN 'chapter 77' WHEN i <= 40 THEN 'chapter one, and 77' WHEN i <= 66 THEN ($3::text[])[i - 40] ELSE 'x' END,
+              $1, $1 FROM generate_series(1, 300) i`,
+      [w.now, brain, rare],
+    )
+    // With so many rarer words, neither «chapter» nor 77 adds to the score by itself: only the two together.
+    for (const q of ['chapter 77', `chapter 77 ${rare.join(' ')}`]) {
+      const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(q), q)).get('pages')
+      assert.ok(r)
+      assert.equal(r.words.find((x) => x.word === '77')?.top === 0, q !== 'chapter 77', q)
+      assert.ok(r.pairs.some((x) => x.weight > 0))
+      await holds(r, brain, q)
+    }
+  })
+
+  it('nor a newer page that is about as relevant, nor what is left out for its state', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'even', purpose: 'About as relevant.' })
+    // Two words about as rare, the pages of the second newer; and stale pages with the second and a commoner one, which
+    // score a little more than what goes last.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+       SELECT 'pg_' || md5('even' || x.a), b.id, x.a, 'topic', x.t, '', 'x', x.s, x.at, x.at FROM brains b,
+         (SELECT 'o/' || n || '/' || i AS a, 'xo' || chr(96 + n) || 'k' AS t, 'current' AS s, $1::timestamptz AS at
+            FROM generate_series(1, 20) n, generate_series(1, 20 + n) i
+          UNION ALL SELECT 'n/' || n || '/' || i, 'xn' || chr(96 + n) || 'k', 'current', $1::timestamptz + interval '1 day'
+            FROM generate_series(1, 20) n, generate_series(1, 18 + n) i
+          UNION ALL SELECT 's/' || n || '/' || i, 'xn' || chr(96 + n) || 'k xs' || chr(96 + n) || 'k', 'stale', $1::timestamptz
+            FROM generate_series(1, 20) n, generate_series(1, 3) i
+          UNION ALL SELECT 'c/' || n || '/' || i, 'xs' || chr(96 + n) || 'k', 'current', $1::timestamptz
+            FROM generate_series(1, 20) n, generate_series(1, 100 + 5 * n) i) x WHERE b.slug = 'even'`,
+      [w.now],
+    )
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const was = cut.rows
+    const ask = async (rows: number, q: string) => {
+      cut.rows = rows
+      const f = await search(ctx, { q, brains: ['even'], limit: 5 })
+      return { items: f.items.map((h) => h.id), titles: f.items.map((h) => h.title), leftOut: f.leftOut }
+    }
+    try {
+      let newer = 0
+      let left = 0
+      for (let n = 1; n <= 20; n++) {
+        const c = String.fromCharCode(96 + n)
+        const q = `xo${c}k xn${c}k xs${c}k`
+        const all = await ask(Number.POSITIVE_INFINITY, q)
+        assert.deepEqual(await ask(1, q), all, q)
+        if (all.titles[0] === `xn${c}k`) newer += 1
+        if (all.leftOut) left += 1
+      }
+      assert.ok(newer > 3 && left > 3, `${newer} with a newer page first, ${left} that leave something out`)
+    } finally {
+      cut.rows = was
+    }
+  })
+
   it('nor with a number and its word, which count together, however many there are', async () => {
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'articles', purpose: 'Articles.' })
     const run = (from: number, n: number) =>
@@ -271,6 +353,89 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     }
   })
 
+  it('nor the place of what is found both by words and by meaning, nor what is left out then', async () => {
+    const test = fakeProvider('test', 'fake-1')
+    const m = await world({ meaning: { test } })
+    const was = cut.rows
+    try {
+      const ada = await m.person('Ada', { isAdmin: true })
+      await m.call(ada.key, 'POST', '/v1/brains', { slug: 'close', purpose: 'Meaning.' })
+      const on = await m.callWeb(await m.web(ada.id), 'PUT', '/v1/admin/meaning', {
+        provider: 'test',
+        accept: true,
+      })
+      assert.equal(on.status, 200)
+      // Pages about viewers, close in meaning to «audience», with none, one or two of the words, among many with the words.
+      await m.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+         SELECT 'pg_' || replace(x.a, '/', '_'), b.id, x.a, 'topic', x.t, '', x.b, x.s, $1::timestamptz - make_interval(mins => x.i), $1::timestamptz - make_interval(mins => x.i)
+           FROM brains b, (SELECT 'inv/' || i AS a, 'Invoice' AS t, 'rules' AS b, CASE WHEN i % 9 = 0 THEN 'stale' ELSE 'current' END AS s, i FROM generate_series(1, 210) i
+            UNION ALL SELECT 'sup/' || i, 'Supplier', 'rules', CASE WHEN i % 7 = 0 THEN 'stale' ELSE 'current' END, i FROM generate_series(1, 230) i
+            UNION ALL SELECT 'other/' || i, 'Note', 'nothing here', 'current', i FROM generate_series(1, 300) i
+            UNION ALL SELECT 'v/' || i, (ARRAY['How long people wait', 'Note', 'Invoice of a supplier', 'Supplier'])[1 + i % 4],
+                             (ARRAY['viewers. Said by the supplier', 'viewers viewers logo', 'viewers logo', 'viewers and an invoice'])[1 + i % 4],
+                             CASE WHEN i % 5 = 0 THEN 'stale' ELSE 'current' END, i FROM generate_series(1, 24) i) x WHERE b.slug = 'close'`,
+        [m.now],
+      )
+      for (let i = 0; i < 40; i++) await embedRound(m.db, { test }, m.clock)
+      const ask = async (rows: number, q: string, limit: number) => {
+        cut.rows = rows
+        const r = await m.call(
+          ada.key,
+          'GET',
+          `/v1/search?brains=close&limit=${limit}&q=${encodeURIComponent(q)}`,
+        )
+        assert.equal(r.body.meaning, 'on', r.text)
+        return {
+          items: (r.body.items as { id: string }[]).map((h) => h.id),
+          next: r.body.next,
+          leftOut: r.body.leftOut,
+        }
+      }
+      let left = 0
+      for (const q of [
+        'invoice supplier audience',
+        'supplier audience',
+        'audience invoice rules',
+        'note audience supplier',
+      ])
+        for (const limit of [1, 5, 10, 30]) {
+          const all = await ask(Number.POSITIVE_INFINITY, q, limit)
+          if (all.leftOut) left += 1
+          for (const rows of [1, 200, 260])
+            assert.deepEqual(await ask(rows, q, limit), all, `${q}, ${limit}, ${rows}`)
+        }
+      assert.ok(left > 3, `${left} leave something out`)
+    } finally {
+      cut.rows = was
+      await m.close()
+    }
+  })
+
+  it('nor a newer page whose words, of so many, add nothing', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'nought', purpose: 'Words that add nothing.' })
+    const rare = Array.from({ length: 24 }, (_, i) => `rare${String.fromCharCode(97 + i)}qx`).join(' ')
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_nought' || i, b.id, 'n/' || i, 'topic', 'Note', '',
+              CASE WHEN i <= 3 THEN $2 WHEN i <= 303 THEN 'alphaword' WHEN i <= 613 THEN 'betaword' ELSE 'x' END,
+              $1, $1::timestamptz + make_interval(mins => i) FROM brains b, generate_series(1, 1600) i WHERE b.slug = 'nought'`,
+      [w.now, rare],
+    )
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const was = cut.rows
+    try {
+      for (const rows of [1, 200, Number.POSITIVE_INFINITY]) {
+        cut.rows = rows
+        const f = await search(ctx, { q: `${rare} alphaword betaword`, brains: ['nought'], limit: 5 })
+        const got = f.items.map((h) => h.address)
+        assert.deepEqual(got, ['n/3', 'n/2', 'n/1', 'n/613', 'n/612'], String(rows))
+      }
+    } finally {
+      cut.rows = was
+    }
+  })
+
   it('nor for what is not a search: the start context of a task, and the pack to compile', async () => {
     const was = cut.rows
     const about = (rows: number, q: string) => {
@@ -319,13 +484,42 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     assert.ok(rows.some((x) => x.other !== null) && rows.some((x) => x.any === null))
   })
 
+  it('a word too long to be kept at the top is asked for all the same, and no word is remembered', async () => {
+    // With its mark, one byte more than what a query takes.
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    for (const n of [681, 682, 683])
+      assert.deepEqual((await search(ctx, { q: '日'.repeat(n), brains: ['company'] })).items, [], String(n))
+    // Many searches at once, of more words than a server could remember, and one word in all of them.
+    const one = (await search(ctx, { q: 'contract', brains: ['company'] })).items.map((h) => h.id)
+    assert.ok(one.length > 0)
+    const words = (i: number) => Array.from({ length: 39 }, (_, j) => `zq${i}x${j}`).join(' ')
+    for (let i = 0; i < 140; i += 4)
+      await Promise.all(
+        [0, 1, 2, 3].map(async (k) => {
+          const f = await search(ctx, { q: `contract ${words(i + k)}`, brains: ['company'] })
+          assert.deepEqual(
+            f.items.map((h) => h.id),
+            one,
+          )
+        }),
+      )
+  })
+
   it('a large brain is not read whole: only what may go among the results', async () => {
     const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
     const many = String((await w.db.one("SELECT id FROM brains WHERE slug = 'many'"))?.id)
-    // Every page says one of these, and 11 000 say the four.
-    const q = 'contract supplier payment deadline note'
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_lantern' || i, $2, 'l/' || i, 'topic', 'Lantern', '', 'x', $1, $1 FROM generate_series(1, 300) i`,
+      [w.now, many],
+    )
+    await w.db.query('ANALYZE pages')
+    // Nearly every page says one of these, 11 000 say four, and the 300 with the rarest in their title go first.
+    const q = 'contract supplier payment deadline note lantern'
     const read = (of: (db: Db) => Promise<unknown>) =>
       w.db.tx(async (db) => {
+        // What several processes read is not counted here.
+        await db.query("SELECT set_config('max_parallel_workers_per_gather', '0', true)")
         const n = async () =>
           Number(
             (
@@ -338,7 +532,10 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         await of(db)
         return (await n()) - was
       })
-    const counting = await read((db) => rankingOf(db, ['pages'], [many], searchWords(q), q))
+    const counting = await read(async (db) => {
+      await textIndexOnly(db)
+      await rankingOf(db, ['pages'], [many], searchWords(q), q)
+    })
     const all = await read((db) => search({ ...ctx, db }, { q, brains: ['many'] }))
     assert.ok(all - counting < 2000, `${all - counting} pages read, besides counting`)
   })

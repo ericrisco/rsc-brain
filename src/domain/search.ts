@@ -279,6 +279,17 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   }
   const empty = query.anyWords.length === 0 && query.phrases.length === 0
   const want = offset + limit + 1
+  // The words as queries, and all that is asked for as one (what brain_query gives), worked out once.
+  const forms = await formsOf(ctx.db, query.anyWords)
+  const asked =
+    query.phrases.length === 0
+      ? [...forms.values()].flatMap((f) => f.any ?? []).join(' | ') || null
+      : ((
+          await ctx.db.one<{ q: string | null }>(
+            "SELECT brain_query($1::text[], $2::text[], '{}'::text[])::text AS q",
+            [query.anyWords, query.phrases],
+          )
+        )?.q ?? null)
   // A session or a reference belongs to the journal: with either, pages are left out.
   const entriesToo = scope !== 'pages'
   const pagesToo = scope !== 'entries' && r.session === undefined && r.ref === undefined
@@ -337,26 +348,41 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         query.text,
         query.phrases,
         query.text,
+        forms,
       )
-      const all = include.has('superseded')
-      const first = new Map([...ranking].map(([k, by]) => [k, all ? everything(by) : readFirst(by)]))
-      const found = await gather(db, ranking, false, new Map([...first].map(([k, read]) => [k, { read }])))
-      if (!all && query.phrases.length === 0) {
+      const nearOf = (kind: Table) => (kind === 'pages' ? meaning.pages : meaning.entries).ids.length > 0
+      const mixed = kinds.some(nearOf)
+      const once = include.has('superseded') || query.phrases.length > 0
+      const first = new Map([...ranking].map(([k, by]) => [k, once ? everything(by) : readFirst(by)]))
+      // With `found`, what is asked for, already read: only what may go among it.
+      const best = async (leftOut: boolean, found?: Candidate[]) => {
+        const passes = new Map<Table, Pass>([...first].map(([k, read]) => [k, { read }]))
+        const some = found ?? (await gather(db, ranking, leftOut, passes))
+        if (once && !found) return some
         const rest = new Map<Table, Pass>()
         for (const [kind, by] of ranking) {
-          const read = reaching(by, leastToGo(kind, found, want, kind === 'pages' ? CURRENT_LIFT : 1))
-          if (read) rest.set(kind, { read, not: first.get(kind) as Read })
+          const lift = kind === 'pages' && !leftOut ? CURRENT_LIFT : 1
+          const own = some.filter((c) => tableOf(c) === kind)
+          const least = !mixed
+            ? leastBand(some, want, lift)
+            : nearOf(kind)
+              ? (inWords(own)[want - 1]?.word ?? 0)
+              : leastBand(own, want, lift)
+          const read = reaching(by, least)
+          if (read) rest.set(kind, found ? { read } : { read, not: first.get(kind) as Read })
         }
-        found.push(...(await gather(db, ranking, false, rest)))
+        const more = await gather(db, ranking, leftOut, rest)
+        if (!mixed) return found ? more : [...some, ...more]
+        // Mixed with what is close in meaning, a place counts among all that is there: so that there is the same as with one
+        // reading of everything, the first of each kind, and what is close in meaning.
+        return kinds.flatMap((kind) => {
+          const own = [...some, ...more].filter((c) => tableOf(c) === kind)
+          if (!nearOf(kind)) return own.sort(byOrder).slice(0, want)
+          return inWords(own).filter((c, i) => i < want || c.sim !== null)
+        })
       }
-      if (told) {
-        // With none that its words take so far, those that are close in meaning are still looked for.
-        const none: Read = { any: [], top: [] }
-        const rest = new Map(
-          [...ranking].map(([k, by]) => [k, { read: reaching(by, leastToGo(k, found, want, 1)) ?? none }]),
-        )
-        out.push(...(await gather(db, ranking, true, rest)))
-      }
+      const found = await best(false)
+      if (told) out.push(...(await (mixed ? best(true) : best(true, found))))
       return found
     })
   // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
@@ -384,8 +410,8 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
           .filter((c) => c.needs.length > 0)
   const ordered = inOrder(candidates)
   const slice = ordered.slice(offset, offset + limit)
-  const items = await describe(ctx.db, ctx.clock(), slice, query, empty)
-  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, query) : undefined
+  const items = await describe(ctx.db, ctx.clock(), slice, asked, empty)
+  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, asked) : undefined
 
   const result: SearchResult = {
     items,
@@ -455,17 +481,23 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   return result
 }
 
-// What a row of `kind` has to score, at least, to go among the first `want` with those found: 0 when there are not so many.
-// By words alone it is told by the band, which is what orders them (`lift`: what its score counts there). Mixed with what
-// is close in meaning, by its place among those of its kind.
-function leastToGo(kind: Table, found: Candidate[], want: number, lift: number): number {
-  if (found.some((c) => c.sim !== null)) {
-    const own = found.filter((c) => c.kind === (kind === 'pages' ? 'page' : 'entry') && c.word !== null)
-    return own.map((c) => c.word ?? 0).sort((a, b) => b - a)[want - 1] ?? 0
-  }
-  const last = inOrder(found.filter((c) => c.depth === 0))[want - 1]
-  return last ? Math.exp(last.band * BAND.rarity) / lift : 0
+const tableOf = (c: Candidate): Table => (c.kind === 'page' ? 'pages' : 'entries')
+
+// What a row has to score, at least, to go among the first `want` with these: 0 when there are not so many. It is told by
+// the band, which is what orders them (`lift`: what its score counts there). One that scores nothing says nothing.
+function leastBand(found: Candidate[], want: number, lift: number): number {
+  const last = found.filter((c) => c.depth === 0).sort(byOrder)[want - 1]
+  return last?.word ? Math.exp(last.band * BAND.rarity) / lift : 0
 }
+
+// By their score by words alone, as the database places them (PLACED).
+const inWords = (all: Candidate[]): Candidate[] =>
+  [...all].sort(
+    (a, b) =>
+      (b.word ?? Number.NEGATIVE_INFINITY) - (a.word ?? Number.NEGATIVE_INFINITY) ||
+      b.at.getTime() - a.at.getTime() ||
+      (a.id < b.id ? -1 : 1),
+  )
 
 function inOrder(all: Candidate[]): Candidate[] {
   if (all.some((c) => c.sim !== null)) fuse(all)
@@ -474,7 +506,7 @@ function inOrder(all: Candidate[]): Candidate[] {
 
 // How many are left out, in which states, how to ask for them, and the best three, each with what replaced it while
 // that can be read.
-async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, query: ParsedQuery) {
+async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, asked: string | null) {
   const states: LeftOut['states'] = {}
   const ask = new Set<Include>(include)
   for (const c of missing) {
@@ -482,7 +514,7 @@ async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, 
     if (state) states[state] = (states[state] ?? 0) + 1
     for (const n of c.needs) ask.add(n)
   }
-  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), query, false)
+  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), asked, false)
   // The end of the chain, what is in force now. When the end cannot be read, or there is none (a loop), nothing is named:
   // what is in between was replaced too.
   const last = (table: Table, address: string, inForce: string) =>
@@ -879,30 +911,19 @@ const headline = (text: string, tsq: string) => {
                    ${tsq} AS q OFFSET 0) w)`
 }
 
-// What is asked for, as one query (brain_query), worked out once and not each time a question with it is planned.
-async function askedAs(db: Db, q: ParsedQuery): Promise<string | null> {
-  if (q.phrases.length === 0)
-    return [...(await formsOf(db, q.anyWords)).values()].flatMap((f) => f.any ?? []).join(' | ') || null
-  const row = await db.one<{ q: string | null }>(
-    "SELECT brain_query($1::text[], $2::text[], '{}'::text[])::text AS q",
-    [q.anyWords, q.phrases],
-  )
-  return row?.q ?? null
-}
-
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so
 // the costly part runs on ten rows, not on every candidate.
 async function describe(
   db: Db,
   now: Date,
   slice: Candidate[],
-  q: ParsedQuery,
+  asked: string | null, // what was searched for, as a query
   empty: boolean,
 ): Promise<Hit[]> {
   const entryIds = slice.filter((c) => c.kind === 'entry').map((c) => c.id)
   const pageIds = slice.filter((c) => c.kind === 'page').map((c) => c.id)
   const { params, p } = paramList()
-  const tsq = empty ? '' : `${p(await askedAs(db, q))}::tsquery`
+  const tsq = empty ? '' : `${p(asked)}::tsquery`
   const ids = p(entryIds)
   const pids = p(pageIds)
   const at = p(now)

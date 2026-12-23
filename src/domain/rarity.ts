@@ -31,38 +31,23 @@ export type Ranking = {
 // way, of a number (brain_other), and at the top (brain_any).
 export type Forms = { any: string | null; exact: string | null; other: string | null; top: string | null }
 
-// The words of a search as queries, worked out once. Left in each question to the database, they are worked out again
-// every time it plans one: in a small server that took longer than finding the rows. A word is always read in the same
-// way, so those searched for last are kept.
-const known = new Map<string, Forms>()
-const MAX_KNOWN = 5000
+// The words of a search as queries, worked out once in each. Left in each question to the database, they are worked out
+// again every time it plans one: in a small server that took longer than finding the rows. At the top, what is too long to
+// be kept there (brain_top) is not asked for: marked, it could be longer than what a query takes.
 export async function formsOf(db: Db, words: string[]): Promise<Map<string, Forms>> {
-  const fresh = [...new Set(words)].filter((w) => !known.has(w))
-  if (fresh.length > 0) {
-    const query = (l: string, which: string) =>
-      `(string_agg(quote_literal(${l}), '|') FILTER (WHERE ${which}))::tsquery::text`
-    const rows = await db.query<{ word: string } & Forms>(
-      `SELECT w AS word, ${query('l', 'loose')} AS any, ${query('l', 'exact')} AS exact, ${query("'^' || l", 'loose')} AS top,
-              ${query('l', "loose AND NOT exact AND left(l, 1) NOT IN ('~', '#')")} AS other
-         FROM (SELECT w, l, bool_or(x.loose) AS loose, bool_or(NOT x.loose) AS exact
-                 FROM unnest($1::text[]) w, (VALUES (true), (false)) x(loose), brain_forms(w, x.loose) l GROUP BY 1, 2) f
-        GROUP BY 1`,
-      [fresh],
-    )
-    const nothing: Forms = { any: null, exact: null, other: null, top: null }
-    const found = new Map(rows.map(({ word, ...f }) => [word, f]))
-    for (const w of fresh) known.set(w, found.get(w) ?? nothing)
-  }
-  const out = new Map(words.map((w) => [w, known.get(w) as Forms]))
-  for (const [w, f] of out) {
-    known.delete(w)
-    known.set(w, f)
-  }
-  for (const w of known.keys()) {
-    if (known.size <= MAX_KNOWN) break
-    known.delete(w)
-  }
-  return out
+  if (words.length === 0) return new Map()
+  const query = (l: string, which: string) =>
+    `(string_agg(quote_literal(${l}), '|') FILTER (WHERE ${which}))::tsquery::text`
+  const rows = await db.query<{ word: string } & Forms>(
+    `SELECT w AS word, ${query('l', 'loose')} AS any, ${query('l', 'exact')} AS exact,
+            ${query("'^' || l", 'loose AND octet_length(l) <= 2000')} AS top,
+            ${query('l', "loose AND NOT exact AND left(l, 1) NOT IN ('~', '#')")} AS other
+       FROM (SELECT w, l, bool_or(x.loose) AS loose, bool_or(NOT x.loose) AS exact
+               FROM unnest($1::text[]) w, (VALUES (true), (false)) x(loose), brain_forms(w, x.loose) l GROUP BY 1, 2) f
+      GROUP BY 1`,
+    [[...new Set(words)]],
+  )
+  return new Map(rows.map(({ word, ...f }) => [word, f]))
 }
 
 // About how many rows are read before knowing what they score; and with how many words it may be said what the others
@@ -91,7 +76,8 @@ const MAX_PAIRS = 5
 const MAX_PHRASES = 5
 
 // How many rows of each table have each word, in these brains, and what follows from it for each table. `question`: when
-// the text is what somebody asks, so the words of the question itself count more than those around it.
+// the text is what somebody asks, so the words of the question itself count more than those around it. `known`: the words
+// as queries, when they were worked out already.
 export async function rankingOf(
   db: Db,
   tables: Table[],
@@ -100,10 +86,11 @@ export async function rankingOf(
   text: string,
   phrases: string[] = [],
   question?: string,
+  known?: Map<string, Forms>,
 ): Promise<Map<Table, Ranking>> {
   const out = new Map<Table, Ranking>()
   if (tables.length === 0) return out
-  const forms = await formsOf(db, words)
+  const forms = known ?? (await formsOf(db, words))
   const counts = tables.flatMap((t) => [
     `SELECT '${t}' AS t, 0 AS i, false AS top, count(*)::int AS n FROM ${t} WHERE brain_id = ANY($1::text[])`,
     ...words.flatMap((_, i) => [
@@ -234,28 +221,30 @@ type Worth = { word: string; top: number; below: number; rows: { any: number; to
 const MAX_WORK = 2000
 
 export function reaching(r: Ranking, need: number): Needs | null {
-  const rows = new Map([...r.rows].map(([w, n]) => [plain(w), n]))
-  const by = new Map<string, Worth>()
+  const worth: Worth[] = []
   for (const { word, weight, top } of r.words) {
-    const n = rows.get(plain(word))
-    if (top <= 0 || !n || n.any === 0) continue
-    // The same word with an accent and without it is in the same rows, and counts twice.
-    const same = by.get(plain(word)) ?? { word, top: 0, below: 0, rows: n }
-    by.set(plain(word), { ...same, top: same.top + top * AT_TOP, below: same.below + weight * BELOW })
+    const n = r.rows.get(word)
+    if (top > 0 && n && n.any > 0)
+      worth.push({ word, top: top * AT_TOP, below: weight * BELOW, rows: { ...n } })
   }
+  // A figure of a pair among the words, as it is written, or else with an accent more or less.
+  const same = <T>(xs: T[], word: (x: T) => string, w: string) =>
+    xs.find((x) => word(x) === w) ?? xs.find((x) => plain(word(x)) === plain(w))
   // Two neighbours count where the figures of both are: no more than where one of them is, which says it for the two.
   let left = need * 0.9999
   for (const { pair, weight } of r.pairs) {
     const figures = wordsOf(pair).filter((w) => /\p{N}/u.test(w))
-    if (figures.some((w) => rows.get(plain(w))?.any === 0)) continue
-    const one = figures.flatMap((w) => by.get(plain(w)) ?? []).sort((a, b) => a.rows.any - b.rows.any)[0]
+    if (figures.some((w) => same([...r.rows], (x) => x[0], w)?.[1].any === 0)) continue
+    const one = figures
+      .flatMap((w) => same(worth, (x) => x.word, w) ?? [])
+      .sort((a, b) => a.rows.any - b.rows.any)[0]
     if (one) {
       one.top += weight * AT_TOP
       one.below += weight * BELOW
     } else left -= weight * AT_TOP
   }
   if (left <= 0) return everything(r)
-  const worth = [...by.values()].sort((a, b) => mostOf(b) - mostOf(a))
+  worth.sort((a, b) => mostOf(b) - mostOf(a))
   let out = needs(worth, left, 0)
   for (let deep = 1; 3 ** deep * worth.length <= MAX_WORK; deep++) {
     const more = needs(worth, left, deep)
