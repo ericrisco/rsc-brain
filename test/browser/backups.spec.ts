@@ -127,7 +127,8 @@ test.describe('Admin › Backups & system: the copies', () => {
     const part = page.getByRole('region', { name: 'Backups' })
     await expect(part.locator('[data-state="loading"]')).toBeVisible()
     await s.state('admin-backups', 'error')
-    await page.reload()
+    // Until it asks for nothing more: a later answer draws the button again, under the click.
+    await page.reload({ waitUntil: 'networkidle' })
     await expect(part.getByRole('button', { name: 'Try again' })).toBeVisible()
     await s.state('admin-backups', 'normal')
     await part.getByRole('button', { name: 'Try again' }).click()

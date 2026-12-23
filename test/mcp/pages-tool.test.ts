@@ -91,6 +91,24 @@ describe('brain_pages: every page that meets the filters (CA9)', { skip: skipPg 
     }
   })
 
+  it('without a status, the pages of every status: what is stale, superseded or retired is counted too', async () => {
+    await pages(`SELECT 'pg_s' || g AS id, 'states/s-' || g AS address, 'topic' AS type, 'State ' || g AS title,
+                        '' AS summary, 'x' AS body, '{}'::text[] AS tags,
+                        (ARRAY['current', 'stale', 'superseded', 'retired'])[1 + g % 4] AS status
+                   FROM generate_series(1, 9) g`)
+    const { items, total } = await list({ prefix: 'states' })
+    const by = (s: string) => items.filter((r) => r.status === s).length
+    assert.deepEqual([total, items.length], [9, 9])
+    assert.deepEqual([by('current'), by('stale'), by('superseded'), by('retired')], [2, 3, 2, 2])
+    for (const [status, n] of [
+      ['current', 2],
+      ['stale', 3],
+      ['superseded', 2],
+      ['retired', 2],
+    ] as const)
+      assert.equal((await list({ prefix: 'states', status: [status] })).total, n, status)
+  })
+
   it('short rows: what says which page it is, and its summary', async () => {
     const { items } = await list({ q: 'acta 7 ', limit: 1 })
     assert.deepEqual(items, [
