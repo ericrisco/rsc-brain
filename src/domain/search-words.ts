@@ -33,17 +33,20 @@ export type Chunk = {
   next: boolean // only a space between it and the one before
 }
 
-// Every word of a text, in order.
-export function chunks(text: string): Chunk[] {
-  const out: Chunk[] = []
-  let end = 0
-  // As a stored text is read (brain_same, migration 0043).
-  const t = text
+// A text as a stored one is read (brain_same, migration 0043).
+export const readAs = (text: string): string =>
+  text
     .replace(/([0-9])\.(?=[ºª])/g, '$1')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/ŀ/gu, 'l·')
     .replace(/l·(?=l)/gu, 'l')
+
+// Every word of a text, in order.
+export function chunks(text: string): Chunk[] {
+  const out: Chunk[] = []
+  let end = 0
+  const t = readAs(text)
   for (const m of t.matchAll(/[\p{L}\p{M}\p{N}]+(?:[-/.:,_][\p{L}\p{M}\p{N}]+)*/gu)) {
     const parts = m[0].split(SIGNS)
     out.push({

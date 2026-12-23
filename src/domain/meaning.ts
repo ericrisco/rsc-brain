@@ -6,7 +6,7 @@ import { seal } from '../auth/vault.ts'
 import { AppError, invalid, notFound } from '../core/errors.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
-import { type Provider, type Providers, SEND_CHARS } from '../meaning/providers.ts'
+import { type Provider, ProviderError, type Providers, SEND_CHARS } from '../meaning/providers.ts'
 import {
   applyStored,
   checkDestination,
@@ -442,6 +442,74 @@ async function store(
   })
 }
 
+type Sent = { r: Row; texts: string[]; vecs: (number[] | null)[]; gone: boolean }
+type Piece = { of: Sent; n: number }
+
+async function failed(db: Db, r: Row, now: Date) {
+  await db.query(
+    `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
+     SELECT $1, $2, $3, 1, $4
+      WHERE EXISTS (SELECT 1 FROM (${EMBEDDABLE}) x WHERE x.kind = $1 AND x.id = $2)
+     ON CONFLICT (kind, target_id) DO UPDATE SET attempts = meaning_failures.attempts + 1, at = $4`,
+    [r.kind, r.id, r.brain_id, now],
+  )
+}
+
+// Whether what failed may be what was sent, and not the provider being busy, down, or without the right key. One that takes
+// too long may do with less.
+function mayBeTheText(err: unknown, pieces: number): boolean {
+  if (err instanceof ProviderError) return [400, 413, 422, 500].includes(err.status)
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return pieces > 1
+  // What fetch gives when nobody answers.
+  return !(err instanceof TypeError)
+}
+
+// After how many failures one behind another it is asked whether the provider still answers.
+const IN_A_ROW = 12
+
+// Sends these pieces in halves, until what the provider refuses is alone: the rest goes with few requests.
+async function inHalves(all: Piece[], some: Piece[], embed: (some: Piece[]) => Promise<boolean>) {
+  let row = 0
+  const go = async (part: Piece[]): Promise<boolean> => {
+    try {
+      const ok = await embed(part)
+      row = 0
+      return ok
+    } catch (err) {
+      if (!mayBeTheText(err, part.length)) throw err
+      row += 1
+      if (row === IN_A_ROW) {
+        const good = all.find((x) => x.of.vecs[x.n])
+        if (!good) throw err
+        if (!(await embed([good]))) return false
+        row = 0
+      }
+    }
+    if (part.length === 1) return true
+    const half = Math.ceil(part.length / 2)
+    return (await go(part.slice(0, half))) && (await go(part.slice(half)))
+  }
+  return go(some)
+}
+
+// What has no vector is asked for once more, alone, before it is left without one for good: the provider may have failed for a
+// moment. And the last thing that goes is one that went before: a provider that is down refuses nothing.
+async function refusedForSure(all: Piece[], embed: (some: Piece[]) => Promise<boolean>): Promise<boolean> {
+  let last: unknown
+  for (const x of all.filter((x) => !x.of.gone && !x.of.vecs[x.n])) {
+    try {
+      if (!(await embed([x]))) return false
+    } catch (err) {
+      if (!mayBeTheText(err, 1)) throw err
+      last = err
+    }
+  }
+  if (last === undefined) return true
+  const good = all.find((x) => x.of.vecs[x.n])
+  if (!good) throw last
+  return embed([good])
+}
+
 // Processes up to one batch of what has no current vector. Whether a brain is excluded is checked right
 // before sending and again, under the brain's lock, when storing (CA8). A batch that fails counts one
 // attempt for each of its texts and is tried again later: what failed before goes last, and alone, so
@@ -472,10 +540,8 @@ export async function embedPending(
   // After an outage everything pending failed once, and goes in full batches again. What failed twice
   // goes alone, so the text the provider refuses is found and the rest moves on.
   if (Number(rows[0]?.attempts) > 1) rows = rows.slice(0, 1)
-  // What failed twice, when it is long, is sent a piece at a time: one that the provider refuses does not keep the others out.
-  const alone = Number(rows[0]?.attempts) > 1
   // As many texts as go in one batch of pieces; a very long one, alone, in several.
-  const send: { r: Row; texts: string[] }[] = []
+  const send: Sent[] = []
   let pieces = 0
   for (const r of rows) {
     const texts = sentOf({
@@ -484,73 +550,62 @@ export async function embedPending(
       body: String(r.body),
     })
     if (send.length > 0 && pieces + texts.length > batch) break
-    send.push({ r, texts })
+    send.push({ r, texts, vecs: texts.map(() => null), gone: false })
     pieces += texts.length
   }
   if (send.length === 0) return 0
   // Right before every request, and not only the first: the text of a long one goes in several, and meanwhile its brain may
-  // have been excluded, or the text changed or purged. What is sent cannot be taken back.
+  // have been excluded, or the text changed or purged. What is sent cannot be taken back. A text that is no longer the same
+  // is left, and the others go on. False when nothing may go there any more.
   const may = async () => {
-    const still = await db.query<{ id: string }>(
-      `SELECT x.id FROM (${EMBEDDABLE}) x JOIN unnest($1::text[], $2::text[], $3::text[]) AS s(kind, id, hash)
+    const still = await db.query<{ kind: string; id: string }>(
+      `SELECT x.kind, x.id FROM (${EMBEDDABLE}) x JOIN unnest($1::text[], $2::text[], $3::text[]) AS s(kind, id, hash)
           ON x.kind = s.kind AND x.id = s.id AND md5(x.text) = s.hash
-        WHERE ${NOT_EXCLUDED}`,
+        WHERE x.id = ANY($2::text[]) AND ${NOT_EXCLUDED}`,
       [send.map((x) => x.r.kind), send.map((x) => x.r.id), send.map((x) => x.r.hash)],
     )
-    if (still.length !== send.length) return false
+    const same = new Set(still.map((x) => `${x.kind}:${x.id}`))
+    for (const x of send) if (!same.has(`${x.r.kind}:${x.r.id}`)) x.gone = true
     // The last thing asked: where it goes may have changed while the rest was.
     const to = await accepted(db, providers, secret)
     return typeof to !== 'string' && to.provider === p
   }
-  const embed = async (texts: string[]) => {
+  // Sends these pieces, those that still may be sent, and keeps their vectors.
+  const embed = async (some: Piece[]): Promise<boolean> => {
+    if (!(await may())) return false
+    const go = some.filter((x) => !x.of.gone)
+    if (go.length === 0) return true
     const got = await p.embed(
-      texts.map((x) => x.slice(0, SEND_CHARS)),
+      go.map((x) => (x.of.texts[x.n] as string).slice(0, SEND_CHARS)),
       { signal: AbortSignal.timeout(30_000) },
     )
-    if (got.length !== texts.length) throw new Error('The meaning provider gave an unexpected answer.')
-    return got
+    if (got.length !== go.length) throw new Error('The meaning provider gave an unexpected answer.')
+    for (const [i, x] of go.entries()) x.of.vecs[x.n] = got[i] as number[]
+    return true
   }
-  const all = send.flatMap((x) => x.texts)
-  const vecs: (number[] | null)[] = []
+  const all = send.flatMap((of) => of.texts.map((_, n) => ({ of, n })))
   try {
-    if (alone && all.length > 1) {
-      let failed: unknown
-      for (const text of all) {
-        if (!(await may())) return 0
-        const v = await embed([text]).catch((err) => {
-          failed = err
-          return [null]
-        })
-        vecs.push(v[0] ?? null)
-        // Nothing of it goes: it is not a piece, but the provider, or the whole text.
-        if (vecs.length === 3 && vecs.every((x) => x === null)) throw failed
-      }
-      // Refused, or the provider went down meanwhile? One that went before says.
-      const good = vecs.findIndex((x) => x !== null)
-      if (good === -1) throw failed
-      if (failed !== undefined) {
-        if (!(await may())) return 0
-        await embed([all[good] as string])
-      }
-    } else
-      for (let i = 0; i < all.length; i += batch) {
-        if (!(await may())) return 0
-        vecs.push(...(await embed(all.slice(i, i + batch))))
-      }
-  } catch (err) {
-    for (const { r } of send) {
-      await db.query(
-        `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
-         SELECT $1, $2, $3, 1, $4
-          WHERE EXISTS (SELECT 1 FROM (${EMBEDDABLE}) x WHERE x.kind = $1 AND x.id = $2)
-         ON CONFLICT (kind, target_id) DO UPDATE SET attempts = meaning_failures.attempts + 1, at = $4`,
-        [r.kind, r.id, r.brain_id, now],
+    for (let i = 0; i < all.length; i += batch) {
+      // What failed twice, when it is long, goes without what the provider refuses of it.
+      const some = all.slice(i, i + batch)
+      if (
+        !(Number(rows[0]?.attempts) > 1 && all.length > 1
+          ? await inHalves(all, some, embed)
+          : await embed(some))
       )
+        return 0
     }
+    if (!(await refusedForSure(all, embed))) return 0
+  } catch (err) {
+    for (const { r } of send) await failed(db, r, now)
     throw err
   }
-  for (const { r, texts } of send) await store(db, r, vecs.splice(0, texts.length), p, now)
-  return send.length
+  // One that changed meanwhile goes after the others too: who keeps changing it does not keep them waiting.
+  for (const x of send)
+    if (x.gone) await failed(db, x.r, now)
+    else await store(db, x.r, x.vecs, p, now)
+  // When only what had failed before is left, and it changed again, the next round is soon enough.
+  return send.some((x) => !x.gone) || Number(rows[0]?.attempts) === 0 ? send.length : 0
 }
 
 // One run of the server's worker: batches while there is work, at most `max` of them. A failure ends the

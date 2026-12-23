@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { embedPending, embedRound } from '../../src/domain/meaning.ts'
 import { SNIPPET_WINDOW } from '../../src/domain/search.ts'
+import { ProviderError } from '../../src/meaning/providers.ts'
 import { type FakeProvider, fakeProvider } from '../helpers/meaning.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -230,26 +231,165 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
       test.sent.length = 0
       assert.equal(await embedPending(w.db, { test }, w.now), 0)
       assert.equal(test.sent.length, 0)
-      // A provider that goes down half way through is not one that refuses: nothing is taken for done.
-      await page('refused', 's', 'Other', `The viewers stay.\n\n${filler(200)}`)
-      await w.db.query(
-        "INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at) SELECT 'page', 'pg_s', id, 2, $1 FROM brains WHERE slug = 'refused'",
-        [w.now],
-      )
-      const embed = test.embed
+    } finally {
+      test.refuse = () => false
+    }
+  })
+
+  // A text that failed twice already, so it goes without what the provider refuses of it.
+  const failedTwice = (id: string) =>
+    w.db.query(
+      "INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at) SELECT 'page', id, brain_id, 2, $2 FROM pages WHERE id = 'pg_' || $1",
+      [id, w.now],
+    )
+
+  it('refused at the start, or many behind one another: the rest of the text goes, with few requests', async () => {
+    await brain('start')
+    const bad = (n: number) => `${'Forbidden '.repeat(190)}${n}.`
+    await page(
+      'start',
+      'start',
+      'Manual',
+      [
+        ...[1, 2, 3].map(bad),
+        filler(800),
+        ...[4, 5, 6, 7, 8, 9, 10, 11, 12].map(bad),
+        '# End\n\nThe viewers leave.',
+        filler(300),
+      ].join('\n\n'),
+    )
+    await failedTwice('start')
+    test.refuse = (t) => t.includes('Forbidden')
+    const before = test.calls
+    try {
+      await embedPending(w.db, { test }, w.now)
+    } finally {
+      test.refuse = () => false
+    }
+    const got = await vectors('start')
+    const left = Number(got[0]?.pieces) - got.length
+    assert.ok(left >= 12 && left <= 14 && got.length > 30, `${left} ${got.length}`)
+    assert.ok(test.calls - before < 70, `${test.calls - before}`)
+    assert.equal((await find('start', 'audience')).items[0]?.id, 'pg_start')
+  })
+
+  it('a provider that is busy, down or slow for a while refuses nothing: every piece is there in the end', async () => {
+    await brain('busy')
+    const slow = Object.assign(new Error('too long'), { name: 'TimeoutError' })
+    // What it answers, from which request to which; how many pieces are there at once; and those once it answers again.
+    const cases: [string, Error, number, number, 'all' | 'none'][] = [
+      ['limit', new ProviderError(429), 2, 2, 'none'],
+      ['key', new ProviderError(401), 2, 2, 'none'],
+      ['nobody', new TypeError('fetch failed'), 2, 2, 'none'],
+      ['down', new ProviderError(500), 2, 999, 'none'],
+      ['moment', new ProviderError(500), 2, 9, 'all'],
+      ['strange', new Error('strange'), 2, 2, 'all'],
+      ['slow', slow, 1, 3, 'all'],
+    ]
+    const embed = test.embed
+    for (const [id, err, from, to, at] of cases) {
+      await page('busy', id, 'Manual', `${filler(1700)}\n\nThe viewers leave.`)
+      await failedTwice(id)
       let calls = 0
       test.embed = async (texts, o) => {
         calls += 1
-        if (calls > 3) throw new Error('provider down')
+        if (calls >= from && calls <= to) throw err
         return embed.call(test, texts, o)
       }
-      await assert.rejects(() => embedPending(w.db, { test }, w.now))
-      test.embed = embed
-      assert.equal((await vectors('s')).length, 0)
+      const run = embedPending(w.db, { test }, w.now)
+      try {
+        if (at === 'none') await assert.rejects(run)
+        else await run
+      } finally {
+        test.embed = embed
+      }
+      assert.ok(calls < 40, `${id}: ${calls}`)
+      const now = await vectors(id)
+      assert.equal(now.length > 0, at === 'all', id)
       await prepare()
-      assert.ok((await vectors('s')).length > 1)
+      const got = await vectors(id)
+      assert.ok(got.length > 32 && got.every((v) => v.pieces === got.length), `${id}: ${got.length}`)
+      if (at === 'all') assert.equal(now.length, got.length, id)
+    }
+  })
+
+  it('who keeps changing a text does not keep the others waiting', async () => {
+    await brain('edits')
+    // In the order they go: the one that changes is the first.
+    await page('edits', 'a', 'Changing', `${filler(1700)}\n\nThe narrator.`)
+    for (let i = 0; i < 5; i++) await page('edits', `b${i}`, `Other ${i}`, 'The viewers.')
+    const embed = test.embed
+    let n = 0
+    test.embed = async (texts, o) => {
+      const got = await embed.call(test, texts, o)
+      n += 1
+      if (texts.some((t) => t.startsWith('Changing')))
+        await w.db.query("UPDATE pages SET body = body || $1 WHERE id = 'pg_a'", [` ${n}`])
+      return got
+    }
+    try {
+      await embedRound(w.db, { test }, w.clock)
     } finally {
-      test.refuse = () => false
+      test.embed = embed
+    }
+    for (let i = 0; i < 5; i++) assert.equal((await vectors(`b${i}`)).length, 1)
+    assert.equal((await vectors('a')).length, 0)
+    assert.ok(n < 6, `${n}`)
+    await prepare()
+    assert.ok((await vectors('a')).length > 32)
+  })
+
+  it('of a quoted phrase, the piece that has it is shown, and not one with its words apart', async () => {
+    await brain('phrase')
+    const apart = 'The period of the year. Give notice of it, with the workshop key.'
+    await page(
+      'phrase',
+      'phrase',
+      'Contract',
+      `${apart}\n\n${filler(150)}\n\n## End\n\nThe notice periods are of thirty days.\n\n${filler(100)}\n\n${apart}`,
+    )
+    for (const q of ['"notice period"', '"notice periods" workshop key', '"NOTICE PERIODS"']) {
+      const [is] = (await find('phrase', q)).items
+      assert.ok(
+        is?.snippet.replace(/[«»]/g, '').includes('The notice periods are of'),
+        `${q}: ${is?.snippet}`,
+      )
+    }
+  })
+
+  it('choosing what to show of long texts has the database read none of them again, or a little of them', async () => {
+    await brain('cost')
+    for (let i = 0; i < 30; i++)
+      await page(
+        'cost',
+        `cost${i}`,
+        `Manual ${i}`,
+        `${filler(400)}\n\nThey run a story of quartz.\n\n${filler(50)}`,
+      )
+    const query = w.db.query
+    let read = 0
+    w.db.query = ((sql: string, params?: unknown[]) => {
+      if (sql.includes('brain_tsv(text)')) read += (params?.[1] as string[]).join('').length
+      return query.call(w.db, sql, params)
+    }) as typeof query
+    try {
+      for (const [q, most] of [
+        ['workshop', 0],
+        ['quartz', 0],
+        ['story quartz', 0],
+        ['running stories', 60_000],
+        ['"story of quartz"', 60_000],
+      ] as const) {
+        read = 0
+        const { items } = await find('cost', q, '&limit=30')
+        assert.equal(items.length, 30, q)
+        assert.ok(read <= most && (most === 0 || read > 0), `${q}: ${read}`)
+        if (q !== 'workshop')
+          for (const i of items)
+            assert.ok(i.snippet.replace(/[«»]/g, '').includes('story of quartz'), `${q}: ${i.snippet}`)
+      }
+    } finally {
+      w.db.query = query
     }
   })
 
