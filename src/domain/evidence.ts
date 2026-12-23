@@ -244,16 +244,17 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (counts) lines.push({ fact: f.fact, side: 'for', weight: USE })
   if (lines.length > 0) await writeLines(db, ctx, f, day, lines)
   for (const id of retract) {
-    // The slot and the guards of the line taken back fall back: its slot empties, its keys are «retracted».
+    // The slot and the guards of the line taken back fall back: its slot empties, its keys are «retracted». A line is of
+    // one account and one item, and they are looked for by them: no index knows them by their line.
     await db.query(
       `UPDATE evidence_slots SET state = 'empty', unused_line = NULL
-        WHERE lane = 'use' AND unused_line = $1 AND NOT (account_id = $2 AND item_id = $3 AND day = $4)`,
+        WHERE lane = 'use' AND account_id = $2 AND item_id = $3 AND unused_line = $1 AND day <> $4`,
       [id, account, f.itemId, day],
     )
     await db.query(
       `UPDATE evidence_guards SET state = 'retracted', unused_line = NULL
-        WHERE lane = 'use' AND unused_line = $1 AND evidence_key <> $2`,
-      [id, f.session.evidenceKey],
+        WHERE lane = 'use' AND item_id = $3 AND unused_line = $1 AND evidence_key <> $2`,
+      [id, f.session.evidenceKey, f.itemId],
     )
   }
   if (!today)
@@ -321,12 +322,12 @@ async function unusedOf(db: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutco
      SELECT $1, x, 'use', $2, 'empty' FROM unnest($3::text[]) AS x ON CONFLICT DO NOTHING`,
     [session.evidenceKey, brainId, ids()],
   )
-  const taken = await idsOf(
-    `SELECT item_id FROM (SELECT item_id, state FROM evidence_slots
-        WHERE account_id = $1 AND item_id = ANY($3::text[]) AND day = $2 AND lane = 'use' FOR UPDATE) s
-      WHERE state <> 'empty'`,
+  const slots = await db.query<{ item_id: string; state: string; unused_line: string | null }>(
+    `SELECT item_id, state, unused_line FROM evidence_slots
+      WHERE account_id = $1 AND item_id = ANY($3::text[]) AND day = $2 AND lane = 'use' FOR UPDATE`,
     [account, day, ids()],
   )
+  const taken = new Set(slots.filter((s) => s.state !== 'empty').map((s) => s.item_id))
   const once = await idsOf(
     `SELECT item_id FROM (SELECT item_id, state FROM evidence_guards
         WHERE evidence_key = $1 AND item_id = ANY($2::text[]) AND lane = 'use' FOR UPDATE) g
@@ -334,12 +335,16 @@ async function unusedOf(db: Db, ctx: Ctx, facts: FactInput[]): Promise<FactOutco
     [session.evidenceKey, ids()],
   )
   // Those the «unused» another key gave today stands for: if one of them uses it later, that line is taken back.
-  await db.query(
-    `UPDATE evidence_guards g SET state = 'covered', unused_line = s.unused_line FROM evidence_slots s
-      WHERE g.evidence_key = $1 AND g.item_id = ANY($4::text[]) AND g.lane = 'use' AND g.state IN ('empty', 'retracted')
-        AND s.account_id = $2 AND s.item_id = g.item_id AND s.day = $3 AND s.lane = 'use' AND s.state = 'unused'`,
-    [session.evidenceKey, account, day, ids()],
-  )
+  // Its line is the one just read, not looked for again: joining both tables could go through all of one for each of the
+  // other.
+  const given = slots.filter((s) => s.state === 'unused')
+  if (given.length > 0)
+    await db.query(
+      `UPDATE evidence_guards g SET state = 'covered', unused_line = s.line
+         FROM unnest($2::text[], $3::bigint[]) AS s(item, line)
+        WHERE g.evidence_key = $1 AND g.item_id = s.item AND g.lane = 'use' AND g.state IN ('empty', 'retracted')`,
+      [session.evidenceKey, given.map((s) => s.item_id), given.map((s) => s.unused_line)],
+    )
   settle((id) => (taken.has(id) ? ['no_evidence', TODAY] : once.has(id) ? ['no_evidence', ONCE] : undefined))
   if (left.length === 0) return outcomes()
 

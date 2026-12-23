@@ -90,8 +90,12 @@ CREATE TABLE entry_declarations (
   PRIMARY KEY (entry_id, revision, credential_id, session_id)
 );
 CREATE INDEX entry_declarations_session ON entry_declarations (session_id);
+-- A purge finds by the item everything that names it (here and below): it holds the turn of the wiki meanwhile.
+CREATE INDEX entry_declarations_used ON entry_declarations USING gin (used);
 -- Filled for what existed by the step in code 0042_near_hash (one definition, in src/domain/near.ts: review round 1, E3).
 CREATE INDEX entries_near ON entries (brain_id, type, near_hash) WHERE state = 'active';
+-- How many were purged, asked before and after waiting for the turn (wiki/turn.ts).
+CREATE INDEX entries_purged ON entries (brain_id) WHERE state = 'purged';
 
 -- The count of every entry and page (spec C2): for, against and against of error start at 1; the uses and misleading
 -- marks behind the proof of error (tranche 3) at 0. Exact decimals: two facts at once give the same in any order.
@@ -137,6 +141,9 @@ CREATE TABLE evidence (
 );
 CREATE INDEX evidence_item ON evidence (brain_id, item_id);
 CREATE INDEX evidence_at ON evidence (brain_id, at);
+-- Deleting a line looks for those that take it back; a purge, for the notes that quote what it takes away.
+CREATE INDEX evidence_retracts ON evidence (retracts) WHERE retracts IS NOT NULL;
+CREATE INDEX evidence_notes ON evidence (brain_id) WHERE note <> '';
 CREATE TRIGGER evidence_append_only BEFORE UPDATE OR DELETE ON evidence
   FOR EACH ROW EXECUTE FUNCTION public.evidence_append_only();
 
@@ -154,6 +161,7 @@ CREATE TABLE evidence_slots (
   unused_line bigint,
   PRIMARY KEY (account_id, item_id, day, lane)
 );
+CREATE INDEX evidence_slots_item ON evidence_slots (item_id);
 
 -- The guard of an evidence key on an item (review round 1, E1): whatever days its facts fall on, a key (a session, or a
 -- whole run) contributes once per item and lane — a run that crosses midnight adds +0.5 once (CA-C23). «retracted»: its
@@ -181,6 +189,7 @@ CREATE TABLE session_marks (
   at timestamptz NOT NULL,
   PRIMARY KEY (evidence_key, item_id, mark)
 );
+CREATE INDEX session_marks_item ON session_marks (item_id);
 
 -- What each evidence key wrote: a session gives no evidence to what it wrote itself (CA-B4, C13).
 CREATE TABLE session_writes (
@@ -189,6 +198,7 @@ CREATE TABLE session_writes (
   item_id text NOT NULL,
   PRIMARY KEY (brain_id, evidence_key, item_id)
 );
+CREATE INDEX session_writes_item ON session_writes (item_id);
 
 -- The snapshot of a session closed with a declaration (spec E): one row per item counted for it, the base of Memory
 -- health, fixed when it closes.

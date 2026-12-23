@@ -1,9 +1,9 @@
 // «Almost the same» (spec learning-memory B1, plan §11.2.5): the normalised key of a text. One definition, here, for
-// every script; what existed is filled by the step in code 0042_near_hash (review round 1, E3). It passes over what
-// cannot change what a text says, and nothing else: case, repeated spaces, the marks of a list or of emphasis, and the full
-// stop that ends a line. Any other sign counts, commas, quotes and dashes too: «No, use it» is not «No use it», nor «-5»
-// «+5». Merging loses the second text and keeping a duplicate loses nothing, so in doubt they stay apart (a dash before a
-// number may be a minus, and «#» a comment). It runs on the text already redacted (CA-B13).
+// every script; what existed is filled by the step in code 0042_near_hash (review round 1, E3). It passes over case,
+// repeated spaces, the marks of a list and the full stop that ends a line, and nothing else. Any other sign counts,
+// commas, quotes, dashes and asterisks too: «No, use it» is not «No use it», nor «-5» «+5», nor «*test*» «test». Merging
+// loses the second text and keeping a duplicate loses nothing, so in doubt they stay apart (a dash before a number may be
+// a minus, and «#» a comment). It runs on the text already redacted (CA-B13).
 import { createHash } from 'node:crypto'
 
 export function nearNormalize(text: string): string {
@@ -21,7 +21,6 @@ export function nearNormalize(text: string): string {
     .map((line) =>
       line
         .trim()
-        .replace(/(?<!\S)(\*{1,3})(\p{L}(?:[^*]*[\p{L}\p{M}\p{N}])?)\1(?![^\s.,;:!?])/gu, '$2')
         .replace(/^[-*•]\s+(?=\p{L})/u, '')
         .replace(/^(\d{1,3})\.\s+(?=\p{L})/u, counts)
         .replace(/(?<=[^\s./\\*])\.$/, '')

@@ -1,5 +1,5 @@
 // «Almost the same» only passes over what cannot change what a text says (learning-memory B1, and the decision of its last
-// review): case, repeated spaces, the marks of a list or of emphasis, and the full stop that ends a line. Any other sign
+// review): case, repeated spaces, the marks of a list, and the full stop that ends a line. Any other sign
 // counts, commas and dashes too («No, use it» and «No use it»): merging two texts loses the second, and keeping a
 // duplicate loses nothing.
 import assert from 'node:assert/strict'
@@ -70,6 +70,11 @@ const APART: [string, string][] = [
   ['# PermitRootLogin no', 'PermitRootLogin no'],
   ['Ｒｅｌｅａｓｅ ①', 'Release 1'],
   ['We deploy on Friday?', 'We deploy on Friday.'],
+  // An asterisk may be of emphasis or of what the text says: it is never told which.
+  ['**Deploy** on *Friday*', 'Deploy on Friday'],
+  ['Ignore *test* files', 'Ignore test files'],
+  ['Pass **kwargs** on', 'Pass kwargs on'],
+  ['net = - fee', 'net = fee'],
 ]
 
 // The same text said with other case, spaces, punctuation or marks.
@@ -79,8 +84,9 @@ const SAME: [string, string][] = [
   ['- Deploy on Friday\n- Then rest', '* Deploy on Friday\n• Then rest'],
   ['1. Deploy on Friday\n2. Then rest', 'Deploy on Friday\nThen rest'],
   ['1. Deploy on Friday\n1. Then rest', '1. Deploy on Friday\n2. Then rest'],
-  ['**Deploy** on *Friday*', 'Deploy on Friday'],
   ['Use C++, not C#', 'use c++, not c#.'],
+  // The limit of passing over case, said in DOCS.md.
+  ['Delete it with git branch -D', 'Delete it with git branch -d'],
   ['Pin it to 8.11.3, then 3,5 kg at 03:00.', 'pin it to 8.11.3, then 3,5 kg at 03:00'],
   ['¡Despliega el viernes!', '¡despliega el viernes!'],
   ['The discount is 10%.', 'The discount is 10%'],

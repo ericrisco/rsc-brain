@@ -109,6 +109,21 @@ describe('runs, kinds of work and what a session wrote (spec learning-memory C2)
     )
   })
 
+  it('the key says the work of its session, not the request: one of compiling gives nothing though it says «task»', async () => {
+    const k = await mint({ ref: 'c 1', run: 'r9', work: 'compile' })
+    const own = await w.call((k.body.key as { secret: string }).secret, 'POST', '/v1/brains/rn/sessions', {
+      purpose: 'x',
+      work: 'task',
+    })
+    assert.equal((own.body.session as { work: string }).work, 'compile', own.text)
+    const k2 = await mint({ ref: 'c 2', run: 'r9', work: 'compile' })
+    const opened = await w.call(svc.key, 'POST', '/v1/brains/rn/sessions', {
+      forKey: (k2.body.key as { id: string }).id,
+      work: 'task',
+    })
+    assert.equal((opened.body.session as { work: string }).work, 'compile', opened.text)
+  })
+
   it('a session of one’s own may say its work; an implicit session of a short key takes its run and work', async () => {
     const s = await w.call(cur.key, 'POST', '/v1/brains/rn/sessions', { purpose: 'tidy', work: 'sleep' })
     assert.equal(s.status, 201, s.text)

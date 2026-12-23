@@ -9,6 +9,7 @@
 //   C4 an item the account used that day is not «unused» that day, though its use counted another day, in both orders.
 //   C3 saying the same again declares more, never less: the ids join, each in the session that said them.
 //   V1 a date by hand is of whoever wrote the entry and of the curators: nobody else's save moves it, it is saved apart.
+//   W2 nor does a revision of its topic: the text is kept, the date stays, and the receipt says until when.
 //   C2 an entry that absorbs a save lasts as long as the save would have, and never less than it would have itself.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -21,7 +22,7 @@ const DAY = 86_400_000
 type Json = Record<string, unknown>
 type Receipt = { entryId: string; deduplicated: boolean; used?: Json[]; lapsesAt?: string | null }
 
-describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }, () => {
+describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg, timeout: 120_000 }, () => {
   let w: World
   let cur: { id: string; key: string }
   let con: { id: string; key: string }
@@ -458,5 +459,48 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg }
     const boss = await save(cur.key, note('By a curator'))
     assert.deepEqual([boss.entryId, boss.lapsesAt], [third.entryId, at(30)])
     assert.equal(await expires(third.entryId), null)
+  })
+  it('W2: a revision of its topic keeps a date by hand unless who saves may change it; the receipt says until when', async () => {
+    const at = (days: number) => new Date(w.now.getTime() + days * DAY).toISOString()
+    const read = async (id: string) =>
+      (await w.call(cur.key, 'GET', `/v1/entries/${id}`)).body.entry as {
+        content: string
+        revision: number
+        expiresAt: string | null
+        lapsesAt: string | null
+      }
+    const ida = await w.person('Ida')
+    await w.member('fr', ida.id, 'contributor')
+    const put = (key: string, topic: string, content: string, expiresAt?: string) =>
+      save(key, { type: 'note', title: topic, topic, content, ...(expiresAt ? { expiresAt } : {}) })
+    const until = at(5)
+    const his = await put(con.key, 'w2/dated', 'One.', until)
+    // Ida may not change it: her text is the next revision, with no date, a later one or a sooner one.
+    for (const [i, given] of [undefined, at(90), at(1)].entries()) {
+      const hers = await put(ida.key, 'w2/dated', `Hers ${i}.`, given)
+      const now = await read(his.entryId)
+      assert.deepEqual([hers.entryId, hers.lapsesAt], [his.entryId, until])
+      assert.deepEqual([now.content, now.revision, now.expiresAt], [`Hers ${i}.`, i + 2, until])
+      assert.equal(now.lapsesAt, until)
+    }
+    // Nor does she give one to an entry of his that has none: it lasts what its type lasts, from now.
+    const plain = await put(con.key, 'w2/plain', 'One.')
+    w.advance(DAY)
+    const longer = await put(ida.key, 'w2/plain', 'Two.', at(90))
+    assert.deepEqual([longer.entryId, longer.lapsesAt], [plain.entryId, at(30)])
+    assert.equal((await read(plain.entryId)).expiresAt, null)
+    // Its author and a curator say the date with each save: another one, or none.
+    const moved = await put(con.key, 'w2/dated', 'His.', at(60))
+    assert.deepEqual([moved.entryId, moved.lapsesAt], [his.entryId, at(60)])
+    const cleared = await put(con.key, 'w2/dated', 'His again.')
+    assert.equal(cleared.lapsesAt, at(30))
+    assert.equal((await read(his.entryId)).expiresAt, null)
+    const boss = await put(cur.key, 'w2/dated', 'A curator.', at(7))
+    assert.equal(boss.lapsesAt, at(7))
+    const bossed = await put(cur.key, 'w2/dated', 'A curator again.')
+    assert.equal(bossed.lapsesAt, at(30))
+    // The same request again answers the same.
+    const retry = { type: 'note', title: 'Keyed', topic: 'w2/dated', content: 'Keyed.', requestKey: 'w2-k' }
+    assert.deepEqual(await save(ida.key, retry), await save(ida.key, retry))
   })
 })

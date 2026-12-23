@@ -17,8 +17,13 @@ const WRITES = [
     'i',
   ),
   // A count set by an UPDATE (before its FROM or its WHERE, where it is only read), or given to a new row.
-  new RegExp(`\\bUPDATE\\b[^;]{0,80}?\\bSET\\b(?:(?!\\b(?:WHERE|FROM)\\b)[^;])*?${COUNT}\\s*=`, 'i'),
+  new RegExp(
+    `\\bUPDATE\\b[^;]{0,80}?\\bSET\\b(?:(?!\\b(?:WHERE|FROM)\\b)[^;])*?${COUNT}(?:[^()=;]*\\))?\\s*=`,
+    'i',
+  ),
   new RegExp(`\\bINSERT\\s+INTO\\s+(?:[\\w."]|\\$\\{[^}]*\\})+(?:\\s+AS\\s+\\w+)?\\s*\\([^)]*${COUNT}`, 'i'),
+  // What keeps the register from being edited, switched off.
+  /\bDISABLE\s+TRIGGER\b|\bsession_replication_role\b/i,
   // A count given to a row in the code: a statement of its own, where SQL has a condition (WHERE e.ev_for = 1).
   new RegExp(
     `(?:^|[;{})]|=>)[ \\t]*[\\w$][\\w$.!?[\\]]*(?:\\.|\\[['"])${COUNT}(?:['"]\\])?\\s*(?:[-+*/]|\\?\\?|\\|\\|)?=(?![=>])`,
@@ -58,6 +63,10 @@ describe('one door to the evidence (spec learning-memory C2)', () => {
       `INSERT INTO \${table} (id, ev_for) VALUES ($1, 5)`,
       `INSERT INTO \${kind === "page" ? "pages" : "entries"} AS t (id,\n ev_misleading) VALUES ($1, 5)`,
       `UPDATE \${table} SET ev_for = $2 WHERE id = $1`,
+      'UPDATE entries SET (ev_for, ev_against) = (2, 1) WHERE id = $1',
+      'UPDATE entries SET (title, ev_for)=ROW($2, 2) WHERE id = $1',
+      'ALTER TABLE evidence DISABLE TRIGGER ALL',
+      'SET LOCAL session_replication_role = replica',
       '  row.ev_for = 5',
       'if (x) row.ev_for = 5',
       'for (const r of rows) { r.ev_used += 1 }',
@@ -87,6 +96,7 @@ describe('one door to the evidence (spec learning-memory C2)', () => {
       'SELECT max(at) FROM evidence WHERE brain_id = $1',
       'DELETE FROM evidence_slots WHERE item_id = $1',
       'INSERT INTO entries (id, title) VALUES ($1, $2)',
+      'UPDATE entries SET (title, content) = ($2, $3) WHERE (ev_for) = 1',
       'const x = { ev_for: r.ev_for }',
       'SELECT 1 FROM entries e WHERE e.ev_for = 1',
       'SELECT 1 FROM entries e\n WHERE (e.id = $1)\n AND e.ev_for = 1',
