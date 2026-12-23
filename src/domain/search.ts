@@ -996,6 +996,12 @@ const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,
 // parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
 const APART = "E'\\uE000'"
+// The Catalan stems as PostgreSQL gives them to a text that is read as it is written: there «col·lecció» is «col.lec», and
+// «novel·la», «novel.»; here they are «collec» and «novel» (migration 0043).
+const CATALAN = (() => {
+  const q = "replace(w.q::text, '''~', '''')"
+  return `(${q}::tsquery || replace(${q}, 'll', 'l.l')::tsquery || replace(${q}, 'l''', 'l.''')::tsquery)`
+})()
 const headline = (text: string, tsq: string) => {
   const read = (as: string, q = 'w.q') => `ts_headline('${as}', w.t, ${q}, ${HEADLINE})`
   // One way of reading after another, and only until something is marked.
@@ -1003,7 +1009,7 @@ const headline = (text: string, tsq: string) => {
               coalesce((SELECT h FROM (SELECT ${read('simple')} AS h
                                        UNION ALL SELECT ${read('spanish')}
                                        UNION ALL SELECT ${read('english')}
-                                       UNION ALL SELECT ${read('catalan', "replace(w.q::text, '''~', '''')::tsquery")}) v
+                                       UNION ALL SELECT ${read('catalan', CATALAN)}) v
                          WHERE position('«' IN h) > 0 LIMIT 1), ${read('simple')}),
               '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
             ' ' || ${APART}, ''), ${APART} || ' ', '')
@@ -1038,7 +1044,7 @@ async function describe(
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
             ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
-            NULL::boolean AS unreviewed, NULL::boolean AS by_agent, length(e.content) AS size
+            NULL::boolean AS unreviewed, NULL::boolean AS by_agent, length(e.title) + length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
      SELECT 'page', p.id, p.address, p.type, p.title, b.slug, p.status,
@@ -1047,7 +1053,7 @@ async function describe(
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
                 : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
             },
-            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}, length(p.body)
+            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}, length(p.title) + length(p.summary) + length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
     params,
   )
@@ -1091,7 +1097,8 @@ async function describe(
 }
 
 // Of a long text, what is shown is the piece that says why it is there, and not how it begins (CA-D11): the one with most of
-// the words, and, when it is there only for its meaning, the closest one. The first of them, when several do.
+// the words, after its title and its summary, which may be what has them; and, when it is there only for its meaning, the
+// closest one. The first of them, when several do.
 async function deepSnippets(
   db: Db,
   slice: Candidate[],
@@ -1105,29 +1112,39 @@ async function deepSnippets(
   )
   if (deep.length === 0) return out
   const idsOf = (kind: Candidate['kind']) => deep.filter((c) => c.kind === kind).map((c) => c.id)
-  const texts = await db.query<{ key: string; title: string; body: string }>(
-    `SELECT 'entry:' || id AS key, title, content AS body FROM entries WHERE id = ANY($1::text[])
-     UNION ALL SELECT 'page:' || id, title, body FROM pages WHERE id = ANY($2::text[])`,
+  const texts = await db.query<{ key: string; title: string; summary: string; body: string }>(
+    `SELECT 'entry:' || id AS key, title, '' AS summary, content AS body FROM entries WHERE id = ANY($1::text[])
+     UNION ALL SELECT 'page:' || id, title, summary, body FROM pages WHERE id = ANY($2::text[])`,
     [idsOf('entry'), idsOf('page')],
   )
-  // Without its ending a word is also found in its other forms: enough to choose where to look.
-  const starts = [...new Set(words.map((w) => plain(w)))].map(
-    (w) => new RegExp(`(?<![\\p{L}\\p{N}])${/\p{N}/u.test(w) || w.length < 6 ? w : w.slice(0, -2)}`, 'u'),
-  )
+  // The database says which words each piece has, in the forms it finds them by: nothing else reads them the same way.
+  const cutUp = texts.map((t) => ({ ...t, pieces: piecesOf(t.body) }))
+  const has = new Map<string, number>()
+  if (deep.some((c) => c.byWords)) {
+    const forms = [...(await formsOf(db, words)).values()].flatMap((f) => f.any ?? [])
+    const some = cutUp.flatMap((t) => t.pieces.map((p, n) => ({ key: `${t.key} ${n}`, text: p.text })))
+    const rows = await db.query<{ key: string; n: number }>(
+      `SELECT x.key, (SELECT count(*) FROM unnest($3::text[]) q WHERE x.said @@ q::tsquery)::int AS n
+         FROM (SELECT key, brain_tsv(text) AS said FROM unnest($1::text[], $2::text[]) AS u(key, text) OFFSET 0) x`,
+      [some.map((x) => x.key), some.map((x) => x.text), forms],
+    )
+    for (const r of rows) has.set(r.key, r.n)
+  }
   const said: { key: string; text: string }[] = []
-  for (const t of texts) {
-    const pieces = piecesOf(t.body)
+  for (const t of cutUp) {
     const c = deep.find((x) => `${x.kind}:${x.id}` === t.key)
-    let best = pieces[c?.piece ?? 0]
+    // The closest one, unless another has more of the words.
+    let at = Math.min(c?.piece ?? 0, t.pieces.length - 1)
     if (c?.byWords) {
-      let most = -1
-      for (const p of pieces) {
-        const text = plain(p.text).toLowerCase()
-        const n = starts.filter((re) => re.test(text)).length
-        if (n > most) [best, most] = [p, n]
-      }
+      const of = (n: number) => has.get(`${t.key} ${n}`) ?? 0
+      for (const n of t.pieces.keys()) if (of(n) > of(at)) at = n
     }
-    if (best) said.push({ key: t.key, text: `${t.title} — ${best.text}` })
+    const best = t.pieces[at]
+    if (best)
+      said.push({
+        key: t.key,
+        text: [t.title, ...(c?.byWords && t.summary ? [t.summary] : []), best.text].join(' — '),
+      })
   }
   const found = await db.query<{ key: string; snippet: string }>(
     `SELECT x.key, ${headline('x.text', '$3::tsquery')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,

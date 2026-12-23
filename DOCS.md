@@ -449,7 +449,8 @@ A curator can exclude a brain: its vectors are deleted and nothing more of it is
 
 A text of more than some 2 400 characters is cut in pieces, where its headings or its paragraphs end, and each piece has
 its own meaning. The text is still one result, as close as its closest piece, and what is shown of it is the piece that
-matches best, however far into the text it is.
+matches best, however far into the text it is. Closeness is compared with every piece of the brains searched: past some
+50 000 pieces install `pgvector` (below), or a search may go on by words only for not taking too long.
 
 How close a result is adds to its relevance: of two that match as well by their words, the one that is close in meaning
 too goes first, and the relevance is still from 0 to 1.

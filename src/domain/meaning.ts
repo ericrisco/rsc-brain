@@ -407,7 +407,13 @@ export async function lockMeaning(db: Db, brainId: string, shared = false): Prom
 }
 
 // Stores the vectors of a text, all at once, if, under the brain's lock, its source still says the same and may be sent.
-async function store(db: Db, r: Row, vecs: number[][], p: { name: string; model: string }, now: Date) {
+async function store(
+  db: Db,
+  r: Row,
+  vecs: (number[] | null)[],
+  p: { name: string; model: string },
+  now: Date,
+) {
   await db.tx(async (tx) => {
     await lockMeaning(tx, String(r.brain_id), true)
     const still = await tx.one(
@@ -417,12 +423,13 @@ async function store(db: Db, r: Row, vecs: number[][], p: { name: string; model:
       [r.kind, r.id, r.hash],
     )
     if (!still) return
-    await tx.query('DELETE FROM meaning_vectors WHERE kind = $1 AND target_id = $2 AND piece >= $3', [
-      r.kind,
-      r.id,
-      vecs.length,
-    ])
-    for (const [piece, vec] of vecs.entries())
+    // One the provider refused has none; the others say how many there are.
+    const made = vecs.flatMap((vec, piece) => (vec ? [{ piece, vec }] : []))
+    await tx.query(
+      'DELETE FROM meaning_vectors WHERE kind = $1 AND target_id = $2 AND piece <> ALL($3::int[])',
+      [r.kind, r.id, made.map((x) => x.piece)],
+    )
+    for (const { piece, vec } of made)
       await tx.query(
         `INSERT INTO meaning_vectors (kind, target_id, piece, pieces, brain_id, provider, model, text_hash, vec, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -465,19 +472,12 @@ export async function embedPending(
   // After an outage everything pending failed once, and goes in full batches again. What failed twice
   // goes alone, so the text the provider refuses is found and the rest moves on.
   if (Number(rows[0]?.attempts) > 1) rows = rows.slice(0, 1)
-  const excluded = new Set(
-    (
-      await db.query<{ brain_id: string }>(
-        'SELECT brain_id FROM wiki_settings WHERE meaning_excluded AND brain_id = ANY($1)',
-        [rows.map((r) => r.brain_id)],
-      )
-    ).map((r) => r.brain_id),
-  )
+  // What failed twice, when it is long, is sent a piece at a time: one that the provider refuses does not keep the others out.
+  const alone = Number(rows[0]?.attempts) > 1
   // As many texts as go in one batch of pieces; a very long one, alone, in several.
   const send: { r: Row; texts: string[] }[] = []
   let pieces = 0
   for (const r of rows) {
-    if (excluded.has(String(r.brain_id))) continue
     const texts = sentOf({
       title: String(r.title),
       summary: r.summary == null ? null : String(r.summary),
@@ -488,19 +488,55 @@ export async function embedPending(
     pieces += texts.length
   }
   if (send.length === 0) return 0
+  // Right before every request, and not only the first: the text of a long one goes in several, and meanwhile its brain may
+  // have been excluded, or the text changed or purged. What is sent cannot be taken back.
+  const may = async () => {
+    const still = await db.query<{ id: string }>(
+      `SELECT x.id FROM (${EMBEDDABLE}) x JOIN unnest($1::text[], $2::text[], $3::text[]) AS s(kind, id, hash)
+          ON x.kind = s.kind AND x.id = s.id AND md5(x.text) = s.hash
+        WHERE ${NOT_EXCLUDED}`,
+      [send.map((x) => x.r.kind), send.map((x) => x.r.id), send.map((x) => x.r.hash)],
+    )
+    if (still.length !== send.length) return false
+    // The last thing asked: where it goes may have changed while the rest was.
+    const to = await accepted(db, providers, secret)
+    return typeof to !== 'string' && to.provider === p
+  }
+  const embed = async (texts: string[]) => {
+    const got = await p.embed(
+      texts.map((x) => x.slice(0, SEND_CHARS)),
+      { signal: AbortSignal.timeout(30_000) },
+    )
+    if (got.length !== texts.length) throw new Error('The meaning provider gave an unexpected answer.')
+    return got
+  }
   const all = send.flatMap((x) => x.texts)
-  const vecs: number[][] = []
+  const vecs: (number[] | null)[] = []
   try {
-    for (let i = 0; i < all.length; i += batch) {
-      const to = await accepted(db, providers, secret)
-      if (typeof to === 'string' || to.provider !== p) return 0
-      const some = await p.embed(
-        all.slice(i, i + batch).map((x) => x.slice(0, SEND_CHARS)),
-        { signal: AbortSignal.timeout(30_000) },
-      )
-      vecs.push(...some)
-    }
-    if (vecs.length !== all.length) throw new Error('The meaning provider gave an unexpected answer.')
+    if (alone && all.length > 1) {
+      let failed: unknown
+      for (const text of all) {
+        if (!(await may())) return 0
+        const v = await embed([text]).catch((err) => {
+          failed = err
+          return [null]
+        })
+        vecs.push(v[0] ?? null)
+        // Nothing of it goes: it is not a piece, but the provider, or the whole text.
+        if (vecs.length === 3 && vecs.every((x) => x === null)) throw failed
+      }
+      // Refused, or the provider went down meanwhile? One that went before says.
+      const good = vecs.findIndex((x) => x !== null)
+      if (good === -1) throw failed
+      if (failed !== undefined) {
+        if (!(await may())) return 0
+        await embed([all[good] as string])
+      }
+    } else
+      for (let i = 0; i < all.length; i += batch) {
+        if (!(await may())) return 0
+        vecs.push(...(await embed(all.slice(i, i + batch))))
+      }
   } catch (err) {
     for (const { r } of send) {
       await db.query(

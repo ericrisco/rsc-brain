@@ -63,6 +63,41 @@ describe('a long text in pieces', () => {
     assert.deepEqual([...new Set(piecesOf(body).flatMap((p) => p.under))], ['Real'])
   })
 
+  it('no text takes long, however hostile: each search that shows a long one cuts it', () => {
+    const n = 120_000
+    for (const body of [
+      `# quartz${' '.repeat(n)}x`,
+      `#${' '.repeat(n)}a\u2028b`,
+      `# ${'#'.repeat(n)}x`,
+      `# ${'# '.repeat(n / 2)}x`,
+      `${' '.repeat(n)}\`\`\``,
+      '# a\n'.repeat(n / 4),
+      '\n'.repeat(n),
+      'x'.repeat(n),
+    ]) {
+      const t = performance.now()
+      for (let i = 0; i < 5; i++) piecesOf(body)
+      assert.ok(performance.now() - t < 1000, `${body.slice(0, 12)}: ${performance.now() - t} ms`)
+    }
+  })
+
+  it('a heading is read without what closes it; one with nothing under it is not said to be about the last', () => {
+    const under = (body: string) => piecesOf(body)[0]?.under
+    assert.deepEqual(under('## Pay ##  \n\nText.'), ['Pay'])
+    assert.deepEqual(under('# C#\r\n\r\nText.'), ['C'])
+    assert.deepEqual(under('#hashtag is not one'), [])
+    assert.deepEqual(under(Array.from({ length: 5 }, (_, i) => `# Chapter ${i}`).join('\n')), [])
+  })
+
+  it('nothing that is sent ends in half a character', () => {
+    const emoji = `a${'😀'.repeat(2000)}`
+    for (const t of [
+      { title: emoji, summary: emoji, body: `# ${emoji}\n\n${para(900)}` },
+      { title: 'T', summary: emoji, body: '' },
+    ])
+      for (const x of sentOf(t)) for (const line of x.split('\n')) assert.ok(!/[\ud800-\udbff]$/.test(line))
+  })
+
   it('a short text is sent as it always was; a long one, each piece with its title and its headings', () => {
     assert.deepEqual(sentOf({ title: 'T', body: 'b' }), ['T\nb'])
     assert.deepEqual(sentOf({ title: 'T', summary: '', body: 'b' }), ['T\n\nb'])

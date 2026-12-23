@@ -113,6 +113,8 @@ describe('redaction', () => {
     }
     // Only the mark itself is left as it is: a secret next to one is still a secret.
     assert.ok(!redact(`password=${SECRET_MARK} ${SECRETS.github}`).text.includes('ghp_'))
+    for (const t of ['password=[hunter2hunter2', 'la clave es [hunter2hunter2'])
+      assert.ok(!redact(t).text.includes('hunter2'), redact(t).text)
   })
 
   it('normalises case and spacing for comparisons', () => {

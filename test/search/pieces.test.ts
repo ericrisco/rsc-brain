@@ -186,11 +186,187 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.deepEqual((await find('big', 'voice')).items, [])
   })
 
+  it('a brain excluded, or a text changed, between two parts of a long text: nothing more of it is sent', async () => {
+    const embed = test.embed
+    const web = await w.web(ada.id)
+    for (const what of ['excluded', 'changed'] as const) {
+      await brain(what)
+      await page(what, what, 'Secret plans', `${filler(1700)}\n\nThe narrator.`)
+      test.sent.length = 0
+      let calls = 0
+      test.embed = async (texts, o) => {
+        calls += 1
+        const got = await embed.call(test, texts, o)
+        if (calls === 1) {
+          if (what === 'excluded') {
+            const r = await w.callWeb(web, 'PUT', `/v1/brains/${what}/wiki/settings`, {
+              meaningExcluded: true,
+            })
+            assert.equal(r.status, 200, r.text)
+          } else await w.db.query("UPDATE pages SET body = 'Gone.' WHERE id = 'pg_changed'")
+        }
+        return got
+      }
+      try {
+        await embedPending(w.db, { test }, w.now)
+      } finally {
+        test.embed = embed
+      }
+      assert.deepEqual([calls, test.sent.length], [1, 32], what)
+      assert.equal((await vectors(what)).length, 0)
+      await prepare()
+    }
+  })
+
+  it('one piece that the provider refuses does not keep out the rest of its text, nor is it all sent for ever', async () => {
+    await brain('refused')
+    await page('refused', 'r', 'Manual', `The viewers leave.\n\n${filler(1700)}\n\nForbidden words.`)
+    test.refuse = (t) => t.includes('Forbidden')
+    try {
+      for (let i = 0; i < 4; i++) await embedPending(w.db, { test }, w.now).catch(() => {})
+      const got = await vectors('r')
+      assert.ok(got.length > 32 && got.every((v) => v.pieces === got.length + 1), `${got.length}`)
+      assert.equal((await find('refused', 'audience')).items[0]?.id, 'pg_r')
+      test.sent.length = 0
+      assert.equal(await embedPending(w.db, { test }, w.now), 0)
+      assert.equal(test.sent.length, 0)
+      // A provider that goes down half way through is not one that refuses: nothing is taken for done.
+      await page('refused', 's', 'Other', `The viewers stay.\n\n${filler(200)}`)
+      await w.db.query(
+        "INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at) SELECT 'page', 'pg_s', id, 2, $1 FROM brains WHERE slug = 'refused'",
+        [w.now],
+      )
+      const embed = test.embed
+      let calls = 0
+      test.embed = async (texts, o) => {
+        calls += 1
+        if (calls > 3) throw new Error('provider down')
+        return embed.call(test, texts, o)
+      }
+      await assert.rejects(() => embedPending(w.db, { test }, w.now))
+      test.embed = embed
+      assert.equal((await vectors('s')).length, 0)
+      await prepare()
+      assert.ok((await vectors('s')).length > 1)
+    } finally {
+      test.refuse = () => false
+    }
+  })
+
+  it('the best piece is shown whatever form the word has there, and the closest when the words say nothing of where', async () => {
+    const cases: [string, string, string][] = [
+      ['col·lecció', 'La col·lecció de fusta.', 'col·lecció'],
+      ["l'aigua", 'Tanca l’aigua a la nit.', 'aigua'],
+      ['claro', 'Lo dice con voces claras.', 'claras'],
+      ['stories', 'It tells a story of quartz.', 'story'],
+      ['running', 'They run at dawn.', 'run'],
+      ['actúa', 'Actuó de noche.', 'Actuó'],
+      ['1.250,00', 'Cuesta 1.250,00 euros.', '1.250,00'],
+    ]
+    for (const [n, [q, text, shown]] of cases.entries()) {
+      await brain(`form${n}`)
+      await page(`form${n}`, `form${n}`, 'Handbook', `${filler(200)}\n\n${text}\n\n${filler(60)}`)
+      const [is] = (await find(`form${n}`, q)).items
+      assert.ok(
+        is?.snippet.replace(/[«»]/g, '').includes(shown) && is.snippet.includes('«'),
+        `${q}: ${is?.snippet}`,
+      )
+    }
+    // «handbook» is only in the title and «workshop» in every piece: where to look is said by the meaning of the other word.
+    await brain('where')
+    await page(
+      'where',
+      'where',
+      'Handbook',
+      `${filler(400)}\n\n# End\n\nThe viewers leave.\n\n${filler(100)}`,
+    )
+    await prepare()
+    for (const q of ['handbook audience', 'workshop audience']) {
+      const [is] = (await find('where', q)).items
+      assert.equal(is?.why, 'words+meaning', q)
+      assert.ok(is.snippet.includes('The viewers leave'), `${q}: ${is.snippet}`)
+    }
+  })
+
+  it('the «l·l» of Catalan is marked in what is shown, written with it or without', async () => {
+    await brain('geminada')
+    const texts = [
+      'La col·laboració amb el comú.',
+      'Una venda il·legal.',
+      'La novel·la premiada.',
+      'Una cèl·lula de crisi.',
+    ]
+    for (const [i, text] of texts.entries()) await page('geminada', `gem${i}`, `Nota ${i}`, text)
+    for (const [q, shown] of [
+      ['col·laboració', '«col·laboració»'],
+      ['collaboracions', '«col·laboració»'],
+      ['il·legals', '«il·legal»'],
+      ['novel·les', '«novel·la»'],
+      ['cèl·lules', '«cèl·lula»'],
+    ] as const) {
+      const [is] = (await find('geminada', q)).items
+      assert.ok(is?.snippet.includes(shown), `${q}: ${is?.snippet}`)
+    }
+  })
+
+  it('what a long title says at its end is found by its meaning', async () => {
+    await brain('title')
+    await page('title', 'title', `${'A manual of the workshop, '.repeat(14)}for viewers`, filler(80))
+    await prepare()
+    assert.equal((await find('title', 'audience')).items[0]?.id, 'pg_title')
+  })
+
+  it('turned off between two parts of a long text, nothing more of it is sent or stored', async () => {
+    await brain('off')
+    await page('off', 'off', 'Plans', `${filler(1700)}\n\nThe narrator.`)
+    const web = await w.web(ada.id)
+    const embed = test.embed
+    let calls = 0
+    test.embed = async (texts, o) => {
+      calls += 1
+      const got = await embed.call(test, texts, o)
+      const r = await w.callWeb(web, 'DELETE', '/v1/admin/meaning')
+      assert.ok(r.status < 300, r.text)
+      return got
+    }
+    try {
+      await embedPending(w.db, { test }, w.now)
+    } finally {
+      test.embed = embed
+    }
+    assert.equal(calls, 1)
+    assert.equal((await vectors('off')).length, 0)
+    const on = await w.callWeb(web, 'PUT', '/v1/admin/meaning', { provider: 'test', accept: true })
+    assert.equal(on.status, 200, on.text)
+    await prepare()
+    assert.ok((await vectors('off')).length > 32)
+  })
+
+  it('a provider that gives fewer vectors than texts: none is stored for the wrong one', async () => {
+    await brain('few')
+    await page('few', 'few1', 'One', 'The logo.')
+    await page('few', 'few2', 'Two', 'The narrator.')
+    const embed = test.embed
+    test.embed = async (texts, o) => (await embed.call(test, texts, o)).slice(1)
+    await assert.rejects(() => embedPending(w.db, { test }, w.now))
+    test.embed = embed
+    assert.deepEqual([(await vectors('few1')).length, (await vectors('few2')).length], [0, 0])
+    await prepare()
+  })
+
+  it('a word that only the summary of a long page has is still shown', async () => {
+    await brain('sum')
+    await page('sum', 'z', 'Manual', filler(200))
+    await w.db.query("UPDATE pages SET summary = 'All about the zircon stock.' WHERE id = 'pg_z'")
+    const [is] = (await find('sum', 'zircon')).items
+    assert.ok(is?.snippet.includes('«zircon»'), is?.snippet)
+  })
+
   it('a long stale page that is close in meaning is said to be left out', async () => {
     await brain('stale')
-    await page('stale', 's', 'Manual', `${filler(200)}\n\nThe viewers.`, 'stale')
+    await page('stale', 'aside', 'Manual', `${filler(200)}\n\nThe viewers.`, 'stale')
     await prepare()
     const { items, leftOut } = await find('stale', 'audience')
-    assert.deepEqual([items, leftOut?.best.map((h) => h.id)], [[], ['pg_s']])
+    assert.deepEqual([items, leftOut?.best.map((h) => h.id)], [[], ['pg_aside']])
   })
 })

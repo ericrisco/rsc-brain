@@ -10,7 +10,7 @@ type Rule = { name: string; re: RegExp; replace?: string }
 
 // Shapes of real credentials. Each one is narrow enough not to eat ordinary hashes or ids: the
 // tests keep a corpus of things that must survive (git SHAs, UUIDs, sha256, base64 ids).
-// What a value leaves in its place is not a value: a text may go through here twice, and has to come out the same.
+// What a value leaves in its place is not a value: a text may go through here twice, and the word after it stays.
 // Every repetition is bounded so no rule can backtrack quadratically on a long text (a 32 000-character
 // field is checked in milliseconds; the tests time it).
 const RULES: Rule[] = [

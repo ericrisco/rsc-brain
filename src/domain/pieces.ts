@@ -5,6 +5,8 @@
 // A piece ends where a heading begins when it can, then where a paragraph does, then a line, a sentence or a word. It knows
 // under which headings it is, because «within ten days» alone says nothing of what.
 
+import { head } from '../http/bounds.ts'
+
 // A text of up to so many characters is one piece, whole: the same that was sent before there were pieces.
 export const WHOLE = 2400
 // How long a piece is at most, and from how long it may end at the next heading.
@@ -14,7 +16,17 @@ const LABEL = 200
 
 export type Piece = { from: number; text: string } // where it begins in the body, and what of the body it has
 
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*$/
+// A heading, in time that grows with the line and no more: this is read in each search that shows a long text. So what
+// closes it («## Pay ##») is taken off by hand, for a pattern would go back over the blanks again and again.
+const HEADING = /^(#{1,6})[ \t]+([^\r\n]*)/
+function headingOf(line: string): Block['heading'] {
+  const h = HEADING.exec(line)
+  if (!h) return null
+  const text = (h[2] as string).trim()
+  let end = text.length
+  while (end > 0 && text[end - 1] === '#') end--
+  return { level: (h[1] as string).length, text: text.slice(0, end).trimEnd() }
+}
 
 type Block = { from: number; to: number; heading: { level: number; text: string } | null }
 
@@ -28,9 +40,9 @@ function blocksOf(body: string): Block[] {
     const next = end === -1 ? body.length : end + 1
     const line = body.slice(at, end === -1 ? body.length : end)
     if (/^\s*(```|~~~)/.test(line)) fence = !fence
-    const h = fence ? null : HEADING.exec(line)
-    if (h) {
-      out.push({ from: at, to: next, heading: { level: (h[1] as string).length, text: h[2] as string } })
+    const heading = fence ? null : headingOf(line)
+    if (heading) {
+      out.push({ from: at, to: next, heading })
       open = null
     } else if (line.trim() === '' && !fence) {
       if (open) open.to = next
@@ -48,13 +60,13 @@ function blocksOf(body: string): Block[] {
 // Where to cut a stretch that is too long: after the last line, sentence or word that fits.
 function cutOf(text: string): number {
   if (text.length <= MOST) return text.length
-  const head = text.slice(0, MOST)
+  const first = text.slice(0, MOST)
   for (const mark of ['\n', '. ', '; ', ', ', ' ']) {
-    const i = head.lastIndexOf(mark)
+    const i = first.lastIndexOf(mark)
     if (i >= LEAST) return i + mark.length
   }
   // Never between the two halves of a character.
-  return /[\ud800-\udbff]$/.test(head) ? MOST - 1 : MOST
+  return head(text, MOST).length
 }
 
 export function piecesOf(body: string): (Piece & { under: string[] })[] {
@@ -85,23 +97,26 @@ export function piecesOf(body: string): (Piece & { under: string[] })[] {
     if (bare) under = path.map((x) => x.text)
     if (!b.heading) bare = false
   }
+  // Headings and nothing under them: they are what it says, and not what it is about.
+  if (bare) under = []
   close(body.length)
   return out
 }
 
-const cut = (s: string) => (s.length > LABEL ? s.slice(0, LABEL) : s)
+const cut = (s: string) => head(s, LABEL)
 
 // What is sent of an entry or a page, piece by piece. `summary`: only pages have one.
 export function sentOf(t: { title: string; summary?: string | null; body: string }): string[] {
   const whole = [t.title, ...(t.summary == null ? [] : [t.summary]), t.body].join('\n')
   if (whole.length <= WHOLE) return [whole]
   const pieces = piecesOf(t.body)
-  const summary = t.summary ? [t.summary.slice(0, MOST)] : []
+  const summary = t.summary ? [head(t.summary, MOST)] : []
   // With no body to speak of, what is long is the rest.
-  if (pieces.length === 0) return [whole.slice(0, WHOLE)]
+  if (pieces.length === 0) return [head(whole, WHOLE)]
   return pieces.map((p, i) =>
     [
-      cut(t.title),
+      // Whole with the first: what the end of a long title says is said once.
+      i === 0 ? t.title : cut(t.title),
       ...(i === 0 ? summary : p.under.length > 0 ? [cut(p.under.join(' › '))] : []),
       p.text,
     ].join('\n'),

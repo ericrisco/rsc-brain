@@ -197,7 +197,8 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
           )
       }
       cut.rows = was
-      await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', { enabled: false })
+      const off = await w.callWeb(await w.web(ada.id), 'DELETE', '/v1/admin/meaning')
+      assert.ok(off.status < 300, off.text)
     })
   })
 
@@ -548,7 +549,8 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       // A few items less may go in, for the map has its eighth of more room.
       assert.ok(more.items.length > some.items.length * 0.9, `${more.items.length}, ${some.items.length}`)
       assert.ok(more.text.length >= some.text.length, `${more.text.length}, ${some.text.length}`)
-      assert.ok((more.included.map ?? 0) > 0)
+      const map = /<<<map [^>]*>>>\n([\s\S]*?)<<<end>>>/.exec(more.text)?.[1] ?? ''
+      assert.ok(map.length >= 128_000 / 8, `the map has its eighth: ${map.length}`)
     })
 
     it('with very many short things about the task the answer is still whole', async () => {

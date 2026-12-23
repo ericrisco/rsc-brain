@@ -211,7 +211,8 @@ describe('the start context by value', { skip: skipPg, timeout: 300_000 }, () =>
       c.items.map((i) => [bare(i), i.why]),
       [['stay', 'meaning']],
     )
-    await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', { enabled: false })
+    const off = await w.callWeb(await w.web(ada.id), 'DELETE', '/v1/admin/meaning')
+    assert.ok(off.status < 300, off.text)
   })
 
   it('the map has an eighth of the room, or all it takes and the rest has what it leaves (CA-D23)', async () => {
@@ -317,7 +318,8 @@ describe('the start context by value', { skip: skipPg, timeout: 300_000 }, () =>
     await w.call(ada.key, 'GET', `/v1/search?brains=secret&q=${encodeURIComponent(said)}`)
     assert.equal(test.sent.length, 2, test.sent.join('\n'))
     for (const t of test.sent) assert.ok(/audience/.test(t) && !/hunter2|abcdefghij|redacted/.test(t), t)
-    await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', { enabled: false })
+    const off = await w.callWeb(await w.web(ada.id), 'DELETE', '/v1/admin/meaning')
+    assert.ok(off.status < 300, off.text)
   })
 
   it('however many pages are about the task, so are the entries: a correction about it is always first (CA-D7)', async () => {
