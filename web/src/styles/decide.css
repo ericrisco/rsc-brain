@@ -307,7 +307,8 @@ p.touched {
 .part-size {
   display: inline-flex;
   gap: 6px;
-  font: 400 13px / 20px var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -419,8 +420,8 @@ p.touched {
 .part-address {
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -556,7 +557,13 @@ p.touched {
   }
 }
 
+/* A phone has no sheet to scroll: the bar sits on the edge of the screen. */
 @media (max-width: 767px) {
+  .decide-bar {
+    bottom: 0;
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
+
   .tray-head {
     flex-wrap: wrap;
     padding: var(--space-2) var(--space-3);

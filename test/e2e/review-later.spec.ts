@@ -123,9 +123,7 @@ test('an agent writes: each change applies at once and waits in Review later, ol
   await expect(rows.nth(0)).toContainText('e2e review agent')
   await expect(rows.nth(2)).toContainText('Hooks')
   await expect(
-    page
-      .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: /^Review later/ }),
+    page.getByRole('navigation', { name: 'To review' }).getByRole('link', { name: /^Review later/ }),
   ).toContainText('3')
   await page.goto(`/b/${SLUG}/pages/intros/short`)
   await expect(page.locator('[data-mark="unreviewed"]')).toBeVisible()

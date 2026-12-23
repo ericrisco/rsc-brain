@@ -195,7 +195,7 @@ test('Activity lists agents’ sessions only; the web’s edits are not among th
   await expect(
     page
       .getByRole('region', { name: "Today's sessions" })
-      .getByRole('link', { name: 'Unnamed work · an API client' }),
+      .getByRole('link', { name: 'Read the numbers of October' }),
   ).toBeVisible()
 })
 

@@ -229,7 +229,7 @@ test('CA2: at 375 px a curator approves two of three changes and returns the thi
   // The counter of the top bar leads to the inbox.
   await page
     .getByRole('banner')
-    .getByRole('link', { name: /3 proposals to review/ })
+    .getByRole('link', { name: /^To review/ })
     .click()
   await expect(page).toHaveURL(new RegExp(`${INBOX}$`))
   await page.getByRole('link', { name: 'Three pages about intros' }).click()

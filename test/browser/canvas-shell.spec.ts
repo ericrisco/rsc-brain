@@ -131,7 +131,7 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await expect(wiki).toBeVisible()
   const shown = async () => ((await tip.boundingBox())?.width ?? 0) > 20
   // Keyboard: Tab from the link before it.
-  await nav.getByRole('link', { name: /^Review later/ }).focus()
+  await nav.getByRole('link', { name: /^To review/ }).focus()
   await page.keyboard.press('Tab')
   await expect(wiki).toBeFocused()
   await expect.poll(shown).toBe(true)
@@ -145,18 +145,18 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await expect(wiki).toBeFocused()
   // The next item shows its own.
   await page.keyboard.press('Tab')
-  const decisions = nav.getByRole('link', { name: 'Decisions' })
-  await expect(decisions).toBeFocused()
+  const journal = nav.getByRole('link', { name: 'Journal' })
+  await expect(journal).toBeFocused()
   await expect
-    .poll(async () => ((await decisions.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
+    .poll(async () => ((await journal.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
     .toBe(true)
   // Hover.
   await page.locator('main').click({ position: { x: 600, y: 600 } })
-  await nav.getByRole('link', { name: 'Graph' }).hover()
+  await nav.getByRole('link', { name: 'Health' }).hover()
   await expect
     .poll(
       async () =>
-        ((await nav.getByRole('link', { name: 'Graph' }).locator('.rail-label').boundingBox())?.width ?? 0) >
+        ((await nav.getByRole('link', { name: 'Health' }).locator('.rail-label').boundingBox())?.width ?? 0) >
         20,
     )
     .toBe(true)
@@ -164,7 +164,7 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await expect
     .poll(
       async () =>
-        ((await nav.getByRole('link', { name: 'Graph' }).locator('.rail-label').boundingBox())?.width ?? 0) >
+        ((await nav.getByRole('link', { name: 'Health' }).locator('.rail-label').boundingBox())?.width ?? 0) >
         20,
     )
     .toBe(false)

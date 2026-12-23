@@ -71,9 +71,9 @@ test.describe('a brain at work', () => {
     await expect(today).toContainText('Claude Code')
     await expect(today).toContainText('Short intros keep viewers past 30 seconds')
     await expect(today).toContainText('open')
-    // A program without a purpose: said in words, never a raw user agent.
+    // A program that gave no purpose goes by what it wrote, and is said in words, never as a raw user agent.
     const third = today.getByRole('listitem').nth(2)
-    await expect(third).toContainText('Unnamed work · an API client')
+    await expect(third).toContainText('Read the numbers of October')
     await expect(third).toContainText('an API client')
     await expect(today).not.toContainText('curl/')
     await expect(today).not.toContainText('Session without a purpose')

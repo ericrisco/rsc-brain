@@ -460,9 +460,9 @@ export function Rail({
         >
           <Icon name="search" />
           <span class="rail-label">{T.shell.search}</span>
-          <kbd class="rail-end keyboard-only" aria-hidden="true">
-            ⌘K
-          </kbd>
+          <span class="rail-end keyboard-only" aria-hidden="true">
+            <kbd>⌘K</kbd>
+          </span>
         </button>
         {brain ? <BrainSwitcher brain={brain} me={me} /> : null}
       </div>

@@ -68,8 +68,8 @@ test.describe('the list', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/')
-    // The counter of the top bar is back, and leads to the inbox of the one brain waiting for me.
-    const counter = page.getByRole('banner').getByRole('link', { name: '3 proposals to review' })
+    // The counter of the side bar holds both queues, and leads to the inbox of the one brain waiting for me.
+    const counter = page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })
     await expect(counter).toBeVisible()
     await counter.click()
     await expect(page).toHaveURL(new RegExp(`${INBOX}$`))
@@ -78,8 +78,8 @@ test.describe('the list', () => {
     await expect(
       page
         .getByRole('navigation', { name: 'Sections of this brain' })
-        .getByRole('link', { name: /Proposals/ }),
-    ).toHaveAttribute('aria-current', 'page')
+        .getByRole('link', { name: /^To review/ }),
+    ).toHaveAttribute('aria-current', /.+/)
     const items = page.getByRole('list', { name: 'Pending proposals' }).getByRole('listitem')
     await expect(items).toHaveCount(3)
     // Oldest first: what has waited longest is reviewed first.
@@ -520,10 +520,10 @@ test.describe('the review of PR21', () => {
       Object.defineProperty(window, 'EventSource', { value: undefined })
     })
     await page.goto(`${INBOX}/prp_growth2`)
-    await expect(page.getByRole('banner').getByRole('link', { name: /^Proposals 3 pending/ })).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })).toBeVisible()
     await page.getByRole('button', { name: 'Approve all' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Approved.' })).toBeVisible()
-    await expect(page.getByRole('banner').getByRole('link', { name: /^Proposals 2 pending/ })).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('link', { name: /^To review 4 pending/ })).toBeVisible()
     await page.getByRole('link', { name: '← All proposals' }).click()
     await expect(page.getByRole('list', { name: 'Pending proposals' }).getByRole('listitem')).toHaveCount(2)
   })

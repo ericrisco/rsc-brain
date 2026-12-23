@@ -1949,7 +1949,7 @@ select:disabled {
 }
 
 .prose > :not(table, pre) {
-  max-width: 66ch;
+  max-width: 58ch;
 }
 
 .prose :is(h1, h2, h3, h4) {

@@ -62,9 +62,7 @@ test.describe('Review later, as people use it', () => {
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(1)).toContainText('Partly undone')
     await expect(
-      page
-        .getByRole('navigation', { name: 'Sections of this brain' })
-        .getByRole('link', { name: /^Review later/ }),
+      page.getByRole('navigation', { name: 'To review' }).getByRole('link', { name: /^Review later/ }),
     ).toContainText('2')
   })
 
@@ -132,6 +130,9 @@ test.describe('Review later, as people use it', () => {
     const linked = page.locator('[data-part="1"]')
     await expect(created).toContainText('Why: She writes the intros.')
     await expect(created.locator('del')).toHaveCount(0)
+    // It reads as the page it will be, on the ground of what is added; as it was written, on request.
+    await expect(created.locator('.added-text')).toBeVisible()
+    await created.getByRole('button', { name: 'As it was written' }).click()
     await expect(created.locator('ins').first()).toBeVisible()
     await expect(linked).toContainText('Why: Who to ask.')
     await expect(linked).toContainText('Linked to people/ana (related)')

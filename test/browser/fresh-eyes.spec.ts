@@ -136,8 +136,9 @@ test('states are told apart: waiting, done, wants a look, off (6)', async ({ pag
       Object.fromEntries(els.map((e) => [e.textContent, e.className.replace('tag', '').trim()])),
     )
   expect(kinds.Open).toBe('live')
-  expect(kinds.Closed).toBe('ok')
-  if ('Closed without summary' in kinds) expect(kinds['Closed without summary']).toBe('warn')
+  // A closed one is the ordinary case, its summary under it; «without summary» is told, not warned about.
+  expect(kinds.Closed).toBeUndefined()
+  if ('Closed without summary' in kinds) expect(kinds['Closed without summary']).toBe('')
   await page.goto('/admin/invitations')
   await page.getByLabel('Show').selectOption('all')
   await expect(page.locator('[data-invitation]').first()).toBeVisible()
@@ -241,10 +242,9 @@ test('the three first steps line up, heads with heads and bodies with bodies (9)
 test('the sidebar does not say the same count twice (14)', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
-  await expect(page.getByRole('link', { name: /^Proposals/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /proposals to review/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^To review/ })).toHaveCount(1)
   await page.goto('/')
-  await expect(page.getByRole('link', { name: /proposals to review/ }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: /^To review/ })).toBeVisible()
 })
 
 test.describe('dark', () => {
