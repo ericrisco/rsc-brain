@@ -785,7 +785,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
-  the next one. An answer that would still pass the limit is cut: it comes as
+  the next one. One that would still pass the limit has the titles over 200 characters of its lists shortened (`…`),
+  and if that is not enough it is cut: it comes as
   `{ "cut": { "message", "howToProceed", … }, "partial": "…" }` with the header `X-Brain-Cut: true`.
 
 ## Following a brain live

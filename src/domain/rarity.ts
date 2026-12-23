@@ -212,8 +212,10 @@ export const readFirst = (r: Ranking): Read =>
 export const both = (a: Read, b: Read): Read => ({ any: [...a.any, ...b.any], top: [...a.top, ...b.top] })
 
 // Inside a transaction: the text index and never a walk through the table. The planner does not know what it costs to
-// read the words of each row, which are stored apart.
-export const textIndexOnly = (tx: Db) => tx.query('SET LOCAL enable_seqscan = off')
+// read the words of each row, which are stored apart. Nor is the query compiled first (jit): what it is thought to cost
+// asks for it, and it takes longer than what it saves.
+export const textIndexOnly = (tx: Db) =>
+  tx.query("SELECT set_config('enable_seqscan', 'off', true), set_config('jit', 'off', true)")
 
 // The rows of one brain a text is about, best first, for what is not a search but looks for pages or entries by words
 // (the start context, the pack to compile). `where` is about the row (`p` for a page, `e` for an entry),

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
+import { textIndexOnly } from '../../src/domain/rarity.ts'
 import { corpusPage, GROUPS, type Group, SLICE, searches } from '../fixtures/company-corpus.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -73,4 +74,14 @@ describe('the fixed searches over the slice (CA7)', { skip: skipPg }, () => {
       t.diagnostic(`${g}: ${40 - missed.length} of 40`)
       assert.ok(40 - missed.length >= NOW[g], missed.join('\n'))
     })
+
+  it('is not compiled by the server, which would take longer than the search, and only the search says so', async () => {
+    const jit = "SELECT current_setting('jit') AS jit, current_setting('enable_seqscan') AS walks"
+    await w.db.tx(async (tx) => {
+      await tx.query('SET LOCAL jit = on')
+      await textIndexOnly(tx)
+      assert.deepEqual(await tx.query(jit), [{ jit: 'off', walks: 'off' }])
+    })
+    assert.equal((await w.db.query<{ walks: string }>(jit))[0]?.walks, 'on')
+  })
 })

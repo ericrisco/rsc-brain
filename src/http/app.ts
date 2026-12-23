@@ -375,7 +375,7 @@ function send(
     return
   }
   const raw = typeof body === 'string' && headers['content-type'] !== undefined
-  const bounded = raw ? { text: body as string, cut: false } : boundJson(JSON.stringify(body))
+  const bounded = raw ? { text: body as string, cut: false } : boundJson(body)
   const text = bounded.text
   const zipped =
     compress.route && compress.accepts && Buffer.byteLength(text) > COMPRESS_FROM ? gzipSync(text) : null

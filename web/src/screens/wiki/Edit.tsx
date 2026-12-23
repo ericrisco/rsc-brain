@@ -815,12 +815,7 @@ function EditForm({ slug, reading }: { slug: string; reading: Reading }) {
           save()
         }}
       >
-        <Field
-          label={w.title}
-          maxLength={700}
-          value={form.title}
-          onValue={(v) => setForm({ ...form, title: v })}
-        />
+        <Field label={w.title} value={form.title} onValue={(v) => setForm({ ...form, title: v })} />
         <Field
           label={w.summary}
           hint={w.summaryHint}

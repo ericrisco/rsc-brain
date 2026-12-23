@@ -16,8 +16,8 @@ forward.
 - **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the
   title counts most, and more of the words wins over one repeated; when a question comes among other things, its words
   count more. Measured on a made-up company wiki of 60 000 pages with 280 fixed searches (`scripts/search-quality.ts`):
-  the page looked for is among the first five in 91 % of them (34 % before) and the first in 83 % (15 % before), and 95 %
-  of the long questions answer in about 0.3 seconds (0.8 before). With 240 other questions, drawn when all was done, 83 %
+  the page looked for is among the first five in 92 % of them (34 % before) and the first in 83 % (15 % before), and 95 %
+  of the long questions answer in about 0.3 seconds (0.8 before). With 240 other questions, drawn when all was done, 82 %
   (18 % before) and 62 % (8 % before). The start context of a task and the pack to compile find their pages the same
   way.
 - **What a search leaves out is said.** When something superseded, expired or stale would have been on the page of
