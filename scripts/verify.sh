@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Evidence gate: lint, types, build, tests, the web in a real browser, dependency audit. Exits non-zero on
 # the first failure.
-# Locally (not in CI) the tests also run against a real PostgreSQL: the one in RSC_BRAIN_PG_URL, or a
-# throwaway local cluster when the server binaries are installed. CI runs without PostgreSQL: there the
-# web is tested against the fixture API only, and the end-to-end tests say why they are skipped.
+# In CI only the tests of functions run, in a few minutes: no database, no browser, no release from end to end.
+# Everything else runs here, on the machine of whoever opens the pull request, against a real PostgreSQL: the one in
+# RSC_BRAIN_PG_URL, or a throwaway local cluster when the server binaries are installed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -z "${RSC_BRAIN_PG_URL:-}" ] && [ -z "${CI:-}" ] && command -v postgres >/dev/null 2>&1; then
@@ -17,6 +17,12 @@ npx --no-install tsc --noEmit -p tsconfig.browser.json
 echo "▸ build (server and web)"; npm run --silent build >/dev/null
 if [ -n "${RSC_BRAIN_PG_URL:-}" ]; then echo "▸ test (with PostgreSQL)"; else echo "▸ test (no PostgreSQL: those tests are skipped)"; fi
 node --test --test-reporter=dot 'test/**/*.test.ts'
+if [ -n "${CI:-}" ]; then
+  echo "▸ audit";   npm audit --omit=dev --audit-level=high
+  echo "✓ verify passed: functions only. The database, the web in a browser and publishing are tested with scripts/verify.sh outside CI"
+  exit 0
+fi
+echo "▸ publishing a version (a made-up GitHub)"; bash test/deploy/publish.sh
 echo "▸ web (Playwright + axe, against the fixture API)"
 rm -f test-results/measures.txt
 # What the timing tests measured (the graph, CA5 and CA6), printed pass or fail, so a run's log keeps them.
@@ -28,9 +34,7 @@ if [ "$web_status" -ne 0 ]; then exit "$web_status"; fi
 pg_reachable() {
   node -e 'const pg=require("pg");const c=new pg.Client({connectionString:process.env.RSC_BRAIN_PG_URL,connectionTimeoutMillis:3000});c.connect().then(()=>c.end()).then(()=>process.exit(0),()=>process.exit(1))' 2>/dev/null
 }
-if [ -n "${CI:-}" ]; then
-  echo "▸ e2e skipped: CI has no PostgreSQL (plan §5.1); run scripts/verify.sh locally with RSC_BRAIN_PG_URL"
-elif [ -z "${RSC_BRAIN_PG_URL:-}" ]; then
+if [ -z "${RSC_BRAIN_PG_URL:-}" ]; then
   echo "▸ e2e skipped: RSC_BRAIN_PG_URL is not set and no local PostgreSQL was found"
 elif ! pg_reachable; then
   echo "▸ e2e skipped: PostgreSQL at RSC_BRAIN_PG_URL does not answer"

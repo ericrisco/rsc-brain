@@ -4,9 +4,9 @@ set -euo pipefail
 
 sha=${1:?expected the verified release SHA}
 source=${2:?expected the original merge SHA}
-[[ $(git rev-parse HEAD) == "$sha" ]]
+[[ $(git rev-parse HEAD) == "$sha" ]] || exit 1
 if [[ $sha != "$source" ]]; then
-  [[ $(git rev-parse HEAD^) == "$source" ]]
+  [[ $(git rev-parse HEAD^) == "$source" ]] || exit 1
 fi
 tag="v$(jq -er .version package.json)"
 
@@ -61,7 +61,7 @@ if jq -e '.isDraft' "$tmp/release" >/dev/null; then
   gh api --silent --method PATCH "repos/{owner}/{repo}/releases/$id" --input "$tmp/publish.json"
   view
 fi
-[[ $(remote_tag) == "$sha" ]]
+[[ $(remote_tag) == "$sha" ]] || exit 1
 has_asset
 jq -e --rawfile notes "$tmp/notes" '
   (.isDraft == false and .isPrerelease == false) and ((.body | rtrimstr("\n")) == ($notes | rtrimstr("\n")))

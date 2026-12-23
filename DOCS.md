@@ -185,7 +185,7 @@ GitHub Actions increments the patch number and writes release notes from the mer
 To choose a version explicitly, raise it in `src/core/version.ts`, `package.json` and its lockfile
 and add notes under the matching `## vX.Y.Z` heading in `CHANGELOG.md`.
 
-CI tests the release tree before publishing its tag, launcher and SHA-256 checksum. For an
+CI runs the tests of functions on the release tree before publishing its tag, launcher and SHA-256 checksum. For an
 automatic patch, Actions also fast-forwards `main` to the versioned commit while the merged PR
 is still the tip. Concurrent merges keep their own versions. Existing installations discover
 a release on their next update check. Each administrator chooses when to apply it.
@@ -326,7 +326,10 @@ npm run verify      # lint, types, build, tests, the web in a browser, audit
 `scripts/verify.sh` runs the tests against a real PostgreSQL: the server in `RSC_BRAIN_PG_URL`, or,
 when the PostgreSQL binaries are installed, a throwaway local cluster in `.pg-test/` (port 55432)
 that it starts for you (`npm run pg:stop` stops it). Without either, the PostgreSQL tests are
-skipped, as in CI.
+skipped.
+
+On GitHub only the tests of functions run: no database and no browser, so that a check takes minutes. Run `npm run verify`
+before you open a pull request, and say in it what passed.
 
 `npm run test:install` builds the container image and runs it with Docker (local only; skipped
 without `RSC_BRAIN_INSTALL_TESTS=1`, and always in CI).
@@ -346,7 +349,7 @@ For work on the web: `rsc-brain serve` on port 4100, then `npm run web:dev` (Vit
 forwards the API to 4100).
 
 The tests of the web run in Chromium. `npm run test:web` uses a fixture of the API (no database; each of
-its answers is checked against the API description), as CI does. `npm run test:e2e` runs against the
+its answers is checked against the API description). `npm run test:e2e` runs against the
 real server and the PostgreSQL in `RSC_BRAIN_PG_URL`; `verify.sh` runs it when that PostgreSQL answers
 and says why it skipped it otherwise. `node test/web/fixture/main.ts` starts the fixture on port 4173 to
 walk the web by hand: open `/__fixture/use?preset=signed-in` (or `fresh`, `signed-out`, `insecure`).

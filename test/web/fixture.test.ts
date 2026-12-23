@@ -1,5 +1,5 @@
-// Plan §3.6 and §5.1 (T006): the browser tests in CI run against a fixture of the API, not against
-// PostgreSQL. A fixture that drifts from the server would let CI pass with the web broken (plan risk 2),
+// Plan §3.6 and §5.1 (T006): the browser tests run against a fixture of the API, not against
+// PostgreSQL. A fixture that drifts from the server would let them pass with the web broken (plan risk 2),
 // so every answer it gives must fit the description of v1 that the server generates from its own route
 // table — the same description a program reads at /v1/openapi.json. The data it serves comes from a
 // seeded generator: the same seed gives the same wiki, for the fixture and for the real server.

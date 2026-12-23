@@ -66,13 +66,13 @@ Three layers, from fast to real:
 1. **Node tests** (`test/web/*.test.ts`, run by `npm test`): the logic in `src/lib/`, the graph's layout
    and model, the API client and the conformance of the fixture.
 2. **Browser tests against the fixture** (`test/browser/*.spec.ts`, `npm run test:web`): the built web in
-   Chromium against a fixture of the API (`test/web/fixture/`), with no database. CI runs these. They
-   cover every screen and state at 320 px (`matrix.spec.ts`), the accessibility audit with axe in the
+   Chromium against a fixture of the API (`test/web/fixture/`), with no database. They run with `npm run
+   verify`, never on GitHub. They cover every screen and state at 320 px (`matrix.spec.ts`), the accessibility audit with axe in the
    light and dark themes (`axe.spec.ts` and the audits in each screen's spec), the keyboard, and the
-   timing of the graph (CA5, CA6; CI is the judge for timing).
+   timing of the graph (CA5, CA6).
 3. **End-to-end tests** (`test/e2e/*.spec.ts`, `npm run test:e2e`): the built web against the real server
    and PostgreSQL (`RSC_BRAIN_PG_URL`), one worker, mail captured. They run locally in `scripts/verify.sh`
-   when PostgreSQL answers; CI has no PostgreSQL and says so. CA1 (from the invitation to a connected
+   when PostgreSQL answers. CA1 (from the invitation to a connected
    agent) is counted here and printed by `verify.sh`.
 
 `npm run verify` runs them all, with lint, types, the build and the dependency audit.
