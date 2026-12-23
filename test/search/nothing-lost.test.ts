@@ -173,6 +173,14 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         assert.equal(await best(1, n), all.at(-1), String(n))
       }
       assert.deepEqual([all[0], all.at(-1)], ['current', 'stale'])
+      // Not asked for, the stale ones are said to be left out where one of them would have gone first, and only there.
+      for (const rows of [1, Number.POSITIVE_INFINITY])
+        for (let n = 4; n <= 26; n++) {
+          cut.rows = rows
+          const q = `zinc xq${String.fromCharCode(96 + n)}k`
+          const f = await search(ctx, { q, brains: ['lift'], limit: 1 })
+          assert.equal(f.leftOut?.count ?? 0, n < 9 ? 0 : 1, `${q}, ${rows}`)
+        }
     } finally {
       cut.rows = was
     }
@@ -510,9 +518,10 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     assert.equal(session.status, 201, session.text)
     const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'single'"))?.id)
     const words = ['alder', 'birch', 'cedar', 'larch', 'maple', 'poplar']
-    // Six words, each in a hundred texts, and all of them in one title; and twelve titles with a rarer one.
+    // Six words, each in a hundred texts, and all of them in one title, and in no address, which counts as a title does;
+    // and twelve titles with a rarer one.
     const rows = `(SELECT 'best' AS a, $3 AS t, 'x' AS b UNION ALL SELECT 'r/' || i, 'Rhodium', 'x' FROM generate_series(1, 12) i
-            UNION ALL SELECT x || '/' || i, 'Note', x FROM unnest($4::text[]) x, generate_series(1, 100) i) x`
+            UNION ALL SELECT 'n' || n || '/' || i, 'Note', x FROM unnest($4::text[]) WITH ORDINALITY w(x, n), generate_series(1, 100) i) x`
     const values = [w.now, brain, words.join(' '), words]
     await w.db.query(
       `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
