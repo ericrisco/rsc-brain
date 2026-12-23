@@ -70,14 +70,14 @@ export const SHORTCUTS: Shortcut[] = [
     id: 'go-decisions',
     keys: ['g', 'd'],
     label: 'Go to the decisions of this brain',
-    control: '"Decisions" in the side bar',
+    control: 'The "Decisions" tab of the wiki',
     inBrain: true,
   },
   {
     id: 'go-log',
     keys: ['g', 'l'],
     label: 'Go to the log of this brain’s wiki',
-    control: '"Log" in the side bar',
+    control: 'The "Log" tab of the wiki',
     inBrain: true,
   },
   {
@@ -91,7 +91,7 @@ export const SHORTCUTS: Shortcut[] = [
     id: 'go-proposals',
     keys: ['g', 'r'],
     label: 'Go to the proposals to review in this brain',
-    control: '"Proposals" in the side bar',
+    control: '"To review" in the side bar',
     inBrain: true,
   },
   {

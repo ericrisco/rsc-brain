@@ -352,6 +352,7 @@ const SESSION_VIEW = {
     entries: n('Its active entries, the summary aside.'),
     forgotten: n('Its entries forgotten since (not counted in "entries").'),
     summary: nul(s('Its summary (the first 300 characters), once closed with one.')),
+    headline: nul(s('The title of the last entry written in it (the summary aside).')),
     viaService: b(
       'A service account opened it (its main key or a short key): only then is the reference the service’s own, such as an rsc-factory run.',
     ),
@@ -1614,6 +1615,7 @@ const HAND: Record<string, Op> = {
           status: s('open, closed or closed_no_summary.'),
           entries: n('Entries written in it (its summary aside).'),
           summary: nul(s('The start of its summary, once closed with one.')),
+          headline: nul(s('The title of the last entry written in it (the summary aside).')),
           openedAt: s('When.', { format: 'date-time' }),
           lastActivityAt: s('Last write.', { format: 'date-time' }),
         }),
@@ -2275,7 +2277,12 @@ const HAND: Record<string, Op> = {
       cursor: 'The next page.',
       limit: 'How many (1–200).',
     },
-    reply: obj({ items: list(CHANGE, 'Oldest first.'), next: NEXT, total: n('How many in this state.') }),
+    reply: obj({
+      items: list(CHANGE, 'Oldest first.'),
+      next: NEXT,
+      total: n('How many in this state.'),
+      asOf: s('When the list was read: the "until" that keeps what it showed.'),
+    }),
   },
   'POST /v1/brains/{slug}/wiki/changes/keep': {
     summary:
@@ -2284,8 +2291,9 @@ const HAND: Record<string, Op> = {
       {
         ids: list(s('Change.'), 'These changes (1–500).'),
         until: s('Everything still waiting made up to this date and time (ISO 8601).'),
+        since: s('With "until": only what was made from this date and time on.'),
       },
-      ['ids', 'until'],
+      ['ids', 'until', 'since'],
     ),
     reply: obj({ kept: n('How many it kept.'), left: n('How many still wait, up to "until".') }),
   },
@@ -2303,6 +2311,7 @@ const HAND: Record<string, Op> = {
               part: n('Its number.'),
               op: nul(s('The operation that made it, when known (a proposal).')),
               address: s('The page, at its address now.'),
+              title: nul(s('Its title once the change was made; null when it was purged.')),
               revisionBefore: nul(n('The revision before; null for a page it created.')),
               revisionAfter: n('The revision it left.'),
               created: b('It created the page.'),

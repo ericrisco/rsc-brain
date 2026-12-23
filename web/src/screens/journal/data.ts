@@ -17,6 +17,8 @@ export type SessionView = {
   // Its entries forgotten since (not in `entries`).
   forgotten: number
   summary: string | null
+  // The title of the last entry written in it (older servers do not say it).
+  headline?: string | null
   summaryEntryId: string | null
   openedAt: string
   lastActivityAt: string

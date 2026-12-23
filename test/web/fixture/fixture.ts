@@ -2311,6 +2311,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inWiki(c, (w) => {
         const st = c.s.states.get('map')
         if (st === 'empty') return { status: 200, body: { intro: '', groups: [], count: 0 } }
+        if (st === 'much-data' && c.query.get('areas') === '1')
+          return { status: 200, body: W.areasOf(w, BIG.pages) }
         return {
           status: 200,
           body: mapOf(w, st === 'much-data' ? BIG.pages : [], c.query.get('status') === 'all'),
@@ -2324,6 +2326,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         const st = c.s.states.get('pages')
         if (st === 'empty') return { status: 200, body: { items: [], next: null, total: 0 } }
         if (c.s.seeded) return G.listPagesOf(wikiData(c, w), c.query)
+        // The big wiki of the map («much-data» of either) lists its pages by parts, as the server.
+        if (c.s.states.get('map') === 'much-data') return listOf(w, BIG.pages, c.query)
         return listOf(w, st === 'much-data' ? WIKI.pages : [], c.query)
       }),
   },
@@ -2374,9 +2378,12 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) =>
       inWiki(c, (w, curator) =>
         c.s.states.get('review-later') === 'empty'
-          ? { status: 200, body: { items: [], next: null, total: 0 } }
+          ? { status: 200, body: { items: [], next: null, total: 0, asOf: AT } }
           : W.changesOf(w, curator, c.query),
       ),
+  },
+  'POST /v1/brains/{slug}/wiki/changes/keep': {
+    run: (c) => inWiki(c, (w, curator) => W.keepChanges(w, c.who as Account, curator, c.web, c.body)),
   },
   'GET /v1/wiki/changes/{id}': {
     screen: 'review-change',
@@ -3140,6 +3147,7 @@ const PRIVATE = new Set([
   'PUT /v1/brains/{slug}/wiki/settings',
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
+  'POST /v1/brains/{slug}/wiki/changes/keep',
   'POST /v1/wiki/changes/{id}/keep',
   'POST /v1/wiki/changes/{id}/undo',
   'PUT /v1/brains/{slug}/protection/{address}',
@@ -3235,6 +3243,7 @@ function wikiOf(s: Scen, slug: string): Wiki {
     w = freshWiki()
     s.wikis.set(slug, w)
   }
+  if (slug === 'growth' && s.states.get('review-later') === 'much-data') W.manyChanges(w)
   return w
 }
 
@@ -3328,6 +3337,7 @@ function inWiki(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
     w = freshWiki()
     c.s.wikis.set(slug, w)
   }
+  if (slug === 'growth' && c.s.states.get('review-later') === 'much-data') W.manyChanges(w)
   // A page lists the corrections about it from the brain's journal.
   w.corrections = (addresses) => J.correctionsAbout(journalOf(c.s, slug), addresses)
   return run(w, b?.role === 'curator')
@@ -3630,6 +3640,14 @@ function sessionsOf(slug: string, n: number) {
       i === 0 || i % 4 === 3
         ? null
         : 'Short intros keep viewers past 30 seconds; the long ones lose a third of them before the hook.',
+    headline:
+      (i * 7) % 13
+        ? [
+            'Intros over 10 seconds lose viewers',
+            'The welcome email goes out twice',
+            'Read the numbers of October',
+          ][i % 3]
+        : null,
     openedAt: '2026-10-29T08:00:00.000Z',
     lastActivityAt: '2026-10-29T09:12:00.000Z',
   }))

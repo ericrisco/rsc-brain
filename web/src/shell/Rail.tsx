@@ -6,10 +6,10 @@
 // menu.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
-import { toReview } from '../lib/brains.ts'
+import { toReview, waitingIn } from '../lib/brains.ts'
 import { CHOICES, choice, chooseMode } from '../lib/mode.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
-import { brainsResource } from '../screens/Home.tsx'
+import { brainsResource, type Stats } from '../screens/Home.tsx'
 import type { Me } from '../session.ts'
 import { T } from '../text.ts'
 import { Brand } from '../ui/Brand.tsx'
@@ -31,49 +31,40 @@ type Item = {
   count?: number
 }
 
-function itemsOf(brain: BrainNav, path: string, waiting: number, toReview: number): Item[] {
+// Seven places at most (spec web-decidir-brain-factory, B5): what belongs together is one entry here and tabs inside. The
+// two queues a curator decides on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of
+// how healthy the brain is.
+function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined): Item[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
+  const curator = brain.role === 'curator'
   const under = (p: string): boolean | 'inside' =>
     path === p ? true : path.startsWith(`${p}/`) ? 'inside' : false
+  const either = (...at: Array<boolean | 'inside'>): boolean | 'inside' =>
+    at.includes(true) ? true : at.includes('inside') ? 'inside' : false
+  const inside = (at: boolean | 'inside') => (at ? 'inside' : false)
+  const waiting = waitingIn({
+    slug: brain.slug,
+    role: brain.role,
+    stats: { pendingProposals: 0, ...stats },
+  })
   return [
     { href: base, label: T.shell.overview, icon: 'overview', here: path === base, keys: 'g o' },
-    // A proposal is in the proposals.
     {
-      href: `${base}/proposals`,
-      label: T.shell.proposals,
-      icon: 'proposals',
-      here: under(`${base}/proposals`),
+      href: waiting.href,
+      label: curator ? T.shell.review : T.shell.proposals,
+      icon: 'review',
+      here: either(under(`${base}/proposals`), under(`${base}/review-later`)),
       keys: 'g r',
-      count: waiting,
+      count: curator ? waiting.count : (stats?.pendingProposals ?? 0),
     },
-    // What agents changed and no person reviewed yet: the curators review it (spec learning-memory A2).
-    ...(brain.role === 'curator'
-      ? [
-          {
-            href: `${base}/review-later`,
-            label: T.shell.reviewLater,
-            icon: 'review' as const,
-            here: under(`${base}/review-later`),
-            count: toReview,
-          },
-        ]
-      : []),
     // A page of the wiki is in the wiki.
     {
       href: `${base}/wiki`,
       label: T.shell.wiki,
       icon: 'wiki',
-      here: path === `${base}/wiki` ? true : path.startsWith(`${base}/pages/`) ? 'inside' : false,
+      here: either(under(`${base}/wiki`), inside(path.startsWith(`${base}/pages/`))),
       keys: 'g w',
     },
-    {
-      href: `${base}/wiki/decisions`,
-      label: T.shell.decisions,
-      icon: 'decisions',
-      here: path === `${base}/wiki/decisions`,
-    },
-    { href: `${base}/wiki/log`, label: T.shell.log, icon: 'log', here: path === `${base}/wiki/log` },
-    { href: `${base}/wiki/graph`, label: T.shell.graph, icon: 'graph', here: path === `${base}/wiki/graph` },
     // Every screen of the journal is in the journal.
     {
       href: `${base}/journal`,
@@ -88,20 +79,14 @@ function itemsOf(brain: BrainNav, path: string, waiting: number, toReview: numbe
       icon: 'activity',
       here: path === `${base}/activity`,
     },
-    { href: `${base}/health`, label: T.shell.health, icon: 'health', here: path === `${base}/health` },
-    // Memory health is for curators (spec learning-memory E3); the others are not offered it.
-    ...(brain.role === 'curator'
-      ? [
-          {
-            href: `${base}/memory`,
-            label: T.shell.memory,
-            icon: 'memory' as const,
-            here: path === `${base}/memory`,
-          },
-        ]
-      : []),
+    {
+      href: `${base}/health`,
+      label: T.shell.health,
+      icon: 'health',
+      here: either(path === `${base}/health`, inside(path === `${base}/memory`)),
+    },
     // Only curators change a brain's settings (B4); the others are not offered the page.
-    ...(brain.role === 'curator'
+    ...(curator
       ? [
           {
             href: `${base}/settings`,
@@ -146,12 +131,10 @@ function RailLink({ item }: { item: Item }) {
 // to hold, so it holds the places a person goes from there. The rail on a wide screen has them elsewhere.
 export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
   const { path } = useLocation()
-  // How many proposals wait in this brain, beside its section (from the brains and their numbers).
+  // How much waits in this brain, beside its section (from the brains and their numbers).
   const stats = brain
     ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug)?.stats
     : undefined
-  const waiting = stats?.pendingProposals ?? 0
-  const toReview = stats?.pendingReview ?? 0
   const home: Item = { href: '/', label: T.shell.allBrains, icon: 'home', here: path === '/' }
   return (
     <nav class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
@@ -181,7 +164,7 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
       </ul>
       {brain ? (
         <ul class="rail-group">
-          {itemsOf(brain, path, waiting, toReview).map((i) => (
+          {itemsOf(brain, path, stats).map((i) => (
             <li key={i.href}>
               <RailLink item={i} />
             </li>
@@ -305,6 +288,10 @@ function AccountMenu({ me }: { me: Me }) {
               <span>{T.shell.admin}</span>
             </a>
           ) : null}
+          {/* What the words mean, on every device (e2e Alex F41); Help has it too. */}
+          <a href="/words" onClick={() => setOpen(false)}>
+            <span>{T.words.open}</span>
+          </a>
           <LanguagePicker variant="menu" />
           <button
             type="button"
@@ -354,12 +341,19 @@ function ToReview({ brain }: { brain: BrainNav | null }) {
   if (!brains) return null
   const { count, href } = toReview(brains)
   if (!count) return null
-  // In the one brain that holds all of them, its own Proposals item already says so: not twice.
-  if (brain && brains.find((b) => b.slug === brain.slug)?.stats.pendingProposals === count) return null
+  // In the one brain that holds all of it, its own «To review» already says so: not twice.
+  const here = brain && brains.find((b) => b.slug === brain.slug)
+  if (here && waitingIn(here).count === count) return null
   return (
     <a class="rail-item to-review" href={href} aria-current={path === href ? 'page' : undefined}>
       <Icon name="review" />
-      <span class="rail-label">{T.shell.toReview(count)}</span>
+      <span class="rail-label">
+        {T.shell.review}
+        <span class="sr-only">
+          {' '}
+          {count} {T.shell.pending}
+        </span>
+      </span>
       <span class="rail-badge" aria-hidden="true">
         {count}
       </span>
@@ -460,13 +454,15 @@ export function Rail({
       <div class="rail-tools">
         <button
           type="button"
-          class="rail-item searchbox only-narrow"
+          class="rail-item searchbox"
           onClick={() => (searchOpen.value = true)}
           aria-keyshortcuts="Meta+K Control+K"
-          aria-label={T.shell.searchHint}
         >
           <Icon name="search" />
-          <span class="rail-label">{T.shell.searchHint}</span>
+          <span class="rail-label">{T.shell.search}</span>
+          <kbd class="rail-end keyboard-only" aria-hidden="true">
+            ⌘K
+          </kbd>
         </button>
         {brain ? <BrainSwitcher brain={brain} me={me} /> : null}
       </div>
@@ -494,11 +490,6 @@ export function Rail({
           <span class="rail-label">{T.shell.help}</span>
           <kbd class="rail-end">?</kbd>
         </button>
-        {/* What the words mean, on every device (e2e Alex F41). */}
-        <a class="rail-item" href="/words" aria-current={path === '/words' ? 'page' : undefined}>
-          <Icon name="info" />
-          <span class="rail-label">{T.words.open}</span>
-        </a>
         <AccountMenu me={me} />
         <button
           type="button"

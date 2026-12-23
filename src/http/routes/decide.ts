@@ -51,8 +51,10 @@ function sinceOf(v: string | null, name = 'since'): string | undefined {
 export const decideRoutes: Route[] = [
   // «Review later» (spec learning-memory A2): what agents changed, oldest first; the detail; Keep (a person, in
   // the web; or a key that may write to the wiki, with what it read and why: spec rsc-brain-agent-review).
-  route('GET /v1/brains/:slug/wiki/changes', async (r) => ({
-    body: await listChanges(
+  route('GET /v1/brains/:slug/wiki/changes', async (r) => {
+    // The moment before it was read: «keep all of these» means what was there then.
+    const asOf = ctxOf(r).clock().toISOString()
+    const page = await listChanges(
       ctxOf(r),
       r.params.slug as string,
       compact({
@@ -64,8 +66,9 @@ export const decideRoutes: Route[] = [
         limit: limitOf(r.query.get('limit')),
         since: sinceOf(r.query.get('since')),
       }),
-    ),
-  })),
+    )
+    return { body: { ...page, asOf } }
+  }),
   // Many at once, a curator in the web: the ones chosen, or all that waited when the list was opened.
   route('POST /v1/brains/:slug/wiki/changes/keep', async (r) => {
     const b = obj(r.body)
@@ -73,7 +76,11 @@ export const decideRoutes: Route[] = [
       body: await keepChanges(
         ctxOf(r),
         r.params.slug as string,
-        compact({ ids: strList(b, 'ids'), until: sinceOf(str(b, 'until') ?? null, 'until') }),
+        compact({
+          ids: strList(b, 'ids'),
+          until: sinceOf(str(b, 'until') ?? null, 'until'),
+          since: sinceOf(str(b, 'since') ?? null),
+        }),
       ),
     }
   }),

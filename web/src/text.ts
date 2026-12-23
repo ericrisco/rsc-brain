@@ -182,7 +182,6 @@ const english = {
   shell: {
     home: 'Home',
     search: 'Search',
-    searchHint: 'Search your brains',
     menu: 'Menu',
     closeMenu: 'Close menu',
     account: 'Account',
@@ -200,7 +199,10 @@ const english = {
     brainNav: 'Sections of this brain',
     yourRole: (role: string) => `You are a ${role}`,
     overview: 'Overview',
+    // The entry of the side bar that holds both queues: what is not in the wiki yet and what already is.
+    review: 'To review',
     wiki: 'Wiki',
+    pages: 'Pages',
     decisions: 'Decisions',
     log: 'Log',
     graph: 'Graph',
@@ -216,8 +218,6 @@ const english = {
     admin: 'Administration',
     profile: 'Profile',
     connect: 'Connect your agent',
-    toReview: (n: number) => (n === 1 ? '1 proposal to review' : `${n} proposals to review`),
-    toReviewShort: (n: number) => `${n} to review`,
     allBrains: 'All brains',
     mainNav: 'Main',
     help: 'Help',
@@ -704,8 +704,9 @@ const english = {
     numbers: 'In numbers',
     numbersAbout: 'this brain at a glance',
     todayAbout: 'what agents did',
+    noAgentYet: 'No agent is connected to this brain yet.',
     sessionsMeta: (n: number) => plural(n, 'session'),
-    waitingAbout: 'not in the wiki until a curator approves them',
+    waitingAbout: 'not in the wiki yet',
     waitingMeta: (n: number) => `${fmt(n)} waiting`,
     healthAbout: 'what the wiki needs',
     healthMeta: (n: number) => (n ? `${plural(n, 'thing', 'things')} to look at` : 'healthy'),
@@ -1539,6 +1540,7 @@ const english = {
 
   wiki: {
     map: 'Wiki',
+    frontTitle: 'Details for tools, from the original file',
     pages: (n: number) => plural(n, 'page'),
     noIntro: 'Pages grouped by type and by the first part of their address.',
     filters: 'Filter the wiki',
@@ -1612,6 +1614,15 @@ const english = {
     unreviewed: 'Unreviewed',
     unreviewedTitle: 'An agent changed it and no person has looked at it yet.',
     unreviewedOnly: 'Unreviewed only',
+    // A wiki of thousands of pages opens by its areas.
+    areasTitle: 'Areas',
+    areasOrder: 'the one written last comes first',
+    areaUnreviewed: (n: number) => `${fmt(n)} unreviewed`,
+    showAllAreas: (n: number) => `Show all ${fmt(n)} areas`,
+    allAreas: 'All areas',
+    foundPages: 'Pages found',
+    filterWhole: 'In the title or the address of every page of the wiki.',
+    filterInArea: (area: string) => `In the title or the address of the pages of ${area}.`,
     // Spec rsc-brain-agent-review: never the words of a person's review.
     byAgent: 'Reviewed by an agent',
     byAgentTitle: 'An agent reviewed it; no person has looked at it yet.',
@@ -1923,6 +1934,8 @@ const english = {
       'example-of': 'Example of',
       group: 'Links with a group',
     } as Record<string, string>,
+    largest: (shown: number, all: number) => `Drawn: the ${fmt(shown)} largest groups of ${fmt(all)}.`,
+    seeAllGroups: 'See them all in the list',
     huge: (total: number) =>
       `This wiki has ${plural(total, 'page')}, so it is drawn by groups: the first part of each address. Open a group to see its pages.`,
     nested: (prefix: string, total: number) =>
@@ -1952,7 +1965,6 @@ const english = {
     keysHelp: 'Keys and gestures',
     legendSuperseded: 'Struck through and paler: superseded',
     // The strip over the canvas: what it is about, and how much it holds.
-    stripAbout: (brain: string) => `${brain} · what your agents know`,
     stripMeta: (pages: number, links: number) => `${fmt(pages)} pages · ${fmt(links)} links`,
     // The Communities panel over the canvas (v0.5.0).
     communities: 'Communities',
@@ -2091,6 +2103,8 @@ const english = {
     apply: 'Apply filters',
     clear: 'Clear filters',
     sessionsCount: (n: number) => plural(n, 'session'),
+    runTitle: 'Run',
+    step: (n: string) => `step ${n}`,
     sessionsList: 'Sessions',
     noSessionsTitle: 'Nothing written in this journal yet',
     noSessionsLead:
@@ -2332,6 +2346,42 @@ const english = {
     lead: 'What agents already changed in the wiki and nobody has reviewed yet, oldest first. Keep it, or undo it — whole or in parts. Proposals that are not in the wiki yet wait in Proposals.',
     list: 'Changes to review later',
     count: (n: number) => plural(n, 'change'),
+    // How many pages a change created, edited, linked… said before any address.
+    opsCount: (op: string | null, n: number) =>
+      op === 'create'
+        ? plural(n, 'new page')
+        : op === 'link'
+          ? plural(n, 'link')
+          : op === 'unlink'
+            ? plural(n, 'link taken away', 'links taken away')
+            : op === 'move'
+              ? plural(n, 'page moved', 'pages moved')
+              : op === 'merge'
+                ? plural(n, 'page merged', 'pages merged')
+                : op === 'status'
+                  ? plural(n, 'status', 'statuses')
+                  : plural(n, 'page edited', 'pages edited'),
+    andMore: (n: number) => `and ${fmt(n)} more`,
+    linesChanged: (added: number, removed: number) =>
+      removed
+        ? `${plural(added, 'line')} added, ${fmt(removed)} taken away`
+        : `${plural(added, 'line')} added`,
+    choose: (title: string) => `Choose ${title}`,
+    chooseAll: (n: number) => (n === 1 ? 'Choose the one shown' : `Choose the ${fmt(n)} shown`),
+    chosen: (n: number) => `${fmt(n)} chosen`,
+    clearChosen: 'Clear',
+    keepMany: (n: number) => (n === 1 ? 'Keep 1 change' : `Keep ${fmt(n)} changes`),
+    keepAll: (n: number) => `Keep all ${fmt(n)}…`,
+    keepManyTitle: (n: number) => (n === 1 ? 'Keep 1 change?' : `Keep ${fmt(n)} changes?`),
+    keepManyLead: 'You say you looked at them. Their pages lose the «Unreviewed» mark.',
+    keepAllLead:
+      'You say you looked at every change waiting now, the ones not shown in the list too. Their pages lose the «Unreviewed» mark. A change that arrives meanwhile stays waiting.',
+    keepManyAfter: 'Nothing changes in the text of the wiki, and each change can still be undone afterwards.',
+    keptSoFar: (done: number, n: number) => `Kept ${fmt(done)} of ${fmt(n)}…`,
+    keptMany: (n: number) =>
+      n === 1
+        ? '1 change kept. Its pages count as reviewed.'
+        : `${fmt(n)} changes kept. Their pages count as reviewed.`,
     states: {
       pending_review: 'To review',
       kept: 'Kept',
@@ -2353,7 +2403,22 @@ const english = {
     keys: 'j and k move through the list; Enter opens a change.',
     back: '← Review later',
     notFound: 'This change is not here',
+    toList: 'Back to the list',
     partsTitle: 'Parts',
+    partTitle: 'What changed',
+    indexLabel: 'Parts of this change',
+    findPart: 'Find a page',
+    noPart: 'No part with those words.',
+    seen: 'Seen',
+    seenOf: (n: number, total: number) => `${fmt(n)} of ${fmt(total)} seen`,
+    openAll: 'Open all',
+    foldAll: 'Fold all',
+    partKeys: 'j and k go from part to part; v marks one as seen.',
+    decideLabel: 'Decide this change',
+    openPage: 'Open the page',
+    asRead: 'As it reads',
+    asWritten: 'As it was written',
+    frontHidden: 'It starts with details for tools, not shown here. «As it was written» shows them.',
     part: (n: number, address: string) => `Part ${n + 1}: ${address}`,
     created: 'new page',
     revisions: (before: number | null, after: number) =>

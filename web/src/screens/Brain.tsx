@@ -10,7 +10,7 @@ import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { clientLabel, todayCapped } from '../lib/brains.ts'
-import { sessionLabel, statusWord, withoutSummaryNote } from '../lib/journal.ts'
+import { sessionWhat, statusWord } from '../lib/journal.ts'
 import { useLive } from '../live/follow.ts'
 import { online } from '../session.ts'
 import { connectHref } from '../shell/dialogs.ts'
@@ -39,6 +39,8 @@ type Session = {
   status: string
   entries: number
   summary: string | null
+  // The title of the last entry written in it (older servers do not say it).
+  headline?: string | null
 }
 type Pending = { id: string; title: string; agent: string | null; opCount: number; old: boolean }
 type Overview = {
@@ -231,10 +233,12 @@ function Today({ slug, sessions }: { slug: string; sessions: Session[] }) {
           {sessions.map((s) => (
             <li key={s.id}>
               <p class="list-title">
-                <a href={sessionHref(slug, s.id)}>{sessionLabel(s)}</a>
+                <a href={sessionHref(slug, s.id)}>{sessionWhat(s).title}</a>
               </p>
               <p class="meta">
-                {[clientLabel(s.client), s.who, o.entriesIn(s.entries)].filter(Boolean).join(' · ')}
+                {[sessionWhat(s).as, clientLabel(s.client), s.who, o.entriesIn(s.entries)]
+                  .filter(Boolean)
+                  .join(' · ')}
                 {' · '}
                 <span class={s.status === 'open' && !s.day ? 'live' : undefined}>
                   {statusWord(s, o.status)}
@@ -246,11 +250,7 @@ function Today({ slug, sessions }: { slug: string; sessions: Session[] }) {
                   </>
                 ) : null}
               </p>
-              {s.summary ? (
-                <p class="summary">{s.summary}</p>
-              ) : (
-                <p class="muted">{withoutSummaryNote(s, o.stillOpen, o.noSummary)}</p>
-              )}
+              {s.summary ? <p class="summary">{s.summary}</p> : null}
             </li>
           ))}
         </ul>
@@ -391,8 +391,12 @@ export function Brain({ slug }: { slug: string }) {
       <ErrorState error={r.error.value} onRetry={() => void r.reload()} title="h1" />
     ) : null
   const o = ov.data.value
-  if (o && !(o.firstSteps.agentConnected && o.firstSteps.firstEntry)) stepsShown.current = slug
+  // A brain that already holds something (pages an importer or a key wrote) is past its first steps: at most one line
+  // offers what is missing (spec web-decidir-brain-factory, B7).
+  const holds = o ? o.stats.pages + o.stats.entries > 0 : false
+  if (o && !holds && !(o.firstSteps.agentConnected && o.firstSteps.firstEntry)) stepsShown.current = slug
   const fresh = o !== undefined && stepsShown.current === slug
+  const unconnected = o !== undefined && !fresh && !o.firstSteps.agentConnected
   return (
     <>
       <div class="title-row start">
@@ -410,6 +414,11 @@ export function Brain({ slug }: { slug: string }) {
       ) : (
         <div class="overview">
           {fresh ? <FirstSteps slug={b.slug} steps={o.firstSteps} curator={b.role === 'curator'} /> : null}
+          {unconnected ? (
+            <p class="one-line">
+              {T.overview.noAgentYet} <a href={connectHref(b.slug)}>{T.connect.open}</a>
+            </p>
+          ) : null}
           <Numbers slug={slug} stats={o.stats} curator={b.role === 'curator'} />
           <div class="overview-grid">
             <Today slug={slug} sessions={o.todaySessions} />

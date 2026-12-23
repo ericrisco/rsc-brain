@@ -13,6 +13,7 @@ import { draft } from '../../api/draft.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { forget, invalidate } from '../../api/resource.ts'
+import { splitFront } from '../../lib/front.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   approveBody,
@@ -191,7 +192,9 @@ function PageDiff({
                   <summary class="whole-summary">{T.proposals.previewBody}</summary>
                   <div
                     class="prose"
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(b.body, { slug, links: [] }) }}
+                    dangerouslySetInnerHTML={{
+                      __html: renderMarkdown(splitFront(b.body).body, { slug, links: [] }),
+                    }}
                   />
                 </details>
               ) : null}
@@ -323,7 +326,7 @@ const LONG = 700
 // A new page as it will read: its words as text (not a difference against nothing), a long text folded.
 function NewPage({ page, slug }: { page: PageState; slug: string }) {
   const w = T.proposals
-  const body = page.body ?? ''
+  const body = splitFront(page.body ?? '').body
   const read = (text: string) => (
     <div class="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [] }) }} />
   )

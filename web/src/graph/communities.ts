@@ -4,7 +4,7 @@
 // pages without links are a bucket of their own. The canvas colours by them; the Communities panel lists and
 // hides them. No DOM here.
 import type { Item, Model } from './model.ts'
-import { roles } from './model.ts'
+import { groupTitle, roles } from './model.ts'
 
 // How many communities get a slot of their own in the panel and the picture (the biggest; the rest share one).
 export const COLOURS = 10
@@ -173,7 +173,7 @@ export function communitiesOf(m: Model, nameOf?: (it: Item) => string): Communit
     const it = m.items[i]
     if (!it) return ''
     if (nameOf) return nameOf(it)
-    return it.kind === 'page' ? it.title : (it.prefix.split('/').at(-1) ?? it.prefix)
+    return it.kind === 'page' ? it.title : groupTitle(it)
   }
   const groups = new Map<number, number[]>()
   for (let i = 0; i < n; i++) {

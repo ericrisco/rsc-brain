@@ -134,12 +134,20 @@ export type Changed = {
 const key = (slug: string, rest: string) => `brain:${slug}:wiki:${rest}`
 
 // Every page whatever its status (the web's map filters by status; B2's map lists current pages only).
+// A wiki of thousands of pages answers with its areas instead of every page (spec web-decidir-brain-factory, B2).
+export type MapArea = {
+  area: string
+  title: string | null
+  count: number
+  types: string[]
+  unreviewed: number
+  updatedAt: string
+}
+export type MapAreas = { intro: string; count: number; areas: MapArea[] }
+export type WholeMap = { intro: string; groups: MapGroup[]; count: number }
 export const mapResource = (slug: string) =>
   resource(key(slug, 'map'), () =>
-    api.call<{ intro: string; groups: MapGroup[]; count: number }>('wikiMap', {
-      path: { slug },
-      query: { status: 'all' },
-    }),
+    api.call<WholeMap | MapAreas>('wikiMap', { path: { slug }, query: { status: 'all', areas: '1' } }),
   )
 
 // The page with its history: one request, so one visit is one read in «Who read this».

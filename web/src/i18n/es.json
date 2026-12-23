@@ -2048,7 +2048,38 @@
     "Counted as unused, then used in the same run": "Contado como no usado y luego usado en la misma ejecución",
     "Flagged misleading": "Marcado como engañoso",
     "Repeated by an agent": "Repetido por un agente",
-    "Only curators see Memory use.": "Solo los curadores ven el uso de la memoria."
+    "Only curators see Memory use.": "Solo los curadores ven el uso de la memoria.",
+    "No agent is connected to this brain yet.": "Todavía no hay ningún agente conectado a este cerebro.",
+    "Clear": "Quitar selección",
+    "You say you looked at them. Their pages lose the «Unreviewed» mark.": "Dices que los has mirado. Sus páginas pierden la marca «Sin revisar».",
+    "You say you looked at every change waiting now, the ones not shown in the list too. Their pages lose the «Unreviewed» mark. A change that arrives meanwhile stays waiting.": "Dices que has mirado todos los cambios que esperan ahora, también los que no se ven en la lista. Sus páginas pierden la marca «Sin revisar». Si llega un cambio mientras tanto, se queda esperando.",
+    "Nothing changes in the text of the wiki, and each change can still be undone afterwards.": "El texto de la wiki no cambia, y después se puede deshacer cualquiera de ellos.",
+    "Back to the list": "Volver a la lista",
+    "What changed": "Qué ha cambiado",
+    "Parts of this change": "Partes de este cambio",
+    "Find a page": "Buscar una página",
+    "No part with those words.": "Ninguna parte con esas palabras.",
+    "Seen": "Vista",
+    "Open all": "Abrir todas",
+    "Fold all": "Plegar todas",
+    "j and k go from part to part; v marks one as seen.": "j y k van de una parte a otra; v la marca como vista.",
+    "Decide this change": "Decidir este cambio",
+    "As it reads": "Como se lee",
+    "As it was written": "Como se escribió",
+    "It starts with details for tools, not shown here. «As it was written» shows them.": "Empieza con datos para herramientas, que aquí no se muestran. «Como se escribió» los enseña.",
+    "Details for tools, from the original file": "Datos para herramientas, del archivo original",
+    "The \"Decisions\" tab of the wiki": "La pestaña «Decisiones» de la wiki",
+    "The \"Log\" tab of the wiki": "La pestaña «Registro» de la wiki",
+    "\"To review\" in the side bar": "«Por revisar» en la barra lateral",
+    "Choose the one shown": "Elegir el que se ve",
+    "Areas": "Áreas",
+    "the one written last comes first": "primero, la que se ha escrito más tarde",
+    "All areas": "Todas las áreas",
+    "Pages found": "Páginas encontradas",
+    "In the title or the address of every page of the wiki.": "En el título o la dirección de todas las páginas de la wiki.",
+    "See them all in the list": "Verlos todos en la lista",
+    "Run": "Ejecución",
+    "not in the wiki yet": "todavía no están en la wiki"
   },
   "functions": {
     "shell.yourRole": {
@@ -2057,28 +2088,6 @@
         {
           "from": "You are a ⟦a0⟧",
           "to": "Tu rol es ⟦a0⟧"
-        }
-      ]
-    },
-    "shell.toReview": {
-      "args": ["n"],
-      "entries": [
-        {
-          "from": "⟦a0⟧ proposal to review",
-          "to": "⟦a0⟧ propuesta para revisar"
-        },
-        {
-          "from": "⟦a0⟧ proposals to review",
-          "to": "⟦a0⟧ propuestas para revisar"
-        }
-      ]
-    },
-    "shell.toReviewShort": {
-      "args": ["n"],
-      "entries": [
-        {
-          "from": "⟦a0⟧ to review",
-          "to": "⟦a0⟧ para revisar"
         }
       ]
     },
@@ -4706,15 +4715,6 @@
         {
           "from": "Graph of ⟦a0⟧ items",
           "to": "Grafo de ⟦a0⟧ elementos"
-        }
-      ]
-    },
-    "graph.stripAbout": {
-      "args": ["brain"],
-      "entries": [
-        {
-          "from": "⟦a0⟧ · what your agents know",
-          "to": "⟦a0⟧ · lo que saben tus agentes"
         }
       ]
     },
@@ -7526,6 +7526,259 @@
         {
           "from": "repeated by agents ⟦a0⟧ times",
           "to": "repetido por agentes ⟦a0⟧ veces"
+        }
+      ]
+    },
+    "review.opsCount": {
+      "args": ["op", "n"],
+      "entries": [
+        {
+          "from": "⟦a1⟧ new page",
+          "to": "⟦a1⟧ página nueva"
+        },
+        {
+          "from": "⟦a1⟧ new pages",
+          "to": "⟦a1⟧ páginas nuevas"
+        },
+        {
+          "from": "⟦a1⟧ link",
+          "to": "⟦a1⟧ enlace"
+        },
+        {
+          "from": "⟦a1⟧ links",
+          "to": "⟦a1⟧ enlaces"
+        },
+        {
+          "from": "⟦a1⟧ link taken away",
+          "to": "⟦a1⟧ enlace quitado"
+        },
+        {
+          "from": "⟦a1⟧ links taken away",
+          "to": "⟦a1⟧ enlaces quitados"
+        },
+        {
+          "from": "⟦a1⟧ page moved",
+          "to": "⟦a1⟧ página movida"
+        },
+        {
+          "from": "⟦a1⟧ pages moved",
+          "to": "⟦a1⟧ páginas movidas"
+        },
+        {
+          "from": "⟦a1⟧ page merged",
+          "to": "⟦a1⟧ página fusionada"
+        },
+        {
+          "from": "⟦a1⟧ pages merged",
+          "to": "⟦a1⟧ páginas fusionadas"
+        },
+        {
+          "from": "⟦a1⟧ status",
+          "to": "⟦a1⟧ estado"
+        },
+        {
+          "from": "⟦a1⟧ statuses",
+          "to": "⟦a1⟧ estados"
+        },
+        {
+          "from": "⟦a1⟧ page edited",
+          "to": "⟦a1⟧ página editada"
+        },
+        {
+          "from": "⟦a1⟧ pages edited",
+          "to": "⟦a1⟧ páginas editadas"
+        }
+      ]
+    },
+    "review.andMore": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "and ⟦a0⟧ more",
+          "to": "y ⟦a0⟧ más"
+        }
+      ]
+    },
+    "review.linesChanged": {
+      "args": ["added", "removed"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ line added, ⟦a1⟧ taken away",
+          "to": "+⟦a0⟧ línea, −⟦a1⟧"
+        },
+        {
+          "from": "⟦a0⟧ line added, ⟦a0⟧ taken away",
+          "to": "+⟦a0⟧ línea, −⟦a0⟧"
+        },
+        {
+          "from": "⟦a0⟧ line added",
+          "to": "+⟦a0⟧ línea"
+        },
+        {
+          "from": "⟦a0⟧ lines added, ⟦a1⟧ taken away",
+          "to": "+⟦a0⟧ líneas, −⟦a1⟧"
+        },
+        {
+          "from": "⟦a0⟧ lines added, ⟦a0⟧ taken away",
+          "to": "+⟦a0⟧ líneas, −⟦a0⟧"
+        },
+        {
+          "from": "⟦a0⟧ lines added",
+          "to": "+⟦a0⟧ líneas"
+        }
+      ]
+    },
+    "review.choose": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "Choose ⟦a0⟧",
+          "to": "Elegir ⟦a0⟧"
+        }
+      ]
+    },
+    "review.chooseAll": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Choose the one shown",
+          "to": "Elegir el que se ve"
+        },
+        {
+          "from": "Choose the ⟦a0⟧ shown",
+          "to": "Elegir los ⟦a0⟧ que se ven"
+        }
+      ]
+    },
+    "review.chosen": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ chosen",
+          "to": "Elegidos: ⟦a0⟧"
+        }
+      ]
+    },
+    "review.keepMany": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Keep ⟦a0⟧ change",
+          "to": "Conservar ⟦a0⟧ cambio"
+        },
+        {
+          "from": "Keep ⟦a0⟧ changes",
+          "to": "Conservar ⟦a0⟧ cambios"
+        }
+      ]
+    },
+    "review.keepAll": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Keep all ⟦a0⟧…",
+          "to": "Conservar todo (⟦a0⟧)…"
+        }
+      ]
+    },
+    "review.keepManyTitle": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Keep ⟦a0⟧ change?",
+          "to": "¿Conservar ⟦a0⟧ cambio?"
+        },
+        {
+          "from": "Keep ⟦a0⟧ changes?",
+          "to": "¿Conservar ⟦a0⟧ cambios?"
+        }
+      ]
+    },
+    "review.keptSoFar": {
+      "args": ["done", "n"],
+      "entries": [
+        {
+          "from": "Kept ⟦a0⟧ of ⟦a1⟧…",
+          "to": "Conservados ⟦a0⟧ de ⟦a1⟧…"
+        },
+        {
+          "from": "Kept ⟦a0⟧ of ⟦a0⟧…",
+          "to": "Conservados ⟦a0⟧ de ⟦a0⟧…"
+        }
+      ]
+    },
+    "review.keptMany": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change kept. Its pages count as reviewed.",
+          "to": "⟦a0⟧ cambio conservado. Sus páginas cuentan como revisadas."
+        },
+        {
+          "from": "⟦a0⟧ changes kept. Their pages count as reviewed.",
+          "to": "⟦a0⟧ cambios conservados. Sus páginas cuentan como revisadas."
+        }
+      ]
+    },
+    "review.seenOf": {
+      "args": ["n", "total"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of ⟦a1⟧ seen",
+          "to": "Vistas: ⟦a0⟧ de ⟦a1⟧"
+        },
+        {
+          "from": "⟦a0⟧ of ⟦a0⟧ seen",
+          "to": "Vistas: ⟦a0⟧ de ⟦a0⟧"
+        }
+      ]
+    },
+    "wiki.areaUnreviewed": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ unreviewed",
+          "to": "⟦a0⟧ sin revisar"
+        }
+      ]
+    },
+    "wiki.showAllAreas": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Show all ⟦a0⟧ areas",
+          "to": "Ver todas las áreas (⟦a0⟧)"
+        }
+      ]
+    },
+    "wiki.filterInArea": {
+      "args": ["area"],
+      "entries": [
+        {
+          "from": "In the title or the address of the pages of ⟦a0⟧.",
+          "to": "En el título o la dirección de las páginas de ⟦a0⟧."
+        }
+      ]
+    },
+    "graph.largest": {
+      "args": ["shown", "all"],
+      "entries": [
+        {
+          "from": "Drawn: the ⟦a0⟧ largest groups of ⟦a1⟧.",
+          "to": "Se dibujan los ⟦a0⟧ grupos más grandes de ⟦a1⟧."
+        },
+        {
+          "from": "Drawn: the ⟦a0⟧ largest groups of ⟦a0⟧.",
+          "to": "Se dibujan los ⟦a0⟧ grupos más grandes de ⟦a0⟧."
+        }
+      ]
+    },
+    "journal.step": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "step ⟦a0⟧",
+          "to": "paso ⟦a0⟧"
         }
       ]
     }

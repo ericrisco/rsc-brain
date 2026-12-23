@@ -2,6 +2,7 @@
 // page, link, status and source the screens show, its history, who read it, and edits by hand as the
 // server makes them (a new revision, a log line, 409 page_changed with the current version). The 300 pages
 // of the seeded generator join the map and the list in the "much-data" state. Fictitious content.
+import { bodyDiff } from '../../../src/domain/wiki/review.ts'
 import type { GenPage } from '../../../web/test/data/generate.ts'
 import { type GraphData, listPagesOf } from './graph.ts'
 
@@ -570,6 +571,31 @@ export function mapOf(w: Wiki, extra: GenPage[], every = false) {
     groups,
     count: all.length,
   }
+}
+
+// A wiki of thousands of pages, by its areas, as the server answers (domain/wiki/pages.ts, wikiAreas).
+export function areasOf(w: Wiki, extra: GenPage[]) {
+  const d = graphDataOf(w, extra)
+  const by = new Map<string, typeof d.pages>()
+  for (const p of d.pages) {
+    const a = p.address.split('/')[0] as string
+    by.set(a, [...(by.get(a) ?? []), p])
+  }
+  const areas = [...by].map(([area, pages]) => ({
+    area,
+    title: pages.find((p) => p.address === area)?.title ?? null,
+    count: pages.length,
+    types: [...new Set(pages.map((p) => p.type))].sort(),
+    unreviewed: pages.filter((p) => p.unreviewed && !p.reviewedByAgent).length,
+    updatedAt: pages
+      .map((p) => p.updatedAt ?? AT)
+      .sort()
+      .at(-1) as string,
+  }))
+  areas.sort((a, b) =>
+    a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.area < b.area ? -1 : 1,
+  )
+  return { intro: 'The audience, the product and how we decide.', count: d.pages.length, areas }
 }
 
 // The hand-made wiki (and, in "much data", the seeded pages after it) in the shape the graph and the full
@@ -1277,6 +1303,8 @@ export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
       '"since" is a date and time, such as 2026-11-25T00:00:00Z.',
       'Fix "since".',
     )
+  const limit = Number(q.get('limit') ?? 50)
+  const from = Number(q.get('cursor') ?? 0)
   // «Awaiting review» holds the changes partly undone too, as on the server (usability T1, B2).
   const items = (w.changes ?? [])
     .filter((c) => !c.hidden)
@@ -1286,20 +1314,120 @@ export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
     )
     .filter((c) => since === null || Date.parse(c.at) >= Date.parse(since))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
-  return { status: 200, body: { items: items.map((c) => changeView(w, c)), next: null, total: items.length } }
+  return {
+    status: 200,
+    body: {
+      items: items.slice(from, from + limit).map((c) => changeView(w, c)),
+      next: from + limit < items.length ? String(from + limit) : null,
+      total: items.length,
+      asOf: AT,
+    },
+  }
 }
 
-const lines = (t: string) => (t === '' ? [] : t.split('\n'))
-// As the server sends it: the hunks of a unified diff, without the file header.
-function diffOf(before: string, after: string): string {
-  const a = lines(before)
-  const b = lines(after)
-  const out = [`@@ -1,${a.length} +1,${b.length} @@`]
-  let i = 0
-  while (i < a.length && i < b.length && a[i] === b[i]) out.push(` ${a[i++]}`)
-  for (const l of a.slice(i)) out.push(`-${l}`)
-  for (const l of b.slice(i)) out.push(`+${l}`)
-  return out.join('\n')
+// Keep several at once (the server: domain/wiki/keep-many.ts): the named ones, or all that waited until a moment.
+export function keepChanges(
+  w: Wiki,
+  who: Who,
+  curator: boolean,
+  web: boolean,
+  b: Record<string, unknown>,
+): Answer {
+  if (!web)
+    return err(403, 'web_only', 'Keep is done in the rsc-brain web.', 'Open «Review later» in the web.')
+  if (!curator) return notCurator
+  const ids = Array.isArray(b.ids) ? (b.ids as string[]) : null
+  const until = typeof b.until === 'string' ? Date.parse(b.until) : Number.POSITIVE_INFINITY
+  const since = typeof b.since === 'string' ? Date.parse(b.since) : 0
+  if (!ids && typeof b.until !== 'string')
+    return err(400, 'invalid_request', 'Say which changes: "ids", or "until".', 'Send one of the two.')
+  const waiting = (w.changes ?? []).filter(
+    (c) =>
+      !c.hidden &&
+      (ids
+        ? ids.includes(c.id) && [...AWAITING, 'kept_by_agent'].includes(c.state)
+        : AWAITING.includes(c.state) && Date.parse(c.at) <= until && Date.parse(c.at) >= since),
+  )
+  const now = waiting.slice(0, 500)
+  for (const c of now) {
+    c.state = 'kept'
+    c.decidedBy = who.name
+    c.decidedAt = AT
+  }
+  return { status: 200, body: { kept: now.length, left: waiting.length - now.length } }
+}
+
+// The tray of a brain an importer fills («much-data»): 314 changes, the first with 50 parts, among them new pages that
+// start with the metadata of the file they came from.
+const LAWS = [
+  'Coastal parking',
+  'Terraces and noise',
+  'Waste collection',
+  'School meals',
+  'Night works',
+  'Street trees',
+]
+export function manyChanges(w: Wiki): void {
+  w.changes = w.changes ?? []
+  if (w.changes.some((c) => c.id === 'chg_many_000')) return
+  const page = (name: string, i: number, n: number) =>
+    `---\nid: rule-${i}\nsource: council\nstatus: in force\n---\n\n# ${name}\n\nWhat the council decided about ${name.toLowerCase()}, and since when it applies.\n\n## Who it reaches\n\n${Array.from({ length: n }, (_, k) => `- Case ${k + 1}: the owner answers within ${10 + k} days.`).join('\n')}\n\n| Kind | Fee |\n|---|---|\n| Minor | 90 € |\n| Serious | 450 € |\n`
+  const part = (i: number, k: number): FxPart => {
+    const name = `${LAWS[(i + k) % LAWS.length]} ${2020 + (k % 7)}`
+    const address = `rules/${name.toLowerCase().replaceAll(' ', '-')}-${i}-${k}`
+    const created = k % 5 !== 3
+    const n = 3 + ((i * 7 + k * 13) % 60)
+    const before = `# ${name}\n\nThe fee is 80 €.\n\nIt applies from January.\n\nThe owner answers within ten days.\n`
+    return {
+      part: k,
+      address,
+      revisionBefore: created ? null : 2,
+      revisionAfter: created ? 1 : 3,
+      created,
+      dependsOn: k % 9 === 4 ? [k - 1] : [],
+      state: 'applied',
+      sides: created
+        ? {
+            before: {},
+            after: {
+              type: 'topic',
+              title: name,
+              summary: `The rules of ${name}, in one page.`,
+              tags: ['council', 'rules'],
+              sources: [{ entryId: 'ent_fx_hooks' }],
+              body: page(name, i * 100 + k, n),
+            },
+          }
+        : {
+            before: { title: name, body: before },
+            after: {
+              title: name,
+              body: before
+                .replace('80 €', '90 €')
+                .replace('within ten days', 'within fifteen days, in writing'),
+            },
+          },
+    }
+  }
+  for (let i = 0; i < 314; i++) {
+    const n = i === 0 ? 50 : 1 + ((i * 5) % 9)
+    w.changes.push({
+      id: `chg_many_${String(i).padStart(3, '0')}`,
+      at: new Date(Date.parse('2026-10-01T08:00:00.000Z') + i * 3_600_000).toISOString(),
+      actor: KEY_FACTORY,
+      keyName: 'Factory compiler',
+      ref: `run r_${3000 + Math.floor(i / 4)}, step ${1 + (i % 4)}`,
+      proposalId: null,
+      title:
+        n === 1
+          ? `${LAWS[i % LAWS.length]}: one page`
+          : `${LAWS[i % LAWS.length]}: ${n} pages from the council file`,
+      state: 'pending_review',
+      decidedBy: null,
+      decidedAt: null,
+      parts: Array.from({ length: n }, (_, k) => part(i, k)),
+    })
+  }
 }
 
 export function findChange(w: Wiki, id: string): FxChange | undefined {
@@ -1331,6 +1459,7 @@ export function changeOf(w: Wiki, id: string): Answer {
       part: x.part,
       op: null,
       address: p ? addressOf(p) : x.address,
+      title: x.purged ? null : (after?.title ?? before?.title ?? (p ? last(p).title : null)),
       revisionBefore: x.revisionBefore,
       revisionAfter: x.revisionAfter,
       created: x.created,
@@ -1339,7 +1468,7 @@ export function changeOf(w: Wiki, id: string): Answer {
         ? 'purged'
         : (before?.body ?? '') === (after?.body ?? '')
           ? ''
-          : diffOf(before?.body ?? '', after?.body ?? ''),
+          : bodyDiff(before?.body ?? '', after?.body ?? ''),
       state: x.state,
       operation: x.operation ?? null,
       fields: [

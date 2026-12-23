@@ -6,6 +6,7 @@ const ring = (cx: number, cy: number, r: number) =>
   `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 
 const PATHS = {
+  chevron: 'M9.5 6l6 6-6 6',
   search: `${ring(11, 11, 6.5)}M16 16l4.5 4.5`,
   home: 'M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z',
   overview:

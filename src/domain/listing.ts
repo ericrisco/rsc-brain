@@ -78,6 +78,8 @@ export type SessionView = Session & {
   // and the web says why.
   forgotten: number
   summary: string | null
+  // The title of the last thing written in it (the summary aside): what it did, when nobody closed it with a summary.
+  headline: string | null
   // Opened by a service account (its main key, or a short key of it): only then is its reference the
   // service's own, such as an rsc-factory run (plan rsc-factory-brain §3.1).
   viaService: boolean
@@ -93,7 +95,9 @@ const SESSION_SELECT = `SELECT s.*, a.name AS author_name, a.kind AS author_kind
     (SELECT count(*)::int FROM entries e WHERE e.session_id = s.id AND e.state = 'active'
         AND e.type <> 'summary') AS entry_count,
     (SELECT count(*)::int FROM entries e WHERE e.session_id = s.id AND e.state = 'forgotten'
-        AND e.type <> 'summary') AS forgotten_count
+        AND e.type <> 'summary') AS forgotten_count,
+    (SELECT e.title FROM entries e WHERE e.session_id = s.id AND e.state = 'active' AND e.type <> 'summary'
+      ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS headline
    FROM sessions s JOIN accounts a ON a.id = s.account_id
    LEFT JOIN entries se ON se.id = s.summary_entry_id AND se.state = 'active'`
 
@@ -105,6 +109,7 @@ const sessionViewOf = (r: Row): SessionView => ({
   entries: Number(r.entry_count),
   forgotten: Number(r.forgotten_count),
   summary: r.summary_text == null ? null : String(r.summary_text).slice(0, SUMMARY_CHARS),
+  headline: r.headline == null ? null : String(r.headline).slice(0, 200),
   viaService: r.author_kind === 'service',
 })
 

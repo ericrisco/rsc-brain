@@ -464,6 +464,10 @@ const sessionView = (j: Journal, s: FxSession) => {
       .length,
     forgotten: j.entries.filter((e) => e.sessionId === s.id && e.state === 'forgotten').length,
     summary: summary ? summary.content.slice(0, 300) : null,
+    headline:
+      j.entries
+        .filter((e) => e.sessionId === s.id && e.state === 'active' && e.type !== 'summary')
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]?.title ?? null,
   }
 }
 

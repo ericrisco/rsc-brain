@@ -15,6 +15,7 @@ import type { ApiError } from '../../api/client.ts'
 import { draft } from '../../api/draft.ts'
 import { api } from '../../api/index.ts'
 import { clip } from '../../lib/clip.ts'
+import { splitFront } from '../../lib/front.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   canRebase,
@@ -874,7 +875,7 @@ function EditForm({ slug, reading }: { slug: string; reading: Reading }) {
               <div
                 class="preview prose"
                 dangerouslySetInnerHTML={{
-                  __html: renderMarkdown(form.body, { slug, links: reading.links.out }),
+                  __html: renderMarkdown(splitFront(form.body).body, { slug, links: reading.links.out }),
                 }}
               />
             ) : (

@@ -1,7 +1,8 @@
 // «Review later» (spec learning-memory A2; plan §4.3). Who: the curators of the brain, in the web. Job: look at what
 // agents changed in the wiki and either keep it or undo it, whole or in parts. Done when: nothing waits, or the
 // person kept or undid the change they opened. List first, oldest at the top, as the inbox of proposals; j and k
-// move through the list and Enter opens a change. Undoing asks first, in a dialog: all or some parts (a part
+// move through the list and Enter opens a change (Change.tsx). Several can be kept at once, the chosen ones or all that
+// waited, after saying what that means (spec web-decidir-brain-factory, B1b). Undoing asks first, in a dialog: all or some parts (a part
 // another part needs comes along), an optional comment that teaches the agent, and — when a page changed since —
 // the choice to undo over it, page by page. An address another page took is never taken back.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -10,47 +11,46 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
-import { wordDiff } from '../../lib/wiki.ts'
+import { clip } from '../../lib/clip.ts'
+import { changeTitle, NAMED, opCounts } from '../../lib/parts.ts'
 import { useLive } from '../../live/follow.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dialog } from '../../ui/Dialog.tsx'
-import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
-import { entryHref } from '../journal/common.tsx'
 import { More, usePages } from '../journal/Lists.tsx'
-import { blockedNow, isCurator, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
-import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
+import { blockedNow, isCurator, ReviewNav, useBrain, WikiHead } from '../wiki/common.tsx'
 import {
   type Change,
   type ChangePage,
   type Conflict,
   changeHref,
-  changeResource,
   changesResource,
-  type Field,
+  type KeptMany,
   PAGE_SIZE,
   type Part,
   reviewed,
   reviewHref,
   SINCE,
   type Since,
-  type SourceEntry,
-  type SourceRef,
   STATES,
   type State,
+  sinceOf,
   type UndoAnswer,
   withNeeders,
 } from './data.ts'
 
 const w = T.review
 
-// Who made it, with which key, from which run: «by Cole with Cole writer · run r_12».
-const whoLine = (c: Change) =>
-  [w.by(c.actor.name, c.keyName), c.ref ? w.run(c.ref) : null, w.parts(c.parts)].filter(Boolean).join(' · ')
+// Who made it, with which key, from which run: «by Cole with Cole writer · run r_12». How many pages it touched is
+// said apart, by what happened to them.
+export const whoLine = (c: Change) =>
+  [w.by(c.actor.name, c.keyName), c.ref ? w.run(c.ref.replace(/^run\s+/i, '')) : null]
+    .filter(Boolean)
+    .join(' · ')
 
 // When, relative, with the exact time for a hover and for machines (usability T1, M1).
-function When({ at }: { at: string }) {
+export function When({ at }: { at: string }) {
   return (
     <time dateTime={at} title={T.dateTime(at)}>
       {w.applied(ago(at) ?? T.date(at))}
@@ -59,7 +59,13 @@ function When({ at }: { at: string }) {
 }
 
 // Which agent kept it, when, with whose key and why (spec rsc-brain-agent-review).
-function AgentReview({ review, brief }: { review: NonNullable<Change['agentReview']>; brief?: boolean }) {
+export function AgentReview({
+  review,
+  brief,
+}: {
+  review: NonNullable<Change['agentReview']>
+  brief?: boolean
+}) {
   return (
     <>
       {w.byAgentOn(review.agent, T.dateTime(review.at))}
@@ -69,7 +75,7 @@ function AgentReview({ review, brief }: { review: NonNullable<Change['agentRevie
   )
 }
 
-function StateTag({ state }: { state: Change['state'] }) {
+export function StateTag({ state }: { state: Change['state'] }) {
   const tone = state === 'pending_review' ? ' warn' : state === 'kept' ? ' ok' : ''
   return <span class={`tag${tone}`}>{w.states[state] ?? state}</span>
 }
@@ -104,6 +110,7 @@ export function ReviewList({ slug }: { slug: string }) {
     return (
       <>
         <WikiHead title={w.title} lead={w.lead} />
+        <ReviewNav brain={brain} at="changes" />
         <Empty title={w.curatorsOnlyTitle}>
           <p>{w.curatorsOnlyLead}</p>
         </Empty>
@@ -112,8 +119,112 @@ export function ReviewList({ slug }: { slug: string }) {
   return <CuratorList slug={slug} />
 }
 
+// What a row says a change did: with few pages, each one and what happened to it; with many, how many of each and the
+// first ones (spec web-decidir-brain-factory, B1b).
+function Touched({ c }: { c: Change }) {
+  const pages = c.pages ?? []
+  if (!pages.length) return null
+  if (pages.length <= NAMED)
+    return <p class="meta touched">{pages.map((x) => w.touched(x.op, x.address)).join(' · ')}</p>
+  return (
+    <p class="touched">
+      <strong>
+        {opCounts(pages)
+          .map((x) => w.opsCount(x.op, x.n))
+          .join(' · ')}
+      </strong>{' '}
+      <span class="meta">
+        {pages
+          .slice(0, NAMED)
+          .map((x) => x.address)
+          .join(', ')}{' '}
+        {w.andMore(pages.length - NAMED)}
+      </span>
+    </p>
+  )
+}
+
+// Keeping several at once: what it does is said before, and it takes one more click. `ids`: the chosen ones; without
+// them, everything that waited when the list was read.
+function KeepManyDialog({
+  slug,
+  ids,
+  total,
+  until,
+  since,
+  open,
+  onClose,
+  onDone,
+}: {
+  slug: string
+  ids: string[] | null
+  total: number
+  until: string | undefined
+  since: string | undefined
+  open: boolean
+  onClose: () => void
+  onDone: (kept: number) => void
+}) {
+  const [pending, setPending] = useState(false)
+  const [done, setDone] = useState(0)
+  const [error, setError] = useState<ApiError | null>(null)
+  const n = ids ? ids.length : total
+  const send = async () => {
+    if (pending) return
+    setPending(true)
+    setError(null)
+    let kept = 0
+    try {
+      if (ids) {
+        const a = await api.call<KeptMany>('keepChanges', { path: { slug }, body: { ids } })
+        kept = a.kept
+      } else {
+        // The server keeps up to 500 in one go; the rest follow, and what is done stays done.
+        for (;;) {
+          const a = await api.call<KeptMany>('keepChanges', {
+            path: { slug },
+            body: { until, ...(since ? { since } : {}) },
+          })
+          kept += a.kept
+          setDone(kept)
+          if (a.left === 0 || a.kept === 0) break
+        }
+      }
+      reviewed(slug)
+      onDone(kept)
+    } catch (e) {
+      if (kept) reviewed(slug)
+      setError(e as ApiError)
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <Dialog open={open} title={w.keepManyTitle(n)} onClose={onClose} locked={pending}>
+      <p>{ids ? w.keepManyLead : w.keepAllLead}</p>
+      <p class="muted">{w.keepManyAfter}</p>
+      <FormAlert error={error} />
+      <div class="actions">
+        <Button
+          kind="primary"
+          pending={pending}
+          pendingLabel={done ? w.keptSoFar(done, n) : w.keeping}
+          blocked={blockedNow(false)}
+          onClick={() => void send()}
+        >
+          {w.keepMany(n)}
+        </Button>
+        <Button kind="quiet" onClick={onClose}>
+          {w.cancel}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
+
 function CuratorList({ slug }: { slug: string }) {
   const { query, route } = useLocation()
+  const { brain } = useBrain(slug)
   const state = (STATES as readonly string[]).includes(query.state ?? '')
     ? (query.state as State)
     : 'pending_review'
@@ -125,25 +236,45 @@ function CuratorList({ slug }: { slug: string }) {
   const first = useMemo(() => d, [d])
   const p = usePages<Change>(
     first,
-    (next) =>
-      api.call<ChangePage>('changes', { path: { slug }, query: { state, limit: PAGE_SIZE, cursor: next } }),
+    (next) => {
+      const from = sinceOf(since)
+      return api.call<ChangePage>('changes', {
+        path: { slug },
+        query: { state, limit: PAGE_SIZE, cursor: next, ...(from ? { since: from } : {}) },
+      })
+    },
     (x) => x.id,
   )
   const list = useRef<HTMLUListElement>(null)
   useListKeys(list)
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const [asking, setAsking] = useState<'chosen' | 'all' | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const status = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (said) status.current?.focus()
+  }, [said])
+  // Another tab or another time is another list: what was chosen in this one does not follow.
+  useEffect(() => setChosen(new Set()), [state, since])
   const label = w.states[state] ?? state
+  // What waits for a person can be kept from here; an archived brain only reads.
+  const act = isCurator(brain) && (state === 'pending_review' || state === 'kept_by_agent')
+  const here = p.items.filter((c) => chosen.has(c.id)).map((c) => c.id)
+  const allHere = p.items.length > 0 && here.length === p.items.length
+  const total = p.first?.total ?? 0
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
-      <nav class="tabs" aria-label={w.nav}>
-        {STATES.map((s) => (
-          <a key={s} href={reviewHref(slug, s)} aria-current={s === state ? 'page' : undefined}>
-            {w.states[s]}
-          </a>
-        ))}
-      </nav>
-      <form class="filters" onSubmit={(e) => e.preventDefault()}>
-        <div class="field">
+      <ReviewNav brain={brain} at="changes" />
+      <div class="list-tools">
+        <nav class="chips" aria-label={w.nav}>
+          {STATES.map((s) => (
+            <a key={s} href={reviewHref(slug, s)} aria-current={s === state ? 'page' : undefined}>
+              {w.states[s]}
+            </a>
+          ))}
+        </nav>
+        <form class="since" onSubmit={(e) => e.preventDefault()}>
           <label for="review-since">{w.since}</label>
           <select
             id="review-since"
@@ -163,8 +294,11 @@ function CuratorList({ slug }: { slug: string }) {
               </option>
             ))}
           </select>
-        </div>
-      </form>
+        </form>
+      </div>
+      <p class="said ok" role="status" tabIndex={-1} ref={status}>
+        {said}
+      </p>
       {!p.first ? (
         r.error.value ? (
           <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
@@ -184,168 +318,121 @@ function CuratorList({ slug }: { slug: string }) {
           </Empty>
         )
       ) : (
-        <section class="card pad" aria-labelledby="review-title">
-          <SectionHead id="review-title" title={label} meta={w.count(p.first.total)} />
-          <p class="muted small" id="review-keys">
-            {w.keys}
-          </p>
-          <ul class="list" aria-label={w.list} aria-describedby="review-keys" ref={list} data-review-list="">
-            {p.items.map((c) => (
-              <li key={c.id}>
-                <p class="list-title">
-                  <a href={changeHref(slug, c.id)} data-row="">
-                    {c.title}
-                  </a>{' '}
-                  {state === 'all' || c.state === 'partly_undone' ? <StateTag state={c.state} /> : null}
-                </p>
-                {c.pages?.length ? (
-                  <p class="meta touched">{c.pages.map((x) => w.touched(x.op, x.address)).join(' · ')}</p>
+        <section class="tray card" aria-labelledby="review-title">
+          <div class="tray-head">
+            {act ? (
+              <label class="tray-all">
+                <input
+                  type="checkbox"
+                  checked={allHere}
+                  ref={(el) => {
+                    if (el) el.indeterminate = here.length > 0 && !allHere
+                  }}
+                  onChange={() => setChosen(allHere ? new Set() : new Set(p.items.map((c) => c.id)))}
+                />
+                <span class="sr-only">{w.chooseAll(p.items.length)}</span>
+              </label>
+            ) : null}
+            <h2 id="review-title" class="sec-title">
+              {here.length ? w.chosen(here.length) : w.count(total)}
+            </h2>
+            {act ? (
+              <div class="tray-acts">
+                {here.length ? (
+                  <>
+                    <Button kind="quiet" onClick={() => setChosen(new Set())}>
+                      {w.clearChosen}
+                    </Button>
+                    <Button kind="primary" onClick={() => setAsking('chosen')} blocked={blockedNow(false)}>
+                      {w.keepMany(here.length)}
+                    </Button>
+                  </>
+                ) : state === 'pending_review' && total > 1 ? (
+                  <Button onClick={() => setAsking('all')} blocked={blockedNow(false)}>
+                    {w.keepAll(total)}
+                  </Button>
                 ) : null}
-                <p class="meta">
-                  {whoLine(c)} · <When at={c.at} />
-                </p>
-                {c.state === 'kept_by_agent' && c.agentReview ? (
-                  <p>
-                    <AgentReview review={c.agentReview} brief />
-                  </p>
-                ) : null}
-              </li>
-            ))}
+              </div>
+            ) : null}
+          </div>
+          <ul
+            class="tray-list"
+            aria-label={w.list}
+            aria-describedby="review-keys"
+            ref={list}
+            data-review-list=""
+          >
+            {p.items.map((c) => {
+              const title = changeTitle(c)
+              return (
+                <li key={c.id} class={chosen.has(c.id) ? 'chosen' : undefined}>
+                  {act ? (
+                    <label class="tray-pick">
+                      <input
+                        type="checkbox"
+                        checked={chosen.has(c.id)}
+                        onChange={(e) => {
+                          const on = (e.currentTarget as HTMLInputElement).checked
+                          setChosen((x) => {
+                            const n = new Set(x)
+                            if (on) n.add(c.id)
+                            else n.delete(c.id)
+                            return n
+                          })
+                        }}
+                      />
+                      <span class="sr-only">{w.choose(title)}</span>
+                    </label>
+                  ) : null}
+                  <div class="tray-row">
+                    <p class="list-title">
+                      <a href={changeHref(slug, c.id)} data-row="" {...clip(title)}>
+                        {title}
+                      </a>{' '}
+                      {state === 'all' || c.state === 'partly_undone' ? <StateTag state={c.state} /> : null}
+                    </p>
+                    <Touched c={c} />
+                    <p class="meta">
+                      {whoLine(c)} · <When at={c.at} />
+                    </p>
+                    {c.state === 'kept_by_agent' && c.agentReview ? (
+                      <p>
+                        <AgentReview review={c.agentReview} brief />
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
-          <More p={p} />
+          <div class="tray-foot">
+            <More p={p} />
+            <p class="keys-hint" id="review-keys">
+              {w.keys}
+            </p>
+          </div>
         </section>
       )}
-    </>
-  )
-}
-
-// The server's unified diff of a body (its hunks), as the text before and after around each change, so the part shows
-// the same word-by-word difference a proposal does.
-export function sidesOf(diff: string): { a: string; b: string } {
-  const a: string[] = []
-  const b: string[] = []
-  for (const l of diff.split('\n')) {
-    if (l.startsWith('@@') || l.startsWith('\\')) continue
-    if (l.startsWith('+')) b.push(l.slice(1))
-    else if (l.startsWith('-')) a.push(l.slice(1))
-    else {
-      const same = l.startsWith(' ') ? l.slice(1) : l
-      a.push(same)
-      b.push(same)
-    }
-  }
-  return { a: a.join('\n'), b: b.join('\n') }
-}
-
-// What a link, move, merge or status operation did, in words (usability T1, M2).
-function whatOf(p: Part): string | null {
-  const o = p.operation
-  if (!o) return null
-  if (o.op === 'link' && o.to) return w.linkedTo(o.to, o.kind ?? 'related')
-  if (o.op === 'unlink' && o.to) return w.unlinkedFrom(o.to, o.kind ?? 'related')
-  if (o.op === 'move' && o.from && o.to) return w.movedFrom(o.from, o.to)
-  if (o.op === 'merge' && o.from) return w.mergedFrom(o.from, p.address)
-  if (o.op === 'status' && o.status) return w.statusSet(T.wiki.statuses[o.status] ?? o.status)
-  return null
-}
-
-// A source as a person knows it: the title of the entry, or that it is one they may not read any more. Two with the same
-// title are told apart by their id.
-function sourceNames(entries: SourceEntry[]): (s: SourceRef) => string {
-  const byId = new Map(entries.map((e) => [e.id, e]))
-  return (s) => {
-    if (!('entryId' in s)) return s.title ? `${s.title} (${s.url})` : s.url
-    const e = byId.get(s.entryId)
-    const twin = entries.some((x) => x.id !== s.entryId && x.title !== null && x.title === e?.title)
-    const name = !e?.title
-      ? `${T.proposals.sourceEntry} ${s.entryId}`
-      : twin
-        ? `${e.title} (${e.id})`
-        : e.title
-    return e && e.state !== 'active' ? w.sourceIs(name, w.sourceStates[e.state] ?? e.state) : name
-  }
-}
-
-// What the part changed besides the body, as a proposal and the history of a page show it: words for a text, what came
-// and went for a list.
-function Fields({ fields, entries }: { fields: Field[]; entries: SourceEntry[] }) {
-  const page = T.wiki
-  const source = sourceNames(entries)
-  const word = (f: Field['field'], v: string) =>
-    f === 'type' ? (page.types[v] ?? v) : f === 'status' ? (page.statuses[v] ?? v) : v
-  const show = (f: Field) => {
-    if (f.field === 'sources')
-      return <ListDiff a={(f.before ?? []).map(source)} b={(f.after ?? []).map(source)} />
-    if (f.field === 'links') {
-      const link = (l: { kind: string; to: string }) => `${page.kinds[l.kind] ?? l.kind} ${l.to}`
-      return <ListDiff a={(f.before ?? []).map(link)} b={(f.after ?? []).map(link)} />
-    }
-    if (f.field === 'tags')
-      return <Words segments={wordDiff((f.before ?? []).join(', '), (f.after ?? []).join(', '))} />
-    return <Words segments={wordDiff(word(f.field, f.before ?? ''), word(f.field, f.after ?? ''))} />
-  }
-  return (
-    <>
-      {fields.map((f) => (
-        <div key={f.field} class="diff-part" data-field={f.field}>
-          <h4>{page.parts[f.field]}</h4>
-          {show(f)}
-        </div>
-      ))}
-    </>
-  )
-}
-
-function PartView({ slug, p, entries }: { slug: string; p: Part; entries: SourceEntry[] }) {
-  const titleId = `part-${p.part}-title`
-  const what = whatOf(p)
-  const fields = p.fields.filter((f) => !f.purged)
-  const body =
-    p.diff === 'purged' ? (
-      <p class="note">{w.purgedDiff}</p>
-    ) : p.diff && p.created ? (
-      // A new page: its text as added, without an empty «before» (usability T1, M2).
-      <BodyLines
-        lines={sidesOf(p.diff)
-          .b.split('\n')
-          .map((text) => ({ kind: 'added' as const, text }))}
+      <KeepManyDialog
+        key={String(asking)}
+        slug={slug}
+        open={asking !== null}
+        ids={asking === 'chosen' ? here : null}
+        total={total}
+        until={d?.asOf}
+        since={sinceOf(since)}
+        onClose={() => setAsking(null)}
+        onDone={(n) => {
+          setAsking(null)
+          setChosen(new Set())
+          setSaid(w.keptMany(n))
+        }}
       />
-    ) : p.diff ? (
-      <BodyDiff {...sidesOf(p.diff)} fold />
-    ) : null
-  return (
-    <article class="op-card" aria-labelledby={titleId} data-part={p.part}>
-      <div class="op-head">
-        <h3 id={titleId} class="op-title">
-          <span class="op-n">{w.part(p.part, '')}</span>{' '}
-          <a class="mono" href={pageHref(slug, p.address)}>
-            {p.address}
-          </a>
-        </h3>
-      </div>
-      <p class="op-tags">
-        {p.created ? <span class="tag">{w.created}</span> : null}
-        {p.state === 'undone' ? <span class="tag">{w.partUndone}</span> : null}
-        <span class="meta">{w.revisions(p.revisionBefore, p.revisionAfter)}</span>
-        {p.dependsOn.length ? <span class="meta"> · {w.needs(p.dependsOn)}</span> : null}
-      </p>
-      {what ? <p class="op-what">{what}</p> : null}
-      {p.operation?.reason ? <p class="op-why">{w.why(p.operation.reason)}</p> : null}
-      <Fields fields={fields} entries={entries} />
-      {body && fields.length ? (
-        <div class="diff-part" data-field="body">
-          <h4>{T.wiki.parts.body}</h4>
-          {body}
-        </div>
-      ) : (
-        body
-      )}
-      {body || fields.length || what ? null : <p class="muted small">{w.noDiff}</p>}
-    </article>
+    </>
   )
 }
 
-function UndoDialog({
+export function UndoDialog({
   open,
   onClose,
   slug,
@@ -558,155 +645,5 @@ function UndoDialog({
         </div>
       </form>
     </Dialog>
-  )
-}
-
-export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
-  const { brain, gate } = useBrain(slug)
-  const r = changeResource(slug, id)
-  useFresh(r)
-  // The changes still awaiting review, for «Next change» (usability T1, M3).
-  const awaiting = changesResource(slug, 'pending_review')
-  useFresh(awaiting)
-  const [keeping, setKeeping] = useState(false)
-  const [said, setSaid] = useState<string | null>(null)
-  const [replaced, setReplaced] = useState<
-    NonNullable<Extract<UndoAnswer, { undone: unknown }>['overwritten']>
-  >([])
-  const [error, setError] = useState<ApiError | null>(null)
-  const [undoing, setUndoing] = useState(false)
-  const status = useRef<HTMLParagraphElement>(null)
-  // After Keep or Undo, the keyboard goes to what happened (usability T1, M3).
-  useEffect(() => {
-    if (said) status.current?.focus()
-  }, [said])
-  if (!brain) return gate
-  const d = r.data.value
-  if (!d) {
-    return (
-      <>
-        <p>
-          <a href={reviewHref(slug)}>{w.back}</a>
-        </p>
-        {r.error.value ? (
-          <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
-        ) : (
-          <Skeleton rows={4} />
-        )}
-      </>
-    )
-  }
-  const { change, parts } = d
-  const nextId = awaiting.data.value?.items.find((c) => c.id !== id)?.id ?? null
-  const curator = isCurator(brain)
-  // What an agent kept is still a person's to keep or undo.
-  const byAgent = change.state === 'kept_by_agent'
-  const open = change.state === 'pending_review' || change.state === 'partly_undone' || byAgent
-  const keep = async () => {
-    if (keeping) return
-    setKeeping(true)
-    setError(null)
-    try {
-      const a = await api.call<{ change: Change }>('keepChange', { path: { id } })
-      r.data.value = { ...d, change: a.change }
-      reviewed(slug)
-      setSaid(w.kept)
-    } catch (e) {
-      setError(e as ApiError)
-    } finally {
-      setKeeping(false)
-    }
-  }
-  return (
-    <>
-      <p>
-        <a href={reviewHref(slug)}>{w.back}</a>
-      </p>
-      <WikiHead title={change.title}>
-        <StateTag state={change.state} />
-      </WikiHead>
-      <p class="meta">{whoLine(change)}</p>
-      <FormAlert error={error} />
-      <p class="said ok" role="status" tabIndex={-1} ref={status}>
-        {said}
-        {replaced.map((x) => (
-          <span key={x.address} class="replaced">
-            {' '}
-            {x.revisions.length ? <>{w.replaced(x.revisions, x.address, x.editedBy)} </> : null}
-            {x.leftAsIs?.includes('links_in') ? <>{w.leftAsIs(x.address)} </> : null}
-            <a href={`${pageHref(slug, x.address)}?view=history`}>{w.pageHistory}</a>
-          </span>
-        ))}
-      </p>
-      {said && nextId ? (
-        <p>
-          <a class="button" href={changeHref(slug, nextId)}>
-            {w.next}
-          </a>
-        </p>
-      ) : null}
-      {change.agentReview ? (
-        <p class="agent-review" data-agent-review="">
-          <AgentReview review={change.agentReview} />
-        </p>
-      ) : null}
-      {change.comment ? (
-        <p class="note undone-why">
-          {w.undoneWhy(change.comment)}
-          {change.correction ? (
-            <>
-              {' '}
-              <a href={entryHref(slug, change.correction)}>{w.viewCorrection}</a>
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      {curator && open ? (
-        <div class="actions review-actions">
-          <Button
-            kind="primary"
-            pending={keeping}
-            pendingLabel={w.keeping}
-            blocked={blockedNow(false)}
-            onClick={() => void keep()}
-          >
-            {w.keep}
-          </Button>
-          <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
-            {w.undo}
-          </Button>
-          <p class="hint">{byAgent ? w.keepHintAgent : w.keepHint}</p>
-        </div>
-      ) : null}
-      <section class="card pad" aria-labelledby="parts-title">
-        <SectionHead id="parts-title" title={w.partsTitle} meta={w.parts(parts.length)} />
-        {parts.map((p) => (
-          <PartView key={p.part} slug={slug} p={p} entries={d.sourceEntries} />
-        ))}
-      </section>
-      {curator ? (
-        <UndoDialog
-          key={String(undoing)}
-          open={undoing}
-          onClose={() => setUndoing(false)}
-          slug={slug}
-          change={change}
-          parts={parts}
-          onDone={(a) => {
-            setUndoing(false)
-            if ('alreadyUndone' in a) setSaid(w.alreadyUndone)
-            else {
-              setReplaced(a.overwritten ?? [])
-              setSaid(
-                [w.undone(a.undone.length), a.discarded.length ? w.discarded(a.discarded.length) : '']
-                  .filter(Boolean)
-                  .join(' '),
-              )
-              void r.reload()
-            }
-          }}
-        />
-      ) : null}
-    </>
   )
 }

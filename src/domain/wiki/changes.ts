@@ -407,6 +407,8 @@ export type ChangePart = {
   part: number
   op: string | null
   address: string
+  // What the page was called once the change was made; null when it went with a purge.
+  title: string | null
   revisionBefore: number | null
   revisionAfter: number
   created: boolean
@@ -535,6 +537,7 @@ export async function partsOf(
         part: Number(r.part),
         op: opIndex == null ? null : (ops.get(opIndex)?.op ?? null),
         address: String(r.address_after),
+        title: purged || !after ? null : String(after.title),
         revisionBefore: r.revision_before == null ? null : Number(r.revision_before),
         revisionAfter: Number(r.revision_after),
         created: Boolean(r.created),

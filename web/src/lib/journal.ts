@@ -160,6 +160,42 @@ export function sessionLabel(s: {
   return head || T.journal.noPurpose
 }
 
+// A session as a row of a list says it (spec web-decidir-brain-factory, B6): what it did first. A service names all its
+// sessions by the role of the step, and a key that wrote without opening one gives no purpose at all; those go by the
+// last thing they wrote, and what they were opened as is said after it.
+export function sessionWhat(
+  s: Parameters<typeof sessionLabel>[0] & { headline?: string | null; ref?: string | null },
+): { title: string; as: string | null } {
+  const label = sessionLabel(s)
+  const did = plainText(s.headline ?? '').trim()
+  const generic = s.day ? s.client !== 'web' : !s.purpose.trim() || runOf(s.ref) !== null
+  if (!did || !generic) return { title: label, as: null }
+  // A key that wrote without opening a session gave no name to say after it.
+  const as = !s.day && s.purpose.trim() ? label : null
+  return { title: did.length <= TITLE_MAX ? did : `${did.slice(0, TITLE_MAX - 1).trimEnd()}…`, as }
+}
+
+// The run a session belongs to, when its reference is a run's own («run r_3f9a1c2e, step 1»), and its step. A person's
+// reference that mentions a run among other things is not one.
+export const runOf = (ref: string | null | undefined): string | null =>
+  /^\s*run\s+([\w-]+)/i.exec(ref ?? '')?.[1] ?? null
+export const stepOf = (ref: string | null | undefined): string | null =>
+  /\bstep\s+([\w.-]+)/i.exec(ref ?? '')?.[1] ?? null
+
+// The sessions of a list as it reads: those of one run that follow each other go together.
+export function byRun<S extends { id: string; ref: string | null }>(
+  items: readonly S[],
+): Array<{ run: string | null; items: S[] }> {
+  const out: Array<{ run: string | null; items: S[] }> = []
+  for (const s of items) {
+    const run = runOf(s.ref)
+    const before = out.at(-1)
+    if (run && before?.run === run) before.items.push(s)
+    else out.push({ run, items: [s] })
+  }
+  return out
+}
+
 const TITLE_MAX = 90
 // The first line of a summary as a title: its words without marks, cut to fit a heading.
 function firstLine(summary: string): string {

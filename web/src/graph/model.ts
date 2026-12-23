@@ -11,7 +11,7 @@ export type Answer = {
   nodes: [address: string, title: string, type: string, status: string, tags: string[]][]
   edges: [number, number, number][]
   across: [number, string, number][]
-  groups: { prefix: string; count: number; types: Record<string, number>; loose?: true }[]
+  groups: { prefix: string; count: number; types: Record<string, number>; title?: string; loose?: true }[]
   groupEdges: [string, string, number][]
 }
 
@@ -28,6 +28,8 @@ export type GroupItem = {
   prefix: string
   count: number
   types: Record<string, number>
+  // The title of the page at its address, when there is one: how a person knows it.
+  title?: string
   // The pages of a level with no deeper part, gathered (opened with loose).
   loose?: true
 }
@@ -61,6 +63,26 @@ export const countKey = (g: { prefix: string; loose?: true }) => `${g.loose ? '~
 export const keyOf = (i: { kind: 'page'; address: string } | { kind: 'group'; prefix: string }) =>
   i.kind === 'page' ? `p:${i.address}` : `g:${i.prefix}`
 
+// A graph of hundreds of groups says nothing: the picture keeps the largest ones, and the list has them all (spec
+// web-decidir-brain-factory, B8). The gathered pages of the level stay, as they are how one gets to them.
+export const LARGEST = 60
+export function largestOf(a: Answer, n = LARGEST): Answer {
+  if (a.mode !== 'groups' || a.groups.length <= n) return a
+  const keep = new Set([...a.groups].sort((x, y) => y.count - x.count).slice(0, n))
+  const groups = a.groups.filter((g) => keep.has(g) || g.loose)
+  const names = new Set(groups.map((g) => g.prefix))
+  return {
+    ...a,
+    groups,
+    groupEdges: a.groupEdges.filter(([x, y]) => names.has(x) && names.has(y)),
+    across: a.across.filter(([, p]) => names.has(p)),
+  }
+}
+
+// What a group is called: the title of its page, or the last part of its address.
+export const groupTitle = (g: { prefix: string; title?: string | undefined }): string =>
+  g.title || (g.prefix.split('/').at(-1) ?? g.prefix)
+
 export function modelOf(a: Answer): Model {
   const items: Item[] = [
     ...a.nodes.map(
@@ -79,6 +101,7 @@ export function modelOf(a: Answer): Model {
         prefix: g.prefix,
         count: g.count,
         types: g.types,
+        ...(g.title ? { title: g.title } : {}),
         ...(g.loose ? { loose: true as const } : {}),
       }),
     ),
@@ -284,7 +307,7 @@ export function hubs(m: Model, nodes: Uint8Array, count: number): number[] {
   for (let i = 0; i < nodes.length; i++) if (nodes[i] && (m.degree[i] as number) > 0) drawn.push(i)
   const name = (i: number) => {
     const it = m.items[i] as Item
-    return it.kind === 'page' ? it.title : it.prefix
+    return it.kind === 'page' ? it.title : groupTitle(it)
   }
   return drawn
     .sort(

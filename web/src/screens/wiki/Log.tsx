@@ -11,7 +11,7 @@ import { online } from '../../session.ts'
 import { localizeMessage, T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, useBrain, useFilters, WikiHead } from './common.tsx'
+import { pageHref, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import type { Listing, LogLine } from './data.ts'
 
 const KINDS = ['proposal', 'write', 'direct', 'revert', 'purge'] as const
@@ -77,6 +77,7 @@ export function WikiLog({ slug }: { slug: string }) {
       <WikiHead title={w.logTitle} lead={w.logLead}>
         {lines ? <span class="tag">{w.lines(total)}</span> : null}
       </WikiHead>
+      <WikiNav slug={slug} at="log" />
       <search aria-label={w.filters}>
         <form
           class="filters"

@@ -17,7 +17,7 @@ import {
   waitingLabel,
 } from '../lib/activity.ts'
 import { ago, clientLabel } from '../lib/brains.ts'
-import { sessionLabel } from '../lib/journal.ts'
+import { sessionWhat } from '../lib/journal.ts'
 import { isAddress, pageHref } from '../lib/markdown.ts'
 import { KEEP, type LiveEvent, type Stream } from '../live/stream.ts'
 import { useStream } from '../live/useStream.ts'
@@ -80,7 +80,7 @@ function SessionList({
         <li key={s.id}>
           <p class="list-title">
             <span class={quiet ? 'quiet-dot' : 'live-dot'} aria-hidden="true" />
-            <a href={sessionHref(slug, s.id)}>{sessionLabel(s)}</a>
+            <a href={sessionHref(slug, s.id)}>{sessionWhat(s).title}</a>
           </p>
           <p class="meta wrap">
             {[

@@ -1,0 +1,755 @@
+/* Deciding (spec web-decidir-brain-factory): the tray of changes, one change with its index and its parts, and the bar
+   that keeps the decision at the foot of the screen; and the rows that open the areas of a big wiki. */
+
+/* What sits under a title and before the first block: the title and its sentence go together, and 24px separate them
+   from what follows, the same on every screen. */
+.title-row:has(+ .lead) {
+  margin-bottom: var(--space-1);
+}
+
+.lead {
+  margin-bottom: var(--gap);
+}
+
+.title-row + .lead.purpose {
+  margin-top: 0;
+}
+
+/* Keys are told where there is a keyboard to press them on. */
+@media (pointer: coarse) {
+  .keys-hint {
+    display: none;
+  }
+}
+
+.keys-hint {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* Filters that are a choice of one: quiet words, the chosen one filled. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chips a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-decoration: none;
+}
+
+.chips a:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.chips a[aria-current] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* A count beside a word is a figure, not a pill in a pill. */
+.chips .tag {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tabs + .chips,
+.list-tools {
+  margin-bottom: var(--space-4);
+}
+
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.since {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.since select {
+  width: auto;
+}
+
+/* ── The tray ─────────────────────────────────────────────────────────── */
+
+.tray {
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+/* The number, and what can be done with several, stay in sight while the list goes by. */
+.tray-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-5);
+  background: var(--surface);
+  border-bottom: var(--line) solid var(--border);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+
+.tray-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.tray-all,
+.tray-pick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.tray-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tray-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.tray-list > li:hover {
+  background: color-mix(in srgb, var(--raised) 50%, transparent);
+}
+
+.tray-list > li.chosen {
+  background: var(--raised);
+}
+
+.tray-row {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.tray-row .meta {
+  overflow-wrap: anywhere;
+}
+
+.touched strong {
+  font-weight: 500;
+}
+
+p.touched {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.tray-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+}
+
+/* ── One change ───────────────────────────────────────────────────────── */
+
+.change-screen .title-row {
+  margin-bottom: var(--space-2);
+}
+
+/* What it did, read in one line before anything else. */
+.change-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--gap);
+}
+
+.change-what strong {
+  font-weight: 600;
+}
+
+.change-screen > .agent-review,
+.change-screen > .undone-why {
+  margin-bottom: var(--gap);
+}
+
+.change-parts {
+  display: grid;
+  grid-template-columns: clamp(240px, 24vw, 340px) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.change-parts.alone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.change-side {
+  position: sticky;
+  top: 0;
+}
+
+.index-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 32px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.index-fold > summary .meta {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.part-index {
+  max-height: calc(100dvh - var(--topbar-height) - 190px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-strong) transparent;
+}
+
+.part-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.part-index ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.part-index a {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  text-decoration: none;
+}
+
+.part-index a:hover {
+  background: var(--raised);
+}
+
+.part-index a:focus-visible {
+  outline-offset: -2px;
+}
+
+.part-index a.seen {
+  color: var(--muted);
+}
+
+.index-mark {
+  display: grid;
+  place-items: center;
+  color: var(--positive);
+}
+
+/* Not looked at yet. */
+.index-dot {
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--control-strong);
+  border-radius: 50%;
+}
+
+.index-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How much came and went: figures with their sign, so the colour is not what says it. */
+.part-size {
+  display: inline-flex;
+  gap: 6px;
+  font: 400 13px / 20px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.part-size .plus {
+  color: var(--positive);
+}
+
+.part-size .minus {
+  color: var(--negative);
+}
+
+.change-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: var(--space-2);
+}
+
+.change-list > .keys-hint {
+  margin-top: var(--space-3);
+}
+
+.part-card {
+  min-width: 0;
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  scroll-margin-top: var(--space-2);
+}
+
+/* One block of rows with a line between them, so fifty parts read as a list and not as fifty boxes. */
+.part-card + .part-card {
+  border-top: 0;
+}
+
+.change-list-head + .part-card {
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+
+.part-card:last-of-type {
+  border-bottom-right-radius: var(--radius-card);
+  border-bottom-left-radius: var(--radius-card);
+}
+
+.part-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding-right: var(--space-4);
+}
+
+.part-head h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.part-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.part-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.part-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.part-toggle[aria-expanded="true"] .part-chevron {
+  transform: rotate(90deg);
+}
+
+.part-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.part-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.part-toggle:hover .part-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.part-address {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part-facts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.part-seen {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.part-card.seen .part-title {
+  color: var(--muted);
+}
+
+/* In line with the title of the part, not with its chevron. */
+.part-body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-3) var(--space-5) var(--space-5) 44px;
+  border-top: var(--line) solid var(--rule);
+}
+
+.part-body h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font: 500 var(--fs-small) / var(--lh-small) var(--font-sans);
+}
+
+.part-body .diff-part + .diff-part {
+  margin-top: 0;
+}
+
+.holds {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.holds > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 72ch);
+  gap: var(--space-3);
+}
+
+.holds dt {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+}
+
+.holds dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.new-text-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.new-text-head .linkish {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* The text that comes in lies on the pale green of what a difference adds: all of it is new. */
+.added-text {
+  padding: var(--space-4) var(--space-5);
+  background: color-mix(in srgb, var(--pill-positive-bg) 32%, var(--surface));
+  border-radius: var(--radius-control);
+}
+
+/* The decision, always at hand: opaque, at the foot of the sheet, however long the change is. */
+.decide-bar {
+  position: sticky;
+  /* The sheet's own padding goes under it, so nothing shows between the bar and the edge. */
+  bottom: calc(-1 * var(--pad));
+  z-index: 10;
+  margin: var(--gap) calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--space-3) var(--pad);
+  background: var(--surface);
+  border-top: var(--line) solid var(--border);
+}
+
+.decide-bar .said {
+  margin-bottom: var(--space-2);
+}
+
+.decide-bar .alert {
+  margin-bottom: var(--space-3);
+}
+
+.decide-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.decide-bar-row .hint {
+  flex: 1 1 32ch;
+  max-width: 72ch;
+  margin: 0;
+}
+
+@media (max-width: 1099px) {
+  .change-parts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .change-side {
+    position: static;
+  }
+
+  .part-index {
+    max-height: 260px;
+  }
+}
+
+@media (max-width: 767px) {
+  .tray-head {
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .tray-list > li,
+  .tray-foot {
+    padding: var(--space-3);
+  }
+
+  .part-head {
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    padding: 0 var(--space-3) var(--space-2);
+  }
+
+  .part-head h3 {
+    flex: 1 1 100%;
+  }
+
+  .part-toggle {
+    padding-left: 0;
+  }
+
+  .part-facts {
+    margin-left: 28px;
+  }
+
+  /* Folded, a part is one row: its name and how much changed. The rest comes when it opens. */
+  .part-card:not([data-open]) .part-head {
+    flex-wrap: nowrap;
+    padding-bottom: 0;
+  }
+
+  .part-card:not([data-open]) h3 {
+    flex: 1 1 0;
+  }
+
+  .part-card:not([data-open]) :is(.part-facts .tag, .part-seen, .part-address) {
+    display: none;
+  }
+
+  .part-card:not([data-open]) .part-facts {
+    margin-left: 0;
+  }
+
+  .part-seen {
+    min-height: var(--touch);
+    margin-left: auto;
+  }
+
+  .part-body {
+    padding: var(--space-3);
+  }
+
+  .holds > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .decide-bar-row .hint {
+    display: none;
+  }
+
+  .decide-bar-row > .button {
+    flex: 1 1 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .part-index a,
+  .chips a {
+    min-height: var(--touch);
+  }
+
+  .tray-all,
+  .tray-pick {
+    width: 32px;
+    min-height: var(--touch);
+  }
+}
+
+/* ── A big wiki, by its areas ─────────────────────────────────────────── */
+
+.area-list > li {
+  padding: 0;
+}
+
+.area-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--space-4);
+  min-height: 52px;
+  padding: var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.area-row:hover {
+  background: var(--raised);
+}
+
+.area-name {
+  display: grid;
+  flex: 1 1 24ch;
+  min-width: 0;
+}
+
+.area-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.area-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.area-open {
+  margin-bottom: var(--space-3);
+}
+
+/* ── Reading ──────────────────────────────────────────────────────────── */
+
+/* Metadata a tool wrote at the start of a page: there, folded, and never read as its first title. */
+.front > summary {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.front .code {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  overflow-x: auto;
+  background: var(--raised);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-small);
+}
+
+/* ── The sessions of one run ──────────────────────────────────────────── */
+
+.run-title {
+  font-weight: 500;
+}
+
+.run-group > .list {
+  padding-left: var(--space-5);
+  border-top: 0;
+}
+
+.run-group > .list > li {
+  min-height: 0;
+  padding: var(--space-2) 0;
+}
+
+.run-group > .list > li:last-child {
+  border-bottom: 0;
+}
+
+.group-address {
+  display: block;
+}
+
+/* A long mark in the narrow column of a page wraps instead of leaving it. */
+.page-aside .tag {
+  white-space: normal;
+}
+
+/* The tabs of the wiki over the canvas: in the strip, without a rule of their own. */
+.graph-strip .tabs {
+  flex: none;
+  margin: 0;
+  border-bottom: 0;
+}
+
+/* On a phone the choices stay on one line and slide. */
+@media (max-width: 767px) {
+  .chips {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .chips a {
+    flex: none;
+  }
+}

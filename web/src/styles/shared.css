@@ -1,4 +1,4 @@
-/* shared.css v4 — the tokens rsc-brain and rsc-factory share. The same file lives in both repositories, byte for
+/* shared.css v5 — the tokens rsc-brain and rsc-factory share. The same file lives in both repositories, byte for
    byte: change it in one, copy it (and fonts/ beside it) to the other, and raise the version above.
 
    The look: the app chrome is one tinted L-shaped frame (sidebar and top bar on one ground, no
@@ -55,18 +55,19 @@
 
 :root {
   /* Type. Sans for everything people read; mono for one job: identifiers, keys, code, log lines and the figures
-     in tables. Sentence case everywhere, no tracked capitals. */
+     in tables. Sentence case everywhere, no tracked capitals. What people read is 16px and what goes with it 14px;
+     nothing under 14px but the figure of a badge and the keys of the keyboard. */
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --fs-title: 22px;
-  --fs-section: 16px;
+  --fs-title: 24px;
+  --fs-section: 18px;
   --fs-kpi: 28px;
-  --fs-body: 14px;
-  --fs-small: 12px;
-  --lh-title: 28px;
-  --lh-section: 22px;
-  --lh-body: 20px;
-  --lh-small: 16px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --lh-title: 32px;
+  --lh-section: 26px;
+  --lh-body: 24px;
+  --lh-small: 20px;
 
   /* Space on a 4px base, and the one gap: 24px, horizontally and vertically. */
   --space-1: 4px;
@@ -87,7 +88,7 @@
   --topbar-height: 48px;
   --sheet-inset: 8px;
   --row-height: 48px;
-  --control-height: 32px;
+  --control-height: 36px;
   --touch: 44px;
 
   /* Content has no maximum width below this one. */

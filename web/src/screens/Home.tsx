@@ -184,6 +184,7 @@ function InvitePanel() {
 // A brain's card: its name, its role, what it holds and what waits; the whole card opens the brain.
 function Card({ b }: { b: BrainRow }) {
   const waiting = b.stats.pendingProposals
+  const changes = b.role === 'curator' ? (b.stats.pendingReview ?? 0) : 0
   const when = ago(b.stats.lastActivityAt)
   return (
     <li class={b.status === 'archived' ? 'card archived' : 'card'}>
@@ -195,8 +196,9 @@ function Card({ b }: { b: BrainRow }) {
         {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
       </div>
       <p class="purpose">{b.purpose || <span class="muted">{T.brain.noPurpose}</span>}</p>
-      <p class="meta">{T.home.size(b.stats.pages, b.stats.entries)}</p>
-      <p class={waiting && b.role === 'curator' ? 'review' : 'meta'}>
+      <p class="meta card-size">{T.home.size(b.stats.pages, b.stats.entries)}</p>
+      {/* «Nothing to review» only when nothing is, in either queue. */}
+      <p class={waiting && b.role === 'curator' ? 'review' : 'meta'} hidden={!waiting && changes > 0}>
         {!waiting ? (
           T.home.nothingToReview
         ) : b.role === 'curator' ? (
@@ -208,10 +210,10 @@ function Card({ b }: { b: BrainRow }) {
           T.home.waiting(waiting)
         )}
       </p>
-      {b.role === 'curator' && b.stats.pendingReview ? (
+      {changes ? (
         <p class="review">
           <a class="review-link" href={`/b/${encodeURIComponent(b.slug)}/review-later`}>
-            {T.home.awaitingReview(b.stats.pendingReview)}
+            {T.home.awaitingReview(changes)}
           </a>
         </p>
       ) : null}

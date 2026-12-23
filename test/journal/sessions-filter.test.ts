@@ -17,6 +17,7 @@ type Item = {
   author: { id: string; name: string }
   entries: number
   summary: string | null
+  headline: string | null
 }
 type Listed = {
   items: Item[]
@@ -119,6 +120,7 @@ describe('G12: sessions with filters and fields', { skip: skipPg }, () => {
     assert.equal(step.ref, 'run r_77, step 3')
     assert.equal(step.status, 'closed_no_summary')
     assert.equal(step.summary, null)
+    assert.equal(step.headline, 'Narrated the intro', 'what it did, when nobody summed it up')
     assert.match(r.body.liveFrom, /^\d+$/)
     // Ana's token is named by the program that used it last (its user agent).
     const anas = (r.body.items.find((s) => s.id === ids.open) as Item).client as string

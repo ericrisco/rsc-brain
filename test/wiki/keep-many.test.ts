@@ -107,6 +107,18 @@ describe('keeping many changes at once', { skip: skipPg }, () => {
     assert.deepEqual(await waiting(), [late.change])
   })
 
+  it('the list says when it was read, and «since» keeps only what was made from then on', async () => {
+    const old = await write()
+    w.advance(3_600_000)
+    const since = now()
+    await write()
+    const list = await w.callWeb(coraWeb, 'GET', '/v1/brains/many/wiki/changes')
+    assert.equal(list.body.asOf, now())
+    const r = await keep({ until: list.body.asOf, since })
+    assert.deepEqual(r.body, { kept: 1, left: 0 })
+    assert.deepEqual(await waiting(), [old.change])
+  })
+
   it('what was undone or kept meanwhile neither counts nor fails', async () => {
     const [a, b, c] = [await write(), await write(), await write()]
     assert.equal((await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${a.change}/undo`, {})).status, 200)

@@ -50,10 +50,8 @@ body {
 
 .topbar {
   grid-row: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 548px) minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: var(--space-4);
   height: var(--topbar-height);
   padding: 0 var(--sheet-inset) 0 var(--space-2);
   background: var(--ground);
@@ -97,42 +95,6 @@ body {
 .where [aria-current] {
   color: var(--text);
   font-weight: 500;
-}
-
-.topbar-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: var(--control-height);
-  padding: 0 var(--space-2) 0 var(--space-3);
-  background: var(--surface);
-  color: var(--muted);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-control);
-  font: inherit;
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.topbar-search:hover {
-  border-color: var(--control-strong);
-}
-
-.topbar-search-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topbar-search kbd {
-  flex: none;
-  min-width: 0;
-  padding: 0 6px;
-  line-height: 18px;
 }
 
 /* ── The rail ─────────────────────────────────────────────────────────── */
@@ -272,7 +234,7 @@ body {
 .rail kbd.rail-end {
   min-width: 0;
   padding: 0 5px;
-  font-size: 11px;
+  font-size: var(--fs-small);
   line-height: 18px;
 }
 
@@ -280,13 +242,13 @@ body {
 .rail-badge {
   flex: none;
   min-width: 20px;
-  height: 18px;
-  padding: 0 5px;
+  height: 20px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--pill-neutral-bg);
   color: var(--pill-neutral-ink);
   box-shadow: inset 0 0 0 var(--line) var(--pill-line);
-  font: 500 11px / 18px var(--font-sans);
+  font: 500 13px / 20px var(--font-sans);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -311,13 +273,13 @@ body {
   background: var(--surface);
   box-shadow: inset 0 0 0 var(--line) var(--border);
   color: var(--text);
-  font: 600 12px / 1 var(--font-sans);
+  font: 600 var(--fs-small) / 1 var(--font-sans);
 }
 
 .brain-avatar.small {
   width: 22px;
   height: 22px;
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 
 .switcher-button .rail-label {
@@ -350,7 +312,7 @@ body {
   background: var(--surface);
   box-shadow: inset 0 0 0 var(--line) var(--border);
   color: var(--text);
-  font: 600 11px / 1 var(--font-sans);
+  font: 600 var(--fs-small) / 1 var(--font-sans);
 }
 
 .account {
@@ -462,7 +424,7 @@ body {
   display: block;
   margin-bottom: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 .language-picker-options {
@@ -476,7 +438,7 @@ body {
   min-height: 32px;
   padding: 0 6px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 .language-picker--menu .language-picker-options button[aria-pressed="true"] {
@@ -522,13 +484,6 @@ body {
   font-weight: 600;
 }
 
-/* The search lives in the top bar; the rail's own button is the phone's. */
-@media (min-width: 768px) {
-  .rail .rail-item.only-narrow {
-    display: none;
-  }
-}
-
 /* ── Folded: icons, and their names as tooltips ───────────────────────── */
 
 @media (min-width: 768px) {
@@ -565,7 +520,7 @@ body {
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
-    font-size: 11px;
+    font-size: var(--fs-small);
     line-height: 16px;
   }
 
@@ -644,10 +599,6 @@ body {
 
   .frame[data-rail="open"] .rail {
     box-shadow: var(--shadow-float);
-  }
-
-  .topbar {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
   }
 }
 

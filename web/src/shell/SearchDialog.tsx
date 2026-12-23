@@ -396,8 +396,13 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                             )}
                           </span>
                           <span class="why">
-                            <span class="sr-only">{s.why}: </span>
-                            <span class={`tag why-${h.why}`}>{h.reason}</span>
+                            {/* A search by words alone says so once, above the results. */}
+                            {meaning === null && h.why === 'words' ? null : (
+                              <>
+                                <span class="sr-only">{s.why}: </span>
+                                <span class={`tag why-${h.why}`}>{h.reason}</span>
+                              </>
+                            )}
                             {s.states[h.state] ? <span class="tag warn">{s.states[h.state]}</span> : null}
                             <ReviewTag page={h} />
                           </span>

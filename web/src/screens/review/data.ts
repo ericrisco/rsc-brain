@@ -31,11 +31,15 @@ export type Change = {
     at: string
   } | null
 }
-export type ChangePage = { items: Change[]; total: number; next: string | null }
+// `asOf`: when the list was read; keeping all of it means what was there then (older servers do not say it).
+export type ChangePage = { items: Change[]; total: number; next: string | null; asOf?: string }
+export type KeptMany = { kept: number; left: number }
 export type Part = {
   part: number
   op: string | null
   address: string
+  // Its title once the change was made (older servers do not say it; null when purged).
+  title?: string | null
   revisionBefore: number | null
   revisionAfter: number
   created: boolean
