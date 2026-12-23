@@ -765,3 +765,53 @@ p.touched {
 .one-line {
   color: var(--muted);
 }
+
+/* The sentence under the title of a section, and what comes after it, as under the title of a page. */
+.section-title + .muted {
+  margin-bottom: var(--space-4);
+}
+
+section + section:has(> .section-title) {
+  margin-top: var(--space-8);
+}
+
+/* Folded, the side bar has no room for the figure: a dot says that something waits, and the entry says how much. */
+@media (min-width: 768px) {
+  .frame[data-rail="folded"] .rail .rail-badge {
+    top: 5px;
+    right: 9px;
+    width: 8px;
+    min-width: 0;
+    height: 8px;
+    padding: 0;
+    overflow: hidden;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--ground);
+    color: transparent;
+  }
+}
+
+/* A phone has room for the title of a card and its figure, not for the sentence between them. */
+@media (max-width: 767px) {
+  .card > .sec-head .sec-about {
+    display: none;
+  }
+}
+
+/* The weeks shown and what they cover, on one line. */
+.memory-controls .field-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.memory-controls select {
+  width: auto;
+}
+
+/* The reason of a line of the log goes with its line. */
+.log .why {
+  margin-top: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
