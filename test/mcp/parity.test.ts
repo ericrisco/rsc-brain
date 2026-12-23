@@ -98,6 +98,8 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
     twin[name] = { mcp: await make('mcp'), api: await make('api') }
   }
   let sourceId = ''
+  // A session the reads of mem_context, mem_get and brain_page are attributed to (spec learning-memory C1).
+  let readSession = ''
   const opOn = (address: string) => ({
     op: 'create',
     address,
@@ -123,8 +125,8 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       api: () => ['POST', '/v1/resolve', { repos: ['https://github.com/risco/parity'] }],
     },
     mem_context: {
-      args: () => ({ brain: 'par', task: 'retention', max: 8000 }),
-      api: () => ['GET', '/v1/brains/par/context?task=retention&max=8000'],
+      args: () => ({ brain: 'par', task: 'retention', max: 8000, session: readSession }),
+      api: () => ['GET', `/v1/brains/par/context?task=retention&max=8000&session=${readSession}`],
     },
     mem_session_start: {
       args: () => ({ brain: 'par', purpose: 'Parity', ref: 'ticket 7' }),
@@ -138,11 +140,12 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         title: 'Saved',
         content: 'Both ways.',
         requestKey: 'k-1',
+        used: [],
       }),
       api: () => [
         'POST',
         '/v1/brains/par/entries',
-        { type: 'decision', title: 'Saved', content: 'Both ways.', requestKey: 'k-1' },
+        { type: 'decision', title: 'Saved', content: 'Both ways.', requestKey: 'k-1', used: [] },
       ],
     },
     mem_update: {
@@ -166,11 +169,34 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       api: (s) => ['POST', `/v1/entries/${t('forget', s)}/forget`, { reason: 'Wrong.' }],
     },
     mem_session_summary: {
-      args: (s) => ({ session: t('summary', s), content: 'Goal, done, pending.' }),
-      api: (s) => ['POST', `/v1/sessions/${t('summary', s)}/summary`, { content: 'Goal, done, pending.' }],
+      args: (s) => ({
+        session: t('summary', s),
+        content: 'Goal, done, pending.',
+        learnings: [{ title: 'Hooks first', content: `Open with the hook, ${s}side.` }],
+        used: [],
+        misleading: [],
+      }),
+      api: (s) => [
+        'POST',
+        `/v1/sessions/${t('summary', s)}/summary`,
+        {
+          content: 'Goal, done, pending.',
+          learnings: [{ title: 'Hooks first', content: `Open with the hook, ${s}side.` }],
+          used: [],
+          misleading: [],
+        },
+      ],
       drop: (r) => {
         delete (r.receipt as Json).similar
       },
+    },
+    mem_rate: {
+      args: (s) => ({ brain: 'par', session: t('rateSession', s), item: t('rated', s), verdict: 'useful' }),
+      api: (s) => [
+        'POST',
+        '/v1/brains/par/ratings',
+        { session: t('rateSession', s), item: t('rated', s), verdict: 'useful' },
+      ],
     },
     mem_session_end: {
       args: (s) => ({ session: t('end', s) }),
@@ -181,16 +207,16 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       api: () => ['GET', '/v1/search?q=retention&brains=par&in=both&limit=5&neighbours=true'],
     },
     mem_get: {
-      args: () => ({ id: sourceId, history: true }),
-      api: () => ['GET', `/v1/entries/${sourceId}?history=1`],
+      args: () => ({ id: sourceId, history: true, session: readSession }),
+      api: () => ['GET', `/v1/entries/${sourceId}?history=1&session=${readSession}`],
     },
     mem_timeline: {
       args: () => ({ id: sourceId, n: 3 }),
       api: () => ['GET', `/v1/entries/${sourceId}/around?n=3`],
     },
     brain_page: {
-      args: () => ({ brain: 'par', address: 'audience/retention' }),
-      api: () => ['GET', '/v1/brains/par/pages/audience/retention'],
+      args: () => ({ brain: 'par', address: 'audience/retention', session: readSession }),
+      api: () => ['GET', `/v1/brains/par/pages/audience/retention?session=${readSession}`],
     },
     brain_neighbors: {
       args: () => ({ brain: 'par', address: 'audience/retention', hops: 2, direction: 'both' }),
@@ -321,6 +347,19 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
     await twins('forget', (s) => entry(`Forget ${s}side`))
     await twins('summary', () => session())
     await twins('end', () => session())
+    // Rating (spec learning-memory C5): an entry per side written before any session of the twins is open (a write
+    // lands in the key's open session), then a session per side that is shown it.
+    await twins('rated', (s) => entry(`Rated ${s}side`))
+    await twins('rateSession', () => session())
+    for (const side of ['mcp', 'api'] as const) {
+      const r = await w.call(
+        eric.key,
+        'GET',
+        `/v1/entries/${t('rated', side)}?session=${t('rateSession', side)}`,
+      )
+      assert.equal(r.status, 200, r.text)
+    }
+    readSession = await session()
     const mode = (writeMode: string) => w.callWeb(web, 'PUT', '/v1/brains/par/wiki/settings', { writeMode })
     assert.equal((await mode('ask_first')).status, 200)
     await twins('withdraw', (s) => proposal(s))

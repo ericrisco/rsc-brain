@@ -218,6 +218,7 @@ export const recallRoutes: Route[] = [
           agent: q(r.query.get('agent')),
           max,
           ref: q(r.query.get('ref')),
+          session: q(r.query.get('session')),
         }),
       ),
     }

@@ -6,6 +6,7 @@
 // here every kind must be done at least once, so it is known to have run.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { recount } from '../../src/domain/evidence.ts'
 import { embedPending } from '../../src/domain/meaning.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { foldTrail } from '../../src/domain/trail.ts'
@@ -100,8 +101,25 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
         ).receipt as Json
       ).entryId,
     )
-  const session = async () =>
-    String((good(await post(key('hermes'), '/v1/brains/ar/sessions', { purpose: 'S' })).session as Json).id)
+  const session = async (by = 'hermes') =>
+    String((good(await post(key(by), '/v1/brains/ar/sessions', { purpose: 'S' })).session as Json).id)
+
+  // Pages and entries that several of them count on, or write, at the same time.
+  const hot = {
+    revision: 1,
+    pages: [] as { id: string; address: string }[],
+    entries: [] as { id: string; title: string }[],
+  }
+  // What was purged, and the words it had.
+  const gone: { id: string; title: string }[] = []
+  // A session of Mia that was shown all of it, just now: the sweep folds what is older.
+  const using = async (send: (o: { session: string; ids: string[] }) => Promise<Call>) => {
+    const s = await session('mia')
+    for (const e of hot.entries) good(await w.call(key('mia'), 'GET', `/v1/entries/${e.id}?session=${s}`))
+    for (const p of hot.pages)
+      good(await w.call(key('mia'), 'GET', `/v1/brains/ar/pages/${p.address}?session=${s}`))
+    return send({ session: s, ids: [...hot.pages, ...hot.entries].map((x) => x.id) })
+  }
 
   // What is decided on what was read is read again when a purge came between, as an agent or a person does.
   const readAndSend = async (read: () => Promise<Call>, send: (fingerprint: unknown) => Promise<Call>) => {
@@ -289,6 +307,109 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
       make: async () => () =>
         post(key('rita'), '/v1/brains/ar/entries', { type: 'learning', title: 'E', content: 'C.' }),
     },
+    // What a session used and what misled it (spec learning-memory C2): the counts of several pages and entries at once,
+    // the same ones for all of these, while the wiki writes them and one of them is purged.
+    'save an entry that says what was used': {
+      make: async () => () =>
+        using(({ session, ids }) =>
+          post(key('mia'), '/v1/brains/ar/entries', {
+            type: 'learning',
+            title: fresh('Entry'),
+            content: 'Learnt.',
+            sessionId: session,
+            used: shuffled(ids),
+          }),
+        ),
+    },
+    'close a session with its lists': {
+      make: async () => () =>
+        using(({ session, ids }) => {
+          const [bad, ...used] = shuffled(ids)
+          return post(key('mia'), `/v1/sessions/${session}/summary`, {
+            content: 'Done.',
+            used,
+            misleading: [{ id: bad, note: 'It is old.' }],
+            learnings: shuffled(hot.entries).map((e) => ({ type: 'fact', title: e.title, content: 'Hot.' })),
+          })
+        }),
+    },
+    'close a session that used nothing': {
+      make: async () => () =>
+        using(({ session }) =>
+          post(key('mia'), `/v1/sessions/${session}/summary`, { content: 'Done.', used: [] }),
+        ),
+    },
+    rate: {
+      make: async () => () =>
+        using(({ session, ids }) =>
+          post(key('mia'), '/v1/brains/ar/ratings', { item: ids[0], verdict: 'useful', session }),
+        ),
+    },
+    'rate, a reader': {
+      refused: true,
+      make: async () => () =>
+        post(key('rita'), '/v1/brains/ar/ratings', { item: hot.entries[0]?.id, verdict: 'useful' }),
+    },
+    'repeat an entry': {
+      make: async () => () =>
+        post(key('hermes'), '/v1/brains/ar/entries', {
+          type: 'fact',
+          title: hot.entries[n % hot.entries.length]?.title,
+          content: 'Hot.',
+        }),
+    },
+    'write the pages that are being counted on': {
+      make: async () => async () => {
+        const r = await post(key('hermes'), '/v1/brains/ar/wiki/write', {
+          title: 'W',
+          ops: shuffled(hot.pages).map((p) => ({
+            ...edit(p.address, hot.revision, `Again, ${n}.`),
+            sources: shuffled(hot.entries).map((e) => ({ entryId: e.id })),
+          })),
+        })
+        if (r.status < 300) hot.revision += 1
+        return r
+      },
+    },
+    'purge an entry that is being counted on': {
+      make: async () => {
+        const title = fresh('Known')
+        const id = await entry({ type: 'fact', title, content: 'Hot.' })
+        const page = hot.pages[0] as { id: string; address: string }
+        const s = await Promise.all([session('noa'), session('noa'), session('noa')])
+        for (const x of s) {
+          good(await w.call(key('noa'), 'GET', `/v1/entries/${id}?session=${x}`))
+          good(await w.call(key('noa'), 'GET', `/v1/brains/ar/pages/${page.address}?session=${x}`))
+        }
+        const note = `It said "${title}".`
+        gone.push({ id, title })
+        return together(
+          () => web(bossWeb, 'POST', `/v1/entries/${id}/purge`, { reason: 'Personal data.' }),
+          () =>
+            post(key('noa'), '/v1/brains/ar/entries', {
+              type: 'learning',
+              title: fresh('Entry'),
+              content: 'Learnt.',
+              sessionId: s[0],
+              used: [id, page.id],
+            }),
+          () =>
+            post(key('noa'), `/v1/sessions/${s[1]}/summary`, {
+              content: 'Done.',
+              used: [page.id],
+              misleading: [{ id, note }],
+            }),
+          () =>
+            post(key('noa'), '/v1/brains/ar/ratings', {
+              item: page.id,
+              verdict: 'misleading',
+              note,
+              session: s[2],
+            }),
+          () => post(key('hermes'), '/v1/brains/ar/entries', { type: 'fact', title, content: 'Hot.' }),
+        )
+      },
+    },
     'edit an entry': {
       make: async () => {
         const id = await entry()
@@ -380,11 +501,15 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
     who.cora = await w.person('Cora')
     who.cole = await w.person('Cole')
     who.rita = await w.person('Rita')
+    who.mia = await w.person('Mia')
+    who.noa = await w.person('Noa')
     who.boss = await w.person('Bruna', { isAdmin: true })
     who.hermes = await w.service('Hermes')
     good(await post(key('cora'), '/v1/brains', { slug: 'ar', purpose: 'Everything at once.' }))
     await w.member('ar', who.cole.id, 'contributor')
     await w.member('ar', who.hermes.id, 'contributor')
+    await w.member('ar', who.mia.id, 'contributor')
+    await w.member('ar', who.noa.id, 'contributor')
     await w.member('ar', who.rita.id, 'reader')
     coraWeb = await w.web(who.cora.id)
     coleWeb = await w.web(who.cole.id)
@@ -394,6 +519,18 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
     ])
     good(await web(coraWeb, 'PUT', `/v1/brains/ar/wiki/writers/${k?.id}`))
     good(await web(bossWeb, 'PUT', '/v1/admin/meaning', { provider: 'test', accept: true }))
+    for (const i of [1, 2, 3, 4]) {
+      const title = `Hot ${i}`
+      const r = good(
+        await post(key('cora'), '/v1/brains/ar/entries', { type: 'fact', title, content: 'Hot.' }),
+      )
+      hot.entries.push({ id: String((r.receipt as Json).entryId), title })
+      const address = `hot/${i}`
+      const p = good(
+        await web(coraWeb, 'POST', '/v1/brains/ar/wiki/changes', { ...create(address), sources: [] }),
+      )
+      hot.pages.push({ id: (p.page as { page: { id: string } }).page.id, address })
+    }
   })
   after(async () => w.close())
 
@@ -456,5 +593,20 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
       'each kind was done at least once',
     )
     assert.ok(swept > 0, 'vectors were stored meanwhile')
+    // Every count is that of its register, and nothing is left of what was purged: no line, no note that quotes it.
+    assert.deepEqual(await recount(w.db), [])
+    const facts = await w.db.one("SELECT count(*)::int AS n FROM evidence WHERE item_kind = 'page'")
+    assert.ok(Number(facts?.n) > 0, 'pages were counted on')
+    assert.equal(gone.length, ROUNDS)
+    for (const { id, title } of gone) {
+      for (const t of ['evidence', 'evidence_slots', 'evidence_guards', 'session_marks', 'session_items'])
+        assert.equal(
+          (await w.db.one(`SELECT count(*)::int AS n FROM ${t} WHERE item_id = $1`, [id]))?.n,
+          0,
+          `${t} of ${id}`,
+        )
+      const quoted = await w.db.query('SELECT 1 FROM evidence WHERE note LIKE $1', [`%"${title}"%`])
+      assert.equal(quoted.length, 0, `a note that quotes ${title}`)
+    }
   })
 })

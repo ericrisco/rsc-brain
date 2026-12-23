@@ -24,6 +24,7 @@ import { JournalEntry } from './screens/journal/Entry.tsx'
 import { JournalConflicts, JournalForgotten, JournalToReview } from './screens/journal/Lists.tsx'
 import { JournalSession } from './screens/journal/Session.tsx'
 import { JournalSessions } from './screens/journal/Sessions.tsx'
+import { MemoryHealthScreen } from './screens/MemoryHealth.tsx'
 import { NotFound } from './screens/NotFound.tsx'
 import { People } from './screens/People.tsx'
 import { Profile } from './screens/Profile.tsx'
@@ -140,6 +141,9 @@ function ActivityPage({ slug }: { slug?: string }) {
 function HealthPage({ slug }: { slug?: string }) {
   return <HealthScreen key={slug} slug={slug ?? ''} />
 }
+function MemoryPage({ slug }: { slug?: string }) {
+  return <MemoryHealthScreen key={slug} slug={slug ?? ''} />
+}
 function SettingsPage({ slug }: { slug?: string }) {
   return <BrainSettings key={slug} slug={slug ?? ''} tab="members" />
 }
@@ -236,6 +240,7 @@ function SignedIn() {
           <Route path="/b/:slug/journal/about" component={AboutPage} />
           <Route path="/b/:slug/activity" component={ActivityPage} />
           <Route path="/b/:slug/health" component={HealthPage} />
+          <Route path="/b/:slug/memory" component={MemoryPage} />
           <Route path="/b/:slug/settings" component={SettingsPage} />
           <Route path="/b/:slug/settings/agents" component={SettingsAgentsPage} />
           <Route path="/b/:slug/settings/memory" component={SettingsMemoryPage} />

@@ -6,9 +6,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
+import type { Pool } from '../../src/db/db.ts'
 import { markAgentReviewed } from '../../src/domain/wiki/agent-reviews.ts'
+import { getChange } from '../../src/domain/wiki/changes.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { outside, skipPg } from '../helpers/pg.ts'
+import { principalOfKey } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
@@ -923,6 +926,27 @@ describe('a key keeps a change of «Review later» (spec rsc-brain-agent-review)
       const [kept, revoked] = (await both) as [Call, Call]
       assert.equal(kept.status, 200, kept.text)
       assert.ok(revoked.status < 300, revoked.text)
+    })
+
+    it('a page edited while the change is read, after its words: keeping with what was read is refused', async () => {
+      const a = fresh()
+      const id = await propose(cole.key, [create(a)])
+      let edits = 0
+      const db: Pool = {
+        ...w.db,
+        query: (async (sql: string, params?: unknown[]) => {
+          const rows = await w.db.query(sql, params)
+          // The words of the parts have just been read: another key writes in the page before the rest is.
+          if (/FROM page_revisions WHERE page_id = \$1 AND revision = ANY/.test(sql) && edits++ === 0)
+            await propose(factory.key, [edit(a, 1, 'Written meanwhile.')])
+          return rows
+        }) as Pool['query'],
+      }
+      const seen = await getChange({ db, clock: w.clock, who: await principalOfKey(w, hermes.key) }, id)
+      assert.equal(edits, 1)
+      assert.ok(!JSON.stringify(seen.parts).includes('Written meanwhile.'))
+      const r = await send(hermes.key, id, { fingerprint: seen.fingerprint, reason: 'Right.' })
+      await refused(r, 409, 'change_changed', id)
     })
 
     it('a keep and taking the permission back: kept before it, or refused after it; never after', async () => {

@@ -3,7 +3,15 @@
 import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
 import { brainWith, type Ctx, inBrain } from './context.ts'
-import { type Byline, bylines, ENTRY_TYPES, type Entry, entryOf, withByline } from './entries.ts'
+import {
+  type Byline,
+  bylines,
+  declarationsFor,
+  ENTRY_TYPES,
+  type Entry,
+  entryOf,
+  withByline,
+} from './entries.ts'
 import { lastSeq } from './events.ts'
 import { inConflict } from './relations.ts'
 import { closeIdle, dayText, type Session, sessionOf } from './sessions.ts'
@@ -215,7 +223,7 @@ export async function listEntries(
   slug: string,
   f: EntryFilter,
 ): Promise<Page<Entry & { conflict: boolean }>> {
-  const { brain } = await inBrain(ctx, { slug })
+  const { brain, role } = await inBrain(ctx, { slug })
   const where = ['brain_id = $1', "state = 'active'"]
   const params: unknown[] = [brain.id]
   const add = (sql: string, v: unknown) => {
@@ -259,7 +267,8 @@ export async function listEntries(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
-  let items = page.map(entryOf)
+  const declared = await declarationsFor(ctx.db, page, role, ctx.who)
+  let items = page.map((r) => ({ ...entryOf(r), ...declared.get(String(r.id)) }))
   if (f.ref !== undefined && items.length > 0) {
     // Filtered by a job's reference, each entry shows what that job wrote (its last revision there),
     // not what someone added afterwards; `revision` says which one it is.

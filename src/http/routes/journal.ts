@@ -3,6 +3,7 @@ import {
   addCorrection,
   type EntryInput,
   getEntry,
+  type Lesson,
   LIMITS,
   relayCorrection,
   saveEntry,
@@ -10,6 +11,7 @@ import {
   summarizeSession,
 } from '../../domain/entries.ts'
 import { limitOf, listEntries, listSessions, sessionView } from '../../domain/listing.ts'
+import { rate, type Verdict } from '../../domain/rate.ts'
 import { endSession, openSession, openSessionsOfKey } from '../../domain/sessions.ts'
 import { compact, day, flag, type Obj, obj, reqStr, str, strList, upTo } from '../input.ts'
 import { type Route, route } from '../router.ts'
@@ -28,10 +30,52 @@ function entryFields(b: Obj) {
     expiresAt: str(b, 'expiresAt', { max: 40 }),
     sessionId: str(b, 'sessionId', { max: 40 }),
     requestKey: str(b, 'requestKey'),
+    used: strList(b, 'used', { maxItems: 100, maxLen: 40 }),
   })
 }
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
+
+// The lessons of a close (spec learning-memory B3): up to 20, each an object with a title and content.
+function lessonsOf(b: Obj): Lesson[] | undefined {
+  const v = b.learnings
+  if (v === undefined || v === null) return undefined
+  if (
+    !Array.isArray(v) ||
+    v.length > 20 ||
+    v.some((x) => typeof x !== 'object' || x === null || Array.isArray(x))
+  )
+    throw invalid('"learnings" is a list of up to 20 lessons.', 'Send [{"title": "…", "content": "…"}].')
+  return v.map((x) => {
+    const o = x as Obj
+    return compact({
+      type: str(o, 'type', { max: 40 }),
+      title: typeof o.title === 'string' ? o.title : '',
+      content: typeof o.content === 'string' ? o.content : '',
+      appliesTo: str(o, 'appliesTo'),
+      tags: strList(o, 'tags'),
+    }) as Lesson
+  })
+}
+
+// What misled the session: up to 100 items, each with the note that says why (a missing note is rejected item by item).
+function misleadingOf(b: Obj): { id: string; note?: string }[] | undefined {
+  const v = b.misleading
+  if (v === undefined || v === null) return undefined
+  if (
+    !Array.isArray(v) ||
+    v.length > 100 ||
+    v.some((x) => typeof x !== 'object' || x === null || typeof (x as Obj).id !== 'string')
+  )
+    throw invalid(
+      '"misleading" is a list of {"id", "note"}.',
+      'Send [{"id": "ent_…", "note": "why it misled"}].',
+    )
+  return v.map((x) => {
+    const o = x as Obj
+    return compact({ id: String(o.id).slice(0, 40), note: str(o, 'note', { max: 2000 }) })
+  })
+}
 
 export const journalRoutes: Route[] = [
   route('POST /v1/brains/:slug/sessions', async (r) => {
@@ -39,7 +83,12 @@ export const journalRoutes: Route[] = [
     const s = await openSession(
       ctxOf(r),
       r.params.slug as string,
-      compact({ purpose: str(b, 'purpose'), ref: str(b, 'ref'), forKey: str(b, 'forKey', { max: 40 }) }),
+      compact({
+        purpose: str(b, 'purpose'),
+        ref: str(b, 'ref'),
+        forKey: str(b, 'forKey', { max: 40 }),
+        work: str(b, 'work', { max: 20 }),
+      }),
     )
     return { status: 201, body: { session: s } }
   }),
@@ -82,12 +131,36 @@ export const journalRoutes: Route[] = [
   route('GET /v1/me/sessions', async (r) => ({ body: { items: await openSessionsOfKey(ctxOf(r)) } })),
   route('POST /v1/sessions/:id/summary', async (r) => {
     const b = obj(r.body)
-    const receipt = await summarizeSession(
+    const { closed, ...receipt } = await summarizeSession(
       ctxOf(r),
       r.params.id as string,
-      compact({ title: str(b, 'title'), content: reqStr(b, 'content'), requestKey: str(b, 'requestKey') }),
+      compact({
+        title: str(b, 'title'),
+        content: reqStr(b, 'content'),
+        requestKey: str(b, 'requestKey'),
+        learnings: lessonsOf(b),
+        used: strList(b, 'used', { maxItems: 100, maxLen: 40 }),
+        misleading: misleadingOf(b),
+      }),
     )
-    return { status: 201, body: { receipt } }
+    // The receipt of the summary stays where it was; «closed» is added (spec learning-memory B3, R3).
+    return { status: 201, body: { receipt, ...(closed ? { closed } : {}) } }
+  }),
+  // Rate a shown item useful or misleading (spec learning-memory C5, R4).
+  route('POST /v1/brains/:slug/ratings', async (r) => {
+    const b = obj(r.body)
+    const rated = await rate(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        item: reqStr(b, 'item', 40),
+        verdict: reqStr(b, 'verdict', 20) as Verdict,
+        note: str(b, 'note', { max: 2000 }),
+        session: str(b, 'session', { max: 40 }),
+        requestKey: str(b, 'requestKey'),
+      }) as { item: string; verdict: Verdict },
+    )
+    return { status: 201, body: rated }
   }),
   route('POST /v1/sessions/:id/end', async (r) => ({
     body: { session: await endSession(ctxOf(r), r.params.id as string) },
@@ -134,7 +207,11 @@ export const journalRoutes: Route[] = [
     maintenance: 'reads',
   },
   route('GET /v1/entries/:id', async (r) => ({
-    body: await getEntry(ctxOf(r), r.params.id as string, { history: r.query.get('history') === '1' }),
+    body: await getEntry(
+      ctxOf(r),
+      r.params.id as string,
+      compact({ history: r.query.get('history') === '1', session: q(r.query.get('session')) }),
+    ),
   })),
   route('GET /v1/brains/:slug/entries', async (r) => ({
     body: await listEntries(

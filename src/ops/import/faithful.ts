@@ -16,6 +16,7 @@ import { UnzipError } from '../../core/unzip.ts'
 import type { Db } from '../../db/db.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
+import { nearHash } from '../../domain/near.ts'
 import { isAddress } from '../../domain/wiki/model.ts'
 import { FAITHFUL_FORMAT, FAITHFUL_VERSION } from '../export/faithful.ts'
 import { addressOf, redactText } from './markdown.ts'
@@ -82,11 +83,12 @@ export const FILES: Record<string, Spec> = {
   entry_revisions: {
     table: 'entry_revisions',
     columns:
-      'entry_id revision type title content applies_to tags refs author on_behalf stamped_ref created_at'.split(
+      'entry_id revision type title content applies_to tags refs author on_behalf stamped_ref created_at session_id'.split(
         ' ',
       ),
     people: people('author_id', 'on_behalf_id'),
-    refs: { entry_id: 'entry' },
+    // The session of a revision, from spec learning-memory tranche 2 on (older exports have none).
+    refs: { entry_id: 'entry', session_id: 'session' },
   },
   relations: {
     table: 'relations',
@@ -605,6 +607,9 @@ export async function writeFaithful(
           row.agent_reviewed_key = authorName(by.service ?? String(row.agent_reviewed_key ?? ''))
         }
       }
+      // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
+      // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
+      if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
       if (name === 'sessions' && row.status === 'open') {
         row.status = 'closed'
         row.closed_at = row.last_activity_at ?? o.now

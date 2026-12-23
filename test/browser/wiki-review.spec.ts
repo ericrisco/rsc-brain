@@ -105,6 +105,77 @@ test.describe('sources in the editor', () => {
   })
 })
 
+test.describe('the keys of a list, and those of the form', () => {
+  test('passing with Tab through the empty field of the sources adds none', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(EDIT)
+    const sources = page.getByRole('group', { name: 'Sources' })
+    const field = sources.getByLabel('Journal entry')
+    await expect(sources.getByRole('listitem').first()).toBeVisible()
+    const had = await sources.getByRole('listitem').count()
+    await sources.getByRole('button', { name: 'Remove The hook goes first' }).click()
+    await expect(sources.getByRole('listitem')).toHaveCount(had - 1)
+    await field.focus()
+    await expect(
+      page.getByRole('listbox', { name: 'Journal entries' }).getByRole('option').first(),
+    ).toBeVisible()
+    await field.press('Tab')
+    await expect(sources.getByLabel('Or a link')).toBeFocused()
+    await expect(sources.getByRole('listitem')).toHaveCount(had - 1)
+    // One chosen with the arrows is added, with nothing written.
+    await field.focus()
+    await expect(
+      page.getByRole('listbox', { name: 'Journal entries' }).getByRole('option').first(),
+    ).toBeVisible()
+    await field.press('ArrowDown')
+    await field.press('ArrowDown')
+    await expect(page.locator('.suggest [aria-selected="true"]')).toContainText('The hook goes first')
+    await field.press('Tab')
+    await expect(sources.getByRole('listitem')).toHaveCount(had)
+  })
+
+  for (const keys of ['Control+Enter', 'Meta+Enter'])
+    test(`${keys} saves the page with the list answered, and takes nothing of it`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in')
+      await page.goto(EDIT)
+      await body(page).fill('Changed [[pro')
+      await expect(page.locator('.suggest [aria-selected="true"]')).toBeVisible()
+      const written = page.waitForRequest((r) => r.method() !== 'GET')
+      await body(page).press(keys)
+      expect((await written).postData()).toContain('Changed [[pro"')
+    })
+
+  test('a search that fails gives Enter back to the field, and ⌘ Enter saves', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(EDIT)
+    await page.route('**/v1/brains/growth/wiki/pages?q=pro*', (route) => route.abort())
+    const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('q=pro'))
+    await body(page).fill('Changed [[pro')
+    await failed
+    await expect(page.getByText('No page with those words.').or(page.locator('.suggest .meta'))).toBeVisible()
+    await body(page).press('Enter')
+    await expect(body(page)).toHaveValue('Changed [[pro\n')
+    // While the answer does not come, ⌘ Enter is the form's as Ctrl+Enter is.
+    await page.route('**/v1/brains/growth/wiki/pages?q=gro*', () => {})
+    await body(page).fill('Changed [[gro')
+    const written = page.waitForRequest((r) => r.method() !== 'GET')
+    await body(page).press('Meta+Enter')
+    await written
+  })
+})
+
 test.describe('one Save for the whole page (M1)', () => {
   test('a status chosen, then ⌘ Enter in the body: saved with the rest', async ({
     page,

@@ -211,8 +211,39 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
     }
   })
 
-  // Comparing two lists inside a row reads no other row, so this one goes by the clock, as reading an import does
-  // (test/ops/import-growth.test.ts): a square takes sixty-four times, and more than thirty-two is refused.
+  // Comparing two lists inside a row reads no other row, so here the steps of the plan are counted: every row each part of
+  // it gives or refuses, times the elements of the lists its conditions compare a list of that row with (one with one, as PostgreSQL does).
+  type Plan = Record<string, unknown> & { Plans?: Plan[] }
+  const planSteps = (p: Plan): number => {
+    const num = (k: string) => Number(p[k] ?? 0)
+    const rows =
+      (num('Actual Rows') + num('Rows Removed by Filter') + num('Rows Removed by Join Filter')) *
+      num('Actual Loops')
+    const conditions = Object.entries(p)
+      .filter(([k]) => /(?:Filter|Cond)$/.test(k))
+      .map(([, v]) => String(v))
+    const listed = [...conditions.join(' ').matchAll(/(?:<@|@>|&&) '\{([^']*)\}'::/g)].reduce(
+      (sum, m) => sum + (m[1] ?? '').split(',').length,
+      0,
+    )
+    return rows * Math.max(1, listed) + (p.Plans ?? []).reduce((sum, x) => sum + planSteps(x), 0)
+  }
+  const stepsOfPlans = async (work: (db: Db) => Promise<unknown>) => {
+    let n = 0
+    await w.db.tx(async (tx) => {
+      const query = async (sql: string, params?: readonly unknown[]) => {
+        const [r] = await tx.query<{ 'QUERY PLAN': [{ Plan: Plan }] }>(
+          `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${sql}`,
+          params,
+        )
+        n += planSteps((r as { 'QUERY PLAN': [{ Plan: Plan }] })['QUERY PLAN'][0].Plan)
+        return tx.query(sql, params)
+      }
+      await work({ ...tx, query, one: async (sql, params) => (await query(sql, params))[0] } as Db)
+    })
+    return n
+  }
+
   it('the corrections of a proposal, as many as its undos', async () => {
     const cost = async (n: number) => {
       const { brain, prp } = await chain(n, true)
@@ -238,15 +269,9 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
         [brain, boss, n],
       )
       await w.db.query('ANALYZE')
-      let best = Number.POSITIVE_INFINITY
-      for (let k = 0; k < 3; k++) {
-        const from = performance.now()
-        assert.equal((await taughtBy(w.db, brain, prp, [])).length, n)
-        best = Math.min(best, performance.now() - from)
-      }
-      return best
+      return stepsOfPlans(async (db) => assert.equal((await taughtBy(db, brain, prp, [])).length, n))
     }
     const [one, many] = [await cost(N), await cost(N * TIMES)]
-    assert.ok(many < Math.max(one, 5) * TIMES * 4, `${N}: ${one} ms, ${N * TIMES}: ${many} ms`)
+    assert.ok(many < one * TIMES * 4, `the corrections: ${N} take ${one} steps, ${N * TIMES} take ${many}`)
   })
 })

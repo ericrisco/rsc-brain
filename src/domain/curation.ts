@@ -12,6 +12,8 @@ import { allow, brainWith, type Ctx, type InBrain, ok, personInWeb } from './con
 import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
+import { nearHash } from './near.ts'
+import { quoter, type Text } from './quotes.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -97,8 +99,20 @@ export async function editEntry(ctx: Ctx, id: string, e: EntryEdit): Promise<Ent
       .digest('hex')
     const updated = await db.one(
       `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7, revision = $8,
-              norm_hash = $9, updated_at = $10 WHERE id = $1 RETURNING *`,
-      [id, type, f.title, f.content, f.appliesTo, f.tags, f.refs, revision, norm, now],
+              norm_hash = $9, updated_at = $10, near_hash = $11 WHERE id = $1 RETURNING *`,
+      [
+        id,
+        type,
+        f.title,
+        f.content,
+        f.appliesTo,
+        f.tags,
+        f.refs,
+        revision,
+        norm,
+        now,
+        nearHash(String(f.title), String(f.content)),
+      ],
     )
     await db.query(
       `INSERT INTO entry_revisions (entry_id, revision, type, title, content, applies_to, tags, refs, author_id, credential_id, created_at)
@@ -258,17 +272,26 @@ export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise
 
 // Purging one journal entry, inside the caller's transaction (spec B1 «Purgar», pack rule 2): its
 // text goes from the entry, its history, pending wiki proposals, relation notes, the trail, the
-// activity and stored receipts; the mark of who, when and why stays.
-export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void> {
-  const brainId = String((await c.db.one('SELECT brain_id FROM entries WHERE id = $1', [id]))?.brain_id)
+// activity and stored receipts; the mark of who, when and why stays. Answers every text it ever had, for the notes that
+// quote one (emptyNotes): whoever purges several empties them once.
+export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[]> {
+  const before = await c.db.one<{ brain_id: string; title: string; content: string }>(
+    'SELECT brain_id, title, content FROM entries WHERE id = $1',
+    [id],
+  )
+  const brainId = String(before?.brain_id)
   const now = c.clock()
   // No vector of this text is stored while, or after, it is purged.
   await lockMeaning(c.db, brainId)
   await c.db.query(
     `UPDATE entries SET state = 'purged', title = '[purged]', content = '', applies_to = NULL, tags = '{}', refs = '{}',
-              topic = NULL, pinned = false, forgotten_reason = NULL, purged_by = $2, purged_reason = $3, purged_at = $4, updated_at = $4
+              topic = NULL, pinned = false, near_hash = NULL, norm_hash = '', forgotten_reason = NULL, purged_by = $2, purged_reason = $3, purged_at = $4, updated_at = $4
         WHERE id = $1`,
     [id, c.who.accountId, why, now],
+  )
+  const revisions = await c.db.query<{ title: string; content: string }>(
+    'SELECT title, content FROM entry_revisions WHERE entry_id = $1',
+    [id],
   )
   await c.db.query('DELETE FROM entry_revisions WHERE entry_id = $1', [id])
   // Pending wiki proposals no longer carry it (spec B1 CA13): out of their sources and collected.
@@ -285,7 +308,7 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
   )
   // A relation's note can quote the entry; the relation stays, its note goes.
   await c.db.query("UPDATE relations SET reason = '' WHERE from_id = $1 OR to_id = $1", [id])
-  await c.db.query('DELETE FROM trail WHERE $1 = ANY(result_ids)', [id])
+  await c.db.query('DELETE FROM trail WHERE result_ids @> ARRAY[$1::text]', [id])
   await c.db.query('DELETE FROM trail_counts WHERE target_id = $1', [id])
   await c.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry' AND target_id = $1", [id])
   await c.db.query("DELETE FROM meaning_failures WHERE kind = 'entry' AND target_id = $1", [id])
@@ -301,6 +324,8 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
     brainId,
   ])
   await c.db.query('DELETE FROM request_keys WHERE receipt::text LIKE $1', [`%${id}%`])
+  await scrubUse(c.db, 'entry', id)
+  await c.db.query('DELETE FROM entry_declarations WHERE entry_id = $1', [id])
   await audit(c.db, {
     at: now,
     actorId: c.who.accountId,
@@ -311,6 +336,62 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<void>
     outcome: 'ok',
     detail: why,
   })
+  return [[before?.title ?? '', before?.content ?? ''], ...revisions.map((r): Text => [r.title, r.content])]
+}
+
+// The memory of use of what was purged, an entry or a page with no words left (spec learning-memory C2, CA-C17): its
+// evidence lines (and their notes), slots, guards, session marks, snapshot rows, «written by», every retrieval row (served
+// but not shown included) and the declarations it is named in go, and its counts start again. The register is opened for
+// one statement only, and closed again before anything else runs in the transaction.
+export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Promise<void> {
+  await db.query("SET LOCAL rsc.purge = 'on'")
+  await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
+  await db.query("SET LOCAL rsc.purge = 'off'")
+  for (const t of USE) await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
+  await db.query(
+    'UPDATE entry_declarations SET used = array_remove(used, $1) WHERE used @> ARRAY[$1::text]',
+    [id],
+  )
+  await db.query(
+    `UPDATE ${kind === 'entry' ? 'entries' : 'pages'}
+        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0 WHERE id = $1`,
+    [id],
+  )
+}
+const USE = [
+  'evidence_slots',
+  'evidence_guards',
+  'session_marks',
+  'session_items',
+  'session_writes',
+  'trail_items',
+]
+
+// The same for a whole brain, when it is deleted: these rows name it without a reference that would take them with it.
+export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
+  await db.query("SET LOCAL rsc.purge = 'on'")
+  await db.query('DELETE FROM evidence WHERE brain_id = $1', [brainId])
+  await db.query("SET LOCAL rsc.purge = 'off'")
+  for (const t of USE) await db.query(`DELETE FROM ${t} WHERE brain_id = $1`, [brainId])
+}
+
+// Every misleading note of the brain that quotes what was purged is emptied, as a wiki purge does (review round 2, G5):
+// six words in a row of its text, or its whole title when long enough; never a shared word (round 3, H-2). The notes are
+// gone through once for all the texts: a proposal can take thousands of corrections with it.
+export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
+  const quoted = quoter(texts)
+  const ids = (
+    await db.query<{ id: string; note: string }>(
+      "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+      [brainId],
+    )
+  )
+    .filter((r) => quoted(r.note))
+    .map((r) => r.id)
+  if (ids.length === 0) return
+  await db.query("SET LOCAL rsc.purge = 'on'")
+  await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [ids])
+  await db.query("SET LOCAL rsc.purge = 'off'")
 }
 
 export async function purgeEntry(
@@ -332,7 +413,7 @@ export async function purgeEntry(
     const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
     if (!row) throw notFound('entry')
     const joined = await joinAsAdmin(c, brainId, 'joined to purge an entry')
-    if (row.state !== 'purged') await scrubEntry(c, id, why)
+    if (row.state !== 'purged') await emptyNotes(db, brainId, await scrubEntry(c, id, why))
     const out = await db.one('SELECT * FROM entries WHERE id = $1', [id])
     return {
       entry: entryOf(out as Row),

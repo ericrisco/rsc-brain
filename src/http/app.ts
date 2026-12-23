@@ -44,6 +44,7 @@ import { importRoutes } from './routes/import.ts'
 import { journalRoutes } from './routes/journal.ts'
 import { keyRoutes } from './routes/keys.ts'
 import { meaningRoutes } from './routes/meaning.ts'
+import { memoryRoutes } from './routes/memory.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { peopleRoutes } from './routes/people.ts'
 import { recallRoutes } from './routes/recall.ts'
@@ -148,6 +149,7 @@ export const ROUTES: Route[] = [
   ...keyRoutes,
   ...journalRoutes,
   ...recallRoutes,
+  ...memoryRoutes,
   ...decideRoutes,
   ...wikiRoutes,
   ...meaningRoutes,

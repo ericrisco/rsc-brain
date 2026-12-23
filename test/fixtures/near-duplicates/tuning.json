@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "id": "t001",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Lock the row before reading the balance",
+        "content": "Two payments at once overdrew the account because both read the balance before either wrote it; lock the row first."
+      },
+      "b": {
+        "title": "Read the balance under a row lock",
+        "content": "Because two payments read the balance before writing, the account went negative; take a row lock before reading it."
+      }
+    },
+    {
+      "id": "t002",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Public endpoints are versioned in the path",
+        "content": "Every public endpoint carries its version in the path, such as /v1/, and old versions stay for a year."
+      },
+      "b": {
+        "title": "Version public endpoints in the URL path",
+        "content": "Public endpoints put their version in the path (/v1/) and each old version is kept for one year."
+      }
+    },
+    {
+      "id": "t003",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "The payroll runs on the 25th",
+        "content": "Salaries are paid on the 25th of every month, or the working day before."
+      },
+      "b": {
+        "title": "Salaries are paid on the 25th",
+        "content": "Payroll goes out on the 25th of each month, or on the previous working day."
+      }
+    },
+    {
+      "id": "t004",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Press requests go to communications",
+        "content": "Any journalist who writes to us is answered by the communications team, never directly."
+      },
+      "b": {
+        "title": "Journalists are handled by communications",
+        "content": "The communications team answers every request from journalists; nobody else replies directly."
+      }
+    },
+    {
+      "id": "t005",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Moved the file uploads to object storage",
+        "content": "File uploads now go to object storage instead of the local disk of the web server."
+      },
+      "b": {
+        "title": "Uploads stored in object storage now",
+        "content": "Instead of the web server local disk, uploaded files are now saved in object storage."
+      }
+    },
+    {
+      "id": "t006",
+      "type": "learning",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los formularios largos pierden clientes",
+        "content": "Al partir el formulario de alta en tres pasos cortos, muchos más clientes lo terminaron."
+      },
+      "b": {
+        "title": "Partir el formulario de alta en pasos",
+        "content": "Muchos más clientes completaron el alta cuando dividimos el formulario largo en tres pasos cortos."
+      }
+    },
+    {
+      "id": "t007",
+      "type": "decision",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los secretos nunca van en el repositorio",
+        "content": "Ninguna clave ni contraseña se sube al repositorio; se leen del gestor de secretos al arrancar."
+      },
+      "b": {
+        "title": "Claves fuera del repositorio",
+        "content": "Las claves y contraseñas no se suben nunca al repositorio: se cargan desde el gestor de secretos al arrancar."
+      }
+    },
+    {
+      "id": "t008",
+      "type": "fact",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "El servicio técnico recoge en domicilio",
+        "content": "Las reparaciones en garantía se recogen en casa del cliente sin coste."
+      },
+      "b": {
+        "title": "Recogida gratuita de reparaciones",
+        "content": "Si la reparación está en garantía, el servicio técnico la recoge en el domicilio del cliente gratis."
+      }
+    },
+    {
+      "id": "t009",
+      "type": "note",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Los presupuestos se guardan en la carpeta de ventas",
+        "content": "Cada presupuesto enviado se archiva en PDF en la carpeta compartida de ventas."
+      },
+      "b": {
+        "title": "Archivo de presupuestos",
+        "content": "Los presupuestos que se envían se guardan en PDF dentro de la carpeta compartida de ventas."
+      }
+    },
+    {
+      "id": "t010",
+      "type": "step",
+      "kind": "paraphrase",
+      "sub": null,
+      "a": {
+        "title": "Reduje el tamaño de las imágenes de la portada",
+        "content": "Convertí las imágenes de la portada a WebP y la página carga en la mitad de tiempo."
+      },
+      "b": {
+        "title": "Imágenes de la portada en WebP",
+        "content": "Las imágenes de la portada están ahora en WebP y la página tarda la mitad en cargar."
+      }
+    },
+    {
+      "id": "t011",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Slow reports",
+        "content": "The monthly report was slow because it recomputed every order; caching the totals per day fixed it."
+      },
+      "b": {
+        "title": "Slow reports",
+        "content": "The monthly report timed out when the export included attachments."
+      }
+    },
+    {
+      "id": "t012",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Mobile login",
+        "content": "The mobile app signs in with a magic link sent by email."
+      },
+      "b": {
+        "title": "Mobile login",
+        "content": "The mobile app keeps users signed in for ninety days on a trusted device."
+      }
+    },
+    {
+      "id": "t013",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Shipping to islands",
+        "content": "Orders to the Balearic Islands take two extra days."
+      },
+      "b": {
+        "title": "Shipping to islands",
+        "content": "Orders to the Canary Islands need a customs form."
+      }
+    },
+    {
+      "id": "t014",
+      "type": "note",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Gestión de vacaciones",
+        "content": "Las vacaciones se piden en la herramienta de recursos humanos con dos semanas de antelación."
+      },
+      "b": {
+        "title": "Gestión de vacaciones",
+        "content": "En agosto la oficina queda cerrada y todos cogen vacaciones a la vez."
+      }
+    },
+    {
+      "id": "t015",
+      "type": "step",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Cambios en el carrito",
+        "content": "Añadí un aviso en el carrito cuando un producto se queda sin existencias."
+      },
+      "b": {
+        "title": "Cambios en el carrito",
+        "content": "Quité el paso de registro obligatorio antes de pagar en el carrito."
+      }
+    },
+    {
+      "id": "t016",
+      "type": "learning",
+      "kind": "distinct",
+      "sub": "same-topic",
+      "a": {
+        "title": "Pruebas A/B de precios",
+        "content": "Mostrar el precio mensual en lugar del anual aumentó las altas en la prueba A/B."
+      },
+      "b": {
+        "title": "Pruebas A/B de precios",
+        "content": "La prueba A/B de precios se invalidó porque los bots entraban en una sola variante."
+      }
+    },
+    {
+      "id": "t017",
+      "type": "decision",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Error pages show a support link",
+        "content": "Every error page shows a link to contact support with the request id."
+      },
+      "b": {
+        "title": "The status page is hosted elsewhere",
+        "content": "Our status page runs on a different provider so it stays up when we are down."
+      }
+    },
+    {
+      "id": "t018",
+      "type": "fact",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "The accountant visits on Wednesdays",
+        "content": "The external accountant comes to the office every Wednesday afternoon."
+      },
+      "b": {
+        "title": "Our servers are in Frankfurt",
+        "content": "The production servers run in a data centre in Frankfurt."
+      }
+    },
+    {
+      "id": "t019",
+      "type": "note",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "El catálogo se imprime en otoño",
+        "content": "El catálogo en papel se imprime una vez al año, en octubre."
+      },
+      "b": {
+        "title": "La centralita tiene menú de voz",
+        "content": "Quien llama a la oficina oye primero un menú de voz con tres opciones."
+      }
+    },
+    {
+      "id": "t020",
+      "type": "step",
+      "kind": "distinct",
+      "sub": null,
+      "a": {
+        "title": "Documented the release checklist",
+        "content": "Wrote down the release checklist in the wiki so anyone can ship."
+      },
+      "b": {
+        "title": "Fixed the time zone of the invoices",
+        "content": "Invoices now show the time in the customer time zone instead of the server one."
+      }
+    }
+  ]
+}

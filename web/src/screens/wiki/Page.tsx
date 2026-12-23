@@ -6,6 +6,7 @@
 // grouped by kind; a link to a page still to write says so. «Who read this» is for curators only (pack
 // rule 7). The body is markdown rendered with raw HTML off (lib/markdown.ts): the one place the web
 // writes HTML it did not build itself.
+
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
@@ -22,6 +23,7 @@ import { SectionHead } from '../../ui/Section.tsx'
 import { viewState } from '../../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import type { BrainOne } from '../Brain.tsx'
+import { EvidenceSection } from '../Evidence.tsx'
 import { correctHref, entryHref } from '../journal/common.tsx'
 import { changeHref, reviewHref } from '../review/data.ts'
 import {
@@ -495,6 +497,7 @@ function ReadView({ slug, brain, reading }: { slug: string; brain: BrainOne; rea
             ))}
           </p>
         ) : null}
+        <EvidenceSection slug={slug} id={page.id} />
       </article>
       <aside class="page-aside" aria-label={w.aside}>
         <Sources slug={slug} reading={reading} curator={brain.role === 'curator'} />

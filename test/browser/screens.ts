@@ -292,6 +292,18 @@ export const ROWS: Row[] = [
     much: true,
   },
   {
+    name: 'memory health',
+    path: '/b/growth/memory',
+    route: '/b/:slug/memory',
+    key: 'memory',
+    ready: heading('Key figures'),
+    empty: true,
+    filtered: { na: 'the weeks chosen are a window, not a filter: a window always has its weeks' },
+    much: {
+      na: 'a panel of figures: the server caps the most used at 10, and a year of weeks fits one table',
+    },
+  },
+  {
     name: 'settings · members',
     path: '/b/growth/settings',
     route: '/b/:slug/settings',

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { zipWriter } from '../../src/core/zip.ts'
+import { nearHash } from '../../src/domain/near.ts'
 import { authorName } from '../../src/ops/import/faithful.ts'
 import { importTree } from '../../src/ops/import/import.ts'
 import { treeFromZip } from '../../src/ops/import/tree.ts'
@@ -404,6 +405,8 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
               'proposal_id',
               'sources',
               'summary_entry_id',
+              // A session's evidence key is its id unless it belongs to a run (spec learning-memory C2).
+              'evidence_key',
             ])
               delete r[k]
             return JSON.stringify(r)
@@ -411,6 +414,24 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
           .sort()
       assert.deepEqual(strip(await fingerprint(b, 'copy-two', t)), strip(await fingerprint(b, 'copy', t)), t)
     }
+  })
+
+  it('spec learning-memory B1, C2: imported entries carry their normalised key; every count starts at 1 and 1, with no evidence', async () => {
+    const rows = await b.db.query<{ title: string; content: string; near_hash: string | null }>(
+      "SELECT e.title, e.content, e.near_hash FROM entries e JOIN brains x ON x.id = e.brain_id WHERE x.slug = 'copy'",
+    )
+    assert.ok(rows.length > 0)
+    for (const r of rows) assert.equal(r.near_hash, nearHash(r.title, r.content), r.title)
+    const counts = await b.db.query(
+      `SELECT DISTINCT ev_for::text AS f, ev_against::text AS a FROM (
+         SELECT e.ev_for, e.ev_against FROM entries e JOIN brains x ON x.id = e.brain_id WHERE x.slug = 'copy'
+         UNION ALL SELECT p.ev_for, p.ev_against FROM pages p JOIN brains x ON x.id = p.brain_id WHERE x.slug = 'copy') c`,
+    )
+    assert.deepEqual(
+      counts.map((c) => ({ ...c })),
+      [{ f: '1.00', a: '1.00' }],
+    )
+    assert.equal((await b.db.one('SELECT count(*)::int AS n FROM evidence'))?.n, 0)
   })
 
   // The export with the rows of one of its files changed.

@@ -372,6 +372,8 @@ A short guide for curators and anyone who works with the web rather than with an
   kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Memory use** (curators) shows how much of what agents are shown they use, what misled them, with its links to
+  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
   repositories linked to the brain, how agents write to the wiki, how long entries last, import and export,
   and archive.
@@ -479,6 +481,56 @@ attempts 14, summaries and notes 30, learnings 60; decisions, facts, preferences
 entry past its days leaves search and the context agents get; it is not deleted, search can still ask for it, and a
 pinned entry or one a current page cites stays. Entries written before 0.8.0 count from the update.
 
+### Memory use and evidence
+
+Every time an agent is shown an entry or a page (`mem_context`, search, `mem_get`, `brain_page`), the brain keeps a
+line of it under the agent's session. Each entry and page starts at 1 for and 1 against. What the session reports
+moves it:
+
+- **Closing** (`mem_session_summary`, `POST /v1/sessions/:id/summary`) takes `learnings` (up to 20 lessons, saved as
+  entries), `used` (ids) and `misleading` (`{id, note}`). Empty lists are fine. Each item is accepted or refused on
+  its own and the answer says which (`closed`). With `used` (even `[]`), what was shown and not used counts as
+  unused; without it, nothing counts against. A use of an entry forgotten since is still accepted: it was used before
+  that, and the entry keeps its count if it comes back.
+- **Rating** (`mem_rate`, `POST /v1/brains/:slug/ratings`): `useful` or `misleading` (with a `note`) for an item the
+  session was shown. Once per item and session (`409 already_rated`); an item never shown, or forgotten or
+  purged since, is `not_shown`.
+- **What counts.** One session counts once per item and per day; the steps of one run of a service (a short key with
+  `run`) count as one; maintenance (`work: compile` or `sleep`) and what the session wrote itself never count (a page a
+  key writes with no session open is its own in all of that day). Each item has caps per day, so repeating adds nothing.
+- **Almost the same.** A save equal to an active entry of the same type but for case, repeated spaces, the marks of a
+  list and the full stop that ends a line is absorbed (`reason: near-duplicate`): one more repetition,
+  and a reinforcement when another key than the writer's sends it (once per account and day). Any other sign counts, a
+  comma, a dash or an asterisk too. As case is passed over, two texts that differ only in it are one: `git branch -d`
+  and `git branch -D` too, so say in words what a capital changes. It lasts at least as long as the new save would (its
+  days start again, and of two dates by hand the later stays), and the receipt says until when (`lapsesAt`). A date by
+  hand is moved only by who may change it, the author or a curator: the same text saved by anybody else is an entry of
+  its own, and a revision of its topic by anybody else changes the text and leaves the date as it was, unless
+  it has passed (the receipt of a revision says `lapsesAt` too).
+- **Close in meaning.** With search by meaning, a save close to an entry is saved too, and `similar` in its receipt names
+  that entry with `why: meaning`. It may say the same or the opposite: relate them, correct one, or use the one that was
+  there. Nothing is merged nor counted for it.
+- **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
+- **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
+  what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
+  moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
+  it; what lapses soon and what waits for review.
+- **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
+  A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
+  own), and a forgotten entry is `404` for them.
+- **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
+  notice, at most once a week, never in the brain's first 7 days.
+- **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six
+  words in a row of its text, its whole title when that is long, or a short title or text between quotation marks.
+  A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no
+  revision left loses its lines too. A rating or a close with a note that waited for a purge is refused
+  (`409 purged_meanwhile`), so the note does not bring the text back: write it again. Deleting a brain removes it all.
+- **Reviewing is not using.** What an agent keeps with `brain_keep` says that a change is right, not that it was used:
+  it moves no count, and the page still counts as one no person has reviewed.
+- **Copies and exports.** A backup keeps all of this. An export does not: the counts of an imported brain start again.
+
+Nothing ranks by these counts yet; they are gathered for the next releases.
+
 ## Writing to the wiki directly
 
 Without the permission, an agent proposes and its changes apply at once (or wait, in a brain set to Ask first). A
@@ -567,20 +619,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 30 tools. A key sees only the ones it may use:
+- 31 tools. A key sees only the ones it may use:
   - **14 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_neighbors`, `brain_map`, `brain_health`,
     `brain_compile_pack`, `brain_check`, `brain_proposals`.
-  - **9 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
-    `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_session_summary`, `mem_session_end`,
-    `brain_propose`, `brain_withdraw`.
+  - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+    `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
+    `mem_session_end`, `brain_propose`, `brain_withdraw`.
   - `brain_changes` (Review later) for a curator's keys; `brain_create` for a person allowed to create brains.
   - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
     the wiki.
 
-  So a read key sees 14 (15 for a curator), a read + write key 23 (24 for a curator, 25 when the person may
+  So a read key sees 14 (15 for a curator), a read + write key 24 (25 for a curator, 26 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  30 only with the wiki write permission.
+  31 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -691,7 +743,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   429 `rate_limited`, with `Retry-After` and `retryAfter` in seconds; over MCP the same refusal comes
   as a JSON-RPC error. The administration changes the limit with `PUT /v1/admin/settings`
   (`{ "rateLimit": 1200 }`). The count lives in the memory of the server process.
-- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most. Any request waits 20
+- One change at a time is written in each wiki; the others wait their turn, 15 seconds at most, and so do a rating and a
+  save or a close that say what was used. Any request waits 20
   seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.

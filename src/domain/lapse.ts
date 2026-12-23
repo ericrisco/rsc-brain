@@ -78,13 +78,29 @@ export async function lifetimesByBrain(db: Db, brainIds: string[]): Promise<Map<
   return new Map(brainIds.map((id) => [id, lifetimesOf(own.get(id))]))
 }
 
+// The date by hand of an entry that is saved again as it is (SQL, over its row), renewed at `now`, when the new save
+// brings `given` (a date or null): it lasts as long as what was just saved would, and never less than it did. Two dates
+// by hand: the later. Only the old one: kept if it is later than what its type lasts from now, else its type's days
+// count. Only the new one: it counts if its type would end before it (what does not lapse goes on so).
+export const renewedExpiry = (e: string, now: string, given: string) => {
+  const byType = `(${now} + make_interval(secs => ${daysOf(e)} * 86400))`
+  return `(CASE WHEN ${e}.expires_at IS NOT NULL AND ${given} IS NOT NULL THEN greatest(${e}.expires_at, ${given})
+         WHEN ${e}.expires_at IS NOT NULL THEN CASE WHEN ${e}.expires_at > ${byType} THEN ${e}.expires_at END
+         WHEN ${e}.pinned OR ${citedNow(e)} THEN NULL
+         WHEN ${given} > ${byType} THEN ${given} END)`
+}
+
+// Whether a page in force cites it (SQL): then it does not lapse.
+const citedNow = (e: string) =>
+  `EXISTS (SELECT 1 FROM page_sources ls JOIN pages lp ON lp.id = ls.page_id
+                       WHERE ls.entry_id = ${e}.id AND lp.status IN ('current', 'stale'))`
+
 // When an entry lapses (SQL; null: it does not).
 export const lapsesAt = (e: string) =>
   `(CASE WHEN ${e}.expires_at IS NOT NULL THEN ${e}.expires_at
          WHEN ${e}.pinned THEN NULL
          WHEN ${daysOf(e)} IS NULL THEN NULL
-         WHEN EXISTS (SELECT 1 FROM page_sources ls JOIN pages lp ON lp.id = ls.page_id
-                       WHERE ls.entry_id = ${e}.id AND lp.status IN ('current', 'stale')) THEN NULL
+         WHEN ${citedNow(e)} THEN NULL
          ELSE ${e}.lapse_from + make_interval(secs => ${daysOf(e)} * 86400) END)`
 
 // Days are fixed 24-hour days on every path (SQL here, the cutoffs of notLapsedIn in JS): a change of summer time in
@@ -96,8 +112,7 @@ export const notLapsed = (e: string, now: string) =>
   `(CASE WHEN ${e}.expires_at IS NOT NULL THEN ${e}.expires_at > ${now}
          WHEN ${e}.pinned THEN true
          WHEN coalesce(${e}.lapse_from + make_interval(secs => ${daysOf(e)} * 86400) > ${now}, true) THEN true
-         ELSE EXISTS (SELECT 1 FROM page_sources ls JOIN pages lp ON lp.id = ls.page_id
-                       WHERE ls.entry_id = ${e}.id AND lp.status IN ('current', 'stale')) END)`
+         ELSE ${citedNow(e)} END)`
 
 // An entry in force: active, not superseded, not lapsed (what search, the start context and corrections read).
 export const vigentEntry = (e: string, now: string) =>

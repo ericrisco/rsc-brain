@@ -10,7 +10,9 @@
 // the brain with the role given, prints PASS or FAIL and removes what it made.
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { mkdtemp, rm, symlink } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import pg from 'pg'
@@ -282,13 +284,33 @@ export async function populate(base: string): Promise<Omit<Install, 'stop' | 'dr
   }
 }
 
+// With RSC_BRAIN_FROM_REF (a git ref of an earlier release), the setup, the brain, the people and their tokens are made
+// by that release (built from git), which then stops; this tree serves the same database (it migrates on start). The
+// scripts that take a clean installation then run unchanged on migrated data.
 export async function cleanInstall(o: { build?: boolean; root?: string } = {}): Promise<Install> {
   const root = o.root ?? ROOT
   if (o.build !== false) await build(root)
   const dbUrl = await createDatabase()
-  const server = await serve(dbUrl, root)
-  const people = await populate(server.base)
-  return { base: server.base, dbUrl, ...people, stop: server.stop, drop: () => dropDatabase(dbUrl) }
+  const from = process.env.RSC_BRAIN_FROM_REF
+  if (!from) {
+    const server = await serve(dbUrl, root)
+    const people = await populate(server.base)
+    return { base: server.base, dbUrl, ...people, stop: server.stop, drop: () => dropDatabase(dbUrl) }
+  }
+  const oldDir = await mkdtemp(join(tmpdir(), 'rscb-from-'))
+  try {
+    await run('sh', ['-c', `git -C "${ROOT}" archive "${from}" | tar -x -C "${oldDir}"`])
+    await symlink(join(ROOT, 'node_modules'), join(oldDir, 'node_modules'))
+    await build(oldDir)
+    const old = await serve(dbUrl, oldDir)
+    const people = await populate(old.base)
+    await old.stop()
+    say(`$ stop ${from}; this tree serves the same database (migrates on start)`)
+    const server = await serve(dbUrl, root)
+    return { base: server.base, dbUrl, ...people, stop: server.stop, drop: () => dropDatabase(dbUrl) }
+  } finally {
+    await rm(oldDir, { recursive: true, force: true })
+  }
 }
 
 // Run alone: install, check each role, clean up.

@@ -8,9 +8,10 @@ import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { audit } from '../audit.ts'
 import { allow, type Ctx } from '../context.ts'
-import { joinAsAdmin, scrubEntry } from '../curation.ts'
+import { emptyNotes, joinAsAdmin, scrubEntry, scrubUse } from '../curation.ts'
 import { emit } from '../events.ts'
 import { lockMeaning } from '../meaning.ts'
+import type { Text } from '../quotes.ts'
 import { changesOfProposal, logOfProposal } from './chain.ts'
 import { taughtBy } from './changes.ts'
 import { mentionsOf, type Source } from './model.ts'
@@ -231,6 +232,23 @@ async function scrubWiki(
       }
       if (rows.length < 500) break
     }
+  }
+  // A misleading note can quote the page it is about (spec learning-memory C2): one that holds the text is emptied,
+  // not edited, with the register opened for that statement only.
+  const emptied: unknown[] = []
+  for (const r of await db.query<{ id: string; note: string }>(
+    "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",
+    [brainId],
+  )) {
+    const found = r.note.normalize('NFC').match(re)
+    if (!found) continue
+    count(total, found, needles)
+    emptied.push(r.id)
+  }
+  if (!dry && emptied.length > 0) {
+    await db.query("SET LOCAL rsc.purge = 'on'")
+    await db.query("UPDATE evidence SET note = '' WHERE id = ANY($1::bigint[])", [emptied])
+    await db.query("SET LOCAL rsc.purge = 'off'")
   }
   return total
 }
@@ -456,6 +474,8 @@ export async function purgePageRevisions(
           [page.id, now],
         )
         await db.query('DELETE FROM page_sources WHERE page_id = $1 AND url IS NOT NULL', [page.id])
+        // Nothing of the page is left, nor of what was made of it (spec learning-memory C2, CA-C17).
+        await scrubUse(db, 'page', String(page.id))
       }
       // As with an undo, the words on the page are those of that revision: a key of its account does not keep them, and
       // purging it later takes them off.
@@ -605,7 +625,10 @@ export async function purgeProposal(
       [id, changes],
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.
-    for (const e of await taughtBy(db, brainId, id, changes)) await scrubEntry(c, e, why)
+    // And the notes that quote them, about anything else.
+    const words: Text[] = []
+    for (const e of await taughtBy(db, brainId, id, changes)) words.push(...(await scrubEntry(c, e, why)))
+    if (words.length > 0) await emptyNotes(db, brainId, words)
     await db.query(
       `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL
         WHERE id = ANY($1)`,

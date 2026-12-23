@@ -2,15 +2,43 @@
 // Identifiers only; the query text is redacted like everything stored. Who sees a line: the curators of
 // the brain, and whoever made it (a service sees what its own keys did, never what others did; an
 // agent's short key only what it did itself, since one service runs agents for several people).
-import { invalid } from '../core/errors.ts'
+// A trail line is a retrieval (spec learning-memory C1): each item it served is a row of trail_items, with its position
+// in the answer, the way it was found, its origin when served, and whether it reached the agent.
+import { invalid, notFound } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { emit } from './events.ts'
-import { dayIn } from './sessions.ts'
+import { dayIn, ownsSession } from './sessions.ts'
 import { resolve } from './wiki/pages.ts'
 
 export const TRAIL_DAYS = 90
+
+// How an item was found (spec E): by words, by meaning, by both, by a link, as recent, by priority (corrections, pinned,
+// summaries of a context), or read directly by id or address.
+export type Via = 'words' | 'meaning' | 'words+meaning' | 'link' | 'recent' | 'priority' | 'direct'
+export type Origin = 'entry' | 'page_reviewed' | 'page_unreviewed'
+export type Served = {
+  kind: 'entry' | 'page'
+  id: string
+  type: string
+  via: Via
+  origin: Origin
+  shown: boolean
+}
+
+export const pageOrigin = (unreviewed: boolean | undefined): Origin =>
+  unreviewed ? 'page_unreviewed' : 'page_reviewed'
+
+// The session a retrieval names: one the caller may write in (the same key, another key of the same person, or the
+// service that opened it for its short key), in this brain. Any other answers as a session that does not exist (P4).
+// A closed session is no longer where work happens: the retrieval goes by the rule of before.
+async function namedSession(db: Db, ctx: Ctx, brainId: string, id: string): Promise<string | null> {
+  const s = await db.one('SELECT * FROM sessions WHERE id = $1', [id])
+  if (!s || s.brain_id !== brainId || !ctx.who || !(await ownsSession(db, ctx.who, s)))
+    throw notFound('session')
+  return s.status === 'open' ? String(s.id) : null
+}
 
 export async function track(
   db: Db,
@@ -23,19 +51,33 @@ export async function track(
     ref?: string | null
     // For a read: the address or title of what was read, for the event (spec B5).
     label?: string | null
+    // Every item served, in the order of the answer (spec learning-memory C1).
+    items?: Served[]
+    // The session the retrieval belongs to, when the client names it.
+    session?: string
   },
 ): Promise<void> {
   // During maintenance reads leave no trail, so the copy taken for an update stays current (spec B7 C12).
   if (ctx.who.maintenance) return
   const ref = t.ref ?? (ctx.who.credential.kind === 'short' ? ctx.who.credential.ref : null)
-  // The session is the one the key's writes in that brain go to (as sessionFor picks it, without
+  const named = t.session ? await namedSession(db, ctx, t.brainId, t.session) : null
+  // Else the session is the one the key's writes in that brain go to (as sessionFor picks it, without
   // opening one): its newest explicit or bound session, else its implicit session of the day.
+  // The line and what it served are one statement: there is no line without its items, nor when the server is too busy.
+  const items = t.items ?? []
   await db.query(
-    `INSERT INTO trail (brain_id, at, account_id, credential_id, ref, kind, query, result_ids, session_id)
+    `WITH line AS (
+     INSERT INTO trail (brain_id, at, account_id, credential_id, ref, kind, query, result_ids, session_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-             (SELECT id FROM sessions WHERE credential_id = $4 AND brain_id = $1 AND status = 'open'
+             coalesce($10::text, (SELECT id FROM sessions WHERE credential_id = $4 AND brain_id = $1 AND status = 'open'
                  AND (day IS NULL OR day = $9::date)
-               ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1))`,
+               ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1)))
+     RETURNING id, brain_id, account_id, session_id, at)
+     INSERT INTO trail_items (trail_id, position, brain_id, account_id, session_id, at, item_kind, item_id, item_type,
+         via, origin, shown)
+       SELECT l.id, x.n, l.brain_id, l.account_id, l.session_id, l.at, x.kind, x.id, x.type, x.via, x.origin, x.shown
+         FROM line l CROSS JOIN unnest($11::text[], $12::text[], $13::text[], $14::text[], $15::text[], $16::boolean[])
+                WITH ORDINALITY AS x(kind, id, type, via, origin, shown, n)`,
     [
       t.brainId,
       ctx.clock(),
@@ -46,6 +88,13 @@ export async function track(
       t.query == null ? null : redact(t.query).text,
       t.resultIds,
       dayIn(ctx.tz ?? 'UTC', ctx.clock()),
+      named,
+      items.map((i) => i.kind),
+      items.map((i) => i.id),
+      items.map((i) => i.type),
+      items.map((i) => i.via),
+      items.map((i) => i.origin),
+      items.map((i) => i.shown),
     ],
   )
   // Searches and reads are also events of the brain, for whoever follows it live (spec B5 CA12).
@@ -63,7 +112,12 @@ export async function track(
 }
 
 // A read of a page by address (its current version, an old revision, a comparison or its history).
-export async function trackPageRead(ctx: Ctx, slug: string, address: string): Promise<void> {
+export async function trackPageRead(
+  ctx: Ctx,
+  slug: string,
+  address: string,
+  session?: string,
+): Promise<void> {
   const { brain } = await inBrain(ctx, { slug })
   const row = await resolve(ctx.db, brain.id, address)
   if (row)
@@ -72,8 +126,20 @@ export async function trackPageRead(ctx: Ctx, slug: string, address: string): Pr
       kind: 'read',
       resultIds: [String(row.id)],
       label: String(row.address),
+      items: [pageServed(row)],
+      ...(session ? { session } : {}),
     })
 }
+
+// A page read by its address: shown, «direct», reviewed or not as it is now.
+export const pageServed = (row: Row): Served => ({
+  kind: 'page',
+  id: String(row.id),
+  type: String(row.type),
+  via: 'direct',
+  origin: pageOrigin(Number(row.revision) > Number(row.reviewed_revision ?? row.revision)),
+  shown: true,
+})
 
 export type TrailLine = {
   id: number
@@ -85,6 +151,8 @@ export type TrailLine = {
   credential: { id: string; kind: string; name: string }
   ref: string | null
   sessionId: string | null
+  // What the retrieval served, in the order of its answer (spec learning-memory C1).
+  items: { position: number; kind: 'entry' | 'page'; id: string; via: Via; shown: boolean }[]
 }
 
 export type TrailQuery = { ref?: string; session?: string; page?: string; after?: number; limit?: number }
@@ -151,8 +219,32 @@ export async function readTrail(
       },
       ref: r.ref == null ? null : String(r.ref),
       sessionId: r.session_id == null ? null : String(r.session_id),
+      items: [],
     }),
   )
+  if (items.length > 0) {
+    const served = await ctx.db.query<{
+      trail_id: string
+      position: number
+      item_kind: string
+      item_id: string
+      via: string
+      shown: boolean
+    }>(
+      `SELECT trail_id, position, item_kind, item_id, via, shown FROM trail_items
+        WHERE trail_id = ANY($1::bigint[]) ORDER BY trail_id, position`,
+      [items.map((i) => i.id)],
+    )
+    const byLine = new Map(items.map((i) => [i.id, i]))
+    for (const x of served)
+      byLine.get(Number(x.trail_id))?.items.push({
+        position: Number(x.position),
+        kind: x.item_kind as 'entry' | 'page',
+        id: String(x.item_id),
+        via: x.via as Via,
+        shown: Boolean(x.shown),
+      })
+  }
   const out: { items: TrailLine[]; next: number | null; older?: Older } = {
     items,
     next: rows.length > limit ? (items.at(-1)?.id ?? null) : null,
@@ -203,6 +295,18 @@ export async function foldTrail(db: Db, now: Date): Promise<number> {
          SET reads = trail_counts.reads + EXCLUDED.reads,
              searches = trail_counts.searches + EXCLUDED.searches,
              contexts = trail_counts.contexts + EXCLUDED.contexts,
+             until = greatest(trail_counts.until, EXCLUDED.until)`,
+      [ids, cutoff],
+    )
+    // What was served and what was shown, from the items of those lines (spec learning-memory C1, CA-C25).
+    await tx.query(
+      `INSERT INTO trail_counts (brain_id, target_id, reads, searches, contexts, until, served, shown)
+       SELECT brain_id, item_id, 0, 0, 0, $2, count(*), count(*) FILTER (WHERE shown)
+         FROM trail_items WHERE trail_id = ANY($1::bigint[])
+        GROUP BY brain_id, item_id
+       ON CONFLICT (brain_id, target_id) DO UPDATE
+         SET served = trail_counts.served + EXCLUDED.served,
+             shown = trail_counts.shown + EXCLUDED.shown,
              until = greatest(trail_counts.until, EXCLUDED.until)`,
       [ids, cutoff],
     )

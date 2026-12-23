@@ -53,7 +53,7 @@ export const KINDS: readonly Kind[] = [
   {
     name: 'entry_revisions',
     sql: `SELECT entry_id, revision, type, title, content, applies_to, tags, refs, author_id, on_behalf_id,
-                 stamped_ref, created_at
+                 stamped_ref, created_at, session_id
             FROM entry_revisions WHERE entry_id IN (${KEPT}) ORDER BY entry_id, revision`,
     people: ['author_id', 'on_behalf_id'],
   },

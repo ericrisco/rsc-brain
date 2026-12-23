@@ -25,6 +25,7 @@ import { type MaintenanceReason, maintenance, whenOpen } from '../domain/mainten
 import { embedRound } from '../domain/meaning.ts'
 import { remindExpiringTokens } from '../domain/notices.ts'
 import { closeIdle } from '../domain/sessions.ts'
+import { warnSilence } from '../domain/silence.ts'
 import { foldTrail } from '../domain/trail.ts'
 import { createHandler } from '../http/app.ts'
 import { defaultGateway, dockerGateway } from '../http/conn.ts'
@@ -257,6 +258,8 @@ async function main(argv: string[]): Promise<number> {
         await foldTrail(db, systemClock()).catch(failed)
         // A week before a token ends, its person gets a mail (once).
         await remindExpiringTokens(db, systemClock, { secret: cfg.secret }).catch(failed)
+        // A brain whose sessions close for a week without a fact of evidence: its curators are told (CA-E4).
+        await warnSilence(db, systemClock, { secret: cfg.secret }).catch(failed)
       }).catch(failed)
     }, 10 * 60_000)
     sweep.unref()

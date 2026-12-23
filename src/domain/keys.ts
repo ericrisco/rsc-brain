@@ -32,15 +32,17 @@ async function insert(
     onBehalfId?: string | null
     parentId?: string
     expiresAt: Date | null
+    runRef?: string | null
+    work?: Work
   },
 ): Promise<Minted> {
   const id = newId('crd')
   const secret = newSecret()
   await db.query(
     `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, brain_ids,
-       write_brain_id, read_brain_ids, ref, agent, on_behalf_id, parent_id, created_at, expires_at, epoch)
+       write_brain_id, read_brain_ids, ref, agent, on_behalf_id, parent_id, created_at, expires_at, epoch, run_ref, work)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-             (SELECT key_epoch FROM installation WHERE id = 1))`,
+             (SELECT key_epoch FROM installation WHERE id = 1), $18, $19)`,
     [
       id,
       k.accountId,
@@ -60,6 +62,8 @@ async function insert(
       k.parentId ?? null,
       at,
       k.expiresAt,
+      k.runRef ?? null,
+      k.work ?? 'task',
     ],
   )
   return { id, secret, expiresAt: k.expiresAt?.toISOString() ?? null }
@@ -148,7 +152,14 @@ export type ShortKeyRequest = {
   onBehalf?: string // account id or email of a person
   ttlMinutes: number
   name?: string
+  // The run of the service the key works for, and the kind of work (spec learning-memory C2): a whole run is one session
+  // for the evidence; compiling and Sleep give none.
+  run?: string
+  work?: Work
 }
+
+export const WORKS = ['task', 'compile', 'sleep'] as const
+export type Work = (typeof WORKS)[number]
 
 const need = (perm: 'read' | 'write'): Role => (perm === 'write' ? 'contributor' : 'reader')
 
@@ -168,6 +179,14 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
       'Renew it before it ends if the job is longer.',
     )
   }
+  let runRef: string | null = null
+  if (r.run !== undefined) {
+    runRef = redact(r.run.trim()).text
+    if (!runRef || runRef.length > 200)
+      throw invalid('"run" has 1 to 200 characters.', 'Pass the id of the run, such as "r_x".')
+  }
+  if (r.work !== undefined && !(WORKS as readonly string[]).includes(r.work))
+    throw invalid(`"work" is one of: ${WORKS.join(', ')}.`, 'Leave it out for ordinary work ("task").')
   const agent = r.agent?.trim() || null
   if (agent && agent.length > 80) throw invalid('The agent name is longer than 80 characters.', 'Shorten it.')
   const brainId = async (slug: string, min: Role): Promise<string> => {
@@ -223,6 +242,8 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
       onBehalfId,
       parentId: ctx.who.credential.id,
       expiresAt: new Date(now.getTime() + r.ttlMinutes * 60_000),
+      runRef,
+      work: r.work ?? 'task',
     })
     await ok({ ...ctx, db }, 'key.short.mint', writeBrainId, minted.id, ref)
     return { ...minted, writeBrainId }

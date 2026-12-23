@@ -9,6 +9,7 @@ import { denied } from '../../src/core/errors.ts'
 import { makeLog } from '../../src/core/log.ts'
 import { CONNECTION_WAIT_MS, openPool } from '../../src/db/db.ts'
 import { forgetEntry } from '../../src/domain/curation.ts'
+import { recount } from '../../src/domain/evidence.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { foldTrail } from '../../src/domain/trail.ts'
 import { purgeTurn, TURN, wikiTurn } from '../../src/domain/wiki/turn.ts'
@@ -272,6 +273,305 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
     }
     assert.equal((await w.db.one("SELECT count(*)::int AS n FROM proposals WHERE title = 'Late'"))?.n, 0)
     assert.equal((await w.callWeb(coleWeb, 'GET', '/v1/brains/ar')).status, 200)
+  })
+})
+
+// What a session used and what misled it (spec learning-memory C2) moves the counts of several pages and entries at once,
+// and quotes them in its notes. It follows the same order, and a purge finds all of it, or none of it is there yet.
+describe('what a session used, and the wiki and the purges meanwhile', {
+  skip: skipPg,
+  timeout: 90_000,
+}, () => {
+  let w: World
+  let cole: { id: string; key: string }
+  let bossWeb: string
+  let brain: string
+  let n = 0
+  before(async () => {
+    w = await world({ pool: 8 })
+    const boss = await w.person('Bruna', { isAdmin: true })
+    cole = await w.person('Cole')
+    await w.call(boss.key, 'POST', '/v1/brains', { slug: 'us', purpose: 'Order.' })
+    await w.member('us', cole.id, 'contributor')
+    bossWeb = await w.web(boss.id)
+    brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'us'"))?.id)
+  })
+  after(async () => w?.close())
+
+  const good = (r: Call) => {
+    assert.ok(r.status < 300, `${r.status} ${r.text}`)
+    return r.body
+  }
+  const post = (path: string, body: Json) => w.call(cole.key, 'POST', path, body)
+  const text = (title: string) => ({ type: 'fact', title, content: `${title} is what it says.` })
+  // What a session wrote gets no evidence from it, so what it wrote is forgotten: any session may count on these.
+  const entry = async (title = `Known ${++n}`) => {
+    const id = String((good(await post('/v1/brains/us/entries', text(title))).receipt as Json).entryId)
+    await w.db.query('DELETE FROM session_writes WHERE item_id = $1', [id])
+    return id
+  }
+  const page = async () => {
+    const address = `known-${++n}`
+    const r = good(
+      await w.callWeb(bossWeb, 'POST', '/v1/brains/us/wiki/changes', {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: address,
+        summary: 'S.',
+        body: 'B.',
+      }),
+    )
+    return { address, id: (r.page as { page: { id: string } }).page.id }
+  }
+  // A session of Cole that was shown them.
+  const shown = async (entries: string[], pages: { address: string }[] = []) => {
+    const s = String((good(await post('/v1/brains/us/sessions', { purpose: 'S' })).session as Json).id)
+    for (const e of entries) good(await w.call(cole.key, 'GET', `/v1/entries/${e}?session=${s}`))
+    for (const p of pages)
+      good(await w.call(cole.key, 'GET', `/v1/brains/us/pages/${p.address}?session=${s}`))
+    return s
+  }
+  // A pair whose higher id was stored first, so the order they are read in is not the order of their ids.
+  const pair = async <T extends { id: string }>(make: () => Promise<T>): Promise<[high: T, low: T]> => {
+    const [a, b] = [await make(), await make()]
+    return a.id > b.id ? [a, b] : pair(make)
+  }
+  const left = async (id: string) => {
+    let rows = 0
+    for (const t of [
+      'evidence',
+      'evidence_slots',
+      'evidence_guards',
+      'session_marks',
+      'session_items',
+      'session_writes',
+      'trail_items',
+    ])
+      rows += Number((await w.db.one(`SELECT count(*)::int AS n FROM ${t} WHERE item_id = $1`, [id]))?.n)
+    return rows
+  }
+  // Every way to say what was used: with a save, at the close, and as a rating.
+  const ways: Record<string, (s: string, ids: string[]) => Promise<Call>> = {
+    'a save': (s, used) => post('/v1/brains/us/entries', { ...text(`New ${++n}`), sessionId: s, used }),
+    'a close': (s, used) => post(`/v1/sessions/${s}/summary`, { content: 'Done.', used }),
+    'a close that names nothing': (s) => post(`/v1/sessions/${s}/summary`, { content: 'Done.', used: [] }),
+  }
+
+  for (const [name, say] of Object.entries(ways))
+    it(`${name}: whoever writes the wiki takes its pages in any order, and then the entries they cite`, async () => {
+      const [high, low] = await pair(page)
+      const e = await entry()
+      const s = await shown([e], [high, low])
+      let going: Promise<Call> | undefined
+      await w.db.tx(async (db) => {
+        await wikiTurn(db, brain)
+        await db.query('SELECT 1 FROM pages WHERE id = $1 FOR UPDATE', [high.id])
+        going = outside(() => say(s, [e, low.id, high.id]))
+        going.catch(() => {})
+        await pause(300)
+        await db.query('SELECT 1 FROM pages WHERE id = $1 FOR UPDATE', [low.id])
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [e])
+      })
+      good((await going) as Call)
+      assert.equal(
+        (await w.db.one('SELECT count(*)::int AS n FROM evidence WHERE session_id = $1', [s]))?.n,
+        3,
+      )
+    })
+
+  it('several entries: always in the order of their ids, whatever is said of each', async () => {
+    const waitsEmptyHanded = async (high: string, low: string, other: () => Promise<Call>) => {
+      let going: Promise<Call> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [low])
+        going = outside(other)
+        going.catch(() => {})
+        await pause(300)
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [high])
+      })
+      good((await going) as Call)
+    }
+    const two = () => pair(async () => ({ id: await entry(`Twin ${++n}`), title: `Twin ${n}` }))
+    {
+      const [high, low] = await two()
+      const s = await shown([high.id, low.id])
+      await waitsEmptyHanded(high.id, low.id, () =>
+        post(`/v1/sessions/${s}/summary`, {
+          content: 'Done.',
+          used: [high.id],
+          misleading: [{ id: low.id, note: 'Old.' }],
+        }),
+      )
+    }
+    {
+      const [high, low] = await two()
+      const s = await shown([high.id, low.id])
+      await waitsEmptyHanded(high.id, low.id, () =>
+        post(`/v1/sessions/${s}/summary`, {
+          content: 'Done.',
+          misleading: [
+            { id: high.id, note: 'Old.' },
+            { id: low.id, note: 'Old.' },
+          ],
+        }),
+      )
+    }
+    {
+      // Lessons the brain already has, each absorbed by its entry.
+      const [high, low] = await two()
+      const s = await shown([])
+      const r: Call[] = []
+      await waitsEmptyHanded(high.id, low.id, async () => {
+        r.push(
+          await post(`/v1/sessions/${s}/summary`, {
+            content: 'Done.',
+            learnings: [text(high.title), text(low.title)],
+          }),
+        )
+        return r[0] as Call
+      })
+      assert.deepEqual(
+        ((r[0] as Call).body.closed as { learnings: Json[] }).learnings.map((l) => [l.status, l.entryId]),
+        [
+          ['absorbed', high.id],
+          ['absorbed', low.id],
+        ],
+      )
+    }
+  })
+
+  it('they do not wait for each other', async () => {
+    const e = await entry()
+    const [a, b] = [await shown([e]), await shown([e])]
+    const busy = await entry()
+    await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR UPDATE', [busy])
+      // One waits for an entry, in its turn; the other goes on.
+      good(await outside(() => w.call(cole.key, 'GET', `/v1/entries/${busy}?session=${a}`)))
+      const waits = outside(() =>
+        post('/v1/brains/us/ratings', { item: busy, verdict: 'useful', session: a }),
+      )
+      waits.catch(() => {})
+      await pause(200)
+      const r = await Promise.race([
+        outside(() => post('/v1/brains/us/ratings', { item: e, verdict: 'useful', session: b })),
+        pause(3000).then(() => null),
+      ])
+      assert.equal(r?.status, 201, r?.text)
+    })
+  })
+
+  // A purge of the entry has begun and waits for somebody who has it; meanwhile `calls` arrive.
+  const duringPurge = async <T>(id: string, calls: () => Promise<T>): Promise<T> => {
+    let purging: Promise<Call> | undefined
+    let going: Promise<T> | undefined
+    await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR UPDATE', [id])
+      purging = outside(() =>
+        w.callWeb(bossWeb, 'POST', `/v1/entries/${id}/purge`, { reason: 'Personal data.' }),
+      )
+      purging.catch(() => {})
+      await pause(300)
+      going = outside(calls)
+      going.catch(() => {})
+      await pause(300)
+    })
+    good((await purging) as Call)
+    return going as Promise<T>
+  }
+
+  it('an entry purged while it is declared, rated and repeated: nothing is counted on it', async () => {
+    const x = await entry('Paco keeps the key')
+    const y = await entry()
+    const s = await Promise.all([shown([x, y]), shown([x, y]), shown([x]), shown([x]), shown([])])
+    const [save, close, useful, quoted, again] = await duringPurge(x, () =>
+      Promise.all([
+        post('/v1/brains/us/entries', { ...text(`Used ${++n}`), sessionId: s[0], used: [x, y] }),
+        post(`/v1/sessions/${s[1]}/summary`, { content: 'Done.', used: [x] }),
+        post('/v1/brains/us/ratings', { item: x, verdict: 'useful', session: s[2] }),
+        post('/v1/brains/us/ratings', {
+          item: x,
+          verdict: 'misleading',
+          note: '"Paco keeps the key" is not so.',
+          session: s[3],
+        }),
+        post('/v1/brains/us/entries', { ...text('Paco keeps the key'), sessionId: s[4] }),
+      ]),
+    )
+    assert.deepEqual((good(save as Call).receipt as Json).used, [
+      { id: x, status: 'rejected', reason: 'not shown in this session' },
+      { id: y, status: 'counted' },
+    ])
+    assert.deepEqual((good(close as Call).closed as Json).used, [
+      { id: x, status: 'rejected', reason: 'not shown in this session' },
+    ])
+    assert.deepEqual([useful?.status, useful?.body.error?.code], [400, 'not_shown'])
+    // Its note was written before the purge, and may quote what it took away.
+    assert.deepEqual([quoted?.status, quoted?.body.error?.code], [409, 'purged_meanwhile'], quoted?.text)
+    // The same words again are a new entry: the purged one takes nothing in.
+    const r = good(again as Call).receipt as Json
+    assert.deepEqual([r.deduplicated, r.entryId === x], [false, false])
+    assert.equal(await left(x), 0)
+    const kept = await w.db.query('SELECT 1 FROM entry_declarations WHERE $1 = ANY(used) OR entry_id = $1', [
+      x,
+    ])
+    assert.equal(kept.length, 0)
+    assert.deepEqual(await recount(w.db, brain), [])
+  })
+
+  it('a note that quotes an entry, on its way while that entry is purged, is emptied with the others', async () => {
+    const x = await entry('Paco has the only key')
+    const y = await entry()
+    const s = await shown([y])
+    const t = await shown([y])
+    const note = 'It said "Paco has the only key".'
+    let calls: Promise<Call[]> | undefined
+    let purging: Promise<Call> | undefined
+    await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR UPDATE', [y])
+      calls = outside(() =>
+        Promise.all([
+          post('/v1/brains/us/ratings', { item: y, verdict: 'misleading', note, session: s }),
+          post(`/v1/sessions/${t}/summary`, { content: 'Done.', misleading: [{ id: y, note }] }),
+        ]),
+      )
+      calls.catch(() => {})
+      await pause(300)
+      purging = outside(() =>
+        w.callWeb(bossWeb, 'POST', `/v1/entries/${x}/purge`, { reason: 'Personal data.' }),
+      )
+      purging.catch(() => {})
+      await pause(300)
+    })
+    for (const r of (await calls) as Call[]) good(r)
+    good((await purging) as Call)
+    const notes = await w.db.query<{ note: string }>(
+      "SELECT note FROM evidence WHERE item_id = $1 AND fact = 'misleading'",
+      [y],
+    )
+    // One account marks an item once a day, so one of the two left a line.
+    assert.deepEqual(notes, [{ note: '' }])
+    assert.deepEqual(await recount(w.db, brain), [])
+  })
+
+  it('who may not say it is told so without waiting for the turn', async () => {
+    const e = await entry()
+    const rita = await w.person('Rita')
+    await w.member('us', rita.id, 'reader')
+    await w.db.tx(async (db) => {
+      await wikiTurn(db, brain)
+      for (const [key, body, status] of [
+        [rita.key, { item: e, verdict: 'useful' }, 403],
+        [cole.key, { item: e, verdict: 'misleading' }, 400],
+      ] as const) {
+        const r = await Promise.race([
+          outside(() => w.call(key, 'POST', '/v1/brains/us/ratings', body)),
+          pause(2000).then(() => null),
+        ])
+        assert.equal(r?.status, status, r?.text)
+      }
+    })
   })
 })
 

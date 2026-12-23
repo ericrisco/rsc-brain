@@ -3,6 +3,7 @@
 // today's sessions, what waits, health), or, for a new brain, has the next step in hand. The first steps
 // mark themselves from the live feed of the brain, without reloading. A brain the person cannot read
 // answers like one that does not exist, and says who to ask (constitution Brain P4, general P6).
+
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
@@ -21,6 +22,7 @@ import { viewState } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
 import type { BrainRow, Stats } from './Home.tsx'
 import { conflictsHref, sessionHref, sessionsHref } from './journal/common.tsx'
+import { memoryResource, percent } from './MemoryHealth.tsx'
 import { inboxHref, proposalHref } from './proposals/data.ts'
 import { reviewHref } from './review/data.ts'
 
@@ -140,6 +142,32 @@ function FirstSteps({
           )}
         </Step>
       </ol>
+    </section>
+  )
+}
+
+// Memory use at a glance, for curators (usability T2, U-7): the rate of the last 4 weeks and what misled agents.
+function MemoryCard({ slug }: { slug: string }) {
+  const m = T.memory
+  const r = memoryResource(slug, 4)
+  const d = r.data.value
+  const open = d ? d.misleading.filter((x) => x.state === 'open').length : 0
+  return (
+    <section class="card pad" aria-labelledby="memory-card-title">
+      <SectionHead id="memory-card-title" title={m.overview} />
+      {!d ? (
+        r.error.value ? null : (
+          <Skeleton rows={1} />
+        )
+      ) : (
+        <>
+          <p>{d.usage.rate === null ? m.overviewNone : m.overviewRate(percent(d.usage.rate) as string)}</p>
+          {open ? <p class="meta">{m.overviewMisled(open)}</p> : null}
+          <p>
+            <a href={`/b/${encodeURIComponent(slug)}/memory`}>{m.open}</a>
+          </p>
+        </>
+      )}
     </section>
   )
 }
@@ -388,6 +416,7 @@ export function Brain({ slug }: { slug: string }) {
             <div class="overview-side">
               <Waiting slug={slug} pending={o.pending} total={o.stats.pendingProposals} />
               <Health health={o.health} />
+              {b.role === 'curator' ? <MemoryCard slug={slug} /> : null}
             </div>
           </div>
         </div>

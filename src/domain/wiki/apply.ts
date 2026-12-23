@@ -7,6 +7,7 @@ import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, reviewedAsWritten } from '../context.ts'
 import { emit } from '../events.ts'
+import { noteWikiWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
 import { wikiTurn } from './turn.ts'
@@ -782,5 +783,12 @@ export async function applyOps(
     targetId: meta.proposalId ?? null,
     label: meta.summary,
   })
+  // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
+  await noteWikiWrite(
+    db,
+    ctx,
+    brainId,
+    revised.map((r) => r.pageId),
+  )
   return { revised, pages, logId, before }
 }

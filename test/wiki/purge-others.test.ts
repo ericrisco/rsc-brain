@@ -220,7 +220,9 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
     const log = [one.change, one.undo].map((id) => was.get(`wiki_changes ${id}`)?.log_id)
     const activity = [...was].filter(([k, r]) => k.startsWith('events ') && r.target_id === one.proposal)
     const ofEntry = [...was].filter(([k, r]) => k.startsWith('events ') && r.target_id === taught)
+    const written = [...was.keys()].filter((k) => k.startsWith('session_writes ') && k.endsWith(` ${taught}`))
     assert.ok(activity.length >= 2)
+    assert.equal(written.length, 1)
     assert.deepEqual(
       moved(was, is),
       [
@@ -233,6 +235,8 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
         `page_revisions ${page} 3`,
         `proposal_ops ${one.proposal} 0`,
         `proposals ${one.proposal}`,
+        // What the session of the key wrote: its correction is gone (spec learning-memory C2).
+        ...written,
         `wiki_changes ${one.change}`,
         `wiki_changes ${one.undo}`,
         ...log.map((id) => `wiki_log ${id}`),

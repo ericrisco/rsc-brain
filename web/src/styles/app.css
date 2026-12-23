@@ -5380,6 +5380,88 @@ input[type="file"]:focus-visible {
   margin: 2px 0;
 }
 
+/* Memory health (spec learning-memory E): sections stacked with the sheet's gap; the weekly bars flat in the accent,
+   no motion; the cuts side by side where they fit. */
+.memory-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: var(--gap);
+}
+
+.memory-section {
+  margin-bottom: var(--gap);
+}
+
+.memory-chart {
+  margin: 0 0 12px;
+}
+
+.memory-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.memory-bar {
+  fill: var(--accent);
+}
+
+.memory-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.memory-cuts {
+  display: grid;
+  gap: var(--gap);
+}
+
+.memory-chart text.memory-label {
+  fill: var(--muted);
+  font: 400 11px / 1 var(--font-sans);
+}
+
+.memory-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Links that act: a small button's size, 32 px (44 on touch, DESIGN.md «Medidas»). */
+.memory-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-control, 6px);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.memory-act:hover {
+  background: var(--raised);
+}
+
+@media (pointer: coarse) {
+  .memory-act {
+    min-height: 44px;
+  }
+}
+
+.evidence {
+  margin-top: var(--gap);
+}
+
+.memory-caption {
+  padding: 0 0 8px;
+  font-weight: 600;
+  text-align: left;
+}
+
 /* «New page» (F25): at the end of the wiki's title row; the form is the width of the other forms. */
 .title-row .new-page-link {
   margin-left: auto;

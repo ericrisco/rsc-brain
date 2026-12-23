@@ -114,6 +114,14 @@ const ENTRY_FIELDS = {
   expiresAt: str('A day after which it no longer holds (YYYY-MM-DD).'),
   requestKey: str('Any unique text: repeating the call with the same key returns the same receipt.'),
 }
+// What a session used (spec learning-memory C4): ids of entries and pages of the brain it was shown.
+const USED = {
+  type: 'array',
+  items: { type: 'string', maxLength: 40 },
+  maxItems: 100,
+  description:
+    'The ids of the entries and pages from the brain that you used; an empty list if you used none. Only what this session was shown counts.',
+}
 
 export const TOOLS: Tool[] = [
   {
@@ -156,7 +164,7 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'GET',
       path: `/v1/brains/${enc(await k.brain(a))}/context`,
-      query: query(a, { task: 'task', max: 'max' }),
+      query: query(a, { task: 'task', max: 'max', session: 'session' }),
     }),
   },
   {
@@ -180,14 +188,21 @@ export const TOOLS: Tool[] = [
     name: 'mem_save',
     title: 'Save an entry',
     description:
-      'Writes to the journal: a decision with its why, a learning, a failed attempt, what the person corrected (as "learning"). Returns a receipt with similar entries.',
-    inputSchema: obj({ brain: BRAIN, session: SESSION, ...ENTRY_FIELDS }, ['type', 'title', 'content']),
+      'Writes to the journal: a decision with its why, a learning, a failed attempt, what the person corrected (as "learning"). Returns a receipt with similar entries: look at those marked "meaning", which may say the same or the opposite, and relate, correct or use them.',
+    inputSchema: obj({ brain: BRAIN, session: SESSION, ...ENTRY_FIELDS, used: USED }, [
+      'type',
+      'title',
+      'content',
+    ]),
     writes: true,
     annotations: { readOnlyHint: false, idempotentHint: true },
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/entries`,
-      body: { ...pick(a, Object.keys(ENTRY_FIELDS)), ...(a.session ? { sessionId: a.session } : {}) },
+      body: {
+        ...pick(a, [...Object.keys(ENTRY_FIELDS), 'used']),
+        ...(a.session ? { sessionId: a.session } : {}),
+      },
     }),
   },
   {
@@ -275,13 +290,39 @@ export const TOOLS: Tool[] = [
     name: 'mem_session_summary',
     title: 'Close a session with its summary',
     description:
-      'Closes the session with what was the goal, what was done, discovered, decided and is pending.',
+      'Closes the session with its summary, the lessons you take, the entries and pages you used, and the ones that misled you (with a note). Empty lists are fine.',
     inputSchema: obj(
       {
         session: str('The session id.'),
         title: str('Optional title.'),
-        content: str('The summary.'),
+        content: str('The summary: the goal, what was done, discovered, decided and is pending.'),
         requestKey: ENTRY_FIELDS.requestKey,
+        learnings: {
+          type: 'array',
+          maxItems: 20,
+          description:
+            'The lessons you take, each saved as an entry (a "learning" unless you say otherwise).',
+          items: obj(
+            {
+              type: ENTRY_FIELDS.type,
+              title: ENTRY_FIELDS.title,
+              content: ENTRY_FIELDS.content,
+              appliesTo: ENTRY_FIELDS.appliesTo,
+              tags: ENTRY_FIELDS.tags,
+            },
+            ['title', 'content'],
+          ),
+        },
+        used: USED,
+        misleading: {
+          type: 'array',
+          maxItems: 100,
+          description: 'What misled you, each with a note that says why.',
+          items: obj(
+            { id: str('The entry or page id.', { maxLength: 40 }), note: str('Why it misled you.') },
+            ['id', 'note'],
+          ),
+        },
       },
       ['session', 'content'],
     ),
@@ -290,7 +331,31 @@ export const TOOLS: Tool[] = [
     call: async (a) => ({
       method: 'POST',
       path: `/v1/sessions/${enc(text(a, 'session', true) as string)}/summary`,
-      body: pick(a, ['title', 'content', 'requestKey']),
+      body: pick(a, ['title', 'content', 'requestKey', 'learnings', 'used', 'misleading']),
+    }),
+  },
+  {
+    name: 'mem_rate',
+    title: 'Rate what you were shown',
+    description:
+      'Rates an entry or page this session was shown as useful, or as misleading with a note that says why. Once per item and session.',
+    inputSchema: obj(
+      {
+        brain: BRAIN,
+        session: SESSION,
+        item: str('The entry or page id.', { maxLength: 40 }),
+        verdict: { type: 'string', enum: ['useful', 'misleading'] },
+        note: str('Why it misled you (required with "misleading").'),
+        requestKey: ENTRY_FIELDS.requestKey,
+      },
+      ['item', 'verdict'],
+    ),
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => ({
+      method: 'POST',
+      path: `/v1/brains/${enc(await k.brain(a))}/ratings`,
+      body: pick(a, ['session', 'item', 'verdict', 'note', 'requestKey']),
     }),
   },
   {
@@ -355,13 +420,13 @@ export const TOOLS: Tool[] = [
     name: 'mem_get',
     title: 'Read an entry',
     description: 'One entry in full, with its history if asked.',
-    inputSchema: obj({ id: str('The entry id.'), history: { type: 'boolean' } }, ['id']),
+    inputSchema: obj({ id: str('The entry id.'), history: { type: 'boolean' }, session: SESSION }, ['id']),
     writes: false,
     annotations: { readOnlyHint: true },
     call: async (a) => ({
       method: 'GET',
       path: `/v1/entries/${enc(text(a, 'id', true) as string)}`,
-      query: a.history === true ? { history: '1' } : {},
+      query: { ...(a.history === true ? { history: '1' } : {}), ...query(a, { session: 'session' }) },
     }),
   },
   {
@@ -401,6 +466,7 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'GET',
       path: `/v1/brains/${enc(await k.brain(a))}/pages/${(text(a, 'address', true) as string).split('/').map(enc).join('/')}`,
+      query: query(a, { session: 'session' }),
     }),
   },
   {

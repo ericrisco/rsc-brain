@@ -21,7 +21,15 @@ import { FormAlert } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
 import { brainResource } from '../Brain.tsx'
 import { blockedNow, useBrain, WikiHead } from '../wiki/common.tsx'
-import { comboOf, EntryList, type Lookup, SuggestList, useEntries, useSuggest } from '../wiki/Suggest.tsx'
+import {
+  comboOf,
+  EntryList,
+  finderKey,
+  type Lookup,
+  SuggestList,
+  useEntries,
+  useSuggest,
+} from '../wiki/Suggest.tsx'
 import { entryHref, JournalNav, roleAtLeast, sessionsHref, writable } from './common.tsx'
 import { curatorNames, entryResource, journalChanged, membersResource } from './data.ts'
 import { journalNotice } from './Entry.tsx'
@@ -59,7 +67,7 @@ function useFormDraft(slug: string) {
 }
 
 // A field that finds what the person means by its words, with the list beside it; Enter picks from the
-// list and never sends the form.
+// list and never sends the form; Ctrl or ⌘ Enter sends it.
 function Picker<T>({
   id,
   label,
@@ -105,15 +113,9 @@ function Picker<T>({
           setText(v)
           look.ask(v)
         }}
-        onFocus={() => look.ask(text)}
+        onFocus={() => (text === picked || !text.trim() ? look.browse(text) : look.ask(text))}
         onBlur={() => look.close()}
-        onKeyDown={(e) => {
-          if (look.key(e, choose)) {
-            e.preventDefault()
-            return
-          }
-          if (e.key === 'Enter') e.preventDefault()
-        }}
+        onKeyDown={(e) => finderKey(look, e, choose)}
       />
       {list(choose)}
       {problem ? (
@@ -144,7 +146,8 @@ export function JournalCorrect({ slug }: { slug: string }) {
       page: fromPage ? { address: fromPage, title: fromPage } : null,
       entry: fromEntry ? { id: fromEntry, title: fromEntry } : null,
       title: kept?.title ?? '',
-      content: kept?.content ?? '',
+      // The note an agent left, when Memory use sent the person here (usability T2, U-4).
+      content: kept?.content ?? query.note ?? '',
       appliesTo: kept?.appliesTo ?? '',
     }
   })
@@ -252,6 +255,11 @@ export function JournalCorrect({ slug }: { slug: string }) {
   }
   return (
     <>
+      {query.from === 'memory' ? (
+        <p class="back-link">
+          <a href={`/b/${encodeURIComponent(slug)}/memory`}>{T.memory.backTo}</a>
+        </p>
+      ) : null}
       <WikiHead title={j.correctionTitle} lead={j.correctionLead} />
       <JournalNav brain={brain} />
       <div class="split">

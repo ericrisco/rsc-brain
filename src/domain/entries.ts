@@ -3,18 +3,26 @@
 // the topic's entry, count a repetition, or insert a new entry; the receipt is stored with the
 // request key so a retry gets the very same receipt.
 import { createHash } from 'node:crypto'
-import { memberRole } from '../auth/principal.ts'
+import { can } from '../auth/can.ts'
+import { actorOf, memberRole, roleIn } from '../auth/principal.ts'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
-import { normalize, redactAll } from '../privacy/redact.ts'
+import { normalize, redact, redactAll } from '../privacy/redact.ts'
 import { clientNow } from './clients.ts'
-import { allow, brainWith, type Ctx, inBrain } from './context.ts'
+import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
+import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
-import { lapsesAt } from './lapse.ts'
-import { dayText, ownSession, sessionFor, touch } from './sessions.ts'
+import { lockItems, purgedMeanwhile, recordFacts } from './evidence.ts'
+import type { Work } from './keys.ts'
+import { lapsesAt, renewedExpiry, vigentEntry } from './lapse.ts'
+import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
+import { NEAR_SIMILARITY, nearHash } from './near.ts'
+import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
+import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
+import { sharedTurn } from './wiki/turn.ts'
 
 export const ENTRY_TYPES = [
   'decision',
@@ -30,7 +38,6 @@ export const ENTRY_TYPES = [
 export type EntryType = (typeof ENTRY_TYPES)[number]
 
 export const LIMITS = { title: 200, content: 32_000, tag: 40, tags: 20, ref: 500, refs: 20, appliesTo: 80 }
-export const DEDUP_WINDOW_MS = 15 * 60 * 1000
 export const TOPIC = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
 
 export type EntryInput = {
@@ -45,9 +52,12 @@ export type EntryInput = {
   expiresAt?: string
   sessionId?: string
   requestKey?: string
+  // The entries and pages of the brain this session used (spec learning-memory C4): checked against what was shown.
+  used?: string[]
 }
 
-export type Similar = { entryId: string; title: string; why: 'topic' | 'words' }
+// `meaning`: close in meaning (search by meaning on). It may say the same or the opposite: whoever saved looks at it.
+export type Similar = { entryId: string; title: string; why: 'topic' | 'meaning' | 'words' }
 
 export type Receipt = {
   entryId: string
@@ -58,7 +68,27 @@ export type Receipt = {
   redactions: number
   topicNote?: string
   similar: Similar[]
+  // Each id declared used, and what became of it (spec learning-memory C4, CA-C12).
+  used?: UsedOutcome[]
+  // Absorbed by an entry that says the same, but for what near.ts passes over (spec learning-memory B1, R2): why, and
+  // whether it counted as evidence.
+  reason?: 'near-duplicate'
+  evidence?: string
+  // And when it lapses now that it was said again (null: it does not).
+  lapsesAt?: string | null
+  // Meaning search was on but its provider did not answer: nothing close in meaning was looked for.
+  meaning?: 'unavailable'
 }
+
+// What meaning search said about a text before its save (spec learning-memory B1, plan §11.X H7): asked outside the
+// transaction, on the redacted text, after the role was checked.
+export type NearMeaning = {
+  status: 'off' | 'on' | 'unavailable'
+  candidates: { id: string; sim: number }[]
+  vector?: { provider: string; model: string; vec: number[] }
+}
+
+export type UsedOutcome = { id: string; status: 'counted' | 'no_evidence' | 'rejected'; reason?: string }
 
 function date(v: string | undefined, field: string): Date | null {
   if (v === undefined) return null
@@ -71,7 +101,7 @@ function date(v: string | undefined, field: string): Date | null {
 // The checks that say exactly what is wrong (spec B1 «Bordes y errores»).
 export function validate(i: EntryInput): void {
   if (!(ENTRY_TYPES as readonly string[]).includes(i.type)) {
-    throw invalid(`Unknown entry type "${i.type}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
+    throw invalid(`Unknown entry type "${redact(i.type).text}".`, `Use one of: ${ENTRY_TYPES.join(', ')}.`)
   }
   const title = i.title.trim()
   if (!title) throw invalid('An entry needs a title.', 'Give it a one-line title.')
@@ -145,17 +175,37 @@ export function words(text: string): string[] {
   return [...out].slice(0, 40)
 }
 
-// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the
-// ones sharing at least two significant words, most shared first.
+// Up to five entries of the brain that may be about the same thing: the topic's own entry, then the ones close in
+// meaning, closest first, then the ones sharing at least two significant words, most shared first. Only entries in
+// force, of the brain the caller writes in.
 async function similarTo(
   db: Db,
   brainId: string,
   exceptId: string,
   topic: string | null,
   text: string,
+  meaning: string[],
+  now: Date,
 ): Promise<Similar[]> {
+  const out: Similar[] = []
+  if (topic) {
+    const t = await db.one<{ id: string; title: string }>(
+      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
+      [brainId, topic, exceptId],
+    )
+    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
+  }
+  if (meaning.length > 0)
+    for (const r of await db.query<{ id: string; title: string }>(
+      `SELECT e.id, e.title FROM entries e
+        WHERE e.brain_id = $1 AND e.id = ANY($2::text[]) AND e.id <> $3 AND ${vigentEntry('e', '$4::timestamptz')}
+        ORDER BY array_position($2::text[], e.id) LIMIT 5`,
+      [brainId, meaning, exceptId, now],
+    ))
+      if (out.length < 5 && !out.some((s) => s.entryId === r.id))
+        out.push({ entryId: r.id, title: r.title, why: 'meaning' })
   const ws = words(text)
-  if (ws.length === 0) return []
+  if (ws.length === 0) return out
   const rows = await db.query<{ id: string; title: string; shared: number }>(
     `SELECT e.id, e.title,
             (SELECT count(*) FROM unnest(tsvector_to_array(to_tsvector('simple', brain_unaccent(e.title || ' ' || e.content)))) l
@@ -167,14 +217,6 @@ async function similarTo(
       LIMIT 20`,
     [brainId, exceptId, ws, ws.join(' | ')],
   )
-  const out: Similar[] = []
-  if (topic) {
-    const t = await db.one<{ id: string; title: string }>(
-      "SELECT id, title FROM entries WHERE brain_id = $1 AND topic = $2 AND state = 'active' AND id <> $3",
-      [brainId, topic, exceptId],
-    )
-    if (t) out.push({ entryId: t.id, title: t.title, why: 'topic' })
-  }
   for (const r of rows) {
     if (out.length >= 5) break
     if (r.shared >= 2 && !out.some((s) => s.entryId === r.id))
@@ -197,6 +239,12 @@ function canonical(r: Receipt): Receipt {
     similar: r.similar.map((s) => ({ entryId: s.entryId, title: s.title, why: s.why })),
   }
   if (r.topicNote) out.topicNote = r.topicNote
+  if (r.used)
+    out.used = r.used.map((u) => ({ id: u.id, status: u.status, ...(u.reason ? { reason: u.reason } : {}) }))
+  if (r.reason) out.reason = r.reason
+  if (r.evidence) out.evidence = r.evidence
+  if (r.lapsesAt !== undefined) out.lapsesAt = r.lapsesAt
+  if (r.meaning) out.meaning = r.meaning
   return out
 }
 
@@ -259,6 +307,30 @@ type Writer = { onBehalfId: string | null }
 // Factory (run r_x, step 3) on behalf of Eric»); any other key speaks for nobody else.
 const agentWriter = (ctx: Ctx): Writer => ({ onBehalfId: ctx.who.credential.onBehalfId ?? null })
 
+// Everything some saves and a declaration may lock, before the first of them: the locks every save of those texts takes
+// (they are taken again by write(), which is allowed), and then the items — what is declared, the entry of a topic, what
+// a text may be almost the same as — all together (lockItems). Answers the items that are there.
+async function lockAll(db: Db, brainId: string, saves: Prepared[], items: string[]): Promise<Set<string>> {
+  const texts = saves
+    .filter((p) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
+    .map((p) => ({ p, hash: nearHash(p.title, p.content) }))
+  const names = texts.map(({ p, hash }) =>
+    p.topic ? `topic:${brainId}:${p.topic}` : `near:${brainId}:${p.type}:${hash}`,
+  )
+  for (const name of [...new Set(names)].sort())
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [name])
+  const ids = new Set(items)
+  for (const { p, hash } of texts) {
+    for (const r of await db.query<{ id: string }>(
+      `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
+          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
+      [brainId, p.topic, p.type, hash],
+    ))
+      ids.add(r.id)
+  }
+  return lockItems(db, brainId, ids)
+}
+
 // The heart of saving, shared by agents (`saveEntry`) and by the correction relay.
 async function write(
   ctx: Ctx,
@@ -266,7 +338,8 @@ async function write(
   brainId: string,
   p: Prepared,
   w: Writer,
-  o: { sessionId?: string; requestKey?: string },
+  // `alike`: whether its receipt names the entries that share words with it.
+  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning; alike?: boolean },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -281,7 +354,16 @@ async function write(
       )
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
-    requestHash = sha(JSON.stringify([brainId, p, w.onBehalfId, o.sessionId ?? null]))
+    // What it used is part of it only when it says so: a request 0.10.0 kept is the same one after the update.
+    requestHash = sha(
+      JSON.stringify([
+        brainId,
+        p,
+        w.onBehalfId,
+        o.sessionId ?? null,
+        ...(o.used === undefined ? [] : [o.used]),
+      ]),
+    )
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -305,6 +387,8 @@ async function write(
   const client = await clientNow(db, who)
   const stampedRef = who.credential.kind === 'short' ? who.credential.ref : null
   const normHash = sha(normalize(`${p.title}\n${p.content}`))
+  // The normalised key of «almost the same», on the redacted text (spec learning-memory B1, CA-B13).
+  const near = nearHash(p.title, p.content)
   const by = {
     authorId: who.accountId,
     credentialId: who.credential.id,
@@ -313,7 +397,12 @@ async function write(
   }
   let receipt: Receipt
   let topicNote: string | undefined
+  let absorbed = false
 
+  // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
+  // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
+  // saves that declare each other's entries cannot wait on each other (review round 1, E7).
+  if (o.used?.length) await lockAll(db, brainId, [p], o.used)
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -328,12 +417,20 @@ async function write(
 
   if (existingTopic) {
     const revision = Number(existingTopic.revision) + 1
-    await db.query(
-      `UPDATE entries SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
+    // Who may not change its date (as in scheduleEntry) revises the text and leaves the date as it is, unless it has
+    // passed: the new text would be saved lapsed, and nobody would find it.
+    const role = await roleIn(db, who, brainId)
+    const isOwner = existingTopic.author_id === who.accountId
+    const dates = can(actorOf(who), 'entry.edit', { role, isOwner }).ok
+    const kept = await db.one<{ lapses: Date | null }>(
+      `UPDATE entries e SET type = $2, title = $3, content = $4, applies_to = $5, tags = $6, refs = $7,
               compiled = compiled AND norm_hash IS NOT DISTINCT FROM $9,
-              revision = $8, norm_hash = $9, review_after = $10, expires_at = $11, updated_at = $12, lapse_from = $12,
-              session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17
-        WHERE id = $1`,
+              revision = $8, norm_hash = $9, review_after = $10,
+              expires_at = CASE WHEN $19 OR expires_at <= $12 THEN $11::timestamptz ELSE expires_at END,
+              updated_at = $12, lapse_from = $12,
+              session_id = $13, credential_id = $14, on_behalf_id = $15, stamped_ref = $16, client = $17,
+              near_hash = $18
+        WHERE id = $1 RETURNING ${lapsesAt('e')} AS lapses`,
       [
         existingTopic.id,
         p.type,
@@ -352,9 +449,11 @@ async function write(
         w.onBehalfId,
         stampedRef,
         client,
+        near,
+        dates,
       ],
     )
-    await revisionRow(db, String(existingTopic.id), revision, p, by, now)
+    await revisionRow(db, String(existingTopic.id), revision, p, by, now, sessionId)
     await emit(db, c, { brainId, kind: 'entry.revised', targetId: String(existingTopic.id), label: p.title })
     receipt = {
       entryId: String(existingTopic.id),
@@ -364,31 +463,62 @@ async function write(
       repeatCount: Number(existingTopic.repeat_count),
       redactions: p.redactions,
       similar: [],
+      lapsesAt: iso(kept?.lapses),
     }
   } else {
-    // A repetition is the same account saying the same thing again: same type, same person it speaks
-    // for, same job (stamped reference), within 15 minutes. Summaries are never merged. The advisory
-    // lock makes two identical saves at once count as one and a repetition.
+    // Almost the same (spec learning-memory B1): an active entry of the same type, of any author and any day, equal once
+    // normalised (near.ts). What is only close in meaning is saved, and named in the receipt: it may be the opposite.
+    // Never a summary, a correction or an entry with a topic (the topic makes a revision). A step only within its own
+    // job (H6). The lock makes two identical saves at once one entry and one repetition.
+    // A date by hand is of its author and of the curators (as in scheduleEntry): an entry that has one, or that this save
+    // would give one, takes in only what they save.
     let dup: Row | undefined
-    if (!p.topic && p.type !== 'summary') {
+    if (!p.topic && p.type !== 'summary' && p.type !== 'correction') {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `dedup:${brainId}:${who.accountId}:${normHash}`,
+        `near:${brainId}:${p.type}:${near}`,
       ])
+      const role = await roleIn(db, who, brainId)
+      const may = (isOwner: boolean) => can(actorOf(who), 'entry.edit', { role, isOwner }).ok
       dup = await db.one(
-        `SELECT id, revision, repeat_count FROM entries
-          WHERE brain_id = $1 AND author_id = $2 AND norm_hash = $3 AND topic IS NULL AND state = 'active'
-            AND type = $6 AND on_behalf_id IS NOT DISTINCT FROM $7 AND stamped_ref IS NOT DISTINCT FROM $8
-            AND created_at > $4::timestamptz - make_interval(secs => $5)
-          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-        [brainId, who.accountId, normHash, now, DEDUP_WINDOW_MS / 1000, p.type, w.onBehalfId, stampedRef],
+        `SELECT e.id, e.revision FROM entries e
+          WHERE e.brain_id = $1 AND e.type = $2 AND e.topic IS NULL AND ${vigentEntry('e', '$3::timestamptz')}
+            AND (e.type <> 'step' OR e.stamped_ref IS NOT DISTINCT FROM $4) AND e.near_hash = $5
+            AND (CASE WHEN e.author_id = $6 THEN $7::boolean ELSE $8::boolean END OR
+                 (e.expires_at IS NULL AND ${renewedExpiry('e', '$3::timestamptz', '$9::timestamptz')} IS NULL))
+          ORDER BY e.created_at, e.id LIMIT 1 FOR NO KEY UPDATE`,
+        [brainId, p.type, now, stampedRef, near, who.accountId, may(true), may(false), p.expiresAt],
       )
     }
     if (dup) {
-      const row = await db.one<{ repeat_count: number }>(
-        'UPDATE entries SET repeat_count = repeat_count + 1, updated_at = $2 WHERE id = $1 RETURNING repeat_count',
-        [dup.id, now],
+      const row = await db.one<{ repeat_count: number; lapses: Date | null }>(
+        // It starts its days again, as what was just saved would (spec learning-memory B2).
+        `UPDATE entries e SET repeat_count = repeat_count + 1, updated_at = $2, lapse_from = greatest(lapse_from, $2),
+                expires_at = ${renewedExpiry('e', '$2::timestamptz', '$3::timestamptz')}
+          WHERE id = $1 RETURNING repeat_count, ${lapsesAt('e')} AS lapses`,
+        [dup.id, now, p.expiresAt],
       )
       await emit(db, c, { brainId, kind: 'entry.repeated', targetId: String(dup.id), label: p.title })
+      // The entry that was there is reinforced: +1 for, once per account, item and day, never by the key that wrote it.
+      const ses = (await db.one('SELECT id, evidence_key, work FROM sessions WHERE id = $1', [
+        sessionId,
+      ])) as Row
+      const [fact] = await recordFacts(db, c, [
+        {
+          brainId,
+          kind: 'entry',
+          itemId: String(dup.id),
+          fact: 'reinforced',
+          session: { id: String(ses.id), evidenceKey: String(ses.evidence_key), work: ses.work as Work },
+          cause: `reinforce:${dup.id}:${ses.evidence_key}:${row?.repeat_count}`,
+        },
+      ])
+      // The session repeated it, so it used it: not «unused» at its close, «used» in its snapshot (review round 2, G6).
+      await db.query(
+        `INSERT INTO session_marks (evidence_key, item_id, mark, brain_id, at) VALUES ($1, $2, 'reinforced', $3, $4)
+         ON CONFLICT DO NOTHING`,
+        [ses.evidence_key, dup.id, brainId, now],
+      )
+      absorbed = true
       receipt = {
         entryId: String(dup.id),
         revision: Number(dup.revision),
@@ -397,6 +527,9 @@ async function write(
         repeatCount: Number(row?.repeat_count),
         redactions: p.redactions,
         similar: [],
+        reason: 'near-duplicate',
+        evidence: fact?.status === 'counted' ? 'counted' : `not counted: ${fact?.reason ?? 'unknown'}`,
+        lapsesAt: iso(row?.lapses),
       }
     } else {
       if (p.topic) {
@@ -410,8 +543,8 @@ async function write(
       await db.query(
         `INSERT INTO entries (id, brain_id, session_id, type, topic, title, content, applies_to, tags, refs, author_id,
            credential_id, on_behalf_id, stamped_ref, norm_hash, review_after, expires_at, created_at, updated_at, client,
-           lapse_from)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$18)`,
+           lapse_from, near_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$18,$20)`,
         [
           id,
           brainId,
@@ -432,9 +565,26 @@ async function write(
           p.expiresAt,
           now,
           client,
+          near,
         ],
       )
-      await revisionRow(db, id, 1, p, by, now)
+      await revisionRow(db, id, 1, p, by, now, sessionId)
+      // Its vector now, when meaning search made one, so the next paraphrase finds it without waiting for the worker.
+      if (o.near?.vector)
+        await db.query(
+          `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
+           VALUES ('entry', $1, $2, $3, $4, md5($5 || E'\\n' || $6), $7, $8) ON CONFLICT (kind, target_id) DO NOTHING`,
+          [
+            id,
+            brainId,
+            o.near.vector.provider,
+            o.near.vector.model,
+            p.title,
+            p.content,
+            o.near.vector.vec,
+            now,
+          ],
+        )
       await emit(db, c, { brainId, kind: 'entry.saved', targetId: id, label: p.title })
       receipt = {
         entryId: id,
@@ -447,7 +597,36 @@ async function write(
       }
     }
   }
-  receipt.similar = await similarTo(db, brainId, receipt.entryId, p.topic, `${p.title} ${p.content}`)
+  // What this session wrote gets no evidence from it (spec learning-memory C2, CA-B4, C13).
+  const ek = await db.one<{ evidence_key: string }>('SELECT evidence_key FROM sessions WHERE id = $1', [
+    sessionId,
+  ])
+  // An absorbed save wrote nothing of its own: the entry stays the other session's.
+  if (ek && !absorbed) await noteWrite(db, { brainId, evidenceKey: ek.evidence_key, itemId: receipt.entryId })
+  if (o.near?.status === 'unavailable') receipt.meaning = 'unavailable'
+  // The declaration of this write: counted, then kept per revision, key and session that declared it, with only what was
+  // accepted, redacted (review round 1, E4). Empty: «I used nothing». Saving the same again adds to it, never takes off.
+  if (o.used !== undefined) {
+    receipt.used = await declareUse(c, db, brainId, sessionId, o.used, receipt)
+    const kept = receipt.used.filter((u) => u.status !== 'rejected').map((u) => redact(u.id).text)
+    await db.query(
+      `INSERT INTO entry_declarations AS d (entry_id, revision, account_id, credential_id, session_id, used, at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (entry_id, revision, credential_id, session_id) DO UPDATE SET at = EXCLUDED.at,
+         used = d.used || ARRAY(SELECT x FROM unnest(EXCLUDED.used) WITH ORDINALITY AS n(x, o)
+                                 WHERE x <> ALL (d.used) ORDER BY o)`,
+      [receipt.entryId, receipt.revision, who.accountId, who.credential.id, sessionId, kept, now],
+    )
+  }
+  receipt.similar = await similarTo(
+    db,
+    brainId,
+    receipt.entryId,
+    p.topic,
+    o.alike === false ? '' : `${p.title} ${p.content}`,
+    (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY).map((x) => x.id),
+    now,
+  )
   if (topicNote) receipt.topicNote = topicNote
   await touch(db, sessionId, now)
   if (keyHash && requestHash) {
@@ -466,11 +645,12 @@ async function revisionRow(
   p: Prepared,
   by: { authorId: string; credentialId: string; onBehalfId: string | null; stampedRef: string | null },
   at: Date,
+  sessionId: string | null = null,
 ): Promise<void> {
   await db.query(
     `INSERT INTO entry_revisions (entry_id, revision, type, title, content, applies_to, tags, refs, author_id,
-       credential_id, on_behalf_id, stamped_ref, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+       credential_id, on_behalf_id, stamped_ref, created_at, session_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [
       entryId,
       revision,
@@ -485,6 +665,7 @@ async function revisionRow(
       by.onBehalfId,
       by.stampedRef,
       at,
+      sessionId,
     ],
   )
 }
@@ -496,19 +677,109 @@ export async function saveEntry(ctx: Ctx, slug: string, input: EntryInput): Prom
       'Save it as a "learning" or "preference" entry instead.',
     )
   }
+  // H7: redact first, then the role, the brain's exclusion and the accepted warning, then the vector, then the
+  // transaction. No unredacted text reaches the provider; nothing is sent for whoever may not write.
   const p = prepare(input)
+  let near: NearMeaning | undefined
+  if (!p.topic && p.type !== 'summary') {
+    const { brain, role } = await inBrain(ctx, { slug })
+    await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const m = await meaningMatches(ctx, [brain.id], `${p.title}\n${p.content}`, ['entry'])
+    near = {
+      status: m.status,
+      candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),
+      ...(m.vector ? { vector: m.vector } : {}),
+    }
+  }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
-    return write(ctx, db, brain.id, p, agentWriter(ctx), compactO(input))
+    const { brain } = await toWrite(c, input, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
+    return write(ctx, db, brain.id, p, agentWriter(ctx), { ...compactO(input), ...(near ? { near } : {}) })
   })
 }
 
-const compactO = (i: { sessionId?: string; requestKey?: string }) => ({
+// Whether they may save, and where. One that declares what it used counts on pages too, so it shares the turn of the
+// wiki (wiki/turn.ts).
+const toWrite = <T extends InBrain>(
+  c: Ctx,
+  input: { used?: string[] },
+  may: (lock: boolean) => Promise<T>,
+): Promise<T> => (input.used?.length ? sharedTurn(c, may, { notes: false }) : may(true))
+
+const compactO = (i: { sessionId?: string; requestKey?: string; used?: string[] }) => ({
   ...(i.sessionId !== undefined ? { sessionId: i.sessionId } : {}),
   ...(i.requestKey !== undefined ? { requestKey: i.requestKey } : {}),
+  ...(i.used !== undefined ? { used: i.used } : {}),
 })
+
+// A usage declaration made when saving (spec learning-memory C4, C2): each id checked against what was shown to this
+// account in the session (or the 24 hours before it opened), then counted through the one door of the evidence.
+async function declareUse(
+  ctx: Ctx,
+  db: Db,
+  brainId: string,
+  sessionId: string,
+  used: string[],
+  receipt: Receipt,
+): Promise<UsedOutcome[]> {
+  const s = (await db.one('SELECT id, evidence_key, work, opened_at, closed_at FROM sessions WHERE id = $1', [
+    sessionId,
+  ])) as Row
+  const ids = [...new Set(used)]
+  const shown = await acceptable(
+    db,
+    {
+      brainId,
+      accountId: ctx.who.accountId,
+      openedAt: s.opened_at as Date,
+      closedAt: (s.closed_at as Date) ?? null,
+    },
+    ids,
+  )
+  const session = { id: String(s.id), evidenceKey: String(s.evidence_key), work: s.work as Work }
+  const written = await writtenBy(db, ctx, { brainId, session, ids })
+  const c = classifyDeclared(ids, { acceptable: shown, written, work: session.work })
+  const kinds = new Map(
+    (
+      await db.query<{ id: string; kind: 'entry' | 'page' }>(
+        `SELECT id, 'entry' AS kind FROM entries WHERE brain_id = $1 AND id = ANY($2::text[]) AND state <> 'purged'
+         UNION ALL SELECT id, 'page' FROM pages WHERE brain_id = $1 AND id = ANY($2::text[])`,
+        [brainId, c.counted],
+      )
+    ).map((r) => [r.id, r.kind]),
+  )
+  const facts = c.counted
+    .filter((id) => kinds.has(id))
+    .map((id) => ({
+      brainId,
+      kind: kinds.get(id) as 'entry' | 'page',
+      itemId: id,
+      fact: 'used' as const,
+      session,
+      // Scoped to the declaring key: a save absorbed by another account's entry keeps the same entry and revision, and
+      // must still count its own use (review round 2, G1).
+      cause: `save:${receipt.entryId}:${receipt.revision}:${session.evidenceKey}`,
+    }))
+  const outcomes = new Map((await recordFacts(db, ctx, facts)).map((o) => [o.itemId, o]))
+  const reasons = new Map([...c.rejected, ...c.noEvidence].map((x) => [x.id, x]))
+  return ids.map((id): UsedOutcome => refusedId(outcomeOf(id)))
+  function outcomeOf(id: string): UsedOutcome {
+    const o = outcomes.get(id)
+    if (o) return { id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) }
+    const r = reasons.get(id)
+    if (r)
+      return {
+        id,
+        status: c.rejected.some((x) => x.id === id) ? 'rejected' : 'no_evidence',
+        reason: r.reason,
+      }
+    return { id, status: 'rejected', reason: NOT_SHOWN }
+  }
+}
 
 // A person's correction written in the web, inside a transaction the caller holds: a curator returning
 // a wiki proposal leaves the reason as a correction for the agent that proposed (spec B2 «Devolver»); so does
@@ -594,13 +865,16 @@ export async function relayCorrection(
   const p = prepare({ ...input, type: 'correction' })
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, role } = await inBrain(c, { slug }, 'share')
-    const person = await db.one<{ id: string }>(
-      `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
-      [input.onBehalf.trim()],
-    )
-    const onBehalfRole = person ? await memberRole(db, brain.id, person.id) : null
-    await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
+    const { brain, person } = await toWrite(c, input, async (lock) => {
+      const { brain, role } = await inBrain(c, { slug }, lock ? 'share' : null)
+      const person = await db.one<{ id: string }>(
+        `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
+        [input.onBehalf.trim()],
+      )
+      const onBehalfRole = person ? await memberRole(db, brain.id, person.id) : null
+      await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
+      return { brain, role, person }
+    })
     return write(ctx, db, brain.id, p, { onBehalfId: person?.id ?? null }, compactO(input))
   })
 }
@@ -653,6 +927,47 @@ export type Entry = {
   compiled: boolean
   createdAt: string
   updatedAt: string
+  // The usage declaration of its last write (spec learning-memory C4): only for the curators and its writer (rule 7).
+  usedDeclared?: string[] | null
+}
+
+// What entries declared they used, for one caller (pack rule 7, analyze H5, review round 1 E4): the curators see the
+// newest declaration of each entry's current revision; anyone else only one made with its own key or account, and a short
+// key only its own (the account of its service has the keys of every step). An entry
+// with nothing the caller may see has no field.
+export async function declarationsFor(
+  db: Db,
+  rows: Row[],
+  role: string | null,
+  who: { accountId: string; credential: { id: string; kind: string } },
+): Promise<Map<string, { usedDeclared: string[] | null }>> {
+  const out = new Map<string, { usedDeclared: string[] | null }>()
+  if (rows.length === 0) return out
+  const curator = role === 'curator'
+  // Of the caller's own key, else of the last key that declared: all it said, in whatever sessions, in that order.
+  const found = await db.query<{ entry_id: string; used: string[]; credential_id: string; at: Date }>(
+    `SELECT d.entry_id, d.used, d.credential_id, d.at
+       FROM entry_declarations d JOIN entries e ON e.id = d.entry_id AND e.revision = d.revision
+      WHERE d.entry_id = ANY($1::text[])
+        AND ($2 OR d.credential_id = $3 OR (d.account_id = $4 AND NOT $5))
+      ORDER BY d.at, d.session_id`,
+    [
+      rows.map((r) => String(r.id)),
+      curator,
+      who.credential.id,
+      who.accountId,
+      who.credential.kind === 'short',
+    ],
+  )
+  const from = new Map<string, string>()
+  for (const f of found) if (from.get(f.entry_id) !== who.credential.id) from.set(f.entry_id, f.credential_id)
+  for (const f of found)
+    if (from.get(f.entry_id) === f.credential_id)
+      out.set(f.entry_id, {
+        usedDeclared: [...new Set([...(out.get(f.entry_id)?.usedDeclared ?? []), ...f.used])],
+      })
+  if (curator) for (const r of rows) if (!out.has(String(r.id))) out.set(String(r.id), { usedDeclared: null })
+  return out
 }
 
 const iso = (v: unknown) => (v == null ? null : (v as Date).toISOString())
@@ -685,42 +1000,208 @@ export const entryOf = (r: Row): Entry => ({
 
 // Closing a session with its summary: a `summary` entry in that session, then the session is closed
 // and points at it (spec B1 «Sesiones», CA8).
+export type Lesson = { type?: string; title: string; content: string; appliesTo?: string; tags?: string[] }
+export type CloseInput = {
+  title?: string
+  content: string
+  requestKey?: string
+  // Spec learning-memory B3: the lessons the session takes, what it used, what misled it (with a note).
+  learnings?: Lesson[]
+  used?: string[]
+  misleading?: { id: string; note?: string }[]
+}
+export type Closed = {
+  declared: boolean
+  summary: string
+  learnings: {
+    index: number
+    status: 'saved' | 'absorbed' | 'rejected'
+    entryId?: string
+    reason?: string
+    // The entries close to it in meaning, as the receipt of a save names them.
+    similar?: Similar[]
+  }[]
+  used: ItemOutcome[]
+  misleading: ItemOutcome[]
+  unused: number
+}
+
+// Closing a session with its summary: a `summary` entry in that session, then the session is closed
+// and points at it (spec B1 «Sesiones», CA8). With spec learning-memory B3, in the same transaction and accepting what
+// is right: the lessons (each through the filter of B1), what it used, what misled it, «unused» when it declared, and
+// the snapshot for Memory health. The answer keeps the summary's receipt on top, as before, and adds «closed» (R3).
 export async function summarizeSession(
   ctx: Ctx,
   sessionId: string,
-  input: { title?: string; content: string; requestKey?: string },
-): Promise<Receipt> {
+  input: CloseInput,
+): Promise<Receipt & { closed?: Closed }> {
   const p = prepare({
     type: 'summary',
     title: input.title?.trim() || 'Session summary',
     content: input.content,
   })
+  // Each lesson checked and redacted first; one that is wrong is rejected with its reason (partial acceptance).
+  const lessons = (input.learnings ?? []).map((l, index) => {
+    try {
+      if (l.type === 'correction' || l.type === 'summary')
+        throw invalid(
+          `A lesson cannot be a ${l.type}.`,
+          'Save it as a learning; only people write corrections.',
+        )
+      return {
+        index,
+        p: prepare({
+          type: l.type ?? 'learning',
+          title: l.title,
+          content: l.content,
+          ...(l.appliesTo !== undefined ? { appliesTo: l.appliesTo } : {}),
+          ...(l.tags !== undefined ? { tags: l.tags } : {}),
+        }),
+      }
+    } catch (err) {
+      return { index, error: err instanceof Error ? err.message : 'invalid lesson' }
+    }
+  })
+  // H7 for lessons: the role and the meaning of each, outside the transaction, on the redacted text.
+  const near = new Map<number, NearMeaning>()
+  const pre = await ctx.db.one('SELECT * FROM sessions WHERE id = $1', [sessionId])
+  // Whoever does not own the session gets the transaction's 404 before any lesson leaves for the provider (G4).
+  if (lessons.some((l) => l.p) && (!pre || !(await ownsSession(ctx.db, ctx.who, pre))))
+    throw notFound('session')
+  if (pre && lessons.some((l) => l.p)) {
+    const { brain, role } = await brainWith(ctx, 'session', pre.brain_id)
+    await allow(ctx, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    // One wait for them all: past it the rest are saved without asking, as when the provider is down.
+    const until = Date.now() + QUERY_TIMEOUT_MS
+    for (const l of lessons) {
+      if (!l.p) continue
+      const m = await meaningMatches(ctx, [brain.id], `${l.p.title}\n${l.p.content}`, ['entry'], until)
+      near.set(l.index, {
+        status: m.status,
+        candidates: m.entries.ids.map((id, i) => ({ id, sim: m.entries.sims[i] ?? 0 })),
+        ...(m.vector ? { vector: m.vector } : {}),
+      })
+    }
+  }
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { s, brain, role } = await ownSession(c, sessionId)
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const may = async (lock: boolean) => {
+      const at = await ownSession(c, sessionId, lock)
+      await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    }
+    // What it used and what misled it are pages too: a close that says so shares the turn of the wiki (wiki/turn.ts).
+    const says = input.used !== undefined || Boolean(input.misleading?.length)
+    const { s, brain, purged } = says
+      ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
+      : { ...(await may(true)), purged: false }
     if (s.status !== 'open') {
-      // A retry of the summary that closed it gets the same receipt back (CA5).
+      // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
-        const seen = await db.one<{ receipt: Receipt }>(
+        const seen = await db.one<{ receipt: Receipt & { closed?: Closed } }>(
           'SELECT receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
           [ctx.who.credential.id, sha(input.requestKey)],
         )
-        if (seen && seen.receipt.entryId === s.summary_entry_id) return canonical(seen.receipt)
+        if (seen && seen.receipt.entryId === s.summary_entry_id)
+          return {
+            ...canonical(seen.receipt),
+            ...(seen.receipt.closed ? { closed: canonicalClosed(seen.receipt.closed) } : {}),
+          }
       }
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
+    if (purged) throw purgedMeanwhile()
+    // Every item its lessons, its declaration and its «unused» may count on, locked before the first of them.
+    const counts = input.used === undefined ? [] : await counted(db, sessionId)
+    const there = await lockAll(
+      db,
+      brain.id,
+      lessons.flatMap((l) => (l.p ? [l.p] : [])),
+      [...(input.used ?? []), ...(input.misleading ?? []).map((m) => m.id), ...counts.map((x) => x.id)],
+    )
+    const shown = counts.filter((x) => there.has(x.id))
     const receipt = await write(ctx, db, brain.id, p, agentWriter(ctx), {
       sessionId,
       ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
     })
+    const learnings: Closed['learnings'] = []
+    for (const l of lessons) {
+      if (!l.p) {
+        learnings.push({ index: l.index, status: 'rejected', reason: l.error ?? 'invalid lesson' })
+        continue
+      }
+      const n = near.get(l.index)
+      const r = await write(ctx, db, brain.id, l.p, agentWriter(ctx), {
+        sessionId,
+        // The answer of a close names only what is close to a lesson in meaning, and looking for the rest goes through
+        // every entry with one of its words, lesson after lesson, with the turn shared.
+        alike: false,
+        ...(n ? { near: n } : {}),
+      })
+      const similar = r.similar.filter((x) => x.why === 'meaning')
+      learnings.push({
+        index: l.index,
+        status: r.deduplicated ? 'absorbed' : 'saved',
+        entryId: r.entryId,
+        ...(similar.length > 0 ? { similar } : {}),
+      })
+    }
+    const declared = input.used !== undefined
+    const facts = await declareAtClose(c, db, s, {
+      shown,
+      ...(input.used !== undefined ? { used: input.used } : {}),
+      ...(input.misleading !== undefined ? { misleading: input.misleading } : {}),
+    })
+    const now = ctx.clock()
     await db.query(
-      "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3 WHERE id = $1",
-      [sessionId, receipt.entryId, ctx.clock()],
+      "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3, declared = $4 WHERE id = $1",
+      [sessionId, receipt.entryId, now, declared],
     )
+    if (declared)
+      await snapshot(
+        c,
+        db,
+        s,
+        shown,
+        facts.used.filter((u) => u.status !== 'rejected').map((u) => u.id),
+        now,
+      )
     await emit(db, c, { brainId: brain.id, kind: 'session.closed', targetId: sessionId, label: p.title })
-    return receipt
+    const closed: Closed = { declared, summary: receipt.entryId, learnings, ...facts }
+    // The whole answer is what a retry gets back (CA-C15): ids, statuses and reasons, never notes.
+    if (input.requestKey !== undefined)
+      await db.query('UPDATE request_keys SET receipt = $3 WHERE credential_id = $1 AND key = $2', [
+        ctx.who.credential.id,
+        sha(input.requestKey),
+        JSON.stringify({ ...receipt, closed }),
+      ])
+    return { ...receipt, closed: canonicalClosed(closed) }
   })
+}
+
+// The same «closed», field for field and in the same order, fresh or replayed (stored as jsonb, which sorts keys).
+function canonicalClosed(c: Closed): Closed {
+  const item = (u: ItemOutcome): ItemOutcome => ({
+    id: u.id,
+    status: u.status,
+    ...(u.reason ? { reason: u.reason } : {}),
+  })
+  return {
+    declared: c.declared,
+    summary: c.summary,
+    learnings: c.learnings.map((l) => ({
+      index: l.index,
+      status: l.status,
+      ...(l.entryId ? { entryId: l.entryId } : {}),
+      ...(l.reason ? { reason: l.reason } : {}),
+      ...(l.similar
+        ? { similar: l.similar.map((x) => ({ entryId: x.entryId, title: x.title, why: x.why })) }
+        : {}),
+    })),
+    used: c.used.map(item),
+    misleading: c.misleading.map(item),
+    unused: c.unused,
+  }
 }
 
 export type Revision = {
@@ -863,7 +1344,7 @@ async function relationsOf(db: Db, id: string, curator: boolean): Promise<EntryR
 export async function getEntry(
   ctx: Ctx,
   id: string,
-  o: { history?: boolean } = {},
+  o: { history?: boolean; session?: string } = {},
 ): Promise<{ entry: Entry & Byline; session: SessionRef; relations: EntryRelation[]; history?: Revision[] }> {
   const row = await ctx.db.one(`SELECT e.*, ${lapsesAt('e')} AS lapses_at FROM entries e WHERE e.id = $1`, [
     id,
@@ -872,7 +1353,11 @@ export async function getEntry(
   const { role } = await brainWith(ctx, 'entry', row.brain_id)
   if (row.state === 'forgotten' && role !== 'curator') throw notFound('entry')
   const entry = withByline(
-    { ...entryOf(row), lapsesAt: iso(row.lapses_at) },
+    {
+      ...entryOf(row),
+      lapsesAt: iso(row.lapses_at),
+      ...(await declarationsFor(ctx.db, [row], role, ctx.who)).get(id),
+    },
     (await bylines(ctx.db, [id])).get(id),
   )
   const relations = row.state === 'purged' ? [] : await relationsOf(ctx.db, id, role === 'curator')
@@ -884,6 +1369,8 @@ export async function getEntry(
       kind: 'read',
       resultIds: [entry.id],
       label: entry.title,
+      items: [{ kind: 'entry', id: entry.id, type: entry.type, via: 'direct', origin: 'entry', shown: true }],
+      ...(o.session ? { session: o.session } : {}),
     })
   }
   if (!o.history || row.state === 'purged') return { entry, session, relations }

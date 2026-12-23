@@ -32,7 +32,7 @@ type Shapes = {
 }
 
 // The same constant is in rsc-factory's test/memory/brain-client.test.ts: change both, with both copies.
-const BRAIN_SHAPES_SHA256 = '9fd46a3e74604312cafdb9b6fecce1301fa1fc286e9ceb163378aef4854b3459'
+const BRAIN_SHAPES_SHA256 = 'c00bc885ee005375712273075810a5220558ea25aca6ecf026ed584efbb5cd55'
 const SHAPES_TEXT = readFileSync(new URL('./brain-shapes.json', import.meta.url), 'utf8')
 const SHAPES = JSON.parse(SHAPES_TEXT) as Shapes
 
@@ -192,6 +192,9 @@ describe('the consumer contract of rsc-factory', { skip: skipPg }, () => {
       agent: 'narrator',
       onBehalf: eric.email,
       ttlMinutes: 60,
+      // The run and the kind of work of the step (spec learning-memory C2, T031): optional, additive.
+      run: 'r_1234abcd',
+      work: 'task',
     })
     const key = minted.key as { id: string; secret: string }
     const session = await call('POST /v1/brains/{slug}/sessions', '/v1/brains/youtube-channel/sessions', {
@@ -199,15 +202,20 @@ describe('the consumer contract of rsc-factory', { skip: skipPg }, () => {
       purpose: 'Narrate the intro',
       ref,
     })
+    // Factory asks for the usage declaration only when the session answers with its evidence key.
+    const opened = session.session as Json
+    assert.equal(typeof opened.evidenceKey, 'string')
+    assert.equal(opened.work, 'task')
     const step = await w.call(key.secret, 'POST', '/v1/brains/youtube-channel/entries', {
       type: 'step',
       title: 'Narrated the intro',
       content: 'The intro is 28 seconds long and opens with the question of the video.',
+      used: [],
     })
     assert.equal(step.status, 201, step.text)
     const ctx = await call(
       'GET /v1/brains/{slug}/context',
-      `/v1/brains/youtube-channel/context?${new URLSearchParams({ task: 'Narrate the intro', agent: 'narrator', ref, max: '12000' })}`,
+      `/v1/brains/youtube-channel/context?${new URLSearchParams({ task: 'Narrate the intro', agent: 'narrator', ref, max: '12000', session: String(opened.id) })}`,
     )
     assert.ok(Number(ctx.chars) <= 12000)
     const entries = await call(
@@ -215,8 +223,8 @@ describe('the consumer contract of rsc-factory', { skip: skipPg }, () => {
       `/v1/brains/youtube-channel/entries?${new URLSearchParams({ ref, limit: '200' })}`,
     )
     assert.deepEqual(
-      (entries.items as Json[]).map((x) => [x.type, x.ref]),
-      [['step', ref]],
+      (entries.items as Json[]).map((x) => [x.type, x.ref, x.usedDeclared]),
+      [['step', ref, []]],
     )
     const ended = await call(
       'POST /v1/sessions/{id}/end',

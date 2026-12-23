@@ -91,7 +91,10 @@ A key a curator trusts can write, decide and review directly, over MCP or the AP
 account, and a page says whether a person or an agent reviewed it.
 
 **Memory that fades.** Steps, attempts and notes leave search and context after some days without use; decisions,
-facts, preferences and corrections stay. Each brain sets the days by type.
+facts, preferences and corrections stay. Each brain sets the days by type. Using an entry starts its days again.
+
+**Memory that learns what helps.** Agents say what they used and what misled them; each entry and page keeps the
+count, and curators see it in **Memory use**: what is used, what is not, what misled and who said so.
 
 **4 · Search before deciding.** Pages and journal together, accent-insensitive, in Spanish and English; ranked by
 BM25 when the `pg_search` extension is there; optional search by meaning, mixed by rank fusion. What was
@@ -149,7 +152,7 @@ next agent to start a session is asked to.
 
 | Component | What it does |
 | :--- | :--- |
-| **[MCP server](#for-agents)** | 29 tools: resolve the brain, read context, save, search, read pages, propose, review, decide; each key sees only the ones it may use |
+| **[MCP server](#for-agents)** | 31 tools: resolve the brain, read context, save, search, read pages, propose, review, decide; each key sees only the ones it may use |
 | **[HTTP API](DOCS.md#the-api-for-programs)** | The same routes for programs, with OpenAPI; each MCP tool runs the same route with the same key |
 | **[Many brains](DOCS.md#people-keys-and-mail)** | One installation, a brain per product, client or channel; people invited by role |
 | **[Live feed](DOCS.md#following-a-brain-live)** | Follow what agents save, search and propose as it happens |
@@ -218,15 +221,15 @@ when there is no remote).
 
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
 save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 14 to read
-for every key; 23 with read + write (24 for a curator, who also sees `brain_changes`; 25 when the person may create
-brains and uses a personal token: the standard sign-in never creates brains); all 30 only when a curator let the
+for every key; 24 with read + write (25 for a curator, who also sees `brain_changes`; 26 when the person may create
+brains and uses a personal token: the standard sign-in never creates brains); all 31 only when a curator let the
 key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
 | --- | --- |
 | Find the brain and start | `brain_list` · `brain_resolve` · `mem_context` · `mem_session_start` |
 | Save what was learned | `mem_save` · `mem_update` · `mem_suggest_topic` · `mem_relate` · `mem_forget` |
-| Close the session | `mem_session_summary` · `mem_session_end` |
+| Close the session (what was used, what misled) | `mem_rate` · `mem_session_summary` · `mem_session_end` |
 | Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` · `brain_compile_pack` · `brain_check` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |

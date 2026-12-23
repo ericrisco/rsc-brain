@@ -513,6 +513,32 @@ describe('the fixture API', () => {
       404,
     )
 
+    // Memory health (spec learning-memory E): curators only, within the description, with its states.
+    assert.equal(
+      (await call('GET', '/v1/brains/growth/memory/health', { scenario: s.id, cookie })).status,
+      403,
+    )
+    const cur = fx.scenario('signed-in')
+    const eric = 'rscb_session=fx.acc_eric'
+    const mh = await call('GET', '/v1/brains/growth/memory/health?weeks=4', {
+      scenario: cur.id,
+      cookie: eric,
+    })
+    assert.equal(mh.status, 200)
+    assert.equal((mh.body as { weeks: unknown[] }).weeks.length, 4)
+    assert.equal(
+      (await call('GET', '/v1/brains/growth/memory/health?weeks=0', { scenario: cur.id, cookie: eric }))
+        .status,
+      400,
+    )
+    cur.set('memory', 'empty')
+    const ev = await call('GET', '/v1/brains/growth/items/ent_x/evidence', { scenario: cur.id, cookie: eric })
+    assert.equal((ev.body as { facts: unknown[] }).facts.length, 4)
+    const evAna = await call('GET', '/v1/brains/growth/items/ent_x/evidence', { scenario: s.id, cookie })
+    assert.deepEqual(evAna.body, { counts: null, facts: [] })
+    const none = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
+    assert.equal((none.body as { usage: { shown: number } }).usage.shown, 0)
+
     const r = await call('GET', '/v1/search?q=intro&brains=growth', { scenario: s.id, cookie })
     const items = (r.body as { items: Array<{ brain: string; reason: string }> }).items
     assert.ok(items.length > 0)

@@ -716,6 +716,30 @@ describe('the v1 contract', { skip: skipPg }, () => {
     assert.equal((doc.servers as Json[])[0]?.url, 'http://localhost')
   })
 
+  it('spec learning-memory (T028): the description names what tranche 2 added to bodies, answers and queries', () => {
+    const paths = doc.paths as Record<string, Record<string, Json>>
+    const body = (p: string, m: string) =>
+      JSON.stringify(((opOf(paths, p, m).requestBody as Json)?.content as Json)?.['application/json'] ?? {})
+    const reply = (p: string, m: string) => JSON.stringify(opOf(paths, p, m).responses)
+    const queries = (p: string, m: string) =>
+      ((opOf(paths, p, m).parameters as Json[]) ?? []).filter((x) => x.in === 'query').map((x) => x.name)
+    assert.match(body('/v1/brains/{slug}/entries', 'post'), /"used"/)
+    assert.match(reply('/v1/brains/{slug}/entries', 'post'), /"used"/)
+    for (const k of ['learnings', 'used', 'misleading'])
+      assert.match(body('/v1/sessions/{id}/summary', 'post'), new RegExp(`"${k}"`))
+    assert.match(reply('/v1/sessions/{id}/summary', 'post'), /"closed"/)
+    assert.match(body('/v1/brains/{slug}/sessions', 'post'), /"work"/)
+    for (const k of ['run', 'work']) assert.match(body('/v1/keys/short', 'post'), new RegExp(`"${k}"`))
+    assert.match(reply('/v1/entries/{id}', 'get'), /"usedDeclared"/)
+    assert.match(reply('/v1/brains/{slug}/trail', 'get'), /"items"/)
+    for (const [p, m] of [
+      ['/v1/brains/{slug}/context', 'get'],
+      ['/v1/entries/{id}', 'get'],
+      ['/v1/brains/{slug}/pages/{address}', 'get'],
+    ] as const)
+      assert.ok(queries(p, m).includes('session'), `${p}: session`)
+  })
+
   it('CA18: the operations of v1 are exactly the pinned ones, and the description covers every route', async () => {
     const paths = doc.paths as Record<string, Record<string, Json>>
     const described = Object.entries(paths)
