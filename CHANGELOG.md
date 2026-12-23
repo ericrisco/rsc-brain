@@ -15,8 +15,8 @@ Searches and the start context go by what each thing is worth.
   instead.
 - **The start context is made of what is worth most.** With a task, entries and pages together, and only what is about it.
   Without one, the entries. The map has an eighth of the room kept; what is pinned and not about the task takes a quarter at
-  most; of the summaries, only your own last one goes in by rule. The parts are now `corrections`, `last summary`, `pinned`,
-  `about your task` or `entries`, and `map`.
+  most; of the summaries, only your own last one goes in by rule (or, when a service names an agent, the last of that agent).
+  The parts are now `corrections`, `last summary`, `pinned`, `about your task` or `entries`, and `map`.
 - **A long task is no longer refused**: its first 2 000 characters are used, and the answer says so. And the context now looks
   by meaning too, when that search is on.
 - **With search by meaning on, the second page of results no longer repeats some of the first and skips others.** The order

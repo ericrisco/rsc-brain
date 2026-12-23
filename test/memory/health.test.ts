@@ -69,6 +69,7 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
     const via = (got.usage as { byVia: Json[] }).byVia
     const recent = via.find((x) => x.key === 'recent') as { shown: number; used: number; rate: number }
     assert.deepEqual([recent.shown, recent.used, via.some((x) => x.key === 'priority')], [19, 5, false])
+    assert.ok(Math.abs(recent.rate - 5 / 19) < 1e-9, `${recent.rate}`)
     recent.shown -= 1
     recent.rate = recent.used / recent.shown
     via.unshift({ key: 'priority', rate: 0, shown: 1, used: 0 })

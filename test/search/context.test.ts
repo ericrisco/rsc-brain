@@ -241,7 +241,7 @@ describe('start-up context with the wiki', { skip: skipPg }, () => {
     })
     w.advance(5000)
     ericWeb = await w.web(eric.id)
-    const c = await context(ana.key, 'old', 'task=zz%20new%20fact%20page&max=128000')
+    const c = await context(ana.key, 'old', 'task=zz%20fact%20page%20retired%20replaced&max=128000')
     for (const text of [
       'zz forgotten fact',
       'zz expired fact',

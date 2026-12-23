@@ -165,7 +165,7 @@ export async function startContext(
   // What a task is about, found and ordered as a search does it: of entries and of pages, each, no more than may fit and
   // some more to say what did not. Never so many of the two together: many pages would leave no entry, nor correction.
   const words = searchWords(task)
-  const many = Math.min(400, Math.max(40, Math.ceil(max / 400)))
+  const many = Math.min(400, Math.max(40, Math.ceil(max / 100)))
   const target = { id: brain.id, slug: brain.slug, curator: false }
   const about = words.length
     ? await ranked(ctx, {
@@ -174,11 +174,10 @@ export async function startContext(
         targets: [target],
         include: new Set(['stale']),
         want: many,
+        gate: GATE.relevance,
       })
-    : { candidates: [], share: 1 }
-  const inside = about.candidates
-    .sort(inOrder)
-    .filter((c) => (c.factors?.relevance ?? 0) >= GATE.relevance * about.share)
+    : { candidates: [], enough: 0 }
+  const inside = about.candidates.sort(inOrder).filter((c) => (c.factors?.relevance ?? 0) >= about.enough)
   const relevantIds = inside.filter((c) => c.kind === 'entry').map((c) => c.id)
   const taskPageIds = inside.filter((c) => c.kind === 'page').map((c) => c.id)
   // And the pages that the first of them depend on.
@@ -217,12 +216,13 @@ export async function startContext(
       ctx.who.name,
     ],
   )
-  // The last summary of who asks: of its account and, for a key that works as an agent, of that agent.
+  // The last summary of who asks: of its account and, when a service asks for one of its agents, of that agent, with a
+  // short key or with its own. A person that names an agent is still the one who wrote theirs.
   const [mine] = await ctx.db.query(
     `${SELECT} WHERE e.brain_id = $1 AND ${VIGENT} AND e.type = 'summary' AND e.author_id = $3
         AND ($4 = '' OR EXISTS (SELECT 1 FROM credentials c WHERE c.id = e.credential_id AND lower(c.agent) = lower($4)))
       ORDER BY e.created_at DESC, e.id LIMIT 1`,
-    [...p, ctx.who.accountId, ctx.who.credential.kind === 'short' ? agent : ''],
+    [...p, ctx.who.accountId, ctx.who.kind === 'service' ? agent : ''],
   )
   type Worth = Pick<Candidate, 'kind' | 'id' | 'at' | 'score' | 'factors'> & { why: Via; via?: string }
   const whyOf = (c: Candidate): Via =>

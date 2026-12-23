@@ -182,7 +182,7 @@ export function scoreSql(column: string, r: Ranking, p: (v: unknown) => string):
                       ${p(heavy)}::real[], ${p(PLACES)}::real[])`
 }
 
-// What a run of words adds, once, next to its weight (brain_score).
+// What a word, or a run of words, adds when it is said once, next to its weight (brain_score).
 const RUN = 0.6
 // The most a row of the tables searched can score: that is relevance 1, and what a row scores is a part of it. Of a word
 // that no title has, what it gives in a text: what nothing can have says nothing of how well a row answers.
@@ -190,13 +190,19 @@ export const fullOf = (r: Ranking): number => {
   const runs = [...r.pairs.map((x) => x.weight), ...r.phrases.map(() => PHRASE)]
   return r.words.reduce((s, w) => s + w.most, 0) + runs.reduce((s, w) => s + w * RUN * AT_TOP, 0) || 1
 }
-// What part of what is asked its heaviest words are. In a long text each word is a small part, and what has a few of them
-// is about it all the same: who asks for a least relevance asks for this part of it.
+// Whether a row is about what is asked, given the relevance that something short asks for (`gate`). In a long text each word
+// is a small part, and what has a few of them is about it all the same: only the part its heaviest words are is asked for.
+// And what says half of it in its text is always about it, however little a text counts next to the titles of others.
+// `gone`: words that only what is not in force has. Nothing shown can have them, so they are not asked for.
 const ENOUGH = 6
-export const heaviest = (r: Ranking): number => {
-  const most = r.words.map((w) => w.most).sort((a, b) => b - a)
-  const all = most.reduce((s, x) => s + x, 0)
-  return all > 0 ? most.slice(0, ENOUGH).reduce((s, x) => s + x, 0) / all : 1
+export const enoughOf = (r: Ranking, gate: number, gone: Set<string>): number => {
+  const words = [...r.words].sort((a, b) => b.most - a.most)
+  const sum = (of: (w: (typeof words)[number]) => number, xs = words) => xs.reduce((s, w) => s + of(w), 0)
+  const all = sum((w) => w.most)
+  if (all <= 0) return gate
+  const first = words.filter((w) => !gone.has(w.word)).slice(0, ENOUGH)
+  const said = sum((w) => w.weight * (PLACES[0] as number) * RUN, first)
+  return Math.min((gate * sum((w) => w.most, first)) / all, said / 2 / fullOf(r))
 }
 
 export const everything = (r: Ranking): Read => ({ any: r.words.map((w) => w.word), top: [] })

@@ -15,13 +15,13 @@ import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
-import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
+import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
 import { MIN_SIMILARITY, meaningMatches } from './meaning.ts'
 import {
+  enoughOf,
   everything,
   formsOf,
   fullOf,
-  heaviest,
   inBrains,
   type Needs,
   needsSql,
@@ -362,6 +362,7 @@ export async function ranked(
     want: number
     prefix?: string | undefined
     told?: boolean
+    gate?: number
   },
 ): Promise<{
   candidates: Candidate[]
@@ -369,7 +370,7 @@ export async function ranked(
   asked: string | null // what is asked for, as a query
   empty: boolean
   meaning: 'off' | 'on' | 'unavailable'
-  share: number // what part of what is asked its heaviest words are
+  enough: number // the relevance from which something is about what is asked, given `gate`
 }> {
   const { r, query, targets, include, want, prefix } = o
   const empty = query.anyWords.length === 0 && query.phrases.length === 0
@@ -435,7 +436,7 @@ export async function ranked(
   // What the states not asked for leave out. An empty search looks for nothing, so nothing is missing from it.
   const told = o.told && !empty && LEFT_OUT.some((s) => !include.has(s))
   const out: Candidate[] = []
-  let share = 1
+  let enough = o.gate ?? 0
   // What the rarest words find, and then whatever else could go among the results asked for (rarity.ts). With
   // superseded results everything at once: what replaced one goes before it, whatever words each has.
   const byRarity = () =>
@@ -451,8 +452,9 @@ export async function ranked(
         query.text,
         forms,
       )
-      for (const by of ranking.values()) share = heaviest(by)
-      const nearOf = (kind: Table) => (kind === 'pages' ? meaning.pages : meaning.entries).ids.length > 0
+      const [any] = ranking.values()
+      if (o.gate !== undefined && any)
+        enough = enoughOf(any, o.gate, await goneOf(db, ranking, targets, ctx.clock()))
       const once = byDate || include.has('superseded') || query.phrases.length > 0
       const first = new Map([...ranking].map(([k, by]) => [k, once ? everything(by) : readFirst(by)]))
       const worth = once ? null : await worthOf(db, kinds, targets)
@@ -471,7 +473,7 @@ export async function ranked(
           // What a phrase adds is not in what the words need: with one, what has it is read whole.
           const read = at ? to(at.plain) : everything(by)
           const valued = at?.valued ? to(at.valued) : null
-          if (!read && !valued && !(found && nearOf(kind))) continue
+          if (!read && !valued) continue
           const pass = { read: read ?? { any: [], top: [] }, valued }
           rest.set(kind, found ? pass : { ...pass, not: first.get(kind) as Read })
         }
@@ -499,12 +501,54 @@ export async function ranked(
       out.length = 0
       candidates = await byRarity()
     }
-  return { candidates, out, asked, empty, meaning: meaning.status, share }
+  // The first so many of each kind: read in two times, there may be more, and then there would be what one reading of
+  // everything does not give.
+  const firsts = (['page', 'entry'] as const).flatMap((k) =>
+    candidates
+      .filter((c) => c.kind === k)
+      .sort(inOrder)
+      .slice(0, want),
+  )
+  return { candidates: firsts, out, asked, empty, meaning: meaning.status, enough }
 }
 
 // What a row is worth, at least, to go among the first `want` with these: 0 when there are not so many.
 const leastScore = (found: Candidate[], want: number): number =>
   [...found].sort(inOrder)[want - 1]?.score ?? 0
+
+// The words that only have what was replaced, withdrawn, forgotten or expired. Only those of few rows are looked at: some
+// row in force has one that many have.
+const FEW = 50
+async function goneOf(
+  db: Db,
+  ranking: Map<Table, Ranking>,
+  targets: Target[],
+  now: Date,
+): Promise<Set<string>> {
+  const rowsOf = (word: string) =>
+    [...ranking.values()].reduce((n, by) => n + (by.rows.get(word)?.any ?? 0), 0)
+  const [any] = ranking.values()
+  const words = (any?.words ?? []).map((w) => w.word).filter((w) => rowsOf(w) <= FEW)
+  if (words.length === 0) return new Set()
+  const inForce = { pages: "x.status IN ('current', 'stale')", entries: vigentEntry('x', '$2') }
+  const { params, p } = paramList()
+  const brains = p(targets.map((t) => t.id))
+  p(now)
+  const said = words.map((w) => {
+    const q = p(any?.forms.get(w)?.any)
+    return [...ranking.keys()]
+      .map(
+        (t) =>
+          `EXISTS (SELECT 1 FROM ${t} x WHERE x.brain_id = ANY(${brains}::text[]) AND x.search @@ ${q}::tsquery AND ${inForce[t]})`,
+      )
+      .join(' OR ')
+  })
+  const row = await db.one<{ said: boolean[] }>(
+    `SELECT ARRAY[${said.join(', ')}] AS said, $2::timestamptz AS now`,
+    params,
+  )
+  return new Set(words.filter((_, i) => row?.said[i] === false))
+}
 
 // How much a row of each table can be worth in these brains, whatever its words.
 async function worthOf(db: Db, kinds: Table[], targets: Target[]) {

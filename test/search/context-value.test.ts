@@ -131,6 +131,17 @@ describe('the start context by value', { skip: skipPg, timeout: 300_000 }, () =>
     assert.ok((await ask('gate', { task, max: 128_000 })).items.some((i) => bare(i) === 'plain'))
   })
 
+  it('what says in its text the only word asked is about it, though others have it in their title', async () => {
+    await brain('few')
+    await pages('few', [
+      { id: 'said', title: 'Alpha', text: 'The wombatoid.' },
+      { id: 'other', title: 'Beta', text: 'Nothing of it.' },
+    ])
+    await entries('few', [{ id: 'titled', title: 'Wombatoid', text: 'Wombatoid, of course.' }])
+    const c = await ask('few', { task: 'wombatoid' })
+    assert.deepEqual(c.items.map(bare).sort(), ['said', 'titled'])
+  })
+
   it('what is pinned takes a quarter of the room when it is not about the task, and no more (CA-D6)', async () => {
     await brain('pins')
     await entries('pins', [
