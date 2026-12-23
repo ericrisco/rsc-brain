@@ -64,6 +64,16 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
       delete x.by
       delete x.state
     }
+    // Since 0.14.0 (learning-memory D2) the last summary that goes in by rule is one's own: the one of another account that
+    // the hand count has as «priority» is there by what it is worth, so it counts as «recent» (README, «Since then»).
+    const via = (got.usage as { byVia: Json[] }).byVia
+    const recent = via.find((x) => x.key === 'recent') as { shown: number; used: number; rate: number }
+    assert.deepEqual([recent.shown, recent.used, via.some((x) => x.key === 'priority')], [19, 5, false])
+    assert.ok(Math.abs(recent.rate - 5 / 19) < 1e-9, `${recent.rate}`)
+    recent.shown -= 1
+    recent.rate = recent.used / recent.shown
+    via.unshift({ key: 'priority', rate: 0, shown: 1, used: 0 })
+    via.sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1))
     for (const k of Object.keys(expected.health)) {
       if (k === 'mostUsed') continue
       assert.deepEqual(got[k], expected.health[k], k)

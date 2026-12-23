@@ -11,14 +11,19 @@ import {
   type SearchFeatures,
   searchFeatures,
 } from '../db/extensions.ts'
+import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
-import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
-import { meaningMatches } from './meaning.ts'
+import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
+import { MIN_SIMILARITY, meaningMatches } from './meaning.ts'
 import {
+  countedSql,
+  ENOUGH,
+  enoughOf,
   everything,
   formsOf,
+  fullOf,
   inBrains,
   type Needs,
   needsSql,
@@ -33,6 +38,7 @@ import {
 } from './rarity.ts'
 import { kept, partsOf, plain, searchWords, withSigns, wordsOf } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
+import { entryFactors, type Factors, most, pageFactors, SEEN, short, VALUED } from './value.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
 import { pageNotFound } from './wiki/pages.ts'
@@ -65,6 +71,7 @@ export type SearchRequest = {
   limit?: number
   offset?: number
   neighbours?: boolean
+  order?: 'value' | 'date' // date: the newest first, whatever it is worth
 }
 
 export type LinkedFrom = {
@@ -84,8 +91,11 @@ export type Hit = {
   state: string
   title: string
   snippet: string
-  why: 'words' | 'meaning' | 'recent' | 'link'
+  why: 'words' | 'meaning' | 'words+meaning' | 'recent' | 'link'
   reason: string
+  // What it is ordered by, and what that is made of (spec learning-memory R5); none when the order is by date.
+  score?: number
+  factors?: Factors
   linkedFrom?: LinkedFrom
   at: string
   // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
@@ -166,63 +176,28 @@ export function parseQuery(q: string): ParsedQuery {
   }
 }
 
-// Two results are "about as relevant" when their scores are within this ratio: they share a band,
-// and inside a band a current page goes first, then the most recent (spec B3 «El orden»). By rarity (rarity.ts) every
-// word of the search adds up, so one word more in a long question is a small part of the score, and the band is narrow.
-const BAND = { bm25: Math.log(1.15), rarity: Math.log(1.05) }
-// How much a current page is lifted over entries and stale pages of similar relevance.
-const CURRENT_LIFT = 1.25
 // With BM25 (spec v0.6), how much more a word in the title counts than the same word in the rest.
 export const TITLE_BOOST = 2
 
-type Candidate = {
+// What closeness in meaning is worth next to the words, from 0 (as close as nothing) to this (the same). Set with half of
+// the evaluation set (test/fixtures/relevance).
+export const BY_MEANING = { most: 0.5 }
+
+export type Candidate = {
   kind: 'entry' | 'page'
   id: string
   brainSlug: string
-  band: number
-  first: number // 1 for a current page, which goes first inside its band
   at: Date
   depth: number // how many replacements away from something not superseded (0: not superseded)
   byWords: boolean // false: found by meaning only
-  word: number | null // the score by words, when found by them
-  sim: number | null // how close in meaning, when found by meaning
-  // With meaning on: the RRF score, which orders as it is (no bands); 0 otherwise.
-  fused: number
+  byMeaning: boolean
+  score: number // 0 when nothing is scored: an empty search, or one by date
+  factors: Factors | null
   // Left out by its state: what has to be asked for to see it.
   needs: Unasked[]
 }
 
-// Reciprocal rank fusion (spec v0.6 «Búsqueda», CA14): a result's score is the sum, over the lists it is in, of
-// 1 / (k + its position there), with k = 60.
-export const RRF_K = 60
-export const rrf = (positions: number[]): number => positions.reduce((s, n) => s + 1 / (RRF_K + n), 0)
-
-// With meaning search on, the results found by words and those close in meaning, mixed by RRF: positions by
-// words (a current page lifted as before) and by closeness, each over entries and pages together. The fused score
-// orders as it is, without bands (owner's call on review of feat/v06): being current and being newer only break
-// exact ties, and a superseded result still goes after its successor (depth comes first).
-function fuse(all: Candidate[]): void {
-  const position = (list: Candidate[], key: (c: Candidate) => number) => {
-    const out = new Map<Candidate, number>()
-    for (const [i, c] of list.sort((a, b) => key(b) - key(a)).entries()) out.set(c, i + 1)
-    return out
-  }
-  const byWords = position(
-    all.filter((c) => c.word !== null),
-    (c) => (c.word ?? 0) * (c.first ? CURRENT_LIFT : 1),
-  )
-  const byMeaning = position(
-    all.filter((c) => c.sim !== null),
-    (c) => c.sim ?? 0,
-  )
-  for (const c of all) {
-    const at = [byWords.get(c), byMeaning.get(c)].filter((n): n is number => n !== undefined)
-    c.fused = rrf(at)
-    c.band = 0
-  }
-}
-
-type Target = { id: string; slug: string; curator: boolean }
+export type Target = { id: string; slug: string; curator: boolean }
 
 async function targetsOf(ctx: Ctx, slugs: string[] | undefined): Promise<Target[]> {
   const targets: Target[] = []
@@ -262,7 +237,6 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   const include = new Set(r.include ?? [])
   const limit = r.limit ?? 10
   const offset = r.offset ?? 0
-  const scope = r.in ?? 'both'
   const targets = await targetsOf(ctx, r.brains)
   if (targets.length === 0) return { items: [], next: null, note: noteFor(r, include) }
 
@@ -277,146 +251,30 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       'Keep the ones that matter most, or leave out single words (-word), which have no such limit.',
     )
   }
-  const empty = query.anyWords.length === 0 && query.phrases.length === 0
-  const want = offset + limit + 1
-  // The words as queries, and all that is asked for as one (what brain_query gives), worked out once.
-  const forms = await formsOf(ctx.db, query.anyWords)
-  const asked =
-    query.phrases.length === 0
-      ? [...forms.values()].flatMap((f) => f.any ?? []).join(' | ') || null
-      : ((
-          await ctx.db.one<{ q: string | null }>(
-            "SELECT brain_query($1::text[], $2::text[], '{}'::text[])::text AS q",
-            [query.anyWords, query.phrases],
-          )
-        )?.q ?? null)
-  // A session or a reference belongs to the journal: with either, pages are left out.
-  const entriesToo = scope !== 'pages'
-  const pagesToo = scope !== 'entries' && r.session === undefined && r.ref === undefined
-  // Close in meaning, when meaning search is on: never for an empty search, nor with an exact phrase
-  // (it asks for those words, not for their meaning). Only the words searched for are sent, not the
-  // excluded ones.
-  const parts = partsOf(query.anyWords)
-  const meaning =
-    empty || query.phrases.length > 0
-      ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
-      : await meaningMatches(
-          ctx,
-          targets.map((t) => t.id),
-          query.anyWords.filter((w) => !parts.has(w)).join(' '),
-          [...(entriesToo ? ['entry' as const] : []), ...(pagesToo ? ['page' as const] : [])],
-        )
-  const kinds: Table[] = [
-    ...(entriesToo ? ['entries' as const] : []),
-    ...(pagesToo ? ['pages' as const] : []),
-  ]
-  // What a table is read for: what of it, and what of that was read before.
-  type Pass = { read: Needs; not?: Read }
-  const gather = async (
-    db: Db,
-    by: Map<Table, Ranking> | 'bm25' | null,
-    leftOut = false,
-    passes?: Map<Table, Pass>,
-  ): Promise<Candidate[]> => {
-    const out: Candidate[] = []
-    for (const kind of kinds) {
-      const pass = passes?.get(kind)
-      if (passes && !pass) continue
-      const ranked = by === 'bm25' ? by : (by?.get(kind) ?? null)
-      const o = { r, targets, include, query, empty, prefix, want, ranked, leftOut, ...pass }
-      out.push(
-        ...(kind === 'entries'
-          ? await entryCandidates({ ...ctx, db }, { ...o, near: meaning.entries })
-          : await pageCandidates({ ...ctx, db }, { ...o, near: meaning.pages })),
-      )
-    }
-    return out
-  }
-  // What the states not asked for leave out. An empty search looks for nothing, so nothing is missing from it.
-  const told = !empty && LEFT_OUT.some((s) => !include.has(s))
-  const out: Candidate[] = []
-  // What the rarest words find, and then whatever else could go among the results asked for (rarity.ts). With
-  // superseded results everything at once: what replaced one goes before it, whatever words each has.
-  const byRarity = () =>
-    ctx.db.tx(async (db) => {
-      await textIndexOnly(db)
-      const ranking = await rankingOf(
-        db,
-        kinds,
-        targets.map((t) => t.id),
-        query.anyWords,
-        query.text,
-        query.phrases,
-        query.text,
-        forms,
-      )
-      const nearOf = (kind: Table) => (kind === 'pages' ? meaning.pages : meaning.entries).ids.length > 0
-      const mixed = kinds.some(nearOf)
-      const once = include.has('superseded') || query.phrases.length > 0
-      const first = new Map([...ranking].map(([k, by]) => [k, once ? everything(by) : readFirst(by)]))
-      // With `found`, what is asked for, already read: only what may go among it.
-      const best = async (leftOut: boolean, found?: Candidate[]) => {
-        const passes = new Map<Table, Pass>([...first].map(([k, read]) => [k, { read }]))
-        const some = found ?? (await gather(db, ranking, leftOut, passes))
-        if (once && !found) return some
-        const rest = new Map<Table, Pass>()
-        for (const [kind, by] of ranking) {
-          const lift = kind === 'pages' && !leftOut ? CURRENT_LIFT : 1
-          const own = some.filter((c) => tableOf(c) === kind)
-          const least = !mixed
-            ? leastBand(some, want, lift)
-            : nearOf(kind)
-              ? (inWords(own)[want - 1]?.word ?? 0)
-              : leastBand(own, want, lift)
-          // What a phrase adds is not in what the words need: with one, what has it is read whole.
-          const read = once ? everything(by) : reaching(by, least)
-          if (read) rest.set(kind, found ? { read } : { read, not: first.get(kind) as Read })
-        }
-        // While pages are saved, the text index may give again what it was told to leave out.
-        const seen = new Set(some.map((c) => c.id))
-        const more = (await gather(db, ranking, leftOut, rest)).filter((c) => !seen.has(c.id))
-        if (!mixed) return found ? more : [...some, ...more]
-        // Mixed with what is close in meaning, a place counts among all that is there: so that there is the same as with one
-        // reading of everything, the first of each kind, and what is close in meaning.
-        return kinds.flatMap((kind) => {
-          const own = [...some, ...more].filter((c) => tableOf(c) === kind)
-          if (!nearOf(kind)) return own.sort(byOrder).slice(0, want)
-          // In the order the database gives them: it is what tells apart those that are as close in meaning.
-          return inWords(own)
-            .filter((c, i) => i < want || c.sim !== null)
-            .sort(byOrder)
-        })
-      }
-      const found = await best(false)
-      if (told) out.push(...(await (mixed ? best(true) : best(true, found))))
-      return found
-    })
-  // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
-  // rarity.ts, so a search never fails because of the extension.
-  const features: SearchFeatures = await searchFeatures(ctx.db)
-  let candidates: Candidate[]
-  if (empty) candidates = await gather(ctx.db, null)
-  else if (!features.bm25) candidates = await byRarity()
-  else
-    try {
-      candidates = await gather(ctx.db, 'bm25')
-      if (told) out.push(...(await gather(ctx.db, 'bm25', true)))
-    } catch {
-      forgetSearchFeatures(ctx.db)
-      out.length = 0
-      candidates = await byRarity()
-    }
+  const byDate = r.order === 'date'
+  const found = await ranked(ctx, {
+    r,
+    query,
+    targets,
+    include,
+    want: offset + limit + 1,
+    prefix,
+    told: true,
+  })
+  const { candidates, out, asked, meaning } = found
   // The page of results as it would be with nothing left out, by how well each matches: what replaced something goes
   // before it only among results, and here it is said what there is.
   const missing =
     out.length === 0
       ? []
-      : inOrder([...candidates, ...out].map((c) => ({ ...c, depth: 0 })))
+      : [...candidates, ...out]
+          .map((c) => ({ ...c, depth: 0 }))
+          .sort(inOrder)
           .slice(offset, offset + limit)
           .filter((c) => c.needs.length > 0)
-  const ordered = inOrder(candidates)
+  const ordered = candidates.sort(inOrder)
   const slice = ordered.slice(offset, offset + limit)
-  const items = await describe(ctx.db, ctx.clock(), slice, asked, empty)
+  const items = await describe(ctx.db, ctx.clock(), slice, asked, found.empty || byDate)
   const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, asked) : undefined
 
   const result: SearchResult = {
@@ -432,7 +290,14 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
         firstPages.map((h) => h.id),
         { hops: 1, direction: 'both', statuses },
       )
-    ).filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
+    )
+      .filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
+      .map((n) => broughtBy(n, firstPages))
+      .map((n) =>
+        n.factors && n.score !== undefined
+          ? { ...n, score: short(n.score), factors: shortened(n.factors) }
+          : n,
+      )
   }
   // In all of them or in none: who searches again because one is gone is written down once.
   await ctx.db.tx(async (db) => {
@@ -452,7 +317,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
             kind: h.kind,
             id: h.id,
             type: h.type,
-            via: h.why === 'words' && h.reason === 'matched by words and meaning' ? 'words+meaning' : h.why,
+            via: h.why,
             origin: h.kind === 'page' ? pageOrigin(h.unreviewed) : 'entry',
             shown: true,
           }),
@@ -460,9 +325,9 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       })
     }
   })
-  if (meaning.status !== 'off') result.meaning = meaning.status
+  if (meaning !== 'off') result.meaning = meaning
   const notes: string[] = []
-  if (meaning.status === 'unavailable') notes.push('Meaning search unavailable: results are by words only.')
+  if (meaning === 'unavailable') notes.push('Meaning search unavailable: results are by words only.')
   if (items.length === 0) notes.push(noteFor(r, include))
   if (leftOut) {
     const { best, ...said } = leftOut
@@ -487,28 +352,251 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   return result
 }
 
-const tableOf = (c: Candidate): Table => (c.kind === 'page' ? 'pages' : 'entries')
+// A text with what is secret taken out, and no mark in its place.
+export const withoutSecrets = (text: string) =>
+  redact(text).text.replaceAll(SECRET_MARK, ' ').replaceAll(PRIVATE_MARK, ' ')
 
-// What a row has to score, at least, to go among the first `want` with these: 0 when there are not so many. It is told by
-// the band, which is what orders them (`lift`: what its score counts there). One that scores nothing says nothing.
-function leastBand(found: Candidate[], want: number, lift: number): number {
-  const last = found.filter((c) => c.depth === 0).sort(byOrder)[want - 1]
-  return last?.word ? Math.exp(last.band * BAND.rarity) / lift : 0
-}
-
-// By their score by words alone, as the database places them (PLACED).
-const inWords = (all: Candidate[]): Candidate[] =>
-  [...all].sort(
-    (a, b) =>
-      (b.word ?? Number.NEGATIVE_INFINITY) - (a.word ?? Number.NEGATIVE_INFINITY) ||
-      b.at.getTime() - a.at.getTime() ||
-      (a.id < b.id ? -1 : 1),
+// The first `want` entries and pages of some brains for what is asked, by what they are worth, and those that their state
+// leaves out (`told`). What a search and the start context of a task have in common.
+export async function ranked(
+  ctx: Ctx,
+  o: {
+    r: Pick<SearchRequest, 'in' | 'order' | 'session' | 'ref'> & Partial<SearchRequest>
+    query: ParsedQuery
+    targets: Target[]
+    include: Set<Include>
+    want: number
+    wantPages?: number // when not so many pages as entries are
+    prefix?: string | undefined
+    told?: boolean
+    gate?: number
+  },
+): Promise<{
+  candidates: Candidate[]
+  out: Candidate[]
+  asked: string | null // what is asked for, as a query
+  empty: boolean
+  meaning: 'off' | 'on' | 'unavailable'
+  enough: number // the relevance from which something is about what is asked, given `gate`
+}> {
+  const { r, query, targets, include, want, prefix } = o
+  const wantOf = (kind: Candidate['kind']) => (kind === 'page' ? (o.wantPages ?? want) : want)
+  const empty = query.anyWords.length === 0 && query.phrases.length === 0
+  const byDate = r.order === 'date'
+  // The words as queries, and all that is asked for as one (what brain_query gives), worked out once.
+  const forms = await formsOf(ctx.db, query.anyWords)
+  const asked =
+    query.phrases.length === 0
+      ? [...forms.values()].flatMap((f) => f.any ?? []).join(' | ') || null
+      : ((
+          await ctx.db.one<{ q: string | null }>(
+            "SELECT brain_query($1::text[], $2::text[], '{}'::text[])::text AS q",
+            [query.anyWords, query.phrases],
+          )
+        )?.q ?? null)
+  const scope = r.in ?? 'both'
+  // A session or a reference belongs to the journal: with either, pages are left out.
+  const entriesToo = scope !== 'pages'
+  const pagesToo = scope !== 'entries' && r.session === undefined && r.ref === undefined
+  // Close in meaning, when meaning search is on: never for an empty search, nor with an exact phrase
+  // (it asks for those words, not for their meaning), nor by date (the newest of what is only close would go first).
+  // Only the words searched for are sent, not the excluded ones.
+  // And without the secrets, as it is kept (trail.ts): a task may bring them.
+  const clean = searchWords(withoutSecrets(query.text))
+  const parts = partsOf(clean)
+  const meaning =
+    empty || byDate || query.phrases.length > 0 || clean.length === 0
+      ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
+      : await meaningMatches(
+          ctx,
+          targets.map((t) => t.id),
+          clean.filter((w) => !parts.has(w)).join(' '),
+          [...(entriesToo ? ['entry' as const] : []), ...(pagesToo ? ['page' as const] : [])],
+        )
+  const kinds: Table[] = [
+    ...(entriesToo ? ['entries' as const] : []),
+    ...(pagesToo ? ['pages' as const] : []),
+  ]
+  // What a table is read for: what of it, and what of that was read before.
+  type Pass = { read: Needs; valued?: Needs | null; not?: Read }
+  const gather = async (
+    db: Db,
+    by: Map<Table, Ranking> | 'bm25' | null,
+    leftOut = false,
+    passes?: Map<Table, Pass>,
+  ): Promise<Candidate[]> => {
+    const out: Candidate[] = []
+    for (const kind of kinds) {
+      const pass = passes?.get(kind)
+      if (passes && !pass) continue
+      const score = by === 'bm25' ? by : (by?.get(kind) ?? null)
+      const first = wantOf(kind === 'pages' ? 'page' : 'entry')
+      const c = {
+        r,
+        targets,
+        include,
+        query,
+        empty,
+        byDate,
+        prefix,
+        want: first,
+        ranked: score,
+        leftOut,
+        ...pass,
+      }
+      out.push(
+        ...(kind === 'entries'
+          ? await entryCandidates({ ...ctx, db }, { ...c, near: meaning.entries })
+          : await pageCandidates({ ...ctx, db }, { ...c, near: meaning.pages })),
+      )
+    }
+    return out
+  }
+  // What the states not asked for leave out. An empty search looks for nothing, so nothing is missing from it.
+  const told = o.told && !empty && LEFT_OUT.some((s) => !include.has(s))
+  const out: Candidate[] = []
+  let enough = o.gate ?? 0
+  // What the rarest words find, and then whatever else could go among the results asked for (rarity.ts). With
+  // superseded results everything at once: what replaced one goes before it, whatever words each has.
+  const byRarity = () =>
+    ctx.db.tx(async (db) => {
+      await textIndexOnly(db)
+      const ranking = await rankingOf(
+        db,
+        kinds,
+        targets.map((t) => t.id),
+        query.anyWords,
+        query.text,
+        query.phrases,
+        query.text,
+        forms,
+        include.has('forgotten') ? curated(targets) : [],
+      )
+      const [any] = ranking.values()
+      if (o.gate !== undefined && any)
+        enough = enoughOf(any, o.gate, await heaviestOf(db, ranking, targets, ctx.clock()))
+      const nearOf = (kind: Table) => (kind === 'pages' ? meaning.pages : meaning.entries).ids.length > 0
+      const once = byDate || include.has('superseded') || query.phrases.length > 0
+      const first = new Map([...ranking].map(([k, by]) => [k, once ? everything(by) : readFirst(by)]))
+      const worth = once ? null : await worthOf(db, kinds, targets)
+      // With `found`, what is asked for, already read: only what may go among it.
+      const best = async (leftOut: boolean, found?: Candidate[]) => {
+        const passes = new Map<Table, Pass>([...first].map(([k, read]) => [k, { read }]))
+        const some = found ?? (await gather(db, ranking, leftOut, passes))
+        if (once && !found) return some
+        // What a row has to be worth to go among the results asked for, and so, with what its other factors can be at most,
+        // what its words have to add up to. What is close in meaning is all read already, or is read whatever it says.
+        const rest = new Map<Table, Pass>()
+        for (const [kind, by] of ranking) {
+          // For the context, which has the first of each kind, among its own: many pages would leave entries unread.
+          const own = kind === 'pages' ? 'page' : 'entry'
+          const least =
+            o.gate === undefined
+              ? leastScore(some, want)
+              : leastScore(
+                  some.filter((c) => c.kind === own),
+                  wantOf(own),
+                )
+          const to = (at: number) => reaching(by, (least / at) * fullOf(by))
+          const at = worth?.get(kind)
+          // What a phrase adds is not in what the words need: with one, what has it is read whole.
+          const read = at ? to(at.plain) : everything(by)
+          const valued = at?.valued ? to(at.valued) : null
+          // Of what is left out, what is close in meaning is told too, though nothing there has a word of what is asked.
+          if (!read && !valued && !(found && nearOf(kind))) continue
+          const pass = { read: read ?? { any: [], top: [] }, valued }
+          rest.set(kind, found ? pass : { ...pass, not: first.get(kind) as Read })
+        }
+        // While pages are saved, the text index may give again what it was told to leave out.
+        const seen = new Set(some.map((c) => c.id))
+        const more = (await gather(db, ranking, leftOut, rest)).filter((c) => !seen.has(c.id))
+        return found ? more : [...some, ...more]
+      }
+      const found = await best(false)
+      if (told) out.push(...(await best(true, found)))
+      return found
+    })
+  // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
+  // rarity.ts, so a search never fails because of the extension.
+  const features: SearchFeatures = await searchFeatures(ctx.db)
+  let candidates: Candidate[]
+  if (empty) candidates = await gather(ctx.db, null)
+  else if (!features.bm25) candidates = await byRarity()
+  else
+    try {
+      candidates = await gather(ctx.db, 'bm25')
+      if (told) out.push(...(await gather(ctx.db, 'bm25', true)))
+    } catch {
+      forgetSearchFeatures(ctx.db)
+      out.length = 0
+      candidates = await byRarity()
+    }
+  // The first so many of each kind: read in two times, there may be more, and then there would be what one reading of
+  // everything does not give.
+  const firsts = (['page', 'entry'] as const).flatMap((k) =>
+    candidates
+      .filter((c) => c.kind === k)
+      .sort(inOrder)
+      .slice(0, wantOf(k)),
   )
-
-function inOrder(all: Candidate[]): Candidate[] {
-  if (all.some((c) => c.sim !== null)) fuse(all)
-  return all.sort(byOrder)
+  return { candidates: firsts, out, asked, empty, meaning: meaning.status, enough }
 }
+
+// What a row is worth, at least, to go among the first `want` with these: 0 when there are not so many.
+const leastScore = (found: Candidate[], want: number): number =>
+  [...found].sort(inOrder)[want - 1]?.score ?? 0
+
+// The heaviest words, the heaviest first, that something in force has: no more than count for the gate. The others are
+// only in what was replaced, withdrawn, forgotten or expired.
+async function heaviestOf(db: Db, ranking: Map<Table, Ranking>, targets: Target[], now: Date) {
+  const [any] = ranking.values()
+  const left = (any?.words ?? []).filter((w) => w.most > 0).sort((a, b) => b.most - a.most)
+  const inForce = { pages: "x.status IN ('current', 'stale')", entries: vigentEntry('x', '$2') }
+  const out: Ranking['words'] = []
+  while (left.length > 0 && out.length < ENOUGH) {
+    const some = left.splice(0, ENOUGH)
+    const has = some.map((_, i) =>
+      [...ranking]
+        .map(
+          ([t, by]) =>
+            `EXISTS (SELECT 1 FROM ${t} x WHERE ${inBrains('x.brain_id = ANY($1::text[])', by)} AND x.search @@ $${i + 3}::tsquery AND ${inForce[t]})`,
+        )
+        .join(' OR '),
+    )
+    const row = await db.one<{ has: boolean[] }>(
+      `SELECT ARRAY[${has.join(', ')}] AS has, $2::timestamptz AS now`,
+      [targets.map((t) => t.id), now, ...some.map((w) => any?.forms.get(w.word)?.any ?? null)],
+    )
+    out.push(...some.filter((_, i) => row?.has[i]))
+  }
+  return out.slice(0, ENOUGH)
+}
+
+// How much a row of each table can be worth in these brains, whatever its words.
+async function worthOf(db: Db, kinds: Table[], targets: Target[]) {
+  const is = (table: Table, x: string) =>
+    `EXISTS (SELECT 1 FROM ${table} x WHERE x.brain_id = ANY($1::text[]) AND ${x})`
+  const has = await db.one<{ pages: boolean; entries: boolean; seen: boolean }>(
+    `SELECT ${is('pages', VALUED.pages('x'))} AS pages, ${is('entries', VALUED.entries('x'))} AS entries, ${is('pages', SEEN('x'))} AS seen`,
+    [targets.map((t) => t.id)],
+  )
+  return new Map(kinds.map((k) => [k, most(k, { valued: has?.[k] === true, seen: has?.seen === true })]))
+}
+
+// A page that is there because one of the results links to it: as relevant as that one, and never above it (CA-D15).
+export function broughtBy<T extends Hit>(n: T, from: Hit[]): T {
+  const by = from.find((h) => h.kind === 'page' && h.id === n.linkedFrom?.pageId)
+  if (!by?.factors || by.score === undefined || !n.factors) {
+    const { factors: _, ...bare } = n
+    return bare as T
+  }
+  const factors: Factors = { ...n.factors, relevance: by.factors.relevance }
+  const score = product(factors)
+  return score > by.score
+    ? { ...n, factors: { ...factors, capped_by: by.id }, score: by.score }
+    : { ...n, factors, score }
+}
+const product = (f: Factors) => (f.relevance ?? 1) * f.age * f.confidence * f.usefulness * f.pinned
 
 // How many are left out, in which states, how to ask for them, and the best three, each with what replaced it while
 // that can be read.
@@ -591,19 +679,24 @@ type Near = { ids: string[]; sims: number[] }
 // What the candidates of one kind are chosen with. `ranked`: by BM25, by how rare the words are (rarity.ts), or, for an
 // empty search, by nothing.
 type Choice = {
-  r: SearchRequest
+  r: Partial<SearchRequest>
   targets: Target[]
   include: Set<Include>
   query: ParsedQuery
   empty: boolean
+  byDate: boolean
   prefix: string | undefined
   want: number
   near: Near
   ranked: Ranking | 'bm25' | null
   read?: Needs // by how rare the words are: what is read of the table
+  valued?: Needs | null // and of its rows that are worth more than the rest
   not?: Read // and what was read of it before
   leftOut: boolean // what the states not asked for leave out, instead of what is asked for
 }
+
+// How relevant what is found in two ways is, each from 0 to 1.
+const both = (a: string, b: string) => `(1 - (1 - ${a}) * (1 - ${b}))`
 
 // The match and the score of a search over one kind. With results close in meaning, a result matches by
 // words or by meaning; `byWords` says which.
@@ -612,8 +705,8 @@ type Choice = {
 // a query of its own the caller puts in front. A match the index does not score goes after those it does.
 type Text = {
   byWords: string
-  word: string
-  sim: string
+  byMeaning: string
+  relevance: string // from 0 to 1
   with?: string
 }
 function textConditions(
@@ -621,6 +714,7 @@ function textConditions(
   alias: string,
   o: Choice,
   scope: string,
+  valued: string,
   p: (v: unknown) => string,
   conditions: string[],
 ): Text {
@@ -639,7 +733,8 @@ function textConditions(
       `NOT coalesce(${col} @@ brain_query('{}'::text[], ${p([phrase])}::text[], '{}'::text[]), false)`,
     )
   }
-  if (o.empty || ranked === null) return { byWords: 'true', word: 'NULL::real', sim: 'NULL::real' }
+  const all = { byWords: 'true', byMeaning: 'false' }
+  if (o.empty || ranked === null) return { ...all, relevance: 'NULL::double precision' }
   const matching = (words: string[]) =>
     `${col} @@ brain_query(${p(words)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
   // A bare match, so the text index can serve it. With a phrase, all the words asked for: it has to have one of them too;
@@ -649,7 +744,14 @@ function textConditions(
       ? `(${col} @@ brain_may(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[]) AND (${matching(q.anyWords)}) IS TRUE)`
       : ranked === 'bm25' || !o.read
         ? matching(q.anyWords)
-        : needsSql(col, ranked, o.read, o.not, p)
+        : o.valued
+          ? `(${needsSql(col, ranked, o.read, o.not, p)}
+              OR (${alias}.brain_id = ANY(${scope}) AND ${valued} AND ${needsSql(col, ranked, o.valued, o.not, p)}))`
+          : needsSql(col, ranked, o.read, o.not, p)
+  if (o.byDate) {
+    conditions.push(first)
+    return { ...all, relevance: 'NULL::double precision' }
+  }
   let rank: string
   let bm: string | undefined
   if (ranked === 'bm25') {
@@ -664,33 +766,35 @@ function textConditions(
     ).join(' OR ')
     bm = `bm AS MATERIALIZED (SELECT x.id, pdb.score(x.id) AS s FROM ${table} x
                                WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
-    rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}), 0)`
+    // The best is one that who asks may be shown: the figures say nothing of a forgotten one.
+    const known =
+      table === 'entries'
+        ? ` JOIN entries k ON k.id = bm.id AND ${countedSql('k', p(o.include.has('forgotten') ? curated(o.targets) : []))}`
+        : ''
+    rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}) / (SELECT nullif(max(bm.s), 0) FROM bm${known}), 0)`
   } else {
-    rank = scoreSql(col, ranked, p)
+    rank = `${scoreSql(col, ranked, p)}::double precision / ${p(fullOf(ranked))}::double precision`
     if (o.not) {
       conditions.push(first)
       if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
-      return { byWords: 'true', word: `(${rank})::real`, sim: 'NULL::real' }
+      // Worked out as in the first reading, to the last decimal: two that are worth the same go by their dates.
+      return { ...all, relevance: near.ids.length > 0 ? both(rank, '0') : `(${rank})` }
     }
   }
   const withBm = bm ? { with: bm } : {}
   if (near.ids.length === 0) {
     conditions.push(first)
-    return {
-      byWords: 'true',
-      word: `(${rank})::real`,
-      sim: 'NULL::real',
-      ...withBm,
-    }
+    return { ...all, relevance: `(${rank})`, ...withBm }
   }
   const words = ranked === 'bm25' ? first : matching(q.anyWords)
   const ids = p(near.ids)
-  const sim = `(SELECT u.s FROM unnest(${ids}::text[], ${p(near.sims)}::real[]) AS u(i, s) WHERE u.i = ${idCol})`
+  // Found by both, it is worth more than by one of them, and never above 1 (spec learning-memory D5).
+  const close = `(SELECT ${BY_MEANING.most} * greatest(0, u.s - ${MIN_SIMILARITY}) / ${1 - MIN_SIMILARITY} FROM unnest(${ids}::text[], ${p(near.sims)}::real[]) AS u(i, s) WHERE u.i = ${idCol})::double precision`
   conditions.push(`(${first} OR ${idCol} = ANY(${ids}::text[]))`)
   return {
     byWords: `coalesce(${words}, false)`,
-    word: `(CASE WHEN ${words} THEN ${rank} END)::real`,
-    sim: `${sim}::real`,
+    byMeaning: `${idCol} = ANY(${ids}::text[])`,
+    relevance: both(`CASE WHEN ${words} THEN ${rank} ELSE 0 END`, `coalesce(${close}, 0)`),
     ...withBm,
   }
 }
@@ -708,22 +812,18 @@ const depthOf = (table: 'entries' | 'pages', alias: string) =>
         WHERE x.superseded_by IS NOT NULL AND h.d < 20)
      SELECT max(d) FROM chain) END`
 
-// The band of a row: by its score by words, or, when it is only close in meaning, by how close. The order shown mixes
-// the two by RRF (fuse), from `word` and `sim`.
-const SCORE = '(CASE WHEN c.by_words THEN c.word ELSE coalesce(c.sim, 0) END)'
-const bandOf = (score: string, by: Choice['ranked']) =>
-  `floor(ln(greatest(${score}, 1e-9)) / ${by === 'bm25' ? BAND.bm25 : BAND.rarity})::int`
+const curated = (targets: Target[]) => targets.filter((t) => t.curator).map((t) => t.id)
 
 async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
-  const { r, targets, include, empty, prefix, want, near } = o
+  const { r, targets, include, prefix, want } = o
+  const scored = !o.empty && !o.byDate
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
   const by = o.ranked === 'bm25' ? null : o.ranked
   const conditions = [inBrains(`e.brain_id = ANY(${scope})`, by), "e.state <> 'purged'"]
-  const curatorOf = targets.filter((t) => t.curator).map((t) => t.id)
   conditions.push(
     include.has('forgotten') && !o.leftOut
-      ? `(e.state = 'active' OR e.brain_id = ANY(${p(curatorOf)}::text[]))`
+      ? `(e.state = 'active' OR e.brain_id = ANY(${p(curated(targets))}::text[]))`
       : "e.state = 'active'",
   )
   const current: Partial<Record<Unasked, string>> = {}
@@ -759,40 +859,26 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       `EXISTS (SELECT 1 FROM entry_revisions rv WHERE rv.entry_id = e.id AND rv.stamped_ref = ${p(r.ref)})`,
     )
   }
-  const x = textConditions('entries', 'e', o, scope, p, conditions)
-  const band = empty ? '0' : bandOf(SCORE, o.ranked)
+  const x = textConditions('entries', 'e', o, scope, VALUED.entries('e'), p, conditions)
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : 'NULL AS needs'}, e.superseded_by, ${x.byWords} AS by_words,
-              ${x.word} AS word, ${x.sim} AS sim
+      `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : 'NULL AS needs'}, e.superseded_by, ${x.byWords} AS by_words, ${x.byMeaning} AS by_meaning,
+              ${x.relevance} AS relevance, ${scored ? factorsSql(entryFactors('e', p(ctx.clock()))) : UNSCORED}
          FROM entries e JOIN brains b ON b.id = e.brain_id
         WHERE ${conditions.join(' AND ')}`,
-      `${o.leftOut ? '0' : depthOf('entries', 'c')} AS depth, ${band}`,
-      'depth, band DESC, at DESC, id',
+      o.leftOut || o.byDate ? '0' : depthOf('entries', 'c'),
       p(want),
-      near.ids.length > 0,
+      scored,
     ),
     params,
   )
-  return rows.map((x) => ({
-    kind: 'entry' as const,
-    id: String(x.id),
-    brainSlug: String(x.slug),
-    band: Number(x.band),
-    first: 0,
-    at: x.at as Date,
-    depth: Number(x.depth),
-    byWords: x.by_words !== false,
-    word: x.word == null ? null : Number(x.word),
-    sim: x.sim == null ? null : Number(x.sim),
-    fused: 0,
-    needs: (x.needs as Unasked[] | undefined) ?? [],
-  }))
+  return rows.map((x) => candidate('entry', x, scored))
 }
 
 async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
-  const { r, targets, include, empty, prefix, want, near } = o
+  const { r, targets, include, prefix, want } = o
+  const scored = !o.empty && !o.byDate
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
   const statuses = o.leftOut
@@ -821,70 +907,67 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       `EXISTS (SELECT 1 FROM page_revisions rv WHERE rv.page_id = p.id AND rv.credential_id = ${p(r.client)})`,
     )
   }
-  const x = textConditions('pages', 'p', o, scope, p, conditions)
-  const first = empty ? '0' : "(p.status = 'current')::int"
-  const band = empty
-    ? '0'
-    : bandOf(`${SCORE} * CASE WHEN c.first = 1 THEN ${CURRENT_LIFT} ELSE 1 END`, o.ranked)
+  const x = textConditions('pages', 'p', o, scope, VALUED.pages('p'), p, conditions)
   const rows = await ctx.db.query<Row>(
     chosen(
       x.with,
-      `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? 'ARRAY[p.status] AS needs' : 'NULL AS needs'}, p.superseded_by, ${first} AS first,
-              ${x.byWords} AS by_words, ${x.word} AS word, ${x.sim} AS sim
+      `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? 'ARRAY[p.status] AS needs' : 'NULL AS needs'}, p.superseded_by, ${x.byWords} AS by_words, ${x.byMeaning} AS by_meaning,
+              ${x.relevance} AS relevance, ${scored ? factorsSql(pageFactors('p')) : UNSCORED}
          FROM pages p JOIN brains b ON b.id = p.brain_id
         WHERE ${conditions.join(' AND ')}`,
-      `${o.leftOut ? '0' : depthOf('pages', 'c')} AS depth, ${band}`,
-      'depth, band DESC, first DESC, at DESC, id',
+      o.leftOut || o.byDate ? '0' : depthOf('pages', 'c'),
       p(want),
-      near.ids.length > 0,
+      scored,
     ),
     params,
   )
-  return rows.map((x) => ({
-    kind: 'page' as const,
-    id: String(x.id),
-    brainSlug: String(x.slug),
-    band: Number(x.band),
-    first: Number(x.first),
-    at: x.at as Date,
-    depth: Number(x.depth),
-    byWords: x.by_words !== false,
-    word: x.word == null ? null : Number(x.word),
-    sim: x.sim == null ? null : Number(x.sim),
-    fused: 0,
-    needs: (x.needs as Unasked[] | undefined) ?? [],
-  }))
+  return rows.map((x) => candidate('page', x, scored))
 }
 
-// The place of a row by words, which only counts when meaning is mixed in: numbering every row costs as much as scoring
-// it.
-const PLACED = 'row_number() OVER (ORDER BY c.word DESC NULLS LAST, c.at DESC, c.id)'
+export const factorsSql = (f: { age: string; confidence: string; usefulness: string; pinned: string }) =>
+  Object.entries(f)
+    .map(([name, is]) => `${is} AS ${name}`)
+    .join(', ')
 
-// The candidates of one kind. By words alone: the first `want` in the order shown. With meaning: the first
-// `want` by words and every one close in meaning, so the mix (fuse) can put a close one before them.
-// The rows come first with their score, worked out once each (what OFFSET 0 keeps so) and by several processes when
-// they are many: that is why how deep each one is, which only one process can follow, comes after, with its band.
-function chosen(
-  bm: string | undefined,
-  rows: string,
-  depthAndBand: string,
-  order: string,
-  want: string,
-  mixed: boolean,
-): string {
-  const head = bm ? `WITH ${bm} ` : ''
-  const select = `SELECT c.*, ${depthAndBand} AS band, ${mixed ? PLACED : 'NULL'} AS wr FROM (${rows} OFFSET 0) c`
-  return mixed
-    ? `${head}SELECT * FROM (${select}) c WHERE c.wr <= ${want} OR c.sim IS NOT NULL ORDER BY ${order}`
-    : `${head}SELECT * FROM (${select}) c ORDER BY ${order} LIMIT ${want}`
+const UNSCORED = 'NULL AS age, NULL AS confidence, NULL AS usefulness, NULL AS pinned'
+
+const factorsOf = (x: Row, relevance: number | null): Factors => ({
+  relevance,
+  age: Number(x.age),
+  confidence: Number(x.confidence),
+  usefulness: Number(x.usefulness),
+  pinned: Number(x.pinned),
+})
+
+const candidate = (kind: Candidate['kind'], x: Row, scored: boolean): Candidate => ({
+  kind,
+  id: String(x.id),
+  brainSlug: String(x.slug),
+  at: x.at as Date,
+  depth: Number(x.depth),
+  byWords: x.by_words !== false,
+  byMeaning: x.by_meaning === true,
+  score: scored ? Number(x.score) : 0,
+  factors: scored ? factorsOf(x, Number(x.relevance)) : null,
+  needs: (x.needs as Unasked[] | undefined) ?? [],
+})
+
+// The candidates of one kind: the first `want` in the order shown (inOrder). What a row is worth is said by the row and by
+// what was asked, never by how many are asked for: so the pages of results follow one another.
+// The rows come first with their factors, worked out once each (what OFFSET 0 keeps so) and by several processes when
+// they are many: that is why how deep each one is, which only one process can follow, comes after.
+function chosen(bm: string | undefined, rows: string, depth: string, want: string, scored: boolean): string {
+  const score = scored
+    ? 'c.relevance * c.age * c.confidence * c.usefulness * c.pinned'
+    : '0::double precision'
+  return `${bm ? `WITH ${bm} ` : ''}SELECT * FROM (SELECT c.*, ${depth} AS depth, ${score} AS score FROM (${rows} OFFSET 0) c) c
+           ORDER BY depth, score DESC, at DESC, id LIMIT ${want}`
 }
 
-function byOrder(a: Candidate, b: Candidate): number {
+export function inOrder(a: Candidate, b: Candidate): number {
   return (
     a.depth - b.depth ||
-    b.fused - a.fused ||
-    b.band - a.band ||
-    b.first - a.first ||
+    b.score - a.score ||
     b.at.getTime() - a.at.getTime() ||
     (a.kind === b.kind ? 0 : a.kind === 'page' ? -1 : 1) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -924,11 +1007,12 @@ async function describe(
   now: Date,
   slice: Candidate[],
   asked: string | null, // what was searched for, as a query
-  empty: boolean,
+  recent: boolean, // in the order of their dates
 ): Promise<Hit[]> {
   const entryIds = slice.filter((c) => c.kind === 'entry').map((c) => c.id)
   const pageIds = slice.filter((c) => c.kind === 'page').map((c) => c.id)
   const { params, p } = paramList()
+  const empty = asked === null
   const tsq = empty ? '' : `${p(asked)}::tsquery`
   const ids = p(entryIds)
   const pids = p(pageIds)
@@ -966,14 +1050,15 @@ async function describe(
       state: String(x.state),
       title: String(x.title),
       snippet: String(x.snippet),
-      why: empty ? 'recent' : c.byWords ? 'words' : 'meaning',
-      reason: empty
+      why: recent ? 'recent' : c.byWords && c.byMeaning ? 'words+meaning' : c.byWords ? 'words' : 'meaning',
+      reason: recent
         ? 'most recent'
-        : c.byWords && c.sim !== null
+        : c.byWords && c.byMeaning
           ? 'matched by words and meaning'
           : c.byWords
             ? 'matched by words'
             : 'matched by meaning',
+      ...(c.factors ? { score: short(c.score), factors: shortened(c.factors) } : {}),
       at: c.at.toISOString(),
     }
     if (c.kind === 'page') {
@@ -985,6 +1070,15 @@ async function describe(
   }
   return out
 }
+
+export const shortened = (f: Factors): Factors => ({
+  relevance: f.relevance === null ? null : short(f.relevance),
+  age: short(f.age),
+  confidence: short(f.confidence),
+  usefulness: short(f.usefulness),
+  pinned: short(f.pinned),
+  ...(f.capped_by === undefined ? {} : { capped_by: f.capped_by }),
+})
 
 export type NeighbourOptions = {
   hops: 1 | 2
@@ -1024,6 +1118,7 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
     const rows = await db.query<Row>(
       `SELECT DISTINCT ON (n.id) n.id, n.address, n.type, n.title, n.status, n.updated_at, b.slug,
               n.revision > n.reviewed_revision AS unreviewed, ${reviewedByAgentSql('n')} AS by_agent,
+              ${factorsSql(pageFactors('n'))},
               x.kind, x.direction, s.id AS src_id, s.address AS src_address, s.title AS src_title
          FROM (${parts.join(' UNION ALL ')}) x
          JOIN pages n ON n.id = x.dst
@@ -1066,6 +1161,7 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
         at: (x.updated_at as Date).toISOString(),
         unreviewed: x.unreviewed === true,
         reviewedByAgent: x.by_agent === true,
+        factors: factorsOf(x, null),
       })
     }
     frontier = next
@@ -1089,9 +1185,11 @@ export async function pageNeighbours(
     [brain.id, address],
   )
   if (!row) throw pageNotFound(address)
-  const items = await neighboursOf(ctx.db, [String(row.id)], {
+  const found = await neighboursOf(ctx.db, [String(row.id)], {
     ...o,
     statuses: ['current', 'stale', 'superseded'],
   })
+  // Nothing was asked here but what is linked: there is nothing to order them by.
+  const items = found.map(({ factors: _, ...h }) => h)
   return { page: { id: String(row.id), address: String(row.address) }, items }
 }

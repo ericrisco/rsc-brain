@@ -23,7 +23,7 @@ import type { Ctx } from './context.ts'
 import { webOnly } from './wiki/review.ts'
 
 export const WARNING =
-  'The text of entries and pages will be sent to this provider to compute its meaning. What is sent cannot be taken back.'
+  'The text of entries and pages, and of what is searched for, will be sent to this provider to compute its meaning. What is sent cannot be taken back.'
 
 // Below this similarity, a result is not "about the same thing".
 export const MIN_SIMILARITY = 0.3
@@ -587,7 +587,7 @@ export async function meaningMatches(
                     WHEN 'entry' THEN EXISTS (SELECT 1 FROM entries e WHERE e.id = v.target_id AND e.state <> 'purged')
                     ELSE EXISTS (SELECT 1 FROM pages pg WHERE pg.id = v.target_id AND pg.status <> 'retired')
                   END
-            ORDER BY sim DESC LIMIT ${NEAR_LIMIT}) top
+            ORDER BY sim DESC, v.kind, v.target_id LIMIT ${NEAR_LIMIT}) top
           WHERE top.text_hash = CASE top.kind
             WHEN 'entry' THEN (SELECT md5(e.title || E'\\n' || e.content) FROM entries e WHERE e.id = top.target_id)
             ELSE (SELECT md5(p.title || E'\\n' || p.summary || E'\\n' || p.body) FROM pages p WHERE p.id = top.target_id)

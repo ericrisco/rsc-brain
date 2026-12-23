@@ -1,30 +1,24 @@
-// Spec v0.6 CA14, CA15: with meaning search on, words and meaning are mixed by reciprocal rank fusion (k = 60):
-// a result found both ways goes before one found one way only at the same position, even one that scores more
-// by words; a superseded page still goes after the page that replaced it. On the three databases (with pgvector,
+// Spec learning-memory D5, CA-D13 (it was CA14 and CA15 of v0.6, by the places in two lists): with meaning search on, what
+// is found by words and is close in meaning too is worth more than what is found one way only, and its relevance is still
+// from 0 to 1; a superseded page still goes after the page that replaced it. On the three databases (with pgvector,
 // closeness is its operator's).
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { limitSearchFeatures, searchFeatures } from '../../src/db/extensions.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
-import { RRF_K, rrf } from '../../src/domain/search.ts'
 import { type FakeProvider, fakeProvider } from '../helpers/meaning.ts'
 import { skipPg, TEST_SEARCH } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
-type Hit = { address?: string; why: string; reason: string }
+type Hit = {
+  address?: string
+  why: string
+  reason: string
+  score?: number
+  factors?: { relevance: number }
+}
 
-describe('reciprocal rank fusion', () => {
-  it('sums 1/(60 + position) over the lists a result is in', () => {
-    assert.equal(RRF_K, 60)
-    assert.equal(rrf([1]), 1 / 61)
-    assert.equal(rrf([1, 1]), 2 / 61)
-    // In both lists, second in each: more than first in one only.
-    assert.ok(rrf([2, 2]) > rrf([1]))
-    assert.ok(rrf([2, 1]) > rrf([1]))
-  })
-})
-
-describe('words and meaning mixed by RRF (v0.6)', { skip: skipPg }, () => {
+describe('found by words and by meaning (v0.6, learning-memory D5)', { skip: skipPg }, () => {
   let w: World
   let test: FakeProvider
   let eric: { id: string; key: string }
@@ -78,24 +72,24 @@ describe('words and meaning mixed by RRF (v0.6)', { skip: skipPg }, () => {
   })
   after(async () => w.close())
 
-  it('CA14: a result in both lists goes before the first of one list only', async () => {
+  it('CA14: found both ways, once in the text, it goes before what is only close in meaning', async () => {
     const got = await find('retention')
     const at = (a: string) => got.findIndex((h) => h.address === a)
-    assert.equal(got[0]?.address, 'both', JSON.stringify(got))
-    assert.ok(at('words-only') > 0 && at('meaning-only') > 0, JSON.stringify(got))
-    assert.equal(got[0]?.reason, 'matched by words and meaning')
+    // Its title says nothing else, and that is worth more than being close.
+    assert.deepEqual([at('words-only'), at('both'), at('meaning-only')], [0, 1, 2], JSON.stringify(got))
+    assert.equal(got[1]?.reason, 'matched by words and meaning')
     assert.equal(got.find((h) => h.address === 'meaning-only')?.why, 'meaning')
   })
 
-  // Owner's call on review of feat/v06 (3): the mixed score orders as it is, without bands; being current and
-  // being newer only break exact ties.
-  it('the RRF score orders without bands: first by words and older goes before fifth by words and newer', async () => {
-    for (const [i, n] of [5, 4, 3, 2, 1].entries()) {
-      // The same length each; the fewer times the word, the lower by words, and each newer than the last.
-      await page(`band-${i}`, 'Note', `${'retention '.repeat(n)}${'filler '.repeat(6 - n)}`.trim())
-    }
-    const all = (await find('retention')).map((h) => h.address).filter((a) => a?.startsWith('band-'))
-    assert.deepEqual(all, ['band-0', 'band-1', 'band-2', 'band-3', 'band-4'])
+  it('CA-D13: of two that say the same, the one that is close in meaning too goes first, and none goes over 1', async () => {
+    await page('said', 'Papaya', 'Papaya, and what people do: they leave.')
+    await page('close', 'Papaya', 'Papaya, and what people do: they stay.')
+    await process()
+    const got = await find('papaya retention')
+    const of = (a: string) => got.find((h) => h.address === a)
+    assert.deepEqual([of('close')?.why, of('said')?.why], ['words+meaning', 'words'])
+    assert.ok(Number(of('close')?.score) > Number(of('said')?.score), JSON.stringify(got))
+    for (const h of got) assert.ok(Number(h.factors?.relevance) > 0 && Number(h.factors?.relevance) <= 1)
   })
 
   // Review of feat/v06 (5): when pgvector's operator fails (here a stored vector it refuses), closeness is worked

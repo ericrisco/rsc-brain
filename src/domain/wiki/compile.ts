@@ -5,7 +5,7 @@ import { invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { type Entry, entryOf } from '../entries.ts'
-import { rowsAbout } from '../rarity.ts'
+import { pagesAbout } from '../rarity.ts'
 import { mentionsOf } from './model.ts'
 import { OP_EXAMPLES } from './op-schema.ts'
 import { settingsOf, wikiMap } from './pages.ts'
@@ -126,7 +126,7 @@ export async function compilePack(
     }
   }
   // 3. Pages found by the words of the entries' titles (meaning search comes with B3).
-  const found = await rowsAbout(ctx.db, 'pages', brain.id, all.map((e) => e.title).join('. '), {
+  const found = await pagesAbout(ctx.db, brain.id, all.map((e) => e.title).join('. '), {
     where: "p.status <> 'retired'",
     params: [],
     limit: 15,

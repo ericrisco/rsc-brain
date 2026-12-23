@@ -452,6 +452,20 @@ const RECEIPT = obj(
   },
   ['topicNote', 'used', 'reason', 'evidence', 'lapsesAt', 'meaning'],
 )
+const SCORE = n(
+  'What it is worth here, which orders the results: the factors multiplied. None in the order of dates.',
+)
+const FACTORS = obj(
+  {
+    relevance: nul(n('How well it answers, from 0 to 1; null when nothing was asked.')),
+    age: n('1, and half as much each time an entry of its type ages so many days.'),
+    confidence: n('By its type; a page, by whether a person has seen it as it is.'),
+    usefulness: n('From 0.5 to 2: 1 when new; more with use, less only when something says it is wrong.'),
+    pinned: n('1.5 when a curator pinned it, 1 otherwise.'),
+    capped_by: s('It is there for its link to this result, and is not worth more than it.'),
+  },
+  ['capped_by'],
+)
 const HIT = obj(
   {
     kind: s('entry or page.'),
@@ -462,15 +476,17 @@ const HIT = obj(
     state: s('An entry: active, forgotten…; a page: current, stale or superseded.'),
     title: s('Title.'),
     snippet: s('Where it matched.'),
-    why: s('Why it is here: words, meaning, recent or link.', {
-      enum: ['words', 'meaning', 'recent', 'link'],
+    why: s('Why it is here: words, meaning, both, recent or link.', {
+      enum: ['words', 'meaning', 'words+meaning', 'recent', 'link'],
     }),
     reason: s('The same, in words.'),
+    score: SCORE,
+    factors: FACTORS,
     at: s('When it was written or changed.', { format: 'date-time' }),
     unreviewed: b('A page: a change no person saw left it as it is («Review later»).'),
     reviewedByAgent: BY_AGENT,
   },
-  ['address', 'unreviewed', 'reviewedByAgent'],
+  ['address', 'score', 'factors', 'unreviewed', 'reviewedByAgent'],
 )
 export const EVENT = obj(
   {
@@ -2171,6 +2187,7 @@ const HAND: Record<string, Op> = {
       include:
         'Also what is left out by its state: superseded, expired, stale, and, for curators, forgotten; separated by commas.',
       neighbours: 'true for the pages linked to the results.',
+      order: 'value (the default: what is worth most first) or date (the newest first).',
       limit: 'At most this many (1–50).',
       offset: 'Skip this many (the "next" of the previous page).',
     },
@@ -2221,7 +2238,7 @@ const HAND: Record<string, Op> = {
   'GET /v1/brains/{slug}/context': {
     summary: 'The start context of a brain, for a task and size.',
     query: {
-      task: 'What you are about to do.',
+      task: 'What you are about to do: its first 2 000 characters count.',
       max: 'Characters (4000–128000).',
       session:
         'The session this retrieval belongs to (yours, open, in this brain); what it shows counts for it.',
@@ -2241,12 +2258,20 @@ const HAND: Record<string, Op> = {
               type: s('Its type.'),
               title: s('Its title.'),
               address: s('A page: its address.'),
+              unreviewed: b('A page: a change no person saw left it as it is.'),
+              reviewedByAgent: BY_AGENT,
+              why: s('Why it is here; priority: by rule, whatever it is worth.', {
+                enum: ['words', 'meaning', 'words+meaning', 'recent', 'link', 'priority'],
+              }),
+              score: SCORE,
+              factors: FACTORS,
             },
-            ['address'],
+            ['address', 'unreviewed', 'reviewedByAgent', 'score', 'factors'],
           ),
           'Each entry and page included, in the order of the text (added in F1-PR13; the map lines are not items).',
         ),
         max: n('The size it was built for.'),
+        taskCut: b('The task was longer than what is used of it.'),
         cleanup: obj({
           lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
           problems: n('How many problems the health has.'),
@@ -2259,7 +2284,7 @@ const HAND: Record<string, Op> = {
           suggestion: s('What to do, in words.'),
         }),
       },
-      ['cleanup'],
+      ['taskCut', 'cleanup'],
     ),
   },
   'GET /v1/brains/{slug}/proposals': {

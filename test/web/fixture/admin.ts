@@ -168,7 +168,7 @@ const changed = (moved: string[], current: unknown): Answer => ({
 })
 
 const WARNING =
-  'The text of entries and pages will be sent to this provider to compute its meaning. What is sent cannot be taken back.'
+  'The text of entries and pages, and of what is searched for, will be sent to this provider to compute its meaning. What is sent cannot be taken back.'
 const MIN = 60
 const MAX = 10_000
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])

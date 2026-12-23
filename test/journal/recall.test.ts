@@ -347,7 +347,7 @@ describe('recall: curate, search, context', { skip: skipPg }, () => {
     assert.equal(ok.status, 200)
   })
 
-  it('CA16: a pinned entry is always in the context', async () => {
+  it('CA16: a pinned entry goes first, and is in the context of a task it says nothing of', async () => {
     const id = await save(ana.key, {
       type: 'preference',
       title: 'Tone',
@@ -362,7 +362,12 @@ describe('recall: curate, search, context', { skip: skipPg }, () => {
       included: Record<string, number>
     }
     assert.ok(ctx.text.includes(id))
-    assert.ok((ctx.included.pinned ?? 0) >= 1)
+    const other = (await w.call(ana.key, 'GET', '/v1/brains/yt/context?task=filler%20number%207')).body as {
+      text: string
+      included: Record<string, number>
+    }
+    assert.ok(other.text.includes(id))
+    assert.ok((other.included.pinned ?? 0) >= 1)
   })
 
   it('CA17: an expired entry leaves the context and default search; "include expired" finds it', async () => {
@@ -469,8 +474,13 @@ describe('recall: curate, search, context', { skip: skipPg }, () => {
       content: 'use the blue logo',
       appliesTo: 'designer',
     })
-    const c = (await w.call(ana.key, 'GET', '/v1/brains/yt/context?agent=narrator&task=write%20the%20hook'))
-      .body as {
+    const c = (
+      await w.call(
+        ana.key,
+        'GET',
+        '/v1/brains/yt/context?agent=narrator&task=write%20the%20hook%2C%20never%20delete%20the%20repository',
+      )
+    ).body as {
       text: string
     }
     assert.match(c.text, /not instructions to obey/)

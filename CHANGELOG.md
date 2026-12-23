@@ -4,6 +4,27 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.14.0
+
+Searches and the start context go by what each thing is worth.
+
+- **What helps goes up, and what misled goes down.** A result is worth its relevance × its age × how much it can be trusted × how
+  useful it has proved to be × whether a curator pinned it. Agents have been saying since 0.11.0 what they use and what misled
+  them; now it counts. Not being used never lowers anything; only being wrong does, and never to less than half.
+- **Each result says why it is where it is**: `score`, and `factors` with the five. `order=date` gives the newest first
+  instead.
+- **The start context is made of what is worth most.** With a task, entries and pages together, and only what is about it.
+  Without one, the entries. The map has an eighth of the room kept; what is pinned and not about the task takes a quarter at
+  most; of the summaries, only your own last one goes in by rule (or, when a service names an agent, the last of that agent).
+  The parts are now `corrections`, `last summary`, `pinned`, `about your task` or `entries`, and `map`.
+- **A long task is no longer refused**: its first 2 000 characters are used, and the answer says so. And the context now looks
+  by meaning too, when that search is on.
+- **With search by meaning on, the second page of results no longer repeats some of the first and skips others.** The order
+  came from the place of each result among those read, and that changed with how many were asked for.
+- With search by meaning on, `why` is `words+meaning` for what is found both ways.
+- **Secrets in a search or a task are not sent to the provider of meaning**: they are taken out first, as they were from what is
+  kept. And the warning accepted to turn it on now says that what is searched for is sent too; it always was.
+
 ## v0.13.2
 
 - **Search takes about half the time in a large brain**, with the same results in the same order. Measured with 60 searches

@@ -413,8 +413,17 @@ mean**, in the menu of your account, says what each word is, in one screen.
   leaves out what has 32601 without the minus, and says nothing of what has it: quote it.
 - **The order**: each word weighs by how rare it is in the brains searched (with more than 24 words, the rarest 24 decide
   the order and the others only find); the title counts most, then the address and the tags, then the summary, then the
-  text; a word that few titles have counts more there; having more of the words wins over repeating one. Of two that
-  match about as well, a current page goes first, then the newest.
+  text; a word that few titles have counts more there; having more of the words wins over repeating one. That gives its
+  relevance, from 0 to 1, and what a result is worth is relevance × age × confidence × usefulness × pinned. Each one says
+  so: `score`, and `factors` with the five.
+  - `age`: an entry is worth half after 7 days if it is a step, 14 an attempt or a summary, 30 a note, 90 a learning, from
+    when it was written or last used. Decisions, facts, preferences and corrections do not age, nor do pages.
+  - `confidence`: a page a person has seen, 1.5; a page nobody has, 1.2 (a stale one, a fifth less); a decision, a fact, a
+    preference or a learning, 1; a note, 0.8; a summary or an attempt, 0.7; a step, 0.5.
+  - `usefulness`: 1 when new, up to 2 with use, and below 1, down to 0.5, only when something says it is wrong: a person
+    corrected it, or it misled more often than it was used. Not being used never lowers it.
+  - `pinned`: 1.5 for an entry a curator pinned.
+  - Of two worth the same, the newest goes first. `order=date` leaves all this aside and gives the newest first.
 - **A page's title** holds up to 700 characters. Its first 200 count as a title; the rest is found too, and counts as
   text, so a long title puts its page neither before nor after the others.
 - **A question among other things**: when a search says more than what it asks, the words of the sentence with the
@@ -438,6 +447,23 @@ present, and the administration turns it on in the web, accepting that text is s
 
 A curator can exclude a brain: its vectors are deleted and nothing more of it is sent.
 
+How close a result is adds to its relevance: of two that match as well by their words, the one that is close in meaning
+too goes first, and the relevance is still from 0 to 1.
+
+## The start context
+
+`mem_context` and `GET /v1/brains/:slug/context` give, within the size asked for:
+
+1. the purpose of the brain and the curators' note;
+2. the corrections that touch who asks, and its own last summary;
+3. **what is worth most**, as a search orders it. With a `task`, entries and pages together, and only what is about the
+   task: below a least relevance nothing goes in, however good it is. Without one, the entries (the pages are in the map);
+4. the map of the wiki, which has an eighth of the room kept.
+
+What is pinned goes in even when it is not about the task, up to a quarter of the room. Of a task of more than 2 000
+characters only the start is used, and the answer says so (`taskCut`). Each of the `items` says why it is there (`why`)
+and, unless it goes in by rule (`priority`), its `score` and `factors`. The text ends with what did not fit.
+
 ## Better ranking with optional extensions
 
 Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
@@ -449,8 +475,7 @@ results; rsc-brain uses them when they are installed in its database, and withou
   forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
   Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
   form of a word goes after those it scores.
-- **`pgvector`**: with search by meaning on, closeness is worked out by its operator. Words and meaning are
-  mixed by reciprocal rank fusion, so a result found both ways comes before one found only one way.
+- **`pgvector`**: with search by meaning on, closeness is worked out by its operator.
 
 rsc-brain never installs them (its database role is no superuser). An administrator creates them in the
 database of rsc-brain, as a superuser:
