@@ -2,6 +2,7 @@
 // writes one takes it whole. Journal entries, and what a proposal is called, keep their 200.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { boundJson } from '../../src/http/bounds.ts'
 import { importTree } from '../../src/ops/import/import.ts'
 import { treeFromZip } from '../../src/ops/import/tree.ts'
 import { download } from '../helpers/download.ts'
@@ -178,6 +179,27 @@ describe('the title of a page, up to 700 characters (CA10)', { skip: skipPg }, (
     assert.ok(!`${over.text}${fits.text}${(await page('rules/s')).title}`.includes('hunter2x'))
   })
 
+  it('an answer over the limit shortens the titles of its lists, and never those of what may be written back', () => {
+    const title = 't'.repeat(290)
+    const sources = [{ url: 'https://example.com/a', title }]
+    const op = { op: 'edit', address: 'a', title: long, sources }
+    const at = {
+      address: 'a',
+      title: long,
+      body: 'b'.repeat(200_000),
+      sources,
+      from: Array(100).fill({ title: long }),
+    }
+    const { text, cut } = boundJson({ page: at, ops: Array(20).fill(op) })
+    const back = JSON.parse(text)
+    assert.equal(cut, false)
+    assert.deepEqual(
+      [back.page.title, back.page.sources, back.page.from[0].title.length],
+      [long, sources, 200],
+    )
+    assert.deepEqual(back.ops[19], op)
+  })
+
   it('200 titles of 600 come in answers of a reasonable size, whole, with the exact total', async (t) => {
     await w.db.query(
       `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
@@ -257,6 +279,31 @@ describe('the title of a page, up to 700 characters (CA10)', { skip: skipPg }, (
       { address: 'r/passing', top: false, top2: false },
       { address: 'r/start', top: true, top2: false },
     ])
+  })
+
+  it('a purge takes its words from the long titles of other pages, and nothing else', async () => {
+    const name = 'Joan Ferrer Vidal'
+    const titles = [240, 261, 400, 700].map((n) => TITLE(n, `by ${name}, who keeps them`))
+    for (const [i, title] of titles.entries())
+      assert.equal(
+        (await change({ op: 'create', address: `gone/n${i}`, type: 'topic', title, summary: '', body: 'x' }))
+          .status,
+        201,
+      )
+    await change({ op: 'create', address: 'gone/one', type: 'topic', title: 'One', summary: '', body: 'x' })
+    const said = await change({ op: 'edit', address: 'gone/one', baseRevision: 1, body: name })
+    assert.equal(said.status, 201, said.text)
+    await change({ op: 'edit', address: 'gone/one', baseRevision: 2, body: 'y' })
+    const boss = await w.web((await w.person('Bela', { isAdmin: true })).id)
+    const r = await w.callWeb(boss, 'POST', '/v1/brains/lt/wiki/purge', {
+      address: 'gone/one',
+      revision: 2,
+      text: [name],
+      reason: 'Private.',
+    })
+    assert.equal(r.status, 200, r.text)
+    for (const [i, title] of titles.entries())
+      assert.equal((await page(`gone/n${i}`)).title, title.replaceAll(name, '[purged]'))
   })
 
   it('exported and imported, both ways, it is the same', async () => {

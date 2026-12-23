@@ -54,7 +54,7 @@ const TARGETS: Target[] = [
   {
     table: 'pages',
     scope: 'brain_id = $1',
-    text: { title: 260, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
+    text: { title: 900, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
     arrays: ['tags'],
     json: [],
   },

@@ -17,13 +17,15 @@ export function head(text: string, max: number): string {
 const LISTED_TITLE = 200
 export function shortTitles(value: unknown, listed = false): unknown {
   if (Array.isArray(value)) return value.map((v) => shortTitles(v, true))
-  if (value === null || typeof value !== 'object') return value
-  const whole = 'body' in value || 'content' in value || 'op' in value
+  if (value === null || typeof value !== 'object' || 'op' in value) return value
+  const whole = 'body' in value || 'content' in value
   return Object.fromEntries(
     Object.entries(value).map(([k, v]) => [
       k,
       typeof v !== 'string'
-        ? shortTitles(v, listed && !whole)
+        ? whole && k === 'sources'
+          ? v
+          : shortTitles(v, listed && !whole)
         : listed && !whole && /title$/i.test(k) && v.length > LISTED_TITLE
           ? `${head(v, LISTED_TITLE - 1).trimEnd()}…`
           : v,
