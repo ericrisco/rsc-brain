@@ -441,8 +441,9 @@ export function releaseView(s: ReleaseState | null, version: string): ReleaseVie
 // What everyone signed in to the web may know: no notes and no reason of a failed check, which are the administration's.
 export type VersionView = Pick<ReleaseView, 'installed' | 'latest' | 'newer' | 'checkedAt'>
 export function versionFor(s: ReleaseState | null, version: string): VersionView {
-  const { installed, latest, newer, checkedAt } = releaseView(s, version)
-  return { installed, latest, newer, checkedAt }
+  const { installed, latest, newer, checkedAt, error } = releaseView(s, version)
+  // After a check that failed, what it knew before cannot say «this is the newest» (CA29b); a newer one it knows still can.
+  return { installed, latest: error !== null && !newer ? null : latest, newer, checkedAt }
 }
 
 // The checker the service runs: where to ask from RSC_BRAIN_REPO_URL, and, when RSC_BRAIN_UPDATE_REPORT names a folder,

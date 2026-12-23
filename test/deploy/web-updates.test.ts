@@ -287,7 +287,13 @@ describe('install asks about the button of the web', () => {
     assert.equal(r.code, 0, r.stderr)
     assert.equal(on(c), true)
     assert.equal(r.stdout.trim().split('\n').length, 1, r.stdout)
-    JSON.parse(r.stdout)
+    assert.equal(JSON.parse(r.stdout).webUpdates, 'on')
+    const f = fresh()
+    const failed = launch(f, await install(f, '--yes', '--json', '--web-updates'), {
+      env: { FAKE_ACCESS_EXIT: '1' },
+    })
+    assert.equal(failed.code, 0, failed.stderr)
+    assert.equal(JSON.parse(failed.stdout).webUpdates, 'failed')
     const d = fresh()
     const no = launch(d, await install(d, '--no-web-updates'), { answers: '\n' })
     assert.equal(no.code, 0, no.stderr)
@@ -315,6 +321,11 @@ describe('install asks about the button of the web', () => {
     const r = launch(c, ['install', '--yes', '--web-updates', '--dir', c.dir])
     assert.equal(r.code, 0, r.stderr)
     assert.equal(on(c), true)
+    // One that a disable left half turned off is repaired, not taken for one that is on.
+    writeFileSync(join(c.dir, 'updater', 'disabling'), '')
+    const repaired = launch(c, ['install', '--yes', '--web-updates', '--dir', c.dir])
+    assert.equal(repaired.code, 0, repaired.stderr)
+    assert.equal(existsSync(join(c.dir, 'updater', 'disabling')), false)
   })
 
   it('--companion with --web-updates is wrong usage: rsc-factory updates the rsc-brain it installed', async () => {

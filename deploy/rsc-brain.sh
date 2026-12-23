@@ -976,13 +976,10 @@ ask_web_updates() {
   else say ''; fi
   return 0
 }
-# After the install, which stands whatever happens here: the same command as by hand, in a run of its own.
+# After the install, which stands whatever happens here: the same command as by hand, in a run of its own. Over an updater
+# that is there already it repairs one that was stopped or half turned off, and leaves a working one working.
 install_web_updates() {
   WEB_UPDATES=failed
-  if [ -f "$DIR/updater/updater.env" ]; then
-    WEB_UPDATES=on
-    return 0
-  fi
   iw_launcher=$HERE/$PROG
   [ -f "$iw_launcher" ] || iw_launcher=$DIR/$STATE/src/deploy/$PROG
   release_lock
@@ -1408,6 +1405,8 @@ install() {
     companion_json=''
     [ "$COMPANION" = 1 ] &&
       companion_json=",\"companionToken\":$(json_str "$COMPANION_TOKEN"),\"internalUrl\":\"http://rsc-brain:8090\""
+    # Only when it was asked for: whether it is on, or could not be turned on.
+    case $WEB_UPDATES in on | failed) companion_json="$companion_json,\"webUpdates\":\"$WEB_UPDATES\"" ;; esac
     printf '{"url":%s,"mode":%s,"db":%s,"installationKey":%s,"keyId":%s,"version":%s,"dir":%s%s}\n' \
       "$(json_str "$SITE")" "$(json_str "$MODE")" "$(json_str "$DB")" "$(json_str "$SECRET")" \
       "$(json_str "$key_id")" "$(json_str "$version")" "$(json_str "$DIR")" "$companion_json"

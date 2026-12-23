@@ -198,7 +198,8 @@ who the administrators are. `GET /v1/me` carries the same for a web session (`in
 
 The button needs the updater. `install` asks whether to turn it on, after saying what it means: Enter is yes. With `--yes` it
 stays off unless you pass `--web-updates` (`--no-web-updates` answers no without asking). If it cannot be turned on, the
-installation stands and says how to try again. In an installation you already have, turn it on once:
+installation stands and says how to try again. With `--json` the summary says it too
+(`webUpdates`: `on` or `failed`), when you passed the option. In an installation you already have, turn it on once:
 
 ```sh
 sh rsc-brain.sh web-updates enable [--repo-token-file F | --repo-key F]   # then: status, disable
