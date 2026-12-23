@@ -497,6 +497,60 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
         assert.equal((await context('steps', { task })).items.length, 30, task)
     })
 
+    it('nor when many steps of a finished job share the word of the task that weighs most', async () => {
+      await brain('job')
+      await entries('job', [
+        ...many(51, 'm', 'Migration', { type: 'step', days: 900 }),
+        ...many(400, 'c', 'Rule', { type: 'decision', text: 'The clinic decided.' }),
+        ...many(200, 'o', 'Other', { type: 'decision' }),
+      ])
+      assert.ok((await context('job', { task: 'clinic migration' })).items.length > 100)
+    })
+
+    it('of many words, the ones that weigh most say what a long task asks for', async () => {
+      const common = ['harbour', 'yard', 'office', 'supplier', 'invoice', 'monday']
+      const rare = ['rhodium', 'zircon', 'tungsten', 'osmium', 'iridium', 'gallium']
+      await brain('heavy')
+      await entries('heavy', [
+        ...rare.map((x) => ({ id: x, title: x, text: 'x' })),
+        ...common.flatMap((x) => many(60, x, 'Note', { text: `about ${x}` })),
+        ...many(200, 'o', 'Other'),
+      ])
+      const c = await context('heavy', { task: [...common, ...rare].join(' '), max: '128000' })
+      assert.deepEqual(c.items.map(bare).sort(), [...rare].sort())
+    })
+
+    it('titles full of quotes do not take the answer of the tool over its limit; more room never gives less', async () => {
+      await brain('quoted')
+      await entries('quoted', many(450, 'e', 'Crane'))
+      await pages('quoted', many(2000, 'p', 'The "plan" for "the" "crane" of the "yard"'))
+      const ask = async (max: number) => {
+        const res = await fetch(`${w.base}/mcp`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${ada.key}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'mem_context', arguments: { brain: 'quoted', max, task: 'crane' } },
+          }),
+        })
+        const { result } = (await res.json()) as { result: { content: { text: string }[] } }
+        const text = result.content[0]?.text ?? ''
+        assert.ok(text.startsWith('{') && text.endsWith('}'), text.slice(-120))
+        return JSON.parse(text) as Context
+      }
+      const [some, more] = [await ask(90_000), await ask(128_000)]
+      // A few items less may go in, for the map has its eighth of more room.
+      assert.ok(more.items.length > some.items.length * 0.9, `${more.items.length}, ${some.items.length}`)
+      assert.ok(more.text.length >= some.text.length, `${more.text.length}, ${some.text.length}`)
+      assert.ok((more.included.map ?? 0) > 0)
+    })
+
     it('with very many short things about the task the answer is still whole', async () => {
       await brain('short')
       await entries('short', many(450, 'e', 'Crane'))

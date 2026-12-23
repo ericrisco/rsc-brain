@@ -10,6 +10,7 @@ type Rule = { name: string; re: RegExp; replace?: string }
 
 // Shapes of real credentials. Each one is narrow enough not to eat ordinary hashes or ids: the
 // tests keep a corpus of things that must survive (git SHAs, UUIDs, sha256, base64 ids).
+// What a value leaves in its place is not a value: a text may go through here twice, and has to come out the same.
 // Every repetition is bounded so no rule can backtrack quadratically on a long text (a 32 000-character
 // field is checked in milliseconds; the tests time it).
 const RULES: Rule[] = [
@@ -48,7 +49,7 @@ const RULES: Rule[] = [
   },
   {
     name: 'assignment',
-    re: /(["']?\b[A-Za-z0-9_.-]{0,40}(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|pwd)["']?\s*[:=]\s*)(["']?)[^\s"']{8,512}\2/gi,
+    re: /(["']?\b[A-Za-z0-9_.-]{0,40}(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|pwd)["']?\s*[:=]\s*)(["']?)(?!\[redacted secret\])[^\s"']{8,512}\2/gi,
     replace: `$1${SECRET_MARK}`,
   },
   // A password said in a sentence ("la contraseña del servidor es hunter2hunter2", "the password is
@@ -58,7 +59,7 @@ const RULES: Rule[] = [
   // without the accent.
   {
     name: 'spoken-password',
-    re: /((?<![\p{L}\p{N}_])(?:password|passwd|pwd|passphrase|contrase[ñn]a|clave)(?![\p{L}\p{N}_])(?!\s+(?:primaria|for[aá]nea|externa|[uú]nica|de\s+b[uú]squeda|policy|policies)(?![\p{L}\p{N}_]))["']?(?:\s+[\p{L}\p{N}_-]{1,30}){0,5}?\s*(?:(?:is set to|is|es|ser[aá])(?![\p{L}\p{N}_])\s*[:=]?|[:=])\s*["']?)(?:(?<=["'])(?=[^\s"']{3,256}[^\s"'.,;:!?)])|(?=[^\s"']{5,256}[^\s"'.,;:!?)]))(?:(?=[^\s"']*[\d!@#$%^&*+=~?_])|(?=[^\s"']{12}))[^\s"']*[^\s"'.,;:!?)]/giu,
+    re: /((?<![\p{L}\p{N}_])(?:password|passwd|pwd|passphrase|contrase[ñn]a|clave)(?![\p{L}\p{N}_])(?!\s+(?:primaria|for[aá]nea|externa|[uú]nica|de\s+b[uú]squeda|policy|policies)(?![\p{L}\p{N}_]))["']?(?:\s+[\p{L}\p{N}_-]{1,30}){0,5}?\s*(?:(?:is set to|is|es|ser[aá])(?![\p{L}\p{N}_])\s*[:=]?|[:=])\s*["']?)(?!\[redacted secret\])(?:(?<=["'])(?=[^\s"']{3,256}[^\s"'.,;:!?)])|(?=[^\s"']{5,256}[^\s"'.,;:!?)]))(?:(?=[^\s"']*[\d!@#$%^&*+=~?_])|(?=[^\s"']{12}))[^\s"']*[^\s"'.,;:!?)]/giu,
     replace: `$1${SECRET_MARK}`,
   },
 ]

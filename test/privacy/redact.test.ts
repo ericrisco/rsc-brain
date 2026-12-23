@@ -93,6 +93,28 @@ describe('redaction', () => {
     assert.deepEqual(r.fields, { a: `x ${SECRET_MARK}`, b: [SECRET_MARK, 'ok'], c: null })
   })
 
+  it('a text read twice comes out as it did the first time, with every word that is not a secret', () => {
+    const texts = [
+      ...Object.values(SECRETS).flatMap((x) => [
+        `use ${x} now`,
+        `api_key=${x} customer`,
+        `password: "${x}" customer`,
+      ]),
+      'DB_PASSWORD=hunter2hunter2 customer',
+      'postgres://admin:hunter2hunter2@db/x customer',
+      'Authorization: Bearer abcdefgh12345678 customer',
+      'la contraseña del servidor es hunter2hunter2 customer',
+      'a <private>note</private> customer',
+    ]
+    for (const t of texts) {
+      const once = redact(t).text
+      assert.ok(once !== t && once.endsWith(t.endsWith('now') ? 'now' : 'customer'), once)
+      assert.deepEqual(redact(once), { text: once, redactions: 0 })
+    }
+    // Only the mark itself is left as it is: a secret next to one is still a secret.
+    assert.ok(!redact(`password=${SECRET_MARK} ${SECRETS.github}`).text.includes('ghp_'))
+  })
+
   it('normalises case and spacing for comparisons', () => {
     assert.equal(normalize('  Intros   of 30s\nWORK  '), 'intros of 30s work')
   })
