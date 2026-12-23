@@ -255,6 +255,9 @@ describe('the title of a page, up to 700 characters (CA10)', { skip: skipPg }, (
     // What it is about comes first in a long title too: its length does not take from it.
     await make('r/start', `Turnstile keys, ${filler}${filler}`, 'Who has them.')
     await make('r/mention', 'Doors', 'Who has the turnstile keys, and who has not.')
+    // So does what comes a hundred characters after its start.
+    await make('r/late', `${RULE}for the lighthouse lanterns, ${filler}`, 'Who lights them.')
+    await make('r/aside', 'Walks', 'Past the lighthouse lanterns, and back.')
     // A phrase that is half in the first 200 characters and half after them.
     const across = `${RULE.repeat(2).slice(0, 188)} quarterly cooperage dues of all`
     assert.ok(across.indexOf('cooperage') < 200 && across.indexOf('cooperage dues') + 14 > 200)
@@ -270,6 +273,7 @@ describe('the title of a page, up to 700 characters (CA10)', { skip: skipPg }, (
     assert.equal(repairs[0], 'r/short')
     assert.deepEqual(repairs.slice(1).sort(), ['r/passing', 'r/text'])
     assert.deepEqual(await found('turnstile keys'), ['r/start', 'r/mention'])
+    assert.deepEqual(await found('lighthouse lanterns'), ['r/late', 'r/aside'])
     assert.deepEqual(await found('"quarterly cooperage dues"'), ['r/across'])
     const marks = await w.db.query(
       `SELECT address, search @@ '^turnstil'::tsquery AS top, search @@ '^balustrad'::tsquery AS top2 FROM pages
@@ -304,6 +308,38 @@ describe('the title of a page, up to 700 characters (CA10)', { skip: skipPg }, (
     assert.equal(r.status, 200, r.text)
     for (const [i, title] of titles.entries())
       assert.equal((await page(`gone/n${i}`)).title, title.replaceAll(name, '[purged]'))
+  })
+
+  it('a purge that takes a page back to an earlier revision, or makes its title longer, answers and keeps it whole', async () => {
+    const boss = await w.web((await w.person('Bruna', { isAdmin: true })).id)
+    const purge = async (address: string, revision: number, text: string) => {
+      const r = await w.callWeb(boss, 'POST', '/v1/brains/lt/wiki/purge', {
+        address,
+        revision,
+        text: [text],
+        reason: 'Private.',
+      })
+      assert.equal(r.status, 200, r.text)
+    }
+    await change({ op: 'create', address: 'back/a', type: 'topic', title: long, summary: '', body: 'x' })
+    await change({ op: 'edit', address: 'back/a', baseRevision: 1, title: 'Short', body: 'Of Pere Mas Riu.' })
+    await purge('back/a', 2, 'Pere Mas Riu')
+    assert.equal((await page('back/a')).title, long)
+    // The mark is longer than what it takes the place of: 87 names become more than 700 characters.
+    const names = Array(87).fill('Anna Pi')
+    await change({
+      op: 'create',
+      address: 'back/b',
+      type: 'topic',
+      title: names.join(' '),
+      summary: '',
+      body: 'x',
+    })
+    await change({ op: 'create', address: 'back/c', type: 'topic', title: 'C', summary: '', body: 'x' })
+    await change({ op: 'edit', address: 'back/c', baseRevision: 1, body: 'Anna Pi' })
+    await change({ op: 'edit', address: 'back/c', baseRevision: 2, body: 'y' })
+    await purge('back/c', 2, 'Anna Pi')
+    assert.equal((await page('back/b')).title, names.map(() => '[purged]').join(' '))
   })
 
   it('exported and imported, both ways, it is the same', async () => {

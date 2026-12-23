@@ -62,3 +62,25 @@ test.describe('a title of six hundred characters', () => {
       await shot('search')
     })
 })
+
+test('the form of a new page and the edit of a proposed change take it too', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  const paste = async (field: import('@playwright/test').Locator) => {
+    await field.fill('')
+    await field.focus()
+    await page.keyboard.insertText(LONG) // As pasted: a limit of the field would cut it.
+    await expect(field).toHaveValue(LONG)
+  }
+  await page.goto('/b/growth/wiki/new')
+  await paste(page.getByLabel('Title', { exact: true }))
+  await page.goto('/b/growth/proposals/prp_growth1')
+  await page
+    .getByRole('button', { name: /^Edit change \d+$/ })
+    .nth(1)
+    .click()
+  await paste(page.getByLabel('Title').first())
+})
