@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
+import { HEAVY } from '../fixtures/word-forms.ts'
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 import { updatedFromV09 } from '../helpers/v09.ts'
 
@@ -32,6 +33,7 @@ const TEXTS = [
   // The longest word the old columns kept, and the ones around it.
   [2044, 2045, 2046, 2047].map((n) => 'a'.repeat(n)).join(' '),
   [681, 682, 683].map((n) => '漢'.repeat(n)).join(' '),
+  ...HEAVY,
   longest('abcdefghijklmnopqrstuvwxyzç'),
   longest('абвгдежзийклмнопрстуфхцчшщъыьэюя'),
 ]

@@ -3,10 +3,22 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Ctx } from '../../src/domain/context.ts'
-import { cut, most, rankingOf, readFirst, readSql, rowsAbout, scoreSql } from '../../src/domain/rarity.ts'
+import { embedRound } from '../../src/domain/meaning.ts'
+import {
+  cut,
+  most,
+  type Ranking,
+  type Read,
+  rankingOf,
+  readFirst,
+  readSql,
+  rowsAbout,
+  scoreSql,
+} from '../../src/domain/rarity.ts'
 import { type Include, parseQuery, search } from '../../src/domain/search.ts'
 import { searchWords } from '../../src/domain/search-words.ts'
 import { corpusPage, otherSearches, SLICE } from '../fixtures/company-corpus.ts'
+import { fakeProvider } from '../helpers/meaning.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfKey } from '../helpers/principal.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -14,6 +26,18 @@ import { type World, world } from '../helpers/world.ts'
 describe('the best result is never lost for the time it takes', { skip: skipPg, timeout: 600_000 }, () => {
   let w: World
   let eric: { id: string; key: string }
+
+  // No row out of `read` scores more than `most` says.
+  const holds = async (r: Ranking, read: Read, brain: string, what: string) => {
+    const params: unknown[] = [brain]
+    const p = (v: unknown) => `$${params.push(v)}`
+    const top = await w.db.one<{ s: number | null }>(
+      `SELECT max(${scoreSql('p.search', r, p)}) AS s FROM pages p
+        WHERE p.brain_id = $1 AND NOT ${readSql('p.search', read, p)}`,
+      params,
+    )
+    assert.ok(Number(top?.s ?? 0) <= most(r, read), `${what}: ${top?.s} > ${most(r, read)}`)
+  }
 
   before(async () => {
     w = await world()
@@ -148,15 +172,80 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
       const first = readFirst(r)
       cut.rows = was
       for (const read of [{ any: [], top: [] }, first]) {
-        const params: unknown[] = [brain]
-        const p = (v: unknown) => `$${params.push(v)}`
-        const top = await w.db.one<{ s: number | null }>(
-          `SELECT max(${scoreSql('p.search', r, p)}) AS s FROM pages p
-            WHERE p.brain_id = $1 AND NOT ${readSql('p.search', read, p)}`,
-          params,
-        )
-        assert.ok(Number(top?.s ?? 0) <= most(r, read), `${words}: ${top?.s} > ${most(r, read)}`)
+        await holds(r, read, brain, words.join(' '))
       }
+    }
+  })
+
+  it('nor with a number and its word, which count together, however many there are', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'articles', purpose: 'Articles.' })
+    const run = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => `Article ${from + i}`).join(' ')
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_' || md5('art' || x.a), b.id, x.a, 'topic', x.t, '', x.t || '. ' || x.t, $1, $1 FROM brains b,
+         (SELECT 'a/' || i AS a, 'Article ' || i AS t FROM generate_series(1, 300) i
+          UNION ALL SELECT 'many', $2) x WHERE b.slug = 'articles'`,
+      [w.now, run(10, 12)],
+    )
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'articles'"))?.id)
+    for (const q of ['article 12', '12 13', 'sala 12', 'article 12 article 13', run(10, 4), run(10, 12)]) {
+      const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(q), q)).get('pages')
+      assert.ok(r)
+      assert.ok(r.pairs.length > 0 && r.pairs.length <= 5, q)
+      for (const read of [
+        { any: [], top: [] },
+        { any: ['article'], top: [] },
+        { any: [], top: ['12'] },
+      ])
+        await holds(r, read, brain, q)
+    }
+  })
+
+  it('nor with search by meaning on, for what is only found by words', async () => {
+    const test = fakeProvider('test', 'fake-1')
+    const m = await world({ meaning: { test } })
+    const was = cut.rows
+    try {
+      const ada = await m.person('Ada', { isAdmin: true })
+      await m.call(ada.key, 'POST', '/v1/brains', { slug: 'close', purpose: 'Meaning.' })
+      const web = await m.web(ada.id)
+      const made = await m.callWeb(web, 'POST', '/v1/brains/close/wiki/changes', {
+        op: 'create',
+        address: 'retention',
+        type: 'topic',
+        title: 'Retention',
+        summary: '',
+        body: 'How viewers stay to the end of a video.',
+      })
+      assert.ok(made.status < 300, made.text)
+      assert.equal(
+        (await m.callWeb(web, 'PUT', '/v1/admin/meaning', { provider: 'test', accept: true })).status,
+        200,
+      )
+      for (let i = 0; i < 3; i++) await embedRound(m.db, { test }, m.clock)
+      await m.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+         SELECT 'pg_' || x.a, b.id, x.a, 'topic', x.t, '', 'note', $1, $1 FROM brains b,
+           (SELECT 'c/' || i AS a, (ARRAY['Contract', 'Supplier', 'Payment', 'Deadline'])[1 + i % 4] || ' ' || i AS t
+              FROM generate_series(1, 800) i
+            UNION ALL SELECT 'z/' || i, 'Drop ' || i FROM generate_series(1, 120) i
+            UNION ALL SELECT 'best', 'Contract supplier payment deadline') x WHERE b.slug = 'close'`,
+        [m.now],
+      )
+      const ask = async (rows: number) => {
+        cut.rows = rows
+        const q = 'contract supplier payment deadline audience drop'
+        const r = await m.call(ada.key, 'GET', `/v1/search?brains=close&limit=5&q=${encodeURIComponent(q)}`)
+        assert.equal(r.body.meaning, 'on')
+        return (r.body.items as { address: string }[]).map((h) => h.address)
+      }
+      const all = await ask(Number.POSITIVE_INFINITY)
+      assert.ok(all.includes('best') && all.includes('retention'), all.join())
+      assert.deepEqual(await ask(1), all)
+    } finally {
+      cut.rows = was
+      await m.close()
     }
   })
 
@@ -173,6 +262,31 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     } finally {
       cut.rows = was
     }
+  })
+
+  it('a search of many words is ranked by the rarest; the others still find', async () => {
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
+    const text = Array.from({ length: 40 }, (_, i) => String(i + 1)).join(' ')
+    const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(text), text)).get('pages')
+    assert.ok(r)
+    const scored = r.words.filter((x) => x.weight > 0)
+    assert.deepEqual([r.words.length, scored.length, r.pairs.length], [40, 24, 5])
+    const n = (word: string) => r.rows.get(word)?.top ?? 0
+    const least = Math.max(...scored.map((x) => n(x.word)))
+    assert.ok(r.words.filter((x) => x.weight === 0).every((x) => n(x.word) >= least))
+    // What only has a word that does not count is found all the same.
+    const [plain] = r.words.filter((x) => x.weight === 0)
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'few', purpose: 'Two notes.' })
+    for (const [title, content] of [
+      ['Alone', `Only ${plain?.word}.`],
+      ['Nothing', 'Here.'],
+    ])
+      await w.call(eric.key, 'POST', '/v1/brains/few/entries', { type: 'fact', title, content })
+    const got = await w.call(eric.key, 'GET', `/v1/search?brains=few&q=${encodeURIComponent(text)}`)
+    assert.deepEqual(
+      (got.body.items as { title: string }[]).map((h) => h.title),
+      ['Alone'],
+    )
   })
 
   it('a phrase said many times is one phrase', async () => {

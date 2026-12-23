@@ -114,21 +114,30 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
     const by = async (q: string) =>
       (await find(q, '&brains=lo&limit=1')).leftOut?.best.map((b) => [b.address, b.supersededBy?.address])
     assert.deepEqual(await by('granite one'), [['chain/one', 'chain/three']])
-    // The last one retired: the last that can still be read.
+    // The last one retired: what is in between was replaced too, so nothing is named.
     await status('chain/three', 'retired')
-    assert.deepEqual(await by('granite one'), [['chain/one', 'chain/two']])
+    assert.deepEqual(await by('granite one'), [['chain/one', undefined]])
     const first = await save({ topic: 'chain/a', title: 'Basalt one', content: 'Basalt, one.' })
     const second = await save({ topic: 'chain/b', title: 'Basalt two', content: 'Basalt, two.' })
     await w.db.query('UPDATE entries SET superseded_by = $2 WHERE id = $1', [first, second])
     await w.db.query('UPDATE entries SET superseded_by = $1 WHERE id = $2', [first, second])
     const loop = (await find('basalt', '&brains=lo')).leftOut?.best ?? []
     assert.deepEqual(
-      loop.map((b) => [b.id, b.supersededBy?.id]).sort(),
+      loop.map((b) => [b.id, b.supersededBy]).sort(),
       [
-        [first, second],
-        [second, first],
+        [first, undefined],
+        [second, undefined],
       ].sort(),
     )
+    // However long it is.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, superseded_by, created_at, updated_at)
+       SELECT 'pg_long' || i, b.id, 'long/' || i, 'topic', CASE i WHEN 1 THEN 'Gypsum' ELSE 'Step ' || i END, '', 'x',
+              CASE i WHEN 60 THEN 'current' ELSE 'superseded' END, CASE i WHEN 60 THEN NULL ELSE 'pg_long' || i + 1 END, $1, $1
+         FROM brains b, generate_series(60, 1, -1) i WHERE b.slug = 'lo'`,
+      [w.now],
+    )
+    assert.deepEqual(await by('gypsum'), [['long/1', 'long/60']])
   })
 
   it('it is there when asked for as the answer says', async () => {
@@ -317,10 +326,14 @@ describe('what a search leaves out is said (CA8)', { skip: skipPg }, () => {
       include: (f.leftOut?.include ?? '').split(','),
     })
     assert.equal(all.items[0]?.address, 'rules/old')
+    // Asked for with words of its own, so nothing else can have shown it.
+    const alone = await mcp('mem_search', { q: 'permit of a quarry in 2020', brains: ['lo'] })
+    assert.ok(!alone.items.some((h) => h.address === 'rules/old'))
+    assert.equal(alone.leftOut?.best[0]?.address, 'rules/old')
     const shown = await w.db.query<{ item_id: string }>(
       `SELECT i.item_id FROM trail_items i JOIN trail t ON t.id = i.trail_id
-        WHERE t.query = 'quarry permit 18/2020' AND i.shown AND i.item_id = $1`,
-      [f.leftOut?.best[0]?.id],
+        WHERE t.query = 'permit of a quarry in 2020' AND i.shown AND i.item_id = $1`,
+      [alone.leftOut?.best[0]?.id],
     )
     assert.ok(shown.length > 0)
   })

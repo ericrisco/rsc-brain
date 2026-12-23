@@ -39,6 +39,8 @@ describe('the cursor of a list', { skip: skipPg }, () => {
       b64(JSON.stringify({ at, id: '\0' })),
       b64(JSON.stringify({ at, id: 'ent_a\0' })),
       b64(JSON.stringify({ at: '0000-01-01T00:00:00.000Z', id: 'ent_a' })),
+      b64(JSON.stringify({ at: '2026-02-31T00:00:00.000Z', id: 'ent_a' })),
+      b64(JSON.stringify({ at: '2026-01-01T24:00:00.000Z', id: 'ent_a' })),
       b64(JSON.stringify({ at, id: 'x'.repeat(5000) })),
       '\0',
     ]

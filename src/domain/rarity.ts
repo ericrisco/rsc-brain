@@ -38,6 +38,10 @@ const TOP = 0.25
 const ASIDE = 0.5
 // A phrase, next to words that weigh from 0 to some 35.
 const PHRASE = 10
+// What adds to the score of each row: the rarest words, and the pairs of the rarest. The other words still find what has
+// them; in a search of so many, the common ones no longer tell one row from another, and each one costs in every row.
+const MAX_SCORED = 24
+const MAX_PAIRS = 5
 // Every phrase asked for has to be there, but only these add to the score: each one is looked for in every row, and past
 // a few they no longer tell one row from another.
 const MAX_PHRASES = 5
@@ -86,10 +90,14 @@ export async function rankingOf(
     return [{ word, weight: anywhere * share, top: top * share }]
   })
   const weightOf = new Map(words.map((w, i) => [w, rarity(total[i + 1] ?? 0) * said(w)]))
-  const pairs = numberPairs(text).map((pair) => ({
-    pair,
-    weight: pair.split(' ').reduce((s, w) => s + (weightOf.get(w) ?? 0), 0),
-  }))
+  const pairs = numberPairs(text)
+    .map((pair) => ({ pair, weight: pair.split(' ').reduce((s, w) => s + (weightOf.get(w) ?? 0), 0) }))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, MAX_PAIRS)
+  for (const w of [...weighed].sort((a, b) => b.top - a.top).slice(MAX_SCORED)) {
+    w.weight = 0
+    w.top = 0
+  }
   for (const t of tables) {
     const n = (i: number, top: boolean) => rows.find((r) => r.t === t && r.i === i && r.top === top)?.n ?? 0
     const by = new Map(words.map((w, i) => [w, { any: n(i + 1, false), top: n(i + 1, true) }]))
@@ -101,16 +109,21 @@ export async function rankingOf(
 // The score of a row whose search column is `column`, as SQL (brain_score, migration 0043).
 export function scoreSql(column: string, r: Ranking, p: (v: unknown) => string): string {
   const list = (type: string, xs: string[]) => `ARRAY[${xs.join(', ')}]::${type}[]`
-  const words = [
-    ...r.words.map((w) => `brain_word(${p(w.word)})`),
+  const scored = r.words.filter((w) => w.top > 0)
+  // A number written in another way is ranked apart, so the ones written so do not lose for it.
+  const number = (w: string) => /^\p{N}+\p{L}{0,2}$/u.test(w)
+  const words = scored.map((w) => `brain_word(${p(w.word)}${number(w.word) ? ', false' : ''})`)
+  const others = scored.map((w) => (number(w.word) ? `brain_other(${p(w.word)})` : 'NULL'))
+  const weights = scored.map((w) => w.top)
+  const below = scored.map((w) => w.weight / w.top)
+  // Every result has the phrases asked for: what differs is where.
+  const runs = [
+    ...r.pairs.map((x) => `brain_pair(${p(x.pair)})`),
     ...r.phrases.map((x) => `brain_phrase(${p(x)})`),
   ]
-  // Every result has the phrases asked for: what differs is where, and how many times.
-  const weights = [...r.words.map((w) => w.top), ...r.phrases.map(() => PHRASE)]
-  const below = [...r.words.map((w) => w.weight / w.top), ...r.phrases.map(() => 1)]
-  const pairs = r.pairs.map((x) => `brain_phrase(${p(x.pair)})`)
-  return `brain_score(${column}, ${list('tsquery', words)}, ${p(weights)}::real[], ${p(below)}::real[], ${list('tsquery', pairs)},
-                      ${p(r.pairs.map((x) => x.weight))}::real[], ${p(PLACES)}::real[])`
+  const heavy = [...r.pairs.map((x) => x.weight), ...r.phrases.map(() => PHRASE)]
+  return `brain_score(${column}, ${list('tsquery', words)}, ${list('tsquery', others)}, ${p(weights)}::real[], ${p(below)}::real[], ${list('tsquery', runs)},
+                      ${p(heavy)}::real[], ${p(PLACES)}::real[])`
 }
 
 // The rows of `read`, as SQL. Bare, so the text index can serve it.

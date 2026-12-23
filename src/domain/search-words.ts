@@ -2,18 +2,21 @@
 // accents, because the Catalan stemmer needs them (migration 0043 takes them off). Not the words of `entries.ts`, which
 // decide what is almost the same entry and what is similar: those stay as they are.
 
-// Words that only join others, and the ones a question starts with, in Catalan, Spanish and English, without accents.
+// Words that only join others, and the ones a question starts with, in Catalan, Spanish and English, as they are written
+// and as they are typed without accents. Not here, for they say something by themselves in one of the three: «mes»
+// (month; «més» is), «any» (year), «mas», «son», «sea», «era», «seu».
 const STOP = new Set(
-  `a al algun alguna algunes alguns allo als amb aquest aquesta aquestes aquests aixo cada com d de del dels des el ell
-   ella elles ells els en encara ens entre era es ha han hi ho i l la les li me mes mi molt n no o on pel pels per perque
-   pero qual quals quan quant quanta quantes quants que qui quin quina quines quins s se sense ser seu seus seva seves si
-   sobre som son tambe te un una unes uns va
-   ante como con contra cual cuales cuando cuanta cuantas cuanto cuantos donde e ellas ellos esta estan estas este estos
-   esa ese eso esto fue hace hacia hasta hay las lo los mas muy ni nos os otra otras otro otros para pero por porque pues
-   quien quienes sea segun sin sino sobre son su sus tambien tiene tienen todo todos u unas uno unos y ya
-   an and any are as at be been but by can did do does for from had has have he her his how if in into is it its many much
-   my not of or our she should so than that the their them then there these they this those to us was we were what when
-   where which while who whom whose why will with would you your`.split(/\s+/),
+  `a al algun alguna algunes alguns allò allo als amb aquest aquesta aquestes aquests això aixo cada com d de del dels des
+   el ell ella elles ells els en encara ens entre és es ha han hi ho i l la les li me més mi molt n no o on pel pels per
+   perquè perqué perque però pero qual quals quan quant quanta quantes quants que què qué qui quin quina quines quins s
+   se sense ser seus seva seves si sí sobre som són també tambe te un una unes uns va
+   ante cómo como con contra cual cuál cuales cuáles cuando cuándo cuanta cuánta cuantas cuántas cuanto cuánto cuantos
+   cuántos donde dónde e él ellas ellos esta está estan están estas este estos esa ese eso esto fue hace hacia hasta hay
+   las lo los más muy ni nos os otra otras otro otros para por porque pues quien quién quienes quiénes según segun sin
+   sino su sus también tambien tiene tienen todo todos u unas uno unos y ya
+   an and are as at be been but by can did do does for from had has have he her his how if in into is it its many much my
+   not of or our she should so than that the their them then there these they this those to us was we were what when where
+   which while who whom whose why will with would you your`.split(/\s+/),
 )
 export const plain = (w: string) => w.normalize('NFKD').replace(/\p{M}/gu, '')
 
@@ -57,7 +60,7 @@ export const wordsOf = (text: string): string[] =>
   chunks(text).flatMap((c) => (withSigns(c.words[0] ?? '') ? c.words.slice(1) : c.words))
 
 // Whether a word says something by itself.
-export const kept = (w: string): boolean => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(plain(w)))
+export const kept = (w: string): boolean => /\p{N}/u.test(w) || (plain(w).length >= 3 && !STOP.has(w))
 
 // The words to look for: what has a figure in it, however short, and words of three letters or more that say something.
 // A text with nothing else is looked for as it is.
@@ -100,7 +103,8 @@ const ASKING = new Set(
 // those with a word that asks. Nothing when it is not told apart.
 export function askedIn(text: string): Set<string> | null {
   const all = text.split(/(?<=[.!?\n])\s+/).filter((s) => s.trim() !== '')
-  const marked = all.filter((s) => s.includes('?'))
+  // The mark ends a sentence: «foo?bar» asks nothing.
+  const marked = all.filter((s) => /\?(?![\p{L}\p{N}_=&/.])/u.test(s))
   const asked = marked.length > 0 ? marked : all.filter((s) => wordsOf(s).some((w) => ASKING.has(w)))
   return asked.length === 0 || asked.length === all.length
     ? null

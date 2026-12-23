@@ -9,8 +9,8 @@ forward.
 - **Search finds numbers as they are written.** `18/2026`, `12.3`, `7 bis`, `v0.9.0` or `INV-2026-014`, whole or by their
   parts; before, anything under three characters was dropped and `18/2026` matched nothing. `30º`, `30è` or `3rd` find
   the number, and `m²` is `m2`.
-- **A minus before a figure is part of the number**: `-20` and `-32601` are searched for. To leave a number out, quote it:
-  `-"20"`.
+- **What is left out and quoted phrases read a number as it is written**: `-2026` leaves out 2026, `"7a"` is not `7`, and
+  a text with `-32601` is not left out by `-32601`. A minus with one or two characters (`-20`) is still a number.
 - **Catalan is read like Spanish and English**: `sancions` finds `sanció`, with accents or without them, and the words
   that only join others no longer count. What was found before is still found.
 - **Rare words and titles first, without any extension.** Each word weighs by how rare it is in the brains searched, the
@@ -18,8 +18,8 @@ forward.
   count more. Measured on a made-up company wiki of 60 000 pages with 280 fixed searches (`scripts/search-quality.ts`):
   the page looked for is among the first five in 91 % of them (34 % before) and the first in 83 % (15 % before), and 95 %
   of the long questions answer in about 0.3 seconds (0.8 before). With 240 other questions, drawn when all was done, 83 %
-  (18 % before) and 62 % (8 % before). The start context of a task and the pack to compile find
-  their pages the same way.
+  (18 % before) and 62 % (8 % before). The start context of a task and the pack to compile find their pages the same
+  way.
 - **What a search leaves out is said.** When something superseded, expired or stale would have been on the page of
   results, `leftOut` says how many, in which state, how to ask for them, and names the best three with what is in force
   in their place. `mem_search` takes `include` too, and the search of the web shows it.
@@ -30,7 +30,8 @@ forward.
   optional extensions".
 - **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,
   during the maintenance. 60 000 pages took 80 seconds on a laptop, and four minutes on the same one busy with other
-  work. No text, revision or date changes.
+  work. No text, revision or date changes, and no text stops it: one with too many different words to be read in every
+  way is read in fewer.
 - Saving under the topic of an entry by who may not change its dates leaves the date to review it as it was too, unless
   it has passed, as 0.11.0 did with the date it lapses. And a save under a new topic no longer reads every entry of the
   brain to say whether that topic was forgotten.

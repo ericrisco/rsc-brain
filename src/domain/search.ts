@@ -125,6 +125,11 @@ export type ParsedQuery = {
   excludedPhrases: string[]
 }
 
+function leftOutBy(token: string): string[] {
+  const parts = wordsOf(token).filter((w) => kept(w) && w.length >= 3)
+  return parts.length > 0 ? parts : searchWords(token).filter(kept).slice(0, 1)
+}
+
 export function parseQuery(q: string): ParsedQuery {
   const phrases: string[] = []
   const excludedPhrases: string[] = []
@@ -137,8 +142,9 @@ export function parseQuery(q: string): ParsedQuery {
   const free: string[] = []
   for (const token of rest.split(/\s+/)) {
     if (!token) continue
-    // A minus right before a figure is a number («-20», «-32601»).
-    if (/^-[^\p{N}]/u.test(token)) excluded.push(token.slice(1))
+    // One or two characters with a figure first, after a minus, are a number and not something to leave out («-20»).
+    if (/^-./u.test(token) && !/^-\p{N}[\p{L}\p{N}]?[^\p{L}\p{N}]*$/u.test(token))
+      excluded.push(token.slice(1))
     else free.push(token)
   }
   const text = free.join(' ')
@@ -149,10 +155,8 @@ export function parseQuery(q: string): ParsedQuery {
     anyWords: searchWords(text),
     // Said twice, a phrase asks for nothing more.
     phrases: once(phrases),
-    // One with signs inside is left out as it is written, not every page with one of its parts.
-    excluded: once(
-      excluded.flatMap((x) => (withSigns(x) ? searchWords(x).slice(0, 1) : searchWords(x).filter(kept))),
-    ),
+    // Each part of three characters or more is left out («-2019/2020»: 2019 and 2020); with none, the number as it is written.
+    excluded: once(excluded.flatMap(leftOutBy)),
     excludedPhrases: once(excludedPhrases),
   }
 }
@@ -328,7 +332,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       const missing = new Map<Table, Pass>()
       for (const [kind, by] of all ? [] : ranking) {
         const first = read.get(kind)?.read ?? { any: [], top: [] }
-        const more = readMore(by, first, (rest) => rest === 0 || goesAfter(rest, kind, found, want))
+        const more = readMore(by, first, (rest) => goesAfter(rest, kind, found, want))
         if (more.any.length + more.top.length === 0) continue
         missing.set(kind, { read: more, not: first })
         read.set(kind, { read: both(first, more) })
@@ -459,18 +463,19 @@ async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, 
     for (const n of c.needs) ask.add(n)
   }
   const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), query, false)
-  // Up to the last of the chain that can be read: what is in force now, not what replaced it first.
-  const last = (table: Table, address: string, readable: string) =>
-    `(WITH RECURSIVE chain(of, id, path) AS (
-        SELECT o.id, o.superseded_by, ARRAY[o.id] FROM ${table} o WHERE o.id = ANY($1::text[]) AND o.superseded_by IS NOT NULL
-        UNION ALL
-        SELECT c.of, n.superseded_by, c.path || n.id FROM chain c JOIN ${table} n ON n.id = c.id
-         WHERE n.superseded_by IS NOT NULL AND n.id <> ALL(c.path) AND cardinality(c.path) < 20)
-      SELECT DISTINCT ON (c.of) c.of, n.id, ${address} AS address, n.title
+  // The end of the chain, what is in force now. When the end cannot be read, or there is none (a loop), nothing is named:
+  // what is in between was replaced too.
+  const last = (table: Table, address: string, inForce: string) =>
+    `(WITH RECURSIVE chain(of, id) AS (
+        SELECT o.id, o.superseded_by FROM ${table} o WHERE o.id = ANY($1::text[]) AND o.superseded_by IS NOT NULL
+        UNION
+        SELECT c.of, n.superseded_by FROM chain c JOIN ${table} n ON n.id = c.id WHERE n.superseded_by IS NOT NULL)
+      SELECT c.of, n.id, ${address} AS address, n.title
         FROM chain c JOIN ${table} o ON o.id = c.of JOIN ${table} n ON n.id = c.id AND n.brain_id = o.brain_id
-       WHERE ${readable} AND n.id <> ALL(c.path) ORDER BY c.of, cardinality(c.path) DESC)`
+       WHERE n.superseded_by IS NULL AND ${inForce})`
   const by = await ctx.db.query<{ of: string; id: string; address: string | null; title: string }>(
-    `${last('entries', 'NULL', "n.state = 'active'")} UNION ALL ${last('pages', 'n.address', "n.status <> 'retired'")}`,
+    `${last('entries', 'NULL', "n.state = 'active'")} UNION ALL
+     ${last('pages', 'n.address', "n.status IN ('current', 'stale')")}`,
     [best.map((h) => h.id)],
   )
   return {
@@ -579,9 +584,14 @@ function textConditions(
   if (o.empty || ranked === null) return { byWords: 'true', word: 'NULL::real', sim: 'NULL::real' }
   const matching = (words: string[]) =>
     `${col} @@ brain_query(${p(words)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
-  // A bare match, so the text index can serve it. With a phrase, all the words asked for: it has to have one of them too.
+  // A bare match, so the text index can serve it. With a phrase, all the words asked for: it has to have one of them too;
+  // the index finds what has the words of the phrase, and only there it is looked for as a phrase.
   const first =
-    ranked === 'bm25' || q.phrases.length > 0 || !o.read ? matching(q.anyWords) : readSql(col, o.read, p)
+    q.phrases.length > 0
+      ? `(${col} @@ brain_may(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[]) AND (${matching(q.anyWords)}) IS TRUE)`
+      : ranked === 'bm25' || !o.read
+        ? matching(q.anyWords)
+        : readSql(col, o.read, p)
   let rank: string
   let bm: string | undefined
   if (ranked === 'bm25') {
@@ -788,7 +798,7 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
 
 // The place of a row by words, which only counts when meaning is mixed in: numbering every row costs as much as scoring
 // it.
-const PLACED = 'row_number() OVER (ORDER BY c.word DESC NULLS LAST)'
+const PLACED = 'row_number() OVER (ORDER BY c.word DESC NULLS LAST, c.at DESC, c.id)'
 
 // The candidates of one kind. By words alone: the first `want` in the order shown. With meaning: the first
 // `want` by words and every one close in meaning, so the mix (fuse) can put a close one before them.

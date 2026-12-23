@@ -1,3 +1,23 @@
+// Texts as long as the wiki takes (100 000 characters) of signs that are read as several words each: read in every way,
+// they go over what PostgreSQL keeps of a text for searching.
+const ideograph = (i: number) => String.fromCodePoint(0x4e00 + (i % 20_000))
+const fill = (piece: (i: number) => string, max = 99_999) => {
+  let out = ''
+  for (let i = 0; ; i++) {
+    const next = piece(i)
+    if (out.length + next.length > max) return out
+    out += next
+  }
+}
+export const HEAVY = [
+  fill((i) => `㌖${ideograph(i)} `),
+  fill((i) => `㌖${ideograph(i)}${ideograph(i * 7 + 3)} `),
+  fill((i) => `㋿ç${ideograph(i)} ﷺ${ideograph(i)} `),
+  fill((i) => `ﬃ${i.toString(36)}½ ㎢${i}a -${i} `),
+  fill((i) => `${ideograph(i)} `),
+  fill((i) => String.fromCodePoint(0x20000 + (i % 40_000)) + ' '),
+]
+
 // Two forms of the same word that a search must take as one (spec rsc-brain-search-at-scale, CA3). The Catalan pairs are
 // everyday words; the Spanish and English ones were already found by v0.11.0 and must go on being found.
 const pairs = (s: string) => s.split(' ').map((x) => x.split('/') as [string, string])

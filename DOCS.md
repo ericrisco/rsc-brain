@@ -390,13 +390,17 @@ A short guide for curators and anyone who works with the web rather than with an
 - **Numbers as they are written**, however short: `18/2026`, `12.3`, `7 bis`, `v0.9.0`, `INV-2026-014`. Whole they count
   more than their parts, and any sign between the parts will do. `30º`, `30è`, `30a` or `3rd` find the number too, and
   `m²` is `m2`.
-- `"quoted phrases"` must be there as they are; `-word` leaves out what has it. A minus before a figure is part of the
-  number (`-20`, `-32601`): to leave a number out, quote it, `-"20"`.
-- **The order**: each word weighs by how rare it is in the brains searched; the title counts most, then the address and
-  the tags, then the summary, then the text; a word that few titles have counts more there; having more of the words wins
-  over repeating one. Of two that match about as well, a current page goes first, then the newest.
-- **A question among other things**: when a search says more than what it asks, the words of the sentence with the question
-  mark (or, with none, of the one with a word like "which" or "how") count twice as much as the others.
+- `"quoted phrases"` must be there as they are; `-word` leaves out what has it. Both read a number as it is written: `"7a"`
+  is not `7`. `-2026` leaves out 2026, and `-2019/2020` both years; `-"18/2026"` only that number. A minus and one or two
+  characters (`-20`, `-5`) is a number, not something to leave out: `-"20"` leaves it out.
+- **A number written with its minus** (`-32601` in a text) is found as `32601` or `"-32601"`. Searched for as `-32601` it
+  leaves out what has 32601 without the minus, and says nothing of what has it: quote it.
+- **The order**: each word weighs by how rare it is in the brains searched (with more than 24 words, the rarest 24 decide
+  the order and the others only find); the title counts most, then the address and the tags, then the summary, then the
+  text; a word that few titles have counts more there; having more of the words wins over repeating one. Of two that
+  match about as well, a current page goes first, then the newest.
+- **A question among other things**: when a search says more than what it asks, the words of the sentence with the
+  question mark (or, with none, of the one with a word like "which" or "how") count twice as much as the others.
 - **What is left out is said.** A search shows what is in force. When something superseded, expired or stale would have
   been on that page of results, the answer has `leftOut`: how many (`count`), in which `states`, the `include` that
   brings them, and the best three (`best`: address or id, title, state and what is in force in its place), so they can

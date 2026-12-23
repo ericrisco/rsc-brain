@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { askedIn, numberPairs, searchWords } from '../../src/domain/search-words.ts'
-import { CATALAN, ENGLISH, SPANISH } from '../fixtures/word-forms.ts'
+import { CATALAN, ENGLISH, HEAVY, SPANISH } from '../fixtures/word-forms.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -77,7 +77,14 @@ describe('what is asked, among what is said around it', () => {
       'formulari',
     ])
     // Nothing told apart: one sentence, all questions, or none.
-    for (const s of ['which form is needed', 'Which form? What date?', 'One thing. Another thing.', ''])
+    // A mark inside code is no question.
+    for (const s of [
+      'which form is needed',
+      'Which form? What date?',
+      'One thing. Another thing.',
+      'The call foo?bar fails. See /list?q=a too.',
+      '',
+    ])
       assert.equal(askedIn(s), null, s)
   })
 })
@@ -209,9 +216,11 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
       ['clause 12.3', 'amount'],
     ] as const)
       assert.equal(await first('kinds', q), address, q)
-    // Left out as it is written: the pages with one of its parts stay.
-    const without = (await find('kinds', 'invoice -INV-2026-014')).map((h) => h.address)
-    assert.deepEqual(without, ['i15'])
+    // Leaving a number out leaves out its parts of three characters or more, as before 0.12.0; quoted, only that number.
+    const without = async (q: string) => (await find('kinds', q)).map((h) => h.address)
+    assert.deepEqual(await without('invoice -INV-2026-014'), [])
+    assert.deepEqual(await without('invoice -"INV-2026-014"'), ['i15'])
+    assert.ok(!(await without('contract -12.3')).includes('amount'))
     // A phrase with a number inside, and a file or a web address by a part of it.
     assert.deepEqual(
       (await find('kinds', '"clause 12.3"')).map((h) => h.address),
@@ -339,6 +348,8 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
       ['artículo 30º', 'es/30'],
       ['artículo 30.º', 'es/30'],
       ['artículo 30', 'es/30'],
+      ['artículo de los 29', 'es/29'],
+      ['capítol de les 28a', 'ca/28'],
       ['Artículo 29º', 'es/29'],
       ['capítol 30è', 'ca/30'],
       ['capítol 1r', 'ca/1'],
@@ -358,19 +369,80 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
     )
   })
 
-  it('a minus before a figure is part of the number; in quotes it leaves the number out', async () => {
+  it('a minus leaves out what is after it; a number of one or two characters is a number; one kept with its minus is not left out', async () => {
     await brain('minus')
     await pages('minus', [
       { address: 'cold', title: 'Freezer', body: 'Keep it at -20 degrees.' },
-      { address: 'warm', title: 'Freezer', body: 'Keep it at 4 degrees.' },
+      { address: 'warm', title: 'Freezer', body: 'Keep it at 20 degrees.' },
       { address: 'code', title: 'Method not found', body: 'The server answers -32601.' },
+      { address: 'port', title: 'Ports', body: 'The server answers on 32601.' },
+      { address: 'both', title: 'Notes', body: 'The server answers -32601, on 32601.' },
+      { address: 'year', title: 'Report 18/2026', body: 'The server of 2026.' },
+      { address: 'other', title: 'Report 18/2025', body: 'The server of 2025.' },
     ])
-    const at = async (q: string) => (await find('minus', q)).map((h) => h.address)
-    assert.equal((await at('freezer -20'))[0], 'cold')
-    assert.equal((await at('what does -32601 mean'))[0], 'code')
-    assert.deepEqual(await at('-20'), ['cold'])
-    assert.deepEqual(await at('freezer -"20"'), ['warm'])
+    const at = async (q: string) => (await find('minus', q)).map((h) => h.address).sort()
+    assert.deepEqual(await at('freezer -20'), ['cold', 'warm'])
+    assert.deepEqual(await at('-20'), ['cold', 'warm'])
+    assert.deepEqual(await at('freezer -"20"'), ['cold'])
+    assert.deepEqual(await at('server answers -32601'), ['code', 'other', 'year'])
+    assert.ok((await at('32601')).includes('code'))
+    assert.deepEqual(await at('"answers -32601"'), ['both', 'code'])
+    assert.deepEqual(await at('report server -2026'), ['both', 'code', 'other', 'port'])
+    assert.deepEqual(await at('report -18/2026'), ['other'])
     assert.deepEqual(await at('freezer -degrees'), [])
+  })
+
+  it('a year after a minus is left out, alone, in two, or quoted', async () => {
+    await brain('years')
+    await pages(
+      'years',
+      [2019, 2020, 2021].map((y) => ({ address: `f${y}`, title: `Factures ${y}`, body: 'Pagades.' })),
+    )
+    const at = async (q: string) => (await find('years', q)).map((h) => h.address).sort()
+    assert.deepEqual(await at('factures -2019'), ['f2020', 'f2021'])
+    assert.deepEqual(await at('factures -2019/2020'), ['f2021'])
+    assert.deepEqual(await at('factures -"2019"'), ['f2020', 'f2021'])
+  })
+
+  it('a phrase and what is left out read a number as it is written: «7a» is not «7» there', async () => {
+    await brain('exact')
+    await pages('exact', [
+      { address: 'c7', title: 'Clause 7', body: 'Penalties.' },
+      { address: 'c7a', title: 'Clause 7a', body: 'Penalties.' },
+      { address: 'c7b', title: 'Clause 7bis', body: 'Penalties.' },
+      { address: 'c100a', title: 'Hundred 100a', body: 'Fines.' },
+      { address: 'c100e', title: 'Hundred 100è', body: 'Fines.' },
+      ...Array.from({ length: 20 }, (_, i) => ({
+        address: `n${i}`,
+        title: `Clause ${i + 10}`,
+        body: 'Terms.',
+      })),
+    ])
+    const at = async (q: string) => (await find('exact', q)).map((h) => h.address)
+    assert.deepEqual(await at('"clause 7a"'), ['c7a'])
+    assert.deepEqual(await at('"clause 7"'), ['c7'])
+    assert.deepEqual((await at('penalties -"7a"')).sort(), ['c7', 'c7b'])
+    assert.deepEqual((await at('penalties -"7"')).sort(), ['c7a', 'c7b'])
+    assert.deepEqual((await at('penalties -7bis')).sort(), ['c7', 'c7a'])
+    assert.deepEqual(await at('fines -100a'), ['c100e'])
+    // As words they find each other, and the one that is written so goes first.
+    assert.deepEqual((await at('clause 7')).slice(0, 2), ['c7', 'c7a'])
+    assert.deepEqual((await at('clause 7a')).slice(0, 2), ['c7a', 'c7'])
+  })
+
+  it('a word that joins in one language and says something in another is searched for', async () => {
+    await brain('words')
+    await pages('words', [
+      { address: 'mes', title: 'Tancament', body: 'Es paga a final de mes.' },
+      { address: 'fin', title: 'Final', body: 'Capítol final.' },
+      { address: 'any', title: 'Pressupost', body: 'El tancament de l’any.' },
+      { address: 'mas', title: 'El mas', body: 'Una casa.' },
+    ])
+    // Next to a word nothing has, so only this one can find them.
+    assert.equal(await first('words', 'zzyzx de mes'), 'mes')
+    assert.equal(await first('words', 'zzyzx any'), 'any')
+    assert.equal(await first('words', 'zzyzx mas'), 'mas')
+    assert.deepEqual(searchWords('més tancaments'), ['tancaments'])
   })
 
   it('a phrase is its words in that order, in whatever way they are read, and not across two texts', async () => {
@@ -405,6 +477,33 @@ describe('numbers, Catalan and rare words (CA1–CA4)', { skip: skipPg }, () => 
       })
       assert.equal(r.status, 201, `${i}: ${r.text}`)
       assert.equal((await find('long', `after${i}`)).length, 1, String(i))
+    }
+  })
+
+  it('a text the wiki takes is saved whatever it is made of, and found by its title and by how it starts', async () => {
+    const web = await w.web(
+      (await w.db.one<{ id: string }>("SELECT id FROM accounts WHERE name = 'Eric'"))?.id ?? '',
+    )
+    await brain('heavy')
+    const whole = (t: string, n: number) => t.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
+    for (const [i, body] of HEAVY.entries()) {
+      const r = await w.callWeb(web, 'POST', '/v1/brains/heavy/wiki/changes', {
+        op: 'create',
+        address: `heavy/n${i}`,
+        type: 'topic',
+        title: `Heavy ${i}`,
+        summary: '',
+        body: `Beginning${i} ${whole(body, 99_900)}`,
+      })
+      assert.ok(r.status < 300, `${i}: ${r.status} ${r.text.slice(0, 200)}`)
+      assert.equal(await first('heavy', `heavy ${i}`), `heavy/n${i}`)
+      assert.equal(await first('heavy', `beginning${i}`), `heavy/n${i}`)
+      const e = await w.call(key, 'POST', '/v1/brains/heavy/entries', {
+        type: 'fact',
+        title: `Entry ${i}`,
+        content: whole(body, 19_000),
+      })
+      assert.equal(e.status, 201, `${i}: ${e.text.slice(0, 200)}`)
     }
   })
 
