@@ -521,6 +521,10 @@ test('a wiki with more groups than an answer holds: a part is drawn, and the fil
   await page.goto('/b/growth/wiki/graph?view=list&q=2400')
   await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(1)
   await expect(page.locator('.data-table').first()).toContainText('Law number 2400')
+  // Also with a filter on that leaves that law out.
+  await page.goto('/b/growth/wiki/graph?q=nothing-like-it&focus=law-2401/art-1')
+  await expect(page).toHaveURL(/group=law-2401/)
+  await expect(page).not.toHaveURL(/loose=1/)
   // A page of a law that was left out opens its law, not the first list there is.
   await page.goto('/b/growth/wiki/graph?focus=law-2400/art-1')
   await expect(page).toHaveURL(/group=law-2400/)

@@ -60,6 +60,10 @@ export type Model = {
   index: Map<string, number>
 }
 
+// A title and the words looked for in it, alike whatever the case, the accents and the apostrophe, as the server does.
+const folded = (s: string) =>
+  s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/gu, "'").replace(/l·l/giu, 'll').toLowerCase()
+
 // How the server's counts name a group: the gathered pages of a level carry a "~" (their prefix is the level's).
 export const countKey = (g: { prefix: string; loose?: true }) => `${g.loose ? '~' : ''}${g.prefix}`
 
@@ -196,7 +200,7 @@ export function visibility(
   const n = m.items.length
   const nodes = new Uint8Array(n)
   const edges = new Uint8Array(m.kind.length)
-  const q = f.q.trim().toLowerCase()
+  const q = folded(f.q.trim())
   const statuses = f.status ? f.status.split(',') : null
   const kind = f.linkKind && KNOWN_KINDS.includes(f.linkKind) ? m.kinds.indexOf(f.linkKind) : -2
   const byGroups = m.mode === 'groups'
@@ -224,7 +228,7 @@ export function visibility(
       (!f.type || it.type === f.type) &&
       (!statuses || statuses.includes(it.status)) &&
       (!f.tag || it.tags.includes(f.tag)) &&
-      (!q || it.address.includes(q) || it.title.toLowerCase().includes(q)) &&
+      (!q || it.address.includes(q) || folded(it.title).includes(q)) &&
       (kind === -2 || (matching ? matching.has(it.address) : kinded[i] === 1))
         ? 1
         : 0

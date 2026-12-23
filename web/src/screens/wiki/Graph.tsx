@@ -120,10 +120,13 @@ function GraphScreen({ slug }: { slug: string }) {
   useFresh(all)
   // What the server sent only a part of is looked in there: a filter over the part would miss the rest.
   const part = (all.data.value?.left ?? 0) > 0
-  const r = part && filtering ? graphResource(slug, group, filters as Record<string, string>, loose) : all
+  // The page in focus is looked for in what is there without the filters, as in a wiki sent whole.
+  const r =
+    part && filtering && !v.focus ? graphResource(slug, group, filters as Record<string, string>, loose) : all
   const data = r.data.value
   // Every group; the picture of a huge wiki draws the largest ones, unless something is looked for in it.
   const whole = useMemo(() => (data ? modelOf(data) : null), [data])
+  const unfiltered = useMemo(() => (all.data.value ? modelOf(all.data.value) : null), [all.data.value])
   const some = v.view !== 'list' && !v.focus && (!filtering || part)
   const model = useMemo(() => (data && some ? modelOf(largestOf(data)) : whole), [data, whole, some])
   // The pages gathered at a level are no group of their own in what is said.
@@ -168,7 +171,10 @@ function GraphScreen({ slug }: { slug: string }) {
   const [startKey, setStartKey] = useState<string | null>(null)
 
   // A page to focus on lives in a group: in a wiki drawn by groups, or in part, its group (or the gathered pages) opens.
-  const away = useMemo(() => (whole && v.focus ? placeOf(whole, v.focus) : null), [whole, v.focus])
+  const away = useMemo(
+    () => (unfiltered && v.focus ? placeOf(unfiltered, v.focus) : null),
+    [unfiltered, v.focus],
+  )
   useEffect(() => {
     if (away) f.set({ group: away.group, loose: away.loose ? '1' : '' })
   }, [away])
@@ -292,7 +298,7 @@ function GraphScreen({ slug }: { slug: string }) {
     // pages gathered at this level); outside the group open, its own area.
     let sub = group
     let gathered = loose
-    const at = whole && placeOf(whole, address)
+    const at = unfiltered && placeOf(unfiltered, address)
     if (group && address !== group && !address.startsWith(`${group}/`)) {
       sub = areaOf(address)
       gathered = false

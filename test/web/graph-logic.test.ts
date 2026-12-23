@@ -512,6 +512,17 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     assert.equal(largestOf(groups), groups)
     assert.equal(largestOf(pages), pages)
   })
+  it('the words find a title whatever its accents, as the server does', () => {
+    const m = modelOf({
+      ...pages,
+      nodes: [['a/x', 'Código d’inversió', 'topic', 'current', []]],
+      edges: [],
+      total: 1,
+    })
+    for (const q of ['codigo', 'CÓDIGO', "d'inversio"])
+      assert.deepEqual([...visibility(m, { ...NO_FILTERS, q }).nodes], [1], q)
+    assert.deepEqual([...visibility(m, { ...NO_FILTERS, q: 'other' }).nodes], [0])
+  })
   it('the more groups drawn, the smaller their boxes; few keep their size, and beside pages they are small', () => {
     const of = (n: number, byGroups = true) => boxScale({ group: new Uint8Array(n).fill(1), byGroups })
     assert.deepEqual([of(0), of(5), of(20), of(5, false)], [1, 1, 1, 0.6])
