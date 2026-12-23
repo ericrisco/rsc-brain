@@ -26,6 +26,9 @@ forward.
 - **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,
   during the maintenance. 60 000 pages took 76 seconds on a laptop, and four minutes on the same one busy with other
   work. No text, revision or date changes.
+- Saving under the topic of an entry by who may not change its dates leaves the date to review it as it was too, unless
+  it has passed, as 0.11.0 did with the date it lapses. And a save under a new topic no longer reads every entry of the
+  brain to say whether that topic was forgotten.
 
 ## v0.11.0
 

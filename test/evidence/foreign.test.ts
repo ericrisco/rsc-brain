@@ -92,10 +92,19 @@ describe('the turn is not held for what others left (spec learning-memory C2)', 
          created_at, updated_at, lapse_from)
        SELECT 'ent_f' || n, '${brain}', '${session}', 'fact', 'f' || n, 'f' || n, '${cur.id}', 'f' || n,
               'f' || n, now(), now(), now() FROM ${n}`,
+      `entries (id, brain_id, session_id, type, topic, title, content, author_id, norm_hash, state,
+         created_at, updated_at, lapse_from)
+       SELECT 'ent_g' || n, '${brain}', '${session}', 'fact', 'g' || n, 'g' || n, 'g' || n, '${cur.id}', 'g' || n,
+              'forgotten', now(), now(), now() FROM ${n}`,
       `entry_declarations (entry_id, revision, account_id, credential_id, session_id, used, at)
        SELECT 'ent_f' || n, 1, ${acc}, 'crd_f', ${ses}, ARRAY[${item}], now() FROM ${n}`,
-    ])
+    ]) {
+      // All of them went in: with fewer, the tests below would pass for nothing.
+      const count = `SELECT count(*)::int AS n FROM ${sql.split(' ', 1)[0]}`
+      const was = Number((await w.db.one(count))?.n)
       await w.db.query(`INSERT INTO ${sql} ON CONFLICT DO NOTHING`)
+      assert.equal(Number((await w.db.one(count))?.n) - was, FOREIGN, sql)
+    }
     await w.db.query('ANALYZE')
   })
   after(async () => w.close())
@@ -133,6 +142,15 @@ describe('the turn is not held for what others left (spec learning-memory C2)', 
         used: items.slice(1),
         sessionId: session,
       }),
+    )
+  })
+
+  it('saving under a topic that is new, and under one that was forgotten', async () => {
+    const put = (topic: string) => (c: Ctx) =>
+      saveEntry(c, 'fo', { type: 'fact', title: topic, topic, content: `About ${topic}.` })
+    await small('a new topic', me, put('new'))
+    await small('a forgotten topic', me, async (c) =>
+      assert.match(JSON.stringify(await put('g7')(c)), /was forgotten; a new one was created/),
     )
   })
 
