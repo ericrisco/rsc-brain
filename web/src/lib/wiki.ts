@@ -445,3 +445,10 @@ export const NAME_MAX = 200
 export function proposalName(named: (what: string) => string, title: string, address: string): string {
   return [named(title), named(address)].find((x) => x.length <= NAME_MAX) ?? address
 }
+
+// The note a contributor's page cites: under its title or, when an entry cannot hold it, under the name of the proposal,
+// with the title whole in what it says.
+export const noteOf = (name: string, title: string, text: string): { title: string; content: string } =>
+  title.length <= NAME_MAX
+    ? { title, content: text || title }
+    : { title: name, content: [title, text].filter(Boolean).join('\n\n') }

@@ -32,7 +32,8 @@ forward.
 - **A page's title holds up to 700 characters** (200 before), as the titles of rules need. The page shows it whole; lists,
   the map, the graph, the results of a search and what links to it show its start, and the whole of it on hover. In a
   search its first 200 characters count as a title and the rest as text. The titles of entries, and what a proposal is
-  called, keep their 200. A copy or an export with longer titles does not go back into an older version.
+  called, keep their 200: when a contributor makes a page with a longer title from the web, both take the address of the
+  page, and the note has the title in its text. A copy or an export with longer titles does not go back into an older version.
 - With `pg_search`, results keep being ranked by BM25. Its stemmers have no Catalan: see DOCS, "Better ranking with
   optional extensions".
 - **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,

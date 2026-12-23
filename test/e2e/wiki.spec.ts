@@ -356,3 +356,49 @@ test('M4: two curators each add a paragraph; keeping both keeps both', async ({ 
   await expect(page.locator('.prose')).toContainText('Eric: the end screen matters.')
   await ana.close()
 })
+
+test('a contributor makes a page with a title of 700 characters from the form; once purged, no line keeps its start', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const lena = await person(browser, page, 'Lena', 'contributor')
+  const l = await lena.newPage()
+  const title =
+    `${'Rule on the use of the flat of Maria Quintana and of whoever lives in it, '.repeat(10).slice(0, 690).trim()} the end.`.padEnd(
+      700,
+      '.',
+    )
+  expect(title).toHaveLength(700)
+  await l.goto(`/b/${SLUG}/wiki/new`)
+  await l.getByLabel('Title').fill(title)
+  await l.getByLabel('Address').fill('rules/flat')
+  await l.getByLabel('Text', { exact: true }).fill('Nobody smokes.')
+  await l.getByRole('button', { name: 'Create the page' }).click()
+  await expect(l).toHaveURL(/\/pages\/rules\/flat$/)
+  await expect(l.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  // The note it cites holds what she wrote, whole.
+  const read = async (path: string) =>
+    (await (await lena.request.get(`/v1/brains/${SLUG}/${path}`)).json()) as Record<string, unknown>
+  const { sources } = (await read('pages/rules/flat')) as { sources: { entryId: string; title: string }[] }
+  expect(sources[0]?.title).toBe('New page: rules/flat')
+  const note = (await (await lena.request.get(`/v1/entries/${sources[0]?.entryId}`)).json()) as {
+    entry: { content: string }
+  }
+  expect(note.entry.content).toBe(`${title}\n\nNobody smokes.`)
+  expect(JSON.stringify(await read('wiki/log'))).toContain('New page: rules/flat')
+  const purged = await page.request.post(`/v1/brains/${SLUG}/wiki/purge`, {
+    headers: WEB,
+    data: {
+      address: 'rules/flat',
+      revisions: [1],
+      text: [title.slice(0, 500), title.slice(500)],
+      reason: 'Private.',
+    },
+  })
+  expect(purged.status()).toBe(200)
+  for (const path of ['wiki/log', 'pages/rules/flat', 'wiki/map'])
+    expect(JSON.stringify(await read(path))).not.toMatch(/Rule on|Quint/)
+  await lena.close()
+})
