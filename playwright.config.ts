@@ -1,4 +1,4 @@
-// `npm run test:web` (plan §5.1, CI and local): the built web (dist/web) against the fixture API, in
+// `npm run test:web` (plan §5.1, never on GitHub): the built web (dist/web) against the fixture API, in
 // Chromium. Run `npm run build` first; verify.sh does.
 import { defineConfig, devices } from '@playwright/test'
 
