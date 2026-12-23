@@ -12,10 +12,10 @@ import {
   formsOf,
   inBrains,
   needsSql,
+  pagesAbout,
   type Ranking,
   rankingOf,
   reaching,
-  rowsAbout,
   scoreSql,
   textIndexOnly,
 } from '../../src/domain/rarity.ts'
@@ -537,10 +537,9 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         for (const kind of ['pages', 'entries'] as const) {
           const f = await search(ctx, { q, brains: ['single'], in: kind, limit: 1 })
           assert.match(String(f.items[0]?.id), /_best$/, `${kind}, ${rows}`)
-          const x = kind === 'pages' ? "p.status = 'current'" : "e.state = 'active'"
-          const got = await rowsAbout(w.db, kind, brain, q, { where: x, params: [], limit: 2 })
-          assert.match(String(got[0]), /_best$/, `${kind} about it, ${rows}`)
         }
+        const got = await pagesAbout(w.db, brain, q, { where: "p.status = 'current'", params: [], limit: 2 })
+        assert.match(String(got[0]), /_best$/, `about it, ${rows}`)
       }
     } finally {
       cut.rows = was
@@ -599,18 +598,18 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
       const ask = (db: Db) => search({ ...ctx, db }, { q, brains: ['company'], limit: 10 })
       const [is, was] = [await ask(again(w.db)), await ask(w.db)]
       assert.deepEqual([is.items, is.next, is.leftOut], [was.items, was.next, was.leftOut], q)
-      const pages = await rowsAbout(again(w.db), 'pages', brain, q, about)
-      assert.deepEqual(pages, await rowsAbout(w.db, 'pages', brain, q, about), q)
+      const pages = await pagesAbout(again(w.db), brain, q, about)
+      assert.deepEqual(pages, await pagesAbout(w.db, brain, q, about), q)
       twice += 1
     }
     assert.ok(twice > 0)
   })
 
-  it('nor for what is not a search: the start context of a task, and the pack to compile', async () => {
+  it('nor for what is not a search: the pack to compile', async () => {
     const was = cut.rows
     const about = (rows: number, q: string) => {
       cut.rows = rows
-      return rowsAbout(w.db, 'pages', brain, q, { where: "p.status = 'current'", params: [], limit: 5 })
+      return pagesAbout(w.db, brain, q, { where: "p.status = 'current'", params: [], limit: 5 })
     }
     const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
     try {

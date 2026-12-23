@@ -192,6 +192,24 @@ describe('the order by value (D1, D3)', { skip: skipPg, timeout: 600_000 }, () =
       }
   })
 
+  it('the start context of a task has the same, whatever is read first', async () => {
+    for (const task of ['contract supplier', 'deadline papaya', 'quince contract deadline']) {
+      const of = async (rows: number) => {
+        cut.rows = rows
+        const r = await w.call(
+          key,
+          'GET',
+          `/v1/brains/worth/context?max=8000&task=${encodeURIComponent(task)}`,
+        )
+        assert.equal(r.status, 200, r.text)
+        return r.body.items as Item[]
+      }
+      const all = await of(Number.POSITIVE_INFINITY)
+      assert.ok(all.length > 5)
+      assert.deepEqual(await of(1), all, task)
+    }
+  })
+
   it('by date, only the date counts, and nothing is scored (CA-D20)', async () => {
     const f = await find('worth', 'contract', '&limit=30&order=date&in=entries')
     const at = f.items.map((h) => h.at)

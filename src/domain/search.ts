@@ -494,7 +494,7 @@ export async function ranked(
 
 // What a row is worth, at least, to go among the first `want` with these: 0 when there are not so many.
 const leastScore = (found: Candidate[], want: number): number =>
-  found.filter((c) => c.depth === 0).sort(inOrder)[want - 1]?.score ?? 0
+  [...found].sort(inOrder)[want - 1]?.score ?? 0
 
 // How much a row of each table can be worth in these brains, whatever its words.
 async function worthOf(db: Db, kinds: Table[], targets: Target[]) {

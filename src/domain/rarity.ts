@@ -360,24 +360,19 @@ export const inBrains = (is: string, r: Ranking | null): string =>
 export const textIndexOnly = (tx: Db) =>
   tx.query("SELECT set_config('enable_seqscan', 'off', true), set_config('jit', 'off', true)")
 
-// The rows of one brain a text is about, best first, for what is not a search but looks for pages or entries by words
-// (the start context, the pack to compile). `where` is about the row (`p` for a page, `e` for an entry),
-// with its own parameters from $1.
-export async function rowsAbout(
+// The pages of one brain a text is about, best first, for what is not a search but looks for them by words (the pack to
+// compile). `where` is about the page (`p`), with its own parameters from $1.
+export async function pagesAbout(
   db: Db,
-  table: Table,
   brainId: string,
   text: string,
-  o: { where: string; params: unknown[]; limit: number; question?: boolean },
+  o: { where: string; params: unknown[]; limit: number },
 ): Promise<string[]> {
   const words = searchWords(text)
   if (words.length === 0) return []
-  const x = table === 'pages' ? 'p' : 'e'
   return db.tx(async (tx) => {
     await textIndexOnly(tx)
-    const r = (await rankingOf(tx, [table], [brainId], words, text, [], o.question ? text : undefined)).get(
-      table,
-    )
+    const r = (await rankingOf(tx, ['pages'], [brainId], words, text)).get('pages')
     if (!r) return []
     const found: { id: string; score: number; updated_at: Date }[] = []
     const pass = async (read: Needs, not?: Read) => {
@@ -387,8 +382,8 @@ export async function rowsAbout(
         return `$${params.length}`
       }
       const rows = await tx.query<{ id: string; score: number; updated_at: Date }>(
-        `SELECT * FROM (SELECT ${x}.id, ${x}.updated_at, ${scoreSql(`${x}.search`, r, p)} AS score FROM ${table} ${x}
-          WHERE ${inBrains(`${x}.brain_id = ${p(brainId)}`, r)} AND ${o.where} AND ${needsSql(`${x}.search`, r, read, not, p)}
+        `SELECT * FROM (SELECT p.id, p.updated_at, ${scoreSql('p.search', r, p)} AS score FROM pages p
+          WHERE ${inBrains(`p.brain_id = ${p(brainId)}`, r)} AND ${o.where} AND ${needsSql('p.search', r, read, not, p)}
           OFFSET 0) k ORDER BY score DESC, updated_at DESC, id LIMIT ${p(o.limit)}`,
         params,
       )
