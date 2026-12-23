@@ -1,6 +1,8 @@
-// Spec rsc-brain-search-at-scale «Orden sin extensiones», with search by meaning on: some results are found by words, some
-// by meaning, some by both, and reading only part of the table changes nothing. What each search answers is written out:
-// comparing the reading of a part with that of everything would not see a mistake that both make.
+// Spec rsc-brain-search-at-scale «Orden sin extensiones» and learning-memory D5, with search by meaning on: some results are
+// found by words, some by meaning, some by both, and reading only part of the table changes nothing. What each one is worth is
+// worked out here apart: how relevant it is by its words, as a search says it with meaning off, how close it is, from its
+// vector, and the spec's sum of the two. Comparing the reading of a part with that of everything would not see a mistake
+// that both make.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { embedRound } from '../../src/domain/meaning.ts'
@@ -27,6 +29,25 @@ describe('with search by meaning on, what is found by words is not lost either',
   const was = cut.rows
   let m: World
   let key: string
+  const SEARCHES = [
+    'rhodium supplier audience',
+    'invoice supplier audience',
+    'rhodium audience',
+    'note audience supplier',
+  ]
+  // How relevant each is by its words.
+  const byWords = new Map<string, Map<string, number>>()
+  type Hit = { id: string; why: string; score: number; factors: { relevance: number } }
+  const search = async (brain: string, kind: string, q: string, limit: number, offset: number) => {
+    m.advance(1000)
+    const r = await m.call(
+      key,
+      'GET',
+      `/v1/search?brains=${brain}&in=${kind}&limit=${limit}&offset=${offset}&q=${encodeURIComponent(q)}`,
+    )
+    assert.equal(r.status, 200, r.text)
+    return r.body as unknown as { items: Hit[]; next: number | null; meaning?: string }
+  }
 
   before(async () => {
     m = await world({ meaning: { test } })
@@ -56,6 +77,18 @@ describe('with search by meaning on, what is found by words is not lost either',
         [m.now, slug],
       )
     }
+    cut.rows = Number.POSITIVE_INFINITY
+    for (const brain of ['pages', 'entries', 'few'])
+      for (const kind of ['pages', 'entries'])
+        for (const q of SEARCHES) {
+          const own = new Map<string, number>()
+          for (let offset: number | null = 0; offset !== null; ) {
+            const r = await search(brain, kind, q, 50, offset)
+            for (const h of r.items) own.set(h.id, Number(h.factors.relevance))
+            offset = r.next
+          }
+          byWords.set(`${brain} ${kind} ${q}`, own)
+        }
     const on = await m.callWeb(await m.web(ada.id), 'PUT', '/v1/admin/meaning', {
       provider: 'test',
       accept: true,
@@ -69,86 +102,65 @@ describe('with search by meaning on, what is found by words is not lost either',
     await m.close()
   })
 
-  const ask = async (rows: number, brain: string, kind: string, q: string, limit: number, offset: number) => {
-    cut.rows = rows
-    m.advance(1000)
-    const r = await m.call(
-      key,
-      'GET',
-      `/v1/search?brains=${brain}&in=${kind}&limit=${limit}&offset=${offset}&q=${encodeURIComponent(q)}`,
-    )
-    assert.equal(r.body.meaning, 'on', r.text)
-    const short = (h: { id: string }) => h.id.replace(/^(pg|ent)_[a-z]+_/, '')
-    const left = r.body.leftOut as { count: number; best: { id: string }[] } | undefined
-    return [
-      (r.body.items as { id: string }[]).slice(0, limit).map(short).join(' '),
-      left ? `${left.count}: ${left.best.map(short).join(' ')}` : '',
-    ]
-  }
-  // Brain, kind, search, how many, from which; what it answers, and what it says is left out.
-  const ANSWERS: [string, string, string, number, number, string, string][] = [
-    ['pages', 'pages', 'rhodium supplier audience', 1, 4, 'v/19', ''],
-    ['pages', 'pages', 'rhodium supplier audience', 5, 0, 'v/11 v/3 v/23 v/15 v/19', ''],
-    ['pages', 'pages', 'rhodium supplier audience', 5, 4, 'v/19 v/20 v/12 v/4 v/24', ''],
-    ['pages', 'pages', 'invoice supplier audience', 1, 4, 'v/19', ''],
-    ['pages', 'pages', 'invoice supplier audience', 5, 0, 'v/11 v/3 v/23 v/15 v/19', ''],
-    ['pages', 'pages', 'invoice supplier audience', 5, 4, 'v/22 v/19 v/6 v/20 v/18', ''],
-    ['pages', 'pages', 'rhodium audience', 1, 4, 'r/3', ''],
-    ['pages', 'pages', 'rhodium audience', 5, 0, 'v/11 r/1 v/3 r/2 r/3', ''],
-    ['pages', 'pages', 'rhodium audience', 5, 4, 'r/3 v/20 r/6 v/12 r/9', ''],
-    ['pages', 'entries', 'rhodium supplier audience', 1, 4, 'sup/70', ''],
-    ['pages', 'entries', 'rhodium supplier audience', 5, 0, 'r/2 r/1 sup/103 sup/35 sup/70', ''],
-    ['pages', 'entries', 'rhodium supplier audience', 5, 4, 'sup/70 sup/105 sup/2 sup/37 sup/72', ''],
-    ['pages', 'entries', 'invoice supplier audience', 1, 4, 'sup/111', ''],
-    ['pages', 'entries', 'invoice supplier audience', 5, 0, 'sup/105 sup/72 sup/39 sup/6 sup/111', ''],
-    ['pages', 'entries', 'invoice supplier audience', 5, 4, 'sup/111 sup/78 sup/45 sup/12 sup/117', ''],
-    ['pages', 'entries', 'rhodium audience', 1, 4, 'r/8', ''],
-    ['pages', 'entries', 'rhodium audience', 5, 0, 'r/2 r/1 r/4 r/6 r/8', ''],
-    ['pages', 'entries', 'rhodium audience', 5, 4, 'r/8 r/3 r/5 r/7 r/9', ''],
-    ['entries', 'pages', 'rhodium supplier audience', 1, 4, 'sup/41', ''],
-    ['entries', 'pages', 'rhodium supplier audience', 5, 0, 'r/1 r/2 sup/101 sup/71 sup/41', ''],
-    ['entries', 'pages', 'rhodium supplier audience', 5, 4, 'sup/41 sup/11 sup/82 sup/52 sup/22', ''],
-    ['entries', 'pages', 'invoice supplier audience', 1, 4, 'sup/66', ''],
-    ['entries', 'pages', 'invoice supplier audience', 5, 0, 'sup/93 sup/33 sup/3 sup/96 sup/66', ''],
-    ['entries', 'pages', 'invoice supplier audience', 5, 4, 'sup/66 sup/36 sup/6 sup/99 sup/69', ''],
-    ['entries', 'pages', 'rhodium audience', 1, 4, 'r/9', ''],
-    ['entries', 'pages', 'rhodium audience', 5, 0, 'r/1 r/2 r/3 r/6 r/9', ''],
-    ['entries', 'pages', 'rhodium audience', 5, 4, 'r/9 r/4 r/5 r/8', '1: r/7'],
-    ['entries', 'entries', 'rhodium supplier audience', 1, 4, 'v/19', ''],
-    ['entries', 'entries', 'rhodium supplier audience', 5, 0, 'v/3 v/7 v/11 v/15 v/19', ''],
-    ['entries', 'entries', 'rhodium supplier audience', 5, 4, 'v/19 v/23 v/4 v/8 v/12', ''],
-    ['entries', 'entries', 'invoice supplier audience', 1, 4, 'v/19', ''],
-    ['entries', 'entries', 'invoice supplier audience', 5, 0, 'v/3 v/7 v/11 v/15 v/19', ''],
-    ['entries', 'entries', 'invoice supplier audience', 5, 4, 'v/2 v/19 v/6 v/23 v/10', ''],
-    ['entries', 'entries', 'rhodium audience', 1, 4, 'r/4', ''],
-    ['entries', 'entries', 'rhodium audience', 5, 0, 'r/2 v/4 v/8 r/1 r/4', ''],
-    ['entries', 'entries', 'rhodium audience', 5, 4, 'r/4 v/12 r/6 v/16 r/8', ''],
-    ['few', 'pages', 'rhodium supplier audience', 1, 4, 'v/6', ''],
-    ['few', 'pages', 'rhodium supplier audience', 5, 0, 'v/11 v/3 v/12 v/4 v/6', '1: v/7'],
-    ['few', 'pages', 'rhodium supplier audience', 5, 4, 'v/6 v/8 v/10 v/2 r/1', ''],
-    ['few', 'pages', 'invoice supplier audience', 1, 4, 'v/10', ''],
-    ['few', 'pages', 'invoice supplier audience', 5, 0, 'v/11 v/3 v/6 v/12 v/10', ''],
-    ['few', 'pages', 'invoice supplier audience', 5, 4, 'v/12 v/2 v/4 v/8 sup/3', '1: v/7'],
-    ['few', 'pages', 'rhodium audience', 1, 4, 'r/3', ''],
-    ['few', 'pages', 'rhodium audience', 5, 0, 'v/11 r/1 v/3 r/2 r/3', ''],
-    ['few', 'pages', 'rhodium audience', 5, 4, 'r/3 v/12 r/6 v/4 r/9', ''],
-    ['few', 'entries', 'rhodium supplier audience', 1, 4, 'sup/6', ''],
-    ['few', 'entries', 'rhodium supplier audience', 5, 0, 'r/2 r/1 sup/2 sup/4 sup/6', ''],
-    ['few', 'entries', 'rhodium supplier audience', 5, 4, 'sup/6 sup/8 sup/10 sup/12 sup/1', ''],
-    ['few', 'entries', 'invoice supplier audience', 1, 4, 'sup/2', ''],
-    ['few', 'entries', 'invoice supplier audience', 5, 0, 'sup/6 sup/12 sup/3 sup/9 sup/2', ''],
-    ['few', 'entries', 'invoice supplier audience', 5, 4, 'sup/2 sup/4 sup/8 sup/10 sup/1', ''],
-    ['few', 'entries', 'rhodium audience', 1, 4, 'r/8', ''],
-    ['few', 'entries', 'rhodium audience', 5, 0, 'r/2 r/1 r/4 r/6 r/8', ''],
-    ['few', 'entries', 'rhodium audience', 5, 4, 'r/8 r/3 r/5 r/7 r/9', ''],
-  ]
-  it('answers this, whatever is read first', async () => {
-    for (const [brain, kind, q, limit, offset, ...is] of ANSWERS)
-      for (const rows of [1, 200, Number.POSITIVE_INFINITY])
-        assert.deepEqual(
-          await ask(rows, brain, kind, q, limit, offset),
-          is,
-          `${brain}, ${kind}, ${q}, ${limit} from ${offset}, ${rows}`,
-        )
+  it('gives them in the order of what they are worth, whatever is read first', async () => {
+    const vector = async (text: string) =>
+      (await test.embed([text], { signal: new AbortController().signal }))[0] as number[]
+    let both = 0
+    let near = 0
+    for (const brain of ['pages', 'entries', 'few'])
+      for (const kind of ['pages', 'entries'])
+        for (const q of SEARCHES) {
+          const words = byWords.get(`${brain} ${kind} ${q}`) as Map<string, number>
+          const asked = await vector(q)
+          const rows = await m.db.query<{ id: string; text: string }>(
+            kind === 'pages'
+              ? `SELECT p.id, p.title || E'\\n' || p.summary || E'\\n' || p.body AS text FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.status = 'current'`
+              : `SELECT e.id, e.title || E'\\n' || e.content AS text FROM entries e JOIN brains b ON b.id = e.brain_id WHERE b.slug = $1`,
+            [brain],
+          )
+          const worth: number[] = []
+          const of = new Map<string, { score: number; why: string }>()
+          for (const { id, text } of rows) {
+            const v = await vector(text)
+            const close = v.reduce((s, x, i) => s + x * (asked[i] as number), 0)
+            const w = words.get(id)
+            const c = close >= 0.3 ? (0.5 * (close - 0.3)) / 0.7 : undefined
+            if (w === undefined && c === undefined) continue
+            if (w !== undefined && c !== undefined) both += 1
+            if (w === undefined) near += 1
+            // 1.2: no person has seen these pages.
+            const score = (1 - (1 - (w ?? 0)) * (1 - (c ?? 0))) * (kind === 'pages' ? 1.2 : 1)
+            of.set(id, {
+              score,
+              why: w === undefined ? 'meaning' : c === undefined ? 'words' : 'words+meaning',
+            })
+            worth.push(score)
+          }
+          worth.sort((a, b) => b - a)
+          for (const some of [1, 200, Number.POSITIVE_INFINITY]) {
+            cut.rows = some
+            for (const [limit, offset] of [
+              [5, 0],
+              [5, 4],
+              [1, 4],
+              [50, 0],
+            ] as const) {
+              const got = await search(brain, kind, q, limit, offset)
+              assert.equal(got.meaning, 'on')
+              assert.equal(got.items.length, Math.min(limit, worth.length - offset))
+              for (const [n, h] of got.items.entries()) {
+                const own = of.get(h.id)
+                const at = `${brain}, ${kind}, ${q}, ${some}: ${h.id}, the ${offset + n + 1}th`
+                assert.equal(h.why, own?.why, at)
+                for (const is of [own?.score, h.score])
+                  assert.ok(
+                    Math.abs(Number(is) - Number(worth[offset + n])) < 0.001,
+                    `${at}: ${is}, ${worth[offset + n]}`,
+                  )
+              }
+            }
+          }
+        }
+    assert.ok(both > 50 && near > 10, `${both} found both ways, ${near} only close`)
   })
 })

@@ -409,7 +409,7 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                             {meaning === null && h.why === 'words' ? null : (
                               <>
                                 <span class="sr-only">{s.why}: </span>
-                                <span class={`tag why-${h.why}`}>{h.reason}</span>
+                                <span class="tag">{h.reason}</span>
                               </>
                             )}
                             {s.states[h.state] ? <span class="tag warn">{s.states[h.state]}</span> : null}

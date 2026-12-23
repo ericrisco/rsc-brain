@@ -63,7 +63,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
       accept: true,
     })
     assert.equal(on.status, 200, on.text)
-    // Three entries too long for a small context, five short ones; the newest first in «recent entries».
+    // Three entries too long for a small context, five short ones; the newest first among those worth the same (learning-memory D2).
     for (const n of [1, 2, 3])
       await save(`big${n}`, {
         type: 'note',
@@ -78,7 +78,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
   it('CA-C1: a context serving 8 items where 5 fit leaves 8 rows of one retrieval, 5 shown, with position and way', async () => {
     const r = await w.call(con.key, 'GET', '/v1/brains/rt/context?max=4000')
     assert.equal(r.status, 200, r.text)
-    assert.deepEqual(r.body.omitted, { 'recent entries': 3 })
+    assert.deepEqual(r.body.omitted, { entries: 3 })
     const t = await lastTrail()
     const rows = await itemsOf(t.id)
     assert.equal(rows.length, 8)
@@ -105,7 +105,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
     assert.equal(line?.result_ids.length, 5)
   })
 
-  it('a context gives each part its way: pinned and summaries «priority», the task «words», what it depends on «link»', async () => {
+  it('a context gives each thing its way: pinned «priority», the task «words», what it depends on «link», no more (D2)', async () => {
     await save('pinned', { type: 'decision', title: 'Pinned rule', content: 'Always pin this.' })
     assert.equal((await w.callWeb(web, 'POST', `/v1/entries/${ids.pinned}/pin`)).status < 300, true)
     const page = async (address: string, title: string, body: string, links: unknown[] = []) => {
@@ -130,7 +130,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
     assert.equal(via.pinned, 'priority')
     assert.equal(via.walrus, 'words')
     assert.equal(via.base, 'link')
-    assert.equal(via.small1, 'recent')
+    assert.equal(via.small1, undefined)
     assert.ok(rows.every((x) => x.shown))
     assert.equal(rows.find((x) => name(x.item_id) === 'walrus')?.origin, 'page_reviewed')
   })
@@ -251,11 +251,12 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
   })
 
   it('CA-C25: after 90 days only counters remain, with what was served and what was shown', async () => {
+    assert.equal((await w.call(con.key, 'GET', '/v1/brains/rt/context?max=128000')).status, 200)
     const before = await w.db.one<{ served: string; shown: string }>(
       'SELECT count(*)::text AS served, count(*) FILTER (WHERE shown)::text AS shown FROM trail_items WHERE item_id = $1',
       [ids.big1],
     )
-    // Served in every context, shown only where everything fit.
+    // Served in every context without a task, and shown only where everything fits.
     assert.ok(
       Number(before?.served) > Number(before?.shown) && Number(before?.shown) > 0,
       JSON.stringify(before),

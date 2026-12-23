@@ -124,8 +124,8 @@ describe('search by meaning', { skip: skipPg }, () => {
     assert.ok(!f.items.some((h) => h.address === 'cameras'))
     const voice = await find(q('voice'))
     assert.ok(voice.items.some((h) => h.address === 'voces' && h.why === 'meaning'))
-    // Words still win where they match.
-    assert.equal((await find(q('retention'))).items[0]?.why, 'words')
+    // What has the word and is close in meaning goes first, and says both.
+    assert.equal((await find(q('retention'))).items[0]?.why, 'words+meaning')
   })
 
   it('what is left out by its state is said when it is close in meaning too (0.12.0, CA8)', async () => {

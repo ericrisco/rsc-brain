@@ -160,3 +160,11 @@ Counts (for / against / against of error):
 - **Awaiting review:** P3's change — **1**.
 - **Silence:** the newest line is SD's close, 2026-11-17T10:40:00.000Z; no notice (`alert: false`).
 - **Candidates, Sleep:** `null`, `availableFrom` tranche 3 and tranche 4.
+
+## Since then
+
+The figures above stay as they were counted. Where the product now does another thing on purpose, the test says so:
+
+- **0.14.0 (learning-memory D2).** Only one's own last summary goes into a context by rule; those of others go in by what
+  they are worth. So the summary of another account that the count has as shown by `priority` is shown by `recent`: 19 and 0,
+  not 18 and 1. Every total is the same.

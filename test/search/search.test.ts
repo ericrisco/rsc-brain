@@ -153,10 +153,17 @@ describe('search: entries and pages', { skip: skipPg }, () => {
     w.advance(1000)
     // The entry is the most recent, still it goes after the current page.
     // Another type, so it is not the same entry said again (spec learning-memory B1 merges across authors).
-    const newer = await save(ana.key, 'yt', { type: 'note', title: 'Rambutan', content: 'rambutan season' })
+    const newer = await save(ana.key, 'yt', {
+      type: 'decision',
+      title: 'Rambutan',
+      content: 'rambutan season',
+    })
     const order = (await find(eric.key, `${q('rambutan season')}&include=stale`)).items.map((h) => h.id)
     assert.equal(order[0], current)
-    assert.ok(order.indexOf(newer) < order.indexOf(e), 'the more recent entry first among similar entries')
+    assert.ok(
+      order.indexOf(newer) < order.indexOf(e),
+      'the more recent entry first among those worth the same',
+    )
     assert.ok(order.includes(stale))
     // Without asking for stale pages, the stale one is not there.
     assert.ok(!(await find(eric.key, q('rambutan season'))).items.some((h) => h.id === stale))

@@ -239,7 +239,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     }
   })
 
-  it('nor a newer page that is about as relevant, nor what is left out for its state', async () => {
+  it('nor what is left out for its state, however little it says', async () => {
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'even', purpose: 'About as relevant.' })
     // Two words about as rare, the pages of the second newer; and stale pages with the second and a commoner one, which
     // score a little more than what goes last.
@@ -261,22 +261,17 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     const ask = async (rows: number, q: string) => {
       cut.rows = rows
       const f = await search(ctx, { q, brains: ['even'], limit: 5 })
-      return { items: f.items.map((h) => h.id), titles: f.items.map((h) => h.title), leftOut: f.leftOut }
+      return { items: f.items.map((h) => h.id), leftOut: f.leftOut }
     }
     try {
-      let newer = 0
-      let left = 0
       for (let n = 1; n <= 20; n++) {
         const c = String.fromCharCode(96 + n)
         const q = `xo${c}k xn${c}k xs${c}k`
         const all = await ask(Number.POSITIVE_INFINITY, q)
         assert.deepEqual(await ask(1, q), all, q)
-        if (all.titles[0] === `xn${c}k`) newer += 1
         // Of the three stale ones, all go before what is last here.
         assert.equal(all.leftOut?.count, 3, q)
-        left += 1
       }
-      assert.ok(newer > 3 && left > 3, `${newer} with a newer page first, ${left} that leave something out`)
     } finally {
       cut.rows = was
     }
@@ -351,7 +346,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         [m.now],
       )
       await m.db.query("UPDATE pages SET status = 'stale' WHERE address = 'retention'")
-      const r = await m.call(ada.key, 'GET', '/v1/search?brains=close&limit=5&q=zinc%20audience')
+      const r = await m.call(ada.key, 'GET', '/v1/search?brains=close&limit=20&q=zinc%20audience')
       const { best } = (r.body.leftOut ?? { best: [] }) as { best: { address: string }[] }
       assert.deepEqual(
         best.map((h) => h.address),

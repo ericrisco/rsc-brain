@@ -133,6 +133,9 @@ export const recallRoutes: Route[] = [
     const scope = q(r.query.get('in'))
     if (scope !== undefined && !['entries', 'pages', 'both'].includes(scope))
       throw invalid('"in" must be entries, pages or both.', 'Leave it out to search both.')
+    const order = q(r.query.get('order'))
+    if (order !== undefined && !['value', 'date'].includes(order))
+      throw invalid('"order" must be value or date.', 'Leave it out for the most valuable first.')
     const brains = q(r.query.get('brains'))
     const offset = r.query.get('offset') ? Number(r.query.get('offset')) : 0
     if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET)
@@ -163,6 +166,7 @@ export const recallRoutes: Route[] = [
               session: q(r.query.get('session')),
               ref: q(r.query.get('ref')),
               neighbours: flag(r.query.get('neighbours')),
+              order: order as SearchRequest['order'],
               limit,
               offset,
             }),

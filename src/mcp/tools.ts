@@ -153,7 +153,7 @@ export const TOOLS: Tool[] = [
     name: 'mem_context',
     title: 'Start context',
     description:
-      'What to know before working in a brain: purpose, corrections, pinned, the map, recent work. Optionally for a task.',
+      'What to know before working in a brain: purpose, corrections, your last summary, what is worth most (for the task, if you say it) and the map.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
@@ -399,6 +399,12 @@ export const TOOLS: Tool[] = [
             'Also what is no longer in force. Without it, "leftOut" says what is missing for that.',
         },
         neighbours: { type: 'boolean', description: 'Also the pages linked to the results.' },
+        order: str(
+          'date: the newest first. Otherwise, what is worth most: each result says why in "factors".',
+          {
+            enum: ['value', 'date'],
+          },
+        ),
         limit: { type: 'integer', minimum: 1, maximum: 50 },
         offset: { type: 'integer', minimum: 0 },
       },
@@ -420,6 +426,7 @@ export const TOOLS: Tool[] = [
         to: 'to',
         include: 'include',
         neighbours: 'neighbours',
+        order: 'order',
         limit: 'limit',
         offset: 'offset',
       }),

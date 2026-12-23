@@ -180,6 +180,24 @@ export function scoreSql(column: string, r: Ranking, p: (v: unknown) => string):
 const AT_TOP = 1.5
 const BELOW = 0.3 * 1.5
 
+// What a run of words adds, once, next to its weight (brain_score).
+const RUN = 0.6
+// The most a row can score with this search: that is relevance 1, and what a row scores is a part of it.
+export const fullOf = (r: Ranking): number => {
+  const runs = [...r.pairs.map((x) => x.weight), ...r.phrases.map(() => PHRASE)]
+  const all = r.words.reduce((s, w) => s + w.top, 0) + runs.reduce((s, w) => s + w * RUN, 0)
+  return all * AT_TOP || 1
+}
+
+// What part of what is asked its heaviest words are. In a long text each word is a small part, and what has a few of them
+// is about it all the same: who asks for a least relevance asks for this part of it.
+const ENOUGH = 6
+export const heaviest = (r: Ranking): number => {
+  const tops = r.words.map((w) => w.top).sort((a, b) => b - a)
+  const all = tops.reduce((s, x) => s + x, 0)
+  return all > 0 ? tops.slice(0, ENOUGH).reduce((s, x) => s + x, 0) / all : 1
+}
+
 export const everything = (r: Ranking): Read => ({ any: r.words.map((w) => w.word), top: [] })
 
 // What is read first: each time, what adds most to the score for the rows it has, up to about `cut.rows`. With a phrase,
