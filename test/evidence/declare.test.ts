@@ -80,23 +80,57 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
   })
   after(async () => w.close())
 
-  it('two people who save the steps of one job at once, each declaring the step of the other: both are saved', async () => {
-    const got: string[] = []
-    for (let i = 0; i < 25; i++) {
-      const x = { type: 'step', title: `Step X ${i}`, content: `One thing ${i}.` }
-      const y = { type: 'step', title: `Step Y ${i}`, content: `Another thing ${i}.` }
-      const [a, b] = [(await save(cur.key, x)).entryId, (await save(con.key, y)).entryId]
-      for (const id of [a, b])
-        for (const { key } of [cur, con])
-          assert.equal((await w.call(key, 'GET', `/v1/entries/${id}`)).status, 200)
-      // Each is almost the same as the one it was, and locks it, and declares that of the other, which it locks too.
-      for (const r of await Promise.all([
-        w.call(cur.key, 'POST', '/v1/brains/dc/entries', { ...x, used: [b] }),
-        w.call(con.key, 'POST', '/v1/brains/dc/entries', { ...y, used: [a] }),
-      ]))
-        got.push(r.status < 300 ? 'saved' : `${r.status} ${r.body.error?.code}`)
+  // In a brain of their own: the others count on what the start context of this one shows.
+  describe('two at once, each saving what it had saved and declaring that of the other: both are saved', () => {
+    const both = async (type: string, first: string[], then: string[]) => {
+      const post = (key: string, body: Record<string, unknown>) =>
+        w.call(key, 'POST', '/v1/brains/jobs/entries', { type, ...body })
+      const got = new Set<string>()
+      for (let i = 0; i < 25; i++) {
+        const said = ['One', 'Another'].map((x) => ({
+          title: `${x} ${type} ${i}`,
+          content: `${x} thing ${i}.`,
+        }))
+        const made: string[] = []
+        for (const [n, key] of first.entries()) {
+          const r = await post(key, said[n] ?? {})
+          assert.equal(r.status, 201, r.text)
+          made.push((r.body.receipt as { entryId: string }).entryId)
+        }
+        for (const id of made)
+          for (const key of first) assert.equal((await w.call(key, 'GET', `/v1/entries/${id}`)).status, 200)
+        // Each is almost the same as the one it was, and locks it, and declares that of the other, which it locks too.
+        const saves = then.map((key, n) => post(key, { ...said[n], used: [made[1 - n]] }))
+        for (const r of await Promise.all(saves)) got.add(r.status < 300 ? 'saved' : `${r.status} ${r.text}`)
+      }
+      assert.deepEqual([...got], ['saved'])
     }
-    assert.deepEqual([...new Set(got)], ['saved'])
+    let factory: { id: string; key: string }
+    const key = async (ref: string) => {
+      const r = await w.call(factory.key, 'POST', '/v1/keys/short', {
+        writeBrain: 'jobs',
+        ref,
+        ttlMinutes: 60,
+      })
+      return (r.body.key as { secret: string }).secret
+    }
+    before(async () => {
+      factory = await w.service('Jobs')
+      await w.call(cur.key, 'POST', '/v1/brains', { slug: 'jobs', purpose: 'Jobs.' })
+      for (const { id } of [con, factory]) await w.member('jobs', id, 'contributor')
+    })
+
+    it('the steps of two people', () => both('step', [cur.key, con.key], [cur.key, con.key]))
+
+    it('the steps of one job, by two of its keys', async () => {
+      const keys = [await key('run-1'), await key('run-1')]
+      await both('step', keys, keys)
+    })
+
+    it('the notes of two jobs, each saving that of the other again', async () => {
+      const [a, b] = [await key('run-2'), await key('run-3')]
+      await both('note', [a, b], [b, a])
+    })
   })
 
   it('CA-C12: an id not shown in the session is rejected; the entry is saved; the rest counts', async () => {

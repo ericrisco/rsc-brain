@@ -620,6 +620,26 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     })
   })
 
+  it('a page made at the address of another that was undone: what was said before of the other stays', async () => {
+    const slug = await brain()
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    const other = await write(slug, theirs, [pageOp('o/x', theirs)])
+    good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${other.undo}/undo`, { comment: 'No.' }))
+    const of = async () => (await lines(slug)).filter((l) => /Joan Mas|\[purged\] Mas/.test(l))
+    const was = await of()
+    assert.ok(was.length > 2)
+    w.advance(200_000)
+    await write(slug, 'New', [pageOp('o/x', text)])
+    const { id } = (await w.db.one(
+      'SELECT p.id FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.title = $2',
+      [slug, text],
+    )) as { id: string }
+    const body = { address: 'o/x', pageId: id, revisions: [1], text: [text], reason: 'P.' }
+    good(await w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/purge`, body))
+    assert.deepEqual(await of(), was)
+  })
+
   it('nothing of another brain goes, with a page at the same address and the same words proposed for it', async () => {
     const [slug, other] = [await brain(), await brain()]
     const text = 'Contract of the flat of Joan Ferrer Vidal'

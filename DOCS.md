@@ -509,9 +509,9 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
     guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
     and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. The
-    start of them in what was said of a page merged into this one before this one was made, or, when you purge the merged
-    page itself, at an address the merge took from it. And the journal: its entries are purged one by one, there. What you
-    see left, purge it as it is written there.
+    start of them in what was said of a page merged into this one before this one was made, or at an address that this one
+    no longer has: a merge took it, or its move there was undone. And the journal: its entries are purged one by one,
+    there. What you see left, purge it as it is written there.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
