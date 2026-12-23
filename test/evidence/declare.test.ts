@@ -306,6 +306,36 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
     }
   })
 
+  it('a step that says what it used does not wait for the same step of another run', async () => {
+    const step = { type: 'step', title: 'Built it', content: 'All green.' }
+    const other = await save(cur.key, step)
+    await w.db.query("UPDATE entries SET stamped_ref = 'run-1' WHERE id = $1", [other.entryId])
+    await w.call(con.key, 'GET', `/v1/entries/${ids.b}`)
+    let go = () => {}
+    const until = new Promise<void>((r) => {
+      go = r
+    })
+    let held = () => {}
+    const locked = new Promise<void>((r) => {
+      held = r
+    })
+    const holding = w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR UPDATE', [other.entryId])
+      held()
+      await until
+    })
+    await locked
+    const saved = save(con.key, { ...step, used: [ids.b] })
+    const first = await Promise.race([
+      saved.then(() => 'saved'),
+      new Promise((r) => setTimeout(() => r('waits'), 3000)),
+    ])
+    go()
+    await holding
+    assert.equal(first, 'saved')
+    assert.notEqual((await saved).entryId, other.entryId)
+  })
+
   it('CA-C15: a retry with the same request key answers the same and adds no evidence; more than 100 ids: 400', async () => {
     const sid = await open(con.key)
     await w.call(con.key, 'GET', `/v1/entries/${ids.c}`)

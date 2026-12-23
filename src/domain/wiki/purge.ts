@@ -47,6 +47,9 @@ async function scrubOp(db: Db, proposalId: unknown, index: unknown): Promise<voi
 type Target = {
   table: string
   scope: string
+  // What its rows are read in the order of, some at a time: a unique index, or the next ones are found by reading again
+  // all that is left. Without it, their place in the table.
+  key: string[]
   text: Record<string, number | null>
   arrays: string[]
   json: string[]
@@ -55,6 +58,7 @@ const TARGETS: Target[] = [
   {
     table: 'pages',
     scope: 'brain_id = $1',
+    key: ['id'],
     text: { title: 900, summary: 400, body: 120_000, agent_reviewed_reason: 2600 },
     arrays: ['tags'],
     json: [],
@@ -62,6 +66,7 @@ const TARGETS: Target[] = [
   {
     table: 'page_revisions',
     scope: 'page_id IN (SELECT id FROM pages WHERE brain_id = $1)',
+    key: ['page_id', 'revision'],
     text: { title: null, summary: null, body: null, note: null, purged_reason: null, reason: 5200 },
     arrays: ['tags'],
     json: ['sources'],
@@ -69,6 +74,7 @@ const TARGETS: Target[] = [
   {
     table: 'page_sources',
     scope: 'page_id IN (SELECT id FROM pages WHERE brain_id = $1)',
+    key: [],
     text: { url: 2000, title: 300 },
     arrays: [],
     json: [],
@@ -76,6 +82,7 @@ const TARGETS: Target[] = [
   {
     table: 'proposals',
     scope: 'brain_id = $1',
+    key: ['id'],
     text: { title: 260, reason: 2600, comment: null, agent: null, last_error: null, purged_reason: null },
     arrays: [],
     json: [],
@@ -83,15 +90,24 @@ const TARGETS: Target[] = [
   {
     table: 'proposal_ops',
     scope: 'proposal_id IN (SELECT id FROM proposals WHERE brain_id = $1)',
+    key: ['proposal_id', 'idx'],
     text: {},
     arrays: [],
     json: ['op'],
   },
-  { table: 'wiki_log', scope: 'brain_id = $1', text: { summary: 500, reason: 5200 }, arrays: [], json: [] },
+  {
+    table: 'wiki_log',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { summary: 500, reason: 5200 },
+    arrays: [],
+    json: [],
+  },
   // The comment of an undo (spec learning-memory A2; plan §8.3 H4), and why an agent kept the change.
   {
     table: 'wiki_changes',
     scope: 'brain_id = $1',
+    key: ['id'],
     text: { comment: 5200, agent_reviewed_reason: 2600 },
     arrays: [],
     json: [],
@@ -99,12 +115,20 @@ const TARGETS: Target[] = [
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',
+    key: ['brain_id'],
     text: { guide: 20_000, map_intro: 4000, usage_note: 2000 },
     arrays: [],
     json: [],
   },
-  { table: 'events', scope: 'brain_id = $1', text: { label: null, query: null }, arrays: [], json: [] },
-  { table: 'trail', scope: 'brain_id = $1', text: { query: null }, arrays: [], json: [] },
+  {
+    table: 'events',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { label: null, query: null },
+    arrays: [],
+    json: [],
+  },
+  { table: 'trail', scope: 'brain_id = $1', key: ['id'], text: { query: null }, arrays: [], json: [] },
 ]
 const MARK = '[purged]'
 // Inside JSON (operations, revision sources) only these keys hold free text; the rest (op, address,
@@ -190,15 +214,21 @@ async function scrubWiki(
   }
   for (const t of TARGETS) {
     const cols = [...Object.keys(t.text), ...t.arrays, ...t.json]
-    let after = '(0,0)'
+    const by = t.key.length ? t.key : ['ctid']
+    // What belongs to a page or a proposal goes on from the one it was at: those before it are not looked at again.
+    const further = t.key.length ? t.scope.replace('brain_id = $1)', 'brain_id = $1 AND id >= $2)') : t.scope
+    let after: unknown[] = []
     for (;;) {
+      const next = after.length
+        ? `AND (${by.join(', ')}) > (${by.map((_, i) => `$${i + 2}`).join(', ')})`
+        : ''
       const rows = await db.query(
-        `SELECT ctid::text AS _at, ${cols.join(', ')}${t.table === 'page_sources' ? ', page_id' : ''} FROM ${t.table}
-          WHERE ${t.scope} AND ctid > $2::tid ORDER BY ctid LIMIT 500`,
-        [brainId, after],
+        `SELECT ctid::text AS _at, ${by.map((k, i) => `${k}::text AS _key${i}`).join(', ')}, ${cols.join(', ')}${t.table === 'page_sources' ? ', page_id' : ''}
+           FROM ${t.table} WHERE ${after.length ? further : t.scope} ${next} ORDER BY ${by.join(', ')} LIMIT 500`,
+        [brainId, ...after],
       )
       if (rows.length === 0) break
-      after = String(rows.at(-1)?._at)
+      after = by.map((_, i) => rows.at(-1)?.[`_key${i}`])
       for (const r of rows) {
         const sets: string[] = []
         const values: unknown[] = []

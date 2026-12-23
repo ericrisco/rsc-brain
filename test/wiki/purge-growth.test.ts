@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import type { Db } from '../../src/db/db.ts'
 import { rootProposal } from '../../src/domain/wiki/chain.ts'
 import { taughtBy } from '../../src/domain/wiki/changes.ts'
-import { purgeProposal } from '../../src/domain/wiki/purge.ts'
+import { purgePageRevisions, purgeProposal } from '../../src/domain/wiki/purge.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { steps } from '../helpers/steps.ts'
@@ -23,13 +23,14 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
   let boss: string
   let key: string
   let brains = 0
-  before(async () => {
+  const start = async () => {
     w = await world()
     const bruna = await w.person('Bruna', { isAdmin: true })
     boss = bruna.id
     key = bruna.key
     web = await w.web(boss)
-  })
+  }
+  before(start)
   after(async () => w?.close())
 
   // A brain with one page of `n` revisions with a name in them, as an import may bring it: each one as `row` says, in SQL, of its number i.
@@ -153,6 +154,46 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
       .catch((err) => assert.equal(err, back))
     return n
   }
+
+  // The scrub reads 500 rows at a time. Each time it goes on from where it was: it does not read again all that is left.
+  it('the text of a large brain is read twice, to take it off and to see that none is left', async () => {
+    // In a database of its own: what other tests left there is read too.
+    await w.close()
+    await start()
+    const ctx = { who: await principalOfSession(w, web), clock: w.clock }
+    for (const [what, many, sql] of [
+      [
+        'events',
+        20_000,
+        `INSERT INTO events (at, brain_id, kind, target_id, label) SELECT now(), $1, 'entry.saved', 'ent_' || i, 'Note ' || i
+           FROM generate_series(1, $2::int) i`,
+      ],
+      [
+        'trail',
+        20_000,
+        `INSERT INTO trail (at, brain_id, account_id, credential_id, kind, query) SELECT now(), $1, 'acc', 'crd', 'search', 'note ' || i FROM generate_series(1, $2::int) i`,
+      ],
+      [
+        'pages and their revisions',
+        8000,
+        `WITH p AS (INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, revision, created_at, updated_at)
+             SELECT 'pg_' || $1 || i, $1, 'other/n' || i, 'topic', 'T', '', 'B.', 'current', 1, now(), now()
+               FROM generate_series(1, $2::int) i RETURNING *)
+         INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, kind, author_id, credential_id, created_at)
+           SELECT id, 1, address, type, title, summary, body, tags, status, 'import', $3, 'crd', now() FROM p`,
+      ],
+    ] as const) {
+      const slug = await page(1, { body: `'Ana Secreta.'` })
+      const brain = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
+      await w.db.query(sql, sql.includes('$3') ? [brain, many, boss] : [brain, many])
+      await w.db.query('ANALYZE')
+      const read = await readBy((db) =>
+        purgePageRevisions({ ...ctx, db }, slug, { address: 'page/one' }, [1], ['Ana Secreta'], 'Private.'),
+      )
+      // Each row twice, the page a revision is of, and what else a purge looks at.
+      assert.ok(read < many * 20, `${what}: ${many} rows, ${read} read`)
+    }
+  })
 
   // A proposal whose change was undone, that undo undone, and so on, `n` times on one page, by the same account and at
   // the same moment, with its line of the log, its activity and its correction each; `named`: they say the proposal.
