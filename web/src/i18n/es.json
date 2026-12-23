@@ -7807,6 +7807,19 @@
           "to": "Partes sin marcar como vistas: ⟦a0⟧ de ⟦a0⟧."
         }
       ]
+    },
+    "review.chosenAway": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 of them is not in the rows shown",
+          "to": "1 de ellos no está en las filas a la vista"
+        },
+        {
+          "from": "⟦a0⟧ of them are not in the rows shown",
+          "to": "⟦a0⟧ de ellos no están en las filas a la vista"
+        }
+      ]
     }
   }
 }

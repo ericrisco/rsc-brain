@@ -2,15 +2,22 @@
 // be, but an agent reads the source: the metadata at its start, a link nobody uses, the title of a link or the cells
 // markdown drops are words the person would approve without having seen them. The parser says which lines became
 // something to read, so any other line is told, whatever it holds and however it was hidden; and the few things a line
-// can hold that its reading leaves out are looked for one by one. The address of a link is not here: where somebody
-// decides, the reading prints it (renderMarkdown, `review`).
+// can hold that its reading leaves out are looked for one by one. The address and the title of a link are not here: where
+// somebody decides, the reading prints them (renderMarkdown, `review`).
 import { hasHidden } from './invisible.ts'
 import { tokensOf } from './markdown.ts'
 
 type Token = ReturnType<typeof tokensOf>[number]
 
-// Lines that are only marks of markdown: a rule, an empty item, the line under a title or a head of a table.
-const ONLY_MARKS = /^[\s>]*(?:(?:[*+-]|\d{1,3}[.)])\s+)*(?:[*+-]|\d{1,3}[.)])?[\s|:=\-_*~`#+>]*$/
+// Lines that are only marks of markdown: a rule, an empty item, the line under a title or a head of a table. Read once
+// from start to end, however long the line.
+const ITEM = /(?:[*+-]|\d{1,3}[.)])\s+/y
+function onlyMarks(line: string): boolean {
+  let at = /^[\s>]*/.exec(line)?.[0].length ?? 0
+  for (ITEM.lastIndex = at; ITEM.test(line); ) at = ITEM.lastIndex
+  ITEM.lastIndex = 0
+  return /^(?:\d{1,3}[.)])?[\s|:=\-_*~`#+>]*$/.test(line.slice(at))
+}
 
 // The language of a block of code is not printed: one of these says nothing, anything else is told.
 const LANGUAGES = new Set(
@@ -27,42 +34,20 @@ const READ =
 
 const bare = (s: string) => s.replace(/[\s|\\]/g, '')
 
-// The titles of the links and images of a paragraph, which show only under the pointer; null when it holds a thing this
-// does not know.
-function titlesIn(t: Token): string[] | null {
-  const out: string[] = []
-  for (const c of t.children ?? []) {
-    if (!READ.test(c.type)) return null
-    const title = c.type === 'link_open' || c.type === 'image' ? c.attrGet('title') : null
-    if (title) out.push(String(title))
-    if (c.type === 'image') {
-      const inside = titlesIn(c)
-      if (!inside) return null
-      out.push(...inside)
-    }
-  }
-  return out
-}
+// The words of an image are its alt, and only plain words get there: a mention or a link in it is left out.
+const IN_AN_ALT = /^(?:text|text_special|softbreak|hardbreak|image|(?:em|strong|s)_(?:open|close))$/
+
+// Whether everything a paragraph holds is read. The title of a link and where it leads are printed beside it.
+const wholeRead = (t: Token, kinds = READ): boolean =>
+  (t.children ?? []).every((c) => kinds.test(c.type) && (c.type !== 'image' || wholeRead(c, IN_AN_ALT)))
 
 function unseenIn(text: string): string[] {
   const lines = text.split(/\r\n?|\n/)
   const read = new Uint8Array(lines.length)
   const told = new Uint8Array(lines.length)
   const cover = (from: number, to: number) => read.fill(1, from, to)
-  // The lines of from–to that hold a title; all of them, if none is seen to.
-  const tell = (from: number, to: number, title: string | null) => {
-    const word = title?.trim().split(/\s+/)[0]
-    let found = false
-    if (word)
-      for (let i = from; i < to; i++)
-        if (lines[i]?.includes(word)) {
-          told[i] = 1
-          found = true
-        }
-    if (!found) told.fill(1, from, to)
-  }
   const tokens = tokensOf(text)
-  const lists: number[] = []
+  const lists: Array<{ first: number; n: number }> = []
   type Row = { at: number; cells: string }
   let row: Row | null = null
   for (const t of tokens) {
@@ -74,34 +59,34 @@ function unseenIn(text: string): string[] {
       // A row says its cells and nothing else, but for the marks of what it is in.
       const line = bare(lines[row.at] ?? '')
       const cells = bare(row.cells)
-      if (line.endsWith(cells) && ONLY_MARKS.test(line.slice(0, line.length - cells.length)))
+      if (line.endsWith(cells) && onlyMarks(line.slice(0, line.length - cells.length)))
         cover(row.at, row.at + 1)
       row = null
     } else if (t.type === 'inline') {
       if (row) row.cells += t.content
       else cover(from, to)
-      const titles = titlesIn(t)
-      if (!titles) tell(from, to, null)
-      else for (const x of titles) tell(from, to, x)
+      if (!wholeRead(t)) told.fill(1, from, to)
     } else if (t.type === 'fence') {
       cover(from, to)
       const info = t.info.trim()
       if (info && !LANGUAGES.has(info.toLowerCase())) told[from] = 1
     } else if (t.type === 'code_block' || t.type === 'hr') cover(from, to)
-    else if (t.type === 'ordered_list_open') lists.push(Number(t.attrGet('start') ?? 1))
-    else if (t.type === 'bullet_list_open') lists.push(Number.NaN)
+    else if (t.type === 'ordered_list_open') {
+      const first = Number(t.attrGet('start') ?? 1)
+      lists.push({ first, n: first })
+    } else if (t.type === 'bullet_list_open') lists.push({ first: Number.NaN, n: Number.NaN })
     else if (t.type === 'ordered_list_close' || t.type === 'bullet_list_close') lists.pop()
-    else if (t.type === 'list_item_open' && lists.length) {
-      // A list is read with the numbers that follow its first: a long one that is not the one read is told.
-      const n = lists[lists.length - 1] as number
-      if (t.info.length > 3 && Number(t.info) !== n) told[from] = 1
-      lists[lists.length - 1] = n + 1
+    else if (t.type === 'list_item_open') {
+      // A list is read with the numbers that follow its first: one that is neither that nor the first again is told.
+      const list = lists.at(-1)
+      if (list && t.info && Number(t.info) !== list.n && Number(t.info) !== list.first) told[from] = 1
+      if (list) list.n += 1
     }
   }
   return lines.filter(
     (l, i) =>
       told[i] ||
-      (!read[i] && !ONLY_MARKS.test(l)) ||
+      (!read[i] && !onlyMarks(l)) ||
       (hasHidden(l) && !(i === 0 && /^\uFEFF[^\uFEFF]*$/.test(l) && !hasHidden(l.slice(1)))),
   )
 }

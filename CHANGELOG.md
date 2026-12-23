@@ -16,7 +16,7 @@ The web, where people decide.
   change of 50 pages that filled 71 screens opens in fewer than six.
 - **Nothing is decided unseen.** What the reading of a page does not show (metadata, comments, links nobody uses, the title
   of a link, what follows the language of a block) is told line by line beside it, before a person keeps or approves it.
-  There, links say where they lead and characters nobody sees are written out, as `[U+200B]`. A change to a page the same
+  There, links say where they lead and their title, and characters nobody sees are written out, as `[U+200B]`. A change to a page the same
   proposal creates shows its text too.
 - **Several changes are kept at once.** In Review later, choose some, or all that wait, and keep them together after the
   screen says what that means. `POST /v1/brains/:slug/wiki/changes/keep` does it for a curator signed in to the web, up to

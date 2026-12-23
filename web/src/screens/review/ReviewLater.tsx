@@ -13,6 +13,7 @@ import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
 import { chosenIn, chosenKey, saveChosen } from '../../lib/chosen.ts'
 import { clip } from '../../lib/clip.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { changeTitle, NAMED, opCounts } from '../../lib/parts.ts'
 import { useLive } from '../../live/follow.ts'
 import { me } from '../../session.ts'
@@ -73,7 +74,7 @@ export function AgentReview({
     <>
       {w.byAgentOn(review.agent, T.dateTime(review.at))}
       {brief ? '.' : <> {w.byAgentKey(review.keyName, review.account.name)}</>}
-      {review.reason ? <> {w.byAgentWhy(review.reason)}</> : null}
+      {review.reason ? <> {w.byAgentWhy(inSight(review.reason))}</> : null}
     </>
   )
 }
@@ -273,6 +274,7 @@ function CuratorList({ slug }: { slug: string }) {
   const act = isCurator(brain) && (state === 'pending_review' || state === 'kept_by_agent')
   // What was chosen stays chosen when the live list reads its first page again and the ones shown further down go.
   const here = [...chosen]
+  const away = here.filter((id) => !p.items.some((c) => c.id === id)).length
   const allHere = p.items.length > 0 && p.items.every((c) => chosen.has(c.id))
   const total = p.first?.total ?? 0
   const ask = (ids: string[] | null) => setAsking({ ids, total, until: d?.asOf, since: sinceOf(since) })
@@ -351,6 +353,7 @@ function CuratorList({ slug }: { slug: string }) {
             ) : null}
             <h2 id="review-title" class="sec-title">
               {here.length ? w.chosen(here.length) : w.count(total)}
+              {away ? <span class="meta"> · {w.chosenAway(away)}</span> : null}
             </h2>
             {act ? (
               <div class="tray-acts">

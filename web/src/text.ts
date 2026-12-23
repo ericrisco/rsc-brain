@@ -2369,6 +2369,8 @@ const english = {
     choose: (title: string) => `Choose ${title}`,
     chooseAll: (n: number) => (n === 1 ? 'Choose the one shown' : `Choose the ${fmt(n)} shown`),
     chosen: (n: number) => `${fmt(n)} chosen`,
+    chosenAway: (n: number) =>
+      n === 1 ? '1 of them is not in the rows shown' : `${fmt(n)} of them are not in the rows shown`,
     clearChosen: 'Clear',
     keepMany: (n: number) => (n === 1 ? 'Keep 1 change' : `Keep ${fmt(n)} changes`),
     keepAll: (n: number) => `Keep all ${fmt(n)}…`,

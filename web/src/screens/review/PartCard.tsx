@@ -43,9 +43,9 @@ export function sidesOf(diff: string): { a: string; b: string } {
 
 // The title a part goes by: the one the change left, or its address.
 export function partTitle(p: Part): string {
-  if (p.title) return p.title
+  if (p.title) return inSight(p.title)
   const f = p.fields.find((x) => x.field === 'title')
-  return f && !f.purged && typeof f.after === 'string' && f.after ? f.after : p.address
+  return f && !f.purged && typeof f.after === 'string' && f.after ? inSight(f.after) : p.address
 }
 
 // How much of the page changed, as two figures; a part that only links or moves has none.
@@ -252,7 +252,7 @@ export function PartCard({
           >
             <Icon name="chevron" size={16} class="part-chevron" />
             <span class="part-name">
-              <span class="part-title">{inSight(title)}</span>
+              <span class="part-title">{title}</span>
               {title === p.address ? null : <span class="part-address mono">{p.address}</span>}
             </span>
           </button>

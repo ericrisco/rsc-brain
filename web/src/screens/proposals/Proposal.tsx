@@ -252,7 +252,7 @@ function SourceEntryLine({
     <>
       {w.sourceEntry}{' '}
       <button type="button" class="linkish" data-op-source={id} onClick={onOpen}>
-        {named.title}
+        {inSight(named.title)}
       </button>{' '}
       {gone}
     </>
@@ -285,7 +285,7 @@ function Sources({ slug, op, names }: { slug: string; op: Op; names: SourceNames
                   {inSight(s.title || s.url)}
                 </a>
               )}
-              {'url' in s && s.title ? <span class="leads-to"> ({s.url})</span> : null}
+              {'url' in s && s.title ? <span class="leads-to"> ({inSight(s.url)})</span> : null}
             </li>
           ))}
         </ul>
@@ -346,6 +346,11 @@ function NewPage({ page, slug }: { page: PageState; slug: string }) {
           .filter(Boolean)
           .join(' · ')}
       </p>
+      {page.links?.length ? (
+        <p class="meta">
+          {T.wiki.parts.links}: {inSight(page.links.map(linkText).join(' · '))}
+        </p>
+      ) : null}
       <Unseen text={text} shown={body} />
       {body.length > LONG ? (
         <>
@@ -445,7 +450,7 @@ function Card({
       {correction && pending && editIsOld(o, choices) ? (
         <p class="note">{w.editOldAt(correction.revision ?? 0, o.before?.revision ?? 0)}</p>
       ) : null}
-      {o.op.reason ? <p class="op-reason">{T.wiki.why(o.op.reason)}</p> : null}
+      {o.op.reason ? <p class="op-reason">{T.wiki.why(inSight(o.op.reason))}</p> : null}
       {o.warnings.length ? (
         <ul class="plain op-warnings">
           {o.warnings.map((x) => (
@@ -807,7 +812,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       <p class="back-link">
         <a href={backHref}>{w.back}</a>
       </p>
-      <WikiHead title={p.title}>
+      <WikiHead title={inSight(p.title)}>
         <span class={`tag${PROPOSAL_TONE[p.status] ?? ''}`}>{w.statusWord[p.status] ?? p.status}</span>
         {p.old && p.status === 'pending' ? (
           <span class="tag warn" title={w.oldTitle}>
@@ -850,7 +855,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       {p.comment ? (
         <blockquote class="ask">
           <span class="sr-only">{w.comments}: </span>
-          {p.comment}
+          {inSight(p.comment)}
         </blockquote>
       ) : null}
       {p.supersededBy ? (
@@ -871,7 +876,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
           <h2 id="why-title" class="section-title">
             {w.why}
           </h2>
-          <p>{p.reason || <Dash />}</p>
+          <p>{p.reason ? inSight(p.reason) : <Dash />}</p>
           {p.collected.length ? <p class="muted small">{w.collected(p.collected.length)}</p> : null}
           {review.warnings.length ? (
             <ul class="plain op-warnings">

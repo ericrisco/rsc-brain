@@ -118,15 +118,17 @@ function build(): Parser {
       return href
     }
   }
-  const leadsTo = (href: string) => `<span class="leads-to"> (${esc(href)})</span>`
+  const leadsTo = (href: string, title = '') =>
+    `<span class="leads-to"> (${esc(title ? `${href} «${title}»` : href)})</span>`
   md.renderer.rules.link_close = (tokens, idx, options, e, self) => {
     const end = self.renderToken(tokens, idx, options)
     if (!(e as Env).review) return end
     let from = idx - 1
     while (from >= 0 && tokens[from]?.type !== 'link_open') from--
     const href = String(tokens[from]?.attrGet('href') ?? '')
+    const title = String(tokens[from]?.attrGet('title') ?? '')
     const words = self.renderInlineAsText(tokens.slice(from + 1, idx), options, e)
-    return words === href || words === legible(href) ? end : end + leadsTo(href)
+    return !title && (words === href || words === legible(href)) ? end : end + leadsTo(href, title)
   }
 
   // A link whose address was refused keeps its words and loses its link.
@@ -159,9 +161,9 @@ function build(): Parser {
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const t = tokens[idx]
     const src = String(t?.attrGet('src') ?? '')
-    const said = (e: Env) => (e.review ? leadsTo(src) : '')
+    const said = (e: Env) => (e.review ? leadsTo(src, String(t?.attrGet('title') ?? '')) : '')
     const alt = esc(self.renderInlineAsText(t?.children ?? [], options, env))
-    if (!safeHref(src)) return alt
+    if (!safeHref(src)) return `${alt}${said(env as Env)}`
     const out = leaves(src) ? ' target="_blank" rel="noopener noreferrer"' : ''
     return `<a href="${esc(src)}"${out}>Image: ${alt}</a>${said(env as Env)}`
   }
@@ -177,7 +179,7 @@ export function tokensOf(body: string) {
 }
 
 // `review`: somebody decides on this text, so nothing in it goes unsaid: links say where they lead and characters nobody
-// sees are written out.
+// sees are written out. Nothing is added to the HTML the parser made.
 export function renderMarkdown(
   body: string,
   o: { slug: string; links: readonly LinkLike[]; review?: boolean },
@@ -190,8 +192,9 @@ export function renderMarkdown(
     states.set(l.address, l.state)
     if (l.title) titles.set(l.address, l.title)
   }
-  const html = parser.render(body, { slug: o.slug, states, titles, review: o.review === true } satisfies Env)
-  return o.review ? inSight(html, (s) => `<span class="out-of-sight">${s}</span>`) : html
+  // Written out before it is read: what those characters say goes the way of any other text, and is escaped like it.
+  const text = o.review ? inSight(body) : body
+  return parser.render(text, { slug: o.slug, states, titles, review: o.review === true } satisfies Env)
 }
 
 // Markdown as plain words (a search snippet): no marks, links as their text, one line. An underscore is

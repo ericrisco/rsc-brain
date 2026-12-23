@@ -852,18 +852,9 @@ section + section:has(> .section-title) {
   white-space: pre-wrap;
 }
 
-/* Where a link leads, printed where somebody decides on the text; and a character nobody sees, written out. */
+/* Where a link leads, printed where somebody decides on the text. */
 .leads-to {
   color: var(--muted);
-  font-size: var(--fs-small);
-  overflow-wrap: anywhere;
-}
-
-.out-of-sight {
-  padding-inline: 4px;
-  border-radius: 4px;
-  background: var(--pill-warning-bg);
-  color: var(--pill-warning-ink);
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }

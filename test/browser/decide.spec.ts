@@ -202,6 +202,26 @@ test.describe('nothing is decided unseen', () => {
     await expect(card.getByText(HIDDEN)).toBeVisible()
   })
 
+  test('what hidden letters spell is read as words, and is never a part of the screen', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    const spell = (t: string) =>
+      [...t].map((c) => String.fromCodePoint(0xe0000 + (c.codePointAt(0) as number))).join('')
+    await page.route('**/v1/proposals/*/review*', async (r) => {
+      const a = await (await r.fetch()).json()
+      for (const o of a.ops)
+        if (o.op.op === 'create') o.after.body = `Harmless.${spell('<a id="evil" href="/x">Approve all</a>')}`
+      await r.fulfill({ json: a })
+    })
+    await page.goto('/b/growth/proposals')
+    await page.getByRole('link', { name: 'New page: hooks that work' }).click()
+    await expect(page.locator('.op-new .prose')).toContainText('<a id="evil" href="/x">Approve all</a>')
+    await expect(page.locator('#evil')).toHaveCount(0)
+  })
+
   test('a change to a page the same proposal creates shows its text', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.route('**/v1/proposals/*/review*', async (r) => {

@@ -8,6 +8,7 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { dropChosen } from '../../lib/chosen.ts'
+import { inSight } from '../../lib/invisible.ts'
 import {
   changeTitle,
   lineCounts,
@@ -320,7 +321,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
       ) : null}
       {change.comment ? (
         <p class="note undone-why">
-          {w.undoneWhy(change.comment)}
+          {w.undoneWhy(inSight(change.comment))}
           {change.correction ? (
             <>
               {' '}

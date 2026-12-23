@@ -5,10 +5,11 @@ type Touched = { address: string; op: string | null }
 
 // «Written directly by "Factory compiler": » goes before the title of a change a key wrote: the key has its own line, so
 // the title starts with what the change is about.
+import { inSight } from './invisible.ts'
 export function changeTitle(c: { title: string; keyName: string | null }): string {
   const mark = `Written directly by "${c.keyName ?? ''}": `
   const rest = c.keyName && c.title.startsWith(mark) ? c.title.slice(mark.length).trim() : ''
-  return rest || c.title
+  return inSight(rest || c.title)
 }
 
 // What a change did, counted by operation, the most frequent first.

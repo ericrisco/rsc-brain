@@ -1,14 +1,22 @@
 // Characters nobody sees and an agent reads all the same: zero-width ones, those that turn the direction of a text, the
 // "tag" letters of Unicode (a whole sentence can be written in them), selectors with nothing to select. Where a person
 // decides on a text they are written out, as [U+200B]; tag letters, as the letters they stand for.
-const HIDDEN = /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800])+/gu
+const HIDDEN =
+  /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800])+|[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]{3,}/gu
 const RUN = 8
 
 // The ones a normal text needs: those that join or colour an emoji, and those that join the letters of Persian or Hindi.
 function needed(run: string, before: string, after: string): boolean {
   if (/^\uFE0F?\u200D$/.test(run))
-    return /[\p{Emoji}\p{Emoji_Modifier}]$/u.test(before) && /^\p{Extended_Pictographic}/u.test(after)
-  if (/^[\uFE0E\uFE0F]$/.test(run)) return /\p{Emoji}$/u.test(before)
+    return (
+      /[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u.test(before) &&
+      /^\p{Extended_Pictographic}/u.test(after)
+    )
+  // One that chooses how an emoji is drawn, or makes a key of a digit; after any other sign it does nothing.
+  if (/^[\uFE0E\uFE0F]$/.test(run))
+    return (
+      /\p{Extended_Pictographic}$/u.test(before) || (/^[0-9#*]$/.test(before) && after.startsWith('\u20E3'))
+    )
   if (/^[\u200C\u200D]$/.test(run)) {
     const joins =
       /[\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/u
@@ -42,13 +50,12 @@ function written(run: string): string {
   return out.join('')
 }
 
-// The text with every character nobody sees written out. One with none comes back as it is. `quote` is for HTML.
-export function inSight(text: string, quote: (s: string) => string = (s) => s): string {
+// The text with every character nobody sees written out. One with none comes back as it is. What comes out is text like
+// what went in: it is for whatever draws or reads text, never for HTML already made.
+export function inSight(text: string): string {
   return text.replace(HIDDEN, (run: string, at: number) => {
-    const before = String.fromCodePoint(
-      ...[...text.slice(Math.max(0, at - 2), at)].slice(-1).map((c) => c.codePointAt(0) as number),
-    )
-    return needed(run, before, text.slice(at + run.length, at + run.length + 2)) ? run : quote(written(run))
+    const before = [...text.slice(Math.max(0, at - 2), at)].at(-1) ?? ''
+    return needed(run, before, text.slice(at + run.length, at + run.length + 2)) ? run : written(run)
   })
 }
 
