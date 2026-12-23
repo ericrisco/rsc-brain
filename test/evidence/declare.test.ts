@@ -80,6 +80,59 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
   })
   after(async () => w.close())
 
+  // In a brain of their own: the others count on what the start context of this one shows.
+  describe('two at once, each saving what it had saved and declaring that of the other: both are saved', () => {
+    const both = async (type: string, first: string[], then: string[]) => {
+      const post = (key: string, body: Record<string, unknown>) =>
+        w.call(key, 'POST', '/v1/brains/jobs/entries', { type, ...body })
+      const got = new Set<string>()
+      for (let i = 0; i < 25; i++) {
+        const said = ['One', 'Another'].map((x) => ({
+          title: `${x} ${type} ${i}`,
+          content: `${x} thing ${i}.`,
+        }))
+        const made: string[] = []
+        for (const [n, key] of first.entries()) {
+          const r = await post(key, said[n] ?? {})
+          assert.equal(r.status, 201, r.text)
+          made.push((r.body.receipt as { entryId: string }).entryId)
+        }
+        for (const id of made)
+          for (const key of first) assert.equal((await w.call(key, 'GET', `/v1/entries/${id}`)).status, 200)
+        // Each is almost the same as the one it was, and locks it, and declares that of the other, which it locks too.
+        const saves = then.map((key, n) => post(key, { ...said[n], used: [made[1 - n]] }))
+        for (const r of await Promise.all(saves)) got.add(r.status < 300 ? 'saved' : `${r.status} ${r.text}`)
+      }
+      assert.deepEqual([...got], ['saved'])
+    }
+    let factory: { id: string; key: string }
+    const key = async (ref: string) => {
+      const r = await w.call(factory.key, 'POST', '/v1/keys/short', {
+        writeBrain: 'jobs',
+        ref,
+        ttlMinutes: 60,
+      })
+      return (r.body.key as { secret: string }).secret
+    }
+    before(async () => {
+      factory = await w.service('Jobs')
+      await w.call(cur.key, 'POST', '/v1/brains', { slug: 'jobs', purpose: 'Jobs.' })
+      for (const { id } of [con, factory]) await w.member('jobs', id, 'contributor')
+    })
+
+    it('the steps of two people', () => both('step', [cur.key, con.key], [cur.key, con.key]))
+
+    it('the steps of one job, by two of its keys', async () => {
+      const keys = [await key('run-1'), await key('run-1')]
+      await both('step', keys, keys)
+    })
+
+    it('the notes of two jobs, each saving that of the other again', async () => {
+      const [a, b] = [await key('run-2'), await key('run-3')]
+      await both('note', [a, b], [b, a])
+    })
+  })
+
   it('CA-C12: an id not shown in the session is rejected; the entry is saved; the rest counts', async () => {
     const sid = await open(con.key)
     assert.equal((await w.call(con.key, 'GET', `/v1/entries/${ids.a}`)).status, 200)
@@ -304,6 +357,36 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
       assert.equal(a.status, 201, a.text)
       assert.equal(b.status, 201, b.text)
     }
+  })
+
+  it('a step that says what it used does not wait for the same step of another run', async () => {
+    const step = { type: 'step', title: 'Built it', content: 'All green.' }
+    const other = await save(cur.key, step)
+    await w.db.query("UPDATE entries SET stamped_ref = 'run-1' WHERE id = $1", [other.entryId])
+    await w.call(con.key, 'GET', `/v1/entries/${ids.b}`)
+    let go = () => {}
+    const until = new Promise<void>((r) => {
+      go = r
+    })
+    let held = () => {}
+    const locked = new Promise<void>((r) => {
+      held = r
+    })
+    const holding = w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR UPDATE', [other.entryId])
+      held()
+      await until
+    })
+    await locked
+    const saved = save(con.key, { ...step, used: [ids.b] })
+    const first = await Promise.race([
+      saved.then(() => 'saved'),
+      new Promise((r) => setTimeout(() => r('waits'), 3000)),
+    ])
+    go()
+    await holding
+    assert.equal(first, 'saved')
+    assert.notEqual((await saved).entryId, other.entryId)
   })
 
   it('CA-C15: a retry with the same request key answers the same and adds no evidence; more than 100 ids: 400', async () => {

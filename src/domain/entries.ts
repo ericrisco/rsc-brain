@@ -307,10 +307,20 @@ type Writer = { onBehalfId: string | null }
 // Factory (run r_x, step 3) on behalf of Eric»); any other key speaks for nobody else.
 const agentWriter = (ctx: Ctx): Writer => ({ onBehalfId: ctx.who.credential.onBehalfId ?? null })
 
+// The job a key works for, stamped on what it writes. A step is only almost the same as another of its own job.
+const stampedRefOf = (who: Ctx['who']): string | null =>
+  who.credential.kind === 'short' ? who.credential.ref : null
+
 // Everything some saves and a declaration may lock, before the first of them: the locks every save of those texts takes
 // (they are taken again by write(), which is allowed), and then the items — what is declared, the entry of a topic, what
 // a text may be almost the same as — all together (lockItems). Answers the items that are there.
-async function lockAll(db: Db, brainId: string, saves: Prepared[], items: string[]): Promise<Set<string>> {
+async function lockAll(
+  db: Db,
+  who: Ctx['who'],
+  brainId: string,
+  saves: Prepared[],
+  items: string[],
+): Promise<Set<string>> {
   const texts = saves
     .filter((p) => p.topic || (p.type !== 'summary' && p.type !== 'correction'))
     .map((p) => ({ p, hash: nearHash(p.title, p.content) }))
@@ -323,8 +333,9 @@ async function lockAll(db: Db, brainId: string, saves: Prepared[], items: string
   for (const { p, hash } of texts) {
     for (const r of await db.query<{ id: string }>(
       `SELECT id FROM entries WHERE brain_id = $1 AND state = 'active'
-          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4))`,
-      [brainId, p.topic, p.type, hash],
+          AND ((topic IS NOT NULL AND topic = $2) OR (topic IS NULL AND type = $3 AND near_hash = $4
+                AND (type <> 'step' OR stamped_ref IS NOT DISTINCT FROM $5)))`,
+      [brainId, p.topic, p.type, hash, stampedRefOf(who)],
     ))
       ids.add(r.id)
   }
@@ -385,7 +396,7 @@ async function write(
   const sessionId = await sessionFor(db, c, brainId, o.sessionId)
   // The client writing, named now: it stays with the entry whatever uses this key later.
   const client = await clientNow(db, who)
-  const stampedRef = who.credential.kind === 'short' ? who.credential.ref : null
+  const stampedRef = stampedRefOf(who)
   const normHash = sha(normalize(`${p.title}\n${p.content}`))
   // The normalised key of «almost the same», on the redacted text (spec learning-memory B1, CA-B13).
   const near = nearHash(p.title, p.content)
@@ -402,7 +413,7 @@ async function write(
   // A declaration locks other items (spec learning-memory C4). Every row this write may lock — what it declares, its
   // topic's entry, what it may be almost the same as — is locked first, all together, in the order of their ids, so two
   // saves that declare each other's entries cannot wait on each other (review round 1, E7).
-  if (o.used?.length) await lockAll(db, brainId, [p], o.used)
+  if (o.used?.length) await lockAll(db, who, brainId, [p], o.used)
   const existingTopic = p.topic
     ? await (async () => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -1116,6 +1127,7 @@ export async function summarizeSession(
     const counts = input.used === undefined ? [] : await counted(db, sessionId)
     const there = await lockAll(
       db,
+      ctx.who,
       brain.id,
       lessons.flatMap((l) => (l.p ? [l.p] : [])),
       [...(input.used ?? []), ...(input.misleading ?? []).map((m) => m.id), ...counts.map((x) => x.id)],

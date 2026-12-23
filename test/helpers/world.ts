@@ -96,6 +96,8 @@ export async function world(
     exportDir?: string
     // The invitation mails a service may have sent in an hour (F1-PR2 review).
     serviceInvitesPerHour?: number
+    // How long a search waits for its turn (src/http/turns.ts).
+    searchWaitMs?: number
     // Companion mode (F1-PR11): installed by rsc-factory, waiting for its setup.
     companion?: CompanionConfig
     // The proxies believed (default: this machine, so tests can say what a proxy saw).
@@ -164,6 +166,7 @@ export async function world(
       ...(o.backups ? { backups: o.backups } : {}),
       ...(o.exportDir ? { exportDir: o.exportDir } : {}),
       ...(o.serviceInvitesPerHour ? { serviceInvitesPerHour: o.serviceInvitesPerHour } : {}),
+      ...(o.searchWaitMs ? { searchWaitMs: o.searchWaitMs } : {}),
       mailTransport: () => ({
         async send(m) {
           if (w.mailFails) throw new Error('connection refused by the test mail server')
