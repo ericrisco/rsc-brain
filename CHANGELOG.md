@@ -24,7 +24,7 @@ forward.
   sign makes another entry: `No, use it` is not `No use it`, nor `C#` `C++`. Its days start again, as those of the new
   save would, and the receipt says until when; a date set by hand moves only for its author or a curator, and the
   same text from anybody else is saved apart. Saving under its topic revises the text for anybody and leaves such a
-  date as it was; the receipt says until when.
+  date as it was, unless it has passed; the receipt says until when.
 - **Close in meaning is told, never merged.** With search by meaning on, a save that looks like an entry is saved all
   the same and its receipt names that entry (`similar`, `why: meaning`; a lesson of a close says it too): it may say
   the same or the opposite, so the agent relates them, corrects one or uses it.

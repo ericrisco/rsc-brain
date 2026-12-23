@@ -499,6 +499,20 @@ describe('the last review of tranche 2 (spec learning-memory)', { skip: skipPg, 
     assert.equal(boss.lapsesAt, at(7))
     const bossed = await put(cur.key, 'w2/dated', 'A curator again.')
     assert.equal(bossed.lapsesAt, at(30))
+    // A date that has passed says nothing of the new text: it lasts what she says, or what its type lasts, and is found.
+    const over = await put(con.key, 'w2/over', 'Frozen until Friday.', at(3))
+    w.advance(5 * DAY)
+    const ended = await put(ida.key, 'w2/over', 'The freeze is over.')
+    assert.deepEqual([ended.entryId, ended.lapsesAt], [over.entryId, at(30)])
+    const found = await w.call(ida.key, 'GET', '/v1/search?q=freeze+over&brains=fr&in=entries')
+    assert.deepEqual(
+      (found.body.items as { id: string }[]).map((x) => x.id),
+      [over.entryId],
+    )
+    const again = await put(con.key, 'w2/over2', 'Until noon.', at(1))
+    w.advance(DAY)
+    assert.equal((await put(ida.key, 'w2/over2', 'Until May.', at(50))).lapsesAt, at(50))
+    assert.equal((await read(again.entryId)).expiresAt, at(50))
     // The same request again answers the same.
     const retry = { type: 'note', title: 'Keyed', topic: 'w2/dated', content: 'Keyed.', requestKey: 'w2-k' }
     assert.deepEqual(await save(ida.key, retry), await save(ida.key, retry))
