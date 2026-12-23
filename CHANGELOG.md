@@ -11,9 +11,10 @@ forward.
   and then get `503 busy`. With 60 of the longest searches at once from one key, in a brain of 60 000 pages, another key
   waited 11 seconds for an ordinary search and now waits 0.1 to 0.3. Nothing changes for who sends four or fewer. A caller
   is a key, a person in the web over all the sessions, a connected app, or each person a service works for.
-- **A purge leaves alone what a page was called before it was merged into the purged one**, or that another page was called
-  at an address the purged one took later: the line of the log and the label of the activity lost the start of the name,
-  when it began as the purged text does.
+- **A purge leaves alone what another page was called** before it was merged into the purged one, or at an address the
+  purged one took later, when that page never had the purged words: the line of the log and the label of the activity lost
+  the start of the name, when it began as the purged text does. If it had them, they are cleaned as before, and now also
+  when it is the merged page that is purged.
 - **A purge of wiki text no longer reads again all that is left every 500 rows**: with 60 000 pages and 200 000 events it
   takes 2 seconds, and took 19.
 - **Deleting a large brain takes seconds, not minutes.** For every page that went, the database read whole tables looking for

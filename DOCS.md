@@ -505,8 +505,8 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
     proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
     page: from the second word that says something (`Maria Q`), or, at the end of the name, from the third letter of a
-    broken word (`Mar…`). What was said of a page before it was merged into this one is about that page, and keeps
-    its names.
+    broken word (`Mar…`). What was done to another page, before it was merged into this one or before this one took
+    its address, keeps its names if that page never had the words.
   - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
     guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
     and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. And

@@ -489,9 +489,9 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     w.advance(200_000)
     await write(slug, theirs, [pageOp('o/x', theirs)])
     w.advance(200_000)
-    // Proposed for that page while it was another one, with the words that will go: it has them, its name does not.
+    // Proposed for that page while it was another one.
     await propose(slug, `${theirs}, again`, [
-      { op: 'edit', address: 'o/x', baseRevision: 1, body: `Not that of ${text}.`, reason: 'R.' },
+      { op: 'edit', address: 'o/x', baseRevision: 1, body: 'Of somebody else.', reason: 'R.' },
     ])
     w.advance(200_000)
     await merge('o/x', 2, 2)
@@ -511,6 +511,68 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     ])
       assert.ok(now.includes(l), `${l}\n${now.join('\n')}`)
     assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
+  })
+
+  describe('what had the words at a page that was merged goes too, whenever it was said', () => {
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const cut = `${text.slice(0, 30)}…`
+    const merge = (
+      slug: string,
+      from: string,
+      baseRevision: number,
+      fromRevision: number,
+      body = 'Merged.',
+    ) => change(slug, { op: 'merge', address: 'p/a', from, baseRevision, fromRevision, body })
+    // Against a revision that is not the last: it stays waiting, and nothing of it is written.
+    const late = (slug: string) =>
+      propose(slug, cut, [
+        { op: 'edit', address: 'o/w', baseRevision: 1, body: `About ${text}.`, reason: 'R.' },
+      ])
+    const left = async (slug: string) => (await lines(slug)).filter((l) => /Contract/.test(l))
+
+    it('proposed between two merges', async () => {
+      const slug = await brain()
+      await create(slug, 'p/a', text)
+      await create(slug, 'o/w', 'The garden')
+      await merge(slug, 'o/w', 1, 1)
+      w.advance(200_000)
+      await late(slug)
+      w.advance(200_000)
+      await create(slug, 'o/x', 'The door')
+      await merge(slug, 'o/x', 2, 1)
+      assert.ok((await left(slug)).length > 0)
+      good(await purge(slug, 'p/a', [text]))
+      assert.deepEqual(await left(slug), [])
+    })
+
+    it('after a merge whose revision was purged', async () => {
+      const slug = await brain()
+      await create(slug, 'p/a', 'The flat')
+      await create(slug, 'o/w', 'The garden')
+      await merge(slug, 'o/w', 1, 1, 'Phone 600123123.')
+      w.advance(200_000)
+      await late(slug)
+      await change(slug, { op: 'edit', address: 'p/a', baseRevision: 2, title: text, body: 'Now this.' })
+      good(await purge(slug, 'p/a', ['600123123'], [2]))
+      good(await purge(slug, 'p/a', [text], [3]))
+      assert.deepEqual(await left(slug), [])
+    })
+
+    for (const first of ['p/a', 'o/w'])
+      it(`written and proposed before the merge, purging ${first}`, async () => {
+        const slug = await brain()
+        // The page it was merged into is the newer one.
+        await write(slug, cut, [pageOp('o/w', text)])
+        w.advance(200_000)
+        await create(slug, 'p/a', 'The flat')
+        await change(slug, { op: 'edit', address: 'o/w', baseRevision: 1, title: 'Old', body: 'x' })
+        await late(slug)
+        w.advance(200_000)
+        await merge(slug, 'o/w', 1, 2, `Of ${text}.`)
+        assert.ok((await left(slug)).length > 2)
+        good(await purge(slug, first, [text], [first === 'p/a' ? 2 : 1]))
+        assert.deepEqual(await left(slug), [])
+      })
   })
 
   it('what another page was called at an address the purged one took later is its own', async () => {
