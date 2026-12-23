@@ -18,6 +18,8 @@ import { lifetimesByBrain, notLapsed, notLapsedIn } from './lapse.ts'
 import { meaningMatches } from './meaning.ts'
 import {
   everything,
+  formsOf,
+  inBrains,
   type Needs,
   needsSql,
   type Ranking,
@@ -338,26 +340,21 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
       )
       const all = include.has('superseded')
       const first = new Map([...ranking].map(([k, by]) => [k, all ? everything(by) : readFirst(by)]))
-      const passes = (of: (kind: Table, by: Ranking) => Pass | null) =>
-        new Map([...ranking].flatMap(([k, by]) => (of(k, by) === null ? [] : [[k, of(k, by) as Pass]])))
-      const found = await gather(
-        db,
-        ranking,
-        false,
-        passes((k) => ({ read: first.get(k) as Read })),
-      )
-      const reach = (kind: Table, by: Ranking, lift: number) =>
-        reaching(by, leastToGo(kind, found, want, lift))
+      const found = await gather(db, ranking, false, new Map([...first].map(([k, read]) => [k, { read }])))
       if (!all && query.phrases.length === 0) {
-        const rest = passes((k, by) => {
-          const read = reach(k, by, k === 'pages' ? CURRENT_LIFT : 1)
-          return read && { read, not: first.get(k) as Read }
-        })
+        const rest = new Map<Table, Pass>()
+        for (const [kind, by] of ranking) {
+          const read = reaching(by, leastToGo(kind, found, want, kind === 'pages' ? CURRENT_LIFT : 1))
+          if (read) rest.set(kind, { read, not: first.get(kind) as Read })
+        }
         found.push(...(await gather(db, ranking, false, rest)))
       }
       if (told) {
         // With none that its words take so far, those that are close in meaning are still looked for.
-        const rest = passes((k, by) => ({ read: reach(k, by, 1) ?? { any: [], top: [] } }))
+        const none: Read = { any: [], top: [] }
+        const rest = new Map(
+          [...ranking].map(([k, by]) => [k, { read: reaching(by, leastToGo(k, found, want, 1)) ?? none }]),
+        )
         out.push(...(await gather(db, ranking, true, rest)))
       }
       return found
@@ -614,7 +611,7 @@ function textConditions(
       ? `(${col} @@ brain_may(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[]) AND (${matching(q.anyWords)}) IS TRUE)`
       : ranked === 'bm25' || !o.read
         ? matching(q.anyWords)
-        : needsSql(col, o.read, o.not, p)
+        : needsSql(col, ranked, o.read, o.not, p)
   let rank: string
   let bm: string | undefined
   if (ranked === 'bm25') {
@@ -683,7 +680,8 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const { r, targets, include, empty, prefix, want, near } = o
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
-  const conditions = [`e.brain_id = ANY(${scope})`, "e.state <> 'purged'"]
+  const by = o.ranked === 'bm25' ? null : o.ranked
+  const conditions = [inBrains(`e.brain_id = ANY(${scope})`, by), "e.state <> 'purged'"]
   const curatorOf = targets.filter((t) => t.curator).map((t) => t.id)
   conditions.push(
     include.has('forgotten') && !o.leftOut
@@ -763,7 +761,8 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     ? (['superseded', 'stale'] as const).filter((s) => !include.has(s))
     : pageStatuses(include)
   if (statuses.length === 0) return []
-  const conditions = [`p.brain_id = ANY(${scope})`, `p.status = ANY(${p(statuses)}::text[])`]
+  const by = o.ranked === 'bm25' ? null : o.ranked
+  const conditions = [inBrains(`p.brain_id = ANY(${scope})`, by), `p.status = ANY(${p(statuses)}::text[])`]
   if (r.types?.length) conditions.push(`p.type = ANY(${p(r.types)}::text[])`)
   if (r.tags?.length) conditions.push(`p.tags @> ${p(r.tags)}::text[]`)
   if (prefix !== undefined) {
@@ -880,6 +879,17 @@ const headline = (text: string, tsq: string) => {
                    ${tsq} AS q OFFSET 0) w)`
 }
 
+// What is asked for, as one query (brain_query), worked out once and not each time a question with it is planned.
+async function askedAs(db: Db, q: ParsedQuery): Promise<string | null> {
+  if (q.phrases.length === 0)
+    return [...(await formsOf(db, q.anyWords)).values()].flatMap((f) => f.any ?? []).join(' | ') || null
+  const row = await db.one<{ q: string | null }>(
+    "SELECT brain_query($1::text[], $2::text[], '{}'::text[])::text AS q",
+    [q.anyWords, q.phrases],
+  )
+  return row?.q ?? null
+}
+
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so
 // the costly part runs on ten rows, not on every candidate.
 async function describe(
@@ -892,7 +902,7 @@ async function describe(
   const entryIds = slice.filter((c) => c.kind === 'entry').map((c) => c.id)
   const pageIds = slice.filter((c) => c.kind === 'page').map((c) => c.id)
   const { params, p } = paramList()
-  const tsq = empty ? '' : `brain_query(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[], '{}'::text[])`
+  const tsq = empty ? '' : `${p(await askedAs(db, q))}::tsquery`
   const ids = p(entryIds)
   const pids = p(pageIds)
   const at = p(now)

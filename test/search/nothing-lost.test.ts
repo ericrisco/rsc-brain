@@ -2,11 +2,14 @@
 // word, and what it answers is, all the same, what ranking every row would answer.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import type { Db } from '../../src/db/db.ts'
 import type { Ctx } from '../../src/domain/context.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import {
   cut,
   everything,
+  type Forms,
+  formsOf,
   needsSql,
   type Ranking,
   rankingOf,
@@ -37,14 +40,14 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         params,
       )
     }
-    const all = await query((p) => needsSql('p.search', everything(r), undefined, p))
+    const all = await query((p) => needsSql('p.search', r, everything(r), undefined, p))
     let out = 0
     for (const at of new Set([0, 9, all.length >> 1, all.length - 1])) {
       const need = all[at]?.s
       if (need === undefined) continue
       const read = reaching(r, need)
       assert.ok(read, `${what}: some row scores ${need}`)
-      const has = new Set((await query((p) => needsSql('p.search', read, undefined, p))).map((x) => x.id))
+      const has = new Set((await query((p) => needsSql('p.search', r, read, undefined, p))).map((x) => x.id))
       const lost = all.filter((x) => x.s >= need && !has.has(x.id))
       assert.deepEqual(lost, [], `${what}: with ${need}, needs ${JSON.stringify(read)}`)
       out += all.length - has.size
@@ -281,6 +284,63 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     } finally {
       cut.rows = was
     }
+  })
+
+  it('a word is asked for as the database reads it', async () => {
+    const words = [
+      'sanción',
+      'sanciones',
+      '30',
+      '30a',
+      '7',
+      '18/2026',
+      'v0.9.0',
+      '-20',
+      "d'aigua",
+      'covid19',
+      'l·l',
+      '!!',
+    ]
+    const forms = await formsOf(w.db, words)
+    const rows = await w.db.query(
+      `SELECT w, brain_word(w)::text AS any, brain_word(w, false)::text AS exact, brain_other(w)::text AS other,
+              brain_any('{}', ARRAY[w])::text AS top FROM unnest($1::text[]) w`,
+      [words],
+    )
+    // The same forms, in whatever order.
+    const sorted = (q: unknown) => (q === null ? null : String(q).split(' | ').sort())
+    for (const { w: word, ...is } of rows)
+      for (const [which, q] of Object.entries(is))
+        assert.deepEqual(
+          sorted(forms.get(String(word))?.[which as keyof Forms] ?? null),
+          sorted(q),
+          `${word}: ${which}`,
+        )
+    assert.ok(rows.some((x) => x.other !== null) && rows.some((x) => x.any === null))
+  })
+
+  it('a large brain is not read whole: only what may go among the results', async () => {
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const many = String((await w.db.one("SELECT id FROM brains WHERE slug = 'many'"))?.id)
+    // Every page says one of these, and 11 000 say the four.
+    const q = 'contract supplier payment deadline note'
+    const read = (of: (db: Db) => Promise<unknown>) =>
+      w.db.tx(async (db) => {
+        const n = async () =>
+          Number(
+            (
+              await db.one(
+                "SELECT seq_tup_read + idx_tup_fetch AS n FROM pg_stat_xact_user_tables WHERE relname = 'pages'",
+              )
+            )?.n,
+          )
+        const was = await n()
+        await of(db)
+        return (await n()) - was
+      })
+    const counting = await read((db) => rankingOf(db, ['pages'], [many], searchWords(q), q))
+    const all = await read((db) => search({ ...ctx, db }, { q, brains: ['many'] }))
+    assert.ok(all - counting < 2000, `${all - counting} pages read, besides counting`)
   })
 
   it('a search of many words is ranked by the rarest; the others still find', async () => {
