@@ -3100,6 +3100,27 @@ const english = {
     } as Record<string, string>,
   },
 
+  // The version, at the foot of the side bar and on its own screen.
+  version: {
+    title: 'Version',
+    is: (v: string) => `Version ${v}`,
+    isOut: (v: string) => `${v} is out`,
+    youHave: (v: string) => `Now on ${v}`,
+    reload: 'Reload the page',
+    updatedTo: (v: string) => `Updated to ${v}`,
+    movedLead: (v: string) =>
+      `rsc-brain was updated to ${v} while this page was open. Reload it to use the new version.`,
+    unknown: 'This server does not say which version runs.',
+    whoUpdates: (names: string[]) => `An administrator updates it: ${names.join(', ')}.`,
+    anAdmin: 'An administrator updates it.',
+    onTitle: 'Update with a button',
+    onLead:
+      'Run this once on the server, where the launcher is. From then on, an administrator updates from this page with a button.',
+    onServer: 'On the server',
+    onRisk:
+      'It starts a container that controls Docker on that server. The command explains what that means and asks before it turns anything on.',
+  },
+
   // One screen with the words of rsc-brain (e2e Alex F41).
   words: {
     title: 'What the words mean',

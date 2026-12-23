@@ -104,6 +104,18 @@ describe('updating from the web: the request and the screen (rsc-updates B3)', {
     await rm(tmp, { recursive: true, force: true })
   })
 
+  it('a newer version is told to everyone signed in to the web (GET /v1/me), without its notes; a key learns nothing', async () => {
+    for (const who of [adaWeb, ritaWeb]) {
+      const me = await w.callWeb(who, 'GET', '/v1/me')
+      const version = (me.body.installation as { version: Record<string, unknown> }).version
+      assert.equal(version.latest, NEWER)
+      assert.equal(version.newer, true)
+      assert.deepEqual(Object.keys(version).sort(), ['checkedAt', 'installed', 'latest', 'newer'])
+    }
+    const key = await w.call(ada.key, 'GET', '/v1/me')
+    assert.equal('version' in (key.body.installation as object), false)
+  })
+
   it('only an administrator in the web: a member 403, a key, a service, a token and an app 403 web_only; no mark', async () => {
     await clean()
     await updaterSays()

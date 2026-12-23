@@ -1397,8 +1397,14 @@ const HAND: Record<string, Op> = {
             s('A name.'),
             'The administrators to ask about the installation (up to 5); only for a web session.',
           ),
+          version: obj({
+            installed: s('The version that runs, such as v1.2.0. This part is only for a web session.'),
+            latest: nul(s('The newest published version, when it is known.')),
+            newer: b('The newest published version is newer than the one that runs.'),
+            checkedAt: nul(s('When the repository last said what is published.')),
+          }),
         },
-        ['admins'],
+        ['admins', 'version'],
       ),
       key: obj({
         id: s('Credential id.'),

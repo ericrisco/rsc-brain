@@ -526,6 +526,16 @@ export const ROWS: Row[] = [
     much: { na: 'a fixed list of a dozen words: nothing to page' },
   },
   {
+    name: 'the version',
+    path: '/version',
+    route: '/version',
+    key: 'admin-system',
+    ready: heading('Version'),
+    empty: { na: 'one version always runs' },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'one version, and the notes of the next in a box that scrolls' },
+  },
+  {
     name: 'sign in',
     path: '/sign-in',
     route: '/sign-in',

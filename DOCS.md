@@ -190,9 +190,15 @@ automatic patch, Actions also fast-forwards `main` to the versioned commit while
 is still the tip. Concurrent merges keep their own versions. Existing installations discover
 a release on their next update check. Each administrator chooses when to apply it.
 
-### Updating from the web (off until you turn it on)
+### Which version runs, and updating from the web
 
-By default only the terminal updates. To let an administrator do it from the web:
+The foot of the side bar says which version runs, on every screen, to everyone signed in. When a newer one is published it
+says so there. It opens **Version**: what changes, and for an administrator the button **Update to vX.Y.Z**; anyone else reads
+who the administrators are. `GET /v1/me` carries the same for a web session (`installation.version`), never for a key.
+
+The button needs the updater. `install` asks whether to turn it on, after saying what it means: Enter is yes. With `--yes` it
+stays off unless you pass `--web-updates` (`--no-web-updates` answers no without asking). If it cannot be turned on, the
+installation stands and says how to try again. In an installation you already have, turn it on once:
 
 ```sh
 sh rsc-brain.sh web-updates enable [--repo-token-file F | --repo-key F]   # then: status, disable

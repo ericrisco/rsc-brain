@@ -2088,7 +2088,14 @@
     "It is kept. Undo puts each page back as it was before this change.": "Está conservado. Deshacer devuelve cada página a como estaba antes de este cambio.",
     "Go to the decision": "Ir a la decisión",
     "Press Enter to approve all of it.": "Pulsa Intro para aprobarla entera.",
-    "Open now": "Abierta"
+    "Open now": "Abierta",
+    "Reload the page": "Recargar la página",
+    "This server does not say which version runs.": "Este servidor no dice qué versión funciona.",
+    "An administrator updates it.": "La actualiza una persona administradora.",
+    "Update with a button": "Actualizar con un botón",
+    "Run this once on the server, where the launcher is. From then on, an administrator updates from this page with a button.": "Ejecuta esto una vez en el servidor, donde está el lanzador. Desde entonces, quien administra actualiza desde esta página con un botón.",
+    "On the server": "En el servidor",
+    "It starts a container that controls Docker on that server. The command explains what that means and asks before it turns anything on.": "Arranca un contenedor que controla Docker en ese servidor. El comando explica qué significa y pregunta antes de encender nada."
   },
   "functions": {
     "shell.yourRole": {
@@ -7818,6 +7825,60 @@
         {
           "from": "⟦a0⟧ of them are not in the rows shown",
           "to": "⟦a0⟧ de ellos no están en las filas a la vista"
+        }
+      ]
+    },
+    "version.is": {
+      "args": ["v"],
+      "entries": [
+        {
+          "from": "Version ⟦a0⟧",
+          "to": "Versión ⟦a0⟧"
+        }
+      ]
+    },
+    "version.isOut": {
+      "args": ["v"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is out",
+          "to": "Ha salido la ⟦a0⟧"
+        }
+      ]
+    },
+    "version.youHave": {
+      "args": ["v"],
+      "entries": [
+        {
+          "from": "Now on ⟦a0⟧",
+          "to": "Ahora en la ⟦a0⟧"
+        }
+      ]
+    },
+    "version.updatedTo": {
+      "args": ["v"],
+      "entries": [
+        {
+          "from": "Updated to ⟦a0⟧",
+          "to": "Actualizada a la ⟦a0⟧"
+        }
+      ]
+    },
+    "version.movedLead": {
+      "args": ["v"],
+      "entries": [
+        {
+          "from": "rsc-brain was updated to ⟦a0⟧ while this page was open. Reload it to use the new version.",
+          "to": "rsc-brain se ha actualizado a la ⟦a0⟧ con esta página abierta. Recárgala para usar la versión nueva."
+        }
+      ]
+    },
+    "version.whoUpdates": {
+      "args": ["names"],
+      "entries": [
+        {
+          "from": "An administrator updates it: ⟦a5⟧.",
+          "to": "La actualiza una persona administradora: ⟦a5⟧."
         }
       ]
     }

@@ -38,6 +38,7 @@ export function whereOf(path: string, brain: BrainNav | null): Crumb[] {
   if (path === '/people') return [{ label: s.people }]
   if (path.startsWith('/admin')) return [{ label: s.admin }]
   if (path === '/profile') return [{ label: s.profile }]
+  if (path === '/version') return [{ label: T.version.title }]
   if (path === '/connect') return [{ label: s.connect }]
   return []
 }

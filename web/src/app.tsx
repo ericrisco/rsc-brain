@@ -36,6 +36,7 @@ import { ReviewList } from './screens/review/ReviewLater.tsx'
 import { BrainSettings } from './screens/Settings.tsx'
 import { Setup } from './screens/Setup.tsx'
 import { SignIn } from './screens/SignIn.tsx'
+import { VersionPage } from './screens/Version.tsx'
 import { Words } from './screens/Words.tsx'
 import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
@@ -263,6 +264,7 @@ function SignedIn() {
           <Route path="/profile/tokens" component={Profile} />
           <Route path="/connect" component={Connect} />
           <Route path="/words" component={Words} />
+          <Route path="/version" component={VersionPage} />
           <Route default component={NotFound} />
         </Router>
       )}

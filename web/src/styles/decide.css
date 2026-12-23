@@ -778,6 +778,22 @@ p.touched {
   margin-bottom: var(--space-4);
 }
 
+/* The version, on its own screen: the button, then what changes. */
+main .release > .update .actions,
+.version-on .cmd-block + .meta {
+  margin-top: var(--space-4);
+}
+
+.release > .part-title:not(:first-child) {
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-2);
+}
+
+.version-on,
+.version-moved {
+  margin-top: var(--space-6);
+}
+
 section + section:has(> .section-title) {
   margin-top: var(--space-8);
 }

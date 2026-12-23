@@ -8,6 +8,11 @@ forward.
 
 The web, where people decide.
 
+- **The version is always in sight, and a new one is one button away.** The foot of the side bar says which version runs, on
+  every screen and to everyone; when a newer one is published it says so there, and leads to what changes and, for an
+  administrator, to the button that installs it. The installer now asks whether you want that button (yes unless you say no),
+  after saying what it needs: a container that controls Docker. Already installed? The page gives the one command:
+  `sh rsc-brain.sh web-updates enable`. A page left open during an update offers to reload.
 - **A change of many pages is read part by part.** It opens with what it did («40 new pages · 10 pages edited»), an index
   with how many lines came and went in each part, and the decision always at the foot of the screen. Long parts start
   folded, a new page reads as the page it will be (or as it was written, one click away), and what you looked at is

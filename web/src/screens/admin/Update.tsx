@@ -157,7 +157,16 @@ function Refused({ why }: { why: string }) {
 
 // What goes under the line that says which version runs: the button, the progress, the failure, or the way to
 // rsc-factory. `reload` asks the system again; the part follows an update until it ends.
-export function UpdatePart({ view, reload }: { view: UpdateView; reload: () => void }) {
+export function UpdatePart({
+  view,
+  reload,
+  main = false,
+}: {
+  view: UpdateView
+  reload: () => void
+  // The one thing to do on its page.
+  main?: boolean
+}) {
   const said = useSaid()
   const [asking, setAsking] = useState<{ retry: boolean; to: string } | null>(null)
   // Asked from here, and the page keeps checking until the updater has been seen to take it and finish.
@@ -169,6 +178,8 @@ export function UpdatePart({ view, reload }: { view: UpdateView; reload: () => v
     else if (seen.current) {
       seen.current = false
       setFollowing(false)
+      // The side bar says which version runs: it changed.
+      void me().reload()
     }
   }, [view.kind])
   useEffect(() => {
@@ -222,7 +233,7 @@ export function UpdatePart({ view, reload }: { view: UpdateView; reload: () => v
       {view.kind === 'available' ? (
         <div class="actions">
           <Button
-            kind="secondary"
+            kind={main ? 'primary' : 'secondary'}
             blocked={blocked()}
             onClick={() => setAsking({ retry: false, to: view.to })}
           >

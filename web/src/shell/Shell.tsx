@@ -20,6 +20,7 @@ import { MaintenanceStrip } from './Maintenance.tsx'
 import { BrainLinks, type BrainNav, Rail } from './Rail.tsx'
 import { SearchDialog } from './SearchDialog.tsx'
 import { TopBar } from './TopBar.tsx'
+import { VersionLink } from './Version.tsx'
 
 export type { BrainNav } from './Rail.tsx'
 
@@ -149,6 +150,7 @@ export function Shell({
       >
         {brain ? <p class="meta">{T.shell.yourRole(brain.role)}</p> : null}
         <BrainLinks brain={brain ?? null} me={me} />
+        <VersionLink me={me} />
       </Dialog>
       {/* Keyed: the brain's menu appearing above them must not remount an open dialog. */}
       <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={me.account.canInvite} />

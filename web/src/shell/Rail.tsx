@@ -19,6 +19,7 @@ import { usePopover } from '../ui/usePopover.ts'
 import { createOpen } from './dialogs.ts'
 import { helpOpen, searchOpen } from './keys.ts'
 import { useSignOut } from './signOut.ts'
+import { useVersionWatch, VersionLink } from './Version.tsx'
 
 export type BrainNav = { slug: string; name: string; role: string }
 
@@ -432,6 +433,7 @@ export function Rail({
   const open = rail.value === 'open'
   const tips = useTips()
   useTabletRail(path, open)
+  useVersionWatch()
   return (
     <header
       class="rail"
@@ -502,6 +504,7 @@ export function Rail({
           <Icon name="panel" />
           <span class="rail-label">{open ? T.shell.foldRailShort : T.shell.expandRailShort}</span>
         </button>
+        <VersionLink me={me} />
       </div>
     </header>
   )

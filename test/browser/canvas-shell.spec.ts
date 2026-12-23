@@ -301,7 +301,8 @@ test('on a tablet the open rail is for the moment: not remembered, closed by a m
   // Review A2: Tab out of the open rail (its last stop is the button that folds it) folds it.
   await expand.click()
   await expect.poll(() => railWidth(page)).toBeCloseTo(228, 0)
-  await page.getByRole('button', { name: 'Collapse the side bar' }).focus()
+  // The last stop of the rail is the version.
+  await page.getByRole('link', { name: 'Version v0.1.0' }).focus()
   await page.keyboard.press('Tab')
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('#rail')))).toBe(false)
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)

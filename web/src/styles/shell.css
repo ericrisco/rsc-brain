@@ -318,6 +318,41 @@ body {
   font: 600 var(--fs-small) / 1 var(--font-sans);
 }
 
+/* The version at the foot. A newer one, or a page older than the server, says so in two lines and with a dot. */
+.rail-version {
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-version .two {
+  display: grid;
+  line-height: 1.3;
+}
+
+.rail-version.news {
+  min-height: 44px;
+}
+
+.rail-version .version-first,
+.rail-version .version-second {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-version .version-first {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rail-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .account {
   position: relative;
 }
@@ -527,6 +562,20 @@ body {
     line-height: 16px;
   }
 
+  .frame[data-rail="folded"] .rail .rail-dot {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+  }
+
+  .frame[data-rail="folded"] .rail .rail-version.news {
+    min-height: var(--control-height);
+  }
+
+  .frame[data-rail="folded"] .rail .rail-version:is(:hover, :focus-visible) .version-first {
+    color: inherit;
+  }
+
   /* The name as a tooltip, on hover or keyboard focus; Esc hides it until the next item. It is the same
      element that names the control, so it stays while the pointer is over it (WCAG 1.4.13). */
   .frame[data-rail="folded"]
@@ -560,6 +609,11 @@ body {
   .frame[data-rail="folded"] .rail .switcher-button:is(:hover, :focus-visible) .brain-name,
   .frame[data-rail="folded"] .rail .switcher-button:is(:hover, :focus-visible) .brain-role {
     color: inherit;
+  }
+
+  /* Two lines in a tooltip: cut to fit, they would leave it with no width at all. */
+  .frame[data-rail="folded"] .rail .rail-item:is(:hover, :focus-visible) > .rail-label > span:not(.sr-only) {
+    overflow: visible;
   }
 
   /* The tooltip's bridge: the gap between the icon and its name keeps the hover. */
@@ -668,6 +722,7 @@ body {
   .rail .switcher,
   .rail .rail-toggle,
   .rail .rail-help,
+  .rail .rail-version,
   .rail .rail-foot > a.rail-item:not(.to-review) {
     display: none;
   }

@@ -24,6 +24,7 @@ import {
   logoAnswer,
   MAINTENANCE_REFUSAL,
   underMaintenance,
+  versionOf,
 } from './admin.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
@@ -1011,6 +1012,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
                 name: s.name,
                 factoryUrl: s.factoryUrl,
                 admins: s.accounts.filter((a) => a.isAdmin && !a.removed).map((a) => a.name),
+                version: versionOf(s),
               },
             },
           }

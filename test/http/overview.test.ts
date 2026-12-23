@@ -6,6 +6,7 @@
 // that does not exist.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { VERSION } from '../../src/core/version.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -67,6 +68,17 @@ describe('home and overview (G5, G7, G8)', { skip: skipPg }, () => {
       assert.deepEqual(r.body.installation, { name: 'Test', factoryUrl: null })
       const web = await w.callWeb(ericWeb, 'GET', '/v1/me')
       assert.deepEqual((web.body.installation as Json).admins, ['Eric'])
+      // Nor which version runs (above); whoever is signed in to the web does, a member too, and nothing of why a check
+      // failed or of the notes, which are the administration's.
+      for (const who of [ericWeb, anaWeb]) {
+        const me = await w.callWeb(who, 'GET', '/v1/me')
+        assert.deepEqual((me.body.installation as Json).version, {
+          installed: `v${VERSION}`,
+          latest: null,
+          newer: false,
+          checkedAt: null,
+        })
+      }
     })
 
     it('in the web, the administration may invite; a person without the rights may not', async () => {
