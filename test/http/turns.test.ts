@@ -106,6 +106,22 @@ describe('the searches one caller runs at once', () => {
     assert.deepEqual(j.started, ['1', '3'])
   })
 
+  it('unless told otherwise, one waits as long as for a connection: 20 seconds', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const j = jobs(searchTurns({ atOnce: 1 }))
+    void j.ask('a', '1')
+    let said: unknown
+    void j.ask('a', '2').catch((e) => {
+      said = e
+    })
+    t.mock.timers.tick(19_999)
+    await soon()
+    assert.equal(said, undefined)
+    t.mock.timers.tick(1)
+    await soon()
+    assert.ok(isBusy(said), String(said))
+  })
+
   it('a client that goes away while it waits leaves the line; the next one takes the turn', async () => {
     const j = jobs(searchTurns({ atOnce: 1 }))
     void j.ask('a', '1')
@@ -193,5 +209,10 @@ describe('who counts as the same caller', () => {
     assert.notEqual(short('k1', 'ana'), short('k3', 'joan'))
     assert.equal(short('k4', null), who('svc', { id: 'main', kind: 'main' }))
     assert.notEqual(short('k1', 'ana'), who('svc', { id: 'main', kind: 'main' }))
+    // Two services that work for the same person are two.
+    assert.notEqual(
+      short('k1', 'ana'),
+      who('svc2', { id: 'k9', kind: 'short', parentId: 'main2', onBehalfId: 'ana' }),
+    )
   })
 })

@@ -597,6 +597,136 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
   })
 
+  it('a page that had an address, left it to another one and took it back: what the other was called is its own', async () => {
+    const slug = await brain()
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    const undo = async (id: string) =>
+      good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'No.' }))
+    const move = (address: string, to: string, baseRevision: number) =>
+      write(slug, `${text.slice(0, 30)}…`, [{ op: 'move', address, to, baseRevision, reason: 'R.' }])
+    await write(slug, 'New', [pageOp('p/a', text)])
+    await undo((await move('p/a', 'o/x', 1)).undo)
+    w.advance(200_000)
+    await undo((await write(slug, theirs, [pageOp('o/x', theirs)])).undo)
+    w.advance(200_000)
+    const { address, revision } = (await w.db.one(
+      'SELECT p.address, p.revision FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.title = $2',
+      [slug, text],
+    )) as { address: string; revision: number }
+    await move(address, 'o/x', revision)
+    // Two pages have had that one: it goes on to another, by which it is purged.
+    await move('o/x', 'o/y', revision + 1)
+    good(await purge(slug, 'o/y', [text]))
+    const now = await lines(slug)
+    assert.ok(now.includes(`log Written directly by "main": ${theirs}`), now.join('\n'))
+    assert.ok(now.includes(`wiki.changed Written directly by "main": ${theirs}`), now.join('\n'))
+    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes('Joan Mas')).length, 0, now.join('\n'))
+  })
+
+  it('nothing of another brain goes, with a page at the same address and the same words proposed for it', async () => {
+    const [slug, other] = [await brain(), await brain()]
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    await write(slug, 'New', [pageOp('p/a', text)])
+    await write(other, theirs, [pageOp('p/a', theirs, `Not that of ${text}.`)])
+    await propose(other, `${theirs}, again`, [
+      { op: 'edit', address: 'p/a', baseRevision: 1, body: `Nor of ${text}.`, reason: 'R.' },
+    ])
+    // A line that no change stands for, as those from before v0.8, too.
+    await w.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, kind, summary, pages, actor_id)
+         SELECT 'log_older', brain_id, at, kind, $2, pages, actor_id FROM wiki_log
+          WHERE brain_id = (SELECT id FROM brains WHERE slug = $1) AND 'p/a' = ANY(pages) LIMIT 1`,
+      [other, `Older: ${theirs}`],
+    )
+    const was = await lines(other)
+    assert.ok(was.some((l) => l.includes(`Older: ${theirs}`)))
+    assert.ok(was.filter((l) => l.includes(theirs)).length > 4)
+    good(await purge(slug, 'p/a', [text]))
+    assert.deepEqual(await lines(other), was)
+  })
+
+  // The scrub reads 500 rows at a time.
+  it('more rows than it reads at a time: none is left in any table', async () => {
+    const slug = await brain()
+    await create(slug, 'p/a', NAME)
+    const { id } = (await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug])) as { id: string }
+    const one = (await w.db.one("SELECT id FROM pages WHERE brain_id = $1 AND address = 'p/a'", [id]))?.id
+    const by = (await w.db.one('SELECT author_id FROM page_revisions WHERE page_id = $1', [one]))?.author_id
+    const [many, said] = [1203, `Of ${NAME}.`]
+    const page =
+      '(id, brain_id, address, type, title, summary, body, status, revision, created_at, updated_at)'
+    const history =
+      '(page_id, revision, address, type, title, summary, body, tags, status, kind, author_id, credential_id, created_at, reason)'
+    for (const [sql, ...values] of [
+      [
+        `WITH p AS (INSERT INTO pages ${page} SELECT 'pg_' || $1 || i, $1, 'many/n' || i, 'topic', 'T', '', $3, 'current', 1, now(), now()
+             FROM generate_series(1, $2::int) i RETURNING *)
+         INSERT INTO page_revisions ${history}
+           SELECT id, 1, address, type, title, summary, body, tags, status, 'import', $4, 'crd', now(), NULL FROM p`,
+        id,
+        many,
+        said,
+        by,
+      ],
+      // Many revisions of one page, and many operations of one proposal: its rows are in two readings or more.
+      [
+        `INSERT INTO page_revisions ${history}
+           SELECT 'pg_' || $1 || 1, i + 1, 'many/n1', 'topic', 'T', '', 'B.', '{}', 'current', 'import', $4, 'crd', now(), $3
+             FROM generate_series(1, $2::int) i`,
+        id,
+        many,
+        said,
+        by,
+      ],
+      [
+        `INSERT INTO wiki_log (id, brain_id, at, kind, summary, pages, actor_id)
+           SELECT 'log_' || $1 || i, $1, now(), k.kind, $3, '{}', $4 FROM generate_series(1, $2::int) i, (SELECT kind FROM wiki_log LIMIT 1) k`,
+        id,
+        many,
+        said,
+        by,
+      ],
+      [
+        "INSERT INTO events (at, brain_id, kind, target_id, label) SELECT now(), $1, 'entry.saved', 'ent_' || i, $3 FROM generate_series(1, $2::int) i",
+        id,
+        many,
+        said,
+      ],
+      [
+        "INSERT INTO trail (at, brain_id, account_id, credential_id, kind, query) SELECT now(), $1, 'acc', 'crd', 'search', $3 FROM generate_series(1, $2::int) i",
+        id,
+        many,
+        said,
+      ],
+    ] as [string, ...unknown[]][])
+      await w.db.query(sql, values)
+    const p = await propose(slug, 'Many', [pageOp('p/z', 'Many')])
+    await w.db.query(
+      `INSERT INTO proposal_ops SELECT (jsonb_populate_record(o, jsonb_build_object('idx', o.idx + i, 'op', o.op || jsonb_build_object('body', $2::text)))).*
+         FROM proposal_ops o, generate_series(1, $3::int) i WHERE o.proposal_id = $1 AND o.idx = 0`,
+      [p.proposal.id, said, many],
+    )
+    good(await purge(slug, 'p/a', [NAME]))
+    for (const [table, column] of [
+      ['pages', 'body'],
+      ['page_revisions', 'body'],
+      ['page_revisions', 'reason'],
+      ['proposal_ops', 'op::text'],
+      ['wiki_log', 'summary'],
+      ['events', 'label'],
+      ['trail', 'query'],
+    ]) {
+      const n = async (like: string) =>
+        Number(
+          (await w.db.one(`SELECT count(*) AS n FROM ${table} WHERE ${column} LIKE $1`, [`%${like}%`]))?.n,
+        )
+      assert.equal(await n(said), 0, `${table}.${column}`)
+      assert.ok((await n('Of [purged].')) >= many, `${table}.${column}`)
+    }
+  })
+
   describe('the labels that do not say what they are of, and those of others', () => {
     const text = 'Contract of the flat of Joan Ferrer Vidal'
     const theirs = 'Contract of the flat of Joan Mas'

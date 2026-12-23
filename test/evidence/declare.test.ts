@@ -80,6 +80,25 @@ describe('declaring use when saving (spec learning-memory C4)', { skip: skipPg }
   })
   after(async () => w.close())
 
+  it('two people who save the steps of one job at once, each declaring the step of the other: both are saved', async () => {
+    const got: string[] = []
+    for (let i = 0; i < 25; i++) {
+      const x = { type: 'step', title: `Step X ${i}`, content: `One thing ${i}.` }
+      const y = { type: 'step', title: `Step Y ${i}`, content: `Another thing ${i}.` }
+      const [a, b] = [(await save(cur.key, x)).entryId, (await save(con.key, y)).entryId]
+      for (const id of [a, b])
+        for (const { key } of [cur, con])
+          assert.equal((await w.call(key, 'GET', `/v1/entries/${id}`)).status, 200)
+      // Each is almost the same as the one it was, and locks it, and declares that of the other, which it locks too.
+      for (const r of await Promise.all([
+        w.call(cur.key, 'POST', '/v1/brains/dc/entries', { ...x, used: [b] }),
+        w.call(con.key, 'POST', '/v1/brains/dc/entries', { ...y, used: [a] }),
+      ]))
+        got.push(r.status < 300 ? 'saved' : `${r.status} ${r.body.error?.code}`)
+    }
+    assert.deepEqual([...new Set(got)], ['saved'])
+  })
+
   it('CA-C12: an id not shown in the session is rejected; the entry is saved; the rest counts', async () => {
     const sid = await open(con.key)
     assert.equal((await w.call(con.key, 'GET', `/v1/entries/${ids.a}`)).status, 200)

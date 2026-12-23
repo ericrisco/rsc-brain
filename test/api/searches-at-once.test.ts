@@ -8,7 +8,8 @@ import { MODERN } from '../../src/mcp/server.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
-const WAIT_MS = 1500
+// Long enough for a busy machine; one test waits for all of it.
+const WAIT_MS = 4000
 
 describe('searches at once', { skip: skipPg }, () => {
   let w: World
@@ -63,11 +64,15 @@ describe('searches at once', { skip: skipPg }, () => {
         )
       )?.n,
     )
-  // How many are in the database once it stops changing.
-  const settled = async (n: number) => {
-    const end = Date.now() + 1000
-    while ((await inTheDatabase()) < n && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
-    await new Promise((r) => setTimeout(r, 80))
+  // How many are in the database once they are `n` for a while; or, if they never are, in the end.
+  const settled = async (n: number, withinMs = 3000) => {
+    const end = Date.now() + withinMs
+    for (let since = 0; Date.now() < end; ) {
+      if ((await inTheDatabase()) !== n) since = 0
+      else if (since === 0) since = Date.now()
+      else if (Date.now() - since > 150) return n
+      await new Promise((r) => setTimeout(r, 10))
+    }
     return inTheDatabase()
   }
 
@@ -176,7 +181,7 @@ describe('searches at once', { skip: skipPg }, () => {
     assert.deepEqual(new Set(await Promise.all(gone)), new Set(['gone']))
     // The four that run still hold their places: leaving and asking again gives no more.
     const next = Array.from({ length: 6 }, () => search(ana.key))
-    assert.equal(await settled(5), 4)
+    assert.equal(await settled(5, 600), 4)
     await free()
     await all200(next)
     await hold()
@@ -184,6 +189,28 @@ describe('searches at once', { skip: skipPg }, () => {
     assert.equal(await settled(4), 4)
     await free()
     await all200(again)
+  })
+
+  it('those that wait and whose clients have gone are never searched', async () => {
+    const searched = async () =>
+      Number((await w.db.one("SELECT count(*) AS n FROM trail WHERE kind = 'search'"))?.n)
+    const was = await searched()
+    const left = new AbortController()
+    const gone = Array.from({ length: 20 }, () =>
+      fetch(`${w.base}${SEARCH}`, {
+        headers: { authorization: `Bearer ${ana.key}` },
+        signal: left.signal,
+      }).catch(() => null),
+    )
+    assert.equal(await settled(4), 4)
+    left.abort()
+    await Promise.all(gone)
+    // The server learns that they left before the four end.
+    await new Promise((r) => setTimeout(r, 300))
+    await free()
+    // Its turn comes after all of those there were.
+    assert.equal((await search(ana.key)).status, 200)
+    assert.ok((await searched()) - was <= 5, `${(await searched()) - was} searches`)
   })
 
   it('searches that fail lose no place', async () => {

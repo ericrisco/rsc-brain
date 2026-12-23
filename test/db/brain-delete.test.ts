@@ -118,4 +118,21 @@ describe('deleting a brain', { skip: skipPg }, () => {
     const items = found?.body.items as { brain: string }[]
     assert.ok(items.length > 0 && items.every((x) => x.brain === 'stays'))
   })
+
+  it('only what waited for a brain says that there is none: another row that is not there is a fault, told as it is', async () => {
+    const add = (brain: string, page: string) =>
+      w.db
+        .query(
+          "INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1, 'p/x', $2, now())",
+          [brain, page],
+        )
+        .then(
+          () => assert.fail('it was added'),
+          (err: { status?: number; code?: string }) => [err.status, err.code],
+        )
+    const stays = String((await w.db.one("SELECT id FROM brains WHERE slug = 'stays'"))?.id)
+    const page = String((await w.db.one('SELECT id FROM pages LIMIT 1'))?.id)
+    assert.deepEqual(await add(stays, 'pg_none'), [undefined, '23503'])
+    assert.deepEqual(await add('br_none', page), [404, 'brain_not_found'])
+  })
 })
