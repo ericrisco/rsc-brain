@@ -1,15 +1,16 @@
-// What the words mean (e2e Alex F41): one screen, reachable from the side bar and the keyboard help, that
+// What the words mean (e2e Alex F41): one screen, reachable from the menu of the account and the keyboard help, that
 // says what a brain, the journal, an entry, a proposal, «Review later», a curator, a correction and a known
 // debate are — in English and in Spanish.
 import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
-test('the side bar opens what the words mean; proposals and Review later are told apart', async ({
+test('the menu of the account opens what the words mean; proposals and Review later are told apart', async ({
   context,
   baseURL,
   page,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
+  await page.getByRole('button', { name: /Account/ }).click()
   await page.getByRole('link', { name: 'What the words mean' }).click()
   await expect(page).toHaveURL(/\/words$/)
   await expect(page.getByRole('heading', { level: 1, name: 'What the words mean' })).toBeVisible()

@@ -33,7 +33,7 @@ async function newBrain(page: Page, name = 'Onboarding') {
 }
 
 test.describe('importing a documentation folder', () => {
-  test('from the first steps to the report, and the third step marks itself', async ({
+  test('from the first steps to the report; a brain with content is past its first steps', async ({
     page,
     context,
     baseURL,
@@ -85,8 +85,10 @@ test.describe('importing a documentation folder', () => {
     )
     await audit(page, 'import done')
     await page.goto('/b/onboarding')
-    await expect(third).toContainText('Done')
-    await expect(third).toContainText('Imported.')
+    // One line says what is missing; the three steps are for an empty brain.
+    await expect(page.getByRole('region', { name: 'In numbers' })).toBeVisible()
+    await expect(steps).toHaveCount(0)
+    await expect(page.locator('.one-line')).toContainText('No agent is connected to this brain yet.')
   })
 
   test('the third step marks itself when someone else imports, without reloading', async ({

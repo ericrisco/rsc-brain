@@ -760,3 +760,8 @@ p.touched {
     flex: none;
   }
 }
+
+/* One thing missing, said in one line. */
+.one-line {
+  color: var(--muted);
+}

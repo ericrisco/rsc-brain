@@ -514,6 +514,7 @@ describe('home and overview (G5, G7, G8)', { skip: skipPg }, () => {
         'client',
         'day',
         'entries',
+        'headline',
         'id',
         'lastActivityAt',
         'openedAt',

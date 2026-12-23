@@ -83,6 +83,8 @@ export const ROWS: Row[] = [
     empty: true,
     filtered: { path: '/b/growth/wiki?q=zzzz-nothing' },
     much: true,
+    // Thousands of pages: its areas first, never every page (spec web-decidir-brain-factory, B2).
+    muchShows: (p) => p.getByRole('heading', { name: 'Areas' }),
   },
   {
     name: 'new wiki page',

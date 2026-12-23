@@ -51,7 +51,7 @@ test.describe('R3: dialogs', () => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/')
     await expect(page.getByRole('link', { name: 'Growth' })).toBeVisible()
-    await page.getByRole('button', { name: /Search your brains/ }).click()
+    await page.getByRole('button', { name: /^Search/ }).click()
     const dialog = page.getByRole('dialog', { name: 'Search' })
     await expect(dialog).toBeVisible()
     // Esc in the field, then the search opened again before the browser delivers the dialog's "close".

@@ -103,7 +103,7 @@ describe('the graph of a wiki (G10)', () => {
     assert.deepEqual(v.edges, [])
     assert.deepEqual(v.groups, [
       { prefix: 'ops', count: 2, types: { topic: 2 } },
-      { prefix: 'sales', count: 3, types: { decision: 1, topic: 2 } },
+      { prefix: 'sales', count: 3, types: { decision: 1, topic: 2 }, title: 'Page sales' },
     ])
     // Links inside a group are not drawn between groups; both directions add up.
     assert.deepEqual(v.groupEdges, [['ops', 'sales', 2]])

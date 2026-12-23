@@ -62,14 +62,21 @@ test.describe('the frame and the sheet (CA2, CA34)', () => {
     expect((await frame(page)).rail?.width).toBe(56)
   })
 
-  test('the top bar says where the person is; the side bar holds the search, as in RSC Factory', async ({ page, context, baseURL }) => {
+  test('the top bar says where the person is; the side bar holds the search, as in RSC Factory', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await open(page, '/b/growth/proposals', (p) => p.getByRole('heading', { name: 'Proposals', level: 1 }))
     const bar = page.locator('.topbar')
     await expect(bar.getByRole('navigation', { name: 'Where you are' })).toContainText('Growth')
     await expect(bar.getByRole('navigation', { name: 'Where you are' })).toContainText('Proposals')
     await expect(bar.getByRole('button')).toHaveCount(0)
-    await page.locator('.rail').getByRole('button', { name: /Search/ }).click()
+    await page
+      .locator('.rail')
+      .getByRole('button', { name: /Search/ })
+      .click()
     await expect(page.getByRole('dialog', { name: /Search/ })).toBeVisible()
   })
 
