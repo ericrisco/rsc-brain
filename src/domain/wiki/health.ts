@@ -8,7 +8,7 @@ import { can, type Role } from '../../auth/can.ts'
 import { actorOf } from '../../auth/principal.ts'
 import type { Db } from '../../db/db.ts'
 import { type Brain, type Ctx, inBrain } from '../context.ts'
-import { nearlySame } from './model.ts'
+import { shareWords, titleWords } from './model.ts'
 import { settingsOf } from './pages.ts'
 
 type Ref = { address: string; title: string }
@@ -158,12 +158,13 @@ async function healthOf(ctx: Ctx, brainId: string): Promise<Health> {
     `SELECT p.address, p.title FROM pages p WHERE p.brain_id = $1 AND ${LIVE} ORDER BY p.address LIMIT 2000`,
     [brain.id],
   )
+  const words = titles.map((t) => titleWords(String(t.title)))
   const similar: Health['similarTitles'] = []
   for (let i = 0; i < titles.length && similar.length < 200; i += 1) {
     for (let j = i + 1; j < titles.length; j += 1) {
       const x = titles[i] as Record<string, unknown>
       const y = titles[j] as Record<string, unknown>
-      if (nearlySame(String(x.title), String(y.title)))
+      if (shareWords(words[i] as Set<string>, words[j] as Set<string>))
         similar.push({
           a: String(x.address),
           aTitle: String(x.title),

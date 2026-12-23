@@ -29,6 +29,7 @@ import {
 } from '../../graph/model.ts'
 import type { DrawnMessage, FromWorker, ToWorker } from '../../graph/protocol.ts'
 import { type Look, NODE_R, type Palette, Renderer, type Scene, type State } from '../../graph/render.ts'
+import { LONG_TITLE, short } from '../../lib/clip.ts'
 import { communityColourToken, graphLook, setGraphLook } from '../../lib/graphLook.ts'
 import { landing } from '../../lib/landing.ts'
 import { isField } from '../../lib/screen.ts'
@@ -349,7 +350,7 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
   const focusPages = vis && vis.focus >= 0 ? vis.pages : 0
   const place =
     focusItem?.kind === 'page'
-      ? g.focusPlace(focusItem.title, hops, focusPages)
+      ? g.focusPlace(short(focusItem.title), hops, focusPages)
       : loose
         ? g.otherPages(group)
         : group
@@ -522,14 +523,14 @@ function GraphScreen({ slug, brainName }: { slug: string; brainName: string }) {
       <section id="graph-focus" class="graph-focus" tabIndex={-1} aria-label={g.focusBar}>
         <p>
           {g.focusOn('')}
-          <strong>{focusItem.title}</strong>
+          <strong title={focusItem.title}>{short(focusItem.title)}</strong>
         </p>
         {vis?.focused?.hiddenVia.size ? (
           <p class="meta">
             {[...vis.focused.hiddenVia]
               .map((i) => {
                 const it = model?.items[i]
-                return g.viaHidden(it?.kind === 'page' ? it.title : (it?.prefix ?? ''))
+                return g.viaHidden(it?.kind === 'page' ? short(it.title) : (it?.prefix ?? ''))
               })
               .join('; ')}
           </p>
@@ -1808,7 +1809,7 @@ function GraphCanvas({
           >
             {tipItem?.kind === 'page' ? (
               <>
-                <span class="tip-title">{tipItem.title}</span>
+                <span class="tip-title">{short(tipItem.title, LONG_TITLE)}</span>
                 <span class="tip-sub">{tipItem.address}</span>
               </>
             ) : tipItem?.kind === 'group' ? (

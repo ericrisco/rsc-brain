@@ -104,7 +104,7 @@ describe('the API client', () => {
   // problems lists each one, so the screen can show them without losing what was typed.
   it('a refusal keeps the current version and the problems the server sends with it', async () => {
     const current = { page: { revision: 3 } }
-    const problems = [{ op: 0, message: '"title" is longer than 200 characters.' }]
+    const problems = [{ op: 0, message: '"title" is longer than 700 characters.' }]
     const f = fake(() => ({
       status: 409,
       body: { error: { ...ERR('page_changed').error, current, problems } },

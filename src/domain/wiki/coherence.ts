@@ -8,7 +8,7 @@ import type { Ctx } from '../context.ts'
 import { reviewedByAgentSql } from './agent-reviews.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
 import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
-import { nearlySame, type Op } from './model.ts'
+import { type Op, shareWords, titleWords } from './model.ts'
 import { settingsOf } from './pages.ts'
 import { addressesOf, knownAddresses } from './proposals.ts'
 
@@ -113,9 +113,11 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
     [brainId],
   )
   const pairs = new Set<string>()
+  const words = titles.map((t) => titleWords(String(t.title)))
   for (const p of touchedLive) {
-    for (const t of titles) {
-      if (t.id === p.id || !nearlySame(String(p.title), String(t.title))) continue
+    const mine = titleWords(String(p.title))
+    for (const [i, t] of titles.entries()) {
+      if (t.id === p.id || !shareWords(mine, words[i] as Set<string>)) continue
       const key = [String(p.address), String(t.address)].sort().join(' ')
       if (pairs.has(key)) continue
       pairs.add(key)

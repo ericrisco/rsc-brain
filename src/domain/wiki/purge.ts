@@ -452,7 +452,7 @@ export async function purgePageRevisions(
           [
             page.id,
             left.type,
-            String(left.title).slice(0, 260),
+            String(left.title).slice(0, 900),
             String(left.summary).slice(0, 400),
             String(left.body).slice(0, 120_000),
             left.tags,

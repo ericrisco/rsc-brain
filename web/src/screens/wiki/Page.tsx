@@ -13,6 +13,7 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { invalidate } from '../../api/resource.ts'
+import { clip, LONG_TITLE, short } from '../../lib/clip.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import { groupLinks, groupReaders, withoutRedundantMentions } from '../../lib/wiki.ts'
 import { online } from '../../session.ts'
@@ -89,7 +90,9 @@ function LinkItem({ slug, l, label }: { slug: string; l: LinkView; label?: strin
   const state = T.wiki.linkState[l.state]
   return (
     <li class={l.state === 'ok' ? undefined : `link-${l.state}`}>
-      <a href={pageHref(slug, l.address)}>{label ?? l.title ?? l.address}</a>
+      <a href={pageHref(slug, l.address)} {...clip(label ?? l.title ?? l.address)}>
+        {label ?? l.title ?? l.address}
+      </a>
       {l.title && !label ? <span class="meta mono"> {l.address}</span> : null}
       {state ? <span class="tag warn">{state}</span> : null}
     </li>
@@ -370,9 +373,9 @@ function Head({ slug, reading, view }: { slug: string; reading: Reading; view: s
   // Each view names itself (the tab of the browser says it too).
   const title =
     view === 'edit'
-      ? T.wiki.editTitle(page.title)
+      ? T.wiki.editTitle(short(page.title, LONG_TITLE))
       : view === 'history'
-        ? T.wiki.historyTitle(page.title)
+        ? T.wiki.historyTitle(short(page.title, LONG_TITLE))
         : page.title
   return (
     <>
@@ -381,7 +384,8 @@ function Head({ slug, reading, view }: { slug: string; reading: Reading; view: s
         <span aria-hidden="true"> / </span>
         <span class="mono">{area}</span>
       </nav>
-      <h1 class="title">{title}</h1>
+      {/* Whole, whatever its length: a long one in smaller letters. */}
+      <h1 class={page.title.length > LONG_TITLE ? 'title long' : 'title'}>{title}</h1>
       <p class="page-meta meta">
         <TypeTag type={page.type} /> <StatusTag status={page.status} />{' '}
         {page.unreviewed ? (

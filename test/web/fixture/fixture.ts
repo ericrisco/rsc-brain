@@ -2818,7 +2818,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       // The pages of the hand-made wiki first (they open), then the seeded ones; all in the first brain.
       // A snippet is a piece of the body, markdown and all, as the server's.
       const live = wikiOf(s, 'growth')
-      const hand = freshWiki().pages.map((p) => {
+      const hand = live.pages.map((p) => {
         const r = p.revs[p.revs.length - 1] as {
           address: string
           type: string

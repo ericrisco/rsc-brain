@@ -8,6 +8,7 @@ import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
+import { clip } from '../lib/clip.ts'
 import {
   askAgent,
   debateItems,
@@ -46,7 +47,7 @@ function Act({ slug, can, text, label }: { slug: string; can: boolean; text: str
 function PageLink({ l }: { l: HealthLink }) {
   return (
     <span class="health-page">
-      <a class="health-page-link" href={l.href}>
+      <a href={l.href} {...clip(l.label, 'health-page-link')}>
         {l.label}
       </a>
       {l.address ? <span class="mono meta"> {l.address}</span> : null}

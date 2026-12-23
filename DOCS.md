@@ -399,6 +399,8 @@ A short guide for curators and anyone who works with the web rather than with an
   the order and the others only find); the title counts most, then the address and the tags, then the summary, then the
   text; a word that few titles have counts more there; having more of the words wins over repeating one. Of two that
   match about as well, a current page goes first, then the newest.
+- **A page's title** holds up to 700 characters. Its first 200 count as a title; the rest is found too, and counts as
+  text, so a long title puts its page neither before nor after the others.
 - **A question among other things**: when a search says more than what it asks, the words of the sentence with the
   question mark (or, with none, of the one with a word like "which" or "how") count twice as much as the others.
 - **What is left out is said.** A search shows what is in force. When something superseded, expired or stale would have

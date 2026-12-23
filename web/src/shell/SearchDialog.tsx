@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../api/client.ts'
 import { api } from '../api/index.ts'
+import { clip } from '../lib/clip.ts'
 import { pageHref } from '../lib/markdown.ts'
 import {
   activeFilters,
@@ -383,11 +384,11 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                             {T.dateTime(h.at)}
                           </span>
                           {href ? (
-                            <a class="rt" href={href} onClick={close}>
+                            <a href={href} onClick={close} {...clip(h.title, 'rt')}>
                               {h.title || h.id}
                             </a>
                           ) : (
-                            <span class="rt">{h.title}</span>
+                            <span {...clip(h.title, 'rt')}>{h.title}</span>
                           )}
                           <span class="snippet">
                             {snippetParts(h.snippet).map((p, k) =>
@@ -414,7 +415,7 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                         const close = () => (searchOpen.value = false)
                         return (
                           <li key={`${h.kind}:${h.id}`}>
-                            <a href={hrefOf(h) ?? undefined} onClick={close}>
+                            <a href={hrefOf(h) ?? undefined} onClick={close} {...clip(h.title)}>
                               {h.title || h.id}
                             </a>{' '}
                             <span class="tag warn">{s.states[h.state] ?? h.state}</span>
@@ -425,6 +426,7 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
                                 <a
                                   href={hrefOf({ ...by, kind: h.kind, brain: h.brain }) ?? undefined}
                                   onClick={close}
+                                  {...clip(by.title)}
                                 >
                                   {by.title}
                                 </a>

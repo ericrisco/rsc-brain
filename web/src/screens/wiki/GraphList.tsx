@@ -7,6 +7,7 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { countKey, type Filters, keyOf, linksOf, type Model } from '../../graph/model.ts'
+import { clip, LONG_TITLE, short } from '../../lib/clip.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { Dash } from '../../ui/Dash.tsx'
@@ -238,7 +239,7 @@ function FocusTable({
   if (centre?.kind !== 'page') return null
   const name = (i: number) => {
     const it = model.items[i]
-    return it?.kind === 'page' ? it.title : (it?.prefix ?? '')
+    return it?.kind === 'page' ? short(it.title) : (it?.prefix ?? '')
   }
   // How each neighbour is linked with the page in focus: "Caching → mentions → Research overview".
   const direct = new Map<number, string[]>()
@@ -246,8 +247,8 @@ function FocusTable({
     const kind = g.linkKinds[l.kind ?? 'group'] ?? l.kind
     const line =
       l.way === 'in'
-        ? `${name(l.index)} ${g.arrow} ${kind} ${g.arrow} ${centre.title}`
-        : `${centre.title} ${g.arrow} ${kind} ${g.arrow} ${name(l.index)}`
+        ? `${name(l.index)} ${g.arrow} ${kind} ${g.arrow} ${short(centre.title)}`
+        : `${short(centre.title)} ${g.arrow} ${kind} ${g.arrow} ${name(l.index)}`
     direct.set(l.index, [...(direct.get(l.index) ?? []), line])
   }
   // A two-hop row says the neighbour it comes through (and when a filter hides that one).
@@ -263,7 +264,7 @@ function FocusTable({
   return (
     <div class="table-wrap" data-scroll-x>
       <table class="data-table">
-        <caption>{g.focusTable(centre.title)}</caption>
+        <caption>{g.focusTable(short(centre.title, LONG_TITLE))}</caption>
         <thead>
           <tr>
             <th scope="col">{g.col.title}</th>
@@ -309,7 +310,9 @@ function FocusTable({
             return (
               <tr key={it.address} aria-current={selected === keyOf(it) ? 'true' : undefined}>
                 <th scope="row">
-                  <a href={pageHref(slug, it.address)}>{it.title}</a>
+                  <a href={pageHref(slug, it.address)} {...clip(it.title)}>
+                    {it.title}
+                  </a>
                 </th>
                 <td class="mono">{it.address}</td>
                 <td>{T.wiki.types[it.type] ?? it.type}</td>
@@ -440,7 +443,9 @@ function PagesTable({
             {data?.items.map((p: PageRow) => (
               <tr key={p.address} aria-current={selected === `p:${p.address}` ? 'true' : undefined}>
                 <th scope="row">
-                  <a href={pageHref(slug, p.address)}>{p.title}</a>
+                  <a href={pageHref(slug, p.address)} {...clip(p.title)}>
+                    {p.title}
+                  </a>
                   {p.unreviewed ? (
                     <>
                       {' '}

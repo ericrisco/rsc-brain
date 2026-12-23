@@ -16,7 +16,7 @@ import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
-import { mentionsOf, nearlySame, type Op, type Problem, readOp, WIKI_LIMITS } from './model.ts'
+import { mentionsOf, type Op, type Problem, readOp, shareWords, titleWords, WIKI_LIMITS } from './model.ts'
 import { getPage, settingsOf, type WikiPage } from './pages.ts'
 import { classify, type Facts, type Held, type HoldReason, holdDetail, type Returned } from './parts.ts'
 import { inTurn, markCompiled } from './turn.ts'
@@ -340,11 +340,12 @@ export async function warningsOf(
     }
     if (o.op === 'create' || (o.op === 'edit' && o.title !== undefined)) {
       const title = o.title as string
+      const mine = titleWords(title)
       const twin = titles.find(
         (t) =>
           t.address !== o.address &&
           known.get(o.address)?.address !== t.address &&
-          nearlySame(title, String(t.title)),
+          shareWords(mine, titleWords(String(t.title))),
       )
       if (twin) w('similar_title', `The title "${title}" is almost the same as the page "${twin.address}".`)
     }
@@ -410,9 +411,9 @@ export type Package = {
 export function readPackage(ctx: Ctx, input: ProposalInput, what = 'A proposal'): Package {
   const title = redact(input.title.trim()).text
   const reason = redact((input.reason ?? '').trim()).text
-  if (!title || title.length > WIKI_LIMITS.title) {
+  if (!title || title.length > WIKI_LIMITS.proposal) {
     throw invalid(
-      `${what} needs a title of 1 to ${WIKI_LIMITS.title} characters.`,
+      `${what} needs a title of 1 to ${WIKI_LIMITS.proposal} characters.`,
       'Say in one line what it changes.',
     )
   }

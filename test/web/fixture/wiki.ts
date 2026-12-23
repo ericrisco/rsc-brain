@@ -750,7 +750,7 @@ export function editPage(
       },
     }
   }
-  if (typeof b.title === 'string' && b.title.length > 200)
+  if (typeof b.title === 'string' && b.title.length > 700)
     return {
       status: 400,
       body: {
@@ -758,7 +758,7 @@ export function editPage(
           code: 'invalid_request',
           message: 'The change has problems; nothing was saved.',
           howToProceed: 'Fix each one listed in "problems".',
-          problems: [{ op: 0, message: '"title" is longer than 200 characters.' }],
+          problems: [{ op: 0, message: '"title" is longer than 700 characters.' }],
         },
       },
     }

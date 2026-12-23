@@ -18,7 +18,8 @@ export type LinkKind = (typeof LINK_KINDS)[number]
 
 export const WIKI_LIMITS = {
   address: 200,
-  title: 200,
+  title: 700, // rules have titles of several lines
+  proposal: 200, // what a proposal is called
   summary: 300,
   body: 100_000,
   tag: 40,
@@ -386,13 +387,18 @@ export function titleWords(title: string): Set<string> {
   )
 }
 
-export function nearlySame(a: string, b: string): boolean {
-  const x = titleWords(a)
-  const y = titleWords(b)
-  if (x.size === 0 || y.size === 0) return false
-  let common = 0
-  for (const w of x) if (y.has(w)) common += 1
-  return common / Math.max(x.size, y.size) >= 0.8
+export const nearlySame = (a: string, b: string): boolean => shareWords(titleWords(a), titleWords(b))
+
+// The same, of words already taken apart: who compares many titles does it once for each.
+export function shareWords(x: Set<string>, y: Set<string>): boolean {
+  const most = Math.max(x.size, y.size)
+  if (Math.min(x.size, y.size) === 0) return false
+  let missing = most - x.size
+  for (const w of x) {
+    if (missing * 5 > most) return false // fewer than four in five, whatever comes after
+    if (!y.has(w)) missing += 1
+  }
+  return missing * 5 <= most
 }
 
 export const sourceKey = (s: Source): string => ('entryId' in s ? `e:${s.entryId}` : `u:${s.url}`)

@@ -26,6 +26,10 @@ forward.
 - **`brain_pages`: list and count.** A new tool, and `GET /v1/brains/:slug/wiki/list`: every page that meets some
   filters, with the exact total and by parts. A search gives only the best matches. The filter by words of the list of
   pages and of the graph no longer minds accents nor the kind of apostrophe.
+- **A page's title holds up to 700 characters** (200 before), as the titles of rules need. The page shows it whole; lists,
+  the map, the graph, the results of a search and what links to it show its start, and the whole of it on hover. In a
+  search its first 200 characters count as a title and the rest as text. The titles of entries, and what a proposal is
+  called, keep their 200. A copy or an export with longer titles does not go back into an older version.
 - With `pg_search`, results keep being ranked by BM25. Its stemmers have no Catalan: see DOCS, "Better ranking with
   optional extensions".
 - **The update takes longer than others** in a large brain: it fills the search columns of every page and entry again,

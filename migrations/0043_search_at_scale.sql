@@ -87,14 +87,22 @@ CREATE FUNCTION public.brain_top(tsvector) RETURNS tsvector
 -- Where a word is: A in the title, B in the address (or topic) and the tags, C in the summary, D in the text. What a tsvector
 -- holds has a limit, and a long text of rare signs may go over it once it is read in every way. No text may keep what is
 -- saved from being saved, nor a database from being updated: the text is then read in fewer ways, or not to its end.
+-- Only the first 200 characters of a title count as one, up to a whole word: a longer one says as much as a text, and
+-- all of it counting as title would put its page before those that are about what is asked. It is read whole too, as text.
 CREATE FUNCTION public.brain_rows_tsv(title text, names text, summary text, body text) RETURNS tsvector
   LANGUAGE plpgsql IMMUTABLE
 AS $$
 DECLARE
-  top tsvector := pg_catalog.setweight(public.brain_read(title), 'A') || pg_catalog.setweight(public.brain_read(names), 'B');
+  long boolean := pg_catalog.length(title) > 200;
+  top tsvector := pg_catalog.setweight(public.brain_read(CASE WHEN long
+                      THEN coalesce(pg_catalog.substring(title, '^.{1,200}(?=\s)'), pg_catalog.left(title, 200)) ELSE title END), 'A')
+                  || pg_catalog.setweight(public.brain_read(names), 'B');
   marks tsvector := public.brain_top(top);
 BEGIN
   top := top || pg_catalog.setweight(public.brain_read(summary), 'C');
+  IF long THEN
+    top := top || public.brain_read(title);
+  END IF;
   FOR way IN 1..4 LOOP
     BEGIN
       RETURN pg_catalog.ts_delete(top || CASE way

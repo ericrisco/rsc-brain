@@ -666,7 +666,7 @@ describe('wiki by hand, health and purge', { skip: skipPg }, () => {
     await edit('pg2/page', 1, { title: 'Clean' })
     const ok = await purgeRev('pg2/page', [2], ['zqw'])
     assert.equal(ok.status, 200, ok.text)
-    assert.ok((await page('pg2/page')).page.title.length <= 260)
+    assert.ok((await page('pg2/page')).page.title.length <= 900)
     await nowhere('zqw')
   })
 })

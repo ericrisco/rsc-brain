@@ -2,6 +2,7 @@
 // what was decided and whether it still holds. Done when: the person opens the decision. Newest first,
 // with its status in words; filters by status and words live in the address.
 import { useFresh } from '../../api/fresh.ts'
+import { clip } from '../../lib/clip.ts'
 import { filterDecisions, PAGE_STATUSES } from '../../lib/wiki.ts'
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
@@ -79,7 +80,10 @@ export function WikiDecisions({ slug }: { slug: string }) {
           {shown.map((d) => (
             <li key={d.address}>
               <p class="list-title">
-                <a href={pageHref(slug, d.address)}>{d.title}</a> <StatusTag status={d.status} />
+                <a href={pageHref(slug, d.address)} {...clip(d.title)}>
+                  {d.title}
+                </a>{' '}
+                <StatusTag status={d.status} />
               </p>
               {d.summary ? <p class="summary">{d.summary}</p> : null}
               <p class="meta">

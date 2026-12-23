@@ -4,6 +4,7 @@
 // it rises from the bottom.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { keyOf, linksOf, type Model } from '../../graph/model.ts'
+import { clip, short } from '../../lib/clip.ts'
 import { T } from '../../text.ts'
 import { ErrorState } from '../../ui/states.tsx'
 import { pageHref, StatusTag, TypeTag } from './common.tsx'
@@ -179,7 +180,9 @@ function PagePeek({
                   <span class="mono">{l.address}</span> <span class="meta">{g.noPage}</span>
                 </span>
               ) : (
-                <a href={pageHref(slug, l.address)}>{l.title ?? l.address}</a>
+                <a href={pageHref(slug, l.address)} {...clip(l.title ?? l.address)}>
+                  {l.title ?? l.address}
+                </a>
               )
             const kind = (
               <span class="meta">
@@ -193,7 +196,7 @@ function PagePeek({
                 <span class="link-words">
                   {out ? (
                     <>
-                      <span>{title}</span>
+                      <span>{short(title)}</span>
                       {kind}
                       {other}
                     </>
@@ -201,7 +204,7 @@ function PagePeek({
                     <>
                       {other}
                       {kind}
-                      <span>{title}</span>
+                      <span>{short(title)}</span>
                     </>
                   )}
                   {l.state !== 'ok' && l.state !== 'broken' ? (
@@ -232,7 +235,7 @@ function PagePeek({
   )
   return (
     <>
-      <h2 id="inspector-title" class="inspector-title" tabIndex={-1} ref={headingRef}>
+      <h2 id="inspector-title" {...clip(title, 'inspector-title')} tabIndex={-1} ref={headingRef}>
         {title}
       </h2>
       <p class="meta inspector-address">{address}</p>
