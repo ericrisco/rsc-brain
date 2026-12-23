@@ -501,10 +501,15 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
   - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
     a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
     the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
-  - Purging words of a page takes them out of every page, revision, proposal, line of the log and label of the activity,
-    also where a cut (`…`, or a label that is full) left only the start of them: when that start reaches the second word
-    that says something (`Maria Q…`). One ordinary word before a cut stays. To finish what a version before 0.12.0 left,
-    purge the same words again, with a piece that has more than one. Entries of the journal are purged one by one, there.
+  - **What a purge of words of a page finds.** The exact words, whole, in any case: in every page, revision, proposal, line
+    of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
+    proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
+    page: from the second word that says something (`Maria Q`), or, at the end of the name, from the third letter of a
+    broken word (`Mar…`).
+  - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
+    guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
+    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. And
+    the journal: its entries are purged one by one, there. What you see left, purge it as it is written there.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
     «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write

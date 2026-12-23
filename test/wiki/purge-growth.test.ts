@@ -104,39 +104,30 @@ describe('a purge grows with the page, never with its square', { skip: skipPg },
       return () => purge(a, named, named.length)
     }))
 
-  it('as many labels with a start of the name that a cut left, of the page and of another that was written as often', () =>
-    grows('cut copies', async (n) => {
+  it('as many lines of the log and labels with a start of the name, some with nothing that says what they are of', () =>
+    grows('cut names', async (n) => {
       const a = await page(n, { body: `'Ana Secreta ' || i` })
-      const brain = '(SELECT id FROM brains WHERE slug = $1)'
       await w.db.query(
-        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, revision, created_at, updated_at)
-         VALUES ('pg_other_' || $1, ${brain}, 'page/two', 'topic', 'Ana Seca', 'S.', 'B.', 'current', $2, now(), now())`,
-        [a, n],
-      )
-      await w.db.query(
-        `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, kind, author_id,
-           credential_id, created_at)
-         SELECT 'pg_other_' || $1, i, 'page/two', 'topic', 'Ana Seca ' || i, 'S.', 'B.', '{}', 'current', 'import', $2,
-                'crd_import', now() FROM generate_series(1, $3::int) i`,
+        `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages)
+         SELECT 'wlg_' || $1 || i, b.id, now(), $2, 'direct', 'Written directly by "k": ' || i || ' of Ana Secr…', '{page/one}'
+           FROM brains b, generate_series(1, $3::int) i WHERE b.slug = $1`,
         [a, boss, n],
       )
       await w.db.query(
         `INSERT INTO events (at, brain_id, account_id, kind, target_id, label)
-         SELECT now(), b.id, $2, 'wiki.changed', p.id, i || ': Ana Sec…'
+         SELECT now(), b.id, $2, 'wiki.changed', CASE WHEN i % 2 = 0 THEN p.id END, 'Written directly by "k": ' || i || ' of Ana Secr…'
            FROM generate_series(1, $3::int) i, brains b JOIN pages p ON p.brain_id = b.id WHERE b.slug = $1`,
         [a, boss, n],
       )
       return async () => {
         await purge(a, [1], 1)
-        const left = await w.db.query(
-          "SELECT p.address, count(*)::int AS n FROM events e JOIN pages p ON p.id = e.target_id WHERE p.brain_id = (SELECT id FROM brains WHERE slug = $1) AND e.label LIKE '%Ana Sec…' GROUP BY 1",
+        const left = await w.db.one(
+          `SELECT (SELECT count(*)::int FROM events e WHERE e.brain_id = b.id AND label LIKE '%Secr%')
+                + (SELECT count(*)::int FROM wiki_log l WHERE l.brain_id = b.id AND summary LIKE '%Secr%') AS n
+             FROM brains b WHERE b.slug = $1`,
           [a],
         )
-        // Those of the other page say how that one begins.
-        assert.deepEqual(
-          left.map((r) => ({ ...r })),
-          [{ address: 'page/two', n }],
-        )
+        assert.equal(left?.n, 0)
       }
     }))
 
