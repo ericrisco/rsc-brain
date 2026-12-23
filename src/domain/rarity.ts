@@ -308,6 +308,7 @@ const both = (a: Read, b: Read): Read => ({
 })
 
 // The rows that have what `n` says and were not in `not`, as SQL: one question to the text index, which answers it alone.
+// Of `not` it may give some while rows are saved (it is only so that they are not read twice): who asks takes them off.
 export function needsSql(
   column: string,
   r: Ranking,
@@ -373,7 +374,9 @@ export async function rowsAbout(
           OFFSET 0) k ORDER BY score DESC, updated_at DESC, id LIMIT ${p(o.limit)}`,
         params,
       )
-      found.push(...rows)
+      // While rows are saved, the text index may give again what it was told to leave out.
+      const seen = new Set(found.map((x) => x.id))
+      found.push(...rows.filter((x) => !seen.has(x.id)))
     }
     const inOrder = () =>
       found.sort(

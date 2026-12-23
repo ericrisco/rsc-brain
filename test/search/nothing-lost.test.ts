@@ -32,12 +32,12 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
 
   // Every row that scores so much, or more, has what `reaching` says it needs: with the score of the best, of the tenth,
   // of the one in the middle and of the last. Answers how many rows it left out in all.
-  const holds = async (r: Ranking, brain: string, what: string) => {
+  const holds = async (r: Ranking, brain: string, what: string, table: 'pages' | 'entries' = 'pages') => {
     const query = async (rest: (p: (v: unknown) => string) => string) => {
       const params: unknown[] = [brain]
       const p = (v: unknown) => `$${params.push(v)}`
       return w.db.query<{ id: string; s: number }>(
-        `SELECT p.id, ${scoreSql('p.search', r, p)} AS s FROM pages p WHERE p.brain_id = $1 AND ${rest(p)} ORDER BY s DESC`,
+        `SELECT p.id, ${scoreSql('p.search', r, p)} AS s FROM ${table} p WHERE p.brain_id = $1 AND ${rest(p)} ORDER BY s DESC`,
         params,
       )
     }
@@ -263,7 +263,9 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
         const all = await ask(Number.POSITIVE_INFINITY, q)
         assert.deepEqual(await ask(1, q), all, q)
         if (all.titles[0] === `xn${c}k`) newer += 1
-        if (all.leftOut) left += 1
+        // Of the three stale ones, all go before what is last here.
+        assert.equal(all.leftOut?.count, 3, q)
+        left += 1
       }
       assert.ok(newer > 3 && left > 3, `${newer} with a newer page first, ${left} that leave something out`)
     } finally {
@@ -434,6 +436,104 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     } finally {
       cut.rows = was
     }
+  })
+
+  it('nor what is in one title only, in pages and in entries; nor a word said many times in a summary', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'single', purpose: 'One title.' })
+    const session = await w.call(eric.key, 'POST', '/v1/brains/single/sessions', { purpose: 'x' })
+    assert.equal(session.status, 201, session.text)
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'single'"))?.id)
+    const words = ['alder', 'birch', 'cedar', 'larch', 'maple', 'poplar']
+    // Six words, each in a hundred texts, and all of them in one title; and twelve titles with a rarer one.
+    const rows = `(SELECT 'best' AS a, $3 AS t, 'x' AS b UNION ALL SELECT 'r/' || i, 'Rhodium', 'x' FROM generate_series(1, 12) i
+            UNION ALL SELECT x || '/' || i, 'Note', x FROM unnest($4::text[]) x, generate_series(1, 100) i) x`
+    const values = [w.now, brain, words.join(' '), words]
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_single_' || x.a, $2, x.a, 'topic', x.t, '', x.b, $1, $1 FROM ${rows}`,
+      values,
+    )
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, topic, title, content, author_id, norm_hash, created_at, updated_at)
+       SELECT 'ent_single_' || x.a, $2, s.id, 'fact', x.a, x.t, x.b, s.account_id, x.a, $1, $1 FROM sessions s, ${rows} WHERE s.brain_id = $2`,
+      values,
+    )
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const q = `rhodium ${words.join(' ')}`
+    const was = cut.rows
+    try {
+      for (const rows of [1, Number.POSITIVE_INFINITY]) {
+        cut.rows = rows
+        for (const kind of ['pages', 'entries'] as const) {
+          const f = await search(ctx, { q, brains: ['single'], in: kind, limit: 1 })
+          assert.match(String(f.items[0]?.id), /_best$/, `${kind}, ${rows}`)
+          const x = kind === 'pages' ? "p.status = 'current'" : "e.state = 'active'"
+          const got = await rowsAbout(w.db, kind, brain, q, { where: x, params: [], limit: 2 })
+          assert.match(String(got[0]), /_best$/, `${kind} about it, ${rows}`)
+        }
+      }
+    } finally {
+      cut.rows = was
+    }
+    // The most a word gives below the top.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
+       SELECT 'pg_single_z' || i, $2, 'z/' || i, 'topic', 'Other', repeat('zinc ', 55), 'zinc', $1, $1 FROM generate_series(1, 5) i`,
+      [w.now, brain],
+    )
+    for (const kind of ['pages', 'entries'] as const) {
+      const r = (await rankingOf(w.db, [kind], [brain], searchWords(q), q)).get(kind)
+      assert.ok(r)
+      await holds(r, brain, `${q}, ${kind}`, kind)
+    }
+    const r = (await rankingOf(w.db, ['pages'], [brain], ['zinc'], 'zinc')).get('pages')
+    assert.ok(r)
+    await holds(r, brain, 'zinc')
+  })
+
+  it('nor what is left out for its state, when what was superseded is asked for', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'depth', purpose: 'Superseded.' })
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+       SELECT 'pg_depth_' || x.a, b.id, x.a, 'topic', x.t, x.s, x.b, x.st, $1, $1 FROM brains b,
+         (VALUES ('c1', 'Note', '', 'once zinc', 'current'), ('c2', 'Note', '', 'once zinc', 'current'), ('new', 'Else', '', 'x', 'current'),
+                 ('old', 'Zinc zinc zinc', '', 'zinc', 'superseded'), ('stale', 'Note', repeat('zinc ', 20), 'other', 'stale')) x(a, t, s, b, st)
+        WHERE b.slug = 'depth'`,
+      [w.now],
+    )
+    await w.db.query("UPDATE pages SET superseded_by = 'pg_depth_new' WHERE id = 'pg_depth_old'")
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const f = await search(ctx, { q: 'zinc', brains: ['depth'], limit: 2, include: ['superseded'] })
+    assert.deepEqual(
+      f.leftOut?.best.map((x) => x.address),
+      ['stale'],
+    )
+  })
+
+  it('nothing is there twice, though the text index gives again what it was told to leave out', async () => {
+    // It does while it takes in what was just saved: here, always.
+    const again = (db: Db): Db => ({
+      ...db,
+      query: (sql, params) =>
+        db.query(
+          sql,
+          params?.map((x) => (typeof x === 'string' ? x.replace(/^\((.*)\) & !\([^&]*\)$/s, '$1') : x)),
+        ),
+      tx: (fn) => db.tx((t) => fn(again(t))),
+    })
+    const ctx: Ctx = { db: w.db, clock: w.clock, tz: 'UTC', who: await principalOfKey(w, eric.key) }
+    const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
+    const about = { where: "p.status = 'current'", params: [], limit: 5 }
+    let twice = 0
+    for (const { q } of otherSearches().slice(0, 40)) {
+      const ask = (db: Db) => search({ ...ctx, db }, { q, brains: ['company'], limit: 10 })
+      const [is, was] = [await ask(again(w.db)), await ask(w.db)]
+      assert.deepEqual([is.items, is.next, is.leftOut], [was.items, was.next, was.leftOut], q)
+      const pages = await rowsAbout(again(w.db), 'pages', brain, q, about)
+      assert.deepEqual(pages, await rowsAbout(w.db, 'pages', brain, q, about), q)
+      twice += 1
+    }
+    assert.ok(twice > 0)
   })
 
   it('nor for what is not a search: the start context of a task, and the pack to compile', async () => {

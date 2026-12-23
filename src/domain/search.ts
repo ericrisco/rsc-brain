@@ -371,7 +371,9 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
           const read = reaching(by, least)
           if (read) rest.set(kind, found ? { read } : { read, not: first.get(kind) as Read })
         }
-        const more = await gather(db, ranking, leftOut, rest)
+        // While pages are saved, the text index may give again what it was told to leave out.
+        const seen = new Set(some.map((c) => c.id))
+        const more = (await gather(db, ranking, leftOut, rest)).filter((c) => !seen.has(c.id))
         if (!mixed) return found ? more : [...some, ...more]
         // Mixed with what is close in meaning, a place counts among all that is there: so that there is the same as with one
         // reading of everything, the first of each kind, and what is close in meaning.
