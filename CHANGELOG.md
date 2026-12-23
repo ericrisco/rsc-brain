@@ -4,6 +4,15 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.14.1
+
+- **The graph of a very large wiki is drawn again.** With more than 2 000 groups (a wiki of laws, with one group a law) it said
+  "too big" and drew nothing, and no filter helped. Now it draws the largest groups, says of how many, and the filters look in
+  all of them. Where the pages have nothing deeper to split them by, it draws the 500 with most links.
+- With many groups their boxes are smaller, so they do not cover each other, and every name that fits is written.
+- Under a filter, a group keeps its title.
+- API: `GET /v1/brains/{slug}/wiki/graph` answers `left`, how many groups or pages were left out (0 when it is whole).
+
 ## v0.14.0
 
 Searches and the start context go by what each thing is worth.

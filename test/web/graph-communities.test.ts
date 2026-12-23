@@ -31,6 +31,7 @@ function answer(n: number, edges: Uint32Array, title = (i: number) => `Page ${i}
     mode: 'pages',
     prefix: null,
     total: n,
+    left: 0,
     kinds: ['related'],
     nodes: Array.from({ length: n }, (_, i) => [`p/${i}`, title(i), 'topic', 'current', []]),
     edges: e,

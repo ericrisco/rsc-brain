@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import {
   checkFilters,
   GRAPH_KINDS,
+  GRAPH_PART,
   type GraphLink,
   type GraphPage,
   graphView,
@@ -153,12 +154,12 @@ describe('the graph of a wiki (G10)', () => {
     assert.deepEqual([v.mode, v.prefix, v.total, v.nodes], ['pages', 'nothing', 0, []])
   })
 
-  it('pages that would pass the size limit come as groups; a group that would says it is too big', () => {
+  it('pages that would pass the size limit come as groups; a group that not even in part would says it is too big', () => {
     const pages = Array.from({ length: 40 }, (_, i) => page(`a${i % 2}/p${i}`, { title: 'x'.repeat(200) }))
     const whole = graphView(pages, [], { maxChars: 2000 })
     assert.equal(whole.mode, 'groups')
     assert.equal(whole.groups.length, 2)
-    // A group whose pages would not fit and have no deeper part to split them by: too big.
+    // Not one of its pages would fit.
     const tiny = graphView(pages, [], { maxChars: 200, prefix: 'a0' })
     assert.equal(tiny.mode, 'too-big')
     assert.equal(tiny.total, 20)
@@ -215,11 +216,21 @@ describe('the graph of a wiki (G10)', () => {
     )
   })
 
-  it('too big only when it cannot be split: more groups than the limit', () => {
+  it('more pages than the limit with nothing to split them by: the ones with most links, and how many are left', () => {
     const pages = Array.from({ length: 5 }, (_, i) => page(`a/p${i}`))
-    const v = graphView(pages, [], { max: 3, prefix: 'a' })
-    assert.equal(v.mode, 'too-big')
-    assert.equal(v.total, 5)
+    const links = [link('a/p4', 'a/p2'), link('a/p2', 'a/p4', 'related'), link('a/p3', 'a/p4')]
+    const v = graphView(pages, links, { max: 3, prefix: 'a' })
+    assert.deepEqual([v.mode, v.total, v.left], ['pages', 5, 2])
+    assert.deepEqual(
+      v.nodes.map((n) => n[0]),
+      ['a/p2', 'a/p3', 'a/p4'],
+    )
+    assert.equal(v.edges.length, 3)
+    // Those left out are counted, never drawn as groups of one page.
+    assert.deepEqual([v.groups, v.across], [[], []])
+    // The filters look in all the pages, not in the part.
+    const one = graphView(pages, links, { max: 3, prefix: 'a', filters: { q: 'p0' } })
+    assert.deepEqual([one.nodes.map((n) => n[0]), one.total, one.left], [['a/p0'], 1, 0])
   })
 
   it('filters count in the groups: the mode is decided by all pages, the counts by the filtered ones', () => {
@@ -288,11 +299,63 @@ describe('the graph of a wiki (G10)', () => {
     )
   })
 
-  it('too big is decided on the unfiltered pages too', () => {
-    const pages = ['x', 'y', 'z', 'w'].map((g, i) => page(`a/${g}/1`, { type: i ? 'topic' : 'decision' }))
-    // Unfiltered, "a" makes 4 groups (more than 3): too big, whatever a filter leaves (here one group).
-    const v = graphView(pages, [], { max: 3, prefix: 'a', filters: { type: 'decision' } })
-    assert.equal(v.mode, 'too-big')
+  it('the most linked of the gathered pages: links with the groups beside them, none with those left out', () => {
+    const pages = [...Array.from({ length: 60 }, (_, i) => page(`p${i}`)), page('g/1'), page('g/2')]
+    const links = [link('p1', 'p2'), link('p2', 'p3'), link('p2', 'g/1'), link('p1', 'p9')]
+    const v = graphView(pages, links, { max: 2, loose: true })
+    assert.deepEqual([v.nodes.map((n) => n[0]), v.total, v.left], [['p1', 'p2'], 60, 58])
+    assert.deepEqual([v.across, v.groups.map((g) => g.prefix)], [[[1, 'g', 1]], ['g']])
+  })
+
+  it('the page a level is named after is always in its part, and too big counts what was asked for', () => {
+    const pages = [page('a'), ...Array.from({ length: 9 }, (_, i) => page(`a/p${i}`))]
+    const links = Array.from({ length: 8 }, (_, i) => link(`a/p${i}`, `a/p${i + 1}`))
+    const v = graphView(pages, links, { max: 3, prefix: 'a' })
+    assert.ok(v.nodes.some((n) => n[0] === 'a') && v.nodes.length === 3)
+    const none = graphView([...pages, page('a/x/1')], links, {
+      max: 3,
+      maxChars: 10,
+      loose: true,
+      prefix: 'a',
+    })
+    assert.deepEqual([none.mode, none.total], ['too-big', 10])
+  })
+
+  it('more groups than the limit: the largest ones, the links between them, and how many are left', () => {
+    const pages = ['x', 'y', 'y', 'y', 'z', 'z', 'w', 'w'].map((g, i) =>
+      page(`a/${g}/${i}`, { type: g === 'x' ? 'decision' : 'topic' }),
+    )
+    const links = [link('a/y/1', 'a/z/4'), link('a/x/0', 'a/y/1')]
+    const v = graphView(pages, links, { max: 3, prefix: 'a' })
+    assert.deepEqual([v.mode, v.total, v.left], ['groups', 8, 1])
+    assert.deepEqual(
+      v.groups.map((g) => [g.prefix, g.count]),
+      [
+        ['a/w', 2],
+        ['a/y', 3],
+        ['a/z', 2],
+      ],
+    )
+    assert.deepEqual(v.groupEdges, [['a/y', 'a/z', 1]])
+    // A filter finds the group that was left out, and the picture stays by groups.
+    const f = graphView(pages, links, { max: 3, prefix: 'a', filters: { type: 'decision' } })
+    assert.deepEqual([f.mode, f.groups.map((g) => g.prefix), f.left], ['groups', ['a/x'], 0])
+  })
+
+  it('a wiki of thousands of groups sends 500, and fits in an answer', () => {
+    const pages = Array.from({ length: 9000 }, (_, i) =>
+      page(`law-${i % 3000}/art-${i}`, { title: 'A law with a long name '.repeat(5) }),
+    )
+    const links = Array.from({ length: 60_000 }, (_, i) =>
+      link(pages[(i * 7) % 9000]?.address as string, pages[(i * 13) % 9000]?.address as string),
+    )
+    const v = graphView(pages, links, { maxChars: 256_000 })
+    assert.deepEqual([v.mode, v.total, v.groups.length, v.left], ['groups', 9000, GRAPH_PART, 2500])
+    assert.ok(JSON.stringify(v).length <= 256_000)
+    const small = graphView(pages, links, { maxChars: 20_000 })
+    assert.ok(small.groups.length > 0 && small.groups.length < GRAPH_PART)
+    assert.equal(small.groups.length + small.left, 3000)
+    assert.ok(JSON.stringify(small).length <= 20_000)
   })
 
   it('a page with no deeper part is a page beside the groups, at the top and inside a group', () => {
@@ -425,7 +488,7 @@ describe('the graph of a wiki (G10)', () => {
     )
   })
 
-  it('too big when the groups would not fit unfiltered, even when the filtered ones would', () => {
+  it('groups that would not fit are sent in part; what a filter leaves of them, whole when it fits', () => {
     // 30 groups of two pages: 60 pages, more than 40, and 30 groups, fewer than 40: by groups.
     const pages = Array.from({ length: 60 }, (_, i) =>
       page(`g${String(i % 30).padStart(2, '0')}/p${i}`, { type: i ? 'topic' : 'decision' }),
@@ -434,8 +497,12 @@ describe('the graph of a wiki (G10)', () => {
     const filtered = JSON.stringify(graphView(pages, [], { max: 40, filters: { type: 'decision' } }))
     assert.equal(JSON.parse(unfiltered).mode, 'groups')
     assert.ok(filtered.length < unfiltered.length, `${filtered.length} < ${unfiltered.length}`)
-    const v = graphView(pages, [], { max: 40, maxChars: filtered.length + 10, filters: { type: 'decision' } })
-    assert.equal(v.mode, 'too-big')
+    const maxChars = filtered.length + 200
+    const v = graphView(pages, [], { max: 40, maxChars })
+    assert.deepEqual([v.mode, v.groups.length + v.left], ['groups', 30])
+    assert.ok(v.left > 0 && JSON.stringify(v).length <= maxChars)
+    const f = graphView(pages, [], { max: 40, maxChars, filters: { type: 'decision' } })
+    assert.deepEqual([f.mode, f.groups.length, f.left], ['groups', 1, 0])
   })
 
   it('refuses a prefix, words or a tag longer than 200 characters', () => {

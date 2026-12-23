@@ -457,6 +457,79 @@ test('B8: the graph of a huge wiki draws its largest groups and leads to all of 
   await expect(page.locator('.data-table').first()).toContainText('Law number 7')
 })
 
+test('a wiki with more groups than an answer holds: a part is drawn, and the filters look in all of it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'lumpy' })
+  const law = (i: number, count: number) => ({
+    prefix: `law-${i}`,
+    count,
+    types: { topic: count },
+    title: `Law number ${i}`,
+  })
+  await page.route('**/v1/**/wiki/graph*', async (r) => {
+    const q = new URL(r.request().url()).searchParams.get('q')
+    const a = await (await r.fetch()).json()
+    // Law 2400 is among those left out: only the server can find it.
+    const groups =
+      q === '2400'
+        ? [law(2400, 1)]
+        : q
+          ? []
+          : [
+              ...Array.from({ length: 500 }, (_, i) => law(i, 1000 - i)),
+              { prefix: '', count: 80, types: { topic: 80 }, loose: true },
+            ]
+    await r.fulfill({
+      json: {
+        ...a,
+        mode: 'groups',
+        prefix: null,
+        total: q ? groups.length : 77_786,
+        left: q ? 0 : 1852,
+        nodes: [],
+        edges: [],
+        across: [],
+        groups,
+        groupEdges: [],
+      },
+    })
+  })
+  await page.goto('/b/growth/wiki/graph')
+  await expect(page.getByText('Drawn: the 60 largest groups of 2,352.')).toBeVisible()
+  await expect(page.locator('.graph-main canvas').first()).toBeVisible()
+  await page.locator('.graph-note').getByRole('button', { name: 'Open the list' }).click()
+  await expect(
+    page.getByText('Here: the 500 largest groups of 2,352. The filters look in all of them.'),
+  ).toBeVisible()
+  await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(501)
+  // From a row of the list, too: a page of a law left out opens its law, never the gathered pages.
+  const focus = page.locator('[data-focus-for]').first()
+  const address = (await focus.getAttribute('data-focus-for')) as string
+  await focus.click()
+  await expect(page).toHaveURL(
+    new RegExp(`group=${encodeURIComponent(address.split('/')[0] as string)}(&|$)`),
+  )
+  await expect(page).not.toHaveURL(/loose=1/)
+  // Nothing found is not an empty wiki.
+  await page.goto('/b/growth/wiki/graph?q=nothing-like-it')
+  await expect(page.getByText('This wiki has 0 pages')).toHaveCount(0)
+  await page.getByRole('main').getByRole('button', { name: /clear/i }).first().click()
+  await expect(page.getByText('Drawn: the 60 largest groups of 2,352.')).toBeVisible()
+  await page.goto('/b/growth/wiki/graph?view=list&q=2400')
+  await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(1)
+  await expect(page.locator('.data-table').first()).toContainText('Law number 2400')
+  // Also with a filter on that leaves that law out.
+  await page.goto('/b/growth/wiki/graph?q=nothing-like-it&focus=law-2401/art-1')
+  await expect(page).toHaveURL(/group=law-2401/)
+  await expect(page).not.toHaveURL(/loose=1/)
+  // A page of a law that was left out opens its law, not the first list there is.
+  await page.goto('/b/growth/wiki/graph?focus=law-2400/art-1')
+  await expect(page).toHaveURL(/group=law-2400/)
+})
+
 test('B9 and B10: 24 px under the explanation of a page, and lines of 60 to 85 characters', async ({
   page,
   context,
