@@ -4,6 +4,20 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.12.1
+
+- **One key can no longer hold up the search of everybody.** Four searches of the same caller run at once, by the API, MCP
+  and the web, the start context and the pack to compile included; the rest wait their turn in order, 20 seconds at most,
+  and then get `503 busy`. With 60 of the longest searches at once from one key, in a brain of 60 000 pages, another key
+  waited 11 seconds for an ordinary search and now waits 0.1 to 0.3. Nothing changes for who sends four or fewer. A caller
+  is a key, a person in the web over all the sessions, a connected app, or each person a service works for.
+- **A purge leaves alone what a page was called before it was merged into the purged one**, or that another page was called
+  at an address the purged one took later: the line of the log and the label of the activity lost the start of the name,
+  when it began as the purged text does.
+- **A purge of wiki text no longer reads again all that is left every 500 rows**: with 60 000 pages and 200 000 events it
+  takes 2 seconds, and took 19.
+- A save of a step that says what it used no longer waits for the same step of other jobs, nor locks them.
+
 ## v0.12.0
 
 - **Search finds numbers as they are written.** `18/2026`, `12.3`, `7 bis`, `v0.9.0` or `INV-2026-014`, whole or by their
