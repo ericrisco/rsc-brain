@@ -329,6 +329,9 @@ export async function applyOps(
     await revise(it, String(p.id))
   }
 
+  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
+  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
+  const seen = await reviewedAsWritten(db, ctx, brainId)
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
@@ -345,9 +348,9 @@ export async function applyOps(
           await checkEntries(it, o.sources)
           const id = newId('pg')
           await db.query(
-            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$9,$9)`,
-            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now],
+            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$10,$9,$9)`,
+            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now, seen ? 1 : 0],
           )
           await db.query(
             'INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1,$2,$3,$4)',
@@ -750,12 +753,12 @@ export async function applyOps(
     deferred.clear()
   }
 
-  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
-  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
-  if (revised.length > 0 && (await reviewedAsWritten(db, ctx, brainId)))
-    await db.query('UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1)', [
-      [...new Set(revised.map((r) => r.pageId))],
-    ])
+  // Only what is not so yet: to write a page again is to index all of it again.
+  if (revised.length > 0 && seen)
+    await db.query(
+      'UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1) AND reviewed_revision <> revision',
+      [[...new Set(revised.map((r) => r.pageId))]],
+    )
   const pages = [...touched]
   const logId = newId('wlg')
   await db.query(

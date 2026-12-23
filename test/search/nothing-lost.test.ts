@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Db } from '../../src/db/db.ts'
+import { limitSearchFeatures } from '../../src/db/extensions.ts'
 import type { Ctx } from '../../src/domain/context.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import {
@@ -59,6 +60,8 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
 
   before(async () => {
     w = await world()
+    // These are about the order of rarity.ts, also in a database that has pg_search.
+    limitSearchFeatures(w.db, { bm25: false })
     eric = await w.person('Eric')
     for (const slug of ['many', 'company', 'lift'])
       await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Many pages.' })
@@ -292,7 +295,8 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     for (const q of ['article 12', '12 13', 'sala 12', 'article 12 article 13', run(10, 4), run(10, 12)]) {
       const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(q), q)).get('pages')
       assert.ok(r)
-      assert.ok(r.pairs.length > 0 && r.pairs.length <= 5, q)
+      // Nobody says «sala»: a number next to it is nowhere, so it does not count.
+      assert.ok(q === 'sala 12' ? r.pairs.length === 0 : r.pairs.length > 0 && r.pairs.length <= 5, q)
       await holds(r, brain, q)
     }
   })

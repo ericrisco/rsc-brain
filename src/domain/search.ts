@@ -18,6 +18,8 @@ import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
 import { MIN_SIMILARITY, meaningMatches } from './meaning.ts'
 import {
+  countedSql,
+  ENOUGH,
   enoughOf,
   everything,
   formsOf,
@@ -350,6 +352,10 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
   return result
 }
 
+// A text with what is secret taken out, and no mark in its place.
+export const withoutSecrets = (text: string) =>
+  redact(text).text.replaceAll(SECRET_MARK, ' ').replaceAll(PRIVATE_MARK, ' ')
+
 // The first `want` entries and pages of some brains for what is asked, by what they are worth, and those that their state
 // leaves out (`told`). What a search and the start context of a task have in common.
 export async function ranked(
@@ -394,9 +400,7 @@ export async function ranked(
   // (it asks for those words, not for their meaning), nor by date (the newest of what is only close would go first).
   // Only the words searched for are sent, not the excluded ones.
   // And without the secrets, as it is kept (trail.ts): a task may bring them.
-  const clean = searchWords(
-    redact(query.text).text.replaceAll(SECRET_MARK, ' ').replaceAll(PRIVATE_MARK, ' '),
-  )
+  const clean = searchWords(withoutSecrets(query.text))
   const parts = partsOf(clean)
   const meaning =
     empty || byDate || query.phrases.length > 0 || clean.length === 0
@@ -451,10 +455,12 @@ export async function ranked(
         query.phrases,
         query.text,
         forms,
+        include.has('forgotten') ? curated(targets) : [],
       )
       const [any] = ranking.values()
       if (o.gate !== undefined && any)
-        enough = enoughOf(any, o.gate, await goneOf(db, ranking, targets, ctx.clock()))
+        enough = enoughOf(any, o.gate, await heaviestOf(db, ranking, targets, ctx.clock()))
+      const nearOf = (kind: Table) => (kind === 'pages' ? meaning.pages : meaning.entries).ids.length > 0
       const once = byDate || include.has('superseded') || query.phrases.length > 0
       const first = new Map([...ranking].map(([k, by]) => [k, once ? everything(by) : readFirst(by)]))
       const worth = once ? null : await worthOf(db, kinds, targets)
@@ -465,15 +471,18 @@ export async function ranked(
         if (once && !found) return some
         // What a row has to be worth to go among the results asked for, and so, with what its other factors can be at most,
         // what its words have to add up to. What is close in meaning is all read already, or is read whatever it says.
-        const least = leastScore(some, want)
         const rest = new Map<Table, Pass>()
         for (const [kind, by] of ranking) {
+          // For the context, which has the first of each kind, among its own: many pages would leave entries unread.
+          const own = kind === 'pages' ? 'page' : 'entry'
+          const least = leastScore(o.gate === undefined ? some : some.filter((c) => c.kind === own), want)
           const to = (at: number) => reaching(by, (least / at) * fullOf(by))
           const at = worth?.get(kind)
           // What a phrase adds is not in what the words need: with one, what has it is read whole.
           const read = at ? to(at.plain) : everything(by)
           const valued = at?.valued ? to(at.valued) : null
-          if (!read && !valued) continue
+          // Of what is left out, what is close in meaning is told too, though nothing there has a word of what is asked.
+          if (!read && !valued && !(found && nearOf(kind))) continue
           const pass = { read: read ?? { any: [], top: [] }, valued }
           rest.set(kind, found ? pass : { ...pass, not: first.get(kind) as Read })
         }
@@ -516,38 +525,30 @@ export async function ranked(
 const leastScore = (found: Candidate[], want: number): number =>
   [...found].sort(inOrder)[want - 1]?.score ?? 0
 
-// The words that only have what was replaced, withdrawn, forgotten or expired. Only those of few rows are looked at: some
-// row in force has one that many have.
-const FEW = 50
-async function goneOf(
-  db: Db,
-  ranking: Map<Table, Ranking>,
-  targets: Target[],
-  now: Date,
-): Promise<Set<string>> {
-  const rowsOf = (word: string) =>
-    [...ranking.values()].reduce((n, by) => n + (by.rows.get(word)?.any ?? 0), 0)
+// The heaviest words, the heaviest first, that something in force has: no more than count for the gate. The others are
+// only in what was replaced, withdrawn, forgotten or expired.
+async function heaviestOf(db: Db, ranking: Map<Table, Ranking>, targets: Target[], now: Date) {
   const [any] = ranking.values()
-  const words = (any?.words ?? []).map((w) => w.word).filter((w) => rowsOf(w) <= FEW)
-  if (words.length === 0) return new Set()
+  const left = (any?.words ?? []).filter((w) => w.most > 0).sort((a, b) => b.most - a.most)
   const inForce = { pages: "x.status IN ('current', 'stale')", entries: vigentEntry('x', '$2') }
-  const { params, p } = paramList()
-  const brains = p(targets.map((t) => t.id))
-  p(now)
-  const said = words.map((w) => {
-    const q = p(any?.forms.get(w)?.any)
-    return [...ranking.keys()]
-      .map(
-        (t) =>
-          `EXISTS (SELECT 1 FROM ${t} x WHERE x.brain_id = ANY(${brains}::text[]) AND x.search @@ ${q}::tsquery AND ${inForce[t]})`,
-      )
-      .join(' OR ')
-  })
-  const row = await db.one<{ said: boolean[] }>(
-    `SELECT ARRAY[${said.join(', ')}] AS said, $2::timestamptz AS now`,
-    params,
-  )
-  return new Set(words.filter((_, i) => row?.said[i] === false))
+  const out: Ranking['words'] = []
+  while (left.length > 0 && out.length < ENOUGH) {
+    const some = left.splice(0, ENOUGH)
+    const has = some.map((_, i) =>
+      [...ranking.keys()]
+        .map(
+          (t) =>
+            `EXISTS (SELECT 1 FROM ${t} x WHERE x.brain_id = ANY($1::text[]) AND x.search @@ $${i + 3}::tsquery AND ${inForce[t]})`,
+        )
+        .join(' OR '),
+    )
+    const row = await db.one<{ has: boolean[] }>(
+      `SELECT ARRAY[${has.join(', ')}] AS has, $2::timestamptz AS now`,
+      [targets.map((t) => t.id), now, ...some.map((w) => any?.forms.get(w.word)?.any ?? null)],
+    )
+    out.push(...some.filter((_, i) => row?.has[i]))
+  }
+  return out.slice(0, ENOUGH)
 }
 
 // How much a row of each table can be worth in these brains, whatever its words.
@@ -673,6 +674,9 @@ type Choice = {
   leftOut: boolean // what the states not asked for leave out, instead of what is asked for
 }
 
+// How relevant what is found in two ways is, each from 0 to 1.
+const both = (a: string, b: string) => `(1 - (1 - ${a}) * (1 - ${b}))`
+
 // The match and the score of a search over one kind. With results close in meaning, a result matches by
 // words or by meaning; `byWords` says which.
 // With pg_search, ranked by BM25 over this table's index (spec v0.6), for the brains in `scope`. What matches is still
@@ -741,13 +745,19 @@ function textConditions(
     ).join(' OR ')
     bm = `bm AS MATERIALIZED (SELECT x.id, pdb.score(x.id) AS s FROM ${table} x
                                WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
-    rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}) / (SELECT nullif(max(bm.s), 0) FROM bm), 0)`
+    // The best is one that who asks may be shown: the figures say nothing of a forgotten one.
+    const known =
+      table === 'entries'
+        ? ` JOIN entries k ON k.id = bm.id AND ${countedSql('k', p(o.include.has('forgotten') ? curated(o.targets) : []))}`
+        : ''
+    rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}) / (SELECT nullif(max(bm.s), 0) FROM bm${known}), 0)`
   } else {
     rank = `${scoreSql(col, ranked, p)}::double precision / ${p(fullOf(ranked))}::double precision`
     if (o.not) {
       conditions.push(first)
       if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
-      return { ...all, relevance: `(${rank})` }
+      // Worked out as in the first reading, to the last decimal: two that are worth the same go by their dates.
+      return { ...all, relevance: near.ids.length > 0 ? both(rank, '0') : `(${rank})` }
     }
   }
   const withBm = bm ? { with: bm } : {}
@@ -763,7 +773,7 @@ function textConditions(
   return {
     byWords: `coalesce(${words}, false)`,
     byMeaning: `${idCol} = ANY(${ids}::text[])`,
-    relevance: `(1 - (1 - CASE WHEN ${words} THEN ${rank} ELSE 0 END) * (1 - coalesce(${close}, 0)))`,
+    relevance: both(`CASE WHEN ${words} THEN ${rank} ELSE 0 END`, `coalesce(${close}, 0)`),
     ...withBm,
   }
 }
@@ -781,6 +791,8 @@ const depthOf = (table: 'entries' | 'pages', alias: string) =>
         WHERE x.superseded_by IS NOT NULL AND h.d < 20)
      SELECT max(d) FROM chain) END`
 
+const curated = (targets: Target[]) => targets.filter((t) => t.curator).map((t) => t.id)
+
 async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const { r, targets, include, prefix, want } = o
   const scored = !o.empty && !o.byDate
@@ -788,10 +800,9 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const scope = p(targets.map((t) => t.id))
   const by = o.ranked === 'bm25' ? null : o.ranked
   const conditions = [inBrains(`e.brain_id = ANY(${scope})`, by), "e.state <> 'purged'"]
-  const curatorOf = targets.filter((t) => t.curator).map((t) => t.id)
   conditions.push(
     include.has('forgotten') && !o.leftOut
-      ? `(e.state = 'active' OR e.brain_id = ANY(${p(curatorOf)}::text[]))`
+      ? `(e.state = 'active' OR e.brain_id = ANY(${p(curated(targets))}::text[]))`
       : "e.state = 'active'",
   )
   const current: Partial<Record<Unasked, string>> = {}

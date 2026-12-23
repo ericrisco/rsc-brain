@@ -4,6 +4,8 @@
 // what they are worth (value.ts), the entries and pages about the task, or, with none, the entries; and the map, which has
 // its part kept. Superseded, expired, forgotten, purged and retired things never enter.
 import type { Row } from '../db/db.ts'
+import { MAX_REPLY_CHARS } from '../http/bounds.ts'
+import { redact } from '../privacy/redact.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
 import {
@@ -15,6 +17,7 @@ import {
   neighboursOf,
   ranked,
   shortened,
+  withoutSecrets,
 } from './search.ts'
 import { searchWords } from './search-words.ts'
 import { pageOrigin, type Served, track, type Via } from './trail.ts'
@@ -36,6 +39,12 @@ export const TASK_CHARS = 2000
 export const GATE = { relevance: 0.03 }
 // Of what did not fit, how many of each part are written down as served and not shown. They are all counted.
 const MISSES = 20
+
+// The answer has the text and, item by item, what is in it: with many short ones the second takes more than the first, and
+// an answer over the limit comes without either. Counted as an agent's tool gives it, a text inside a text, with room for
+// the rest of the answer.
+const REPLY = MAX_REPLY_CHARS - 16_000
+const inReply = (x: unknown) => JSON.stringify(JSON.stringify(x)).length
 
 export const CONTEXT = { default: 32_000, min: 4_000, max: 128_000 }
 
@@ -143,8 +152,10 @@ export async function startContext(
   const { brain, role } = await inBrain(ctx, { slug })
   const asked = o.max ?? CONTEXT.default
   const max = Math.min(CONTEXT.max, Math.max(CONTEXT.min, asked))
-  const task = (o.task ?? '').slice(0, TASK_CHARS)
-  const taskCut = (o.task ?? '').length > TASK_CHARS
+  // The secrets go before the cut: half of one is not seen as one.
+  const said = withoutSecrets(o.task ?? '')
+  const task = said.slice(0, TASK_CHARS)
+  const taskCut = said.length > TASK_CHARS
   const agent = (
     o.agent ??
     (ctx.who.credential.kind === 'short' ? ctx.who.credential.agent : null) ??
@@ -301,18 +312,19 @@ export async function startContext(
     [...of].filter((id) => kindOf.get(id) === kind)
   const viaOf = new Map(worth.map((x) => [x.id, x.via]))
   const found = new Map<string, Item>()
+  const sized = (it: Item, text: number): Item => ({ ...it, size: it.block.length + text })
   for (const r of await read(
     'page',
-    "'' AS summary, '' AS body, length(p.title) + length(p.summary) + length(p.body) AS size",
+    "'' AS summary, '' AS body, length(p.summary) + length(p.body) AS size",
     idsOf('page', kindOf.keys()),
   ))
-    found.set(String(r.id), { ...pageBlock(r, brain.slug, viaOf.get(String(r.id))), size: Number(r.size) })
+    found.set(String(r.id), sized(pageBlock(r, brain.slug, viaOf.get(String(r.id))), Number(r.size)))
   for (const r of await read(
     'entry',
-    "'' AS content, length(e.title) + length(e.content) AS size",
+    "'' AS content, length(e.content) AS size",
     idsOf('entry', kindOf.keys()),
   ))
-    found.set(String(r.id), { ...block(r, brain.slug), size: Number(r.size) })
+    found.set(String(r.id), sized(block(r, brain.slug), Number(r.size)))
   // Reads whole the next ones of a part, no more than fit in the room there is.
   const whole = async (next: Item[], room: number) => {
     const ids: string[] = []
@@ -400,6 +412,7 @@ export async function startContext(
   const pieces: Piece[] = []
   const head = HEADER + purpose + usage + cleaning + cutNote
   let used = head.length
+  let reply = inReply(head)
   const seen = new Set<string>()
   const missed = new Map<string, string>() // an item that did not fit, and the first part it was due in
   let mapLeft = 0
@@ -438,7 +451,10 @@ export async function startContext(
       // Gone since it was found.
       if (it.size === undefined && it.block === '') continue
       const text = `${title}\n${it.block}`
-      if (it.size !== undefined || text.length > left) {
+      const item = it.about ? { section: s.name, ...it.about, ...s.why(it.id) } : undefined
+      const more = it.size === undefined ? inReply(text) + inReply(item ?? '') : 0
+      // What is left of the room is taken in the end, by the others or by the map.
+      if (it.size !== undefined || text.length > left || reply + more + max - used - text.length > REPLY) {
         if (!missed.has(it.id)) missed.set(it.id, s.name)
         continue
       }
@@ -447,9 +463,10 @@ export async function startContext(
         section: s.name,
         ids: [it.id],
         count: 1,
-        ...(it.about ? { item: { section: s.name, ...it.about, ...s.why(it.id) } } : {}),
+        ...(item ? { item } : {}),
       })
       used += text.length
+      reply += more
       seen.add(it.id)
       title = ''
     }
@@ -521,7 +538,7 @@ export async function startContext(
   await track(ctx.db, ctx, {
     brainId: brain.id,
     kind: 'context',
-    query: o.task ?? null,
+    query: o.task === undefined ? null : redact(o.task).text.slice(0, TASK_CHARS),
     resultIds: [...seen],
     ref,
     items: served,

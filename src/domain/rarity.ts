@@ -80,6 +80,11 @@ const MAX_PHRASES = 5
 const AT_TOP = 1.5
 const BELOW = 0.3 * 1.5
 
+// The entries that count for what an answer says: never a purged one, nor a forgotten one but in the brains `forgottenOf`,
+// whose forgotten ones are asked for by who may see them. If they did, the figures of the others would tell what they say.
+export const countedSql = (e: string, forgottenOf: string) =>
+  `(${e}.state = 'active' OR (${e}.state = 'forgotten' AND ${e}.brain_id = ANY(${forgottenOf}::text[])))`
+
 // How many rows of each table have each word, in these brains, and what follows from it for each table. `question`: when
 // the text is what somebody asks, so the words of the question itself count more than those around it. `known`: the words
 // as queries, when they were worked out already.
@@ -92,20 +97,24 @@ export async function rankingOf(
   phrases: string[] = [],
   question?: string,
   known?: Map<string, Forms>,
+  forgottenOf: string[] = [],
 ): Promise<Map<Table, Ranking>> {
   const out = new Map<Table, Ranking>()
   if (tables.length === 0) return out
   const forms = known ?? (await formsOf(db, words))
+  const from = (t: Table) =>
+    `FROM ${t} x WHERE x.brain_id = ANY($1::text[])${t === 'entries' ? ` AND ${countedSql('x', `$${2 * words.length + 2}`)}` : ''}`
   const counts = tables.flatMap((t) => [
-    `SELECT '${t}' AS t, 0 AS i, false AS top, count(*)::int AS n FROM ${t} WHERE brain_id = ANY($1::text[])`,
+    `SELECT '${t}' AS t, 0 AS i, false AS top, count(*)::int AS n ${from(t)}`,
     ...words.flatMap((_, i) => [
-      `SELECT '${t}', ${i + 1}, false, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ $${2 * i + 2}::tsquery`,
-      `SELECT '${t}', ${i + 1}, true, count(*)::int FROM ${t} WHERE brain_id = ANY($1::text[]) AND search @@ $${2 * i + 3}::tsquery`,
+      `SELECT '${t}', ${i + 1}, false, count(*)::int ${from(t)} AND x.search @@ $${2 * i + 2}::tsquery`,
+      `SELECT '${t}', ${i + 1}, true, count(*)::int ${from(t)} AND x.search @@ $${2 * i + 3}::tsquery`,
     ]),
   ])
   const rows = await db.query<{ t: Table; i: number; top: boolean; n: number }>(counts.join(' UNION ALL '), [
     brainIds,
     ...words.flatMap((w) => [forms.get(w)?.any ?? null, forms.get(w)?.top ?? null]),
+    ...(tables.includes('entries') ? [forgottenOf] : []),
   ])
   const total = new Array<number>(words.length + 1).fill(0)
   const tops = [...total]
@@ -128,7 +137,10 @@ export async function rankingOf(
     return [{ word, weight: anywhere * share, top: top * share, most }]
   })
   const weightOf = new Map(words.map((w, i) => [w, rarity(total[i + 1] ?? 0) * said(w)]))
+  // Two neighbours are nowhere when one of them is not.
+  const nowhere = new Set(words.filter((_, i) => total[i + 1] === 0))
   const pairs = numberPairs(text)
+    .filter((pair) => !pair.split(' ').some((w) => nowhere.has(w)))
     .map((pair) => ({ pair, weight: pair.split(' ').reduce((s, w) => s + (weightOf.get(w) ?? 0), 0) }))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, MAX_PAIRS)
@@ -193,16 +205,16 @@ export const fullOf = (r: Ranking): number => {
 // Whether a row is about what is asked, given the relevance that something short asks for (`gate`). In a long text each word
 // is a small part, and what has a few of them is about it all the same: only the part its heaviest words are is asked for.
 // And what says half of it in its text is always about it, however little a text counts next to the titles of others.
-// `gone`: words that only what is not in force has. Nothing shown can have them, so they are not asked for.
-const ENOUGH = 6
-export const enoughOf = (r: Ranking, gate: number, gone: Set<string>): number => {
-  const words = [...r.words].sort((a, b) => b.most - a.most)
-  const sum = (of: (w: (typeof words)[number]) => number, xs = words) => xs.reduce((s, w) => s + of(w), 0)
-  const all = sum((w) => w.most)
-  if (all <= 0) return gate
-  const first = words.filter((w) => !gone.has(w.word)).slice(0, ENOUGH)
-  const said = sum((w) => w.weight * (PLACES[0] as number) * RUN, first)
-  return Math.min((gate * sum((w) => w.most, first)) / all, said / 2 / fullOf(r))
+// `heaviest`: the first ENOUGH words, the heaviest first, that something in force has. What only a withdrawn thing says is
+// not asked for: nothing shown can have it.
+export const ENOUGH = 6
+export const enoughOf = (r: Ranking, gate: number, heaviest: Ranking['words']): number => {
+  const sum = (of: (w: Ranking['words'][number]) => number, xs = heaviest) =>
+    xs.reduce((s, w) => s + of(w), 0)
+  const all = sum((w) => w.most, r.words)
+  if (all <= 0 || heaviest.length === 0) return gate
+  const said = sum((w) => w.weight * (PLACES[0] as number) * RUN)
+  return Math.min((gate * sum((w) => w.most)) / all, said / 2 / fullOf(r))
 }
 
 export const everything = (r: Ranking): Read => ({ any: r.words.map((w) => w.word), top: [] })

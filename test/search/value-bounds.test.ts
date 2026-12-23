@@ -3,6 +3,7 @@
 // from the review of 0.14.0, which found each of them unproven.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { limitSearchFeatures } from '../../src/db/extensions.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import { cut } from '../../src/domain/rarity.ts'
 import { fakeProvider } from '../helpers/meaning.ts'
@@ -85,6 +86,8 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
 
   before(async () => {
     w = await world({ meaning: { test } })
+    // These are about the order of rarity.ts, also in a database that has pg_search.
+    limitSearchFeatures(w.db, { bm25: false })
     ada = await w.person('Ada', { isAdmin: true })
   })
   after(async () => {
@@ -165,12 +168,27 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
         ...many(194, 'z', 'Note', { text: 'zinc here' }),
         ...many(200, 'o', 'Note', { text: 'nothing' }),
       ])
+      await brain('only2')
+      await pages('only2', [
+        { id: 'z', title: 'Zinc', text: 'zinc' },
+        ...many(5, 'd', 'Doc', { text: 'zinc of something long' }),
+      ])
+      await entries('only2', [
+        { id: 'new', title: 'New', text: 'zz' },
+        { id: 'old', title: 'Viewers', text: 'viewers' },
+        ...many(5, 'q', 'Other'),
+      ])
+      await w.db.query(
+        "UPDATE entries SET superseded_by = 'ent_only2_new', topic = NULL WHERE id = 'ent_only2_old'",
+      )
       while ((await embedRound(w.db, { test }, w.clock)) > 0) {}
       for (const rows of [1, 200, Number.POSITIVE_INFINITY]) {
         cut.rows = rows
         for (const [q, is] of [
           ['brains=out&in=pages&limit=1&q=rhodium%20zinc', 'pg_out_best'],
           ['brains=near&limit=2&q=zinc%20quartz%20audience', 'pg_near_old'],
+          // Nothing in its table has a word of what is asked.
+          ['brains=only2&limit=2&q=audience%20zinc', 'ent_only2_old'],
         ] as const)
           assert.deepEqual(
             (await get(`/v1/search?${q}`)).leftOut?.best.map((h) => h.id),
@@ -381,6 +399,56 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
         ...many(5, 'o', 'Other'),
       ])
       assert.deepEqual((await context('stale', { task: 'walrus' })).items.map(bare), ['old'])
+    })
+
+    it('many good pages do not hide the entries, nor the correction, whatever is read first (CA-D7)', async () => {
+      await brain('crowd')
+      await pages('crowd', many(210, 'h', 'Harbour crane gantry'))
+      await entries('crowd', [
+        {
+          id: 'fix',
+          type: 'correction',
+          title: 'When',
+          text: 'The gantry crane is greased on Tuesday, not Monday.',
+          to: 'marketing',
+        },
+        { id: 'said', type: 'decision', title: 'Out of order', text: 'The big gantry crane does not work.' },
+        ...many(600, 'n', 'Run', { type: 'step', text: 'crane checked', days: 5 }),
+        ...many(600, 'g', 'Run', { type: 'step', text: 'gantry checked', days: 5 }),
+        ...many(250, 'm', 'Tide', { type: 'step', text: 'harbour closed', days: 5 }),
+        ...many(3000, 'o', 'Other'),
+      ])
+      const read = async (rows: number, max: string) => {
+        cut.rows = rows
+        const c = await context('crowd', { task: 'harbour crane gantry', max })
+        cut.rows = was
+        assert.ok(c.text.includes('greased on Tuesday'), `${rows}, ${max}`)
+        return [c.included, c.omitted, c.items.map((i) => i.id)]
+      }
+      for (const max of ['4000', '16000'])
+        assert.deepEqual(await read(was, max), await read(Number.POSITIVE_INFINITY, max), max)
+    })
+
+    it('words that only expired steps have do not close it, however many the steps are', async () => {
+      const gone = 'zircon tungsten beryllium osmium iridium gallium indium cadmium'
+      await brain('steps')
+      await entries('steps', [
+        ...many(120, 'g', gone, { type: 'step', days: 100 }),
+        ...many(30, 'l', 'Rule', { type: 'decision', text: 'the cranes are greased on Monday' }),
+        ...many(400, 'o', 'Other'),
+      ])
+      for (const task of [`${gone} cranes`, `${gone.split(' ').slice(0, 5).join(' ')} cranes`])
+        assert.equal((await context('steps', { task })).items.length, 30, task)
+    })
+
+    it('with very many short things about the task the answer is still whole', async () => {
+      await brain('short')
+      await entries('short', many(450, 'e', 'Crane'))
+      await pages('short', many(450, 'p', 'Crane'))
+      const c = await context('short', { task: 'crane', max: '128000' })
+      assert.ok(typeof c.text === 'string' && c.items.length > 300, JSON.stringify(c).slice(0, 200))
+      assert.equal(c.items.length + (c.omitted['about your task'] ?? 0), 800)
+      assert.ok((c.included.map ?? 0) > 0)
     })
 
     it('the last summary is that of the same agent, whichever key of the service asks (CA-D25)', async () => {
