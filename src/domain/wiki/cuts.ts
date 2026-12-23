@@ -15,7 +15,7 @@ const BEFORE = new RegExp(
   'u',
 )
 // After it, only signs, or what says that there was more: the name ends there.
-const NO_MORE = /^(?:[^\p{L}\p{N}]|\(?cont\.?\)|\(\d+ waiting parts? discarded\))*$/iu
+const NO_MORE = /^(?:[^\p{L}\p{N}]|cont\.?\)|\(\d+ waiting parts? discarded\))*$/iu
 const WORD = /[\p{L}\p{M}\p{N}]/u
 const UNSPACED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u
 // The least a purge can name, too: fewer letters of a word say nothing of which one it is.
