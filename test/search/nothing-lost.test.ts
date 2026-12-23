@@ -10,6 +10,7 @@ import {
   everything,
   type Forms,
   formsOf,
+  inBrains,
   needsSql,
   type Ranking,
   rankingOf,
@@ -31,7 +32,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
   let eric: { id: string; key: string }
 
   // Every row that scores so much, or more, has what `reaching` says it needs: with the score of the best, of the tenth,
-  // of the one in the middle and of the last. Answers how many rows it left out in all.
+  // of the one in the middle, of the last and of some more. Answers how many rows it left out in all.
   const holds = async (r: Ranking, brain: string, what: string, table: 'pages' | 'entries' = 'pages') => {
     const query = async (rest: (p: (v: unknown) => string) => string) => {
       const params: unknown[] = [brain]
@@ -43,7 +44,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     }
     const all = await query((p) => needsSql('p.search', r, everything(r), undefined, p))
     let out = 0
-    for (const at of new Set([0, 9, all.length >> 1, all.length - 1])) {
+    for (const at of new Set([0, 3, 9, 25, all.length >> 1, all.length - 1])) {
       const need = all[at]?.s
       if (need === undefined) continue
       const read = reaching(r, need)
@@ -216,15 +217,15 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     await w.db.query(
       `INSERT INTO pages (id, brain_id, address, type, title, summary, body, created_at, updated_at)
        SELECT 'pg_' || md5('below' || i), $2, 'b/' || i, 'topic', 'Note', '',
-              CASE WHEN i <= 4 THEN 'chapter 77' WHEN i <= 40 THEN 'chapter one, and 77' WHEN i <= 66 THEN ($3::text[])[i - 40] ELSE 'x' END,
+              CASE WHEN i <= 4 THEN 'chapter 77' WHEN i <= 6 THEN repeat('chapter 77 chapter 78 ', 30) WHEN i <= 40 THEN 'chapter one, and 77' WHEN i <= 66 THEN ($3::text[])[i - 40] ELSE 'x' END,
               $1, $1 FROM generate_series(1, 300) i`,
       [w.now, brain, rare],
     )
     // With so many rarer words, neither «chapter» nor 77 adds to the score by itself: only the two together.
-    for (const q of ['chapter 77', `chapter 77 ${rare.join(' ')}`]) {
+    for (const q of ['chapter 77', 'chapter 77 chapter 78 chapter', `chapter 77 ${rare.join(' ')}`]) {
       const r = (await rankingOf(w.db, ['pages'], [brain], searchWords(q), q)).get('pages')
       assert.ok(r)
-      assert.equal(r.words.find((x) => x.word === '77')?.top === 0, q !== 'chapter 77', q)
+      assert.equal(r.words.find((x) => x.word === '77')?.top === 0, q.includes('rare'), q)
       assert.ok(r.pairs.some((x) => x.weight > 0))
       await holds(r, brain, q)
     }
@@ -544,8 +545,13 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     }
     const brain = String((await w.db.one("SELECT id FROM brains WHERE slug = 'company'"))?.id)
     try {
-      for (const s of otherSearches().slice(60, 120))
-        assert.deepEqual(await about(1, s.q), await about(Number.POSITIVE_INFINITY, s.q), s.q)
+      let some = 0
+      for (const s of otherSearches().slice(60, 120)) {
+        const all = await about(Number.POSITIVE_INFINITY, s.q)
+        assert.deepEqual(await about(1, s.q), all, s.q)
+        some += all.length
+      }
+      assert.ok(some > 100, `${some} found`)
     } finally {
       cut.rows = was
     }
@@ -638,6 +644,11 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
     })
     const all = await read((db) => search({ ...ctx, db }, { q, brains: ['many'] }))
     assert.ok(all - counting < 2000, `${all - counting} pages read, besides counting`)
+    // Whatever the planner thinks here, the index of the brain cannot serve it; in a small brain it may.
+    const r = (await rankingOf(w.db, ['pages'], [many], ['lantern'], 'lantern')).get('pages')
+    assert.ok(r && r.size > 40_000)
+    assert.equal(inBrains('p.brain_id = $1', r), '(p.brain_id = $1) IS TRUE')
+    assert.equal(inBrains('p.brain_id = $1', { ...r, size: 100 }), 'p.brain_id = $1')
   })
 
   it('a search of many words is ranked by the rarest; the others still find', async () => {
