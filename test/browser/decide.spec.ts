@@ -174,6 +174,31 @@ test.describe('hundreds of changes', () => {
     await expect(page.getByText('Nothing to review')).toBeVisible()
     await expect(page.getByText('316 changes kept')).toBeVisible()
   })
+
+  test('B1c: more than fit in one request go in several, until none is left, and all are counted', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', MANY)
+    await page.goto(LIST)
+    const asked: unknown[] = []
+    const answers = [
+      { kept: 200, left: 116 },
+      { kept: 100, left: 16 },
+      { kept: 16, left: 0 },
+    ]
+    await page.route('**/wiki/changes/keep', (r) => {
+      asked.push(r.request().postDataJSON())
+      return r.fulfill({ json: answers[asked.length - 1] })
+    })
+    await page.getByRole('button', { name: 'Keep all 316…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep 316 changes' }).click()
+    await expect(page.getByText('316 changes kept')).toBeVisible()
+    expect(asked).toHaveLength(3)
+    // Each for what waited when the list was read, not for what came since.
+    expect(new Set(asked.map((a) => JSON.stringify(a))).size).toBe(1)
+  })
 })
 
 // Review of 2026-12-23: what was found by attacking the screens.

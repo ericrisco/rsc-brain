@@ -269,6 +269,8 @@ describe('install asks about the button of the web', () => {
   it('no, or --yes without the option: it stays off, and says nothing more of it', async () => {
     for (const [answers, more] of [
       ['n\n\n', []],
+      // Only a yes is a yes.
+      ['nope\n\n', []],
       [undefined, ['--yes']],
     ] as Array<[string | undefined, string[]]>) {
       const c = fresh()

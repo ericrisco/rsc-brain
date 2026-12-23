@@ -154,6 +154,87 @@ describe('keeping many changes at once', { skip: skipPg }, () => {
     assert.equal((await keep({ ids: Array.from({ length: 501 }, (_, i) => `chg_${i}`) })).status, 400)
   })
 
+  // Closing review of 0.13.0: rules that held and that no test would have missed.
+  const stateOf = async (id: string) =>
+    w.db.one<{ state: string; decided_by: string | null; agent_reviewed_by: string | null }>(
+      'SELECT state, decided_by, agent_reviewed_by FROM wiki_changes WHERE id = $1',
+      [id],
+    )
+  const keptByAgent = (id: string) =>
+    w.db.query(
+      `UPDATE wiki_changes SET state = 'kept_by_agent', agent_reviewed_by = $2, agent_reviewed_key = 'Hermes',
+              agent_reviewed_reason = 'Read.', agent_reviewed_at = created_at WHERE id = $1`,
+      [id, cole.id],
+    )
+
+  it('500 at a time, the oldest first, and it says how many are left until none is', async () => {
+    const a = await write()
+    // 501 more of the same, each a second later.
+    await w.db.query(
+      `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, created_at, state)
+       SELECT 'chg_copy_' || lpad(i::text, 3, '0'), brain_id, log_id, actor_id, credential_id,
+              created_at + i * interval '1 second', 'pending_review'
+         FROM wiki_changes, generate_series(1, 501) i WHERE id = $1`,
+      [a.change],
+    )
+    w.advance(3_600_000)
+    const until = now()
+    assert.deepEqual((await keep({ until })).body, { kept: 500, left: 2 })
+    assert.deepEqual((await waiting()).sort(), ['chg_copy_500', 'chg_copy_501'])
+    assert.deepEqual((await keep({ until })).body, { kept: 2, left: 0 })
+    assert.deepEqual((await keep({ until })).body, { kept: 0, left: 0 })
+    // As many, by their names.
+    await w.db.query("UPDATE wiki_changes SET state = 'pending_review' WHERE id LIKE 'chg_copy_%'")
+    const ids = Array.from({ length: 500 }, (_, i) => `chg_copy_${String(i + 1).padStart(3, '0')}`)
+    assert.deepEqual((await keep({ ids })).body, { kept: 500, left: 0 })
+    await w.db.query("DELETE FROM wiki_changes WHERE id LIKE 'chg_copy_%'")
+  })
+
+  it('«everything that waited» is not what an agent kept already; chosen by hand, a person keeps that too', async () => {
+    const [byAgent, waits] = [await write(), await write()]
+    await keptByAgent(byAgent.change)
+    assert.deepEqual((await keep({ until: now() })).body, { kept: 1, left: 0 })
+    assert.deepEqual(
+      [(await stateOf(byAgent.change))?.state, (await stateOf(waits.change))?.state],
+      ['kept_by_agent', 'kept'],
+    )
+    assert.deepEqual((await keep({ ids: [byAgent.change] })).body, { kept: 1, left: 0 })
+    const after = await stateOf(byAgent.change)
+    assert.deepEqual([after?.state, after?.decided_by], ['kept', cora.id])
+    assert.equal(after?.agent_reviewed_by, cole.id, 'what the agent did stays written')
+  })
+
+  it('kept out of order, a page does not go back to unreviewed', async () => {
+    const a = await write()
+    const two = await edit(a.address, 1)
+    await keep({ ids: [two] })
+    await keep({ ids: [a.change] })
+    assert.equal(await unreviewed(a.address), false)
+  })
+
+  it('what an agent had kept over a change that waited counts once that one is kept', async () => {
+    const a = await write()
+    const two = await edit(a.address, 1)
+    await keptByAgent(two)
+    const mark = async () =>
+      (
+        await w.db.one<{ n: number }>('SELECT agent_reviewed_revision AS n FROM pages WHERE address = $1', [
+          a.address,
+        ])
+      )?.n
+    assert.equal(Number(await mark()), 0)
+    await keep({ ids: [a.change] })
+    assert.equal(Number(await mark()), 2)
+  })
+
+  it('nothing is decided in an archived brain', async () => {
+    const a = await write('shelved', 'other')
+    await w.db.query("UPDATE brains SET status = 'archived' WHERE slug = 'other'")
+    assert.equal((await keep({ ids: [a.change] }, coraWeb, 'other')).status, 403)
+    await w.db.query("UPDATE brains SET status = 'active' WHERE slug = 'other'")
+    assert.equal((await stateOf(a.change))?.state, 'pending_review')
+  })
+
   it('it is one line of the audit, with how many', async () => {
     const [a, b] = [await write(), await write()]
     await keep({ ids: [a.change, b.change] })
