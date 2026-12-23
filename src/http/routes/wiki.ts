@@ -13,6 +13,7 @@ import {
   listShort,
   pageHistory,
   pageRevision,
+  wikiAreas,
   wikiDecisions,
   wikiLog,
   wikiMap,
@@ -66,6 +67,11 @@ export const wikiRoutes: Route[] = [
     const status = q(r.query.get('status'))
     if (status !== undefined && status !== 'all')
       throw invalid('"status" is "all", or left out for current pages only.', 'Fix "status".')
+    // The web asks for a big wiki by its areas; without «areas» every page comes, as always.
+    if (r.query.get('areas') === '1') {
+      const areas = await wikiAreas(ctxOf(r), r.params.slug as string)
+      if (areas) return { body: areas, compress: true }
+    }
     const map = await wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' })
     return { body: chunkedReply('map', map, r.query, r.viaMcp === true), compress: true }
   }),

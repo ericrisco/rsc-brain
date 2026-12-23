@@ -18,6 +18,7 @@ import {
   setWikiSettings,
 } from '../../domain/wiki/direct.ts'
 import { keepChange } from '../../domain/wiki/keep.ts'
+import { keepChanges } from '../../domain/wiki/keep-many.ts'
 import type { WriteMode } from '../../domain/wiki/pages.ts'
 import { setProtection } from '../../domain/wiki/protect.ts'
 import { purgePageRevisions, purgeProposal } from '../../domain/wiki/purge.ts'
@@ -40,10 +41,10 @@ function indices(b: Obj, key: string): number[] | undefined {
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
 // «since» of the tray: a date and time (ISO 8601), as the web sends it for today or the last 7 days.
-function sinceOf(v: string | null): string | undefined {
+function sinceOf(v: string | null, name = 'since'): string | undefined {
   if (v === null || v === '') return undefined
   if (!/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(v) || Number.isNaN(Date.parse(v)))
-    throw invalid('"since" is a date and time, such as 2026-11-25T00:00:00Z.', 'Fix "since".')
+    throw invalid(`"${name}" is a date and time, such as 2026-11-25T00:00:00Z.`, `Fix "${name}".`)
   return new Date(v).toISOString()
 }
 
@@ -65,6 +66,17 @@ export const decideRoutes: Route[] = [
       }),
     ),
   })),
+  // Many at once, a curator in the web: the ones chosen, or all that waited when the list was opened.
+  route('POST /v1/brains/:slug/wiki/changes/keep', async (r) => {
+    const b = obj(r.body)
+    return {
+      body: await keepChanges(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({ ids: strList(b, 'ids'), until: sinceOf(str(b, 'until') ?? null, 'until') }),
+      ),
+    }
+  }),
   // Whole, or in parts when it is longer than an answer: its fingerprint comes last, once the rest was read.
   route('GET /v1/wiki/changes/:id', async (r) => ({
     body: chunkedReply(

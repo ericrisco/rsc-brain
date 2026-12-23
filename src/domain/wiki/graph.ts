@@ -17,7 +17,14 @@ export type GraphLink = { from: string; to: string; kind: string }
 export type GraphNode = [address: string, title: string, type: string, status: string, tags: string[]]
 // `loose`: the pages that sit at this level with no deeper part, gathered when they are many (open the group
 // with `loose`); its prefix is the level's own ("" for the whole wiki).
-export type GraphGroup = { prefix: string; count: number; types: Record<string, number>; loose?: true }
+// `title`: what the page at the address of the group says it is about, when there is one.
+export type GraphGroup = {
+  prefix: string
+  count: number
+  types: Record<string, number>
+  title?: string
+  loose?: true
+}
 
 export type GraphView = {
   mode: 'pages' | 'groups' | 'too-big'
@@ -93,6 +100,7 @@ function groupsOf(pages: GraphPage[], keyOf: (address: string) => string | null)
       by.set(prefix, g)
     }
     g.count += 1
+    if (p.address === prefix) g.title = p.title.slice(0, 120)
     g.types[p.type] = (g.types[p.type] ?? 0) + 1
   }
   // Types in name order, so the same wiki always reads the same.

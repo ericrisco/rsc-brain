@@ -451,6 +451,59 @@ export async function wikiMap(
   return { intro: s.mapIntro, groups, count: rows.length }
 }
 
+// Past this many pages the web's map comes by areas: an answer with every page of a wiki of 15 800 took eighty requests
+// and forty seconds to read (spec web-decidir-brain-factory, B2).
+export const MAP_WHOLE = 1500
+
+export type MapArea = {
+  area: string
+  // The page at the address of the area itself says what it is about, when there is one.
+  title: string | null
+  count: number
+  types: PageType[]
+  unreviewed: number
+  updatedAt: string
+}
+export type MapAreas = { intro: string; count: number; areas: MapArea[] }
+
+// The areas of a wiki (the first part of its addresses) with how many pages each holds, the last to change first; or null
+// when the wiki is small enough to come whole.
+export async function wikiAreas(
+  ctx: Ctx,
+  slug: string,
+  o: { whole?: number } = {},
+): Promise<MapAreas | null> {
+  const { brain } = await inBrain(ctx, { slug })
+  const s = await settingsOf(ctx.db, brain.id)
+  const n = await ctx.db.one<{ n: number }>('SELECT count(*)::int AS n FROM pages WHERE brain_id = $1', [
+    brain.id,
+  ])
+  const count = n?.n ?? 0
+  if (count <= (o.whole ?? MAP_WHOLE)) return null
+  const rows = await ctx.db.query(
+    `SELECT split_part(address, '/', 1) AS area, count(*)::int AS count,
+            max(title) FILTER (WHERE position('/' in address) = 0) AS title,
+            array_agg(DISTINCT type ORDER BY type) AS types,
+            (count(*) FILTER (WHERE revision > reviewed_revision AND NOT ${reviewedByAgentSql('pages')}))::int
+              AS unreviewed,
+            max(updated_at) AS updated_at
+       FROM pages WHERE brain_id = $1 GROUP BY 1 ORDER BY max(updated_at) DESC, 1`,
+    [brain.id],
+  )
+  return {
+    intro: s.mapIntro,
+    count,
+    areas: rows.map((r) => ({
+      area: String(r.area),
+      title: r.title == null ? null : String(r.title),
+      count: Number(r.count),
+      types: r.types as PageType[],
+      unreviewed: Number(r.unreviewed),
+      updatedAt: (r.updated_at as Date).toISOString(),
+    })),
+  }
+}
+
 // The decisions, newest first, with their state (retired ones are left out).
 export async function wikiDecisions(ctx: Ctx, slug: string) {
   const { brain } = await inBrain(ctx, { slug })

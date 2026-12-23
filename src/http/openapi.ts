@@ -1003,9 +1003,29 @@ const HAND: Record<string, Op> = {
   'GET /v1/brains/{slug}/wiki/map': {
     summary:
       'The map: every current page by type and first part of its address, with its summary; status=all for every page whatever its status.',
-    query: { status: '"all" for every status; left out, current pages only.', ...chunkQuery('map') },
+    query: {
+      status: '"all" for every status; left out, current pages only.',
+      areas:
+        '1 to get a wiki of more than 1 500 pages by areas (the first part of the address) in one short answer; a smaller one comes whole. The pages of an area: GET /v1/brains/{slug}/wiki/pages?prefix=…',
+      ...chunkQuery('map'),
+    },
     reply: {
       oneOf: [
+        obj({
+          intro: s('The curators’ introduction.'),
+          count: n('Pages of the wiki, whatever their status.'),
+          areas: list(
+            obj({
+              area: s('First part of the address.'),
+              title: nul(s('The title of the page at that address, when there is one.')),
+              count: n('Its pages.'),
+              types: list(PAGE_TYPE, 'The types it holds.'),
+              unreviewed: n('Its pages that no person and no agent has reviewed.'),
+              updatedAt: s('When one of them last changed.'),
+            }),
+            'The last to change first.',
+          ),
+        }),
         obj({
           intro: s('The curators’ introduction.'),
           groups: list(
@@ -2256,6 +2276,18 @@ const HAND: Record<string, Op> = {
       limit: 'How many (1–200).',
     },
     reply: obj({ items: list(CHANGE, 'Oldest first.'), next: NEXT, total: n('How many in this state.') }),
+  },
+  'POST /v1/brains/{slug}/wiki/changes/keep': {
+    summary:
+      'Keep several changes of «Review later» at once (a curator in the web; a key gets 403 web_only and keeps them one by one): the ones in "ids", or everything still waiting that was made up to "until". Each ends as if it had been kept alone; what somebody decided meanwhile stays as it is and does not count. At most 500 in one request: "left" says how many of those up to "until" still wait.',
+    body: obj(
+      {
+        ids: list(s('Change.'), 'These changes (1–500).'),
+        until: s('Everything still waiting made up to this date and time (ISO 8601).'),
+      },
+      ['ids', 'until'],
+    ),
+    reply: obj({ kept: n('How many it kept.'), left: n('How many still wait, up to "until".') }),
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
