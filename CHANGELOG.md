@@ -39,6 +39,7 @@ forward.
 - Saving under the topic of an entry by who may not change its dates leaves the date to review it as it was too, unless
   it has passed, as 0.11.0 did with the date it lapses. And a save under a new topic no longer reads every entry of the
   brain to say whether that topic was forgotten.
+- `markdown-it` 15.0.3: a page with one very long link definition no longer keeps the browser of who reads it busy.
 - A cursor the list did not give is refused (400) in every list, also with characters the database does not take; it gave
   a 500.
 
