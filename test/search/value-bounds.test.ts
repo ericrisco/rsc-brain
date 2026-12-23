@@ -215,6 +215,25 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       assert.equal(of.get('both')?.factors.usefulness, 1)
     })
 
+    it('what ages is worth half after each half-life, and half of that after the next', async () => {
+      await brain('old')
+      await entries('old', [
+        { id: 'a', type: 'learning', title: 'Zinc', text: 'x', days: 90 },
+        { id: 'b', type: 'learning', title: 'Zinc', text: 'x', days: 270 },
+      ])
+      const of = new Map(
+        (await get('/v1/search?brains=old&q=zinc&include=expired')).items.map((i) => [bare(i), i]),
+      )
+      assert.deepEqual([of.get('a')?.factors.age, of.get('b')?.factors.age], [0.5, 0.125])
+    })
+
+    it('a word that every text says and no title has is what there is to find', async () => {
+      await brain('every')
+      await entries('every', many(40, 'e', 'Rule', { text: 'The clinic opens.' }))
+      const [is] = (await get('/v1/search?brains=every&q=clinic')).items
+      assert.ok(Number(is?.factors.relevance) > 0.3, `${is?.factors.relevance}`)
+    })
+
     it('a decision of 76 days goes before a step of today that says the same (CA-D4)', async () => {
       await brain('days')
       await entries('days', [
@@ -337,6 +356,43 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       )
       assert.deepEqual(found.slice(0, 2), ['plain', 'loved'])
       assert.deepEqual((await context('low', { task })).items.map(bare), ['plain'])
+    })
+
+    it('the gate is of the relevance, not of what it is worth: being used does not open it (CA-D2)', async () => {
+      const near: number[] = []
+      for (const n of [10, 14, 18, 22, 26, 30, 36]) {
+        await brain(`gate${n}`)
+        await entries(`gate${n}`, [
+          { id: 'loved', title: 'Coffee', text: 'The coffee machine by the harbour leaks.', used: 60 },
+          { id: 'plain', title: 'Harbour cranes', text: 'The harbour cranes are greased on Mondays.' },
+          ...many(n, 'h', 'Note', { text: 'harbour' }),
+          ...many(30, 'o', 'Other'),
+        ])
+        const task = 'grease the harbour cranes'
+        const all = (await get(`/v1/search?brains=gate${n}&limit=50&q=${encodeURIComponent(task)}`)).items
+        const loved = all.find((i) => bare(i) === 'loved') as Item
+        const inside = (await context(`gate${n}`, { task })).items.some((i) => bare(i) === 'loved')
+        assert.equal(inside, loved.factors.relevance >= 0.03, `${n}: ${loved.factors.relevance}`)
+        if (!inside && loved.score >= 0.03) near.push(loved.factors.relevance)
+      }
+      assert.ok(near.length > 0)
+    })
+
+    it('a word that only a stale page has, or only an entry, is asked for; one that only what was replaced has, is not', async () => {
+      const cranes = many(30, 'l', 'Rule', { type: 'decision', text: 'the cranes are greased on Monday' })
+      const task = 'zircon tungsten beryllium osmium iridium gallium cranes'
+      const said = { title: 'zircon tungsten beryllium osmium iridium gallium', text: 'x' }
+      const ids = async (slug: string) => (await context(slug, { task, max: '128000' })).items.map(bare)
+      await brain('inpage')
+      await entries('inpage', [...cranes, ...many(400, 'o', 'Other')])
+      await pages('inpage', [{ id: 'p', ...said, status: 'stale' }])
+      assert.deepEqual(await ids('inpage'), ['p'])
+      await brain('inentry')
+      await entries('inentry', [...cranes, { id: 'e', ...said }, ...many(400, 'o', 'Other')])
+      await pages('inentry', [{ id: 'x', title: 'Other', text: 'x' }])
+      assert.deepEqual(await ids('inentry'), ['e'])
+      await w.db.query("UPDATE entries SET superseded_by = 'ent_inentry_o1' WHERE id = 'ent_inentry_e'")
+      assert.equal((await ids('inentry')).length, 30)
     })
 
     it('words that all the brain says still find what is about them', async () => {

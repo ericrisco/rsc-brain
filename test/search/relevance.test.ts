@@ -35,6 +35,22 @@ describe('the evaluation set of the order by value', { skip: skipPg, timeout: 60
           )
           assert.ok(is.hits >= was.hits, `${half}: ${is.hits}, and before ${was.hits}`)
         }
+        for (const { q, answer } of QUERIES) {
+          // With no evidence yet, only how old a thing is and how much its type is trusted change the order (CA-U4).
+          const r = await w.call(key, 'GET', `/v1/search?brains=taller&limit=10&q=${encodeURIComponent(q)}`)
+          for (const { factors: f } of r.body.items as { factors: { usefulness: number; pinned: number } }[])
+            assert.deepEqual([f.usefulness, f.pinned], [1, 1], q)
+          // The gate of the start context, the same with meaning on and off, leaves none of the answers out (CA-D17).
+          const place = now.places[q] ?? 0
+          if (place === 0 || place > 5) continue
+          const c = await w.call(
+            key,
+            'GET',
+            `/v1/brains/taller/context?max=128000&task=${encodeURIComponent(q)}`,
+          )
+          const inside = (c.body.items as { id: string }[]).map((i) => i.id.replace(/^(pg|ent)_/, ''))
+          assert.ok(inside.includes(answer), `${q}: ${answer} is not in the context`)
+        }
       } finally {
         await w.close()
       }

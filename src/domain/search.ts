@@ -366,6 +366,7 @@ export async function ranked(
     targets: Target[]
     include: Set<Include>
     want: number
+    wantPages?: number // when not so many pages as entries are
     prefix?: string | undefined
     told?: boolean
     gate?: number
@@ -379,6 +380,7 @@ export async function ranked(
   enough: number // the relevance from which something is about what is asked, given `gate`
 }> {
   const { r, query, targets, include, want, prefix } = o
+  const wantOf = (kind: Candidate['kind']) => (kind === 'page' ? (o.wantPages ?? want) : want)
   const empty = query.anyWords.length === 0 && query.phrases.length === 0
   const byDate = r.order === 'date'
   // The words as queries, and all that is asked for as one (what brain_query gives), worked out once.
@@ -428,7 +430,20 @@ export async function ranked(
       const pass = passes?.get(kind)
       if (passes && !pass) continue
       const score = by === 'bm25' ? by : (by?.get(kind) ?? null)
-      const c = { r, targets, include, query, empty, byDate, prefix, want, ranked: score, leftOut, ...pass }
+      const first = wantOf(kind === 'pages' ? 'page' : 'entry')
+      const c = {
+        r,
+        targets,
+        include,
+        query,
+        empty,
+        byDate,
+        prefix,
+        want: first,
+        ranked: score,
+        leftOut,
+        ...pass,
+      }
       out.push(
         ...(kind === 'entries'
           ? await entryCandidates({ ...ctx, db }, { ...c, near: meaning.entries })
@@ -475,7 +490,13 @@ export async function ranked(
         for (const [kind, by] of ranking) {
           // For the context, which has the first of each kind, among its own: many pages would leave entries unread.
           const own = kind === 'pages' ? 'page' : 'entry'
-          const least = leastScore(o.gate === undefined ? some : some.filter((c) => c.kind === own), want)
+          const least =
+            o.gate === undefined
+              ? leastScore(some, want)
+              : leastScore(
+                  some.filter((c) => c.kind === own),
+                  wantOf(own),
+                )
           const to = (at: number) => reaching(by, (least / at) * fullOf(by))
           const at = worth?.get(kind)
           // What a phrase adds is not in what the words need: with one, what has it is read whole.
@@ -516,7 +537,7 @@ export async function ranked(
     candidates
       .filter((c) => c.kind === k)
       .sort(inOrder)
-      .slice(0, want),
+      .slice(0, wantOf(k)),
   )
   return { candidates: firsts, out, asked, empty, meaning: meaning.status, enough }
 }
@@ -535,10 +556,10 @@ async function heaviestOf(db: Db, ranking: Map<Table, Ranking>, targets: Target[
   while (left.length > 0 && out.length < ENOUGH) {
     const some = left.splice(0, ENOUGH)
     const has = some.map((_, i) =>
-      [...ranking.keys()]
+      [...ranking]
         .map(
-          (t) =>
-            `EXISTS (SELECT 1 FROM ${t} x WHERE x.brain_id = ANY($1::text[]) AND x.search @@ $${i + 3}::tsquery AND ${inForce[t]})`,
+          ([t, by]) =>
+            `EXISTS (SELECT 1 FROM ${t} x WHERE ${inBrains('x.brain_id = ANY($1::text[])', by)} AND x.search @@ $${i + 3}::tsquery AND ${inForce[t]})`,
         )
         .join(' OR '),
     )

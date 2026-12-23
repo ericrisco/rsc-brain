@@ -102,4 +102,35 @@ describe('what an answer must not tell', { skip: skipPg }, () => {
       assert.ok(!/ghp|a1b2/.test(test.sent.join(' ')), test.sent.join(' ').slice(-80))
     }
   })
+
+  it('when all the words of a task are only in what was replaced, what is hardly close does not go in', async () => {
+    const figures: unknown[] = []
+    for (const slug of ['never', 'gone']) {
+      await w.call(cora.key, 'POST', '/v1/brains', { slug, purpose: 'M.' })
+      const save = async (title: string, content: string) => {
+        const r = await w.call(cora.key, 'POST', `/v1/brains/${slug}/entries`, {
+          type: 'decision',
+          title,
+          content,
+        })
+        assert.equal(r.status, 201, r.text)
+        return (r.body.receipt as { entryId: string }).entryId
+      }
+      // The audience once and the logo three times: just close enough to be found by meaning.
+      const note = await save('Note', 'publico logo brand logo')
+      if (slug === 'gone') {
+        const old = await save('Audience', 'About the audience.')
+        await w.db.query('UPDATE entries SET superseded_by = $1 WHERE id = $2', [note, old])
+      }
+      while ((await embedRound(w.db, { test }, w.clock)) > 0) {}
+      const found = await get(cora.key, `/v1/search?brains=${slug}&q=audience`)
+      assert.deepEqual(
+        found.items.map((i) => i.title),
+        ['Note'],
+        slug,
+      )
+      figures.push((await get(cora.key, `/v1/brains/${slug}/context?task=audience`)).items)
+    }
+    assert.deepEqual(figures, [[], []])
+  })
 })

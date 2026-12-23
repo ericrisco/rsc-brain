@@ -176,7 +176,9 @@ export async function startContext(
   // What a task is about, found and ordered as a search does it: of entries and of pages, each, no more than may fit and
   // some more to say what did not. Never so many of the two together: many pages would leave no entry, nor correction.
   const words = searchWords(task)
+  // A page is never as short as an entry may be, and there are many more of them to read.
   const many = Math.min(400, Math.max(40, Math.ceil(max / 100)))
+  const manyPages = Math.min(many, Math.max(40, Math.ceil(max / 200)))
   const target = { id: brain.id, slug: brain.slug, curator: false }
   const about = words.length
     ? await ranked(ctx, {
@@ -185,6 +187,7 @@ export async function startContext(
         targets: [target],
         include: new Set(['stale']),
         want: many,
+        wantPages: manyPages,
         gate: GATE.relevance,
       })
     : { candidates: [], enough: 0 }
