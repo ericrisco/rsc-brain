@@ -534,4 +534,74 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
     assert.ok(now.includes(`wiki.changed Written directly by "main": ${theirs}`), now.join('\n'))
     assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
   })
+
+  describe('the labels that do not say what they are of, and those of others', () => {
+    const text = 'Contract of the flat of Joan Ferrer Vidal'
+    const theirs = 'Contract of the flat of Joan Mas'
+    const cut = 'Contract of the flat of Joan…'
+    const labels = async (slug: string) => (await lines(slug)).filter((l) => /^(wiki|entry)\./.test(l))
+    // How many say the start of what was purged.
+    const said = async (slug: string) => (await labels(slug)).filter((l) => /Contract/.test(l)).length
+
+    it('those of another brain stay, written and kept by the same keys, in the same minute, under the same name', async () => {
+      const [slug, other] = [await brain(), await brain()]
+      const own = await write(slug, cut, [pageOp('p/a', text)])
+      const another = await write(other, cut, [pageOp('o/a', theirs)])
+      await keep(own.undo)
+      await keep(another.undo)
+      const was = await labels(other)
+      assert.equal(await said(slug), 2)
+      assert.equal(await said(other), 2)
+      good(await purge(slug, 'p/a', [text]))
+      assert.deepEqual(await labels(other), was)
+      // And what is there does not keep those of this brain.
+      assert.equal(await said(slug), 0, (await labels(slug)).join('\n'))
+    })
+
+    it('the kept change of another page stays, under a name that begins the same', async () => {
+      const slug = await brain()
+      await keep((await write(slug, `${text.slice(0, 30)}…`, [pageOp('p/a', text)])).undo)
+      w.advance(600_000)
+      const name = `${theirs.slice(0, 30)}…`
+      await keep((await write(slug, name, [pageOp('o/a', theirs)])).undo)
+      assert.equal(await said(slug), 4)
+      good(await purge(slug, 'p/a', [text]))
+      const left = (await labels(slug)).filter((l) => /Contract/.test(l))
+      assert.equal(left.length, 2, (await labels(slug)).join('\n'))
+      assert.ok(left.every((l) => l.includes(name)))
+    })
+
+    it('two kept in one minute under one name: whose is each cannot be told, and both stay', async () => {
+      const slug = await brain()
+      const one = await write(slug, cut, [pageOp('p/a', text)])
+      const two = await write(slug, cut, [pageOp('o/a', theirs)])
+      await keep(one.undo)
+      await keep(two.undo)
+      const was = await labels(slug)
+      good(await purge(slug, 'p/a', [text]))
+      assert.deepEqual(
+        (await labels(slug)).filter((l) => /Contract/.test(l)),
+        was.filter((l) => /Contract/.test(l)),
+      )
+      assert.equal(await said(slug), 4)
+    })
+
+    it('the correction left by undoing the change of another page stays', async () => {
+      const slug = await brain()
+      await propose(slug, `${text.slice(0, 29)}…`, [pageOp('p/a', text)])
+      const other = await propose(slug, `${theirs.slice(0, 30)}…`, [pageOp('o/a', theirs)])
+      good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${other.undo}/undo`, { comment: 'No.' }))
+      const correction = async () =>
+        (
+          await w.db.one(
+            'SELECT e.label FROM wiki_changes c JOIN events e ON e.target_id = c.correction_id WHERE c.id = $1',
+            [other.undo],
+          )
+        )?.label
+      const was = await correction()
+      assert.match(String(was), /Contract of the flat of Joan M/)
+      good(await purge(slug, 'p/a', [text]))
+      assert.equal(await correction(), was)
+    })
+  })
 })
