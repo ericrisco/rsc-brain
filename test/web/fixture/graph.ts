@@ -189,8 +189,8 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const tag = q.get('tag')
   const loose = q.get('loose')
   const unreviewed = q.get('unreviewed')
-  if (unreviewed !== null && unreviewed !== '1')
-    return invalid('"unreviewed" is "1" or left out.', 'Send unreviewed=1 for the unreviewed pages only.')
+  if (unreviewed !== null && unreviewed !== '1' && unreviewed !== 'nobody')
+    return invalid('"unreviewed" is "1", "nobody" or left out.', 'Send one of the two.')
   if (loose !== null && loose !== '1')
     return invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
   // Addresses with a page that is not retired under them: not loose.
@@ -216,7 +216,8 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
         (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) &&
         (!loose || isLoose(p.address)) &&
         (!linkKind || kinded.has(p.address)) &&
-        (!unreviewed || p.unreviewed === true),
+        (!unreviewed || p.unreviewed === true) &&
+        (unreviewed !== 'nobody' || !p.reviewedByAgent),
     )
     .map((p) => ({
       address: p.address,

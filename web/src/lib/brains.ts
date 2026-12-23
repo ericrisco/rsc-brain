@@ -24,15 +24,17 @@ export function slugOf(name: string): string {
 }
 
 type Queues = { pendingProposals: number; pendingReview?: number }
-type Waiting = { slug: string; role: string; stats: Queues }
+type Waiting = { slug: string; role: string; status?: string; stats: Queues }
 
 // What waits for me in a brain: what agents propose and what they changed already and nobody looked at. Only a curator
 // decides either (specs B2 and learning-memory A2), so for anyone else nothing waits. It leads to the queue that has
 // something, the proposals first: those are not in the wiki yet.
 export function waitingIn(b: Waiting): { count: number; href: string } {
   const base = `/b/${encodeURIComponent(b.slug)}`
-  const proposals = b.role === 'curator' ? b.stats.pendingProposals : 0
-  const changes = b.role === 'curator' ? (b.stats.pendingReview ?? 0) : 0
+  // Nothing is decided in an archived brain.
+  const mine = b.role === 'curator' && b.status !== 'archived'
+  const proposals = mine ? b.stats.pendingProposals : 0
+  const changes = mine ? (b.stats.pendingReview ?? 0) : 0
   return {
     count: proposals + changes,
     href: !proposals && changes ? `${base}/review-later` : `${base}/proposals`,

@@ -43,7 +43,7 @@ const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 // «since» of the tray: a date and time (ISO 8601), as the web sends it for today or the last 7 days.
 function sinceOf(v: string | null, name = 'since'): string | undefined {
   if (v === null || v === '') return undefined
-  if (!/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(v) || Number.isNaN(Date.parse(v)))
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(v) || Number.isNaN(Date.parse(v)))
     throw invalid(`"${name}" is a date and time, such as 2026-11-25T00:00:00Z.`, `Fix "${name}".`)
   return new Date(v).toISOString()
 }

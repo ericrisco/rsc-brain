@@ -144,30 +144,28 @@ function Touched({ c }: { c: Change }) {
   )
 }
 
-// Keeping several at once: what it does is said before, and it takes one more click. `ids`: the chosen ones; without
-// them, everything that waited when the list was read.
+// How many the server keeps in one go.
+const AT_ONCE = 500
+
+// Keeping several at once: what it does is said before, and it takes one more click. What it keeps is settled when it
+// opens (`ask`), and what arrives while the person reads the question stays waiting, as the question says. `ids`: the
+// chosen ones; without them, everything that waited when the list was read.
+type Ask = { ids: string[] | null; total: number; until: string | undefined; since: string | undefined }
 function KeepManyDialog({
   slug,
-  ids,
-  total,
-  until,
-  since,
-  open,
+  ask,
   onClose,
   onDone,
 }: {
   slug: string
-  ids: string[] | null
-  total: number
-  until: string | undefined
-  since: string | undefined
-  open: boolean
+  ask: Ask
   onClose: () => void
   onDone: (kept: number) => void
 }) {
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(0)
   const [error, setError] = useState<ApiError | null>(null)
+  const { ids, total, until, since } = ask
   const n = ids ? ids.length : total
   const send = async () => {
     if (pending) return
@@ -176,8 +174,12 @@ function KeepManyDialog({
     let kept = 0
     try {
       if (ids) {
-        const a = await api.call<KeptMany>('keepChanges', { path: { slug }, body: { ids } })
-        kept = a.kept
+        for (let i = 0; i < ids.length; i += AT_ONCE) {
+          const some = ids.slice(i, i + AT_ONCE)
+          const a = await api.call<KeptMany>('keepChanges', { path: { slug }, body: { ids: some } })
+          kept += a.kept
+          setDone(kept)
+        }
       } else {
         // The server keeps up to 500 in one go; the rest follow, and what is done stays done.
         for (;;) {
@@ -200,7 +202,7 @@ function KeepManyDialog({
     }
   }
   return (
-    <Dialog open={open} title={w.keepManyTitle(n)} onClose={onClose} locked={pending}>
+    <Dialog open title={w.keepManyTitle(n)} onClose={onClose} locked={pending}>
       <p>{ids ? w.keepManyLead : w.keepAllLead}</p>
       <p class="muted">{w.keepManyAfter}</p>
       <FormAlert error={error} />
@@ -248,7 +250,7 @@ function CuratorList({ slug }: { slug: string }) {
   const list = useRef<HTMLUListElement>(null)
   useListKeys(list)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
-  const [asking, setAsking] = useState<'chosen' | 'all' | null>(null)
+  const [asking, setAsking] = useState<Ask | null>(null)
   const [said, setSaid] = useState<string | null>(null)
   const status = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
@@ -259,9 +261,11 @@ function CuratorList({ slug }: { slug: string }) {
   const label = w.states[state] ?? state
   // What waits for a person can be kept from here; an archived brain only reads.
   const act = isCurator(brain) && (state === 'pending_review' || state === 'kept_by_agent')
-  const here = p.items.filter((c) => chosen.has(c.id)).map((c) => c.id)
-  const allHere = p.items.length > 0 && here.length === p.items.length
+  // What was chosen stays chosen when the live list reads its first page again and the ones shown further down go.
+  const here = [...chosen]
+  const allHere = p.items.length > 0 && p.items.every((c) => chosen.has(c.id))
   const total = p.first?.total ?? 0
+  const ask = (ids: string[] | null) => setAsking({ ids, total, until: d?.asOf, since: sinceOf(since) })
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
@@ -328,7 +332,9 @@ function CuratorList({ slug }: { slug: string }) {
                   ref={(el) => {
                     if (el) el.indeterminate = here.length > 0 && !allHere
                   }}
-                  onChange={() => setChosen(allHere ? new Set() : new Set(p.items.map((c) => c.id)))}
+                  onChange={() =>
+                    setChosen(allHere ? new Set() : new Set([...chosen, ...p.items.map((c) => c.id)]))
+                  }
                 />
                 <span class="sr-only">{w.chooseAll(p.items.length)}</span>
               </label>
@@ -343,12 +349,12 @@ function CuratorList({ slug }: { slug: string }) {
                     <Button kind="quiet" onClick={() => setChosen(new Set())}>
                       {w.clearChosen}
                     </Button>
-                    <Button kind="primary" onClick={() => setAsking('chosen')} blocked={blockedNow(false)}>
+                    <Button kind="primary" onClick={() => ask(here)} blocked={blockedNow(false)}>
                       {w.keepMany(here.length)}
                     </Button>
                   </>
                 ) : state === 'pending_review' && total > 1 ? (
-                  <Button onClick={() => setAsking('all')} blocked={blockedNow(false)}>
+                  <Button onClick={() => ask(null)} blocked={blockedNow(false)}>
                     {w.keepAll(total)}
                   </Button>
                 ) : null}
@@ -413,21 +419,18 @@ function CuratorList({ slug }: { slug: string }) {
           </div>
         </section>
       )}
-      <KeepManyDialog
-        key={String(asking)}
-        slug={slug}
-        open={asking !== null}
-        ids={asking === 'chosen' ? here : null}
-        total={total}
-        until={d?.asOf}
-        since={sinceOf(since)}
-        onClose={() => setAsking(null)}
-        onDone={(n) => {
-          setAsking(null)
-          setChosen(new Set())
-          setSaid(w.keptMany(n))
-        }}
-      />
+      {asking ? (
+        <KeepManyDialog
+          slug={slug}
+          ask={asking}
+          onClose={() => setAsking(null)}
+          onDone={(n) => {
+            setAsking(null)
+            setChosen(new Set())
+            setSaid(w.keptMany(n))
+          }}
+        />
+      ) : null}
     </>
   )
 }

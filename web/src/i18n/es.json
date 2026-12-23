@@ -2066,7 +2066,6 @@
     "Decide this change": "Decidir este cambio",
     "As it reads": "Como se lee",
     "As it was written": "Como se escribió",
-    "It starts with details for tools, not shown here. «As it was written» shows them.": "Empieza con datos para herramientas, que aquí no se muestran. «Como se escribió» los enseña.",
     "Details for tools, from the original file": "Datos para herramientas, del archivo original",
     "The \"Decisions\" tab of the wiki": "La pestaña «Decisiones» de la wiki",
     "The \"Log\" tab of the wiki": "La pestaña «Registro» de la wiki",
@@ -7779,6 +7778,19 @@
         {
           "from": "step ⟦a0⟧",
           "to": "paso ⟦a0⟧"
+        }
+      ]
+    },
+    "review.unseen": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ line of the text not shown when it is read",
+          "to": "⟦a0⟧ línea del texto que no se ve al leerlo"
+        },
+        {
+          "from": "⟦a0⟧ lines of the text not shown when it is read",
+          "to": "⟦a0⟧ líneas del texto que no se ven al leerlo"
         }
       ]
     }

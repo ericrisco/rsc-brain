@@ -49,6 +49,7 @@ import { Dash } from '../../ui/Dash.tsx'
 import { Field } from '../../ui/Field.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
+import { Unseen } from '../review/Unseen.tsx'
 import { blockedNow, logHref, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
 import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
 import { SourcePanel } from '../wiki/Page.tsx'
@@ -326,7 +327,8 @@ const LONG = 700
 // A new page as it will read: its words as text (not a difference against nothing), a long text folded.
 function NewPage({ page, slug }: { page: PageState; slug: string }) {
   const w = T.proposals
-  const body = splitFront(page.body ?? '').body
+  const text = page.body ?? ''
+  const body = splitFront(text).body
   const read = (text: string) => (
     <div class="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [] }) }} />
   )
@@ -339,6 +341,7 @@ function NewPage({ page, slug }: { page: PageState; slug: string }) {
           .filter(Boolean)
           .join(' · ')}
       </p>
+      <Unseen slug={slug} text={text} shown={body} />
       {body.length > LONG ? (
         <>
           {read(`${body.slice(0, LONG).trimEnd()}…`)}

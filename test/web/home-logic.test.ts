@@ -58,6 +58,8 @@ describe('what waits for me', () => {
     })
     assert.deepEqual(toReview([b('a', 'contributor', 4)]), { count: 0, href: '/' })
     assert.deepEqual(toReview([]), { count: 0, href: '/' })
+    // An archived brain only reads: nothing waits for me there.
+    assert.deepEqual(toReview([{ ...b('a', 'curator', 9), status: 'archived' }]), { count: 0, href: '/' })
   })
 })
 

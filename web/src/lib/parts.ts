@@ -24,9 +24,12 @@ export const NAMED = 3
 export function lineCounts(diff: string): { added: number; removed: number } {
   let added = 0
   let removed = 0
+  // Inside a hunk every «+» and «-» is a line of the text, also one that starts with more of them; before it, a header.
+  let inside = false
   for (const l of diff.split('\n')) {
-    if (l.startsWith('+') && !l.startsWith('+++')) added += 1
-    else if (l.startsWith('-') && !l.startsWith('---')) removed += 1
+    if (l.startsWith('@@')) inside = true
+    else if (inside && l.startsWith('+')) added += 1
+    else if (inside && l.startsWith('-')) removed += 1
   }
   return { added, removed }
 }

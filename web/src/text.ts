@@ -2418,7 +2418,8 @@ const english = {
     openPage: 'Open the page',
     asRead: 'As it reads',
     asWritten: 'As it was written',
-    frontHidden: 'It starts with details for tools, not shown here. «As it was written» shows them.',
+    // What an agent wrote and its reading does not show: said wherever somebody decides on the text.
+    unseen: (n: number) => `${plural(n, 'line')} of the text not shown when it is read`,
     part: (n: number, address: string) => `Part ${n + 1}: ${address}`,
     created: 'new page',
     revisions: (before: number | null, after: number) =>

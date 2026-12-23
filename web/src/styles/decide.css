@@ -778,15 +778,16 @@ section + section:has(> .section-title) {
 /* Folded, the side bar has no room for the figure: a dot says that something waits, and the entry says how much. */
 @media (min-width: 768px) {
   .frame[data-rail="folded"] .rail .rail-badge {
-    top: 5px;
-    right: 9px;
-    width: 8px;
+    top: 3px;
+    right: 7px;
+    width: 12px;
     min-width: 0;
-    height: 8px;
+    height: 12px;
     padding: 0;
     overflow: hidden;
     background: var(--accent);
-    box-shadow: 0 0 0 2px var(--ground);
+    border: 2px solid var(--ground);
+    box-shadow: none;
     color: transparent;
   }
 }
@@ -814,4 +815,32 @@ section + section:has(> .section-title) {
   margin-top: 0;
   color: var(--muted);
   font-size: var(--fs-small);
+}
+
+/* What the text says and its reading does not show, before the text. */
+.unseen {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-small);
+}
+
+.unseen.warn {
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+.unseen > summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.unseen .code {
+  max-height: 280px;
+  margin: var(--space-2) 0 0;
+  overflow: auto;
+  color: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

@@ -857,7 +857,7 @@ const HAND: Record<string, Op> = {
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
       tag: 'Only pages with this tag.',
       unreviewed:
-        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent).',
+        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent). nobody: only those no agent has reviewed either.',
       linkKind:
         'Only pages with a link of this kind, either way: mentions, related, depends-on, contradicts, supersedes, part-of or example-of.',
       sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',

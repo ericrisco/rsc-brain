@@ -1609,7 +1609,12 @@ export function undoChange(
   const undone: { address: string; revision: number }[] = []
   const comment = typeof b.comment === 'string' && b.comment.trim() ? b.comment.trim() : null
   for (const x of order) {
-    const p = find(w, x.address) as FxPage
+    const p = find(w, x.address)
+    if (!p) {
+      x.state = 'undone'
+      undone.push({ address: x.address, revision: x.revisionAfter + 1 })
+      continue
+    }
     const before = x.revisionBefore === null ? null : p.revs.find((r) => r.revision === x.revisionBefore)
     const r = revise(
       w,

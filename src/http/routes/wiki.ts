@@ -48,11 +48,14 @@ function whole(v: string | null, name: string, min: number, max: number): number
 }
 
 // "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
-function unreviewedOf(v: string | null): true | undefined {
+function unreviewedOf(v: string | null): true | 'nobody' | undefined {
   if (v === null) return undefined
-  if (v !== '1')
-    throw invalid('"unreviewed" is "1" or left out.', 'Send unreviewed=1 for the unreviewed pages only.')
-  return true
+  if (v !== '1' && v !== 'nobody')
+    throw invalid(
+      '"unreviewed" is "1", "nobody" or left out.',
+      'Send unreviewed=1 for the pages no person has seen, or "nobody" for those no agent has reviewed either.',
+    )
+  return v === '1' ? true : v
 }
 
 function looseOf(v: string | null): true | undefined {

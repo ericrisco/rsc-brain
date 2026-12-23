@@ -59,6 +59,8 @@ describe('the parts of a change', () => {
       removed: 1,
     })
     assert.deepEqual(lineCounts('purged'), { added: 0, removed: 0 })
+    // A rule taken away and a line that starts with «++» are lines of the text, not the header of a file.
+    assert.deepEqual(lineCounts('@@ -1,2 +1,1 @@\n----\n+++i;'), { added: 1, removed: 1 })
   })
 
   it('the first ones open while they fit; a very long one stays closed and does not stop the next', () => {

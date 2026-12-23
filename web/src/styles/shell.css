@@ -32,6 +32,9 @@ body {
 
 /* The sheet. */
 .stage > .content {
+  /* What is placed inside it (the words only a screen reader gets) belongs to it: without this they made the window as
+     long as the sheet, and going to a part far down scrolled the frame away. */
+  position: relative;
   grid-row: 4;
   min-height: 0;
   margin: 0 var(--sheet-inset) var(--sheet-inset) 0;

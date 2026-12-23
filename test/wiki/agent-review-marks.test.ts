@@ -119,6 +119,8 @@ describe('a page an agent reviewed says so, everywhere (spec rsc-brain-agent-rev
       listed.map((p) => [p.address, p.reviewedByAgent]),
       [['alpha', true]],
     )
+    const nobody = (await get('/v1/brains/am/wiki/pages?unreviewed=nobody')).items as Marked[]
+    assert.deepEqual(nobody, [], 'an agent reviewed it: it is not among those nobody has')
     const hits = (await get('/v1/search?q=wombatoid&brains=am&in=pages')).items as Marked[]
     assert.deepEqual(marks(hits.find((h) => h.address === 'alpha')), [true, true])
     assert.deepEqual(marks(hits.find((h) => h.address === 'beta')), [false, false])

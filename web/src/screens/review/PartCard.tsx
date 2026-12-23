@@ -13,6 +13,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { pageHref } from '../wiki/common.tsx'
 import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
 import type { Field, Part, SourceEntry, SourceRef } from './data.ts'
+import { Unseen } from './Unseen.tsx'
 
 const w = T.review
 
@@ -158,7 +159,7 @@ function Holds({ fields, entries }: { fields: Field[]; entries: SourceEntry[] })
 // The text of a new page, as it reads or as it was written.
 function NewText({ slug, text }: { slug: string; text: string }) {
   const [raw, setRaw] = useState(false)
-  const { front, body } = splitFront(text)
+  const { body } = splitFront(text)
   return (
     <div class="new-text" data-field="body">
       <div class="new-text-head">
@@ -176,7 +177,7 @@ function NewText({ slug, text }: { slug: string; text: string }) {
         <BodyLines lines={text.split('\n').map((x) => ({ kind: 'added' as const, text: x }))} />
       ) : (
         <>
-          {front ? <p class="muted small">{w.frontHidden}</p> : null}
+          <Unseen slug={slug} text={text} shown={body} />
           <div
             class="prose added-text"
             dangerouslySetInnerHTML={{ __html: renderMarkdown(body, { slug, links: [] }) }}

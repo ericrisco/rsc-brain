@@ -2,7 +2,7 @@
 // thousands. Done when: they open it. The areas come first, the one written last at the top, each with how many pages it
 // holds and how many nobody has reviewed; an area opens as a list that grows by pages, and the filters search the whole
 // wiki on the server. What is open or filtered lives in the address, so it can be sent and «back» works.
-import { useMemo, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
@@ -131,18 +131,38 @@ export function BigMap({ slug, data }: { slug: string; data: MapAreas }) {
   const { area, ...rest } = v
   const listing = f.active
   const at = data.areas.find((a) => a.area === area)
-  const query = { ...rest, ...(area ? { prefix: area } : {}) }
+  // The same pages the figure of an area counts: those neither a person nor an agent has reviewed.
+  const query = { ...rest, unreviewed: v.unreviewed ? 'nobody' : '', ...(area ? { prefix: area } : {}) }
   const types = PAGE_TYPES.filter((t) => data.areas.some((a) => a.types.includes(t)))
   // The words wait for a pause, so each letter is not a question to the server.
   const [words, setWords] = useState(v.q)
-  const [timer, setTimer] = useState<ReturnType<typeof setTimeout>>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const now = useRef(f)
+  now.current = f
+  // The words this box asked for last: any others in the address came from elsewhere (Back, a link).
+  const sent = useRef(v.q)
+  const ask = (q: string) => {
+    clearTimeout(timer.current)
+    sent.current = q.trim()
+    now.current.set({ q: q.trim() })
+  }
   const type = (q: string) => {
     setWords(q)
-    clearTimeout(timer)
-    setTimer(setTimeout(() => f.set({ q: q.trim() }), 250))
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => ask(q), 250)
   }
+  useEffect(() => {
+    if (v.q === sent.current) return
+    clearTimeout(timer.current)
+    sent.current = v.q
+    setWords(v.q)
+  }, [v.q])
+  // Words still waiting to be asked for belong to the list they were typed on. Before the next list is painted, so
+  // nothing typed on it is lost.
+  useLayoutEffect(() => () => clearTimeout(timer.current), [area])
   const clear = () => {
-    clearTimeout(timer)
+    clearTimeout(timer.current)
+    sent.current = ''
     setWords('')
     f.clear()
   }
@@ -153,8 +173,7 @@ export function BigMap({ slug, data }: { slug: string; data: MapAreas }) {
           class="filters"
           onSubmit={(e) => {
             e.preventDefault()
-            clearTimeout(timer)
-            f.set({ q: words.trim() })
+            ask(words)
           }}
         >
           <div class="field grow">
@@ -219,7 +238,7 @@ export function BigMap({ slug, data }: { slug: string; data: MapAreas }) {
         <>
           <div class="title-row area-open">
             <h2 class="sec-title">{area ? (at?.title ?? area) : w.foundPages}</h2>
-            <a href={mapHref(slug)} onClick={() => setWords('')}>
+            <a href={mapHref(slug)} onClick={() => clearTimeout(timer.current)}>
               {w.allAreas}
             </a>
           </div>

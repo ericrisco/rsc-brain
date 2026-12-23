@@ -657,7 +657,8 @@ export type PageRow = Pick<PageListItem, 'address' | 'title' | 'type' | 'status'
 export type PageListQuery = {
   q?: string
   // Only the pages a change no person saw left as they are.
-  unreviewed?: boolean
+  // `true`: no person has seen the page as it is; 'nobody': nor has an agent reviewed it.
+  unreviewed?: boolean | 'nobody'
   prefix?: string
   // Only the pages at the level of `prefix` with no deeper part, as the graph gathers them.
   loose?: boolean
@@ -798,6 +799,7 @@ async function pageRows(
   if (o.status !== undefined) where.push(`p.status = ANY(${p(o.status.split(','))}::text[])`)
   if (o.tag !== undefined) where.push(`${p(o.tag)} = ANY(p.tags)`)
   if (o.unreviewed) where.push('p.revision > p.reviewed_revision')
+  if (o.unreviewed === 'nobody') where.push(`NOT ${reviewedByAgentSql('p')}`)
   if (o.linkKind !== undefined) {
     // A semi-join on the set of pages with such a link (a hash, not a scan of the links for every page).
     const k = p(o.linkKind)
