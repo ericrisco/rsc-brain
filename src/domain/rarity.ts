@@ -148,9 +148,12 @@ export async function rankingOf(
     pairs.length + scored.length === 0
       ? []
       : await db.query<{ q: string }>(
-          `SELECT brain_pair(x)::text AS q FROM unnest($1::text[]) x
-           UNION ALL SELECT brain_phrase(x)::text FROM unnest($2::text[]) x`,
-          [pairs.map((x) => x.pair), scored],
+          `SELECT (CASE WHEN pair THEN brain_pair(x) ELSE brain_phrase(x) END)::text AS q
+             FROM unnest($1::text[], $2::boolean[]) WITH ORDINALITY AS u(x, pair, i) ORDER BY i`,
+          [
+            [...pairs.map((x) => x.pair), ...scored],
+            [...pairs.map(() => true), ...scored.map(() => false)],
+          ],
         )
   for (const t of tables) {
     const n = (i: number, top: boolean) => rows.find((r) => r.t === t && r.i === i && r.top === top)?.n ?? 0
@@ -227,7 +230,8 @@ export function readFirst(r: Ranking): Read {
 // some that have it score less.
 export type Needs = Read | { all: Needs[] } | { one: Needs[] }
 type Worth = { word: string; top: number; below: number; rows: { any: number; top: number } }
-const DEEPEST = 6
+// How much is worked out to say it: with more words, less deep. A few milliseconds at most.
+const MAX_WORK = 2000
 
 export function reaching(r: Ranking, need: number): Needs | null {
   const rows = new Map([...r.rows].map(([w, n]) => [plain(w), n]))
@@ -253,7 +257,7 @@ export function reaching(r: Ranking, need: number): Needs | null {
   if (left <= 0) return everything(r)
   const worth = [...by.values()].sort((a, b) => mostOf(b) - mostOf(a))
   let out = needs(worth, left, 0)
-  for (let deep = 1; deep <= DEEPEST; deep++) {
+  for (let deep = 1; 3 ** deep * worth.length <= MAX_WORK; deep++) {
     const more = needs(worth, left, deep)
     if (typeof more === 'boolean' || said(more) > cut.said) break
     out = more

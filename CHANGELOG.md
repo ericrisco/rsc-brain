@@ -4,6 +4,16 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.12.2
+
+- **Search takes less than half the time in a large brain**, with the same results in the same order. Measured with 60 searches
+  agents had made, in a brain of 52 000 pages on a small server shared with other programs: half of them took 1.2 seconds
+  or more, and now 0.5; the slowest three, 2.2 or more, and now 0.9.
+  - Only the pages with enough of the words to go among the results are read. The text index says which, so of some 17 000
+    pages with some word, about 2 000 are ranked.
+  - The words of a search are read once, and not again for each question to the database.
+- A search in all your brains while one of them is deleted is written once in the trail of the others, not twice.
+
 ## v0.12.1
 
 - **One key can no longer hold up the search of everybody.** Four searches of the same caller run at once, by the API, MCP
