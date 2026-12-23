@@ -476,43 +476,6 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
       assert.deepEqual(is.get(`proposals ${o.proposal.id}`), was.get(`proposals ${o.proposal.id}`))
   })
 
-  it('what a page was called before it was merged into the purged one is its own; from then on it is of the purged one', async () => {
-    const slug = await brain()
-    const text = 'Contract of the flat of Joan Ferrer Vidal'
-    const theirs = 'Contract of the flat of Joan Mas'
-    await write(slug, 'New', [pageOp('p/a', text)])
-    // An earlier merge says nothing of the later one.
-    await create(slug, 'o/w', 'The garden')
-    const merge = (from: string, baseRevision: number, fromRevision: number) =>
-      change(slug, { op: 'merge', address: 'p/a', from, baseRevision, fromRevision, body: 'Merged.' })
-    await merge('o/w', 1, 1)
-    w.advance(200_000)
-    await write(slug, theirs, [pageOp('o/x', theirs)])
-    w.advance(200_000)
-    // Proposed for that page while it was another one.
-    await propose(slug, `${theirs}, again`, [
-      { op: 'edit', address: 'o/x', baseRevision: 1, body: 'Of somebody else.', reason: 'R.' },
-    ])
-    w.advance(200_000)
-    await merge('o/x', 2, 2)
-    w.advance(200_000)
-    // Its old address leads to the purged page now.
-    await write(slug, `${text.slice(0, 30)}…`, [
-      { op: 'edit', address: 'o/x', baseRevision: 3, body: 'C.', reason: 'R.' },
-    ])
-    good(await purge(slug, 'p/a', [text]))
-    const now = await lines(slug)
-    for (const l of [
-      `log Written directly by "main": ${theirs}`,
-      `wiki.changed Written directly by "main": ${theirs}`,
-      `log Applied at once: ${theirs}, again`,
-      `wiki.changed Applied at once: ${theirs}, again`,
-      `name ${theirs}, again`,
-    ])
-      assert.ok(now.includes(l), `${l}\n${now.join('\n')}`)
-    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
-  })
-
   describe('what had the words at a page that was merged goes too, whenever it was said', () => {
     const text = 'Contract of the flat of Joan Ferrer Vidal'
     const cut = `${text.slice(0, 30)}…`
@@ -557,71 +520,104 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
       good(await purge(slug, 'p/a', [text], [3]))
       assert.deepEqual(await left(slug), [])
     })
-
-    for (const first of ['p/a', 'o/w'])
-      it(`written and proposed before the merge, purging ${first}`, async () => {
-        const slug = await brain()
-        // The page it was merged into is the newer one.
-        await write(slug, cut, [pageOp('o/w', text)])
-        w.advance(200_000)
-        await create(slug, 'p/a', 'The flat')
-        await change(slug, { op: 'edit', address: 'o/w', baseRevision: 1, title: 'Old', body: 'x' })
-        await late(slug)
-        w.advance(200_000)
-        await merge(slug, 'o/w', 1, 2, `Of ${text}.`)
-        assert.ok((await left(slug)).length > 2)
-        good(await purge(slug, first, [text], [first === 'p/a' ? 2 : 1]))
-        assert.deepEqual(await left(slug), [])
-      })
   })
 
-  it('what another page was called at an address the purged one took later is its own', async () => {
-    const slug = await brain()
+  // Three ways for a page that had the words not to show them any more when it is purged with the one it was merged into.
+  describe('a page that had the words, merged into the purged one: what a key wrote to it under them goes', () => {
     const text = 'Contract of the flat of Joan Ferrer Vidal'
-    const theirs = 'Contract of the flat of Joan Mas'
-    await write(slug, 'New', [pageOp('p/a', text)])
-    w.advance(200_000)
-    const wrote = await write(slug, theirs, [pageOp('o/x', theirs)])
-    // Undone, so its address is free, and the purged page moves there.
-    good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${wrote.undo}/undo`, { comment: 'No.' }))
-    w.advance(200_000)
-    await write(slug, `${text.slice(0, 30)}…`, [
-      { op: 'move', address: 'p/a', to: 'o/x', baseRevision: 1, reason: 'R.' },
-    ])
-    // Two pages have had that one: it goes on to another, by which it is purged.
-    await write(slug, 'On', [{ op: 'move', address: 'o/x', to: 'o/y', baseRevision: 2, reason: 'R.' }])
-    good(await purge(slug, 'o/y', [text]))
-    const now = await lines(slug)
-    assert.ok(now.includes(`log Written directly by "main": ${theirs}`), now.join('\n'))
-    assert.ok(now.includes(`wiki.changed Written directly by "main": ${theirs}`), now.join('\n'))
-    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes(theirs)).length, 0, now.join('\n'))
+    const cut = `${text.slice(0, 30)}…`
+    const merged = async (slug: string, fromRevision: number, body: string) => {
+      w.advance(200_000)
+      await change(slug, { op: 'merge', address: 'p/a', from: 'o/w', baseRevision: 1, fromRevision, body })
+      w.advance(200_000)
+    }
+    const flat = async () => {
+      const slug = await brain()
+      await create(slug, 'p/a', 'The flat')
+      w.advance(200_000)
+      return slug
+    }
+    const gone = async (slug: string) => {
+      const found = async () => (await lines(slug)).filter((l) => /Contract/.test(l))
+      assert.ok((await found()).length > 1)
+      good(await purge(slug, 'p/a', [text], [2]))
+      assert.deepEqual(await found(), [])
+    }
+
+    it('it was given another title before', async () => {
+      const slug = await flat()
+      await write(slug, 'New', [pageOp('o/w', text)])
+      await change(slug, { op: 'edit', address: 'o/w', baseRevision: 1, title: 'Old', body: 'x' })
+      w.advance(200_000)
+      await write(slug, cut, [{ op: 'edit', address: 'o/w', baseRevision: 2, body: 'y', reason: 'R.' }])
+      await merged(slug, 3, `Of ${text}.`)
+      await gone(slug)
+    })
+
+    it('its revision was purged before, for something else', async () => {
+      const slug = await flat()
+      await write(slug, cut, [pageOp('o/w', text, 'Phone 600123123.')])
+      await merged(slug, 1, `Of ${text}.`)
+      good(await purge(slug, 'o/w', ['600123123'], [1]))
+      await gone(slug)
+    })
+
+    it('they were only in the title of a source', async () => {
+      const slug = await flat()
+      const sources = [{ url: 'https://example.com/a', title: text }]
+      await write(slug, cut, [{ ...pageOp('o/w', 'Keys'), sources }])
+      await merged(slug, 1, 'Merged.')
+      await gone(slug)
+    })
   })
 
-  it('a page that had an address, left it to another one and took it back: what the other was called is its own', async () => {
-    const slug = await brain()
+  // Approved by a person: no change says which page that line of the log is of, only the address.
+  describe('an address the purged page left, now of another page: what was approved for that one stays', () => {
     const text = 'Contract of the flat of Joan Ferrer Vidal'
     const theirs = 'Contract of the flat of Joan Mas'
     const undo = async (id: string) =>
       good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'No.' }))
-    const move = (address: string, to: string, baseRevision: number) =>
-      write(slug, `${text.slice(0, 30)}…`, [{ op: 'move', address, to, baseRevision, reason: 'R.' }])
-    await write(slug, 'New', [pageOp('p/a', text)])
-    await undo((await move('p/a', 'o/x', 1)).undo)
-    w.advance(200_000)
-    await undo((await write(slug, theirs, [pageOp('o/x', theirs)])).undo)
-    w.advance(200_000)
-    const { address, revision } = (await w.db.one(
-      'SELECT p.address, p.revision FROM pages p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1 AND p.title = $2',
-      [slug, text],
-    )) as { address: string; revision: number }
-    await move(address, 'o/x', revision)
-    // Two pages have had that one: it goes on to another, by which it is purged.
-    await move('o/x', 'o/y', revision + 1)
-    good(await purge(slug, 'o/y', [text]))
-    const now = await lines(slug)
-    assert.ok(now.includes(`log Written directly by "main": ${theirs}`), now.join('\n'))
-    assert.ok(now.includes(`wiki.changed Written directly by "main": ${theirs}`), now.join('\n'))
-    assert.equal(now.filter((l) => /Contract/.test(l) && !l.includes('Joan Mas')).length, 0, now.join('\n'))
+    const approved = async (slug: string, address: string) => {
+      w.advance(200_000)
+      const of = '(SELECT id FROM brains WHERE slug = $1)'
+      await w.db.query(
+        `INSERT INTO wiki_settings (brain_id, write_mode) VALUES (${of}, 'ask_first')
+           ON CONFLICT (brain_id) DO UPDATE SET write_mode = 'ask_first'`,
+        [slug],
+      )
+      const { proposal } = await propose(slug, theirs, [pageOp(address, theirs)])
+      const { fingerprint } = good(await w.callWeb(web, 'GET', `/v1/proposals/${proposal.id}/review`)).body
+      good(await w.callWeb(web, 'POST', `/v1/proposals/${proposal.id}/approve`, { fingerprint }))
+      w.advance(200_000)
+      const said = (await lines(slug)).filter((l) => l.includes(theirs))
+      assert.ok(said.length > 2)
+      return async () =>
+        assert.deepEqual(
+          (await lines(slug)).filter((l) => l.includes('Joan Mas') || l.includes('[purged] Mas')),
+          said,
+        )
+    }
+
+    it('it moved away, and the move was undone', async () => {
+      const slug = await brain()
+      await write(slug, 'New', [pageOp('p/a', text)])
+      const ops = [{ op: 'move', address: 'p/a', to: 'o/x', baseRevision: 1, reason: 'R.' }]
+      await undo((await write(slug, 'Moved', ops)).undo)
+      const same = await approved(slug, 'o/x')
+      good(await purge(slug, 'p/a', [text], [1]))
+      await same()
+    })
+
+    it('its creation was undone', async () => {
+      const slug = await brain()
+      const { undo: made } = await write(slug, 'New', [pageOp('p/x', text)])
+      const old = await pageId(slug, 'p/x')
+      await undo(made)
+      const same = await approved(slug, 'p/x')
+      const body = { address: 'p/x', pageId: old, revisions: [1], text: [text], reason: 'P.' }
+      good(await w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/purge`, body))
+      await same()
+    })
   })
 
   it('nothing of another brain goes, with a page at the same address and the same words proposed for it', async () => {

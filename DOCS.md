@@ -505,12 +505,15 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
     proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
     page: from the second word that says something (`Maria Q`), or, at the end of the name, from the third letter of a
-    broken word (`Mar…`). What was done to another page, before it was merged into this one or before this one took
-    its address, keeps its names if that page never had the words.
+    broken word (`Mar…`).
   - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
     guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
-    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. And
-    the journal: its entries are purged one by one, there. What you see left, purge it as it is written there.
+    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. The
+    start of them in what was said of a page merged into this one before this one was made, or, when you purge the merged
+    page itself, at an address the merge took from it. And the journal: its entries are purged one by one, there. What you
+    see left, purge it as it is written there.
+  - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
+    it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
     «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write

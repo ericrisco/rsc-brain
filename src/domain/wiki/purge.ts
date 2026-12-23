@@ -323,10 +323,6 @@ function goneWith(rows: Map<number, Row>, wanted: Iterable<number>, re: RegExp):
   return gone
 }
 
-// The addresses a page ($2) has or has had: those that lead to it, also of a page merged into it, and those of its revisions,
-// which a merge takes to the other page.
-const ITS_ADDRESSES = `SELECT address FROM page_addresses WHERE page_id = $2 UNION SELECT address FROM page_revisions WHERE page_id = $2`
-
 // The proposals that wrote these revisions of a page, and those that proposed for it words with what must go (`re`).
 async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: RegExp): Promise<string[]> {
   const one = new RegExp(re.source, 'iu')
@@ -338,7 +334,7 @@ async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: 
   const out = new Set(gone.flatMap((r) => (r.proposal_id == null ? [] : [String(r.proposal_id)])))
   for (const o of await db.query(
     `SELECT o.proposal_id, o.op FROM proposal_ops o JOIN proposals p ON p.id = o.proposal_id
-      WHERE p.brain_id = $1 AND o.op ->> 'address' IN (${ITS_ADDRESSES})`,
+      WHERE p.brain_id = $1 AND o.op ->> 'address' IN (SELECT address FROM page_addresses WHERE page_id = $2)`,
     [brainId, page.id],
   ))
     if (holds(o.op, false)) out.add(String(o.proposal_id))
@@ -348,38 +344,18 @@ async function proposalsOf(db: Db, brainId: string, page: Row, gone: Row[], re: 
 // The names of those proposals, and the lines of the log and the labels of the activity of them and of the page. They are
 // found by what they are of, never by their words.
 type Named = { table: string; column: string; most?: number; ids: unknown[] } // `most`: what the column holds
-async function namesOf(
-  db: Db,
-  brainId: string,
-  page: Row,
-  proposals: string[],
-  re: RegExp,
-): Promise<Named[]> {
+async function namesOf(db: Db, brainId: string, page: Row, proposals: string[]): Promise<Named[]> {
   const lines = new Set<string>()
   for (const id of proposals)
     for (const l of await logOfProposal(db, id, await changesOfProposal(db, id))) lines.add(l)
   for (const l of await db.query(
-    `SELECT l.id FROM wiki_log l WHERE l.brain_id = $1 AND l.at >= $3 AND l.pages && ARRAY(${ITS_ADDRESSES})
-        AND NOT EXISTS (SELECT 1 FROM wiki_changes c WHERE c.log_id = l.id)
-        AND NOT EXISTS (SELECT 1 FROM wiki_changes c WHERE c.undo_log_id = l.id)
+    `SELECT id FROM wiki_log WHERE brain_id = $1 AND at >= $3
+        AND pages && ARRAY(SELECT address FROM page_addresses WHERE page_id = $2)
      UNION SELECT unnest(ARRAY[c.log_id, c.undo_log_id]) FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id
       WHERE x.page_id = $2`,
     [brainId, page.id, page.created_at],
   ))
     if (l.id !== null) lines.add(String(l.id))
-  // Another page may have had one of those addresses: before it was merged into this one, or before this one took it. What
-  // was done to it is about what is purged only if it had the words, before or after.
-  const one = new RegExp(re.source, 'iu')
-  for (const l of await db.query(
-    `WITH l AS (SELECT id FROM wiki_log WHERE brain_id = $1 AND pages && ARRAY(${ITS_ADDRESSES}) AND id <> ALL($3)),
-          c AS (SELECT c.id, c.log_id, c.undo_log_id FROM l JOIN wiki_changes c ON c.log_id = l.id
-                UNION SELECT c.id, c.log_id, c.undo_log_id FROM l JOIN wiki_changes c ON c.undo_log_id = l.id)
-     SELECT c.log_id, c.undo_log_id, r.title, r.summary, r.body FROM c JOIN wiki_change_parts x ON x.change_id = c.id
-       JOIN page_revisions r ON r.page_id = x.page_id AND r.revision IN (x.revision_before, x.revision_after, x.undo_revision)`,
-    [brainId, page.id, [...lines]],
-  ))
-    if ([l.title, l.summary, l.body].some((v) => one.test(String(v).normalize('NFC'))))
-      for (const id of [l.log_id, l.undo_log_id]) if (id !== null) lines.add(String(id))
   // The labels of all these, and of the correction an undo of them left in the journal (it is called as the change was).
   // One that does not say what it is of (what a key wrote directly, and anything before v0.10) is told by its line of
   // the log, whose words it has: the same account, about the same minute. That of an agent that kept such a change, by the
@@ -539,7 +515,7 @@ export async function purgePageRevisions(
     const joined = await joinAsAdmin(c, brainId, 'joined to purge a wiki revision')
     const gone = goneWith(rows, wanted, re)
     const wrote = [...gone].map((n) => rows.get(n) as Row)
-    const names = await namesOf(db, brainId, page, await proposalsOf(db, brainId, page, wrote, re), re)
+    const names = await namesOf(db, brainId, page, await proposalsOf(db, brainId, page, wrote, re))
     // Before the whole texts go: where a piece of one stood tells the start of the next.
     await scrubNames(db, names, needles)
     const found = await scrubWiki(db, brainId, re, needles, false)
