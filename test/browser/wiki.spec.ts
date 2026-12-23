@@ -1,6 +1,6 @@
 // Spec B6 «Wiki» (PR19, T017): the map with its filters, and a page — its body formatted (never run), its
 // type and status in words, links by kind, a broken link that says the page does not exist, and its
-// sources opening beside it without leaving it (CA4). Against the fixture API, in CI.
+// sources opening beside it without leaving it (CA4). Against the fixture API.
 import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
 const RETENTION = '/b/growth/pages/audience/retention'

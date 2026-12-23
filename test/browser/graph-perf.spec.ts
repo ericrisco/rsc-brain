@@ -1,5 +1,5 @@
 // Spec B6 CA5, CA6 and CA7 (PR22, T034), in Chromium with the page's CPU slowed down four times through CDP
-// (plan §5.2: the bound CI keeps; the reference machine is measured locally). CDP cannot slow a worker, so CA5
+// (plan §5.2: the bound this keeps; the reference machine is measured locally). CDP cannot slow a worker, so CA5
 // adds three times the worker's own time (laying out and painting) to what it measures. CA5: 300 pages are drawn within 3 s
 // of opening (median of five loads). CA6: with 5 000 pages the graph comes by groups, three of them open one
 // after the other, a page is focused and the list shown, and no task of the page lasts 200 ms or more.
