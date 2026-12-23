@@ -51,6 +51,7 @@ import { recallRoutes } from './routes/recall.ts'
 import { systemRoutes } from './routes/system.ts'
 import { updateRoutes } from './routes/update.ts'
 import { wikiRoutes } from './routes/wiki.ts'
+import { searchTurns } from './turns.ts'
 import { answerWeb, openWeb } from './web.ts'
 
 export const MAX_BODY = 1_048_576
@@ -76,6 +77,8 @@ export type AppDeps = {
   fetchPolicy?: FetchPolicy
   // The rhythm of the event streams; tests make it fast.
   events?: Partial<EventTimings>
+  // How long a search waits for its turn (turns.ts); tests make it short.
+  searchWaitMs?: number
   // The folder of the built web (dist/web next to the server); false serves no web at all.
   web?: string | false
   // Where the copies go (RSC_BRAIN_BACKUPS): Admin › Backups & system shows the free space there.
@@ -531,6 +534,7 @@ export function createHandler(deps: AppDeps) {
   const log = deps.log ?? stdoutLog
   const connOptions = { trusted: deps.trustedProxies ?? [], localGateways: deps.localGateways ?? [] }
   const rate = rateLimiter(deps.clock)
+  const searches = searchTurns(deps.searchWaitMs === undefined ? {} : { waitMs: deps.searchWaitMs })
   const timings = { ...EVENT_TIMINGS, ...(deps.events ?? {}) }
   const hub = eventHub(deps.db, timings, log)
   const web = deps.web === false ? null : openWeb(deps.web ?? WEB_ROOT)
@@ -643,6 +647,7 @@ export function createHandler(deps: AppDeps) {
         conn,
         cookie,
         rate,
+        searches,
         hub,
         timings,
         startedAt,

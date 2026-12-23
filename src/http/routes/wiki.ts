@@ -32,6 +32,7 @@ import { MAX_REPLY_CHARS } from '../bounds.ts'
 import { chunkedReply } from '../chunked-reply.ts'
 import { bool, compact, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
+import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
@@ -185,10 +186,12 @@ export const wikiRoutes: Route[] = [
     body: await getGuide(ctxOf(r), r.params.slug as string),
   })),
   route('GET /v1/brains/:slug/wiki/compile', async (r) => ({
-    body: await compilePack(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({ maxChars: whole(r.query.get('maxChars'), 'maxChars', PACK.min, PACK.max) }),
+    body: await inTurn(r, () =>
+      compilePack(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({ maxChars: whole(r.query.get('maxChars'), 'maxChars', PACK.min, PACK.max) }),
+      ),
     ),
   })),
   route('GET /v1/brains/:slug/pages/*address', async (r) => {

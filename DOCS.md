@@ -523,8 +523,12 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     broken word (`Mar…`).
   - **What it does not find.** The start of the words anywhere else, as in the text, the summary or the title of a page, the
     guide, a reason, a rating note, or the name of a proposal about something else: the same start may be of other words,
-    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. And
-    the journal: its entries are purged one by one, there. What you see left, purge it as it is written there.
+    and what is taken cannot come back. A label that says nothing of what it is of, when it could be of two changes. The
+    start of them in what was said of a page merged into this one before this one was made, or at an address that this one
+    no longer has: a merge took it, or its move there was undone. And the journal: its entries are purged one by one,
+    there. What you see left, purge it as it is written there.
+  - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
+    it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
   - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
     «(imported)», and the page still says no person has seen it.
 - **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
@@ -810,6 +814,16 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   seconds at most for a free connection to the database. Past that the answer is 503 `busy`, with `Retry-After`: nothing
   was saved, send it again. While a very long import or purge runs, or many large changes sent at once, other requests
   can wait or get `busy`, and `GET /v1/health` can answer 503; the server recovers by itself when they end.
+- **Deleting a brain** is one change: all of it goes or nothing does. It takes a few seconds for each 50 000 pages on a
+  laptop, more on a small server. The other brains go on as always. What is asked of the brain that goes waits until it
+  ends, each request with a connection of its own, and is then told `404 brain_not_found`; a change to its wiki waits 15
+  seconds at most (`503 busy`). If your client gives up before the answer, the brain is deleted all the same: look at the
+  list before you ask again.
+- **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
+  API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
+  503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a
+  person in the web, over all the sessions; a connected app; or, for a service, each person its short keys work for
+  (those that name nobody count with its main key). A search whose client has left keeps its turn until it ends.
 - **Bounded answers:** no answer passes 256 000 characters. Lists go by pages and say how to ask for
   the next one. One that would still pass the limit has the titles over 200 characters of its lists shortened (`…`),
   and if that is not enough it is cut: it comes as
