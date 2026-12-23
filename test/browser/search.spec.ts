@@ -322,7 +322,7 @@ test('what is left out because it is no longer in force is said, with what repla
   const d = dialog(page)
   await d.getByLabel('Search for').fill('old intros')
   await expect(d.getByText('Nothing found for "old intros".')).toBeVisible()
-  await expect(d.getByText('1 result is left out because it is no longer in force:')).toBeVisible()
+  await expect(d.getByText('1 more matches, but it is no longer in force:')).toBeVisible()
   // Beside results too, and never among them.
   await d.getByLabel('Search for').fill('intros')
   const old = d.getByRole('list', { name: 'Left out' }).getByRole('listitem').first()

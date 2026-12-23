@@ -5767,12 +5767,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "1 result is left out because it is no longer in force:",
-          "to": "1 resultado queda fuera porque ya no está en vigor:"
+          "from": "1 more matches, but it is no longer in force:",
+          "to": "1 más coincide, pero ya no está en vigor:"
         },
         {
-          "from": "⟦a0⟧ results are left out because they are no longer in force. The best of them:",
-          "to": "⟦a0⟧ resultados quedan fuera porque ya no están en vigor. Los mejores:"
+          "from": "⟦a0⟧ more match, but they are no longer in force. The best of them:",
+          "to": "⟦a0⟧ más coinciden, pero ya no están en vigor. Los mejores:"
         }
       ]
     },

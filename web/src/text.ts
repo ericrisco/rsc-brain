@@ -2659,8 +2659,8 @@ const english = {
     more: 'Show more results',
     leftOut: (n: number) =>
       n === 1
-        ? '1 result is left out because it is no longer in force:'
-        : `${n} results are left out because they are no longer in force. The best of them:`,
+        ? '1 more matches, but it is no longer in force:'
+        : `${n} more match, but they are no longer in force. The best of them:`,
     leftOutList: 'Left out',
     replacedBy: 'Replaced by',
     kind: { entry: 'Journal entry', page: 'Wiki page' } as Record<string, string>,
