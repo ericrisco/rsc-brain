@@ -12,9 +12,11 @@ import { peekResource } from './data.ts'
 
 export type Target = { kind: 'page'; address: string } | { kind: 'group'; prefix: string }
 
-// What a group is called: its address, or, for the pages gathered at a level, "Other pages in eng (60)".
-export const groupName = (it: { prefix: string; count: number; loose?: true }, n = it.count) =>
-  it.loose ? T.graph.otherPagesCount(it.prefix, n) : it.prefix
+// What a group is called: the title of its page or its address, or, for the pages gathered at a level, "Other pages in eng (60)".
+export const groupName = (
+  it: { prefix: string; count: number; title?: string; loose?: true },
+  n = it.count,
+) => (it.loose ? T.graph.otherPagesCount(it.prefix, n) : it.title || it.prefix)
 
 // What the person picked: a page (its summary, status, links and the way to it) or a group (its pages by
 // type and the groups it links with). The same panel serves the graph and the list; on a wide screen it is

@@ -1,12 +1,21 @@
+import { VERSION } from '../../core/version.ts'
 import { checkAccess } from '../../domain/access.ts'
 import { MAX_SHORT_MINUTES, mintShortKey, revokeKey, type Work } from '../../domain/keys.ts'
 import { whoAmI } from '../../domain/overview.ts'
+import { versionFor } from '../../ops/releases.ts'
 import { compact, int, obj, oneOf, reqStr, str, strList } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { ctxOf } from './brains.ts'
 
 export const keyRoutes: Route[] = [
-  route('GET /v1/me', async (r) => ({ body: await whoAmI(ctxOf(r)) })),
+  // Which version runs, and whether a newer one is published, is told to a person signed in to the web, whatever their
+  // role: the side bar says it on every screen. A key learns none of it, as it learns no administrators either.
+  route('GET /v1/me', async (r) => {
+    const me = await whoAmI(ctxOf(r))
+    if (me.key.kind !== 'web') return { body: me }
+    const version = versionFor(r.releases?.state() ?? null, VERSION)
+    return { body: { ...me, installation: { ...me.installation, version } } }
+  }),
   route('POST /v1/keys/short', async (r) => {
     const b = obj(r.body)
     const req = {

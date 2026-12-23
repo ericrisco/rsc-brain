@@ -62,16 +62,21 @@ test.describe('the frame and the sheet (CA2, CA34)', () => {
     expect((await frame(page)).rail?.width).toBe(56)
   })
 
-  test('the top bar says where the person is and holds the search', async ({ page, context, baseURL }) => {
+  test('the top bar says where the person is; the side bar holds the search, as in RSC Factory', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await open(page, '/b/growth/proposals', (p) => p.getByRole('heading', { name: 'Proposals', level: 1 }))
     const bar = page.locator('.topbar')
     await expect(bar.getByRole('navigation', { name: 'Where you are' })).toContainText('Growth')
     await expect(bar.getByRole('navigation', { name: 'Where you are' })).toContainText('Proposals')
-    await expect(bar.getByRole('button', { name: /Search/ })).toBeVisible()
-    // The search has left the rail.
-    await expect(page.locator('.rail').getByRole('button', { name: /Search/ })).toHaveCount(0)
-    await bar.getByRole('button', { name: /Search/ }).click()
+    await expect(bar.getByRole('button')).toHaveCount(0)
+    await page
+      .locator('.rail')
+      .getByRole('button', { name: /Search/ })
+      .click()
     await expect(page.getByRole('dialog', { name: /Search/ })).toBeVisible()
   })
 
@@ -188,7 +193,7 @@ test.describe('no numbered panels, one main action, a neutral rail (CA11, CA12, 
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await open(page, '/b/growth/proposals', (p) => p.getByRole('heading', { name: 'Proposals', level: 1 }))
-    const item = page.locator('.rail').getByRole('link', { name: /^Proposals/ })
+    const item = page.locator('.rail').getByRole('link', { name: /^To review/ })
     const s = await item.evaluate((el) => ({
       bg: getComputedStyle(el).backgroundColor,
       bar: getComputedStyle(el, '::before').content,
@@ -256,18 +261,18 @@ test.describe('the values (CA33)', () => {
       }
     })
     expect(v.text).toBe(LIGHT.text)
-    expect(v.size).toBe('14px')
+    expect(v.size).toBe('16px')
     expect(v.muted).toBe(LIGHT.muted)
-    expect(v.small).toBe('12px')
-    expect(v.h1).toEqual(['22px', '600'])
-    expect(v.h2).toEqual(['16px', '600', 'none'])
+    expect(v.small).toBe('14px')
+    expect(v.h1).toEqual(['24px', '600'])
+    expect(v.h2).toEqual(['18px', '600', 'none'])
     expect(v.fig).toEqual(['28px', '400', LIGHT.text, 'tabular-nums'])
     expect(v.card).toEqual([LIGHT.border, '8px'])
     expect(v.pad).toBe('24px')
     expect(v.gap).toBe('24px')
   })
 
-  test('proposals: tabs underlined 2px, rows on a rule, controls 32px with 6px corners', async ({
+  test('proposals: tabs underlined 2px, rows on a rule, controls 36px with 6px corners', async ({
     page,
     context,
     baseURL,
@@ -277,7 +282,7 @@ test.describe('the values (CA33)', () => {
     const v = await page.evaluate(() => {
       const cur = document.querySelector('main nav.tabs a[aria-current]') as Element
       const row = document.querySelector('main ul.list > li') as Element
-      const btn = document.querySelector('main .button, main select, .topbar-search') as Element
+      const btn = document.querySelector('.rail .searchbox, main .button, main select') as Element
       return {
         tab: [getComputedStyle(cur).borderBottomWidth, getComputedStyle(cur).borderBottomColor],
         rule: getComputedStyle(row).borderBottomColor,
@@ -288,7 +293,7 @@ test.describe('the values (CA33)', () => {
     expect(v.tab).toEqual(['2px', LIGHT.text])
     expect(v.rule).toBe(LIGHT.rule)
     expect(v.rowH).toBeGreaterThanOrEqual(48)
-    expect(v.btn).toEqual([32, '6px'])
+    expect(v.btn).toEqual([36, '6px'])
   })
 
   test('the four pills: their pale ground and their ink, with a sign and a word', async ({
@@ -357,7 +362,7 @@ test.describe('the values (CA33)', () => {
         surface: getComputedStyle(document.querySelector('main#main') as Element).backgroundColor,
       }
     })
-    expect(v.btnH).toBe(32)
+    expect(v.btnH).toBe(36)
     expect(v.field[1]).toBe('6px')
     expect(v.surface).toBe(LIGHT.surface)
     // A field is recognised by its edge: it reads at 3:1 on the sheet (WCAG 1.4.11; spec P13).
@@ -476,7 +481,7 @@ test.describe('the clauses of Annex C', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await open(page, '/b/growth', (p) => p.getByRole('region', { name: "Today's sessions" }))
-    const opener = page.locator('.topbar').getByRole('button', { name: /Search/ })
+    const opener = page.locator('.rail').getByRole('button', { name: /Search/ })
     await opener.click()
     const dialog = page.getByRole('dialog', { name: /Search/ })
     await expect(dialog).toBeVisible()

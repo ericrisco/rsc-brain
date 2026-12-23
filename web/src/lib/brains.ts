@@ -23,21 +23,34 @@ export function slugOf(name: string): string {
   return out
 }
 
-type Waiting = { slug: string; role: string; stats: { pendingProposals: number } }
+type Queues = { pendingProposals: number; pendingReview?: number }
+type Waiting = { slug: string; role: string; status?: string; stats: Queues }
 
-// The proposals waiting for me: those of the brains I curate (only a curator decides, spec B2). The count
-// leads to an inbox: the first brain with proposals waiting (each card on home names its own).
+// What waits for me in a brain: what agents propose and what they changed already and nobody looked at. Only a curator
+// decides either (specs B2 and learning-memory A2), so for anyone else nothing waits. It leads to the queue that has
+// something, the proposals first: those are not in the wiki yet.
+export function waitingIn(b: Waiting): { count: number; href: string } {
+  const base = `/b/${encodeURIComponent(b.slug)}`
+  // Nothing is decided in an archived brain.
+  const mine = b.role === 'curator' && b.status !== 'archived'
+  const proposals = mine ? b.stats.pendingProposals : 0
+  const changes = mine ? (b.stats.pendingReview ?? 0) : 0
+  return {
+    count: proposals + changes,
+    href: !proposals && changes ? `${base}/review-later` : `${base}/proposals`,
+  }
+}
+
+// The same over all my brains: the count leads to the first one with something waiting (each card on home names its own).
 export function toReview(brains: readonly Waiting[]): { count: number; href: string } {
-  const mine = brains.filter((b) => b.role === 'curator' && b.stats.pendingProposals > 0)
-  const count = mine.reduce((n, b) => n + b.stats.pendingProposals, 0)
-  const first = mine[0]
-  return { count, href: first ? `/b/${encodeURIComponent(first.slug)}/proposals` : '/' }
+  const mine = brains.map(waitingIn).filter((w) => w.count > 0)
+  return { count: mine.reduce((n, w) => n + w.count, 0), href: mine[0]?.href ?? '/' }
 }
 
 // The figures on home across the brains in use (review R4): an archived brain counts in none of them.
 type Counted = Waiting & {
   status: string
-  stats: { pages: number; entries: number; pendingProposals: number }
+  stats: Queues & { pages: number; entries: number }
 }
 export function homeTotals(brains: readonly Counted[]): {
   brains: number

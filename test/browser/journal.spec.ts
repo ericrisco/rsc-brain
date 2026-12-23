@@ -40,7 +40,8 @@ test.describe('Sessions', () => {
     await expect(items.first()).toContainText('Eric, in the web')
     const intros = items.filter({ hasText: 'Review the intros of October' })
     await expect(intros).toContainText('Claude Code of Eric')
-    await expect(intros).toContainText('Closed')
+    // Closed with its summary is the ordinary case: the summary says it, without a mark.
+    await expect(intros.locator('.tag')).toHaveCount(0)
     await expect(intros).toContainText('2 entries')
     await expect(intros).toContainText('Short intros keep viewers past 30 seconds')
     await expect(items.filter({ hasText: 'Narrate the intro' })).toContainText('Closed without summary')
@@ -656,7 +657,7 @@ test.describe('Entries open from elsewhere', () => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/b/growth')
     await page
-      .locator('.topbar')
+      .locator('.rail')
       .getByRole('button', { name: /Search/ })
       .click()
     await page.getByLabel('Search for').fill('thirty')

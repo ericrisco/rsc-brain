@@ -13,6 +13,8 @@ import { draft } from '../../api/draft.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { forget, invalidate } from '../../api/resource.ts'
+import { splitFront } from '../../lib/front.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   approveBody,
@@ -48,6 +50,7 @@ import { Dash } from '../../ui/Dash.tsx'
 import { Field } from '../../ui/Field.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
+import { Unseen } from '../review/Unseen.tsx'
 import { blockedNow, logHref, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
 import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
 import { SourcePanel } from '../wiki/Page.tsx'
@@ -191,7 +194,9 @@ function PageDiff({
                   <summary class="whole-summary">{T.proposals.previewBody}</summary>
                   <div
                     class="prose"
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(b.body, { slug, links: [] }) }}
+                    dangerouslySetInnerHTML={{
+                      __html: renderMarkdown(splitFront(b.body).body, { slug, links: [], review: true }),
+                    }}
                   />
                 </details>
               ) : null}
@@ -247,7 +252,7 @@ function SourceEntryLine({
     <>
       {w.sourceEntry}{' '}
       <button type="button" class="linkish" data-op-source={id} onClick={onOpen}>
-        {named.title}
+        {inSight(named.title)}
       </button>{' '}
       {gone}
     </>
@@ -277,9 +282,10 @@ function Sources({ slug, op, names }: { slug: string; op: Op; names: SourceNames
                 />
               ) : (
                 <a href={s.url} target="_blank" rel="noopener noreferrer">
-                  {s.title || s.url}
+                  {inSight(s.title || s.url)}
                 </a>
               )}
+              {'url' in s && s.title ? <span class="leads-to"> ({inSight(s.url)})</span> : null}
             </li>
           ))}
         </ul>
@@ -323,19 +329,29 @@ const LONG = 700
 // A new page as it will read: its words as text (not a difference against nothing), a long text folded.
 function NewPage({ page, slug }: { page: PageState; slug: string }) {
   const w = T.proposals
-  const body = page.body ?? ''
+  const text = page.body ?? ''
+  const body = splitFront(text).body
   const read = (text: string) => (
-    <div class="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [] }) }} />
+    <div
+      class="prose"
+      dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [], review: true }) }}
+    />
   )
   return (
     <div class="op-new">
-      {page.title ? <p class="new-title">{page.title}</p> : null}
-      {page.summary ? <p class="muted">{page.summary}</p> : null}
+      {page.title ? <p class="new-title">{inSight(page.title)}</p> : null}
+      {page.summary ? <p class="muted">{inSight(page.summary)}</p> : null}
       <p class="meta">
-        {[T.wiki.types[page.type ?? ''] ?? page.type, (page.tags ?? []).join(', ')]
+        {[T.wiki.types[page.type ?? ''] ?? page.type, inSight((page.tags ?? []).join(', '))]
           .filter(Boolean)
           .join(' · ')}
       </p>
+      {page.links?.length ? (
+        <p class="meta">
+          {T.wiki.parts.links}: {inSight(page.links.map(linkText).join(' · '))}
+        </p>
+      ) : null}
+      <Unseen text={text} shown={body} />
       {body.length > LONG ? (
         <>
           {read(`${body.slice(0, LONG).trimEnd()}…`)}
@@ -434,7 +450,7 @@ function Card({
       {correction && pending && editIsOld(o, choices) ? (
         <p class="note">{w.editOldAt(correction.revision ?? 0, o.before?.revision ?? 0)}</p>
       ) : null}
-      {o.op.reason ? <p class="op-reason">{T.wiki.why(o.op.reason)}</p> : null}
+      {o.op.reason ? <p class="op-reason">{T.wiki.why(inSight(o.op.reason))}</p> : null}
       {o.warnings.length ? (
         <ul class="plain op-warnings">
           {o.warnings.map((x) => (
@@ -471,7 +487,11 @@ function Card({
       ) : o.op.op === 'create' ? (
         <NewPage page={shown} slug={slug} />
       ) : o.before === null && pending ? (
-        <p class="muted">{bornBy !== null ? w.bornBy(bornBy + 1) : w.pageGone}</p>
+        // There is no page yet to compare with, but its text would be written all the same: it is shown whole.
+        <div class="op-diff">
+          <p class="muted">{bornBy !== null ? w.bornBy(bornBy + 1) : w.pageGone}</p>
+          <PageDiff a={{}} b={shown} slug={slug} />
+        </div>
       ) : (
         <div class="op-diff">
           <PageDiff a={o.before ?? {}} b={shown} slug={slug} />
@@ -754,18 +774,22 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is. `a`
   // presses it only with nothing chosen and nothing written; otherwise the keyboard goes where the person
   // meant to go (the chosen ones' button, or the comment), so a second key (Enter) cannot approve it all.
-  const hold = approveKeyHold(choices)
+  const stuck = busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)
+  // With nothing chosen nor written it goes to the button all the same: one key alone approves nothing.
+  const kept = approveKeyHold(choices)
+  const hold = kept ?? (stuck ? null : w.holdEnter)
   const approveAll = (
     <p class="decide-row">
       <Button
         kind={chose ? 'secondary' : 'primary'}
+        id="approve-all"
         data-shortcut="approve"
         data-hold={hold ?? undefined}
-        data-hold-to={hold ? (chose && several ? 'approve-some' : 'proposal-comment') : undefined}
+        data-hold-to={!kept ? 'approve-all' : chose && several ? 'approve-some' : 'proposal-comment'}
         aria-keyshortcuts="a"
         pending={busy === 'all'}
         pendingLabel={w.approving}
-        blocked={busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)}
+        blocked={stuck}
         onClick={() => void decide('all', review)}
       >
         {chose ? w.approveAllIgnoring(pendingOps.length) : w.approveAll}
@@ -788,7 +812,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       <p class="back-link">
         <a href={backHref}>{w.back}</a>
       </p>
-      <WikiHead title={p.title}>
+      <WikiHead title={inSight(p.title)}>
         <span class={`tag${PROPOSAL_TONE[p.status] ?? ''}`}>{w.statusWord[p.status] ?? p.status}</span>
         {p.old && p.status === 'pending' ? (
           <span class="tag warn" title={w.oldTitle}>
@@ -831,7 +855,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       {p.comment ? (
         <blockquote class="ask">
           <span class="sr-only">{w.comments}: </span>
-          {p.comment}
+          {inSight(p.comment)}
         </blockquote>
       ) : null}
       {p.supersededBy ? (
@@ -852,7 +876,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
           <h2 id="why-title" class="section-title">
             {w.why}
           </h2>
-          <p>{p.reason || <Dash />}</p>
+          <p>{p.reason ? inSight(p.reason) : <Dash />}</p>
           {p.collected.length ? <p class="muted small">{w.collected(p.collected.length)}</p> : null}
           {review.warnings.length ? (
             <ul class="plain op-warnings">
@@ -925,11 +949,19 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
               </fieldset>
             )
           })}
+          {act ? (
+            // Where the decision comes after the changes, it is one press away however many they are.
+            <p class="decide-jump">
+              <a class="button" href="#decide-title" data-native="">
+                {w.goDecide}
+              </a>
+            </p>
+          ) : null}
         </section>
 
         {act ? (
           <section class="decide" aria-labelledby="decide-title">
-            <h2 id="decide-title" class="section-title">
+            <h2 id="decide-title" class="section-title" tabIndex={-1}>
               {w.decideTitle}
             </h2>
             <TextArea

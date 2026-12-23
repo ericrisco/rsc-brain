@@ -331,6 +331,13 @@ export function adminBehind(s: AdminScen, change: Record<string, unknown>): void
 }
 
 // Under maintenance: GET /v1/health says so, and every write is refused as the server does.
+// What everyone signed in is told of the version (GET /v1/me).
+export function versionOf(s: AdminScen) {
+  const { latest, checkedAt } = fxOf(s).release
+  const newer = latest !== null && latest !== 'v0.1.0' && latest !== 'v0.0.9'
+  return { installed: 'v0.1.0', latest, newer, checkedAt }
+}
+
 export const underMaintenance = (s: AdminScen): boolean => fxOf(s).maintenance
 export const MAINTENANCE_REFUSAL: Answer = {
   status: 503,

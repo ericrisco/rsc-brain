@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { isCanvasRoute } from '../lib/nav.ts'
+import { arrived } from '../lib/place.ts'
 import { rail } from '../lib/rail.ts'
 import { tabsMore, tabsStart } from '../lib/tabs.ts'
 import { brainsResource } from '../screens/Home.tsx'
@@ -19,6 +20,7 @@ import { MaintenanceStrip } from './Maintenance.tsx'
 import { BrainLinks, type BrainNav, Rail } from './Rail.tsx'
 import { SearchDialog } from './SearchDialog.tsx'
 import { TopBar } from './TopBar.tsx'
+import { VersionLink } from './Version.tsx'
 
 export type { BrainNav } from './Rail.tsx'
 
@@ -55,6 +57,7 @@ export function Shell({
   const canvas = isCanvasRoute(path) && query.view !== 'list'
   useFreshBrains()
   useEffect(() => setMenu(false), [path])
+  useEffect(() => arrived(path), [path, query])
   // On a phone the tabs slide sideways: the current one is brought into view when a row appears, and a tab row
   // with more to the right says so (data-more) until it is scrolled to its end.
   useEffect(() => {
@@ -147,6 +150,7 @@ export function Shell({
       >
         {brain ? <p class="meta">{T.shell.yourRole(brain.role)}</p> : null}
         <BrainLinks brain={brain ?? null} me={me} />
+        <VersionLink me={me} />
       </Dialog>
       {/* Keyed: the brain's menu appearing above them must not remount an open dialog. */}
       <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={me.account.canInvite} />

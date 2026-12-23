@@ -83,6 +83,8 @@ export const ROWS: Row[] = [
     empty: true,
     filtered: { path: '/b/growth/wiki?q=zzzz-nothing' },
     much: true,
+    // Thousands of pages: its areas first, never every page (spec web-decidir-brain-factory, B2).
+    muchShows: (p) => p.getByRole('heading', { name: 'Areas' }),
   },
   {
     name: 'new wiki page',
@@ -522,6 +524,16 @@ export const ROWS: Row[] = [
     empty: { na: 'a fixed list of words: never empty' },
     filtered: { na: NO_FILTERS },
     much: { na: 'a fixed list of a dozen words: nothing to page' },
+  },
+  {
+    name: 'the version',
+    path: '/version',
+    route: '/version',
+    key: 'admin-system',
+    ready: heading('Version'),
+    empty: { na: 'one version always runs' },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'one version, and the notes of the next in a box that scrolls' },
   },
   {
     name: 'sign in',

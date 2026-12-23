@@ -4,6 +4,49 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.13.0
+
+The web, where people decide.
+
+- **The version is always in sight, and a new one is one button away.** The foot of the side bar says which version runs, on
+  every screen and to everyone; when a newer one is published it says so there, and leads to what changes and, for an
+  administrator, to the button that installs it. The installer now asks whether you want that button (yes unless you say no),
+  after saying what it needs: a container that controls Docker. Already installed? The page gives the one command:
+  `sh rsc-brain.sh web-updates enable`. A page left open during an update offers to reload.
+- **A change of many pages is read part by part.** It opens with what it did («40 new pages · 10 pages edited»), an index
+  with how many lines came and went in each part, and the decision always at the foot of the screen. Long parts start
+  folded, a new page reads as the page it will be (or as it was written, one click away), and what you looked at is
+  remembered in that browser. `j` and `k` go from part to part, `v` marks one as seen and `d` goes to the decision; no key
+  keeps or undoes. A
+  change of 50 pages that filled 71 screens opens in fewer than six.
+- **Nothing is decided unseen.** What the reading of a page does not show (metadata, comments, links nobody uses, the title
+  of a link, what follows the language of a block) is told line by line beside it, before a person keeps or approves it.
+  There, links say where they lead and their title, and characters nobody sees are written out, as `[U+200B]`. A change to a page the same
+  proposal creates shows its text too.
+- **Several changes are kept at once.** In Review later, choose some, or all that wait, and keep them together after the
+  screen says what that means. `POST /v1/brains/:slug/wiki/changes/keep` does it for a curator signed in to the web, up to
+  500 at a time; a key never can. A row says how many pages a change created or edited and names three at most.
+- **A big wiki opens by its areas.** Over 1500 pages, the map shows the first part of the addresses with how many pages
+  each holds, the last written first, in one short answer (`GET …/wiki/map?areas=1`); its filter looks through every title
+  and address. The graph of such a wiki draws its 60 largest groups, by their name, and the list has them all.
+- **Seven entries in the side bar of a brain, not twelve.** To review holds Proposals and Review later; Wiki, its pages,
+  decisions, graph and log; Health, Memory use. Every address stays as it was. Search is in the side bar, and What the
+  words mean in the menu of your account.
+- **Bigger to read**: 16 px for what is read and 14 px for what goes with it (14 and 12 before), controls of 36 px, and
+  the same space under the explanation of every page.
+- **A session goes by what it did**: the title of the last thing it wrote, when a run or a key gave it only a role or no
+  name (`headline` in the API). The sessions of one run go together, and «without summary» is said once and is no warning.
+- **Metadata a tool wrote at the start of a page is not read as its title**: it waits folded under the text. What is
+  stored does not change.
+- **What was kept can be undone in the web**, from the change itself; before, only over the API.
+- **Going back returns to where you were**: the same place of the list, with the rows it showed and what you had chosen.
+- In a proposal, `a` goes to «Approve all» and Enter approves; before, that key alone approved it.
+- Enter right after a pause while typing in Search no longer sends the same words twice.
+- Home counts everything that waits for you, proposals and changes. A brain that holds pages no longer shows the first
+  steps, only a line if no agent is connected. Proposals shows only the states that have any.
+- The list of pages takes `unreviewed=nobody`: those neither a person nor an agent has read.
+- Each part of a change says the title of its page (`title`), and the list of changes when it was read (`asOf`).
+
 ## v0.12.1
 
 - **One key can no longer hold up the search of everybody.** Four searches of the same caller run at once, by the API, MCP

@@ -15,7 +15,7 @@ import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../ui/states.tsx'
 import { reviewHref } from './review/data.ts'
-import { useBrain } from './wiki/common.tsx'
+import { HealthNav, useBrain } from './wiki/common.tsx'
 
 type Cut = { key: string; used: number; shown: number; rate: number | null }
 type Week = {
@@ -212,7 +212,8 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
       <div class="title-row start">
         <h1 class="title">{m.title}</h1>
       </div>
-      <p class="lead screen-lead">{m.lead}</p>
+      <p class="lead">{m.lead}</p>
+      <HealthNav brain={brain} at="memory" />
       <div class="memory-controls">
         <label class="field-inline">
           <span>{m.weeks}</span>{' '}

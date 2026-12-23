@@ -97,6 +97,8 @@ Install options:
   --attach-network NAME     companion: the Docker network shared with rsc-factory; rsc-brain joins it as rsc-brain
   --factory-url URL         companion: the address of rsc-factory (https, or http://localhost on this machine)
   --trusted-proxy IP        companion with --domain: the fixed address of rsc-factory's Caddy on that network
+  --web-updates             let an administrator update from the web with a button (what web-updates enable does)
+  --no-web-updates          do not, and do not ask; with --yes and neither, it stays off
   --yes                     ask nothing; whatever is missing is an error that names the option giving it
   --json                    print only a JSON summary on standard output; everything else goes to the error stream
 
@@ -183,7 +185,7 @@ esac
 
 MODE='' DOMAIN='' DB='' DB_URL_FILE='' ADMIN_URL_FILE='' FACTORY_DB='' PORT='' HTTP_PORT='' HTTPS_PORT=''
 DIR='' DIR_GIVEN=0 NAME='' VERSION='' IMAGE='' COPY_FILE='' KEY_FILE='' CONFIRM='' CONFIRM_SET=0 DELETE_DATA=0
-COMPANION=0 SHARED_NET='' FACTORY_URL='' TRUSTED_PROXY='' CHECK=0 REPO_KEY='' REPO_TOKEN=''
+COMPANION=0 SHARED_NET='' FACTORY_URL='' TRUSTED_PROXY='' CHECK=0 REPO_KEY='' REPO_TOKEN='' WEB_UPDATES=''
 OPT=''
 # The option goes with these commands only.
 only() {
@@ -213,6 +215,8 @@ while [ $# -gt 0 ]; do
   --attach-network) only install && value "$@" && SHARED_NET=$2 && shift ;;
   --factory-url) only install && value "$@" && FACTORY_URL=$2 && shift ;;
   --trusted-proxy) only install && value "$@" && TRUSTED_PROXY=$2 && shift ;;
+  --web-updates) only install && WEB_UPDATES=1 ;;
+  --no-web-updates) only install && WEB_UPDATES=0 ;;
   --version) only install update && value "$@" && VERSION=$2 && shift ;;
   --image) only install update && value "$@" && IMAGE=$2 && shift ;;
   --repo) only install update && value "$@" && REPO=$2 && REPO_GIVEN=1 && shift ;;
@@ -307,6 +311,8 @@ if [ "$CMD" = install ]; then
       usage '--companion uses the PostgreSQL of rsc-factory (--db shared) or an existing one (--db existing), not --db bundled.'
     [ -n "$HTTP_PORT$HTTPS_PORT" ] &&
       usage "--http-port and --https-port do not go with --companion: rsc-factory's Caddy serves rsc-brain."
+    [ "$WEB_UPDATES" != 1 ] ||
+      usage '--web-updates does not go with --companion: rsc-factory updates the rsc-brain it installed.'
   fi
 fi
 if [ "$CMD" = 'web-updates enable' ]; then
@@ -951,6 +957,49 @@ foreign_files() {
   done
 }
 
+# Updating from the web, asked during a first install: the recommended answer is yes, said with what it
+# means, and only a person can give it: no terminal, no answer or --yes leaves it off. An installation from an image alone,
+# with no updater files at hand, is not asked: there is nothing to turn on.
+ask_web_updates() {
+  WEB_UPDATES=0
+  [ "$REINSTALL" = 0 ] && [ "$COMPANION" = 0 ] && can_ask || return 0
+  [ -z "$IMAGE" ] || updater_source >/dev/null || return 0
+  say ''
+  say 'New versions: an administrator can install them from the web, with a button. It asks for their password again,'
+  say 'makes a copy first and goes back by itself if anything fails.'
+  say 'For that, a container of its own runs here with full control of Docker: whoever broke into it would have this'
+  say 'machine. The web itself never gets that control. Without it, you update from this terminal.'
+  say "Change it any time with: sh $PROG web-updates enable (or disable)"
+  printf '%s' 'Turn the button on? [Y/n] ' >&2
+  if IFS= read -r ANSWER <&3; then
+    case $(printf '%s' "$ANSWER" | tr -d '\r') in '' | [yY] | [yY][eE][sS]) WEB_UPDATES=1 ;; esac
+  else say ''; fi
+  return 0
+}
+# After the install, which stands whatever happens here: the same command as by hand, in a run of its own. Over an updater
+# that is there already it repairs one that was stopped or half turned off, and leaves a working one working.
+install_web_updates() {
+  WEB_UPDATES=failed
+  iw_launcher=$HERE/$PROG
+  [ -f "$iw_launcher" ] || iw_launcher=$DIR/$STATE/src/deploy/$PROG
+  release_lock
+  # A Ctrl-C ends that run, which takes back what it made; this one goes on to show the installation key.
+  trap : HUP INT TERM
+  sh "$iw_launcher" web-updates enable --yes --dir "$DIR" >&2 </dev/null && WEB_UPDATES=on
+  trap - HUP INT TERM
+  return 0
+}
+said_web_updates() {
+  case $WEB_UPDATES in
+  on) out 'New versions: the web says when there is one, and an administrator installs it there with a button.' ;;
+  failed)
+    out "Updates from the web could not be turned on (the lines above say why); rsc-brain runs without them. Try again"
+    out "with: sh $PROG web-updates enable --dir \"$DIR\""
+    ;;
+  esac
+  return 0
+}
+
 install() {
   # Where, and what is there already.
   if [ -z "$DIR" ]; then
@@ -1063,6 +1112,7 @@ install() {
       matches "$ANSWER" '^[a-z_][a-z0-9_]{0,62}$' && FACTORY_DB=$ANSWER
     done
   fi
+  [ -n "$WEB_UPDATES" ] || ask_web_updates
   [ -n "$PORT" ] || PORT=8090
   [ -n "$HTTP_PORT" ] || HTTP_PORT=80
   [ -n "$HTTPS_PORT" ] || HTTPS_PORT=443
@@ -1349,11 +1399,14 @@ install() {
   fi
   rm -f "${DIR:?}/${STATE:?}/env.previous" "${DIR:?}/last-failure.log"
   trap - HUP INT TERM
+  [ "$WEB_UPDATES" != 1 ] || install_web_updates
 
   if [ "$JSON" = 1 ]; then
     companion_json=''
     [ "$COMPANION" = 1 ] &&
       companion_json=",\"companionToken\":$(json_str "$COMPANION_TOKEN"),\"internalUrl\":\"http://rsc-brain:8090\""
+    # Only when it was asked for: whether it is on, or could not be turned on.
+    case $WEB_UPDATES in on | failed) companion_json="$companion_json,\"webUpdates\":\"$WEB_UPDATES\"" ;; esac
     printf '{"url":%s,"mode":%s,"db":%s,"installationKey":%s,"keyId":%s,"version":%s,"dir":%s%s}\n' \
       "$(json_str "$SITE")" "$(json_str "$MODE")" "$(json_str "$DB")" "$(json_str "$SECRET")" \
       "$(json_str "$key_id")" "$(json_str "$version")" "$(json_str "$DIR")" "$companion_json"
@@ -1363,6 +1416,7 @@ install() {
   out "rsc-brain $version is running at $SITE"
   if [ "$REINSTALL" = 1 ]; then
     out 'Its settings were applied; the installation key, the data and the copies are as they were.'
+    said_web_updates
     return 0
   fi
   if [ "$COMPANION" = 1 ]; then
@@ -1385,6 +1439,7 @@ install() {
     out "\"$DIR/.env\". Print it with: sh $PROG key show --dir \"$DIR\", and save it in a password manager."
   fi
   out "Copies are made every day at 03:00 (UTC) in \"$DIR/backups\"; list them with: sh $PROG backups --dir \"$DIR\""
+  said_web_updates
   return 0
 }
 

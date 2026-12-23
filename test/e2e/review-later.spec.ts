@@ -123,9 +123,7 @@ test('an agent writes: each change applies at once and waits in Review later, ol
   await expect(rows.nth(0)).toContainText('e2e review agent')
   await expect(rows.nth(2)).toContainText('Hooks')
   await expect(
-    page
-      .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: /^Review later/ }),
+    page.getByRole('navigation', { name: 'To review' }).getByRole('link', { name: /^Review later/ }),
   ).toContainText('3')
   await page.goto(`/b/${SLUG}/pages/intros/short`)
   await expect(page.locator('[data-mark="unreviewed"]')).toBeVisible()
@@ -145,8 +143,8 @@ test('undo by parts: the part that needs the undone one goes with it; the commen
   await page.getByRole('button', { name: 'Undo…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Undo this change' })
   await dialog.getByLabel('Only some parts').check()
-  await dialog.getByLabel('Part 1: intros/short').check()
-  const needer = dialog.getByLabel('Part 2: retention/basics')
+  await dialog.getByLabel('intros/short').check()
+  const needer = dialog.getByLabel('retention/basics')
   await expect(needer).toBeChecked()
   await expect(needer).toBeDisabled()
   await dialog.getByLabel('Comment (optional)').fill('Intros live under guides, not as a topic.')

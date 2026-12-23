@@ -325,7 +325,7 @@ for (const width of [1100, 1366, 1920])
     for (const open of [false, true]) {
       if (open) await page.getByRole('button', { name: 'Inspector', exact: true }).click()
       const controls = [await boxOf('.graph-center'), await boxOf('.inspector-toggle')]
-      for (const q of ['.graph-strip .sec-about', '.graph-strip .sec-meta', '.graph-strip h1']) {
+      for (const q of ['.graph-strip .tabs', '.graph-strip .sec-meta']) {
         const w = await boxOf(q)
         if (!w.shown) continue
         for (const c of controls)
@@ -462,8 +462,13 @@ test('the canvas has its strip, with no numbered panel; the communities fold fro
   const strip = page.locator('.graph-strip')
   await expect(strip.locator('.panel-num')).toHaveCount(0)
   await expect(strip.getByRole('heading', { level: 1 })).toHaveText('Graph')
-  await expect(strip).toContainText('Growth')
-  await expect(strip).toContainText('what your agents know')
+  // The other screens of the wiki are a click away over the picture too.
+  await expect(strip.getByRole('navigation', { name: 'Wiki' }).getByRole('link')).toHaveText([
+    'Pages',
+    'Decisions',
+    'Graph',
+    'Log',
+  ])
   const shown = Number(await page.locator('canvas.graph-canvas').getAttribute('data-items'))
   await expect(strip.locator('.sec-meta')).toHaveText(new RegExp(`^${shown} pages · [\\d,]+ links$`))
   const s = (await strip.boundingBox()) as { x: number; y: number; width: number; height: number }

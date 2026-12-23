@@ -383,7 +383,7 @@ describe('the launcher: options (CA5)', () => {
     const port = String(await freePort())
     const a = fresh()
     const asked = launch(a, ['install', '--dir', a.dir, '--port', port, ...IMAGE], {
-      answers: '\n1\ny\n',
+      answers: '\n1\nn\ny\n',
     })
     assert.equal(asked.code, 0, asked.stderr)
     assert.match(asked.stderr, /Domain/)
@@ -551,7 +551,18 @@ describe('the launcher: the port', () => {
     const port = await busyPort()
     const r = launch(
       c,
-      ['install', '--local', '--db', 'bundled', '--dir', c.dir, '--port', String(port), ...IMAGE],
+      [
+        'install',
+        '--local',
+        '--db',
+        'bundled',
+        '--no-web-updates',
+        '--dir',
+        c.dir,
+        '--port',
+        String(port),
+        ...IMAGE,
+      ],
       {
         answers: 'y\ny\n',
       },
@@ -1521,7 +1532,18 @@ describe('the launcher: one at a time, and the rest (second pass on PR #35)', ()
     writeFileSync(join(c.dir, 'installation-key.txt'), `${'k'.repeat(64)}\n`)
     const r = launch(
       c,
-      ['install', '--local', '--db', 'bundled', '--dir', c.dir, '--port', String(await freePort()), ...IMAGE],
+      [
+        'install',
+        '--local',
+        '--db',
+        'bundled',
+        '--no-web-updates',
+        '--dir',
+        c.dir,
+        '--port',
+        String(await freePort()),
+        ...IMAGE,
+      ],
       {
         answers: 'n\ny\n',
       },

@@ -114,17 +114,17 @@ export const VALUES: Record<string, string> = {
   '--radius-control': '6px',
   '--radius-sheet': '16px',
   '--row-height': '48px',
-  '--control-height': '32px',
+  '--control-height': '36px',
   '--gap': '24px',
   '--pad': '24px',
   '--sidebar-width': '228px',
   '--topbar-height': '48px',
   '--sheet-inset': '8px',
-  '--fs-title': '22px',
-  '--fs-section': '16px',
+  '--fs-title': '24px',
+  '--fs-section': '18px',
   '--fs-kpi': '28px',
-  '--fs-body': '14px',
-  '--fs-small': '12px',
+  '--fs-body': '16px',
+  '--fs-small': '14px',
 }
 // The dark mode's values of shared.css v4 (raised by the review of the redesign, for both repositories).
 export const DARK: Record<string, string> = {
@@ -156,7 +156,7 @@ describe('shared tokens (shared.css)', () => {
   // The digests both repos carry: change shared.css or a face in either and this fails in every run, with no
   // need to have the other repo at hand. When the shared files change on purpose, both repos take the new ones.
   const PINNED: Record<string, string> = {
-    'shared.css': 'ac16c38fb5624b6f3476de21f507f9332c900b28d2f62ec94b27cdc8a26ea41a',
+    'shared.css': '786f3b45272389f0dc30f8de6cf5442c3a030fb2c15d67f5248bbaf9f9d1fc22',
     'fonts/OFL.txt': '7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da',
     'fonts/ibm-plex-mono-latin1-400.woff2':
       'e8993d946649b9d01abb1ed06d574b19d8ea3e66b5c3948602db335c44c18e56',

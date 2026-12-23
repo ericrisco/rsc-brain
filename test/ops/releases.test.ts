@@ -23,6 +23,7 @@ import {
   releaseChecker,
   releaseView,
   repoUrl,
+  versionFor,
 } from '../../src/ops/releases.ts'
 
 type Vectors = {
@@ -866,5 +867,21 @@ describe("the updater's report (B2: with the updater on, the web does not ask th
   test("the repository address is the installation's own: the report names none and the state shows none", () => {
     const s = checker(report({ updater: alive(), check: good() })).c.state()
     assert.equal(JSON.stringify(s).includes('github'), false)
+  })
+})
+
+describe('what everyone signed in is told of the version (GET /v1/me)', () => {
+  const at = '2026-12-01T00:00:00.000Z'
+  const state = { installed: 'v1.2.0', notes: 'x', checkedAt: at, lastAttemptAt: at }
+  test('a check that failed never leaves «the newest» standing; a newer one it knew of still counts; no notes and no reason', () => {
+    assert.deepEqual(versionFor({ ...state, latest: 'v1.2.0', error: null }, '1.2.0'), {
+      installed: 'v1.2.0',
+      latest: 'v1.2.0',
+      newer: false,
+      checkedAt: at,
+    })
+    assert.equal(versionFor({ ...state, latest: 'v1.2.0', error: 'network' }, '1.2.0').latest, null)
+    const newer = versionFor({ ...state, latest: 'v1.3.0', error: 'network' }, '1.2.0')
+    assert.deepEqual([newer.latest, newer.newer], ['v1.3.0', true])
   })
 })

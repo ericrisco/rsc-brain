@@ -13,6 +13,7 @@ import {
   listShort,
   pageHistory,
   pageRevision,
+  wikiAreas,
   wikiDecisions,
   wikiLog,
   wikiMap,
@@ -48,11 +49,14 @@ function whole(v: string | null, name: string, min: number, max: number): number
 }
 
 // "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
-function unreviewedOf(v: string | null): true | undefined {
+function unreviewedOf(v: string | null): true | 'nobody' | undefined {
   if (v === null) return undefined
-  if (v !== '1')
-    throw invalid('"unreviewed" is "1" or left out.', 'Send unreviewed=1 for the unreviewed pages only.')
-  return true
+  if (v !== '1' && v !== 'nobody')
+    throw invalid(
+      '"unreviewed" is "1", "nobody" or left out.',
+      'Send unreviewed=1 for the pages no person has seen, or "nobody" for those no agent has reviewed either.',
+    )
+  return v === '1' ? true : v
 }
 
 function looseOf(v: string | null): true | undefined {
@@ -67,6 +71,11 @@ export const wikiRoutes: Route[] = [
     const status = q(r.query.get('status'))
     if (status !== undefined && status !== 'all')
       throw invalid('"status" is "all", or left out for current pages only.', 'Fix "status".')
+    // The web asks for a big wiki by its areas; without «areas» every page comes, as always.
+    if (r.query.get('areas') === '1') {
+      const areas = await wikiAreas(ctxOf(r), r.params.slug as string)
+      if (areas) return { body: areas, compress: true }
+    }
     const map = await wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' })
     return { body: chunkedReply('map', map, r.query, r.viaMcp === true), compress: true }
   }),

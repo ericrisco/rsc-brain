@@ -15,6 +15,12 @@ export type Branding = {
   // The address people open is this machine only (F37): invitation links reach nobody else.
   localOnly?: boolean
 }
+export type VersionInfo = {
+  installed: string
+  latest: string | null
+  newer: boolean
+  checkedAt: string | null
+}
 export type Me = {
   account: {
     id: string
@@ -30,7 +36,8 @@ export type Me = {
   }
   key: { id: string; kind: string; perm: string }
   // admins: whom to ask about the installation (names; older servers send none).
-  installation: { name: string; factoryUrl: string | null; admins?: string[] }
+  // version: which one runs and whether a newer one is published, for whoever is signed in (older servers send none).
+  installation: { name: string; factoryUrl: string | null; admins?: string[]; version?: VersionInfo }
 }
 
 export const branding = () => resource<Branding>('branding', () => api.call<Branding>('branding'))

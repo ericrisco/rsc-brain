@@ -28,7 +28,7 @@ import { Dialog } from '../ui/Dialog.tsx'
 import { viewState } from '../ui/state.ts'
 import { Empty, ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { curatorNames } from './journal/data.ts'
-import { useBrain } from './wiki/common.tsx'
+import { HealthNav, useBrain } from './wiki/common.tsx'
 import { pageResource } from './wiki/data.ts'
 
 const FIRST = 10
@@ -244,7 +244,8 @@ export function HealthScreen({ slug }: { slug: string }) {
         <h1 class="title">{h.title}</h1>
         {total ? <span class="tag warn">{h.found(total)}</span> : null}
       </div>
-      <p class="lead screen-lead">{h.lead}</p>
+      <p class="lead">{h.lead}</p>
+      <HealthNav brain={brain} at="wiki" />
       <FormAlert error={debateError} focus={false} />
       {data?.maintenance.suggested ? (
         <div class="alert warn health-maintenance" role="note">

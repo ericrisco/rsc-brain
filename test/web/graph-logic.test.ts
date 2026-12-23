@@ -11,10 +11,13 @@ import {
   fitPad,
   focusView,
   groupRadius,
+  groupTitle,
   hit,
   hubs,
   keepInView,
   keyOf,
+  LARGEST,
+  largestOf,
   linksOf,
   modelOf,
   NO_FILTERS,
@@ -468,5 +471,42 @@ describe('keeping an item in view', () => {
     assert.ok(first)
     const again = keepInView({ sx: 900 + (first?.dx ?? 0), sy: 400 + (first?.dy ?? 0), ...wide })
     assert.equal(again, null)
+  })
+})
+
+describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', () => {
+  const many: Answer = {
+    ...base,
+    mode: 'groups',
+    prefix: null,
+    total: 9000,
+    groups: [
+      ...Array.from({ length: 300 }, (_, i) => ({
+        prefix: `law-${i}`,
+        count: i + 1,
+        types: { topic: i + 1 },
+      })),
+      { prefix: '', count: 1, types: { topic: 1 }, loose: true as const },
+    ],
+    groupEdges: [
+      ['law-298', 'law-299', 4],
+      ['law-1', 'law-299', 2],
+    ],
+  }
+  it('keeps the largest, the gathered pages of the level and the links between those kept', () => {
+    const a = largestOf(many)
+    assert.equal(a.groups.length, LARGEST + 1)
+    assert.ok(a.groups.some((g) => g.prefix === 'law-299') && !a.groups.some((g) => g.prefix === 'law-1'))
+    assert.ok(a.groups.some((g) => g.loose))
+    assert.deepEqual(a.groupEdges, [['law-298', 'law-299', 4]])
+    assert.equal(a.total, 9000, 'the total stays the whole wiki’s')
+  })
+  it('a graph with few groups, or of pages, is left as it is', () => {
+    assert.equal(largestOf(groups), groups)
+    assert.equal(largestOf(pages), pages)
+  })
+  it('a group goes by the title of its page, or by the last part of its address', () => {
+    assert.equal(groupTitle({ prefix: 'law/boe-a-1978', title: 'The constitution' }), 'The constitution')
+    assert.equal(groupTitle({ prefix: 'law/boe-a-1978' }), 'boe-a-1978')
   })
 })

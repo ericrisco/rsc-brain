@@ -168,7 +168,7 @@ kbd,
   background: var(--surface);
   border: var(--line) solid var(--control);
   border-radius: var(--radius-chip);
-  font: 12px / 18px var(--font-mono);
+  font: var(--fs-small) / 1.5 var(--font-mono);
   color: var(--muted);
   text-align: center;
   white-space: nowrap;
@@ -180,7 +180,7 @@ kbd,
   border: var(--line) solid var(--negative);
   border-radius: var(--radius-control);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 /* Offline and maintenance: a quiet strip under the top bar; the rest stays readable. */
@@ -194,7 +194,7 @@ kbd,
   border: var(--line) solid var(--pill-line);
   border-radius: var(--radius-card);
   color: var(--pill-warning-ink);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .offline-strip strong {
@@ -394,12 +394,12 @@ h1.title:focus {
 .problem,
 .field .problem {
   color: var(--negative);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .field .note {
   color: var(--warning);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .input-row {
@@ -621,7 +621,7 @@ legend .step {
 .rows .role {
   justify-self: end;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 /* A status mark: a pale tint with dark ink of the same hue, a sign before the word. Never squeezed. */
@@ -704,7 +704,7 @@ legend .step {
 
 .facts dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .facts + .state {
@@ -733,7 +733,7 @@ legend .step {
 
 .steps li::marker {
   color: var(--muted);
-  font: 600 13px var(--font-sans);
+  font: 600 var(--fs-small) var(--font-sans);
 }
 
 /* A command to copy: monospaced, on the raised tone, with its button. */
@@ -744,7 +744,7 @@ pre.command {
   background: var(--raised);
   border: var(--line) solid var(--border);
   border-radius: var(--radius-control);
-  font: 13px / 1.5 var(--font-mono);
+  font: var(--fs-small) / 1.5 var(--font-mono);
   /* Breaks at spaces first; a long address only where it must. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -842,7 +842,7 @@ pre.command .word {
   border: 1px solid var(--rule);
   border-radius: var(--r-control);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 
@@ -950,7 +950,7 @@ dialog::backdrop {
 .shortcut-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .shortcut-table th {
@@ -989,7 +989,7 @@ dialog::backdrop {
 
 .results .snippet {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .sheet {
@@ -1034,7 +1034,7 @@ dialog::backdrop {
     grid-column: 1 / -1;
     grid-row: 2;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-small);
   }
 
   input[type="text"],
@@ -1146,7 +1146,8 @@ dialog::backdrop {
 .tiles .tile-label {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
 }
 
 .tiles .tile-n {
@@ -1155,18 +1156,22 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-.tiles a {
+.tiles :is(li, .tile) > a {
   display: grid;
   gap: 6px;
   text-decoration: none;
+}
+
+.tiles .small {
+  line-height: var(--lh-small);
 }
 
 /* What a number is, when two of them could be mistaken (e2e Alex F26). */
 .tiles .tile-hint {
   display: block;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
 }
 
 .tiles a:hover .tile-label {
@@ -1255,13 +1260,13 @@ dialog::backdrop {
 
 .cards .purpose {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
 .cards .review {
   color: var(--text);
-  font: 500 13px var(--font-sans);
+  font: 500 var(--fs-small) var(--font-sans);
 }
 
 /* Its own link over the card's (the whole card opens the brain; this opens its inbox), 24 px high. */
@@ -1400,7 +1405,7 @@ dialog::backdrop {
 
 .list .summary {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .live {
@@ -1409,7 +1414,7 @@ dialog::backdrop {
 }
 
 .small {
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 .quiet-empty {
@@ -1528,7 +1533,7 @@ blockquote.ask {
   background: var(--raised);
   border: var(--line) solid var(--border);
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -1550,7 +1555,7 @@ dialog.wide-dialog {
 
 .cmd-title {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 select,
@@ -1637,7 +1642,7 @@ select:disabled {
   display: block;
   margin-bottom: 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .links-shown {
@@ -1746,7 +1751,7 @@ select:disabled {
 /* biome-ignore lint/style/noDescendingSpecificity: scoped to a wiki block; it never competes with the earlier rule */
 .filters .actions {
   /* Level with the field next to it (under its one-line label), whatever hint sits below that field. */
-  margin: 25px 0 0;
+  margin: 32px 0 0;
 }
 
 /* The map reads like a newspaper: its types and areas flow into as many columns as the width holds. */
@@ -1789,7 +1794,7 @@ select:disabled {
 .crumbs {
   margin-bottom: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .page-meta {
@@ -1908,7 +1913,7 @@ select:disabled {
 
 .aside-sub {
   margin: 12px 0 4px;
-  font: 600 13px / 1.4 var(--font-sans);
+  font: 600 var(--fs-small) / 1.4 var(--font-sans);
 }
 
 .link-kind h4 {
@@ -1933,19 +1938,23 @@ select:disabled {
 
 /* biome-ignore lint/style/noDescendingSpecificity: scoped to a wiki block; it never competes with the earlier rule */
 .readers li {
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
-/* Reading: the text face in a column of 60 to 80 characters, whatever the width of the window. */
+/* Reading: the text face in a column of 60 to 80 characters, whatever the width of the window; a table or a block of
+   code takes the width there is. */
 .prose {
-  max-width: 55ch;
-  font-size: 15px;
+  font-size: var(--fs-body);
   line-height: 1.65;
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: scoped to a wiki block; it never competes with the earlier rule */
 .prose > * + * {
   margin-top: 12px;
+}
+
+.prose > :not(table, pre) {
+  max-width: 56ch;
 }
 
 .prose :is(h1, h2, h3, h4) {
@@ -1955,7 +1964,7 @@ select:disabled {
 
 .prose h1 {
   font-size: 20px;
-  line-height: 26px;
+  line-height: 28px;
 }
 
 .prose ul,
@@ -1981,7 +1990,7 @@ select:disabled {
   padding: 1px 4px;
   background: var(--raised);
   border-radius: var(--radius-chip);
-  font: 13px var(--font-mono);
+  font: var(--fs-small) var(--font-mono);
 }
 
 .prose pre {
@@ -2046,7 +2055,7 @@ select:disabled {
 }
 
 .link-note {
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 .tags .tag + .tag {
@@ -2066,13 +2075,13 @@ select:disabled {
 
 .entry-text {
   white-space: pre-wrap;
-  font-size: 15px;
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
 
 .said {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 /* Kept in the page (a live region must be there before it speaks), taking no room while silent. */
@@ -2265,7 +2274,7 @@ h2.section-title:focus {
    form, and the choices of a conflict with both versions and the result. */
 .why {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -2332,7 +2341,7 @@ h2.section-title:focus {
 .result-part h4 {
   margin-bottom: 4px;
   color: var(--muted);
-  font: 500 12px / 1.4 var(--sans);
+  font: 500 var(--fs-small) / 1.4 var(--sans);
 }
 
 pre.version {
@@ -2343,7 +2352,7 @@ pre.version {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--ground);
-  font: 13px / 1.55 var(--sans);
+  font: var(--fs-small) / 1.55 var(--sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2517,7 +2526,7 @@ form.filter-box > .actions {
   min-height: 24px;
   margin-bottom: 4px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .correction-form {
@@ -2548,7 +2557,7 @@ form.filter-box > .actions {
 /* A conflict: its heading says what is at stake (review of PR20). */
 .conflict-head {
   margin: 0 0 6px;
-  font: 600 15px / 1.4 var(--sans);
+  font: 600 var(--fs-body) / 1.4 var(--sans);
   overflow-wrap: anywhere;
 }
 
@@ -2620,7 +2629,7 @@ form.filter-box > .actions {
 
 .back-link {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .decided-line {
@@ -2681,7 +2690,7 @@ label.op-head:hover {
 
 .op-title {
   min-width: 0;
-  font: 500 15px / 1.4 var(--sans);
+  font: 500 var(--fs-body) / 1.4 var(--sans);
 }
 
 .op-n {
@@ -2717,7 +2726,7 @@ label.op-head:hover {
 .op-card h5 {
   margin-bottom: 4px;
   color: var(--muted);
-  font: 500 12px / 1.4 var(--sans);
+  font: 500 var(--fs-small) / 1.4 var(--sans);
 }
 
 .three .note {
@@ -2759,7 +2768,7 @@ label.op-head:hover {
   float: left;
   width: 100%;
   padding: 0;
-  font: 500 13px / 1.4 var(--sans);
+  font: 500 var(--fs-small) / 1.4 var(--sans);
 }
 
 /* A legend floated: it sits inside the box, as the first line, at every width. */
@@ -3027,7 +3036,7 @@ label.op-head:hover {
 .graph-section > .hint {
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   max-width: 72ch;
 }
 
@@ -3087,7 +3096,7 @@ label.op-head:hover {
 
 .graph-inspector .tags .tag {
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: var(--fs-small);
   border-radius: var(--r-chip);
   background: var(--raised);
   border-color: transparent;
@@ -3097,7 +3106,7 @@ label.op-head:hover {
 .button.small {
   min-height: 28px;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 /* Inspect beside a link of the inspector: compact, on the link's first line. */
@@ -3105,7 +3114,7 @@ label.op-head:hover {
   min-height: 26px;
   margin-top: -2px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-small);
 }
 
 .table-wrap {
@@ -3139,7 +3148,7 @@ label.op-head:hover {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--fs-small);
 }
 
 .data-table caption {
@@ -3179,7 +3188,7 @@ label.op-head:hover {
 
 .data-table .mono {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .data-table .nowrap {
@@ -3645,7 +3654,7 @@ label.op-head:hover {
   border: var(--line) solid var(--border);
   border-radius: var(--r-card);
   box-shadow: var(--shadow-float);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 18px;
 }
 
@@ -3754,10 +3763,6 @@ label.op-head:hover {
 
 /* ── Activity, Health and Search (PR23) ───────────────────────────────── */
 
-.lead.screen-lead {
-  margin-bottom: 24px;
-}
-
 .wrap {
   overflow-wrap: anywhere;
 }
@@ -3790,7 +3795,7 @@ label.op-head:hover {
 }
 
 .act-sessions .count {
-  font: 500 12px var(--font-sans);
+  font: 500 var(--fs-small) var(--font-sans);
   font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
@@ -3820,7 +3825,7 @@ label.op-head:hover {
   align-items: center;
   gap: 6px;
   margin-right: auto;
-  font: 500 12px var(--font-sans);
+  font: 500 var(--fs-small) var(--font-sans);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -3890,7 +3895,7 @@ label.op-head:hover {
 
 .health-section > .muted {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .health-item {
@@ -3992,7 +3997,7 @@ dialog.search-dialog {
   width: 100%;
   margin-bottom: 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .scope label {
@@ -4000,7 +4005,7 @@ dialog.search-dialog {
   align-items: center;
   gap: 6px;
   min-height: 24px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .results .why {
@@ -4133,7 +4138,7 @@ dialog.search-dialog {
 
 .copy-manual textarea {
   width: 100%;
-  font: 12px var(--font-mono);
+  font: var(--fs-small) var(--font-mono);
 }
 
 @media (max-width: 767px) {
@@ -4200,7 +4205,7 @@ dialog.search-dialog {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 500 15px var(--sans);
+  font: 500 var(--fs-body) var(--sans);
 }
 
 .check-word.ok {
@@ -4269,7 +4274,7 @@ dialog.search-dialog {
   margin-bottom: -1px;
   background: transparent;
   color: var(--nav);
-  font: 14px var(--sans);
+  font: var(--fs-small) var(--sans);
   cursor: pointer;
 }
 
@@ -4297,7 +4302,7 @@ dialog.search-dialog {
 
 .part-title {
   margin: 0;
-  font: 500 15px var(--sans);
+  font: 500 var(--fs-body) var(--sans);
 }
 
 /* A long action ("Create a token and fill in the configuration") wraps on a phone instead of widening it. */
@@ -4427,13 +4432,13 @@ dialog.search-dialog {
 }
 
 .settings-form textarea {
-  font: 14px / 1.55 var(--font-mono);
+  font: var(--fs-small) / 1.55 var(--font-mono);
 }
 
 .add-member {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 170px);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 240px);
+  gap: 12px 16px;
   align-items: start;
 }
 
@@ -4448,6 +4453,7 @@ dialog.search-dialog {
 }
 
 .member-actions select {
+  width: auto;
   min-width: 130px;
 }
 
@@ -4792,7 +4798,7 @@ input[type="file"]:focus-visible {
 .release pre.notes {
   max-height: 320px;
   overflow: auto;
-  font: 13px / 1.5 var(--font-mono);
+  font: var(--fs-small) / 1.5 var(--font-mono);
 }
 
 .key-step {
@@ -4849,8 +4855,9 @@ input[type="file"]:focus-visible {
 
   .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
     grid-column: 2;
-    grid-row: 1 / span 4;
-    align-self: center;
+    grid-row: 1 / span 2;
+    align-self: start;
+    margin-top: 2px;
     max-width: 48ch;
     text-align: right;
   }
@@ -5042,7 +5049,7 @@ input[type="file"]:focus-visible {
   background: var(--surface);
   border: var(--line) solid var(--border);
   border-radius: var(--radius-card);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .com-head {
@@ -5165,7 +5172,7 @@ input[type="file"]:focus-visible {
 }
 
 .tip-title {
-  font-size: 14px;
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -5173,7 +5180,7 @@ input[type="file"]:focus-visible {
 
 .tip-sub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -5444,7 +5451,7 @@ input[type="file"]:focus-visible {
 
 .memory-chart text.memory-label {
   fill: var(--muted);
-  font: 400 11px / 1 var(--font-sans);
+  font: 400 var(--fs-small) / 1 var(--font-sans);
 }
 
 .memory-acts {

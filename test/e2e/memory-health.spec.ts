@@ -132,6 +132,7 @@ test('an agent uses the brain in two sessions; the panel in the web shows the AP
   ).json()) as Health
   expect(api.usage).toMatchObject({ used: 1, shown: 2, rate: 0.5 })
   await page.goto(`/b/${SLUG}`)
+  await page.getByRole('link', { name: 'Health', exact: true }).first().click()
   await page.getByRole('link', { name: 'Memory use', exact: true }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Memory use' })).toBeVisible()
   const figures = page.getByRole('region', { name: 'Key figures' })
