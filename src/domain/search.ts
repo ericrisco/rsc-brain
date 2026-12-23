@@ -11,6 +11,7 @@ import {
   type SearchFeatures,
   searchFeatures,
 } from '../db/extensions.ts'
+import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
@@ -290,6 +291,11 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
     )
       .filter((n) => !items.some((h) => h.kind === 'page' && h.id === n.id))
       .map((n) => broughtBy(n, firstPages))
+      .map((n) =>
+        n.factors && n.score !== undefined
+          ? { ...n, score: short(n.score), factors: shortened(n.factors) }
+          : n,
+      )
   }
   // In all of them or in none: who searches again because one is gone is written down once.
   await ctx.db.tx(async (db) => {
@@ -386,14 +392,18 @@ export async function ranked(
   // Close in meaning, when meaning search is on: never for an empty search, nor with an exact phrase
   // (it asks for those words, not for their meaning), nor by date (the newest of what is only close would go first).
   // Only the words searched for are sent, not the excluded ones.
-  const parts = partsOf(query.anyWords)
+  // And without the secrets, as it is kept (trail.ts): a task may bring them.
+  const clean = searchWords(
+    redact(query.text).text.replaceAll(SECRET_MARK, ' ').replaceAll(PRIVATE_MARK, ' '),
+  )
+  const parts = partsOf(clean)
   const meaning =
-    empty || byDate || query.phrases.length > 0
+    empty || byDate || query.phrases.length > 0 || clean.length === 0
       ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
       : await meaningMatches(
           ctx,
           targets.map((t) => t.id),
-          query.anyWords.filter((w) => !parts.has(w)).join(' '),
+          clean.filter((w) => !parts.has(w)).join(' '),
           [...(entriesToo ? ['entry' as const] : []), ...(pagesToo ? ['page' as const] : [])],
         )
   const kinds: Table[] = [
@@ -515,7 +525,7 @@ export function broughtBy<T extends Hit>(n: T, from: Hit[]): T {
     return bare as T
   }
   const factors: Factors = { ...n.factors, relevance: by.factors.relevance }
-  const score = short(product(factors))
+  const score = product(factors)
   return score > by.score
     ? { ...n, factors: { ...factors, capped_by: by.id }, score: by.score }
     : { ...n, factors, score }
@@ -991,6 +1001,7 @@ export const shortened = (f: Factors): Factors => ({
   confidence: short(f.confidence),
   usefulness: short(f.usefulness),
   pinned: short(f.pinned),
+  ...(f.capped_by === undefined ? {} : { capped_by: f.capped_by }),
 })
 
 export type NeighbourOptions = {

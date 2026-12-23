@@ -33,8 +33,8 @@ const PINNED_PART = 1 / 4
 export const TASK_CHARS = 2000
 // Below this relevance nothing is about the task, whatever it is worth. Set with half of the evaluation set
 // (test/fixtures/relevance), the same with search by meaning on and off.
-export const GATE = { relevance: 0.02 }
-// How many that do not fit are looked at before the room counts as full.
+export const GATE = { relevance: 0.03 }
+// Of what did not fit, how many of each part are written down as served and not shown. They are all counted.
 const MISSES = 20
 
 export const CONTEXT = { default: 32_000, min: 4_000, max: 128_000 }
@@ -62,7 +62,14 @@ export type ContextItem = {
   score?: number
   factors?: Factors
 }
-type Item = { id: string; block: string; lines?: string[]; about?: Omit<ContextItem, 'section' | 'why'> }
+type Item = {
+  id: string
+  block: string
+  lines?: string[]
+  about?: Omit<ContextItem, 'section' | 'why'>
+  // Not read whole yet, and how long it is, at least: only what may fit is.
+  size?: number
+}
 type Section = {
   name: string
   title?: string
@@ -155,7 +162,8 @@ export async function startContext(
     'ARRAY[$1]',
   )}`
 
-  // What a task is about, found and ordered as a search does it. No more than may fit, and some more to say what did not.
+  // What a task is about, found and ordered as a search does it: of entries and of pages, each, no more than may fit and
+  // some more to say what did not. Never so many of the two together: many pages would leave no entry, nor correction.
   const words = searchWords(task)
   const many = Math.min(400, Math.max(40, Math.ceil(max / 400)))
   const target = { id: brain.id, slug: brain.slug, curator: false }
@@ -170,7 +178,6 @@ export async function startContext(
     : { candidates: [], share: 1 }
   const inside = about.candidates
     .sort(inOrder)
-    .slice(0, many)
     .filter((c) => (c.factors?.relevance ?? 0) >= GATE.relevance * about.share)
   const relevantIds = inside.filter((c) => c.kind === 'entry').map((c) => c.id)
   const taskPageIds = inside.filter((c) => c.kind === 'page').map((c) => c.id)
@@ -257,33 +264,75 @@ export async function startContext(
           why: 'link' as const,
           via: `depends-on from ${d.linkedFrom?.address ?? ''}`,
         })),
-      ].sort((a, b) => b.score - a.score || b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : 1))
+      ].sort(
+        (a, b) =>
+          b.score - a.score ||
+          Number(a.why === 'link') - Number(b.why === 'link') ||
+          b.at.getTime() - a.at.getTime() ||
+          (a.id < b.id ? -1 : 1),
+      )
     : await byWorth('true', many)
   // What a curator pinned goes in even when it is not about the task, up to its part of the room.
   const pinned = words.length
-    ? (await byWorth('e.pinned', many)).filter((x) => !relevantIds.includes(x.id)).map((x) => x.id)
+    ? (await byWorth('e.pinned', 400)).filter((x) => !relevantIds.includes(x.id)).map((x) => x.id)
     : []
-  const rowsOf = async (select: string, ids: string[]) =>
-    new Map(
-      ids.length === 0
-        ? []
-        : (await ctx.db.query(`${select} = ANY($1) AND brain_id = $2`, [ids, brain.id])).map((x) => [
-            String(x.id),
-            x,
-          ]),
-    )
-  const entryRows = await rowsOf(`SELECT * FROM (${SELECT}) x WHERE id`, [
-    ...worth.filter((x) => x.kind === 'entry').map((x) => x.id),
-    ...pinned,
+  // First what they are and how long, and then, whole, only those that may fit (`whole`, below): a page may have 120 000
+  // characters. What is no longer in force since it was found is not there either time.
+  const read = async (kind: 'entry' | 'page', what: string, ids: string[]) =>
+    ids.length === 0
+      ? []
+      : kind === 'page'
+        ? ctx.db.query(
+            `SELECT p.id, p.address, p.type, p.title, p.status, p.updated_at, p.revision, p.reviewed_revision, p.agent_reviewed_revision, ${what}
+               FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) AND p.status IN ('current', 'stale')`,
+            [brain.id, ids],
+          )
+        : ctx.db.query(
+            `SELECT e.id, e.type, e.title, e.created_at, a.name AS author_name, o.name AS on_behalf_name, ${what}
+               FROM entries e JOIN accounts a ON a.id = e.author_id LEFT JOIN accounts o ON o.id = e.on_behalf_id
+              WHERE e.brain_id = $1 AND ${VIGENT} AND e.id = ANY($3)`,
+            [...p, ids],
+          )
+  const kindOf = new Map<string, 'entry' | 'page'>([
+    ...pinned.map((id) => [id, 'entry'] as const),
+    ...worth.map((x) => [x.id, x.kind] as const),
   ])
-  const pageRows = await rowsOf(
-    'SELECT * FROM pages WHERE id',
-    worth.filter((x) => x.kind === 'page').map((x) => x.id),
-  )
-  const itemOf = (x: Pick<Worth, 'kind' | 'id' | 'via'>): Item[] => {
-    const row = (x.kind === 'page' ? pageRows : entryRows).get(x.id)
-    return row ? [x.kind === 'page' ? pageBlock(row, brain.slug, x.via) : block(row, brain.slug)] : []
+  const idsOf = (kind: 'entry' | 'page', of: Iterable<string>) =>
+    [...of].filter((id) => kindOf.get(id) === kind)
+  const viaOf = new Map(worth.map((x) => [x.id, x.via]))
+  const found = new Map<string, Item>()
+  for (const r of await read(
+    'page',
+    "'' AS summary, '' AS body, length(p.title) + length(p.summary) + length(p.body) AS size",
+    idsOf('page', kindOf.keys()),
+  ))
+    found.set(String(r.id), { ...pageBlock(r, brain.slug, viaOf.get(String(r.id))), size: Number(r.size) })
+  for (const r of await read(
+    'entry',
+    "'' AS content, length(e.title) + length(e.content) AS size",
+    idsOf('entry', kindOf.keys()),
+  ))
+    found.set(String(r.id), { ...block(r, brain.slug), size: Number(r.size) })
+  // Reads whole the next ones of a part, no more than fit in the room there is.
+  const whole = async (next: Item[], room: number) => {
+    const ids: string[] = []
+    for (const it of next) {
+      if (it.size === undefined || it.size > room) continue
+      ids.push(it.id)
+      room -= it.size
+    }
+    const read_ = new Map<string, string>()
+    for (const r of await read('page', 'p.summary, p.body', idsOf('page', ids)))
+      read_.set(String(r.id), pageBlock(r, brain.slug, viaOf.get(String(r.id))).block)
+    for (const r of await read('entry', 'e.content', idsOf('entry', ids)))
+      read_.set(String(r.id), block(r, brain.slug).block)
+    for (const it of next)
+      if (ids.includes(it.id)) {
+        it.block = read_.get(it.id) ?? ''
+        delete it.size
+      }
   }
+  const itemsOf = (ids: string[]) => ids.flatMap((id) => found.get(id) ?? [])
 
   // The map: current pages, one line each, grouped as the wiki shows them.
   const mapRows = await ctx.db.query(
@@ -310,11 +359,11 @@ export async function startContext(
       items: mine ? [block(mine, brain.slug)] : [],
       why: BY_RULE,
     },
-    { name: 'pinned', items: pinned.flatMap((id) => itemOf({ kind: 'entry', id })), why: BY_RULE },
+    { name: 'pinned', items: itemsOf(pinned), why: BY_RULE },
     {
       name: words.length ? 'about your task' : 'entries',
       title: words.length ? 'About your task, the most valuable first' : 'Entries, the most valuable first',
-      items: worth.flatMap(itemOf),
+      items: itemsOf(worth.map((x) => x.id)),
       why: (id) => {
         const x = worthOf.get(id)
         return x?.factors
@@ -328,6 +377,14 @@ export async function startContext(
   const purpose = brain.purpose
     ? `\n\n## Purpose of the brain "${brain.slug}"\n<<<purpose brain=${brain.slug}>>>\n${neutralize(brain.purpose)}\n<<<end>>>`
     : ''
+  // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
+  const cleanup = await cleanupDue(ctx, brain, role)
+  const cleaning = cleanup
+    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup" (or brain_health).`
+    : ''
+  const cutNote = taskCut
+    ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
+    : ''
   const reserve = 1000 // room for the closing note
   const note = neutralize((await settingsOf(ctx.db, brain.id)).usageNote)
   let usage = ''
@@ -335,19 +392,12 @@ export async function startContext(
     const open = `\n\n## How to use this brain (from its curators)\n<<<note brain=${brain.slug} by="curators">>>\n`
     const close = '\n<<<end>>>'
     // At the smallest sizes a long note is cut, so the rest still has room.
-    const room = max - reserve - HEADER.length - purpose.length - open.length - close.length
+    const others = HEADER.length + purpose.length + cleaning.length + cutNote.length
+    const room = max - reserve - others - open.length - close.length
     usage = open + (note.length > room ? `${note.slice(0, Math.max(0, room - 1))}…` : note) + close
   }
-  // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
-  const cleanup = await cleanupDue(ctx, brain, role)
-  const cleaning = cleanup
-    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup" (or brain_health).`
-    : ''
   type Piece = { text: string; section: string; ids: string[]; count: number; item?: ContextItem }
   const pieces: Piece[] = []
-  const cutNote = taskCut
-    ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
-    : ''
   const head = HEADER + purpose + usage + cleaning + cutNote
   let used = head.length
   const seen = new Set<string>()
@@ -355,17 +405,13 @@ export async function startContext(
   let mapLeft = 0
   // The map has a part of the room kept, or as much of it as it takes; and what the others leave.
   const mapTakes = mapLines.reduce((n, l) => n + l.length + 1, mapLines.length ? 100 : 0)
-  const kept = Math.min(Math.floor(max * MAP_PART), mapTakes)
+  // It goes in by whole lines, so one more is kept: with less it could end just below its part.
+  const longest = mapLines.reduce((n, l) => Math.max(n, l.length + 1), 0)
+  const kept = Math.min(Math.floor(max * MAP_PART) + longest, mapTakes)
   for (const s of sections) {
-    const room =
-      s.name === 'map'
-        ? max
-        : s.name === 'pinned'
-          ? Math.min(max - kept, used + max * PINNED_PART)
-          : max - kept
-    let misses = 0
+    const until = s.name === 'pinned' ? used + max * PINNED_PART : max
     let title = `\n\n## ${s.title ?? `${s.name[0]?.toUpperCase()}${s.name.slice(1)}`}`
-    for (const it of s.items) {
+    for (const [i, it] of s.items.entries()) {
       if (seen.has(it.id)) continue
       if (it.lines) {
         // The map goes in as far as it fits, from the top.
@@ -387,11 +433,13 @@ export async function startContext(
         mapLeft = it.lines.length - n
         continue
       }
+      const left = Math.min(max - kept - reserve, until) - used
+      if (it.size !== undefined && it.size <= left) await whole(s.items.slice(i), left)
+      // Gone since it was found.
+      if (it.size === undefined && it.block === '') continue
       const text = `${title}\n${it.block}`
-      if (used + text.length + (s.name === 'pinned' && room < max - kept ? 0 : reserve) > room) {
+      if (it.size !== undefined || text.length > left) {
         if (!missed.has(it.id)) missed.set(it.id, s.name)
-        misses += 1
-        if (misses >= MISSES) break
         continue
       }
       pieces.push({
@@ -463,7 +511,12 @@ export async function startContext(
   }
   const served: Served[] = [
     ...pieces.flatMap((x) => (x.item ? servedOf(x.item.id, true) : [])),
-    ...[...missed].filter(([id]) => !seen.has(id)).flatMap(([id]) => servedOf(id, false)),
+    ...sections.flatMap((s) =>
+      [...missed]
+        .filter(([id, section]) => section === s.name && !seen.has(id))
+        .slice(0, MISSES)
+        .flatMap(([id]) => servedOf(id, false)),
+    ),
   ]
   await track(ctx.db, ctx, {
     brainId: brain.id,

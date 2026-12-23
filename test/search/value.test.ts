@@ -210,6 +210,24 @@ describe('the order by value (D1, D3)', { skip: skipPg, timeout: 600_000 }, () =
     }
   })
 
+  it('an entry of any date breaks no search nor context: it is only worth very little', async () => {
+    await w.call(key, 'POST', '/v1/brains', { slug: 'old', purpose: 'Brought from elsewhere.' })
+    await w.call(key, 'POST', '/v1/brains/old/sessions', { purpose: 'x' })
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, topic, title, content, author_id, norm_hash, pinned, lapse_from, created_at, updated_at)
+       SELECT 'ent_old_' || x.n, b.id, s.id, x.type, 'o/' || x.n, 'Quagga', 'quagga', s.account_id, x.n::text, x.pinned, x.at, x.at, x.at
+         FROM brains b JOIN sessions s ON s.brain_id = b.id, (VALUES
+           (1, 'step', true, '1990-01-01'::timestamptz), (2, 'step', true, '0001-01-01'), (3, 'note', true, '1500-01-01'),
+           (4, 'decision', false, '1990-01-01'), (5, 'step', true, '9999-01-01')) x(n, type, pinned, at) WHERE b.slug = 'old'`,
+    )
+    const items = (await find('old', 'quagga', '&include=expired')).items
+    assert.equal(items.length, 5)
+    assert.deepEqual(items.map((h) => bare(h.id)).slice(0, 2), ['4', '5'])
+    for (const h of items) assert.ok(Number(h.score) > 0 && Number.isFinite(h.score), JSON.stringify(h))
+    for (const task of ['', '?task=quagga', '?task=other'])
+      assert.equal((await w.call(key, 'GET', `/v1/brains/old/context${task}`)).status, 200)
+  })
+
   it('by date, only the date counts, and nothing is scored (CA-D20)', async () => {
     const f = await find('worth', 'contract', '&limit=30&order=date&in=entries')
     const at = f.items.map((h) => h.at)

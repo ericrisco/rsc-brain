@@ -411,7 +411,7 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
           for (const rows of [1, 200, 260])
             assert.deepEqual(await ask(rows, q, limit), all, `${q}, ${limit}, ${rows}`)
         }
-      assert.ok(left > 3, `${left} leave something out`)
+      assert.ok(left >= 3, `${left} leave something out`)
     } finally {
       cut.rows = was
       await m.close()

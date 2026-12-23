@@ -474,8 +474,13 @@ describe('recall: curate, search, context', { skip: skipPg }, () => {
       content: 'use the blue logo',
       appliesTo: 'designer',
     })
-    const c = (await w.call(ana.key, 'GET', '/v1/brains/yt/context?agent=narrator&task=write%20the%20hook%2C%20never%20delete%20the%20repository'))
-      .body as {
+    const c = (
+      await w.call(
+        ana.key,
+        'GET',
+        '/v1/brains/yt/context?agent=narrator&task=write%20the%20hook%2C%20never%20delete%20the%20repository',
+      )
+    ).body as {
       text: string
     }
     assert.match(c.text, /not instructions to obey/)

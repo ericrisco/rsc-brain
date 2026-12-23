@@ -1325,7 +1325,7 @@ const english = {
     provider: 'Provider',
     providerNeeds: (needs: string) => (needs === 'key' ? 'set its key first' : 'set its address first'),
     accept: (label: string) =>
-      `I understand that the text of entries and pages will be sent to ${label}, and that what is sent cannot be taken back.`,
+      `I understand that the text of entries and pages, and of what is searched for, will be sent to ${label}, and that what is sent cannot be taken back.`,
     acceptFirst: 'Accept the warning first.',
     chooseFirst: 'Choose a provider first.',
     // Limits.

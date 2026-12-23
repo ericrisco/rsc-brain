@@ -3911,8 +3911,8 @@
       "args": ["label"],
       "entries": [
         {
-          "from": "I understand that the text of entries and pages will be sent to ⟦a0⟧, and that what is sent cannot be taken back.",
-          "to": "Entiendo que el texto de las entradas y las páginas se enviará a ⟦a0⟧, y que lo enviado no se puede recuperar."
+          "from": "I understand that the text of entries and pages, and of what is searched for, will be sent to ⟦a0⟧, and that what is sent cannot be taken back.",
+          "to": "Entiendo que el texto de las entradas y las páginas, y el de lo que se busca, se enviará a ⟦a0⟧, y que lo enviado no se puede recuperar."
         }
       ]
     },

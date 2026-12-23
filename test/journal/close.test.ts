@@ -141,7 +141,7 @@ describe('closing a session with its declaration (spec learning-memory B3)', { s
     w.advance(DAY)
     const sid = await open()
     const ctx = await w.call(con.key, 'GET', `/v1/brains/cl/context?max=4000&session=${sid}`)
-    assert.ok(((ctx.body.omitted as Record<string, number>)['entries'] ?? 0) >= 1)
+    assert.ok(((ctx.body.omitted as Record<string, number>).entries ?? 0) >= 1)
     const before = { e: await counts('e'), big: await counts('big') }
     const r = await close(sid, { used: [] })
     assert.ok(r.closed.unused > 0)

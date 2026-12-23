@@ -16,7 +16,7 @@ export type Read = { any: string[]; top: string[] }
 export type Ranking = {
   // What each word weighs in the summary or the text, and at the top (the title, the address or topic, the tags): a word
   // most pages say, but few in their title, says what those few are about.
-  words: { word: string; weight: number; top: number }[]
+  words: { word: string; weight: number; top: number; most: number }[] // `most`: what it can add to the score of a row
   pairs: { pair: string; weight: number }[]
   phrases: string[]
   // In how many rows of this table each word is, and in how many at the top.
@@ -75,6 +75,11 @@ const MAX_PAIRS = 5
 // a few they no longer tell one row from another.
 const MAX_PHRASES = 5
 
+// What brain_score gives a word at most, by where it is: ts_rank never goes over the weight of the place, and a title
+// of nothing else counts half as much again.
+const AT_TOP = 1.5
+const BELOW = 0.3 * 1.5
+
 // How many rows of each table have each word, in these brains, and what follows from it for each table. `question`: when
 // the text is what somebody asks, so the words of the question itself count more than those around it. `known`: the words
 // as queries, when they were worked out already.
@@ -119,7 +124,8 @@ export async function rankingOf(
     const anywhere = rarity(n)
     const top = anywhere + (rarity(tops[i + 1] ?? 0) - anywhere) * TOP
     const share = (parts.has(word) ? PART : 1) * said(word)
-    return [{ word, weight: anywhere * share, top: top * share }]
+    const most = (tops[i + 1] ?? 0) > 0 ? top * share * AT_TOP : anywhere * share * BELOW
+    return [{ word, weight: anywhere * share, top: top * share, most }]
   })
   const weightOf = new Map(words.map((w, i) => [w, rarity(total[i + 1] ?? 0) * said(w)]))
   const pairs = numberPairs(text)
@@ -129,6 +135,7 @@ export async function rankingOf(
   for (const w of [...weighed].sort((a, b) => b.top - a.top).slice(MAX_SCORED)) {
     w.weight = 0
     w.top = 0
+    w.most = 0
   }
   const scored = phrases.slice(0, MAX_PHRASES)
   const runs =
@@ -175,27 +182,21 @@ export function scoreSql(column: string, r: Ranking, p: (v: unknown) => string):
                       ${p(heavy)}::real[], ${p(PLACES)}::real[])`
 }
 
-// What brain_score gives a word at most, by where it is: ts_rank never goes over the weight of the place, and a title
-// of nothing else counts half as much again.
-const AT_TOP = 1.5
-const BELOW = 0.3 * 1.5
-
 // What a run of words adds, once, next to its weight (brain_score).
 const RUN = 0.6
-// The most a row can score with this search: that is relevance 1, and what a row scores is a part of it.
+// The most a row of the tables searched can score: that is relevance 1, and what a row scores is a part of it. Of a word
+// that no title has, what it gives in a text: what nothing can have says nothing of how well a row answers.
 export const fullOf = (r: Ranking): number => {
   const runs = [...r.pairs.map((x) => x.weight), ...r.phrases.map(() => PHRASE)]
-  const all = r.words.reduce((s, w) => s + w.top, 0) + runs.reduce((s, w) => s + w * RUN, 0)
-  return all * AT_TOP || 1
+  return r.words.reduce((s, w) => s + w.most, 0) + runs.reduce((s, w) => s + w * RUN * AT_TOP, 0) || 1
 }
-
 // What part of what is asked its heaviest words are. In a long text each word is a small part, and what has a few of them
 // is about it all the same: who asks for a least relevance asks for this part of it.
 const ENOUGH = 6
 export const heaviest = (r: Ranking): number => {
-  const tops = r.words.map((w) => w.top).sort((a, b) => b - a)
-  const all = tops.reduce((s, x) => s + x, 0)
-  return all > 0 ? tops.slice(0, ENOUGH).reduce((s, x) => s + x, 0) / all : 1
+  const most = r.words.map((w) => w.most).sort((a, b) => b - a)
+  const all = most.reduce((s, x) => s + x, 0)
+  return all > 0 ? most.slice(0, ENOUGH).reduce((s, x) => s + x, 0) / all : 1
 }
 
 export const everything = (r: Ranking): Read => ({ any: r.words.map((w) => w.word), top: [] })

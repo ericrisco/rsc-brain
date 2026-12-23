@@ -53,22 +53,33 @@ export function usefulness(c: Counts): number {
   return wrong ? Math.min(1, Math.max(USEFUL.least, (2 * c.for) / (c.for + c.error))) : 1
 }
 
+// Past so many half-lives it is worth nothing next to anything else, and halving it more would end in a number that
+// PostgreSQL refuses to write: an entry brought from elsewhere may be of any date.
+const HALVES = 60
+
 const usefulSql = (x: string) =>
   `public.brain_usefulness(${x}.ev_for, ${x}.ev_against, ${x}.ev_against_error, ${x}.ev_used, ${x}.ev_misleading)`
-const byType = (x: string, of: Readonly<Record<EntryType, number | null>>, rest: string) => {
-  const cases = ENTRY_TYPES.filter((t) => of[t] !== null).map((t) => `WHEN '${t}' THEN ${of[t]}`)
+const byType = (x: string, of: (t: EntryType) => string | null, rest: string) => {
+  const cases = ENTRY_TYPES.flatMap((t) => {
+    const is = of(t)
+    return is === null ? [] : [`WHEN '${t}' THEN ${is}`]
+  })
   return `(CASE ${x}.type ${cases.join(' ')} ELSE ${rest} END)::double precision`
 }
 
 // Each factor of a row, as SQL. The age counts from when the entry began to: written, revised, or last used
 // (lapse_from), as its lifetime does. `now` is a parameter.
-export const entryFactors = (e: string, now: string) => ({
-  age: `coalesce(power(0.5::double precision, greatest(0, extract(epoch FROM ${now}::timestamptz - ${e}.lapse_from))
-                 / 86400 / ${byType(e, HALF_LIFE, 'NULL')}), 1)`,
-  confidence: byType(e, CONFIDENCE, '1'),
-  usefulness: usefulSql(e),
-  pinned: `(CASE WHEN ${e}.pinned THEN ${PINNED} ELSE 1 END)::double precision`,
-})
+export const entryFactors = (e: string, now: string) => {
+  const days = `greatest(0, extract(epoch FROM ${now}::timestamptz - ${e}.lapse_from)) / 86400`
+  const half = (t: EntryType) =>
+    HALF_LIFE[t] === null ? null : `power(0.5::double precision, least(${HALVES}, ${days} / ${HALF_LIFE[t]}))`
+  return {
+    age: byType(e, half, '1'),
+    confidence: byType(e, (t) => String(CONFIDENCE[t]), '1'),
+    usefulness: usefulSql(e),
+    pinned: `(CASE WHEN ${e}.pinned THEN ${PINNED} ELSE 1 END)::double precision`,
+  }
+}
 export const SEEN = (p: string) => `${p}.revision <= ${p}.reviewed_revision`
 export const pageFactors = (p: string) => ({
   age: '1::double precision',
