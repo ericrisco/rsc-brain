@@ -473,13 +473,21 @@ test('a wiki with more groups than an answer holds: a part is drawn, and the fil
     const q = new URL(r.request().url()).searchParams.get('q')
     const a = await (await r.fetch()).json()
     // Law 2400 is among those left out: only the server can find it.
-    const groups = q ? [law(2400, 1)] : Array.from({ length: 500 }, (_, i) => law(i, 1000 - i))
+    const groups =
+      q === '2400'
+        ? [law(2400, 1)]
+        : q
+          ? []
+          : [
+              ...Array.from({ length: 500 }, (_, i) => law(i, 1000 - i)),
+              { prefix: '', count: 80, types: { topic: 80 }, loose: true },
+            ]
     await r.fulfill({
       json: {
         ...a,
         mode: 'groups',
         prefix: null,
-        total: q ? 1 : 77_786,
+        total: q ? groups.length : 77_786,
         left: q ? 0 : 1852,
         nodes: [],
         edges: [],
@@ -496,7 +504,20 @@ test('a wiki with more groups than an answer holds: a part is drawn, and the fil
   await expect(
     page.getByText('Here: the 500 largest groups of 2,352. The filters look in all of them.'),
   ).toBeVisible()
-  await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(500)
+  await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(501)
+  // From a row of the list, too: a page of a law left out opens its law, never the gathered pages.
+  const focus = page.locator('[data-focus-for]').first()
+  const address = (await focus.getAttribute('data-focus-for')) as string
+  await focus.click()
+  await expect(page).toHaveURL(
+    new RegExp(`group=${encodeURIComponent(address.split('/')[0] as string)}(&|$)`),
+  )
+  await expect(page).not.toHaveURL(/loose=1/)
+  // Nothing found is not an empty wiki.
+  await page.goto('/b/growth/wiki/graph?q=nothing-like-it')
+  await expect(page.getByText('This wiki has 0 pages')).toHaveCount(0)
+  await page.getByRole('main').getByRole('button', { name: /clear/i }).first().click()
+  await expect(page.getByText('Drawn: the 60 largest groups of 2,352.')).toBeVisible()
   await page.goto('/b/growth/wiki/graph?view=list&q=2400')
   await expect(page.locator('.data-table').first().locator('tbody tr')).toHaveCount(1)
   await expect(page.locator('.data-table').first()).toContainText('Law number 2400')

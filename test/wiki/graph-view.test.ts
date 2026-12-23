@@ -226,6 +226,8 @@ describe('the graph of a wiki (G10)', () => {
       ['a/p2', 'a/p3', 'a/p4'],
     )
     assert.equal(v.edges.length, 3)
+    // Those left out are counted, never drawn as groups of one page.
+    assert.deepEqual([v.groups, v.across], [[], []])
     // The filters look in all the pages, not in the part.
     const one = graphView(pages, links, { max: 3, prefix: 'a', filters: { q: 'p0' } })
     assert.deepEqual([one.nodes.map((n) => n[0]), one.total, one.left], [['a/p0'], 1, 0])
@@ -295,6 +297,28 @@ describe('the graph of a wiki (G10)', () => {
       f.groups.map((g) => g.count),
       [40, 40, 40, 40, 40],
     )
+  })
+
+  it('the most linked of the gathered pages: links with the groups beside them, none with those left out', () => {
+    const pages = [...Array.from({ length: 60 }, (_, i) => page(`p${i}`)), page('g/1'), page('g/2')]
+    const links = [link('p1', 'p2'), link('p2', 'p3'), link('p2', 'g/1'), link('p1', 'p9')]
+    const v = graphView(pages, links, { max: 2, loose: true })
+    assert.deepEqual([v.nodes.map((n) => n[0]), v.total, v.left], [['p1', 'p2'], 60, 58])
+    assert.deepEqual([v.across, v.groups.map((g) => g.prefix)], [[[1, 'g', 1]], ['g']])
+  })
+
+  it('the page a level is named after is always in its part, and too big counts what was asked for', () => {
+    const pages = [page('a'), ...Array.from({ length: 9 }, (_, i) => page(`a/p${i}`))]
+    const links = Array.from({ length: 8 }, (_, i) => link(`a/p${i}`, `a/p${i + 1}`))
+    const v = graphView(pages, links, { max: 3, prefix: 'a' })
+    assert.ok(v.nodes.some((n) => n[0] === 'a') && v.nodes.length === 3)
+    const none = graphView([...pages, page('a/x/1')], links, {
+      max: 3,
+      maxChars: 10,
+      loose: true,
+      prefix: 'a',
+    })
+    assert.deepEqual([none.mode, none.total], ['too-big', 10])
   })
 
   it('more groups than the limit: the largest ones, the links between them, and how many are left', () => {

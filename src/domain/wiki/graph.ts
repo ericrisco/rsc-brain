@@ -244,14 +244,12 @@ export function graphView(
   const asPages = (from: GraphPage[], ls: GraphLink[], within: GraphPage[]): GraphView => {
     const index = new Map(from.map((p, i) => [p.address, i]))
     const edges = edgesOf(index, ls)
-    const outside = (a: string): string | null =>
-      index.has(a)
-        ? null
-        : o.loose
-          ? (groupOf(a) ?? (prefix === null ? null : outer(prefix, a)))
-          : prefix === null
-            ? null
-            : outer(prefix, a)
+    // A page of this same level that was left out (linkedMost) is no group: it is counted in `left`.
+    const outside = (a: string): string | null => {
+      if (index.has(a)) return null
+      if (o.loose && !isLoose(a)) return groupOf(a) ?? (prefix === null ? null : outer(prefix, a))
+      return prefix === null || under(prefix, a) ? null : outer(prefix, a)
+    }
     const across = prefix === null && !o.loose ? [] : acrossOf(index, outside, ls)
     const touched = new Set(across.map((x) => x[1]))
     return {
@@ -286,7 +284,7 @@ export function graphView(
     // The gathered pages come last, as one group of their own.
     const rest = inside.filter((p) => isLoose(p.address))
     if (gathered && rest.length)
-      groups.push({ ...(groupsOf(rest, () => looseKey, new Map())[0] as GraphGroup), loose: true })
+      groups.push({ ...(groupsOf(rest, () => looseKey, titles)[0] as GraphGroup), loose: true })
     return {
       ...empty,
       mode: 'groups',
@@ -309,16 +307,16 @@ export function graphView(
   }
 
   const keptMembers = filtering ? members.filter((p) => keptSet.has(p.address)) : members
-  const tooBig: GraphView = { ...empty, mode: 'too-big', prefix, total: keptMembers.length }
   // As many as fit, from GRAPH_PART down.
-  const part = (draw: (most: number) => GraphView): GraphView => {
+  const part = (total: number, draw: (most: number) => GraphView): GraphView => {
     for (let most = Math.min(GRAPH_PART, max); most >= 1; most = Math.floor(most / 2)) {
       const v = draw(most)
       if (fits(v, maxChars)) return v
     }
-    return tooBig
+    return { ...empty, mode: 'too-big', prefix, total }
   }
-  // The pages with most links, either way, among `from` (in address order when they have the same).
+  // The pages with most links, either way, among `from` (in address order when they have the same); the page the
+  // level is named after always.
   const linkedMost = (from: GraphPage[], most: number): GraphView => {
     if (from.length <= most) return asPages(from, links, kept)
     const count = new Map(from.map((p) => [p.address, 0]))
@@ -326,7 +324,11 @@ export function graphView(
       for (const a of [l.from, l.to]) if (count.has(a)) count.set(a, (count.get(a) as number) + 1)
     const chosen = new Set(
       [...from]
-        .sort((a, b) => (count.get(b.address) as number) - (count.get(a.address) as number))
+        .sort(
+          (a, b) =>
+            Number(b.address === prefix) - Number(a.address === prefix) ||
+            (count.get(b.address) as number) - (count.get(a.address) as number),
+        )
         .slice(0, most),
     )
     const v = asPages(
@@ -340,7 +342,8 @@ export function graphView(
   if (o.loose) {
     const all = asPages(looseAll, allDrawn, pages)
     const from = looseAll.filter((p) => keptSet.has(p.address))
-    if (looseAll.length > max || !fits(all, maxChars)) return part((most) => linkedMost(from, most))
+    if (looseAll.length > max || !fits(all, maxChars))
+      return part(from.length, (most) => linkedMost(from, most))
     return asPages(from, links, kept)
   }
   // The shape, from all the pages at the prefix.
@@ -348,9 +351,10 @@ export function graphView(
     return asPages(keptMembers, links, kept)
   const keys = new Set(members.flatMap((p) => groupOf(p.address) ?? []))
   // Nothing deeper to split by: every page sits at this level.
-  if (!members.some((p) => !isLoose(p.address))) return part((most) => linkedMost(keptMembers, most))
+  if (!members.some((p) => !isLoose(p.address)))
+    return part(keptMembers.length, (most) => linkedMost(keptMembers, most))
   if (keys.size > max || !fits(asGroups(members, allDrawn), maxChars))
-    return part((most) => asGroups(keptMembers, links, most))
+    return part(keptMembers.length, (most) => asGroups(keptMembers, links, most))
   return asGroups(keptMembers, links)
 }
 

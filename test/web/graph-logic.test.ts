@@ -11,7 +11,6 @@ import {
   fit,
   fitPad,
   focusView,
-  groupFor,
   groupRadius,
   groupTitle,
   hit,
@@ -24,6 +23,7 @@ import {
   modelOf,
   NO_FILTERS,
   neighbourhood,
+  placeOf,
   RINGS,
   radial,
   roles,
@@ -518,10 +518,26 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     assert.ok(of(61) < 0.6 && of(61) > of(200))
     assert.equal(of(2000), 0.4)
   })
-  it('a page an answer left out is looked for in the group of its address, or alone', () => {
-    assert.equal(groupFor('l2005009/art-1/a', null), 'l2005009')
-    assert.equal(groupFor('l2005009/art-1/a', 'l2005009'), 'l2005009/art-1')
-    assert.equal(groupFor('l2005009', null), 'l2005009')
+  it('a page that is not drawn is looked for where it is: its group, its group left out, the gathered pages', () => {
+    const at = (a: Partial<Answer>, address: string) =>
+      placeOf(modelOf({ ...many, groupEdges: [], ...a }), address)
+    assert.deepEqual(at({}, 'law-7/art-1'), { group: 'law-7', loose: false })
+    assert.deepEqual(at({}, 'readme'), { group: '', loose: true })
+    // One of the laws left out: never the gathered pages, though there are some.
+    assert.deepEqual(at({ left: 9 }, 'law-900/art-1/a'), { group: 'law-900', loose: false })
+    assert.deepEqual(at({ left: 9 }, 'law-900'), { group: 'law-900', loose: false })
+    const inBig = {
+      prefix: 'big',
+      left: 9,
+      groups: [{ prefix: 'big', count: 61, types: {}, loose: true as const }],
+    }
+    assert.deepEqual(at(inBig, 'big/x/y/z'), { group: 'big/x', loose: false })
+    assert.deepEqual(at(inBig, 'big'), { group: 'big', loose: true }, 'the page the group is named after')
+    // Pages with nothing deeper, sent in part: the page alone; and one that is drawn is here.
+    const flat = { mode: 'pages' as const, groups: [], nodes: pages.nodes, left: 5 }
+    assert.deepEqual(at(flat, 'another'), { group: 'another', loose: false })
+    assert.equal(at(flat, pages.nodes[0]?.[0] as string), null)
+    assert.equal(at({ ...flat, left: 0 }, 'another'), null)
   })
   it('a group goes by the title of its page, or by the last part of its address', () => {
     assert.equal(groupTitle({ prefix: 'law/boe-a-1978', title: 'The constitution' }), 'The constitution')

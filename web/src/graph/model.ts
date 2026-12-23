@@ -41,6 +41,7 @@ export type Model = {
   mode: Answer['mode']
   prefix: string | null
   total: number
+  left: number
   kinds: string[]
   // Pages first, then groups (all of them; or, in one group, those its pages link with).
   items: Item[]
@@ -57,15 +58,6 @@ export type Model = {
   degree: Uint32Array
   into: Uint32Array
   index: Map<string, number>
-}
-
-// Where to look for a page that an answer left out: the group of its address at this level, or the page alone.
-export function groupFor(address: string, prefix: string | null): string {
-  const depth = prefix === null ? 0 : prefix.split('/').length
-  return address
-    .split('/')
-    .slice(0, depth + 1)
-    .join('/')
 }
 
 // How the server's counts name a group: the gathered pages of a level carry a "~" (their prefix is the level's).
@@ -153,6 +145,7 @@ export function modelOf(a: Answer): Model {
     into: new Uint32Array(from.map((x) => x.size)),
     mode: a.mode,
     prefix: a.prefix,
+    left: a.left,
     total: a.total,
     kinds: a.kinds,
     items,
@@ -516,6 +509,32 @@ export function fit(
     (h - band - 2 * pad) / Math.max(y1 - y0, 1e-9),
   )
   return { scale, tx: left + wide / 2 - ((x0 + x1) / 2) * scale, ty: mid - ((y0 + y1) / 2) * scale }
+}
+
+// Where a page that this answer does not draw is: the group to open, or the pages gathered at this level (`loose`);
+// null when it is here, or when there is nowhere else to look.
+export function placeOf(m: Model, address: string): { group: string; loose: boolean } | null {
+  if (m.index.has(keyOf({ kind: 'page', address }))) return null
+  const here = m.prefix ?? ''
+  if (m.mode === 'groups') {
+    const inside = m.items.find(
+      (it) =>
+        it.kind === 'group' && !it.loose && (address === it.prefix || address.startsWith(`${it.prefix}/`)),
+    )
+    if (inside?.kind === 'group') return { group: inside.prefix, loose: false }
+  }
+  // Among what was left out: the group of its address one part deeper, which for a page with nothing under it is the
+  // page alone.
+  if (m.left > 0 && address !== here && (here === '' || address.startsWith(`${here}/`))) {
+    const depth = here === '' ? 0 : here.split('/').length
+    const group = address
+      .split('/')
+      .slice(0, depth + 1)
+      .join('/')
+    return { group, loose: false }
+  }
+  const gathered = m.mode === 'groups' && m.items.some((it) => it.kind === 'group' && it.loose)
+  return gathered ? { group: here, loose: true } : null
 }
 
 // The radius of a group's box in pixels, by how many pages it holds (render.ts draws them).

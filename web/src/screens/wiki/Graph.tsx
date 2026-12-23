@@ -13,7 +13,6 @@ import {
   type Direction,
   type Filters,
   focusView,
-  groupFor,
   groupTitle,
   hit,
   hubs,
@@ -24,6 +23,7 @@ import {
   linksOf,
   type Model,
   modelOf,
+  placeOf,
   radial,
   roles,
   step,
@@ -105,6 +105,8 @@ const BAND_GAP = 8
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
+const groupsIn = (m: Model | null) => m?.items.filter((it) => it.kind === 'group' && !it.loose).length ?? 0
+
 function GraphScreen({ slug }: { slug: string }) {
   const g = T.graph
   const w = T.wiki
@@ -124,12 +126,14 @@ function GraphScreen({ slug }: { slug: string }) {
   const whole = useMemo(() => (data ? modelOf(data) : null), [data])
   const some = v.view !== 'list' && !v.focus && (!filtering || part)
   const model = useMemo(() => (data && some ? modelOf(largestOf(data)) : whole), [data, whole, some])
-  const every = (whole?.items.length ?? 0) + (data?.left ?? 0)
-  const left = every - (model?.items.length ?? 0)
+  // The pages gathered at a level are no group of their own in what is said.
+  const groupsDrawn = useMemo(() => groupsIn(model), [model])
+  const every = useMemo(() => groupsIn(whole) + (data?.left ?? 0), [whole, data])
+  const left = every - groupsDrawn
   // The server's answer under the filters: by groups, how many pages each group has; in one group (or the
   // gathered pages), which pages have a link of the kind asked for (links out of a group carry no kind here).
   const counted =
-    model && filtering && (model.mode === 'groups' || (filters.linkKind && (group || loose)))
+    model && filtering && (model.mode === 'groups' || (filters.linkKind && (group || loose || part)))
       ? graphResource(slug, group, filters as Record<string, string>, loose)
       : null
   const answer = counted?.data.value
@@ -163,20 +167,11 @@ function GraphScreen({ slug }: { slug: string }) {
   const focusFrom = useRef<{ address: string; row: boolean } | null>(null)
   const [startKey, setStartKey] = useState<string | null>(null)
 
-  // A page to focus on lives in a group: in a wiki drawn by groups, its group (or the gathered pages) opens.
+  // A page to focus on lives in a group: in a wiki drawn by groups, or in part, its group (or the gathered pages) opens.
+  const away = useMemo(() => (whole && v.focus ? placeOf(whole, v.focus) : null), [whole, v.focus])
   useEffect(() => {
-    if (part && model && v.focus && !model.index.has(`p:${v.focus}`)) {
-      const at = groupFor(v.focus, group || null)
-      if (at !== group) f.set({ group: at, loose: '' })
-    } else if (model?.mode === 'groups' && v.focus && !model.index.has(`p:${v.focus}`)) {
-      const inside = model.items.find(
-        (it) =>
-          it.kind === 'group' && !it.loose && (v.focus === it.prefix || v.focus.startsWith(`${it.prefix}/`)),
-      )
-      if (inside?.kind === 'group') f.set({ group: inside.prefix, loose: '' })
-      else if (model.items.some((it) => it.kind === 'group' && it.loose)) f.set({ loose: '1' })
-    }
-  }, [model, v.focus])
+    if (away) f.set({ group: away.group, loose: away.loose ? '1' : '' })
+  }, [away])
 
   const vis = useMemo(() => {
     if (!model) return null
@@ -257,7 +252,7 @@ function GraphScreen({ slug }: { slug: string }) {
   }, [vis, communities, hidden])
   const listTotal = listed?.data.value?.total
   // A page to focus on that is still inside a group (by groups) is on its way: the group opens next.
-  const seeking = Boolean(v.focus) && model?.mode === 'groups' && !model.index.has(`p:${v.focus}`)
+  const seeking = away !== null
   const loading =
     r.loading.value || Boolean(counted?.loading.value) || Boolean(listed?.loading.value) || seeking
   useLayoutEffect(() => landed.land(loading))
@@ -297,18 +292,13 @@ function GraphScreen({ slug }: { slug: string }) {
     // pages gathered at this level); outside the group open, its own area.
     let sub = group
     let gathered = loose
-    if (whole?.mode === 'groups' && !whole.index.has(`p:${address}`)) {
-      const inside = whole.items.find(
-        (it) =>
-          it.kind === 'group' && !it.loose && (address === it.prefix || address.startsWith(`${it.prefix}/`)),
-      )
-      if (inside?.kind === 'group') {
-        sub = inside.prefix
-        gathered = false
-      } else if (whole.items.some((it) => it.kind === 'group' && it.loose)) gathered = true
-    } else if (group && address !== group && !address.startsWith(`${group}/`)) {
+    const at = whole && placeOf(whole, address)
+    if (group && address !== group && !address.startsWith(`${group}/`)) {
       sub = areaOf(address)
       gathered = false
+    } else if (at) {
+      sub = at.group
+      gathered = at.loose
     }
     // A first focus, or one that moves to another group, is a step Back undoes.
     const moves = sub !== group || gathered !== loose
@@ -579,7 +569,7 @@ function GraphScreen({ slug }: { slug: string }) {
             {byGroups
               ? g.groupsCount(
                   vis?.pages ?? total,
-                  model.items.filter((it, i) => it.kind === 'group' && vis?.nodes[i]).length,
+                  model.items.filter((it, i) => it.kind === 'group' && !it.loose && vis?.nodes[i]).length,
                 )
               : list && listTotal !== undefined
                 ? g.count(listTotal, listTotal)
@@ -590,10 +580,10 @@ function GraphScreen({ slug }: { slug: string }) {
     ) : null
   const notes = (
     <>
-      {byGroups && !list && !focusItem ? (
+      {byGroups && !list && !focusItem && model?.items.length ? (
         <p class="graph-note">
           {left > 0
-            ? g.largest(model?.items.length ?? 0, every)
+            ? g.largest(groupsDrawn, every)
             : group
               ? g.nested(group, model?.total ?? 0)
               : g.huge(model?.total ?? 0)}{' '}
@@ -605,7 +595,7 @@ function GraphScreen({ slug }: { slug: string }) {
         </p>
       ) : null}
       {byGroups && list && !focusItem && data?.left ? (
-        <p class="graph-note">{g.largestListed(model?.items.length ?? 0, every)}</p>
+        <p class="graph-note">{g.largestListed(groupsDrawn, every)}</p>
       ) : null}
       {!byGroups && !list && !focusItem && data?.left ? (
         <p class="graph-note">
@@ -740,6 +730,8 @@ function GraphScreen({ slug }: { slug: string }) {
         </button>
       </Empty>
     )
+  else if (filtering && model.items.length === 0)
+    body = <Empty title={g.emptyTitle} filtered onClear={clearFilters} />
   else if (model.items.length === 0)
     body = (
       <Empty title={g.emptyTitle}>
