@@ -7,9 +7,11 @@ import { describe, it } from 'node:test'
 import { ROLE } from '../../web/src/graph/layout.ts'
 import {
   type Answer,
+  boxScale,
   fit,
   fitPad,
   focusView,
+  groupFor,
   groupRadius,
   groupTitle,
   hit,
@@ -44,6 +46,7 @@ const pages: Answer = {
   mode: 'pages',
   prefix: null,
   total: 4,
+  left: 0,
   nodes: [
     ['a/one', 'One', 'topic', 'current', ['q4']],
     ['a/two', 'Two', 'decision', 'superseded', []],
@@ -61,6 +64,7 @@ const groups: Answer = {
   mode: 'groups',
   prefix: null,
   total: 30,
+  left: 0,
   groups: [
     { prefix: 'a', count: 20, types: { topic: 15, decision: 5 } },
     { prefix: 'b', count: 10, types: { topic: 10 } },
@@ -72,6 +76,7 @@ const oneGroup: Answer = {
   mode: 'pages',
   prefix: 'a',
   total: 2,
+  left: 0,
   nodes: [
     ['a/one', 'One', 'topic', 'current', []],
     ['a/two', 'Two', 'topic', 'current', []],
@@ -121,6 +126,7 @@ describe('the graph model', () => {
       mode: 'groups',
       prefix: 'a',
       total: 5,
+      left: 0,
       nodes: [['a', 'A', 'overview', 'current', []]],
       across: [[0, 'a/x', 2]],
       groups: [
@@ -480,6 +486,7 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     mode: 'groups',
     prefix: null,
     total: 9000,
+    left: 0,
     groups: [
       ...Array.from({ length: 300 }, (_, i) => ({
         prefix: `law-${i}`,
@@ -504,6 +511,17 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
   it('a graph with few groups, or of pages, is left as it is', () => {
     assert.equal(largestOf(groups), groups)
     assert.equal(largestOf(pages), pages)
+  })
+  it('the more groups drawn, the smaller their boxes; few keep their size, and beside pages they are small', () => {
+    const of = (n: number, byGroups = true) => boxScale({ group: new Uint8Array(n).fill(1), byGroups })
+    assert.deepEqual([of(0), of(5), of(20), of(5, false)], [1, 1, 1, 0.6])
+    assert.ok(of(61) < 0.6 && of(61) > of(200))
+    assert.equal(of(2000), 0.4)
+  })
+  it('a page an answer left out is looked for in the group of its address, or alone', () => {
+    assert.equal(groupFor('l2005009/art-1/a', null), 'l2005009')
+    assert.equal(groupFor('l2005009/art-1/a', 'l2005009'), 'l2005009/art-1')
+    assert.equal(groupFor('l2005009', null), 'l2005009')
   })
   it('a group goes by the title of its page, or by the last part of its address', () => {
     assert.equal(groupTitle({ prefix: 'law/boe-a-1978', title: 'The constitution' }), 'The constitution')

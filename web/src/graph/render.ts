@@ -11,7 +11,7 @@
 // ring and the page under the keyboard a dashed one further out.
 import { grow } from './layout.ts'
 import type { View } from './model.ts'
-import { fit, fitPad, groupRadius } from './model.ts'
+import { boxScale, fit, fitPad, groupRadius } from './model.ts'
 
 export type Palette = {
   // The lines at rest.
@@ -166,7 +166,8 @@ export class Renderer {
     const SY = (i: number) => (xy[2 * i + 1] as number) * view.scale + view.ty
     const base = nodeRadius(view.scale)
     const isGroup = (i: number) => sc.group[i] === 1
-    const boxR = (i: number) => groupRadius(sc.count[i] as number) * (sc.byGroups ? 1 : 0.6)
+    const boxSize = boxScale(sc)
+    const boxR = (i: number) => groupRadius(sc.count[i] as number) * boxSize
     const radius = (i: number) => {
       if (isGroup(i)) return boxR(i)
       const r = base * grow(sc.degree[i] as number)
@@ -352,7 +353,8 @@ export class Renderer {
     // Names: the most linked pages first, as many as the zoom allows, each clear of those already written.
     let named = 0
     if (sc.labelOf?.length && sc.labelText) {
-      const cap = labelCap(view.scale)
+      // Groups are few and each is a door: every name that fits is written.
+      const cap = sc.byGroups ? 300 : labelCap(view.scale)
       const size = 11
       ctx.font = `${size}px ${palette.font ?? 'sans-serif'}, sans-serif`
       ctx.textBaseline = 'middle'

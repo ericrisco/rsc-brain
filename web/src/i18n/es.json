@@ -4712,12 +4712,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "It has ⟦a0⟧ page and no deeper part of the address to split them by. The list has every one of them, filtered to this group.",
-          "to": "Tiene ⟦a0⟧ página y ninguna parte más de la dirección por la que dividirla. La lista las tiene todas, filtradas a este grupo."
+          "from": "It has ⟦a0⟧ page, too much for one picture. The list has every one of them, filtered to this group.",
+          "to": "Tiene ⟦a0⟧ página, demasiado para un solo dibujo. La lista las tiene todas, filtradas a este grupo."
         },
         {
-          "from": "It has ⟦a0⟧ pages and no deeper part of the address to split them by. The list has every one of them, filtered to this group.",
-          "to": "Tiene ⟦a0⟧ páginas y ninguna parte más de la dirección por la que dividirlas. La lista las tiene todas, filtradas a este grupo."
+          "from": "It has ⟦a0⟧ pages, too much for one picture. The list has every one of them, filtered to this group.",
+          "to": "Tiene ⟦a0⟧ páginas, demasiado para un solo dibujo. La lista las tiene todas, filtradas a este grupo."
         }
       ]
     },
@@ -7764,6 +7764,32 @@
         {
           "from": "In the title or the address of the pages of ⟦a0⟧.",
           "to": "En el título o la dirección de las páginas de ⟦a0⟧."
+        }
+      ]
+    },
+    "graph.largestListed": {
+      "args": ["shown", "all"],
+      "entries": [
+        {
+          "from": "Here: the ⟦a0⟧ largest groups of ⟦a1⟧. The filters look in all of them.",
+          "to": "Aquí están los ⟦a0⟧ grupos más grandes de ⟦a1⟧. Los filtros buscan en todos."
+        },
+        {
+          "from": "Here: the ⟦a0⟧ largest groups of ⟦a0⟧. The filters look in all of them.",
+          "to": "Aquí están los ⟦a0⟧ grupos más grandes de ⟦a0⟧. Los filtros buscan en todos."
+        }
+      ]
+    },
+    "graph.mostLinked": {
+      "args": ["shown", "all"],
+      "entries": [
+        {
+          "from": "Drawn: the ⟦a0⟧ pages with most links of ⟦a1⟧. The filters look in all of them.",
+          "to": "Se dibujan las ⟦a0⟧ páginas con más enlaces de ⟦a1⟧. Los filtros buscan en todas."
+        },
+        {
+          "from": "Drawn: the ⟦a0⟧ pages with most links of ⟦a0⟧. The filters look in all of them.",
+          "to": "Se dibujan las ⟦a0⟧ páginas con más enlaces de ⟦a0⟧. Los filtros buscan en todas."
         }
       ]
     },

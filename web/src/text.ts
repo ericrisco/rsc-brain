@@ -1936,6 +1936,10 @@ const english = {
     } as Record<string, string>,
     largest: (shown: number, all: number) => `Drawn: the ${fmt(shown)} largest groups of ${fmt(all)}.`,
     seeAllGroups: 'See them all in the list',
+    largestListed: (shown: number, all: number) =>
+      `Here: the ${fmt(shown)} largest groups of ${fmt(all)}. The filters look in all of them.`,
+    mostLinked: (shown: number, all: number) =>
+      `Drawn: the ${fmt(shown)} pages with most links of ${fmt(all)}. The filters look in all of them.`,
     huge: (total: number) =>
       `This wiki has ${plural(total, 'page')}, so it is drawn by groups: the first part of each address. Open a group to see its pages.`,
     nested: (prefix: string, total: number) =>
@@ -1946,7 +1950,7 @@ const english = {
     groupTrail: 'Where you are in the graph',
     tooBigTitle: 'This group is too big to draw',
     tooBigLead: (n: number) =>
-      `It has ${plural(n, 'page')} and no deeper part of the address to split them by. The list has every one of them, filtered to this group.`,
+      `It has ${plural(n, 'page')}, too much for one picture. The list has every one of them, filtered to this group.`,
     openList: 'Open the list',
     emptyTitle: 'Nothing to draw yet',
     emptyLead:

@@ -7,6 +7,8 @@ export type Answer = {
   mode: 'pages' | 'groups' | 'too-big'
   prefix: string | null
   total: number
+  // What the server left out of what is too much to draw: the smaller groups, or the pages with fewer links.
+  left: number
   kinds: string[]
   nodes: [address: string, title: string, type: string, status: string, tags: string[]][]
   edges: [number, number, number][]
@@ -55,6 +57,15 @@ export type Model = {
   degree: Uint32Array
   into: Uint32Array
   index: Map<string, number>
+}
+
+// Where to look for a page that an answer left out: the group of its address at this level, or the page alone.
+export function groupFor(address: string, prefix: string | null): string {
+  const depth = prefix === null ? 0 : prefix.split('/').length
+  return address
+    .split('/')
+    .slice(0, depth + 1)
+    .join('/')
 }
 
 // How the server's counts name a group: the gathered pages of a level carry a "~" (their prefix is the level's).
@@ -510,6 +521,15 @@ export function fit(
 // The radius of a group's box in pixels, by how many pages it holds (render.ts draws them).
 export const groupRadius = (count: number) => Math.min(28, 7 + 1.1 * Math.sqrt(count))
 
+// How much of that size a box keeps: less beside pages, and less the more groups there are, so that they do not
+// cover each other.
+export function boxScale(sc: { group: Uint8Array; byGroups: boolean }): number {
+  if (!sc.byGroups) return 0.6
+  let groups = 0
+  for (const g of sc.group) groups += g
+  return Math.min(1, Math.max(0.4, Math.sqrt(20 / Math.max(1, groups))))
+}
+
 // The pad around what is fitted: room for the biggest group box drawn whole (a box is sized in pixels, not
 // by the zoom), and never less than 48 px.
 export function fitPad(
@@ -517,9 +537,9 @@ export function fitPad(
   fitted: Uint8Array,
 ): number {
   let reach = 0
+  const size = boxScale(sc)
   for (let i = 0; i < sc.n; i++)
-    if (fitted[i] && sc.group[i])
-      reach = Math.max(reach, groupRadius(sc.count[i] as number) * (sc.byGroups ? 1 : 0.6))
+    if (fitted[i] && sc.group[i]) reach = Math.max(reach, groupRadius(sc.count[i] as number) * size)
   return 24 + Math.max(24, reach)
 }
 

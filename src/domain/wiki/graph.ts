@@ -2,13 +2,16 @@
 // left out, superseded ones kept with their status. Up to 2 000 pages it comes whole; above that, as groups
 // by the first part of the address, and each group opens on its own (`prefix`). Nodes and edges are arrays
 // and edges point at nodes by index, so 2 000 pages stay within the size of an answer (spec B5); an answer
-// that would still pass it comes as groups, or, for one group, says it is too big (the list has it all).
+// that would still pass it comes as groups. What is too much also so is drawn in part: the largest groups, or the
+// most linked pages, and how many are left out (the list has them all).
 import { invalid } from '../../core/errors.ts'
 import type { Db } from '../../db/db.ts'
 import { type Ctx, inBrain } from '../context.ts'
 import { LINK_KINDS, PAGE_STATUSES, PAGE_TYPES } from './model.ts'
 
 export const GRAPH_MAX_PAGES = 2000
+// How many groups or pages of what cannot be drawn whole; fewer when they would not fit in an answer.
+export const GRAPH_PART = 500
 // A body mentions a page with [[address]]; the typed links come after. Edges carry the index of their kind.
 export const GRAPH_KINDS = ['mentions', ...LINK_KINDS] as const
 
@@ -31,6 +34,8 @@ export type GraphView = {
   prefix: string | null
   // The pages this view stands for: the whole wiki, or the group.
   total: number
+  // What was too much to send: the smaller groups, or the pages with fewer links. 0 when it is whole.
+  left: number
   kinds: readonly string[]
   nodes: GraphNode[]
   // [from node, to node, kind index]
@@ -89,7 +94,11 @@ export function checkFilters(o: GraphFilters & { prefix?: string }): void {
   }
 }
 
-function groupsOf(pages: GraphPage[], keyOf: (address: string) => string | null): GraphGroup[] {
+function groupsOf(
+  pages: GraphPage[],
+  keyOf: (address: string) => string | null,
+  titles: ReadonlyMap<string, string>,
+): GraphGroup[] {
   const by = new Map<string, GraphGroup>()
   for (const p of pages) {
     const prefix = keyOf(p.address)
@@ -100,7 +109,9 @@ function groupsOf(pages: GraphPage[], keyOf: (address: string) => string | null)
       by.set(prefix, g)
     }
     g.count += 1
-    if (p.address === prefix) g.title = p.title.slice(0, 120)
+    // What the page at its address says it is, also when the filters leave that page out.
+    const title = titles.get(prefix)
+    if (title !== undefined) g.title = title.slice(0, 120)
     g.types[p.type] = (g.types[p.type] ?? 0) + 1
   }
   // Types in name order, so the same wiki always reads the same.
@@ -125,10 +136,11 @@ export const LOOSE_MAX = 50
 // What the graph shows of a wiki: the pages of `prefix` (the whole wiki without one), or, when they are more
 // than `max` or would not fit, the groups one part of the address deeper. A page with no deeper part (no
 // other page under it) is not a group: it is drawn beside the groups, or, when there are more than
-// LOOSE_MAX of them, they are gathered into one group of their own (`loose` opens it). More groups than `max`:
-// too big (the list has them all). Whether it comes as pages, groups or too big is decided once, on all the
-// pages at the prefix; the filters (the same as the list's) only narrow what is counted and drawn, so filtering
-// never reshapes the picture or empties it.
+// LOOSE_MAX of them, they are gathered into one group of their own (`loose` opens it). More groups than `max`, or
+// more pages with nothing deeper to split them by: only a part (GRAPH_PART), the largest groups or the most linked
+// pages. Whether it comes as pages or groups is decided once, on all the pages at the prefix; the filters (the same
+// as the list's) only narrow what is counted and drawn, so filtering never reshapes the picture, and what they leave
+// of something drawn in part is drawn whole when it is few.
 export function graphView(
   allPages: GraphPage[],
   allLinks: GraphLink[],
@@ -142,6 +154,7 @@ export function graphView(
   const depth = depthOf(prefix)
   const pages = allPages.filter((p) => p.status !== 'retired').sort((a, b) => byText(a.address, b.address))
   const known = new Set(pages.map((p) => p.address))
+  const titles = new Map(pages.map((p) => [p.address, p.title]))
   const kindOf = new Map<string, number>(GRAPH_KINDS.map((k, i) => [k, i]))
   const allDrawn = allLinks.filter(
     (l) => l.from !== l.to && known.has(l.from) && known.has(l.to) && kindOf.has(l.kind),
@@ -183,7 +196,7 @@ export function graphView(
     (l) =>
       (!f.linkKind || l.kind === f.linkKind) && (!filtering || (keptSet.has(l.from) && keptSet.has(l.to))),
   )
-  const empty = { kinds: GRAPH_KINDS, nodes: [], edges: [], across: [], groups: [], groupEdges: [] }
+  const empty = { left: 0, kinds: GRAPH_KINDS, nodes: [], edges: [], across: [], groups: [], groupEdges: [] }
   const nodeOf = (p: GraphPage): GraphNode => [p.address, p.title, p.type, p.status, p.tags]
 
   // [node, group, links both ways] for links between `nodes` and pages outside them.
@@ -249,11 +262,11 @@ export function graphView(
       nodes: from.map(nodeOf),
       edges,
       across,
-      groups: groupsOf(within, outside).filter((g) => touched.has(g.prefix)),
+      groups: groupsOf(within, outside, titles).filter((g) => touched.has(g.prefix)),
     }
   }
 
-  const asGroups = (inside: GraphPage[], ls: GraphLink[]): GraphView => {
+  const asGroups = (inside: GraphPage[], ls: GraphLink[], most = Number.POSITIVE_INFINITY): GraphView => {
     const loose = gathered ? [] : inside.filter((p) => isLoose(p.address))
     const between = new Map<string, number>()
     for (const l of ls) {
@@ -264,50 +277,80 @@ export function graphView(
       between.set(key, (between.get(key) ?? 0) + 1)
     }
     const index = new Map(loose.map((p, i) => [p.address, i]))
-    const groups = groupsOf(inside, (a) => (isLoose(a) ? null : keyAt(a, depth)))
+    const all = groupsOf(inside, (a) => (isLoose(a) ? null : keyAt(a, depth)), titles)
+    const largest = new Set(
+      all.length > most ? [...all].sort((a, b) => b.count - a.count).slice(0, most) : all,
+    )
+    const groups = all.filter((g) => largest.has(g))
+    const drawn = new Set([looseKey, ...groups.map((g) => g.prefix)])
     // The gathered pages come last, as one group of their own.
     const rest = inside.filter((p) => isLoose(p.address))
     if (gathered && rest.length)
-      groups.push({ ...(groupsOf(rest, () => looseKey)[0] as GraphGroup), loose: true })
+      groups.push({ ...(groupsOf(rest, () => looseKey, new Map())[0] as GraphGroup), loose: true })
     return {
       ...empty,
       mode: 'groups',
       prefix,
       total: inside.length,
+      left: all.length - largest.size,
       nodes: loose.map(nodeOf),
       // The loose pages beside the groups keep the links between them.
       edges: edgesOf(index, ls),
-      across: acrossOf(index, groupOf, ls),
+      across: acrossOf(index, groupOf, ls).filter((x) => drawn.has(x[1])),
       groups,
       groupEdges: [...between]
         .map(([key, n]): [string, string, number] => {
           const at = key.indexOf(' ')
           return [key.slice(0, at), key.slice(at + 1), n]
         })
+        .filter((e) => drawn.has(e[0]) && drawn.has(e[1]))
         .sort((x, y) => byText(x[0], y[0]) || byText(x[1], y[1])),
     }
   }
 
   const keptMembers = filtering ? members.filter((p) => keptSet.has(p.address)) : members
   const tooBig: GraphView = { ...empty, mode: 'too-big', prefix, total: keptMembers.length }
-  // The gathered loose pages, opened.
-  if (o.loose) {
-    const all = asPages(looseAll, allDrawn, pages)
-    if (looseAll.length > max || !fits(all, maxChars))
-      return { ...tooBig, total: looseAll.filter((p) => keptSet.has(p.address)).length }
-    return asPages(
-      looseAll.filter((p) => keptSet.has(p.address)),
+  // As many as fit, from GRAPH_PART down.
+  const part = (draw: (most: number) => GraphView): GraphView => {
+    for (let most = Math.min(GRAPH_PART, max); most >= 1; most = Math.floor(most / 2)) {
+      const v = draw(most)
+      if (fits(v, maxChars)) return v
+    }
+    return tooBig
+  }
+  // The pages with most links, either way, among `from` (in address order when they have the same).
+  const linkedMost = (from: GraphPage[], most: number): GraphView => {
+    if (from.length <= most) return asPages(from, links, kept)
+    const count = new Map(from.map((p) => [p.address, 0]))
+    for (const l of links)
+      for (const a of [l.from, l.to]) if (count.has(a)) count.set(a, (count.get(a) as number) + 1)
+    const chosen = new Set(
+      [...from]
+        .sort((a, b) => (count.get(b.address) as number) - (count.get(a.address) as number))
+        .slice(0, most),
+    )
+    const v = asPages(
+      from.filter((p) => chosen.has(p)),
       links,
       kept,
     )
+    return { ...v, total: from.length, left: from.length - most }
+  }
+  // The gathered loose pages, opened.
+  if (o.loose) {
+    const all = asPages(looseAll, allDrawn, pages)
+    const from = looseAll.filter((p) => keptSet.has(p.address))
+    if (looseAll.length > max || !fits(all, maxChars)) return part((most) => linkedMost(from, most))
+    return asPages(from, links, kept)
   }
   // The shape, from all the pages at the prefix.
   if (members.length <= max && fits(asPages(members, allDrawn, pages), maxChars))
     return asPages(keptMembers, links, kept)
   const keys = new Set(members.flatMap((p) => groupOf(p.address) ?? []))
-  // Nothing deeper to split by (every page sits at this level): too big; so are more groups than the limit.
-  if (!members.some((p) => !isLoose(p.address)) || keys.size > max) return tooBig
-  if (!fits(asGroups(members, allDrawn), maxChars)) return tooBig
+  // Nothing deeper to split by: every page sits at this level.
+  if (!members.some((p) => !isLoose(p.address))) return part((most) => linkedMost(keptMembers, most))
+  if (keys.size > max || !fits(asGroups(members, allDrawn), maxChars))
+    return part((most) => asGroups(keptMembers, links, most))
   return asGroups(keptMembers, links)
 }
 

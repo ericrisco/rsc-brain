@@ -13,6 +13,7 @@ import {
   type Direction,
   type Filters,
   focusView,
+  groupFor,
   groupTitle,
   hit,
   hubs,
@@ -113,14 +114,18 @@ function GraphScreen({ slug }: { slug: string }) {
   const filters = cleanFilters(v)
   const filtering = Boolean(filters.q || filters.type || filters.status || filters.tag || filters.linkKind)
   const loose = v.loose === '1'
-  const r = graphResource(slug, group, {}, loose)
-  useFresh(r)
+  const all = graphResource(slug, group, {}, loose)
+  useFresh(all)
+  // What the server sent only a part of is looked in there: a filter over the part would miss the rest.
+  const part = (all.data.value?.left ?? 0) > 0
+  const r = part && filtering ? graphResource(slug, group, filters as Record<string, string>, loose) : all
   const data = r.data.value
   // Every group; the picture of a huge wiki draws the largest ones, unless something is looked for in it.
   const whole = useMemo(() => (data ? modelOf(data) : null), [data])
-  const some = v.view !== 'list' && !v.focus && !filtering
+  const some = v.view !== 'list' && !v.focus && (!filtering || part)
   const model = useMemo(() => (data && some ? modelOf(largestOf(data)) : whole), [data, whole, some])
-  const left = (whole?.items.length ?? 0) - (model?.items.length ?? 0)
+  const every = (whole?.items.length ?? 0) + (data?.left ?? 0)
+  const left = every - (model?.items.length ?? 0)
   // The server's answer under the filters: by groups, how many pages each group has; in one group (or the
   // gathered pages), which pages have a link of the kind asked for (links out of a group carry no kind here).
   const counted =
@@ -160,7 +165,10 @@ function GraphScreen({ slug }: { slug: string }) {
 
   // A page to focus on lives in a group: in a wiki drawn by groups, its group (or the gathered pages) opens.
   useEffect(() => {
-    if (model?.mode === 'groups' && v.focus && !model.index.has(`p:${v.focus}`)) {
+    if (part && model && v.focus && !model.index.has(`p:${v.focus}`)) {
+      const at = groupFor(v.focus, group || null)
+      if (at !== group) f.set({ group: at, loose: '' })
+    } else if (model?.mode === 'groups' && v.focus && !model.index.has(`p:${v.focus}`)) {
       const inside = model.items.find(
         (it) =>
           it.kind === 'group' && !it.loose && (v.focus === it.prefix || v.focus.startsWith(`${it.prefix}/`)),
@@ -585,15 +593,26 @@ function GraphScreen({ slug }: { slug: string }) {
       {byGroups && !list && !focusItem ? (
         <p class="graph-note">
           {left > 0
-            ? g.largest(model?.items.length ?? 0, whole?.items.length ?? 0)
+            ? g.largest(model?.items.length ?? 0, every)
             : group
               ? g.nested(group, model?.total ?? 0)
               : g.huge(model?.total ?? 0)}{' '}
           {left > 0 ? (
             <button type="button" class="linkish" onClick={() => setView('list')}>
-              {g.seeAllGroups}
+              {data?.left ? g.openList : g.seeAllGroups}
             </button>
           ) : null}
+        </p>
+      ) : null}
+      {byGroups && list && !focusItem && data?.left ? (
+        <p class="graph-note">{g.largestListed(model?.items.length ?? 0, every)}</p>
+      ) : null}
+      {!byGroups && !list && !focusItem && data?.left ? (
+        <p class="graph-note">
+          {g.mostLinked(model?.pages ?? 0, data.total)}{' '}
+          <button type="button" class="linkish" onClick={() => setView('list')}>
+            {g.openList}
+          </button>
         </p>
       ) : null}
       {loose && !focusItem ? <p class="graph-note">{g.otherPagesNote(group, model?.total ?? 0)}</p> : null}
