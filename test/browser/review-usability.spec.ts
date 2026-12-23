@@ -54,7 +54,7 @@ test.describe('Review later, as people use it', () => {
     await page.getByRole('button', { name: 'Undo…' }).click()
     const dialog = page.getByRole('dialog', { name: 'Undo this change' })
     await dialog.getByLabel('Only some parts').check()
-    await dialog.getByLabel(/^Part 2:/).check()
+    await dialog.getByLabel('audience/retention').check()
     await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toBeVisible()
     await page.goto(LIST)

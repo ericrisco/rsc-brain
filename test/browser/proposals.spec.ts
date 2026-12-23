@@ -313,10 +313,14 @@ test.describe('a proposal', () => {
       reached = el.text === 'Approve all'
     }
     expect(reached).toBe(true)
-    // `a` approves: what the visible button does.
+    // `a` goes to the visible button and approves nothing by itself; Enter does.
     await page.keyboard.press('Escape')
     await page.locator('main h1').focus()
     await page.keyboard.press('a')
+    await expect(page.getByRole('button', { name: 'Approve all' })).toBeFocused()
+    await expect(page.getByText('Press Enter to approve all of it.')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Approved.' })).toHaveCount(0)
+    await page.keyboard.press('Enter')
     await expect(page.getByRole('status').filter({ hasText: 'Approved. These pages changed:' })).toBeVisible()
   })
 

@@ -4,6 +4,7 @@
 // went and what came.
 import { useState } from 'preact/hooks'
 import { splitFront } from '../../lib/front.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import { lineCounts } from '../../lib/parts.ts'
 import { wordDiff } from '../../lib/wiki.ts'
@@ -23,6 +24,11 @@ export function sidesOf(diff: string): { a: string; b: string } {
   const a: string[] = []
   const b: string[] = []
   for (const l of diff.split('\n')) {
+    // Between two pieces of the text there are lines nobody touched: said, so what was apart does not read together.
+    if (l.startsWith('@@') && (a.length || b.length)) {
+      a.push('⋯')
+      b.push('⋯')
+    }
     if (l.startsWith('@@') || l.startsWith('\\')) continue
     if (l.startsWith('+')) b.push(l.slice(1))
     else if (l.startsWith('-')) a.push(l.slice(1))
@@ -135,12 +141,12 @@ function Holds({ fields, entries }: { fields: Field[]; entries: SourceEntry[] })
     )
   const value = (f: Field) =>
     f.field === 'sources'
-      ? list((f.after ?? []).map(source))
+      ? list((f.after ?? []).map(source).map((x) => inSight(x)))
       : f.field === 'links'
         ? list((f.after ?? []).map(linkText))
         : f.field === 'tags'
-          ? (f.after ?? []).join(', ')
-          : wordOf(f.field, f.after ?? '')
+          ? inSight((f.after ?? []).join(', '))
+          : inSight(wordOf(f.field, f.after ?? ''))
   // The title is the head of the card.
   const rest = fields.filter((f) => f.field !== 'title')
   if (!rest.length) return null
@@ -177,10 +183,10 @@ function NewText({ slug, text }: { slug: string; text: string }) {
         <BodyLines lines={text.split('\n').map((x) => ({ kind: 'added' as const, text: x }))} />
       ) : (
         <>
-          <Unseen slug={slug} text={text} shown={body} />
+          <Unseen text={text} shown={body} />
           <div
             class="prose added-text"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(body, { slug, links: [] }) }}
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(body, { slug, links: [], review: true }) }}
           />
         </>
       )}
@@ -197,6 +203,7 @@ export function PartCard({
   several,
   onToggle,
   onSeen,
+  nameOf,
 }: {
   slug: string
   p: Part
@@ -206,6 +213,8 @@ export function PartCard({
   several: boolean
   onToggle: (open: boolean) => void
   onSeen: (seen: boolean) => void
+  // How another part of the change is called.
+  nameOf: (part: number) => string
 }) {
   const id = `part-${p.part}`
   const title = partTitle(p)
@@ -243,7 +252,7 @@ export function PartCard({
           >
             <Icon name="chevron" size={16} class="part-chevron" />
             <span class="part-name">
-              <span class="part-title">{title}</span>
+              <span class="part-title">{inSight(title)}</span>
               {title === p.address ? null : <span class="part-address mono">{p.address}</span>}
             </span>
           </button>
@@ -273,10 +282,10 @@ export function PartCard({
             <a href={pageHref(slug, p.address)}>{w.openPage}</a>
             {' · '}
             {w.revisions(p.revisionBefore, p.revisionAfter)}
-            {p.dependsOn.length ? <> · {w.needs(p.dependsOn)}</> : null}
+            {p.dependsOn.length ? <> · {w.needs(p.dependsOn.map(nameOf))}</> : null}
           </p>
           {what ? <p class="op-what">{what}</p> : null}
-          {p.operation?.reason ? <p class="op-why">{w.why(p.operation.reason)}</p> : null}
+          {p.operation?.reason ? <p class="op-why">{w.why(inSight(p.operation.reason))}</p> : null}
           {p.created ? (
             <Holds fields={fields} entries={entries} />
           ) : (

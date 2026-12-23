@@ -2,11 +2,12 @@
 // the web. Job: see what an agent did and keep it or undo it. Done when: it is decided, and the next one is a click away.
 // A long change does not come as one long page: an index says every part with how much it changed and whether it was
 // looked at, the first parts are open and the rest wait folded, and the decision stays at the foot of the screen. j and k
-// go from part to part and v marks one as seen; no key keeps or undoes.
+// go from part to part, v marks one as seen and d goes to the decision; no key keeps or undoes.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
+import { dropChosen } from '../../lib/chosen.ts'
 import {
   changeTitle,
   lineCounts,
@@ -94,17 +95,23 @@ function goTo(part: number) {
   el.closest('article')?.scrollIntoView({ block: 'start' })
 }
 
-// j and k go through the parts, v marks the one in focus. Never while typing, and never what decides.
+// j and k go through the parts, v marks the one in focus, d goes to the decision (Enter takes it). Never while typing, and never what decides.
 function usePartKeys(parts: Part[], seen: ReadonlySet<number>, mark: (part: number, on: boolean) => void) {
   const now = useRef({ parts, seen, mark })
   now.current = { parts, seen, mark }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !['j', 'k', 'v'].includes(e.key)) return
+      if (e.metaKey || e.ctrlKey || e.altKey || !['j', 'k', 'v', 'd'].includes(e.key)) return
       const t = e.target as HTMLElement | null
       if (t && (t.matches('textarea, select, input:not([type=checkbox])') || t.isContentEditable)) return
       if (document.querySelector('dialog[open]')) return
       const { parts: ps, seen: s, mark: m } = now.current
+      if (e.key === 'd') {
+        const first = document.querySelector<HTMLElement>('.decide-bar-row .button')
+        first?.focus()
+        if (first) e.preventDefault()
+        return
+      }
       if (ps.length < 2) return
       const card = document.activeElement?.closest<HTMLElement>('[data-part]')
       const at = card ? ps.findIndex((p) => p.part === Number(card.dataset.part)) : -1
@@ -129,16 +136,28 @@ function usePartKeys(parts: Part[], seen: ReadonlySet<number>, mark: (part: numb
 function Index({
   parts,
   seen,
+  at,
   onPick,
 }: {
   parts: Part[]
   seen: ReadonlySet<number>
+  // The part the person is on.
+  at: number | null
   onPick: (part: number) => void
 }) {
   const [words, setWords] = useState('')
+  const box = useRef<HTMLElement>(null)
+  // The one the person is on stays in sight in the index, without moving the screen.
+  useEffect(() => {
+    const el = box.current
+    const a = el?.querySelector<HTMLElement>('[aria-current]')
+    if (!el || !a) return
+    const y = a.getBoundingClientRect().top - el.getBoundingClientRect().top
+    if (y < 48 || y > el.clientHeight - 40) el.scrollTop += y - el.clientHeight / 2
+  }, [at])
   const shown = parts.filter((p) => matches(words, { address: p.address, title: partTitle(p) }))
   return (
-    <nav class="part-index" aria-label={w.indexLabel}>
+    <nav class="part-index" aria-label={w.indexLabel} ref={box}>
       {parts.length >= FIND_FROM ? (
         <input
           type="search"
@@ -156,6 +175,7 @@ function Index({
               <a
                 href={`#part-${p.part}`}
                 class={seen.has(p.part) ? 'seen' : undefined}
+                aria-current={p.part === at ? 'true' : undefined}
                 onClick={(e) => {
                   e.preventDefault()
                   onPick(p.part)
@@ -198,6 +218,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   >([])
   const [error, setError] = useState<ApiError | null>(null)
   const [undoing, setUndoing] = useState(false)
+  const [at, setAt] = useState<number | null>(null)
   const status = useRef<HTMLParagraphElement>(null)
   const d = r.data.value
   const view = useParts(id, d?.parts)
@@ -240,7 +261,10 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   // What an agent kept is still a person's to keep or undo.
   const byAgent = change.state === 'kept_by_agent'
   const open = change.state === 'pending_review' || change.state === 'partly_undone' || byAgent
+  // Keeping takes nothing away: what was kept can be undone for as long as the change is here.
+  const undoable = open || change.state === 'kept'
   const several = parts.length > 1
+  const unseen = parts.filter((p) => !view.seen.has(p.part)).length
   const pages = change.pages ?? parts.map((p) => ({ address: p.address, op: p.op }))
   const keep = async () => {
     if (keeping) return
@@ -250,12 +274,23 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
       const a = await api.call<{ change: Change }>('keepChange', { path: { id } })
       r.data.value = { ...d, change: a.change }
       reviewed(slug)
+      dropChosen(id)
       setSaid(w.kept)
     } catch (e) {
       setError(e as ApiError)
     } finally {
       setKeeping(false)
     }
+  }
+  // Marked with its box, the part folds: the keyboard goes on to the next one if the box went out of sight with it.
+  const markSeen = (part: number, on: boolean) => {
+    view.mark(part, on)
+    if (!on) return
+    requestAnimationFrame(() => {
+      const box = document.querySelector<HTMLElement>(`#part-${part} .part-seen input`)
+      if (box?.checkVisibility() && document.activeElement === box) return
+      goTo(parts[parts.findIndex((p) => p.part === part) + 1]?.part ?? part)
+    })
   }
   const pick = (part: number) => {
     view.toggle(part, true)
@@ -302,11 +337,18 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
                 <span>{w.parts(parts.length)}</span>
                 <span class="meta">{w.seenOf(view.seen.size, parts.length)}</span>
               </summary>
-              <Index parts={parts} seen={view.seen} onPick={pick} />
+              <Index parts={parts} seen={view.seen} at={at} onPick={pick} />
             </details>
           </aside>
         ) : null}
-        <section aria-labelledby="parts-title" class="change-list">
+        <section
+          aria-labelledby="parts-title"
+          class="change-list"
+          onFocusCapture={(e) => {
+            const card = (e.target as HTMLElement).closest<HTMLElement>('[data-part]')
+            if (card) setAt(Number(card.dataset.part))
+          }}
+        >
           <div class="change-list-head">
             <h2 id="parts-title" class="sec-title">
               {several ? w.partsTitle : w.partTitle}
@@ -327,13 +369,14 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
               open={view.open.has(p.part)}
               seen={view.seen.has(p.part)}
               onToggle={(on) => view.toggle(p.part, on)}
-              onSeen={(on) => view.mark(p.part, on)}
+              onSeen={(on) => markSeen(p.part, on)}
+              nameOf={(n) => partTitle(parts.find((x) => x.part === n) ?? p)}
             />
           ))}
           {several ? <p class="keys-hint">{w.partKeys}</p> : null}
         </section>
       </div>
-      {(curator && open) || said || error ? (
+      {(curator && undoable) || said || error ? (
         <section class="decide-bar" aria-label={w.decideLabel}>
           <FormAlert error={error} />
           <p class="said ok" role="status" tabIndex={-1} ref={status}>
@@ -362,7 +405,10 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
                 <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
                   {w.undo}
                 </Button>
-                <p class="hint">{byAgent ? w.keepHintAgent : w.keepHint}</p>
+                <p class="hint">
+                  {byAgent ? w.keepHintAgent : w.keepHint}
+                  {several && unseen ? <> {w.keepUnseen(unseen, parts.length)}</> : null}
+                </p>
               </>
             ) : null}
             {said ? (
@@ -375,6 +421,14 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
                   {w.toList}
                 </a>
               )
+            ) : null}
+            {curator && undoable && !open ? (
+              <>
+                <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
+                  {w.undo}
+                </Button>
+                {said ? null : <p class="hint">{w.undoKept}</p>}
+              </>
             ) : null}
           </div>
         </section>
@@ -389,6 +443,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           parts={parts}
           onDone={(a) => {
             setUndoing(false)
+            dropChosen(id)
             if ('alreadyUndone' in a) setSaid(w.alreadyUndone)
             else {
               setReplaced(a.overwritten ?? [])

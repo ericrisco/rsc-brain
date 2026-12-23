@@ -6,6 +6,7 @@ import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { mentionParts } from '../../lib/markdown.ts'
 import {
   bodyDiff,
@@ -83,16 +84,17 @@ function Mentioned({ text }: { text: string }) {
   const { path } = useLocation()
   const slug = /^\/b\/([^/]+)/.exec(path)?.[1]
   const parts = mentionParts(text)
-  if (!slug || parts.length === 1) return <>{text}</>
+  if (!slug || parts.every((p) => typeof p === 'string')) return <>{inSight(text)}</>
   return (
     <>
       {parts.map((p, i) =>
         typeof p === 'string' ? (
-          p
+          inSight(p)
         ) : (
-          <a key={i} href={pageHref(decodeURIComponent(slug), p.address)}>
-            {p.text}
-          </a>
+          <span key={i}>
+            <a href={pageHref(decodeURIComponent(slug), p.address)}>{inSight(p.text)}</a>
+            {p.text === p.address ? null : <span class="leads-to"> ({p.address})</span>}
+          </span>
         ),
       )}
     </>
@@ -241,7 +243,7 @@ export function ListDiff({ a, b }: { a: string[]; b: string[] }) {
         <li key={`-${x}`}>
           <del>
             <span class="sr-only">{w.removed}:</span>
-            {x}
+            {inSight(x)}
           </del>
         </li>
       ))}
@@ -249,7 +251,7 @@ export function ListDiff({ a, b }: { a: string[]; b: string[] }) {
         <li key={`+${x}`}>
           <ins>
             <span class="sr-only">{w.added}:</span>
-            {x}
+            {inSight(x)}
           </ins>
         </li>
       ))}

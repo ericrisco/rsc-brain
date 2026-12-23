@@ -1505,7 +1505,7 @@
     "\"Journal\" in the side bar": "«Diario» en la barra lateral",
     "Go to the proposals to review in this brain": "Ir a las propuestas por revisar de este cerebro",
     "\"Proposals\" in the side bar": "«Propuestas» en la barra lateral",
-    "Approve all of the proposal you are reading (curators)": "Aprobar toda la propuesta que estás leyendo (curadores)",
+    "Go to «Approve all» of the proposal you are reading; Enter approves (curators)": "Ir a «Aprobar todo» de la propuesta que estás leyendo; Intro aprueba (curadores)",
     "The \"Approve all\" button of the proposal": "El botón «Aprobar todo» de la propuesta",
     "Return the proposal you are reading, with your comment (curators)": "Devolver la propuesta que estás leyendo con tu comentario (curadores)",
     "The \"Return\" button of the proposal": "El botón «Devolver» de la propuesta",
@@ -2062,7 +2062,7 @@
     "Seen": "Vista",
     "Open all": "Abrir todas",
     "Fold all": "Plegar todas",
-    "j and k go from part to part; v marks one as seen.": "j y k van de una parte a otra; v la marca como vista.",
+    "j and k go from part to part, v marks one as seen, d goes to the decision.": "j y k van de una parte a otra, v la marca como vista y d lleva a la decisión.",
     "Decide this change": "Decidir este cambio",
     "As it reads": "Como se lee",
     "As it was written": "Como se escribió",
@@ -2078,7 +2078,17 @@
     "In the title or the address of every page of the wiki.": "En el título o la dirección de todas las páginas de la wiki.",
     "See them all in the list": "Verlos todos en la lista",
     "Run": "Ejecución",
-    "not in the wiki yet": "todavía no están en la wiki"
+    "not in the wiki yet": "todavía no están en la wiki",
+    "Next and previous: a change of the list, or a part of the one you are reading": "Siguiente y anterior: un cambio de la lista o una parte del que estás leyendo",
+    "The list, or the index of parts": "La lista o el índice de partes",
+    "Mark as seen the part you are on": "Marcar como vista la parte en la que estás",
+    "The \"Seen\" box of the part": "La casilla «Vista» de la parte",
+    "Go to the decision of the change you are reading; Enter takes it (curators)": "Ir a la decisión del cambio que estás leyendo; Intro la toma (curadores)",
+    "The buttons at the foot of the change": "Los botones al pie del cambio",
+    "It is kept. Undo puts each page back as it was before this change.": "Está conservado. Deshacer devuelve cada página a como estaba antes de este cambio.",
+    "Go to the decision": "Ir a la decisión",
+    "Press Enter to approve all of it.": "Pulsa Intro para aprobarla entera.",
+    "Open now": "Abierta"
   },
   "functions": {
     "shell.yourRole": {
@@ -6854,15 +6864,6 @@
         }
       ]
     },
-    "review.undoPart": {
-      "args": ["n", "address"],
-      "entries": [
-        {
-          "from": "Part ⟦a5⟧: ⟦a1⟧",
-          "to": "Parte ⟦a5⟧: ⟦a1⟧"
-        }
-      ]
-    },
     "review.revisions": {
       "args": ["before", "after"],
       "entries": [
@@ -6880,8 +6881,8 @@
       "args": ["parts"],
       "entries": [
         {
-          "from": "goes with part ⟦a5⟧",
-          "to": "va con la parte ⟦a5⟧"
+          "from": "goes with ⟦a5⟧",
+          "to": "va con ⟦a5⟧"
         }
       ]
     },
@@ -6889,8 +6890,8 @@
       "args": ["parts"],
       "entries": [
         {
-          "from": "Comes with part ⟦a5⟧, which needs it.",
-          "to": "Va con la parte ⟦a5⟧, que la necesita."
+          "from": "Goes too, because it needs ⟦a5⟧.",
+          "to": "Va también, porque necesita ⟦a5⟧."
         }
       ]
     },
@@ -7791,6 +7792,19 @@
         {
           "from": "⟦a0⟧ lines of the text not shown when it is read",
           "to": "⟦a0⟧ líneas del texto que no se ven al leerlo"
+        }
+      ]
+    },
+    "review.keepUnseen": {
+      "args": ["n", "total"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of its ⟦a1⟧ parts are not marked as seen.",
+          "to": "Partes sin marcar como vistas: ⟦a0⟧ de ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ of its ⟦a0⟧ parts are not marked as seen.",
+          "to": "Partes sin marcar como vistas: ⟦a0⟧ de ⟦a0⟧."
         }
       ]
     }

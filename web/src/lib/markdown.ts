@@ -7,6 +7,7 @@
 import MarkdownIt from 'markdown-it'
 import { localizeMessage } from '../text.ts'
 import { short } from './clip.ts'
+import { inSight } from './invisible.ts'
 
 // The same rule as the server's (src/domain/wiki/model.ts): lowercase words, hyphens, levels split by "/".
 export const ADDRESS = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
@@ -65,7 +66,7 @@ const NOTE: Record<Exclude<MentionState, 'ok'>, string> = {
   superseded: 'superseded',
 }
 
-type Env = { slug: string; states: Map<string, MentionState>; titles: Map<string, string> }
+type Env = { slug: string; states: Map<string, MentionState>; titles: Map<string, string>; review?: boolean }
 type Parser = InstanceType<typeof MarkdownIt>
 
 function build(): Parser {
@@ -105,7 +106,27 @@ function build(): Parser {
     const full = env.titles.get(address)
     const shown = text || (full ? short(headOfTitle(full)) : address)
     const hover = !text && full && shown !== full ? full : address
-    return `<a href="${esc(pageHref(env.slug, address))}" class="${cls}" title="${esc(hover)}">${esc(shown)}${note}</a>`
+    return `<a href="${esc(pageHref(env.slug, address))}" class="${cls}" title="${esc(hover)}">${esc(shown)}${note}</a>${env.review && shown !== address ? leadsTo(address) : ''}`
+  }
+
+  // Where somebody decides on the text, a link says where it leads: an address can hold words too, and an agent reads
+  // them. One whose words are its address says it once.
+  const legible = (href: string) => {
+    try {
+      return decodeURI(href)
+    } catch {
+      return href
+    }
+  }
+  const leadsTo = (href: string) => `<span class="leads-to"> (${esc(href)})</span>`
+  md.renderer.rules.link_close = (tokens, idx, options, e, self) => {
+    const end = self.renderToken(tokens, idx, options)
+    if (!(e as Env).review) return end
+    let from = idx - 1
+    while (from >= 0 && tokens[from]?.type !== 'link_open') from--
+    const href = String(tokens[from]?.attrGet('href') ?? '')
+    const words = self.renderInlineAsText(tokens.slice(from + 1, idx), options, e)
+    return words === href || words === legible(href) ? end : end + leadsTo(href)
   }
 
   // A link whose address was refused keeps its words and loses its link.
@@ -137,18 +158,30 @@ function build(): Parser {
   }
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const t = tokens[idx]
-    const alt = esc(self.renderInlineAsText(t?.children ?? [], options, env))
     const src = String(t?.attrGet('src') ?? '')
+    const said = (e: Env) => (e.review ? leadsTo(src) : '')
+    const alt = esc(self.renderInlineAsText(t?.children ?? [], options, env))
     if (!safeHref(src)) return alt
     const out = leaves(src) ? ' target="_blank" rel="noopener noreferrer"' : ''
-    return `<a href="${esc(src)}"${out}>Image: ${alt}</a>`
+    return `<a href="${esc(src)}"${out}>Image: ${alt}</a>${said(env as Env)}`
   }
   return md
 }
 
 let parser: Parser | null = null
 
-export function renderMarkdown(body: string, o: { slug: string; links: readonly LinkLike[] }): string {
+// The text as the parser reads it, with the lines each piece comes from (what a reading does not show, unseen.ts).
+export function tokensOf(body: string) {
+  parser ??= build()
+  return parser.parse(body, { slug: '', states: new Map(), titles: new Map() } satisfies Env)
+}
+
+// `review`: somebody decides on this text, so nothing in it goes unsaid: links say where they lead and characters nobody
+// sees are written out.
+export function renderMarkdown(
+  body: string,
+  o: { slug: string; links: readonly LinkLike[]; review?: boolean },
+): string {
   parser ??= build()
   const states = new Map<string, MentionState>()
   const titles = new Map<string, string>()
@@ -157,7 +190,8 @@ export function renderMarkdown(body: string, o: { slug: string; links: readonly 
     states.set(l.address, l.state)
     if (l.title) titles.set(l.address, l.title)
   }
-  return parser.render(body, { slug: o.slug, states, titles } satisfies Env)
+  const html = parser.render(body, { slug: o.slug, states, titles, review: o.review === true } satisfies Env)
+  return o.review ? inSight(html, (s) => `<span class="out-of-sight">${s}</span>`) : html
 }
 
 // Markdown as plain words (a search snippet): no marks, links as their text, one line. An underscore is

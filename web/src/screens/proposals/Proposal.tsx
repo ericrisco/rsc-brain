@@ -14,6 +14,7 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { forget, invalidate } from '../../api/resource.ts'
 import { splitFront } from '../../lib/front.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   approveBody,
@@ -194,7 +195,7 @@ function PageDiff({
                   <div
                     class="prose"
                     dangerouslySetInnerHTML={{
-                      __html: renderMarkdown(splitFront(b.body).body, { slug, links: [] }),
+                      __html: renderMarkdown(splitFront(b.body).body, { slug, links: [], review: true }),
                     }}
                   />
                 </details>
@@ -281,9 +282,10 @@ function Sources({ slug, op, names }: { slug: string; op: Op; names: SourceNames
                 />
               ) : (
                 <a href={s.url} target="_blank" rel="noopener noreferrer">
-                  {s.title || s.url}
+                  {inSight(s.title || s.url)}
                 </a>
               )}
+              {'url' in s && s.title ? <span class="leads-to"> ({s.url})</span> : null}
             </li>
           ))}
         </ul>
@@ -330,18 +332,21 @@ function NewPage({ page, slug }: { page: PageState; slug: string }) {
   const text = page.body ?? ''
   const body = splitFront(text).body
   const read = (text: string) => (
-    <div class="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [] }) }} />
+    <div
+      class="prose"
+      dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { slug, links: [], review: true }) }}
+    />
   )
   return (
     <div class="op-new">
-      {page.title ? <p class="new-title">{page.title}</p> : null}
-      {page.summary ? <p class="muted">{page.summary}</p> : null}
+      {page.title ? <p class="new-title">{inSight(page.title)}</p> : null}
+      {page.summary ? <p class="muted">{inSight(page.summary)}</p> : null}
       <p class="meta">
-        {[T.wiki.types[page.type ?? ''] ?? page.type, (page.tags ?? []).join(', ')]
+        {[T.wiki.types[page.type ?? ''] ?? page.type, inSight((page.tags ?? []).join(', '))]
           .filter(Boolean)
           .join(' · ')}
       </p>
-      <Unseen slug={slug} text={text} shown={body} />
+      <Unseen text={text} shown={body} />
       {body.length > LONG ? (
         <>
           {read(`${body.slice(0, LONG).trimEnd()}…`)}
@@ -477,7 +482,11 @@ function Card({
       ) : o.op.op === 'create' ? (
         <NewPage page={shown} slug={slug} />
       ) : o.before === null && pending ? (
-        <p class="muted">{bornBy !== null ? w.bornBy(bornBy + 1) : w.pageGone}</p>
+        // There is no page yet to compare with, but its text would be written all the same: it is shown whole.
+        <div class="op-diff">
+          <p class="muted">{bornBy !== null ? w.bornBy(bornBy + 1) : w.pageGone}</p>
+          <PageDiff a={{}} b={shown} slug={slug} />
+        </div>
       ) : (
         <div class="op-diff">
           <PageDiff a={o.before ?? {}} b={shown} slug={slug} />
@@ -760,18 +769,22 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is. `a`
   // presses it only with nothing chosen and nothing written; otherwise the keyboard goes where the person
   // meant to go (the chosen ones' button, or the comment), so a second key (Enter) cannot approve it all.
-  const hold = approveKeyHold(choices)
+  const stuck = busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)
+  // With nothing chosen nor written it goes to the button all the same: one key alone approves nothing.
+  const kept = approveKeyHold(choices)
+  const hold = kept ?? (stuck ? null : w.holdEnter)
   const approveAll = (
     <p class="decide-row">
       <Button
         kind={chose ? 'secondary' : 'primary'}
+        id="approve-all"
         data-shortcut="approve"
         data-hold={hold ?? undefined}
-        data-hold-to={hold ? (chose && several ? 'approve-some' : 'proposal-comment') : undefined}
+        data-hold-to={!kept ? 'approve-all' : chose && several ? 'approve-some' : 'proposal-comment'}
         aria-keyshortcuts="a"
         pending={busy === 'all'}
         pendingLabel={w.approving}
-        blocked={busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)}
+        blocked={stuck}
         onClick={() => void decide('all', review)}
       >
         {chose ? w.approveAllIgnoring(pendingOps.length) : w.approveAll}
@@ -931,11 +944,19 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
               </fieldset>
             )
           })}
+          {act ? (
+            // Where the decision comes after the changes, it is one press away however many they are.
+            <p class="decide-jump">
+              <a class="button" href="#decide-title" data-native="">
+                {w.goDecide}
+              </a>
+            </p>
+          ) : null}
         </section>
 
         {act ? (
           <section class="decide" aria-labelledby="decide-title">
-            <h2 id="decide-title" class="section-title">
+            <h2 id="decide-title" class="section-title" tabIndex={-1}>
               {w.decideTitle}
             </h2>
             <TextArea

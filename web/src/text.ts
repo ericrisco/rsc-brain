@@ -2074,7 +2074,7 @@ const english = {
     filters: 'Filter the sessions',
     status: 'Status',
     anyStatus: 'Any status',
-    statuses: { open: 'Open', closed: 'Closed', closed_no_summary: 'Closed without summary' } as Record<
+    statuses: { open: 'Open now', closed: 'Closed', closed_no_summary: 'Closed without summary' } as Record<
       string,
       string
     >,
@@ -2413,7 +2413,7 @@ const english = {
     seenOf: (n: number, total: number) => `${fmt(n)} of ${fmt(total)} seen`,
     openAll: 'Open all',
     foldAll: 'Fold all',
-    partKeys: 'j and k go from part to part; v marks one as seen.',
+    partKeys: 'j and k go from part to part, v marks one as seen, d goes to the decision.',
     decideLabel: 'Decide this change',
     openPage: 'Open the page',
     asRead: 'As it reads',
@@ -2424,7 +2424,7 @@ const english = {
     created: 'new page',
     revisions: (before: number | null, after: number) =>
       before === null ? `created at revision ${after}` : `revision ${before} → ${after}`,
-    needs: (parts: number[]) => `goes with part ${parts.map((p) => p + 1).join(', ')}`,
+    needs: (parts: string[]) => `goes with ${parts.map((p) => `«${p}»`).join(', ')}`,
     purgedDiff:
       'A revision of this part was purged: what it changed in the text, title, summary, tags, sources and links cannot be shown.',
     noDiff: 'Nothing on the page itself changed.',
@@ -2435,6 +2435,8 @@ const english = {
     keeping: 'Keeping…',
     kept: 'Kept. Its pages count as reviewed.',
     keepHint: 'Keep says you looked at it: the pages lose the «Unreviewed» mark.',
+    keepUnseen: (n: number, total: number) => `${fmt(n)} of its ${fmt(total)} parts are not marked as seen.`,
+    undoKept: 'It is kept. Undo puts each page back as it was before this change.',
     keepHintAgent:
       'An agent reviewed it and no person has yet. Keep says you looked at it too, and its pages count as reviewed by a person.',
     byAgentOn: (agent: string, when: string) => `Reviewed by the agent ${agent} on ${when}`,
@@ -2445,8 +2447,7 @@ const english = {
     undoLead: 'Each page goes back exactly as it was before this change. A page it created is retired.',
     undoAll: 'All of it',
     undoSome: 'Only some parts',
-    undoPart: (n: number, address: string) => `Part ${n + 1}: ${address}`,
-    undoNeeds: (parts: number[]) => `Comes with part ${parts.map((p) => p + 1).join(', ')}, which needs it.`,
+    undoNeeds: (parts: string[]) => `Goes too, because it needs ${parts.map((p) => `«${p}»`).join(', ')}.`,
     comment: 'Comment (optional)',
     commentHint: 'It teaches the agent: it becomes a correction for whoever made the change.',
     confirmUndo: 'Undo',
@@ -2574,6 +2575,8 @@ const english = {
     changeN: (n: number) => `Change ${n}`,
     together: 'These go together',
     choose: (n: number) => `Approve change ${n}`,
+    goDecide: 'Go to the decision',
+    holdEnter: 'Press Enter to approve all of it.',
     chooseHint: 'Choose changes to approve part of the proposal; what it needs comes with it.',
     sources: 'Sources',
     openSource: 'Open',

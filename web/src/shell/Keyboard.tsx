@@ -68,8 +68,7 @@ export function Keyboard({
       } else if (id === 'go-proposals' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/proposals`)
       } else if ((id === 'approve' || id === 'return') && signedIn) {
-        // `a` does what «Approve all» does, but only when the person chose nothing and wrote nothing;
-        // otherwise it goes to the button and says why. `r` never sends: it goes to the comment it needs,
+        // `a` goes to «Approve all», which Enter presses, or to what the person chose or wrote, and says why. `r` never sends: it goes to the comment it needs,
         // or to «Return», which Enter presses.
         const b = document.querySelector<HTMLElement>(`main [data-shortcut="${id}"]`)
         if (b) {

@@ -8,7 +8,7 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { resource } from '../../api/resource.ts'
-import { byline, isImplicit, mergeById, sessionLabel, withoutSummaryNote } from '../../lib/journal.ts'
+import { byline, isImplicit, mergeById, sessionWhat, withoutSummaryNote } from '../../lib/journal.ts'
 import { plainText } from '../../lib/markdown.ts'
 import { online } from '../../session.ts'
 import { T } from '../../text.ts'
@@ -73,6 +73,8 @@ export function JournalSession({ slug, id }: { slug: string; id: string }) {
   }
   const first = es.data.value
   const items = first ? mergeById(first.items, more) : []
+  // Named as in the list it was opened from: by the last thing it wrote, when what it was opened as says little.
+  const what = sessionWhat({ ...s, headline: s.headline ?? null })
   const nextPage = next === undefined ? first?.next : next
   const loadMore = async () => {
     if (!nextPage) return
@@ -98,7 +100,7 @@ export function JournalSession({ slug, id }: { slug: string; id: string }) {
         <a href={sessionsBackHref(slug)}>{j.sessionCrumb}</a>
       </nav>
       <div class="title-row start">
-        <h1 class="title">{sessionLabel(s)}</h1>
+        <h1 class="title">{what.title}</h1>
         {/* Open or closed; whether it closed with a summary is said once, under Summary. */}
         <span class={`tag${s.status === 'open' ? ' live' : ''}`}>
           {isImplicit(s) ? j.ongoing : s.status === 'open' ? j.statuses.open : j.statuses.closed}

@@ -11,9 +11,11 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
+import { chosenIn, chosenKey, saveChosen } from '../../lib/chosen.ts'
 import { clip } from '../../lib/clip.ts'
 import { changeTitle, NAMED, opCounts } from '../../lib/parts.ts'
 import { useLive } from '../../live/follow.ts'
+import { me } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dialog } from '../../ui/Dialog.tsx'
@@ -39,6 +41,7 @@ import {
   type UndoAnswer,
   withNeeders,
 } from './data.ts'
+import { partTitle } from './PartCard.tsx'
 
 const w = T.review
 
@@ -249,15 +252,22 @@ function CuratorList({ slug }: { slug: string }) {
   )
   const list = useRef<HTMLUListElement>(null)
   useListKeys(list)
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const account = me().data.value?.account.id ?? ''
+  const key = chosenKey(account, slug, state, since)
+  // Another tab or another time is another list, with its own choice.
+  const [picked, setPicked] = useState({ key, ids: chosenIn(key) })
+  if (picked.key !== key) setPicked({ key, ids: chosenIn(key) })
+  const chosen = picked.key === key ? picked.ids : chosenIn(key)
+  const setChosen = (ids: ReadonlySet<string>) => {
+    saveChosen(key, ids)
+    setPicked({ key, ids })
+  }
   const [asking, setAsking] = useState<Ask | null>(null)
   const [said, setSaid] = useState<string | null>(null)
   const status = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (said) status.current?.focus()
   }, [said])
-  // Another tab or another time is another list: what was chosen in this one does not follow.
-  useEffect(() => setChosen(new Set()), [state, since])
   const label = w.states[state] ?? state
   // What waits for a person can be kept from here; an archived brain only reads.
   const act = isCurator(brain) && (state === 'pending_review' || state === 'kept_by_agent')
@@ -346,7 +356,13 @@ function CuratorList({ slug }: { slug: string }) {
               <div class="tray-acts">
                 {here.length ? (
                   <>
-                    <Button kind="quiet" onClick={() => setChosen(new Set())}>
+                    <Button
+                      kind="quiet"
+                      onClick={() => {
+                        setChosen(new Set())
+                        document.querySelector<HTMLElement>('.tray-all input')?.focus()
+                      }}
+                    >
                       {w.clearChosen}
                     </Button>
                     <Button kind="primary" onClick={() => ask(here)} blocked={blockedNow(false)}>
@@ -379,12 +395,10 @@ function CuratorList({ slug }: { slug: string }) {
                         checked={chosen.has(c.id)}
                         onChange={(e) => {
                           const on = (e.currentTarget as HTMLInputElement).checked
-                          setChosen((x) => {
-                            const n = new Set(x)
-                            if (on) n.add(c.id)
-                            else n.delete(c.id)
-                            return n
-                          })
+                          const n = new Set(chosen)
+                          if (on) n.add(c.id)
+                          else n.delete(c.id)
+                          setChosen(n)
                         }}
                       />
                       <span class="sr-only">{w.choose(title)}</span>
@@ -540,11 +554,18 @@ export function UndoDialog({
                         setChosen((c) => (on ? [...c, p.part] : c.filter((x) => x !== p.part)))
                       }}
                     />
-                    <label for={`undo-part-${p.part}`}>{w.undoPart(p.part, p.address)}</label>
+                    <label for={`undo-part-${p.part}`}>
+                      {partTitle(p)}{' '}
+                      {partTitle(p) === p.address ? null : <span class="meta">{p.address}</span>}
+                    </label>
                   </div>
                   {forced ? (
                     <p class="hint" id={hint}>
-                      {w.undoNeeds(p.dependsOn.filter((d) => going.includes(d)))}
+                      {w.undoNeeds(
+                        parts
+                          .filter((x) => p.dependsOn.includes(x.part) && going.includes(x.part))
+                          .map(partTitle),
+                      )}
                     </p>
                   ) : null}
                 </li>

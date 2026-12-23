@@ -102,7 +102,8 @@
 /* The number, and what can be done with several, stay in sight while the list goes by. */
 .tray-head {
   position: sticky;
-  top: 0;
+  /* The sheet's own padding goes under it: no row shows between it and the edge. */
+  top: calc(-1 * var(--pad));
   z-index: 5;
   display: flex;
   align-items: center;
@@ -224,9 +225,9 @@ p.touched {
 
 .index-fold > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: 36px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -279,6 +280,11 @@ p.touched {
   outline-offset: -2px;
 }
 
+.part-index a[aria-current] {
+  background: var(--raised);
+  font-weight: 600;
+}
+
 .part-index a.seen {
   color: var(--muted);
 }
@@ -325,7 +331,7 @@ p.touched {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 32px;
+  min-height: 36px;
   margin-bottom: var(--space-2);
 }
 
@@ -565,6 +571,7 @@ p.touched {
   }
 
   .tray-head {
+    top: var(--topbar-height);
     flex-wrap: wrap;
     padding: var(--space-2) var(--space-3);
   }
@@ -843,4 +850,85 @@ section + section:has(> .section-title) {
   color: inherit;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* Where a link leads, printed where somebody decides on the text; and a character nobody sees, written out. */
+.leads-to {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.out-of-sight {
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+/* What goes and what comes stand apart, so their signs do not read as part of a figure («−80+90 €»). */
+.diff del + ins {
+  margin-inline-start: 6px;
+}
+
+/* Many parts to choose among: the list scrolls, and the comment and the button stay in sight. */
+.undo-parts {
+  max-height: min(40dvh, 380px);
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+/* One column: the decision comes after the changes, and the way to it stays at the foot of the screen, in the bar where
+   «Review later» decides. */
+.decide-jump {
+  position: sticky;
+  bottom: calc(-1 * var(--pad));
+  z-index: 10;
+  margin: var(--gap) calc(-1 * var(--pad)) 0;
+  padding: var(--space-3) var(--pad);
+  background: var(--surface);
+  border-top: var(--line) solid var(--border);
+}
+
+@media (max-width: 1279px) {
+  .proposal-view {
+    max-width: none;
+  }
+
+  .proposal-view > :not(.proposal-body),
+  .proposal-body > .why,
+  .proposal-body > .changes > :not(.decide-jump) {
+    max-width: 860px;
+  }
+}
+
+.decide .field + .meta,
+.undo-form .undo-parts + .field-label {
+  margin-top: var(--space-3);
+}
+
+.undo-form .hint + .actions,
+.said.ok + .meta {
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 1280px) {
+  .decide-jump {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .decide-jump {
+    bottom: 0;
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .part-card {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
+  }
 }

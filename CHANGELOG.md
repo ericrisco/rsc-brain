@@ -11,10 +11,13 @@ The web, where people decide.
 - **A change of many pages is read part by part.** It opens with what it did («40 new pages · 10 pages edited»), an index
   with how many lines came and went in each part, and the decision always at the foot of the screen. Long parts start
   folded, a new page reads as the page it will be (or as it was written, one click away), and what you looked at is
-  remembered in that browser. `j` and `k` go from part to part and `v` marks one as seen; no key keeps or undoes. A
+  remembered in that browser. `j` and `k` go from part to part, `v` marks one as seen and `d` goes to the decision; no key
+  keeps or undoes. A
   change of 50 pages that filled 71 screens opens in fewer than six.
 - **Nothing is decided unseen.** What the reading of a page does not show (metadata, comments, links nobody uses, the title
   of a link, what follows the language of a block) is told line by line beside it, before a person keeps or approves it.
+  There, links say where they lead and characters nobody sees are written out, as `[U+200B]`. A change to a page the same
+  proposal creates shows its text too.
 - **Several changes are kept at once.** In Review later, choose some, or all that wait, and keep them together after the
   screen says what that means. `POST /v1/brains/:slug/wiki/changes/keep` does it for a curator signed in to the web, up to
   500 at a time; a key never can. A row says how many pages a change created or edited and names three at most.
@@ -30,6 +33,9 @@ The web, where people decide.
   name (`headline` in the API). The sessions of one run go together, and «without summary» is said once and is no warning.
 - **Metadata a tool wrote at the start of a page is not read as its title**: it waits folded under the text. What is
   stored does not change.
+- **What was kept can be undone in the web**, from the change itself; before, only over the API.
+- **Going back returns to where you were**: the same place of the list, with the rows it showed and what you had chosen.
+- In a proposal, `a` goes to «Approve all» and Enter approves; before, that key alone approved it.
 - Home counts everything that waits for you, proposals and changes. A brain that holds pages no longer shows the first
   steps, only a line if no agent is connected. Proposals shows only the states that have any.
 - The list of pages takes `unreviewed=nobody`: those neither a person nor an agent has read.
