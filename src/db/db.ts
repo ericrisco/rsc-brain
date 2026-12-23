@@ -84,7 +84,11 @@ export const busy = (
 const translated = (err: unknown): unknown => {
   const e = err as { code?: string; message?: string; constraint?: string }
   // What it was going to add to a brain (a line of the trail, an entry) waited for that brain to be deleted.
-  if (e?.code === '23503' && e.constraint?.endsWith('_brain_id_fkey')) return brainNotFound()
+  if (e?.code === '23503' && e.constraint?.endsWith('_brain_id_fkey')) {
+    const none = brainNotFound()
+    none.cause = err
+    return none
+  }
   return e?.message === 'timeout exceeded when trying to connect' ||
     e?.code === '55P03' ||
     e?.code === '40P01'

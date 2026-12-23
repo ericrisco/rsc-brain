@@ -142,30 +142,36 @@ export const recallRoutes: Route[] = [
       throw invalid('"limit" must be between 1 and 50.', 'Ask for fewer.')
     // "type" (one) is kept from B1; "types" takes several.
     const types = list(r.query.get('types')) ?? list(r.query.get('type'))
+    const named = brains && brains !== 'all'
     return {
-      body: await inTurn(r, () =>
-        search(
-          ctxOf(r),
-          compact({
-            q: r.query.get('q') ?? '',
-            in: scope as SearchRequest['in'],
-            brains: brains && brains !== 'all' ? (list(brains) as string[]) : undefined,
-            include: include as Include[] | undefined,
-            types,
-            tags: list(r.query.get('tags')),
-            prefix: q(r.query.get('prefix')),
-            from: day(r.query.get('from'), 'from'),
-            ...upTo(day(r.query.get('to'), 'to'), r.query.get('to')),
-            author: q(r.query.get('author')),
-            client: q(r.query.get('client')),
-            session: q(r.query.get('session')),
-            ref: q(r.query.get('ref')),
-            neighbours: flag(r.query.get('neighbours')),
-            limit,
-            offset,
-          }),
-        ),
-      ),
+      body: await inTurn(r, () => {
+        const find = () =>
+          search(
+            ctxOf(r),
+            compact({
+              q: r.query.get('q') ?? '',
+              in: scope as SearchRequest['in'],
+              brains: named ? (list(brains) as string[]) : undefined,
+              include: include as Include[] | undefined,
+              types,
+              tags: list(r.query.get('tags')),
+              prefix: q(r.query.get('prefix')),
+              from: day(r.query.get('from'), 'from'),
+              ...upTo(day(r.query.get('to'), 'to'), r.query.get('to')),
+              author: q(r.query.get('author')),
+              client: q(r.query.get('client')),
+              session: q(r.query.get('session')),
+              ref: q(r.query.get('ref')),
+              neighbours: flag(r.query.get('neighbours')),
+              limit,
+              offset,
+            }),
+          )
+        // One of all the caller's brains was deleted meanwhile, and nobody named it: the others are searched.
+        return named
+          ? find()
+          : find().catch((err) => (err?.code === 'brain_not_found' ? find() : Promise.reject(err)))
+      }),
     }
   }),
   route('GET /v1/brains/:slug/trail', async (r) => {

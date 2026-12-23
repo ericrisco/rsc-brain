@@ -92,16 +92,18 @@ describe('deleting a brain', { skip: skipPg }, () => {
     })
     assert.equal(made.status, 201, made.text)
     const reads: Array<ReturnType<World['call']>> = []
+    let all: ReturnType<World['call']> | undefined
     await w.db.tx(async (db) => {
       await db.query("DELETE FROM brains WHERE slug = 'soon'")
       reads.push(w.call(boss.key, 'GET', '/v1/brains/soon/pages/p/a'))
+      all = w.call(boss.key, 'GET', '/v1/search?q=t')
       const end = Date.now() + 5000
       const waiting = async () => {
         await db.query('SELECT pg_stat_clear_snapshot()')
-        const [r] = await db.query(
+        const rows = await db.query(
           "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
         )
-        return r !== undefined
+        return rows.length === 2
       }
       while (!(await waiting()) && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
       assert.ok(await waiting())
@@ -110,5 +112,10 @@ describe('deleting a brain', { skip: skipPg }, () => {
       assert.equal(r.status, 404, r.text)
       assert.equal(r.body.error?.code, 'brain_not_found')
     }
+    // Who named no brain searches those that are left.
+    const found = await all
+    assert.equal(found?.status, 200, found?.text)
+    const items = found?.body.items as { brain: string }[]
+    assert.ok(items.length > 0 && items.every((x) => x.brain === 'stays'))
   })
 })
