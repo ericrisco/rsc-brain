@@ -135,7 +135,7 @@ test('states are told apart: waiting, done, wants a look, off (6)', async ({ pag
     .evaluateAll((els) =>
       Object.fromEntries(els.map((e) => [e.textContent, e.className.replace('tag', '').trim()])),
     )
-  expect(kinds.Open).toBe('live')
+  expect(kinds['Open now']).toBe('live')
   // A closed one is the ordinary case, its summary under it; «without summary» is told, not warned about.
   expect(kinds.Closed).toBeUndefined()
   if ('Closed without summary' in kinds) expect(kinds['Closed without summary']).toBe('')

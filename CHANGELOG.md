@@ -36,6 +36,7 @@ The web, where people decide.
 - **What was kept can be undone in the web**, from the change itself; before, only over the API.
 - **Going back returns to where you were**: the same place of the list, with the rows it showed and what you had chosen.
 - In a proposal, `a` goes to «Approve all» and Enter approves; before, that key alone approved it.
+- Enter right after a pause while typing in Search no longer sends the same words twice.
 - Home counts everything that waits for you, proposals and changes. A brain that holds pages no longer shows the first
   steps, only a line if no agent is connected. Proposals shows only the states that have any.
 - The list of pages takes `unreviewed=nobody`: those neither a person nor an agent has read.

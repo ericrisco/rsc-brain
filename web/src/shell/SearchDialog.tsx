@@ -84,12 +84,15 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
   // Each request is numbered: only the answer to the latest lands.
   const seq = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // The words the typing pause has sent on its own: Enter on them is that same search, not another.
+  const sentByPause = useRef<string | null>(null)
   const open = searchOpen.value
   const here = brain?.slug ?? null
 
   const clear = () => {
     seq.current += 1
     shown.current = null
+    sentByPause.current = null
     clearTimeout(timer.current)
     setHits(null)
     setNext(null)
@@ -181,7 +184,11 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
     setPending(false)
     setError(null)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => run(value), TYPING_PAUSE)
+    sentByPause.current = null
+    timer.current = setTimeout(() => {
+      run(value)
+      sentByPause.current = value.trim()
+    }, TYPING_PAUSE)
   }
 
   // More results of the search on screen.
@@ -244,7 +251,9 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
               class="form"
               onSubmit={(e) => {
                 e.preventDefault()
-                run()
+                const again = !error && sentByPause.current === q.trim()
+                sentByPause.current = null
+                if (!again) run()
               }}
             >
               <div class="field">
