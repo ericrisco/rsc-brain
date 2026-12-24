@@ -521,8 +521,9 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   the undo is refused whole (`409 undo_conflict`, with what differs and who wrote last) and nothing changes. `overwrite`
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
-  in the history. A key does not undo over a page that a person protected or corrected and somebody wrote again since
-  (`403 undo_needs_person`): a curator does it in the web. A comment becomes a correction for whoever made the change.
+  in the history. A key does not undo a page that a person's correction points at, nor over later changes to a protected
+  page (`403 undo_needs_person`, and nothing changes): a curator does it in the web. The log offers it no such undo
+  (`undoable`). A comment becomes a correction for whoever made the change.
 - **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
   run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
   body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type, tags, status, sources,

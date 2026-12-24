@@ -11,11 +11,11 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
-import { vigentEntry } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
+import { guardedAmong } from './corrected.ts'
 import { mentionsOf, type Op, type Problem, readOp, shareWords, titleWords, WIKI_LIMITS } from './model.ts'
 import { getPage, type WikiPage } from './pages.ts'
 import {
@@ -457,35 +457,10 @@ export function readPackage(ctx: Ctx, input: ProposalInput, what = 'A proposal')
   return { title, reason, collected, agent, ops, problems }
 }
 
-// Which of these pages a person protected, and which a person's live correction points at.
-export async function guardedAmong(
-  ctx: Ctx,
-  ids: string[],
-): Promise<{ protectedPages: Set<string>; correctedPages: Set<string> }> {
-  const flags =
-    ids.length === 0
-      ? []
-      : await ctx.db.query<{ id: string; protected: boolean; corrected: boolean }>(
-          `SELECT p.id, p.protected,
-                  (EXISTS (SELECT 1 FROM page_addresses a JOIN entries e
-                              ON e.brain_id = a.brain_id AND e.refs @> ARRAY['page:' || a.address]
-                            WHERE a.page_id = p.id AND e.type = 'correction' AND ${vigentEntry('e', '$2::timestamptz')})
-                   OR EXISTS (SELECT 1 FROM page_sources ps JOIN entries e ON e.id = ps.entry_id
-                               WHERE ps.page_id = p.id AND e.type = 'correction' AND ${vigentEntry('e', '$2::timestamptz')}))
-                  AS corrected
-             FROM pages p WHERE p.id = ANY($1)`,
-          [ids, ctx.clock()],
-        )
-  return {
-    protectedPages: new Set(flags.filter((f) => f.protected).map((f) => f.id)),
-    correctedPages: new Set(flags.filter((f) => f.corrected).map((f) => f.id)),
-  }
-}
-
 // The facts classify() needs (plan §2.1, §2.2), read under the wiki's lock: whether this caller may write
 // protected pages, which pages the parts name (any address they had) and their revisions, which of those — and
-// of the pages linking into a page a merge takes in — are protected, and which a person's correction points at: a live
-// correction names the page in its refs ("page:<address>", by any address of the page) or is a source of the page.
+// of the pages linking into a page a merge takes in — are protected, and which a person's correction points at
+// (corrected.ts).
 export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Facts> {
   const db = ctx.db
   const known = await knownAddresses(db, brainId, ops)
@@ -511,7 +486,7 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
       ...[...linksInto.values()].flat().map((p) => p.pageId),
     ]),
   ]
-  const { protectedPages, correctedPages } = await guardedAmong(ctx, ids)
+  const { protectedPages, correctedPages } = await guardedAmong(ctx, brainId, ids)
   return {
     canWrite: personInWeb(ctx) || (await hasPermission(db, brainId, ctx.who.credential, true)),
     protectedPages,

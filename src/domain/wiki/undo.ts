@@ -5,8 +5,10 @@
 //   - By parts, dependencies hold: a part another part that stays needs is not undone alone (400 missing_dependencies).
 //   - A page written again since is a conflict (409 undo_conflict): a person resends with «overwrite» for those pages;
 //     what came after stays in the history (CA-A10).
-//     A key does not, over a page a person protected or corrected: a person does it (403 undo_needs_person; spec
+//     A key does not, over a page a person protected: a person does it (403 undo_needs_person; spec
 //     rsc-brain-trust-valid-keys, A2).
+//   - A key undoes nothing of a page a person's correction points at, changed since or not: the undo is refused whole (403
+//     undo_needs_person), as any other text of a key over a correction waits (A1).
 //   - A revision before that was purged cannot be put back: the undo is refused whole (409 undo_purged), never split.
 //   - An address another page took since is a conflict too, which «overwrite» does not force: it stays with that page.
 //   - Parts of the proposal still waiting that need an undone part are discarded with it ("discarded").
@@ -30,8 +32,8 @@ import {
   UNDONE,
   viewOfChange,
 } from './changes.ts'
+import { guardedInUndo } from './corrected.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
-import { guardedAmong } from './proposals.ts'
 import { dependencies } from './review.ts'
 import { inTurn } from './turn.ts'
 
@@ -249,14 +251,16 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         (await db.one<{ address: string }>('SELECT address FROM pages WHERE id = $1', [pageId]))?.address ??
           pageId,
       )
-    // For a key: the pages written again since that only a person undoes over, and why.
-    const { protectedPages, correctedPages } = byKey
-      ? await guardedAmong(
-          c,
-          todo.map((p) => p.pageId),
-        )
-      : { protectedPages: new Set<string>(), correctedPages: new Set<string>() }
-    const guarded: { address: string; reason: 'protected' | 'correction' }[] = []
+    // For a key: the pages only a person undoes, and why: those corrected, and those protected that changed since.
+    const { protectedPages, correctedPages } = await guardedInUndo(
+      c,
+      brain.id,
+      todo.map((p) => ({
+        pageId: p.pageId,
+        addressesBefore: ((rows.get(p.part) as Row).addresses_before as string[]) ?? [],
+      })),
+    )
+    const guarded: { address: string; reason: 'protected' | 'correction'; changed: boolean }[] = []
     let refused = false
     const conflicts: Diff[] = []
     const overwritten: OverwrittenKept[] = []
@@ -331,9 +335,13 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
       const address = now?.address ?? p.address
       const forced = overwrite.has(p.address) || overwrite.has(address)
       incoming.set(p.pageId, !forced)
+      if (correctedPages.has(p.pageId)) {
+        guarded.push({ address, reason: 'correction', changed: differs.length > 0 })
+        refused = true
+      }
       if (!differs.length) continue
-      if (protectedPages.has(p.pageId) || correctedPages.has(p.pageId)) {
-        guarded.push({ address, reason: protectedPages.has(p.pageId) ? 'protected' : 'correction' })
+      if (protectedPages.has(p.pageId) && !correctedPages.has(p.pageId)) {
+        guarded.push({ address, reason: 'protected', changed: true })
         if (forced) refused = true
       }
       const later = await db.query<{ revision: number; author_id: string }>(
@@ -369,12 +377,12 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         `${guarded
           .map(
             (g) =>
-              `A person ${g.reason === 'protected' ? 'protected' : 'corrected'} the page "${g.address}", which changed again after this change.`,
+              `A person ${g.reason === 'protected' ? 'protected' : 'corrected'} the page "${g.address}"${g.changed ? ', which changed again after this change' : ''}.`,
           )
           .join(' ')} A key does not undo over it. Nothing was undone.`,
         personDoes,
       )
-      err.extra = { pages: guarded }
+      err.extra = { pages: guarded.map(({ address, reason }) => ({ address, reason })) }
       throw err
     }
     if (conflicts.length || taken.length) {
@@ -404,7 +412,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         taken.length
           ? 'An address another page took stays with it: move or retire that page first, by hand, then undo again.'
           : guarded.length
-            ? `A person protected or corrected ${guarded.map((g) => `"${g.address}"`).join(', ')}: a key does not undo over that. ${personDoes}`
+            ? `A person protected ${guarded.map((g) => `"${g.address}"`).join(', ')}: a key does not undo over that. ${personDoes}`
             : 'Look at what came after. To undo a page anyway, send again with "overwrite": the addresses of those pages. Only each page\'s own text, status, addresses and links out go back; links into it from other pages stay as they are. What came after stays in the history.',
       )
       err.extra = { pages: conflicts, ...(taken.length ? { addresses: taken } : {}) }

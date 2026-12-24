@@ -429,9 +429,10 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
         assert.match(String(r.body.error?.message), new RegExp(`${name}.*Nothing was undone\\.$`))
         assert.match(String(r.body.error?.howToProceed), /curator.*in the web/)
         assert.equal(await body(a), 'By Cora.')
-        // Without «overwrite» it is the conflict it was, which does not send the key to try it.
+        // Without «overwrite», over a correction it is the same refusal; on a protected page, the conflict it was, which
+        // does not send the key to try it.
         const plain = await undoIt(undo, {})
-        assert.equal(plain.body.error?.code, 'undo_conflict')
+        assert.equal(plain.body.error?.code, name === 'corrected' ? 'undo_needs_person' : 'undo_conflict')
         assert.doesNotMatch(String(plain.body.error?.howToProceed), /send again with "overwrite"/)
         assert.match(String(plain.body.error?.howToProceed), /curator.*in the web/)
         const person = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, { overwrite: [a] })
@@ -453,7 +454,7 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       assert.equal(await body(a), 'One.')
     })
 
-    it('a page nobody protected nor corrected is still written over; and so is an exact undo on one that is', async () => {
+    it('a page nobody protected nor corrected is still written over; an exact undo on a protected one stays allowed', async () => {
       const { a, undo } = await over()
       assert.equal((await undoIt(undo, { overwrite: [a] })).status, 200)
       assert.equal(await body(a), 'One.')
@@ -461,8 +462,105 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       await propose(cole.key, [create(c, { body: 'One.' })])
       const last = await propose(cole.key, [edit(c, 1, 'Two.')])
       await protect(c)
-      assert.equal((await undoIt(String(last.undo), { overwrite: [c] })).status, 200)
+      assert.equal(await offered(String(last.undo)), true)
+      assert.equal((await undoIt(String(last.undo), {})).status, 200)
       assert.equal(await body(c), 'One.')
+    })
+
+    // What the log offers to the key, and to a curator in the web.
+    const offered = async (id: string, web = false) => {
+      const path = '/v1/brains/ok/wiki/log?limit=200'
+      const r = web ? await w.callWeb(coraWeb, 'GET', path) : await w.call(writer, 'GET', path)
+      const l = (r.body.items as Line[]).find((x) => x.change === id && x.kind !== 'undo')
+      return (l ?? (r.body.items as Line[]).find((x) => x.change === id))?.undoable
+    }
+    const refused = async (id: string, address: string, input: Json = {}) => {
+      const wiki = async () =>
+        JSON.stringify([
+          await w.db.query('SELECT id, address, status, revision, body FROM pages ORDER BY id'),
+          await w.db.one('SELECT count(*)::int AS n FROM wiki_log'),
+        ])
+      const before = await wiki()
+      const r = await undoIt(id, input)
+      assert.equal(r.status, 403, r.text)
+      assert.equal(r.body.error?.code, 'undo_needs_person')
+      assert.deepEqual((r.body.error as unknown as { pages: Json[] }).pages, [
+        { address, reason: 'correction' },
+      ])
+      assert.equal(await wiki(), before)
+      return String(r.body.error?.message)
+    }
+
+    it('corrected since, and nothing else changed: refused too, without «overwrite», and not offered', async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a, { body: 'One.' })])
+      const undo = String((await propose(cole.key, [edit(a, 1, 'Two.')])).undo)
+      assert.equal(await offered(undo), true)
+      await correct(a)
+      const said = await refused(undo, a)
+      assert.equal(
+        said,
+        `A person corrected the page "${a}". A key does not undo over it. Nothing was undone.`,
+      )
+      await refused(undo, a, { overwrite: [a] })
+      assert.deepEqual([await offered(undo), await offered(undo, true)], [false, true])
+      // As going back to the revision is held.
+      const back = await w.call(writer, 'POST', '/v1/brains/ok/wiki/write', {
+        title: 'Back',
+        ops: [{ op: 'revert', address: a, toRevision: 1, reason: 'R.' }],
+      })
+      assert.equal((back.body.held as Json[])[0]?.reason, 'correction')
+      const person = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
+      assert.equal(person.status, 200, person.text)
+      assert.equal(await body(a), 'One.')
+    })
+
+    it('the creation of a corrected page is not undone by a key, nor one part of several', async () => {
+      const [a, b] = [fresh(), fresh()]
+      const undo = String((await propose(cole.key, [create(a), create(b)])).undo)
+      await correct(b)
+      await refused(undo, b)
+      await refused(undo, b, { parts: [1] })
+      assert.equal((await undoIt(undo, { parts: [0] })).status, 200)
+    })
+
+    it('undoing its own undo does not bring a page back to an address a person corrected', async () => {
+      const a = fresh()
+      const made = String((await propose(cole.key, [create(a, { body: 'One.' })])).undo)
+      w.advance(1000)
+      assert.equal((await undoIt(made, {})).status, 200)
+      const again = (await get('/v1/brains/ok/wiki/changes?limit=1', writer)).items as Change[]
+      const id = String(again[0]?.id)
+      assert.notEqual(id, made)
+      assert.equal(await offered(id), true)
+      // A live correction that names the address, which no page has now.
+      await w.db.query(
+        `INSERT INTO entries (id, brain_id, session_id, author_id, credential_id, type, title, content, refs, norm_hash, created_at, updated_at)
+         SELECT 'ent_00000000beef', brain_id, session_id, author_id, credential_id, 'correction', 'No', 'One is wrong.', $1, 'x', created_at, updated_at
+           FROM entries WHERE id = $2`,
+        [[`page:${a}`], source],
+      )
+      await refused(id, a)
+      assert.equal(await offered(id), false)
+      await w.db.query("DELETE FROM entries WHERE id = 'ent_00000000beef'")
+      assert.equal((await undoIt(id, {})).status, 200)
+      assert.equal(await body(a), 'One.')
+    })
+
+    it('a correction stays with its page when a person takes back the move that gave it that address', async () => {
+      const [a, b] = [fresh(), fresh()]
+      await propose(cole.key, [create(a, { body: 'One.' })])
+      const moved = String((await propose(cole.key, [{ op: 'move', address: a, to: b, reason: 'R.' }])).undo)
+      const undo = String((await propose(cole.key, [edit(b, 2, 'Two.')])).undo)
+      assert.equal((await undoIt(undo, {})).status, 200)
+      w.advance(1000)
+      await correct(b)
+      w.advance(1000)
+      const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${moved}/undo`, { overwrite: [b] })
+      assert.equal(r.status, 200, r.text)
+      const page = await w.db.one('SELECT revision FROM pages WHERE address = $1', [a])
+      const p = await propose(cole.key, [edit(a, Number(page?.revision), 'As before.')])
+      assert.deepEqual((p.held as Array<{ reason: string }>)[0]?.reason, 'correction')
     })
   })
 

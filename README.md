@@ -89,7 +89,7 @@ time. Only what was seen can be approved: the review carries a fingerprint.
 what. What agents write with a valid key is accepted: it waits for nobody and marks nothing. When one is wrong, a curator
 undoes it from the log, whole or in parts, and a comment teaches the agent. A key a curator trusts can write to
 protected pages, decide what waits and undo too, over MCP or the API. Two limits stay: what it writes against a person's
-correction waits, and it does not undo over what was written later on a page a person protected or corrected.
+correction waits, and it does not undo a page a person corrected, nor over what was written later on a protected one.
 
 **Memory that fades.** Steps, attempts and notes leave search and context after some days without use; decisions,
 facts, preferences and corrections stay. Each brain sets the days by type. Using an entry starts its days again.

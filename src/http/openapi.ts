@@ -1162,7 +1162,9 @@ const HAND: Record<string, Op> = {
               'The change it wrote, or the one it undid (chg_…). Null when there is none, and for who may not read the changes.',
             ),
           ),
-          undoable: b('You can undo that change from this line (POST /v1/wiki/changes/{id}/undo).'),
+          undoable: b(
+            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it.',
+          ),
         }),
       ),
       next: NEXT,
@@ -2578,14 +2580,14 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/wiki/changes/{id}/undo': {
     summary:
-      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key sends "overwrite" for a page a person protected or corrected ("pages" says which): a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
+      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
     body: obj(
       {
         parts: list(n('Part number.'), 'Undo only these parts.'),
         comment: s('Why; it becomes a correction for whoever made the change.'),
         overwrite: list(
           s('Address.'),
-          'Pages written again since, to undo over. Not with a key when a person protected or corrected the page.',
+          'Pages written again since, to undo over. Not with a key when a person protected the page.',
         ),
         requestKey: s('Any unique text: a retry with it returns the same answer.'),
       },

@@ -654,7 +654,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_undo',
     title: 'Undo a change',
     description:
-      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. Over a page a person protected or corrected, a person does it (undo_needs_person). Undoing twice answers alreadyUndone.',
+      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. A page a person\'s correction points at, and later changes to a protected one, only a person undoes (undo_needs_person). Undoing twice answers alreadyUndone.',
     inputSchema: obj(
       {
         id: str('The change id (chg_…).'),
@@ -667,8 +667,7 @@ export const TOOLS: Tool[] = [
         overwrite: {
           type: 'array',
           items: { type: 'string' },
-          description:
-            'Addresses of pages written again since, to undo over; not those a person protected or corrected.',
+          description: 'Addresses of pages written again since, to undo over; not those a person protected.',
         },
         requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
       },

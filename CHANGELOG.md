@@ -13,8 +13,8 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
 - **A key that writes to the wiki directly waits too when it goes against a person's correction.** Before, `brain_write`
   wrote over it without a word. Now that part waits for a person, the answer says why, and the rest is written. Such a key
   still writes to protected pages, and decides what waits.
-- **A key no longer undoes over a page a person protected or corrected** once somebody has written it again. A curator does
-  it in the web.
+- **A key no longer undoes a page a person corrected**, nor writes over later changes to a protected page. A curator does it
+  in the web.
 - **Pages no longer say «Unreviewed» or «Reviewed by an agent»**, and the wiki, the graph and the search lose those filters
   and marks. Search no longer puts a page lower because nobody had looked at it.
 - **Undo is in the log of the wiki.** Each line a curator can undo has «Undo». It opens the change, with every part before
@@ -40,8 +40,8 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
   - `POST /v1/brains/{slug}/wiki/write` and `brain_write` answer three more fields: `held` (what waits, with why),
     `proposalId` (the proposal that keeps it) and `message`. They are empty or null when everything was written. When all of
     it waits, `applied` is `false` and `logId` and `undo` are null: check `applied`.
-  - `POST /v1/wiki/changes/{id}/undo` and `brain_undo` answer `403 undo_needs_person` to a key that sends `overwrite` for a
-    page a person protected or corrected.
+  - `POST /v1/wiki/changes/{id}/undo` and `brain_undo` answer `403 undo_needs_person` to a key when a person's correction
+    points at a page of the change, or when it sends `overwrite` for a protected page. `undoable` in the log says the same.
   - The filter `unreviewed` of `GET /v1/brains/{slug}/wiki/pages` is a `400`.
   - In the answers, `unreviewed`, `reviewedByAgent` (false), `stats.pendingReview`, `awaitingReview` (0) and `writeMode`
     (`auto`) stay for older clients. `writeMode: "ask_first"` is a `400` that says what to do instead.

@@ -3,10 +3,11 @@
 // never fall behind. Any member of the brain reads all of it.
 import { AppError, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, inBrain } from '../context.ts'
+import { type Ctx, inBrain, personInWeb } from '../context.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { mayWithChanges } from './changes.ts'
+import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
 import { isAddress, type LinkKind, type PageStatus, type PageType, type Source } from './model.ts'
 
@@ -480,13 +481,32 @@ export type LogLine = {
   // A maintenance pass (spec v0.6 «Limpieza diaria»).
   maintenance: boolean
   // The change it wrote, or the one it undid, for who may read the changes; and whether whoever asks can undo it now: it
-  // is this line's own, something of it is still applied, and its text before was not purged.
+  // is this line's own, something of it is still applied, and its text before was not purged. For a key, no page it still
+  // applies to is one a person's correction points at: that undo is refused (undo.ts).
   change: string | null
   undoable: boolean
 }
 
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
+
+// The changes of these lines that a key does not undo, because of a person's correction. None for a person in the web.
+async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
+  const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
+  if (ids.length === 0 || personInWeb(ctx)) return new Set()
+  const parts = (
+    await ctx.db.query(
+      `SELECT change_id, page_id, addresses_before FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
+      [ids],
+    )
+  ).map((r) => ({
+    change: String(r.change_id),
+    pageId: String(r.page_id),
+    addressesBefore: (r.addresses_before as string[]) ?? [],
+  }))
+  const { correctedPages } = await guardedInUndo(ctx, brainId, parts)
+  return new Set(parts.filter((p) => correctedPages.has(p.pageId)).map((p) => p.change))
+}
 
 // The log, newest first; by kind of change and by a page it touched, when asked.
 export async function wikiLog(
@@ -519,6 +539,7 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
   return {
     items: page.map((r) => ({
       id: String(r.id),
@@ -533,7 +554,7 @@ export async function wikiLog(
       keyName: r.key_name == null ? null : String(r.key_name),
       maintenance: Boolean(r.maintenance),
       change: may.read && r.change_id != null ? String(r.change_id) : null,
-      undoable: may.undo && r.undoable === true,
+      undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
     })),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
