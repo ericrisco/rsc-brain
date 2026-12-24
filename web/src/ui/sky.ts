@@ -1,8 +1,10 @@
 // Paints the portraits of the first screen on their canvases (spec home-brains; lib/portrait.ts says where everything
-// is). One clock for all of them: only those in view are painted, and never more in a frame than a frame has time for.
+// is, lib/pace.ts how often). One clock for all of them: only those in view are painted, and never more in a frame than
+// a frame has time for.
 // A portrait turns slowly to one side and back; points of light travel its threads, the more the brain is used the more
 // of them; the pointer stops the turn and moves the eye a little. New data moves what is there to its new place. With
 // reduced motion each change is painted once, at its end.
+import { due, next, type Pace, START } from '../lib/pace.ts'
 import {
   type Fit,
   fitOf,
@@ -57,41 +59,21 @@ function lightsFor(look: Look): Lights {
 const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
 const painters = new Set<Sky>()
 let asked = 0
-let turn = 0
-// How it copes on this computer: where frames keep coming late (one with no graphics card), it paints every other
-// frame, and then with fewer pixels, so that the page still answers and scrolls.
-const LATE_MS = 23
-let eased = 0
-let beat = 0
-let before = 0
-let gap = 16
-function cope(now: number): boolean {
-  const since = now - before
-  before = now
-  // After a rest, or in a tab out of sight, a gap says nothing.
-  if (since < 200) gap += (since - gap) * 0.03
-  if (gap > LATE_MS && eased < 2) {
-    eased++
-    gap = 16
-    if (eased === 2) for (const p of painters) p.measure()
-  }
-  beat++
-  return eased === 0 || beat % 2 === 0
-}
+let pace: Pace = START
 function tick(now: number) {
   asked = 0
-  if (!cope(now)) return ask()
-  const list = [...painters].filter((p) => p.wants())
+  const was = pace.level
+  pace = next(pace, now)
+  // With fewer pixels, or with all of them again.
+  if ((was === 2) !== (pace.level === 2)) for (const p of painters) p.measure()
+  // The one painted longest ago goes first: where a frame has no time for all, the next one goes on.
+  const list = [...painters].filter((p) => p.wants() && p.due(now)).sort((a, b) => a.last - b.last)
   const from = performance.now()
-  // Where the last frame had no time left, this one goes on.
-  for (let i = 0; i < list.length; i++) {
-    ;(list[(turn + i) % list.length] as Sky).paint(now)
-    if (performance.now() - from > BUDGET_MS && i < list.length - 1) {
-      turn = (turn + i + 1) % list.length
-      break
-    }
+  for (const p of list) {
+    p.paint(now)
+    if (performance.now() - from > BUDGET_MS) break
   }
-  if (list.some((p) => p.wants())) ask()
+  if ([...painters].some((p) => p.wants())) ask()
 }
 function ask() {
   if (!asked) asked = requestAnimationFrame(tick)
@@ -121,7 +103,8 @@ export class Sky {
   private px = 1
   private inView = true
   private dirty = true
-  private last = 0
+  // When it was last painted.
+  last = 0
   // The turn, as time gone by; it slows to a stop while the pointer is on it.
   private phase = 0
   private pace = 1
@@ -217,6 +200,17 @@ export class Sky {
     return this.inView && this.width > 0 && this.shown !== null && (this.dirty || !this.still)
   }
 
+  // While it opens, moves to its new place or is pointed at it takes every frame; when it only turns, half of them.
+  due(now: number): boolean {
+    const lively =
+      this.dirty ||
+      this.held ||
+      this.eye.zoom > 0.01 ||
+      now - this.opened < OPEN_MS ||
+      now - this.since < MOVE_MS
+    return due(this.last, now, pace.level, lively)
+  }
+
   private get still(): boolean {
     return reduce?.matches === true
   }
@@ -228,7 +222,7 @@ export class Sky {
   measure(): void {
     const w = this.canvas.clientWidth
     const h = this.canvas.clientHeight
-    const px = eased === 2 ? 1 : Math.min(2, window.devicePixelRatio || 1)
+    const px = pace.level === 2 ? 1 : Math.min(2, window.devicePixelRatio || 1)
     if (w === this.width && h === this.height && px === this.px) return
     this.width = w
     this.height = h
