@@ -41,6 +41,8 @@ export async function emit(
     query?: string | null
     // What a search returned: kept only so a purge can find it, never sent.
     resultIds?: string[]
+    // When it happened, for who writes it down elsewhere too (the log of the wiki): both carry the same instant.
+    at?: Date
   },
 ): Promise<void> {
   await db.query(
@@ -49,7 +51,7 @@ export async function emit(
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       e.brainId,
-      ctx.clock(),
+      e.at ?? ctx.clock(),
       e.kind,
       ctx.who?.accountId ?? null,
       ctx.who?.credential.id ?? null,
@@ -205,6 +207,60 @@ export async function eventsOfBrain(
     [brainId, after, upTo, since, limit],
   )
   return rows.map(rowOf)
+}
+
+// What was done, for the kinds of event that say it in their label (wiki/labels.ts, decide.ts, curation.ts): two edits
+// are the same action, an edit and a purge are not.
+const ACTION = `CASE n.kind
+  WHEN 'proposal.decided' THEN split_part(n.label, ' ', 1)
+  WHEN 'entry.changed' THEN CASE WHEN n.label IN ('forgotten', 'recovered') THEN n.label
+                                 WHEN n.label ~ '^[a-z_-]+ [(][a-z_ ]+[)]$' THEN 'related' ELSE 'edited' END
+  WHEN 'wiki.changed' THEN CASE WHEN n.label = 'purge' THEN 'purge'
+                                WHEN n.label ~ '^(Partly undone|Undone): ' THEN 'undone'
+                                ELSE coalesce(substring(n.label FROM
+                                  '^(Direct status → [a-z]+|Direct [a-z]+|Back to revision [0-9]+|Marked debate|Unmarked debate): '),
+                                  substring(n.label FROM '^(Written directly|Kept) by '), 'applied') END
+  END`
+
+// The newest changes of several brains, newest first, each run of the same in a brain (who, with what, for whom, what
+// was done) as its newest event with how many. What was looked at and the opening of a session are left out. `each`
+// events of a brain are looked at: where there are more, nothing older than those is told of any brain, since it could
+// not be known to be the newest.
+export async function newestChanges(
+  db: Db,
+  brainIds: string[],
+  since: Date,
+  o: { each: number; lines: number },
+): Promise<{ e: EventRow; times: number }[]> {
+  const rows = await db.query(
+    `WITH near AS (
+        SELECT x.* FROM unnest($1::text[]) AS b(id) CROSS JOIN LATERAL (
+          SELECT n.id, n.brain_id, n.at, n.credential_id,
+                 jsonb_build_array(n.kind, n.account_id, n.client, ${ACTION}) AS same
+            FROM events n WHERE n.brain_id = b.id AND n.at >= $2 AND n.kind <> ALL($3::text[])
+           ORDER BY n.at DESC, n.id DESC LIMIT $4) x),
+      told AS (
+        SELECT n.id, n.brain_id, n.at, n.same || jsonb_build_array(c.on_behalf_id) AS same
+          FROM near n LEFT JOIN credentials c ON c.id = n.credential_id),
+      marked AS (
+        SELECT *, same IS DISTINCT FROM lag(same) OVER (PARTITION BY brain_id ORDER BY at DESC, id DESC) AS first
+          FROM told),
+      runs AS (
+        SELECT *, count(*) FILTER (WHERE first) OVER (PARTITION BY brain_id ORDER BY at DESC, id DESC) AS run
+          FROM marked),
+      lines AS (
+        SELECT max(id) FILTER (WHERE first) AS id, max(at) AS at, count(*) AS times FROM runs GROUP BY brain_id, run),
+      known AS (
+        SELECT max(oldest) AS since FROM (
+          SELECT min(at) AS oldest FROM near GROUP BY brain_id HAVING count(*) = $4) f),
+      newest AS (
+        SELECT l.id, l.times FROM lines l, known k WHERE k.since IS NULL OR l.at >= k.since
+         ORDER BY l.at DESC, l.id DESC LIMIT $5)
+     SELECT v.*, w.times FROM newest w JOIN (${SELECT} WHERE e.id IN (SELECT id FROM newest)) v ON v.id = w.id
+      ORDER BY v.at DESC, v.id DESC`,
+    [brainIds, since, [...LOOKS, 'session.opened'], o.each, o.lines],
+  )
+  return rows.map((r) => ({ e: rowOf(r), times: Number(r.times) }))
 }
 
 // Whether this viewer missed an event of the brain numbered after `after` that is older than `since`:

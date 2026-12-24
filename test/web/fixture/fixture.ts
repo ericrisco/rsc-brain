@@ -29,6 +29,7 @@ import {
 import { chartsOf } from './charts.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
+import { homeData } from './home.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
 import { areasOf, type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
@@ -57,6 +58,7 @@ export const RESET_TOKEN = 'rst_fixture_good_token_0001'
 
 export type Screen =
   | 'home'
+  | 'portraits'
   | 'brain'
   | 'search'
   | 'invite'
@@ -1044,6 +1046,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           : b,
       )
       return { status: 200, body: { brains: counted } }
+    },
+  },
+  // Its state is the list's: the same brains, or none.
+  'GET /v1/home': {
+    screen: 'portraits',
+    run: ({ s, who }) => {
+      const st = s.states.get('home')
+      const mine = st === 'empty' ? [] : [...brainsOf(s, who), ...(st === 'much-data' ? MANY : [])]
+      return { status: 200, body: homeData(mine) }
     },
   },
   'POST /v1/brains': {
@@ -3244,6 +3255,7 @@ const PRIVATE = new Set([
   'GET /v1/connect',
   'GET /v1/me',
   'GET /v1/brains',
+  'GET /v1/home',
   'POST /v1/brains',
   'GET /v1/brains/{slug}',
   'GET /v1/brains/{slug}/overview',

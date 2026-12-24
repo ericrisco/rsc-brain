@@ -1621,6 +1621,63 @@ const HAND: Record<string, Op> = {
     reply: obj({ signedOut: n('How many sessions ended.') }),
   },
   'GET /v1/brains': { summary: 'The brains this key can use.', reply: obj({ brains: list(BRAIN_ROLE) }) },
+  'GET /v1/home': {
+    summary:
+      'What the first screen draws: of each brain of this key, its largest areas, the links between them and its use in the last 7 days; and the latest changes in all of them. Only a curator gets what other keys did.',
+    query: { tz: 'The time zone of the days, e.g. Europe/Madrid (default: that of the installation).' },
+    reply: obj({
+      brains: list(
+        obj({
+          slug: s('The brain.'),
+          own: b('The use counts only what your own keys did: you are not a curator.'),
+          week: list(
+            obj({ at: s('The day (YYYY-MM-DD).'), uses: n('Reads, searches and contexts asked for.') }),
+            'The last 7 days, oldest first; today is the last one.',
+          ),
+          areas: list(
+            obj({
+              area: s('The first part of the address.'),
+              title: nul(s('The title of the page at that address.')),
+              count: n('Its pages.'),
+              current: n('Those that are current.'),
+              stale: n('Those that are stale; the rest are superseded.'),
+            }),
+            'The largest areas (at most 40). In a large wiki, these and the links may be up to five minutes old.',
+          ),
+          areasLeft: obj({ areas: n('Other areas.'), pages: n('Their pages.') }),
+          between: list(
+            obj({
+              a: n('An area, by its place in the list above.'),
+              b: n('Another, further down.'),
+              links: n('Links between their pages, either way.'),
+            }),
+            'Which of those areas are linked.',
+          ),
+        }),
+      ),
+      latest: list(
+        obj({
+          brain: s('The brain (slug).'),
+          at: s('When (the last time, of several).', { format: 'date-time' }),
+          kind: s('The kind of change, as the events of a brain name it.'),
+          who: nul(s('The account that did it; null when the installation did.')),
+          client: nul(s('What did it: web, an agent, an app or a program.')),
+          onBehalf: nul(s('Who an agent’s short key acted for.')),
+          label: nul(s('What it touched: a title or an address.')),
+          to: nul(
+            obj({
+              kind: s('entry, session, proposal or page.', {
+                enum: ['entry', 'session', 'proposal', 'page'],
+              }),
+              id: s('Its id; of a page, its address.'),
+            }),
+          ),
+          times: n('How many of the same came one after another (at most 50).'),
+        }),
+        'The latest changes, newest first (at most 5, of the last 30 days). Never searches or reads.',
+      ),
+    }),
+  },
   'POST /v1/brains': {
     summary:
       'Create a brain (with the right to create brains). A service account names its first curator; an email without an account gets an invitation, whose mail spends the service hourly quota (429 invite_quota: nothing is made). An open invitation for that email made by someone else: 409 invitation_pending_elsewhere before anything is written (no brain, no mail, no quota spent); an administrator of rsc-brain resends or withdraws it. One this service made gains the brain, its link kept.',

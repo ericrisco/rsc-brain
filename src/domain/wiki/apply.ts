@@ -785,6 +785,7 @@ export async function applyOps(
     kind: 'wiki.changed',
     targetId: meta.proposalId ?? null,
     label: meta.summary,
+    at: now,
   })
   // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
   await noteWikiWrite(

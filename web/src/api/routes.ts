@@ -18,6 +18,7 @@ export const ROUTE_TABLE = {
   inviteAccept: { route: 'POST /v1/invitations/accept', public: true },
   me: { route: 'GET /v1/me' },
   brains: { route: 'GET /v1/brains' },
+  home: { route: 'GET /v1/home' },
   createBrain: { route: 'POST /v1/brains' },
   brain: { route: 'GET /v1/brains/{slug}' },
   overview: { route: 'GET /v1/brains/{slug}/overview' },

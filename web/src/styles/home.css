@@ -1,0 +1,621 @@
+/* The first screen (spec home-brains): the greeting, and the brains as constellations on a night of their own. The
+   colours are those of the charts: what is up to date, what is stale and what was left behind, as everywhere. */
+.home-head {
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-10);
+  margin-bottom: var(--space-8);
+}
+
+.home-head .actions {
+  flex: none;
+  padding-top: 2px;
+}
+
+.greeting {
+  flex: 1 1 480px;
+  min-width: 0;
+}
+
+.greeting p {
+  max-width: 60ch;
+  font: 500 28px / 38px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+/* A sentence goes whole to the next line, when it fits there. */
+.greeting :is(span, a) {
+  display: inline-block;
+}
+
+.greeting .hello {
+  color: var(--muted);
+}
+
+.greeting .hello:only-child {
+  color: var(--text);
+}
+
+.greeting a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--warning);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
+}
+
+.greeting a:hover {
+  color: var(--warning);
+}
+
+.home-find {
+  position: relative;
+  max-width: 420px;
+  margin-bottom: var(--gap);
+}
+
+.home-find .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--muted);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.home-find input {
+  width: 100%;
+  padding-left: 38px;
+}
+
+/* The cards: one takes the width, two or three share it, more make a grid. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: var(--gap);
+}
+
+@media (min-width: 900px) {
+  .cards[data-n="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cards[data-n="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.brain {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-sheet);
+  transition: border-color var(--t) var(--ease);
+}
+
+.brain:hover {
+  border-color: var(--control-strong);
+}
+
+.brain:has(.name:focus-visible) {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: 2px;
+}
+
+.brain .name:focus-visible {
+  outline: none;
+}
+
+/* The whole card is the link; what has a way of its own sits over it. */
+.brain .name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sheet);
+}
+
+.brain :is(.review-link, .pin) {
+  position: relative;
+  z-index: 1;
+}
+
+.portrait {
+  position: relative;
+  overflow: hidden;
+  background: var(--ground);
+  border-bottom: var(--line) solid var(--border);
+  border-radius: 15px 15px 0 0;
+}
+
+.sky {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 2;
+  container: sky / inline-size;
+}
+
+/* The drawing itself is painted (ui/sky.ts). */
+.sky canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Each name sits by its star, wherever that goes. */
+.names span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 6px;
+  max-width: 190px;
+  padding: 1px 8px;
+  color: var(--text);
+  border-radius: var(--radius-chip);
+  font: 600 var(--fs-small) / 20px var(--font-sans);
+  /* An edge of the night around the letters, so they read over the stars. */
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px var(--ground);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@container sky (min-width: 900px) {
+  .names span {
+    max-width: 280px;
+  }
+}
+
+.names b {
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+}
+
+.names i {
+  flex: none;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.names .near {
+  z-index: 1;
+  max-width: 340px;
+  background: var(--text);
+  color: var(--ground);
+  -webkit-text-stroke: 0;
+}
+
+.names .near i {
+  color: inherit;
+}
+
+.waits {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  right: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.review-link {
+  padding: 3px 12px;
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  border: var(--line) solid var(--warning);
+  border-radius: var(--radius-pill);
+  font: 500 var(--fs-small) / 20px var(--font-sans);
+  text-decoration: none;
+}
+
+.review-link.later {
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  border-color: var(--control);
+}
+
+.review-link:hover {
+  text-decoration: underline;
+}
+
+.brain-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-6) var(--space-5);
+  container: brain / inline-size;
+}
+
+.brain-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.brain-head h2 {
+  min-width: 0;
+  font: 600 22px / 30px var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+.brain .name {
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pin {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -1px -8px 0 0;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.pin:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.pin[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.pin[aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+
+@media (any-hover: hover) {
+  .pin[aria-pressed="false"] {
+    opacity: 0;
+  }
+
+  .brain:hover .pin,
+  .brain:focus-within .pin {
+    opacity: 1;
+  }
+}
+
+.brain .purpose {
+  display: -webkit-box;
+  max-width: 80ch;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  align-items: flex-end;
+  margin: auto 0 0;
+  padding: var(--space-3) 0 var(--space-2);
+  list-style: none;
+}
+
+.figures li {
+  position: relative;
+  display: grid;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.figures strong {
+  color: var(--text);
+  font: 600 26px / 32px var(--font-sans);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.figures .use {
+  flex: 1;
+  grid-template-columns: auto minmax(40px, 240px);
+  column-gap: var(--space-4);
+  min-width: 170px;
+}
+
+.figures .use > span {
+  grid-row: 2;
+  white-space: nowrap;
+}
+
+.figures .spark {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  width: 100%;
+  height: 40px;
+}
+
+/* In a narrow card the use has a row of its own, in every card alike. */
+@container brain (max-width: 419px) {
+  .figures .use {
+    flex-basis: 100%;
+  }
+}
+
+.figures .coming {
+  width: 120px;
+  height: 52px;
+  background: var(--raised);
+  border-radius: var(--radius-control);
+}
+
+.brain .foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--line) solid var(--rule);
+}
+
+.brain .foot > :nth-last-child(1 of :not(.tag)) {
+  margin-left: auto;
+}
+
+/* One brain: its portrait beside its words, across the page. */
+@media (min-width: 1000px) {
+  .cards[data-n="1"] .brain {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(360px, 1fr);
+  }
+
+  .cards[data-n="1"] .portrait {
+    display: grid;
+    align-items: center;
+    border-right: var(--line) solid var(--border);
+    border-bottom: 0;
+    border-radius: 15px 0 0 15px;
+  }
+
+  .cards[data-n="1"] .sky {
+    min-height: 420px;
+    aspect-ratio: auto;
+  }
+
+  .cards[data-n="1"] .brain-body {
+    justify-content: center;
+    padding: var(--space-8);
+  }
+
+  .cards[data-n="1"] .figures {
+    margin-top: var(--space-4);
+  }
+
+  .cards[data-n="1"] .purpose {
+    -webkit-line-clamp: 6;
+  }
+
+  .cards[data-n="1"] h2 {
+    font-size: 28px;
+    line-height: 36px;
+  }
+}
+
+/* No brain yet: the first one, about to be born, beside what to do. */
+.home-start {
+  display: grid;
+  overflow: hidden;
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-sheet);
+}
+
+.home-start .portrait {
+  border-radius: 0;
+}
+
+.home-start .state {
+  border: 0;
+}
+
+@media (min-width: 1000px) {
+  .home-start {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .home-start .portrait {
+    display: grid;
+    align-items: center;
+    border-right: var(--line) solid var(--border);
+    border-bottom: 0;
+  }
+
+  .home-start .sky {
+    min-height: 420px;
+    aspect-ratio: auto;
+  }
+}
+
+.home-none {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-8) 0;
+}
+
+.home-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--gap);
+}
+
+.home-archived {
+  margin-top: var(--gap);
+}
+
+.home-archived summary {
+  width: fit-content;
+  padding: var(--space-2) 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.home-archived summary:hover {
+  color: var(--text);
+}
+
+.home-archived .cards {
+  margin-top: var(--space-3);
+}
+
+.home-latest {
+  margin-top: var(--space-10);
+}
+
+.home-latest ol {
+  margin-top: var(--space-3);
+  border-top: var(--line) solid var(--rule);
+  list-style: none;
+}
+
+.home-latest li {
+  display: grid;
+  grid-template-columns: 9rem minmax(8rem, 16rem) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-6);
+  align-items: baseline;
+  padding: var(--space-3) 0;
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.home-latest[data-n="1"] li {
+  grid-template-columns: 9rem minmax(0, 1fr);
+}
+
+.home-latest time {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.home-latest li p {
+  overflow-wrap: anywhere;
+}
+
+.home-latest strong,
+.home-latest .what {
+  font-weight: 500;
+}
+
+.home-latest a.what {
+  color: var(--text);
+}
+
+.home-latest .where {
+  overflow-wrap: anywhere;
+}
+
+.home-totals {
+  margin-top: var(--space-6);
+}
+
+.home-invite {
+  margin: var(--space-6) 0 0;
+}
+
+.home-invite .actions {
+  margin: 0;
+}
+
+/* A wide window with one or two brains: the portraits keep to a height one takes in at a glance, and the latest goes
+   beside them. */
+@media (min-width: 1800px) {
+  .home-main[data-few] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(380px, 21vw, 500px);
+    gap: var(--space-10);
+    align-items: start;
+  }
+
+  .home-main[data-few] .sky {
+    height: clamp(320px, 52vh, 720px);
+    aspect-ratio: auto;
+  }
+
+  .home-main[data-few] [data-n="1"] .sky {
+    height: clamp(420px, 64vh, 900px);
+  }
+
+  .home-main[data-few] .home-latest {
+    margin-top: 0;
+  }
+
+  .home-main[data-few] .home-latest li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .home-main[data-few] .home-latest li p {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .home-head {
+    margin-bottom: var(--space-6);
+  }
+
+  .greeting {
+    flex-basis: 100%;
+  }
+
+  .greeting p {
+    font-size: 23px;
+    line-height: 32px;
+  }
+
+  .brain-body {
+    padding: var(--space-4);
+  }
+
+  /* Over a small portrait what waits would hide it. */
+  .waits {
+    position: static;
+    padding: var(--space-3) var(--space-3) 0;
+  }
+
+  .portrait:has(.waits) {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
+  .figures {
+    gap: var(--space-3) var(--space-6);
+  }
+
+  .home-latest li,
+  .home-latest[data-n="1"] li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .home-latest li p {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (forced-colors: active) {
+  .review-link {
+    border-color: LinkText;
+  }
+}

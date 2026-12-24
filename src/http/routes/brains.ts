@@ -1,6 +1,7 @@
 import { createBrain, deleteBrain, setArchived } from '../../domain/brains.ts'
 import { brainCharts } from '../../domain/charts.ts'
 import type { Ctx } from '../../domain/context.ts'
+import { homeOf } from '../../domain/home.ts'
 import { brainOverview, getBrainWithStats, listBrainsWithStats } from '../../domain/overview.ts'
 import { brainPulse, pulseAreas } from '../../domain/pulse.ts'
 import { linkRepo, listRepos, resolveRepo, unlinkRepo } from '../../domain/repos.ts'
@@ -20,6 +21,10 @@ export const ctxOf = (r: Req): Ctx => ({
 
 export const brainRoutes: Route[] = [
   route('GET /v1/brains', async (r) => ({ body: { brains: await listBrainsWithStats(ctxOf(r)) } })),
+  route('GET /v1/home', async (r) => {
+    const tz = r.query.get('tz')
+    return { body: await homeOf(ctxOf(r), tz ? { tz } : {}), compress: true }
+  }),
   route('POST /v1/brains', async (r) => {
     const b = obj(r.body)
     const input = {

@@ -140,6 +140,7 @@ describe('the fixture API', () => {
     const cookie = cookieOf(ok)
     assert.match(cookie, /^rscb_session=/)
     assert.equal((await call('GET', '/v1/me', { scenario: s.id, cookie })).status, 200)
+    assert.equal((await call('GET', '/v1/home', { scenario: s.id, cookie })).status, 200)
     const brains = await call('GET', '/v1/brains', { scenario: s.id, cookie })
     assert.ok((brains.body as { brains: unknown[] }).brains.length > 0)
     assert.equal((await call('GET', '/v1/brains/growth', { scenario: s.id, cookie })).status, 200)
