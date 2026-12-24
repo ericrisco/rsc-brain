@@ -3240,6 +3240,9 @@ const english = {
       `Last cleanup: ${when}, by ${by} with the key ${key}.`,
     never: 'This wiki has never been cleaned.',
     changed: (n: number) => (n === 1 ? '1 page changed' : `${fmt(n)} pages changed`),
+    looked: (n: number) =>
+      n === 1 ? 'An agent left 1 thing for a person' : `An agent left ${fmt(n)} things for a person`,
+    lookedBy: (who: string, when: string) => `(${who}, ${when}):`,
     seeLog: 'See it in the log',
     cleanupWaits: 'A cleanup waits for a curator.',
     noProblems: (names: string) => `No problems: ${names}.`,

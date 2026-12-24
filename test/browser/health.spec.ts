@@ -167,6 +167,9 @@ test('the last cleanup: never, or when, by whom, with what and what it changed (
   const summary = page.getByRole('region', { name: 'Summary' })
   await expect(summary).toContainText(/Last cleanup: 28 Oct 2026, 18:00, by Ana with the key Claude Code\./)
   await expect(summary).toContainText('Link the pages that were loose (7 pages changed).')
+  await expect(summary).toContainText(
+    /An agent left 439 things for a person \(Claude Code, .+\): They are laws/,
+  )
   await summary.getByRole('link', { name: 'See it in the log' }).click()
   await expect(page).toHaveURL(/\/b\/growth\/wiki\/log$/)
 })

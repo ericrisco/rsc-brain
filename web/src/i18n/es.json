@@ -7055,6 +7055,28 @@
         }
       ]
     },
+    "health.looked": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "An agent left ⟦a0⟧ thing for a person",
+          "to": "Un agente ha dejado ⟦a0⟧ cosa para una persona"
+        },
+        {
+          "from": "An agent left ⟦a0⟧ things for a person",
+          "to": "Un agente ha dejado ⟦a0⟧ cosas para una persona"
+        }
+      ]
+    },
+    "health.lookedBy": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "(⟦a0⟧, ⟦a1⟧):",
+          "to": "(⟦a0⟧, ⟦a1⟧):"
+        }
+      ]
+    },
     "health.lastCleanup": {
       "args": ["when", "by"],
       "entries": [

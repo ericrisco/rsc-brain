@@ -57,6 +57,8 @@ export type Health = Lists & {
       pageCount: number
     } | null
     pending: boolean
+    // An agent that looked and left the rest for a person. Not for a reader.
+    looked?: { at: string; by: string; keyName: string | null; note: string; left: number } | null
   }
 }
 

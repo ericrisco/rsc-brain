@@ -196,6 +196,10 @@
   overflow-wrap: anywhere;
 }
 
+.hs-note {
+  color: var(--text);
+}
+
 .hs-last a {
   white-space: nowrap;
 }

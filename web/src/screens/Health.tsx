@@ -86,9 +86,12 @@ function useRows<R>(
     const load = async () => {
       const got: R[] = []
       const end = Math.min(want, total)
-      for (let offset = FIRST; offset < end; offset += AT_ONCE) {
+      // It gives fewer than asked when they do not fit in an answer.
+      for (let offset = FIRST; offset < end; offset = FIRST + got.length) {
         const query = { kind, offset, limit: Math.min(AT_ONCE, end - offset) }
-        got.push(...read(await api.call<Health>('wikiHealth', { path: { slug }, query })))
+        const some = read(await api.call<Health>('wikiHealth', { path: { slug }, query }))
+        if (some.length === 0) break
+        got.push(...some)
       }
       if (!gone) setRest(got)
     }
@@ -669,6 +672,7 @@ function FineDialog({
 function Summary({ slug, data, total, can }: { slug: string; data: Health; total: number; can: boolean }) {
   const h = T.health
   const last = data.maintenance.last
+  const looked = data.maintenance.looked
   const [n, words] = /^(\S+) (.*)$/.exec(h.found(total))?.slice(1) ?? ['', '']
   const lanes = can ? lanesOf(data) : []
   return (
@@ -731,6 +735,15 @@ function Summary({ slug, data, total, can }: { slug: string; data: Health; total
             </li>
           ))}
         </ul>
+      ) : null}
+      {looked && total > 0 ? (
+        <div class="hs-last">
+          <Icon name="people" size={18} />
+          <p>
+            {h.looked(looked.left)} {h.lookedBy(looked.keyName ?? looked.by, T.dateTime(looked.at))}{' '}
+            <span class="hs-note">{looked.note}</span>
+          </p>
+        </div>
       ) : null}
       <div class="hs-last">
         <Icon name="log" size={18} />

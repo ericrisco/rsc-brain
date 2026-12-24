@@ -219,6 +219,20 @@ export function healthOf(
           }
         : null,
       pending: false,
+      ...(writes
+        ? {
+            looked:
+              lists === LAWS_OF_A_COUNTRY
+                ? {
+                    at: '2026-10-28T18:05:00.000Z',
+                    by: 'Ana',
+                    keyName: 'Claude Code',
+                    note: 'They are laws: long because they are long, and different though their titles are alike.',
+                    left: 439,
+                  }
+                : null,
+          }
+        : {}),
       approvalsSince: 3,
       every: 20,
     },
