@@ -16,6 +16,7 @@ import type { PageBefore, Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { correctedAddresses, guardedAmong } from './corrected.ts'
+import { writtenLabel } from './labels.ts'
 import { mentionsOf, type Op, type Problem, readOp, shareWords, titleWords, WIKI_LIMITS } from './model.ts'
 import { getPage, type WikiPage } from './pages.ts'
 import {
@@ -542,6 +543,14 @@ export function pagesOf(revised: Revised[], before: PageBefore[]): (ReceiptPage 
   }))
 }
 
+// How the log says what a key wrote to the wiki directly.
+export const writtenBy = (key: string, pkg: { title: string; reason: string; ops: Op[] }) => ({
+  kind: 'write' as const,
+  summary: writtenLabel(key, pkg.title),
+  reason: pkg.reason || (pkg.ops.length === 1 ? (pkg.ops[0]?.reason ?? '') : ''),
+  keyName: key,
+})
+
 // Keeps a package that was classified as a proposal, applies its parts that wait for nobody and leaves the rest waiting,
 // in the caller's transaction and turn. A direct write of which something waits comes here too (write.ts).
 export async function keepPackage(
@@ -549,7 +558,8 @@ export async function keepPackage(
   brainId: string,
   pkg: { title: string; reason: string; agent: string | null; collected: string[]; ops: Op[] },
   parts: Classified,
-  o: { maintenance: boolean; replaces: string | null },
+  // `direct`: the name of the key that wrote it to the wiki directly, with its permission (write.ts).
+  o: { maintenance: boolean; replaces: string | null; direct?: string },
 ): Promise<{
   id: string
   checked: Checked
@@ -618,7 +628,15 @@ export async function keepPackage(
   if (applying) {
     // The parts that apply go to the one writer of pages in one call; what it leaves incoherent, and the pages linked
     // to it, come from the wiki as it now stands (spec v0.6 CA7, CA9).
-    const keyed = personInWeb(c) ? {} : { keyName: await keyName(db, c) }
+    // What a key wrote directly is said as that, also when part of it waits; the proposal is only what keeps that part.
+    const how =
+      o.direct === undefined
+        ? {
+            kind: 'proposal' as const,
+            summary: `Applied at once: ${title}`,
+            ...(personInWeb(c) ? {} : { keyName: await keyName(db, c) }),
+          }
+        : writtenBy(o.direct, { title, reason, ops: parts.apply.map((i) => good[i] as Op) })
     const done = await checkChange(
       c,
       db,
@@ -628,11 +646,9 @@ export async function keepPackage(
         keep: true,
         indices: parts.apply,
         meta: {
-          kind: 'proposal',
+          ...how,
           proposalId: id,
-          summary: `Applied at once: ${title}`,
           maintenance: o.maintenance,
-          ...keyed,
         },
       },
     )
@@ -665,12 +681,13 @@ export async function keepPackage(
         for (const x of op.sources ?? []) if ('entryId' in x) cited.add(x.entryId)
     }
     await markCompiled(db, brainId, cited)
-    // An applied proposal counts towards the next cleanup, as an approved one does.
-    await db.query(
-      `INSERT INTO wiki_settings (brain_id, approvals_since) VALUES ($1, 1)
-       ON CONFLICT (brain_id) DO UPDATE SET approvals_since = wiki_settings.approvals_since + 1`,
-      [brainId],
-    )
+    // An applied proposal counts towards the next cleanup, as an approved one does. A direct write does not.
+    if (o.direct === undefined)
+      await db.query(
+        `INSERT INTO wiki_settings (brain_id, approvals_since) VALUES ($1, 1)
+         ON CONFLICT (brain_id) DO UPDATE SET approvals_since = wiki_settings.approvals_since + 1`,
+        [brainId],
+      )
   } else {
     // Nothing applied: what it would leave incoherent, on the wiki as it would be, as before (spec v0.6 CA7, CA9).
     checked = await checkChange(c, db, brainId, good, { keep: false })

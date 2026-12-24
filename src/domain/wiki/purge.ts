@@ -746,16 +746,17 @@ export async function purgeProposal(
         WHERE p.id = its.page_id AND p.agent_reviewed_revision = its.revision`,
       [changes, id],
     )
-    // The revisions an undo of it made keep the comment as their reason. They are listed first, and then found by their
+    // The revisions an undo of it made keep the comment as their reason, and those a key wrote directly keep why each part
+    // was. They are listed first, and then found by their
     // number: a page can have many of them, and many changes.
     await db.query(
       `UPDATE page_revisions r SET reason = NULL FROM (
-           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind = 'undo'
+           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind IN ('undo', 'write')
            UNION SELECT page_id, undo_revision FROM wiki_change_parts WHERE change_id = ANY($2)
            UNION SELECT x.page_id, n FROM wiki_change_parts x
              CROSS JOIN LATERAL generate_series(coalesce(x.revision_before, 0) + 1, x.revision_after) n
             WHERE x.change_id = ANY($2)) its
-        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind = 'undo'`,
+        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind IN ('undo', 'write')`,
       [id, changes],
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.

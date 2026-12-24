@@ -332,6 +332,83 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       assert.deepEqual({ ...line }, { key_name: 'Cole writer', proposal_id: r.proposalId })
     })
 
+    // A write that waits in part, and one that is written whole, as their lines of the log say them.
+    const halfWritten = async (reason?: string) => {
+      const [a, free] = [await corrected(), fresh()]
+      const r = await write([create(free), edit(a, 1, 'Price is 10, says Freedonix.')], {
+        title: 'Prices of Freedonix',
+        ...(reason === undefined ? {} : { reason }),
+      })
+      assert.deepEqual([r.applied, r.held.length], [true, 1])
+      return { a, free, r }
+    }
+    const lineOf = async (logId: unknown) =>
+      ((await get('/v1/brains/ok/wiki/log?kind=write&limit=200')).items as Json[]).find((l) => l.id === logId)
+
+    it('what applied of it is in the log as what a key wrote directly, with its name; its undo works', async () => {
+      for (const [reason, said] of [
+        ['They changed.', 'They changed.'],
+        [undefined, 'From the journal.'],
+      ]) {
+        const { free, r } = await halfWritten(reason)
+        const line = await lineOf(r.logId)
+        assert.ok(line, 'the filter of what keys wrote gives it')
+        assert.deepEqual(
+          [line.kind, line.summary, line.keyName, line.reason],
+          ['write', 'Written directly by "Cole writer": Prices of Freedonix', 'Cole writer', said],
+        )
+        assert.equal(line.change, r.undo)
+        const undo = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${r.undo}/undo`, {})
+        assert.equal(undo.status, 200, undo.text)
+        assert.equal(
+          await w.db.one('SELECT status FROM pages WHERE address = $1', [free]).then((p) => p?.status),
+          'retired',
+        )
+      }
+    })
+
+    it('a purge of its proposal reaches the text of the part that applied', async () => {
+      const { r, free } = await halfWritten('Freedonix asked for it.')
+      const boss = await w.web((await w.person('Berta', { isAdmin: true })).id)
+      const purged = await w.callWeb(boss, 'POST', `/v1/proposals/${r.proposalId}/purge`, {
+        reason: 'A name.',
+      })
+      assert.equal(purged.status, 200, purged.text)
+      const line = await w.db.one('SELECT summary, reason FROM wiki_log WHERE id = $1', [r.logId])
+      assert.deepEqual({ ...line }, { summary: '[purged proposal]', reason: null })
+      const why = await w.db.query(
+        'SELECT r.reason FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE p.address = $1',
+        [free],
+      )
+      assert.deepEqual(
+        why.map((x) => x.reason),
+        [null],
+      )
+      assert.equal(
+        (
+          await w.db.query(
+            "SELECT 1 FROM events WHERE label ~ 'Written.*Prices of Freedonix' AND target_id = $1",
+            [r.proposalId],
+          )
+        ).length,
+        0,
+      )
+    })
+
+    it('a direct write does not count as an approval, whole or in part', async () => {
+      const count = async () =>
+        Number((await w.db.one('SELECT approvals_since AS n FROM wiki_settings LIMIT 1'))?.n ?? 0)
+      const was = await count()
+      await write([create(fresh())])
+      assert.equal(await count(), was)
+      const { a } = await halfWritten()
+      const before = await count()
+      assert.equal((await write([create(fresh()), edit(a, 1, 'Price is 10!')])).applied, true)
+      assert.equal(await count(), before)
+      await propose(cole.key, [create(fresh())])
+      assert.equal(await count(), before + 1)
+    })
+
     it('every other operation on it waits: a revert, a merge that takes it in, a page that contradicts it', async () => {
       const [a, b] = [await corrected(), fresh()]
       await propose(cole.key, [create(b)])

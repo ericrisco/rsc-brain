@@ -46,6 +46,7 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
   - `POST /v1/wiki/changes/{id}/undo` and `brain_undo` answer `403 undo_needs_person` to a key when a person's correction
     points at a page of the change, or when it sends `overwrite` for a protected page. `undoable` in the log says the same.
   - The filter `unreviewed` of `GET /v1/brains/{slug}/wiki/pages` is a `400`.
+  - `reviewChange` and `agentReview` are gone from a page (`GET /v1/brains/{slug}/pages/{address}` and `brain_page`).
   - In the answers, `unreviewed`, `reviewedByAgent` (false), `stats.pendingReview`, `awaitingReview` (0) and `writeMode`
     (`auto`) stay for older clients. `writeMode: "ask_first"` is a `400` that says what to do instead.
   - Each line of `GET /v1/brains/{slug}/wiki/log` says the `change` it tells of and whether you can undo it (`undoable`).

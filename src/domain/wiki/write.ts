@@ -13,7 +13,6 @@ import { allow, type Ctx, inBrain } from '../context.ts'
 import type { Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
-import { writtenLabel } from './labels.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
 import { classify, type Held, type HoldReason, holdDetail } from './parts.ts'
@@ -25,6 +24,7 @@ import {
   problemsOf,
   proposalNotice,
   readPackage,
+  writtenBy,
 } from './proposals.ts'
 import { inTurn, markCompiled } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
@@ -181,12 +181,14 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
           [ctx.who.credential.id, keyHash, requestHash, JSON.stringify(s), ctx.clock()],
         )
     }
+    const name = await keyName(db, c)
     // Against a person's correction it waits, whoever gave the key its permission (A1).
     const parts = classify(ops, await factsOf(c, brain.id, ops))
     if (parts.held.length > 0) {
       const kept = await keepPackage(c, brain.id, { ...pkg, ops }, parts, {
         maintenance: Boolean(input.maintenance),
         replaces: null,
+        direct: name,
       })
       const stored: Stored = {
         applied: kept.logId !== null,
@@ -202,15 +204,11 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
         letters: await proposalNotice(c, brain, kept.id, parts.held.length),
       }
     }
-    const name = await keyName(db, c)
     // Applied, and looked at as it now stands: the warnings and the neighbours come with the receipt (CA7, CA9).
     const { applied, coherence, neighbours } = await checkChange(c, db, brain.id, ops, {
       keep: true,
       meta: {
-        kind: 'write',
-        summary: writtenLabel(name, pkg.title),
-        reason: pkg.reason || (ops.length === 1 ? (ops[0]?.reason ?? '') : ''),
-        keyName: name,
+        ...writtenBy(name, { ...pkg, ops }),
         maintenance: Boolean(input.maintenance),
       },
     })
