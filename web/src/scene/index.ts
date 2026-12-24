@@ -7,7 +7,7 @@ import folds from './brain.bin?url'
 import type { Palette } from './colours.ts'
 import { Drawing } from './draw.ts'
 import { network, scatter } from './network.ts'
-import { density, Pace, TIERS } from './pace.ts'
+import { byProcessor, density, Pace, TIERS } from './pace.ts'
 import { drawStill, readPalette } from './page.ts'
 import { clearance } from './view.ts'
 
@@ -28,7 +28,8 @@ const STILL_AT = 9.4
 
 const pause = () => new Promise<void>((r) => setTimeout(r))
 
-export async function openScene(host: HTMLElement, moving: boolean): Promise<Scene> {
+// `stopped`: the machine is too slow for it to move, and from now on it is a still picture.
+export async function openScene(host: HTMLElement, moving: boolean, stopped: () => void): Promise<Scene> {
   const answer = await fetch(folds)
   if (!answer.ok) throw new Error('the brain did not load')
   const data = decode(new Uint8Array(await answer.arrayBuffer()))
@@ -44,15 +45,23 @@ export async function openScene(host: HTMLElement, moving: boolean): Promise<Sce
   const canvas = document.createElement('canvas')
   canvas.className = 'door-canvas'
   let colours: Palette = readPalette()
+  // Without a graphics card the browser would draw it with the processor, a picture a second, and the form would
+  // answer late: it says no to that, and gets one still picture instead.
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
     depth: false,
     powerPreference: 'high-performance',
+    failIfMajorPerformanceCaveat: true,
   })
   const box = () => ({ width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) })
 
   if (!gl) return plain()
+  const name = gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER
+  if (byProcessor(String(gl.getParameter(name)))) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return plain()
+  }
   let drawing: Drawing
   try {
     drawing = new Drawing(gl, body, dots, net)
@@ -61,17 +70,17 @@ export async function openScene(host: HTMLElement, moving: boolean): Promise<Sce
     return plain()
   }
 
-  // One picture, drawn on a plain canvas, for a browser without WebGL.
+  // One picture, painted on a plain canvas.
   function plain(): Scene {
     const flat = document.createElement('canvas')
     flat.className = 'door-canvas'
     const paint = () => {
       const { width, height } = box()
-      const k = Math.min(2, devicePixelRatio || 1)
+      const k = density(TIERS[2] as (typeof TIERS)[number], devicePixelRatio, width, height)
       flat.width = Math.round(width * k)
       flat.height = Math.round(height * k)
       const c = flat.getContext('2d')
-      if (c) drawStill(c, flat.width, flat.height, dots, readPalette(), clearance(width, height))
+      if (c) drawStill(c, flat.width, flat.height, body, dots, readPalette(), clearance(width, height))
     }
     host.append(flat)
     paint()
@@ -106,6 +115,7 @@ export async function openScene(host: HTMLElement, moving: boolean): Promise<Sce
   let time = 0
   for (; time < STILL_AT; time += 1 / 30) activity.step(time)
   let on = moving
+  let still = false
   let closed = false
   let frame = 0
   let last = 0
@@ -142,6 +152,12 @@ export async function openScene(host: HTMLElement, moving: boolean): Promise<Sce
     last = now
     drawn = now
     if (took > 0) pace.took(took)
+    if (pace.stopped) {
+      on = false
+      still = true
+      stopped()
+      return
+    }
     // After a pause, or on a slow machine, the time goes on in small steps.
     const dt = Math.min(0.1, Math.max(0, took / 1000))
     time += dt
@@ -196,7 +212,7 @@ export async function openScene(host: HTMLElement, moving: boolean): Promise<Sce
     canvas,
     kind: 'webgl',
     play(next) {
-      on = next
+      on = next && !still
       if (on) run()
       else if (frame) {
         cancelAnimationFrame(frame)

@@ -41,7 +41,9 @@ async function open(mine: HTMLDivElement): Promise<void> {
   if (place !== mine) return
   try {
     const { openScene } = await import('../scene/index.ts')
-    const opened = await openScene(mine, moves(paused.value, lessMotion.value))
+    const opened = await openScene(mine, moves(paused.value, lessMotion.value), () => {
+      kind.value = 'still'
+    })
     // The person left meanwhile.
     if (place !== mine) return opened.close()
     scene = opened

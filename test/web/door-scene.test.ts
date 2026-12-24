@@ -10,7 +10,8 @@ import { Activity, envelope, MOST_RUNS, SPEED } from '../../web/src/scene/activi
 import { decode, encode, PART, surface } from '../../web/src/scene/anatomy.ts'
 import { palette, rgb } from '../../web/src/scene/colours.ts'
 import { fibre, network, scatter, threads } from '../../web/src/scene/network.ts'
-import { density, Pace, TIERS } from '../../web/src/scene/pace.ts'
+import { byProcessor, density, Pace, TIERS } from '../../web/src/scene/pace.ts'
+import { shade, tone } from '../../web/src/scene/shade.ts'
 import { cubeSphere, triangles } from '../../web/src/scene/sphere.ts'
 import { marks } from '../../web/src/scene/still.ts'
 import { clearance, distance, matrices, yaw } from '../../web/src/scene/view.ts'
@@ -232,15 +233,40 @@ describe('when it is slow', () => {
     assert.equal(p.tier, 1)
     feed(p, 40, 400)
     assert.equal(p.tier, TIERS.length - 1)
-    assert.equal(feed(p, 400, 100), 0)
+    // Slow but steady at its simplest: it goes on.
+    assert.equal(feed(p, 100, 400), 0)
+    assert.equal(p.stopped, false)
   })
-  it('sees at once a machine that cannot, and does not take a tab that was away for one', () => {
+  it('sees at once a machine that cannot: simplest in a few pictures, and stopped if that crawls too', () => {
     const p = new Pace()
-    feed(p, 200, 14)
-    assert.equal(p.tier, 2)
-    const q = new Pace()
-    feed(q, 5000, 100)
-    assert.equal(q.tier, 0)
+    feed(p, 700, 8)
+    assert.equal(p.tier, TIERS.length - 1)
+    assert.equal(p.stopped, false)
+    feed(p, 700, 4)
+    assert.equal(p.stopped, true)
+  })
+  it('does not take a tab that was away, or a hiccup, for a slow machine', () => {
+    const p = new Pace()
+    for (let i = 0; i < 40; i++) {
+      feed(p, 5000, 1)
+      feed(p, 16.7, 60)
+    }
+    assert.equal(p.tier, 0)
+  })
+  it('knows a processor that passes for a graphics card by its name', () => {
+    for (const name of [
+      'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)',
+      'llvmpipe (LLVM 15.0.7, 256 bits)',
+      'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      'Apple Software Renderer',
+    ])
+      assert.equal(byProcessor(name), true, name)
+    for (const name of [
+      'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)',
+      'Mali-G78',
+      '',
+    ])
+      assert.equal(byProcessor(name), false, name)
   })
   it('each step draws less', () => {
     for (let i = 1; i < TIERS.length; i++) {
@@ -281,6 +307,27 @@ describe('what is seen', () => {
       for (const m of marks(dots, 864, 900, 0, t)) assert.ok(m.x > 8 && m.x < 856, `${t}: ${m.x}`)
     assert.ok(distance(0.5) > distance(2))
     assert.ok(matrices(1, 0, { x: 0, y: 0 }).view.every(Number.isFinite))
+  })
+})
+
+describe('the picture painted without a graphics card', () => {
+  const p = palette('dark', (n) => ({ '--ground': '#0a0b0c', '--accent': '#5fb3c7' })[n] ?? '#ffffff')
+  it('is a body in the middle with nothing round it, furrows darker than crowns', () => {
+    const [w, h] = [216, 225]
+    const c = shade(brain, w, h, p)
+    const filled = (x: number, y: number) => (c[(y * w + x) * 4 + 3] as number) > 200
+    assert.ok(filled(w / 2, h * 0.4))
+    for (const [x, y] of [
+      [0, 0],
+      [w - 1, 0],
+      [0, h - 1],
+      [w - 1, h - 1],
+    ] as const)
+      assert.ok(!filled(x, y))
+    let n = 0
+    for (let i = 3; i < c.length; i += 4) if ((c[i] as number) > 200) n++
+    assert.ok(n / (w * h) > 0.3 && n / (w * h) < 0.7, `${n / (w * h)}`)
+    assert.ok(tone(p, 0, 1, 1)[2] < tone(p, 1, 1, 1)[2])
   })
 })
 
