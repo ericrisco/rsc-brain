@@ -1,14 +1,15 @@
 // The update from v0.9.0 to v0.10.0 (spec rsc-brain-agent-review), with a database the real v0.9.0 made
 // (test/fixtures/v0.9.0-undos.make.ts): undos of undos that did not say which proposal they came from, a proposal v0.9.0
 // purged and left in part, and a page a purge left with words of before. After the update every one of them follows the
-// rules of v0.10.0: a purge leaves nothing, and a key never keeps words of its own account.
+// rules of v0.10.0: a purge leaves nothing.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { keptBefore } from '../helpers/kept.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { updatedFromV09 } from '../helpers/v09.ts'
 import type { World } from '../helpers/world.ts'
 
-describe('the update from v0.9.0: undos, purges and whose words they are', { skip: skipPg }, () => {
+describe('the update from v0.9.0: undos and purges', { skip: skipPg }, () => {
   let w: World
   let web: string
   before(async () => {
@@ -47,26 +48,6 @@ describe('the update from v0.9.0: undos, purges and whose words they are', { ski
         [`%${word}%`],
       )
     ).map((x) => x.at)
-  const keep = async (key: string, id: string) => {
-    const { fingerprint } = (await w.call(key, 'GET', `/v1/wiki/changes/${id}`)).body
-    return w.call(key, 'POST', `/v1/wiki/changes/${id}/keep`, {
-      fingerprint,
-      reason: 'Alphavia, as I read it.',
-    })
-  }
-  // A key of this account that may write to the wiki.
-  const keyOf = async (name: string) => {
-    const id = String((await w.db.one('SELECT id FROM accounts WHERE name = $1', [name]))?.id)
-    const secret = await w.token(id)
-    const c = await w.db.one(
-      'SELECT id FROM credentials WHERE account_id = $1 ORDER BY id = $2, created_at DESC',
-      [id, ''],
-    )
-    const r = await w.callWeb(web, 'PUT', `/v1/brains/old/wiki/writers/${c?.id}`)
-    assert.equal(r.status, 200, r.text)
-    return secret
-  }
-
   it('every undo says which proposal it comes from, however many undos ago: its log, its revision, its activity', async () => {
     for (const [address, undos] of [
       ['alpha', 4],
@@ -110,22 +91,18 @@ describe('the update from v0.9.0: undos, purges and whose words they are', { ski
     )
   })
 
-  it('a purge of the proposal leaves nothing, also of what an agent keeps after the update', async () => {
-    const hermes = await keyOf('Hermes')
-    const undos = await w.db.query(
-      `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id JOIN pages p ON p.id = x.page_id
-        WHERE p.address = 'alpha' AND c.state = 'pending_review' ORDER BY c.created_at`,
-    )
-    // The undos in the web are no change of their own, so here every change is undone but none waits.
-    assert.deepEqual(undos, [])
+  it('a purge of the proposal leaves nothing, also of what an agent kept before v0.16', async () => {
+    const hermes = String((await w.db.one("SELECT id FROM accounts WHERE name = 'Hermes'"))?.id)
     const later = await w.db.one(
-      `UPDATE wiki_changes SET state = 'pending_review' WHERE id = (
-         SELECT c.id FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
-          WHERE l.summary LIKE 'Undone: Undone: Undone: About Alphavia%') RETURNING id`,
+      `SELECT c.id FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
+        WHERE l.summary LIKE 'Undone: Undone: Undone: About Alphavia%'`,
     )
-    assert.equal((await keep(hermes, String(later?.id))).status, 200)
-    const said = await w.db.one("SELECT target_id FROM events WHERE label LIKE 'Kept by%Alphavia'")
-    assert.equal(said?.target_id, await proposalOf('alpha'))
+    await keptBefore(
+      w,
+      String(later?.id),
+      { id: hermes, name: 'Hermes', key: 'test' },
+      'Alphavia, as I read it.',
+    )
     for (const [address, word] of [
       ['alpha', 'Alphavia'],
       ['beta', 'Betavia'],
@@ -162,7 +139,7 @@ describe('the update from v0.9.0: undos, purges and whose words they are', { ski
     assert.deepEqual([...(await left('the first part')), ...(await left('the second part'))], [])
   })
 
-  it('a page a purge left with Cole’s words is not kept by a key of Cole', async () => {
+  it('a page a purge left with the words of an earlier revision says which', async () => {
     const r = await w.db.query(
       "SELECT r.revision, r.restores FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE p.address = 'epsilon' ORDER BY 1",
     )
@@ -170,10 +147,5 @@ describe('the update from v0.9.0: undos, purges and whose words they are', { ski
       r.map((x) => x.restores),
       [null, null, 2],
     )
-    const last = await w.db.one(
-      "SELECT x.change_id AS id FROM wiki_change_parts x JOIN pages p ON p.id = x.page_id WHERE p.address = 'epsilon' AND x.revision_after = 3",
-    )
-    const mine = await keep(await keyOf('Cole'), String(last?.id))
-    assert.equal(mine.body.error?.code, 'own_change', mine.text)
   })
 })

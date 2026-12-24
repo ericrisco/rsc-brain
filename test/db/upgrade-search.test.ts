@@ -125,7 +125,12 @@ for (const [release, next] of [
       assert.deepEqual(await found('pages', 'sancions'), ['pg_1'])
       const applied = await migrate(t.db)
       assert.ok(applied.includes('0043_search_at_scale'), applied.join())
-      assert.deepEqual(await stored(), old)
+      // Only the mark of what somebody had looked at moves, up to where every page is (0049): not what a page says.
+      const pages = (old.pages as Array<{ revision: number }>).map((p) => ({
+        ...p,
+        reviewed_revision: p.revision,
+      }))
+      assert.deepEqual(await stored(), { ...old, pages })
       for (const table of ['pages', 'entries'] as const) {
         const [a, b] = table === 'pages' ? ['pg_0', 'pg_1'] : ['ent_0', 'ent_1']
         const both = (await found(table, 'sancions')).filter((x) => x === a || x === b)
