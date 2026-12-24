@@ -93,8 +93,7 @@ export type SettingsRead = {
   meaningExcluded: boolean
   staleDays: number
   longChars: number
-  // Spec learning-memory A4, B2 (older servers do not send them).
-  writeMode?: 'auto' | 'ask_first'
+  // Spec learning-memory B2 (older servers do not send them).
   entryLifetimes?: Record<string, number | null>
   entryLifetimesDefault?: Record<string, number | null>
 }
@@ -104,7 +103,6 @@ type Edit = Partial<{
   meaningExcluded: boolean
   staleDays: number
   longChars: number
-  writeMode: 'auto' | 'ask_first'
   entryLifetimes: Record<string, number | null>
 }>
 // The days a person typed for a type of entry: whole days from 1 to 3650, or empty for never (null). Undefined when
@@ -163,7 +161,7 @@ export function settingsSave(read: SettingsRead, edit: Edit): SettingsBody {
     out.base.usageNote = read.usageNote
     if (edit.usageNote.trim() !== read.usageNote) out.usageNote = edit.usageNote.trim()
   }
-  for (const k of ['meaningExcluded', 'staleDays', 'longChars', 'writeMode'] as const) {
+  for (const k of ['meaningExcluded', 'staleDays', 'longChars'] as const) {
     if (edit[k] === undefined) continue
     out.base[k] = read[k]
     if (edit[k] !== read[k]) out[k] = edit[k]

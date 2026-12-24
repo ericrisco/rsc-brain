@@ -43,7 +43,7 @@ export type Listed = {
   name: string
   status: string
   role: string
-  stats: { pendingProposals: number; pendingReview?: number; lastActivityAt: string | null }
+  stats: { pendingProposals: number; lastActivityAt: string | null }
 }
 export function orderOf<B extends Listed>(brains: readonly B[], pins: readonly string[]) {
   const when = (b: B) => (b.stats.lastActivityAt ? Date.parse(b.stats.lastActivityAt) : 0)
@@ -80,19 +80,15 @@ export function newsOf(all: readonly Listed[], homes: readonly HomeBrain[] | und
   const h = T.home
   const brains = all.filter((b) => b.status !== 'archived')
   const mine = brains.filter((b) => b.role === 'curator')
-  const waiting = (of: (b: Listed) => number, say: (n: number) => string, to: string) => {
-    const where = mine.filter((b) => of(b) > 0)
-    const first = where[0]
-    if (!first) return null
-    return {
-      text: say(sum(where, of)),
-      where: `${h.inBrain(where.length === 1 ? first.name : h.inBrains(where.length))}.`,
-      href: `/b/${encodeURIComponent(first.slug)}/${to}`,
-    }
-  }
-  const waits =
-    waiting((b) => b.stats.pendingProposals, h.waits, 'proposals') ??
-    waiting((b) => b.stats.pendingReview ?? 0, h.toLookOver, 'review-later')
+  const where = mine.filter((b) => b.stats.pendingProposals > 0)
+  const first = where[0]
+  const waits = first
+    ? {
+        text: h.waits(sum(where, (b) => b.stats.pendingProposals)),
+        where: `${h.inBrain(where.length === 1 ? first.name : h.inBrains(where.length))}.`,
+        href: `/b/${encodeURIComponent(first.slug)}/proposals`,
+      }
+    : null
   let used: string | null = null
   if (homes) {
     const today = homes

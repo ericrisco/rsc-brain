@@ -115,7 +115,6 @@ function Card({
   const curator = b.role === 'curator'
   const archived = b.status === 'archived'
   const proposals = b.stats.pendingProposals
-  const changes = curator && !archived ? (b.stats.pendingReview ?? 0) : 0
   const when = ago(b.stats.lastActivityAt)
   const used = home ? usedIn(home) : null
   const empty = b.stats.pages + b.stats.entries === 0
@@ -136,18 +135,11 @@ function Card({
         bright={home ? (archived ? 0 : brightnessOf(home)) : 1}
         {...look}
       >
-        {curator && !archived && (proposals || changes) ? (
+        {curator && !archived && proposals ? (
           <p class="waits">
-            {proposals ? (
-              <a class="review-link" href={`${base(b.slug)}/proposals`}>
-                {h.toReview(proposals)}
-              </a>
-            ) : null}
-            {changes ? (
-              <a class="review-link later" href={`${base(b.slug)}/review-later`}>
-                {h.awaitingReview(changes)}
-              </a>
-            ) : null}
+            <a class="review-link" href={`${base(b.slug)}/proposals`}>
+              {h.toReview(proposals)}
+            </a>
           </p>
         ) : null}
       </Portrait>

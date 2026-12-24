@@ -575,75 +575,6 @@ function Meaning({ slug, archived, account }: { slug: string; archived: boolean;
   )
 }
 
-// When agents change the wiki (spec learning-memory A4): applied at once with undo, or asking first. Each change is a
-// line in the brain's audit; going back to «Ask first» is one click.
-function WriteMode({ slug, archived }: { slug: string; archived: boolean }) {
-  const { r, base, pending, error, said, theirs, save } = usePart(slug)
-  const [mode, setMode] = useState<'auto' | 'ask_first' | null>(null)
-  useEffect(() => {
-    if (base) setMode(base.writeMode ?? 'auto')
-  }, [base])
-  const options = [
-    { v: 'auto' as const, label: S.writeAuto, hint: S.writeAutoHint },
-    { v: 'ask_first' as const, label: S.writeAsk, hint: S.writeAskHint },
-  ]
-  return (
-    <Part id="write-mode" title={S.writeMode} lead={S.writeModeLead}>
-      <PartBody r={r} rows={2} ready={base !== null && mode !== null}>
-        <form
-          class="settings-form"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (mode) void save({ writeMode: mode })
-          }}
-        >
-          {archived ? <p class="note">{S.archivedNote}</p> : null}
-          <FormAlert error={error} />
-          {theirs ? (
-            <Conflict>
-              <p>{theirs.writeMode === 'ask_first' ? S.writeAsk : S.writeAuto}</p>
-            </Conflict>
-          ) : null}
-          <fieldset class="choice">
-            <legend class="sr-only">{S.writeMode}</legend>
-            {options.map((o) => (
-              <div key={o.v} class="pick">
-                <input
-                  type="radio"
-                  name="write-mode"
-                  id={`write-mode-${o.v}`}
-                  checked={mode === o.v}
-                  aria-describedby={`write-mode-${o.v}-hint`}
-                  onChange={() => {
-                    setMode(o.v)
-                    said.say(null)
-                  }}
-                />
-                <label for={`write-mode-${o.v}`}>{o.label}</label>
-                <p class="hint" id={`write-mode-${o.v}-hint`}>
-                  {o.hint}
-                </p>
-              </div>
-            ))}
-          </fieldset>
-          <Said text={said.said} id="write-mode-said" focus={said.focus} />
-          <div class="actions">
-            <Button
-              type="submit"
-              pending={pending}
-              pendingLabel={S.saving}
-              blocked={archived ? S.archivedNote : blocked()}
-            >
-              {S.save}
-            </Button>
-          </div>
-        </form>
-      </PartBody>
-    </Part>
-  )
-}
-
 const ENTRY_TYPE_ORDER = [
   'step',
   'attempt',
@@ -1557,12 +1488,7 @@ export function BrainSettings({ slug, tab }: { slug: string; tab: SettingsTab })
             <Meaning slug={brain.slug} archived={archived} account={who.account.id} />
           </>
         ) : null}
-        {tab === 'memory' ? (
-          <>
-            <WriteMode slug={brain.slug} archived={archived} />
-            <Lifetimes slug={brain.slug} archived={archived} />
-          </>
-        ) : null}
+        {tab === 'memory' ? <Lifetimes slug={brain.slug} archived={archived} /> : null}
         {tab === 'health' ? <Health slug={brain.slug} archived={archived} account={who.account.id} /> : null}
         {tab === 'import' ? (
           <>

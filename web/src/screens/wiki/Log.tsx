@@ -1,17 +1,20 @@
 // The log of a wiki (spec B6 «Wiki › Log», B2 «Registro»; T020). Who: any member. Job: see what changed in
 // the wiki, when and by whom. Done when: the person found the change and opened its page. Newest first, by
 // pages of 50 («Show more»); filtered on the server by kind of change and by page, the filters in the
-// address.
+// address. A line whose change can be undone leads to it (spec rsc-brain-trust-valid-keys, C5): undoing, whole or by
+// parts, is done there.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { writtenTitle } from '../../lib/activity.ts'
 import { useOnChange } from '../../lib/follow.ts'
+import { rememberRows, rowsBefore } from '../../lib/place.ts'
 import { online } from '../../session.ts'
 import { localizeMessage, T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
+import { changeHref } from '../review/data.ts'
 import { pageHref, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import type { Listing, LogLine } from './data.ts'
 
@@ -19,6 +22,8 @@ const KINDS = ['proposal', 'write', 'direct', 'revert', 'purge'] as const
 
 // A change to more pages than this says how many: a list of addresses tells nobody what changed.
 const PAGES_NAMED = 2
+
+const titleOf = (l: LogLine) => (l.kind === 'write' && writtenTitle(l.summary)) || localizeMessage(l.summary)
 
 // The lines by the day they were written, in the person's own time zone, in the order they came.
 function byDay(lines: LogLine[]): [string, LogLine[]][] {
@@ -42,10 +47,10 @@ export function WikiLog({ slug }: { slug: string }) {
   const [tries, setTries] = useState(0)
   // Which question the lines answer: a «Show more» that comes back after the filters changed is dropped.
   const asked = useRef(0)
-  const ask = (cursor?: string) =>
+  const ask = (cursor?: string, limit = 50) =>
     api.call<Listing<LogLine>>('wikiLog', {
       path: { slug },
-      query: { kind: f.values.kind || undefined, page: f.values.page || undefined, cursor, limit: 50 },
+      query: { kind: f.values.kind || undefined, page: f.values.page || undefined, cursor, limit },
     })
   useEffect(() => {
     if (!brain) return
@@ -54,7 +59,8 @@ export function WikiLog({ slug }: { slug: string }) {
     setError(null)
     // New filters: what is shown no longer answers them; the skeleton shows until the new lines come.
     setLines(null)
-    ask().then(
+    // Back from a change, as many lines as there were.
+    ask(undefined, Math.min(200, Math.max(50, rowsBefore()))).then(
       (r) => {
         if (!live) return
         setLines(r.items)
@@ -67,6 +73,9 @@ export function WikiLog({ slug }: { slug: string }) {
       live = false
     }
   }, [brain?.slug, f.values.kind, f.values.page, tries])
+  useEffect(() => {
+    if (lines) rememberRows(lines.length)
+  }, [lines])
   useOnChange(f.values.page, () => setPageText(f.values.page))
   if (!brain) return gate
   const w = T.wiki
@@ -159,7 +168,7 @@ export function WikiLog({ slug }: { slug: string }) {
                     </time>
                     <div>
                       <p class="list-title">
-                        {(l.kind === 'write' && writtenTitle(l.summary)) || localizeMessage(l.summary)}
+                        {titleOf(l)}
                         {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
                       </p>
                       {l.reason ? <p class="why">{w.why(l.reason)}</p> : null}
@@ -178,6 +187,14 @@ export function WikiLog({ slug }: { slug: string }) {
                                 </a>
                               </span>
                             ))}
+                        {l.undoable && l.change ? (
+                          <>
+                            {' · '}
+                            <a href={changeHref(slug, l.change)} aria-label={w.undoOf(titleOf(l))}>
+                              {w.undo}
+                            </a>
+                          </>
+                        ) : null}
                       </p>
                     </div>
                   </li>

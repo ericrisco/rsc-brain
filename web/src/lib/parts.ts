@@ -1,4 +1,4 @@
-// A long change, made readable (spec web-decidir-brain-factory, B1): what a row of the list says of it, how long each of
+// A long change, made readable (spec web-decidir-brain-factory, B1): what it did, how long each of
 // its parts is, which parts open by themselves, and which ones the person has already looked at. No DOM here.
 
 type Touched = { address: string; op: string | null }
@@ -18,9 +18,6 @@ export function opCounts(pages: Touched[]): Array<{ op: string; n: number }> {
   for (const p of pages) by.set(p.op ?? 'edit', (by.get(p.op ?? 'edit') ?? 0) + 1)
   return [...by].map(([op, n]) => ({ op, n })).sort((a, b) => b.n - a.n)
 }
-
-// Up to this many pages a row names every one with its operation; past it, it counts them and names the first three.
-export const NAMED = 3
 
 export function lineCounts(diff: string): { added: number; removed: number } {
   let added = 0
