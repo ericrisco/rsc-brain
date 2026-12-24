@@ -728,6 +728,19 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     }
   })
 
+  it('a phrase in Catalan is marked whole in what is shown', async () => {
+    await brain('frases')
+    await page('frases', 'contractes', 'Llei', 'La contractació pública dels ens locals.')
+    await page('frases', 'collabora', 'Conveni', 'Cal una col·laboració pública estable.')
+    for (const [q, shown] of [
+      ['"contractació pública"', '«contractació» «pública»'],
+      ['"collaboració pública"', '«col·laboració» «pública»'],
+    ] as const) {
+      const [is] = (await find('frases', q)).items
+      assert.ok(is?.snippet.includes(shown), `${q}: ${is?.snippet}`)
+    }
+  })
+
   it('the «l·l» of Catalan is marked in what is shown, written with it or without', async () => {
     await brain('geminada')
     const texts = [

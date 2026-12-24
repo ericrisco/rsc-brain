@@ -940,28 +940,50 @@ const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,
 // parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
 const APART = "E'\\uE000'"
-// The Catalan stems as PostgreSQL gives them to a text that is read as it is written: there «col·lecció» is «col.lec», and
-// «novel·la», «novel.»; here they are «collec» and «novel» (migration 0043).
+// The point of «l·l» is a letter in some locales and parts the word in others: here it is read as U+A78F, which looks the
+// same and is a letter in all of them, and given back as it was.
+const DOT = "E'\\uA78F'"
+// The Catalan stems of a text read so: there «col·lecció» is «col·lec», and «novel·la», «novel·»; in what is asked they are
+// «collec» and «novel» (migration 0043).
 const CATALAN = (() => {
   const q = "replace(w.q::text, '''~', '''')"
-  return `(${q}::tsquery || replace(${q}, 'll', 'l.l')::tsquery || replace(${q}, 'l''', 'l.''')::tsquery)`
+  return `(${q}::tsquery || replace(${q}, 'll', 'l' || ${DOT} || 'l')::tsquery || replace(${q}, 'l''', 'l' || ${DOT} || '''')::tsquery)`
 })()
-const headline = (text: string, tsq: string) => {
-  const read = (as: string, q = 'w.q') => `ts_headline('${as}', w.t, ${q}, ${HEADLINE})`
+// `phrases`: those asked for in quotes, as a parameter, when there are any. What is asked has them without accents, and there
+// the stem of a word may be another; so each way of reading reads them too as they were written, and the one that marks the
+// most is given.
+const headline = (text: string, tsq: string, phrases?: string) => {
+  const read = (as: string, q = 'w.q') =>
+    `ts_headline('${as}', w.t, ${
+      phrases === undefined
+        ? q
+        : `(SELECT ${q} || coalesce(string_agg(phraseto_tsquery('${as}', x)::text, ' | ')::tsquery, ''::tsquery) FROM unnest(${phrases}::text[]) x)`
+    }, ${HEADLINE})`
   // One way of reading after another, and only until something is marked.
-  return `(SELECT replace(replace(regexp_replace(
-              coalesce((SELECT h FROM (SELECT ${read('simple')} AS h
-                                       UNION ALL SELECT ${read('spanish')}
-                                       UNION ALL SELECT ${read('english')}
-                                       UNION ALL SELECT ${read('catalan', CATALAN)}) v
-                         WHERE position('«' IN h) > 0 LIMIT 1), ${read('simple')}),
+  return `(SELECT replace(replace(replace(regexp_replace(
+              coalesce((SELECT h FROM (SELECT ${read('simple')} AS h, 1 AS n
+                                       UNION ALL SELECT ${read('spanish')}, 2
+                                       UNION ALL SELECT ${read('english')}, 3
+                                       UNION ALL SELECT ${read('catalan', CATALAN)}, 4) v
+                         WHERE position('«' IN h) > 0
+                         ${phrases === undefined ? '' : "ORDER BY length(h) - length(replace(h, '«', '')) DESC, n"} LIMIT 1), ${read('simple')}),
               '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
-            ' ' || ${APART}, ''), ${APART} || ' ', '')
-      FROM (SELECT replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
+            ' ' || ${APART}, ''), ${APART} || ' ', ''), ${DOT}, '·')
+      FROM (SELECT regexp_replace(replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
                      '([0-9])([-/.:,_])(?=[0-9a-zA-Z])|([a-zA-Z])([-/.:,_])(?=[0-9])',
-                     '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' ') AS t,
+                     '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' '),
+                     '([lL])·(?=[lL])', '\\1' || ${DOT}, 'g') AS t,
                    ${tsq} AS q OFFSET 0) w)`
 }
+
+// More phrases than this tell nothing more of what to show.
+const MARKED_PHRASES = 5
+// As the text is read, and also with the «l·l» that who asks may write «ll».
+const asTheText = (phrases: string[]) =>
+  phrases.slice(0, MARKED_PHRASES).flatMap((x) => {
+    const read = x.replace(/([lL])·(?=[lL])/g, '$1\uA78F')
+    return read.includes('ll') ? [read, read.replaceAll('ll', 'l\uA78Fl')] : [read]
+  })
 
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so
 // the costly part runs on ten rows, not on every candidate.
@@ -979,6 +1001,7 @@ async function describe(
   const { params, p } = paramList()
   const empty = asked === null
   const tsq = empty ? '' : `${p(asked)}::tsquery`
+  const quoted = empty || phrases.length === 0 ? undefined : p(asTheText(phrases))
   const ids = p(entryIds)
   const pids = p(pageIds)
   const at = p(now)
@@ -988,7 +1011,7 @@ async function describe(
                  WHEN e.superseded_by IS NOT NULL THEN 'superseded'
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
-            ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
+            ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq, quoted)} AS snippet,
             length(e.title) + length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
@@ -996,7 +1019,7 @@ async function describe(
             ${
               empty
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
-                : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
+                : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq, quoted)
             },
             length(p.title) + length(p.summary) + length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
@@ -1261,8 +1284,13 @@ async function deepSnippets(
       })
   }
   const found = await db.query<{ key: string; snippet: string }>(
-    `SELECT x.key, ${headline('x.text', '$3::tsquery')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
-    [said.map((x) => x.key), said.map((x) => x.text), asked],
+    `SELECT x.key, ${headline('x.text', '$3::tsquery', phrases.length > 0 ? '$4' : undefined)} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
+    [
+      said.map((x) => x.key),
+      said.map((x) => x.text),
+      asked,
+      ...(phrases.length > 0 ? [asTheText(phrases)] : []),
+    ],
   )
   for (const x of found) out.set(x.key, x.snippet)
   return out

@@ -12,6 +12,9 @@ Every database orders its results the same way, with or without the `pg_search` 
   longer was. Of 40 fixed searches of each kind, BM25 put the answer among the first five in 14 about long texts, 35 with
   rare words, 37 with numbers and 32 questions; the ranking of rsc-brain itself finds at least 27, 37, 39 and 34. It also
   took 10 seconds or more with some very long texts.
+- **Catalan is marked in what a result shows, on every server.** Where the database parts words at the «·», as in the
+  installation rsc-brain makes, «col·laboració» was found and not marked. And of a phrase in quotes only some words were:
+  «contractació pública» marked «pública» alone.
 - **When you update**, the two indexes rsc-brain made for it (`pages_bm25` and `entries_bm25`) are removed, so saving a page
   costs less. The extension stays, because it is yours: if nothing else uses it, drop it with `DROP EXTENSION pg_search;`.
   Without `pg_search`, results do not change.
