@@ -153,6 +153,151 @@ test('«Not now» at home does not turn off what another administrator turned on
   expect(off).toBe(0)
 })
 
+// Home, with a brain, for an administrator alone who has not decided about it.
+async function homeUndecided(page: Page): Promise<void> {
+  await upToMeaning(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create brain' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create a brain' })
+  await dialog.getByLabel('Name').fill('Retention lab')
+  await dialog.getByRole('button', { name: 'Create brain' }).click()
+  await expect(page).toHaveURL(/\/b\/retention-lab$/)
+  await page.goto('/')
+}
+const WORDS = {
+  en: {
+    panel: 'Search can find things by what they mean',
+    invite: 'Invite people',
+    close: 'Do not show this again',
+    later: 'Not now',
+    again: 'Try again',
+    busy: 'The server is busy with other changes and could not take this one; nothing was done.',
+    offline: 'rsc-brain could not be reached.',
+  },
+  es: {
+    panel: 'La búsqueda puede encontrar las cosas por lo que significan',
+    invite: 'Invitar personas',
+    close: 'No volver a mostrar',
+    later: 'Ahora no',
+    again: 'Volver a intentarlo',
+    busy: 'El servidor está ocupado con otros cambios y no pudo atender este. No se hizo nada.',
+    offline: 'No se pudo conectar con rsc-brain.',
+  },
+} as const
+
+for (const locale of ['en', 'es'] as const) {
+  const words = WORDS[locale]
+  const inLocale = async (page: Page) => {
+    await homeUndecided(page)
+    await page.evaluate((l) => localStorage.setItem('rscb.locale', l), locale)
+    await page.reload()
+    return page.getByRole('region', { name: words.panel })
+  }
+
+  test(`what is offered at the foot of Home has the same space around each (${locale})`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'fresh')
+    const panel = await inLocale(page)
+    // The space above each, all read in one picture: the page grows as its data comes.
+    const spaces = () =>
+      page.evaluate(() => {
+        const all = [...document.querySelectorAll('.home-totals, .callout')].map((e) =>
+          e.getBoundingClientRect(),
+        )
+        return all.slice(1).map((b, i) => Math.round(b.top - (all[i]?.bottom ?? 0)))
+      })
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(panel).toBeVisible()
+      await expect(page.getByRole('region', { name: words.invite })).toBeVisible()
+      expect(await spaces(), `${width} px`).toEqual([24, 24])
+      await noSideScroll(page)
+    }
+    // With the other one closed too.
+    await page.getByRole('button', { name: words.close }).click()
+    await expect(page.getByRole('region', { name: words.invite })).toHaveCount(0)
+    expect(await spaces()).toEqual([24])
+  })
+
+  test(`«Not now» refused at home says why and can be tried again; then the keyboard is not lost (${locale})`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'fresh')
+    const panel = await inLocale(page)
+    const title = page.getByRole('heading', { level: 1 })
+    await page.route('**/v1/admin/meaning', (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({
+            status: 503,
+            json: {
+              error: {
+                code: 'busy',
+                message: WORDS.en.busy,
+                howToProceed:
+                  'Try again in a few seconds. If it keeps happening, tell an administrator of this installation.',
+              },
+            },
+          })
+        : route.fallback(),
+    )
+    await panel.getByRole('button', { name: words.later }).focus()
+    await page.keyboard.press('Enter')
+    const said = panel.getByRole('alert')
+    await expect(said).toContainText(words.busy)
+    // Nothing else moves: the keyboard stays where it was pressed.
+    await expect(panel.getByRole('button', { name: words.later })).toBeFocused()
+    await audit(page, 'home, not taken')
+    // Without a network it is said too, by the same button.
+    await page.unroute('**/v1/admin/meaning')
+    await page.route('**/v1/admin/meaning', (route) => route.abort())
+    await said.getByRole('button', { name: words.again }).click()
+    await expect(said).toContainText(words.offline)
+    await page.unroute('**/v1/admin/meaning')
+    await said.getByRole('button', { name: words.again }).focus()
+    await page.keyboard.press('Enter')
+    await expect(panel).toHaveCount(0)
+    await expect(title).toBeFocused()
+    expect(await meaning(page)).toMatchObject({ enabled: false, decided: true })
+  })
+
+  test(`what is closed at the foot of Home leaves the keyboard on the title, unless it is elsewhere (${locale})`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'fresh')
+    const panel = await inLocale(page)
+    const title = page.getByRole('heading', { level: 1 })
+    await page.getByRole('button', { name: words.close }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('region', { name: words.invite })).toHaveCount(0)
+    await expect(title).toBeFocused()
+    // Whoever has gone on to something else while it is saved stays there.
+    let go = () => {}
+    const free = new Promise<void>((r) => {
+      go = r
+    })
+    await page.route('**/v1/admin/meaning', async (route) => {
+      await free
+      await route.continue()
+    })
+    await panel.getByRole('button', { name: words.later }).click()
+    const other = page.getByRole('link', { name: 'Retention lab' })
+    await other.focus()
+    go()
+    await expect(panel).toHaveCount(0)
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    )
+    await expect(other).toBeFocused()
+  })
+}
+
 test('when the server refuses to turn it on, the step says so and stays; the next try needs no key', async ({
   page,
   context,

@@ -154,6 +154,12 @@ describe('an administrator who stops being one while what they asked for waits',
     },
     'sets where meaning search sends text': async (by) => () =>
       call(by, 'PUT', '/v1/admin/meaning/providers/ollama', { url: `http://evil-${++n}.example` }),
+    'turns meaning search on': async (by) => {
+      const url = `http://meaning-${++n}.example`
+      const set = await call(eric, 'PUT', '/v1/admin/meaning/providers/ollama', { url })
+      assert.equal(set.status, 200, set.text)
+      return () => call(by, 'PUT', '/v1/admin/meaning', { provider: 'ollama', accept: true })
+    },
     'turns meaning search off': async (by) => () => call(by, 'DELETE', '/v1/admin/meaning'),
     'adds itself to a brain as curator': async (by) => {
       const b = await brain()

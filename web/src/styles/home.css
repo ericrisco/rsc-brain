@@ -565,12 +565,21 @@
   margin-top: var(--space-6);
 }
 
-.home-invite {
+/* What is offered to an administrator, at the foot: each with the same space above it. */
+.home-offer {
   margin: var(--space-6) 0 0;
 }
 
-.home-invite .actions {
+.home-offer .actions {
   margin: 0;
+}
+
+.home-offer .alert {
+  margin-top: var(--space-3);
+}
+
+.home-offer .alert .actions {
+  margin-top: var(--space-2);
 }
 
 /* A wide window with one or two brains: the portraits keep to a height one takes in at a glance, and the latest goes
