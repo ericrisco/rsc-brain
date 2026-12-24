@@ -61,7 +61,7 @@ function MemberItem({
     try {
       await api.call('setMemberRole', {
         path: { slug: brain.slug, account: m.accountId },
-        body: { role: pick },
+        body: { role: pick, was: m.role },
       })
       await onSaved(S.nowRole(m.name, pick), m.you)
     } catch (e) {

@@ -1,5 +1,6 @@
-// On the home: the changes to who curates this person's brains, or joins them as the administration, that the server told
-// them and they have not read. Without mail this is the only place where they learn of it, so it waits until they say so.
+// On the home: what the server told this person and they have not read (who curates their brains, who joined them, what a
+// service did). Without mail this is the only place where they learn of it, so it waits until they say so: five at a time,
+// and only those on screen count as read.
 import { useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
@@ -10,8 +11,15 @@ import { Button } from './Button.tsx'
 import { writeBlocked } from './state.ts'
 
 type Notice = { id: string; at: string; kind: string; text: string; read: boolean }
-const KINDS = ['curators.changed', 'admin.joined']
 const SHOWN = 5
+
+// The people a service brought come as a list with their roles, which no whole sentence translates.
+const wordsOf = (n: Notice) => {
+  const text = localizeMessage(n.text)
+  return n.kind === 'service.invited'
+    ? text.replace(/\((curator|reader)\)/g, (_, role: string) => `(${T.people.roles[role] ?? role})`)
+    : text
+}
 
 const noticesResource = () =>
   resource<{ notices: Notice[] }>('me:notices', () => api.call<{ notices: Notice[] }>('notices'))
@@ -20,12 +28,13 @@ export function Told() {
   const r = noticesResource()
   useFresh(r)
   const [busy, setBusy] = useState(false)
-  const mine = (r.data.value?.notices ?? []).filter((n) => !n.read && KINDS.includes(n.kind))
+  const mine = (r.data.value?.notices ?? []).filter((n) => !n.read)
   if (!mine.length) return null
+  const shown = mine.slice(0, SHOWN)
   const read = async () => {
     setBusy(true)
     try {
-      await api.call('noticesRead')
+      await api.call('noticesRead', { body: { ids: shown.map((n) => n.id) } })
     } catch {
       // Not marked: they are still here, to be read again.
     }
@@ -38,9 +47,9 @@ export function Told() {
       <div>
         <h2 id="told-title">{T.told.title}</h2>
         <ul class="told">
-          {mine.slice(0, SHOWN).map((n) => (
+          {shown.map((n) => (
             <li key={n.id}>
-              {localizeMessage(n.text)} <span class="meta">{T.date(n.at)}</span>
+              {wordsOf(n)} <span class="meta">{T.date(n.at)}</span>
             </li>
           ))}
         </ul>

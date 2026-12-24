@@ -2220,12 +2220,17 @@
     "Curator": "Curador",
     "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
     "contrib.": "colab.",
+    "The open invitations they sent keep only what they can still give.": "Las invitaciones que envió y nadie ha usado conservan solo lo que aún puede dar.",
+    "The open invitations you sent keep only what you can still give.": "Las invitaciones que enviaste y nadie ha usado conservan solo lo que aún puedes dar.",
+    "administrator rights": "permisos de administración",
+    "creating brains": "crear cerebros",
+    "Look at the list again, then decide.": "Mira la lista otra vez y decide.",
     "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
     "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
     "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
     "The open invitations they sent are withdrawn.": "Se retiran las invitaciones que envió y nadie ha usado.",
     "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
-    "Who is in your brains changed": "Ha cambiado quién está en tus cerebros",
+    "Notices for you": "Avisos para ti",
     "Got it": "Entendido",
     "An agent that could change its wiki without asking needs that permission again.": "Si uno de sus agentes podía cambiar el wiki sin preguntar, hay que volver a darle ese permiso.",
     "Add to a brain": "Añadir a un cerebro",
@@ -3171,12 +3176,26 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "and ⟦a0⟧ earlier change",
-          "to": "y ⟦a0⟧ cambio anterior"
-        },
+          "from": "and ⟦a0⟧ more",
+          "to": "y ⟦a0⟧ más"
+        }
+      ]
+    },
+    "home.notGiven": {
+      "args": ["what"],
+      "entries": [
         {
-          "from": "and ⟦a0⟧ earlier changes",
-          "to": "y ⟦a0⟧ cambios anteriores"
+          "from": "Your invitation could not give you everything it offered: ⟦a0⟧. Whoever sent it may no longer give it.",
+          "to": "Tu invitación no ha podido darte todo lo que ofrecía: ⟦a0⟧. Quien la envió ya no puede darlo."
+        }
+      ]
+    },
+    "home.notGivenAsk": {
+      "args": ["names"],
+      "entries": [
+        {
+          "from": "Ask ⟦a0⟧.",
+          "to": "Pregunta a ⟦a0⟧."
         }
       ]
     },
@@ -7130,6 +7149,46 @@
     "$ui": {
       "args": [],
       "entries": [
+        {
+          "from": "The administration (⟦a0⟧) added the service account \"⟦a1⟧\" to \"⟦a2⟧\" as reader.",
+          "to": "La administración (⟦a0⟧) ha añadido la cuenta de servicio «⟦a1⟧» a «⟦a2⟧» como lector."
+        },
+        {
+          "from": "The administration (⟦a0⟧) added the service account \"⟦a1⟧\" to \"⟦a2⟧\" as contributor.",
+          "to": "La administración (⟦a0⟧) ha añadido la cuenta de servicio «⟦a1⟧» a «⟦a2⟧» como colaborador."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now reader.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es lector."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now contributor.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es colaborador."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now curator.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es curador."
+        },
+        {
+          "from": "⟦a0⟧ is no longer in \"⟦a1⟧\".",
+          "to": "⟦a0⟧ ya no está en «⟦a1⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) made itself contributor of \"⟦a1⟧\".",
+          "to": "La administración (⟦a0⟧) se ha dado el rol de colaborador en «⟦a1⟧»."
+        },
+        {
+          "from": "The service account \"⟦a0⟧\" brought into \"⟦a1⟧\": ⟦a2⟧.",
+          "to": "La cuenta de servicio «⟦a0⟧» ha traído a «⟦a1⟧» a: ⟦a2⟧."
+        },
+        {
+          "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",
+          "to": "La cuenta de servicio «⟦a0⟧» se ha hecho cargo de tu invitación a ⟦a1⟧: le ha enviado un enlace nuevo y el que tenías ya no funciona. La administración de rsc-brain aún puede verla y retirarla."
+        },
+        {
+          "from": "Sessions in \"⟦a0⟧\" kept closing for 7 days, and none said what it used or what misled it, so the brain cannot learn what helps. Check that your agents close with the lists: ⟦a1⟧",
+          "to": "Durante 7 días se han cerrado sesiones en «⟦a0⟧» y ninguna ha dicho qué usó ni qué la despistó, así que el cerebro no puede aprender qué ayuda. Comprueba que tus agentes cierran con las listas: ⟦a1⟧"
+        },
         {
           "from": "The administration (⟦a0⟧) made ⟦a1⟧ curator of \"⟦a2⟧\".",
           "to": "La administración (⟦a0⟧) ha nombrado a ⟦a1⟧ para curar «⟦a2⟧»."

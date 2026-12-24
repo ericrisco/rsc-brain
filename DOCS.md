@@ -506,8 +506,10 @@ ranking.
   curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
   told: on their home until they read it, and by mail when it is set up. A curator who was deactivated finds, on coming
   back, what changed among the curators meanwhile.
-- Whoever stops curating a brain, or is deactivated, takes with them the open invitations they sent for it: their links stop
-  giving that brain. Those of an administrator stay while they are one.
+- An invitation gives what whoever sent it could still give when it is accepted: administrator rights, and each brain, only
+  while its sender could give them. Whoever comes in is told what was left out and whom to ask. The open invitations of
+  someone who stops curating a brain, administering or is deactivated are withdrawn, or keep only the rest.
+- `PUT /v1/brains/{slug}/members/{account}` takes `was`, the role you saw: if it is another by now, `409 role_changed`.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without

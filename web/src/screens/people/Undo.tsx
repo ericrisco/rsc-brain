@@ -24,7 +24,7 @@ export function canUndo(u: Undo, row: Row | undefined): boolean {
 export const undo = (u: Undo) =>
   u.now === null
     ? api.call('addMember', { path: { slug: u.slug }, body: { account: u.id, role: u.was } })
-    : api.call('setMemberRole', { path: { slug: u.slug, account: u.id }, body: { role: u.was } })
+    : api.call('setMemberRole', { path: { slug: u.slug, account: u.id }, body: { role: u.was, was: u.now } })
 
 export function undoneText(u: Undo): string {
   const said = P.undone(u.who, P.roles[u.was] ?? u.was, u.brain)

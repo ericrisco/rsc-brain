@@ -425,6 +425,13 @@ const english = {
   },
 
   home: {
+    // An invitation whose sender could no longer give all it offered.
+    notGiven: (what: string) =>
+      `Your invitation could not give you everything it offered: ${what}. Whoever sent it may no longer give it.`,
+    notGivenAsk: (names: string) => `Ask ${names}.`,
+    notGivenAskAny: 'Ask an administrator.',
+    givesAdmin: 'administrator rights',
+    givesCreate: 'creating brains',
     title: 'Your brains',
     emptyTitle: 'You are not in any brain yet',
     emptyLead: 'A curator of a brain, or an administrator, can add you to one.',
@@ -958,6 +965,8 @@ const english = {
     raiseSelfTitle: (role: string, brain: string) => `Make yourself ${role} of ${brain}?`,
     raiseSelfGo: (role: string) => `Make me ${role}`,
     // Whoever stops curating takes the invitations they sent with them.
+    invitesLess: 'The open invitations they sent keep only what they can still give.',
+    invitesLessSelf: 'The open invitations you sent keep only what you can still give.',
     invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
     invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
     invitesGo: 'The open invitations they sent are withdrawn.',
@@ -1085,9 +1094,9 @@ const english = {
 
   // What the server told this person and they have not read (its words come from it).
   told: {
-    title: 'Who is in your brains changed',
+    title: 'Notices for you',
     read: 'Got it',
-    more: (n: number) => `and ${plural(n, 'earlier change')}`,
+    more: (n: number) => `and ${fmt(n)} more`,
   },
 
   // A brain's settings (B6 «Settings de un cerebro», PR25a).

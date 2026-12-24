@@ -112,8 +112,9 @@ function Switch({
 
 // How many invitations went with a change of role or a removal, as the server answers it.
 const withdrawnBy = (out: unknown): number => {
-  const o = out as { invitationsWithdrawn?: number; member?: { invitationsWithdrawn?: number } } | undefined
-  return o?.invitationsWithdrawn ?? o?.member?.invitationsWithdrawn ?? 0
+  type N = { invitationsWithdrawn?: number }
+  const o = out as (N & { member?: N; account?: N }) | undefined
+  return o?.invitationsWithdrawn ?? o?.member?.invitationsWithdrawn ?? o?.account?.invitationsWithdrawn ?? 0
 }
 
 type Act = (
@@ -367,7 +368,12 @@ export function PersonPanel({
   const setRole = (slug: string, name: string, role: string) =>
     act(
       `role:${slug}`,
-      () => api.call('setMemberRole', { path: { slug, account: row.id }, body: { role } }),
+      // With the role on screen: if someone changed it meanwhile, nothing is done and it is said.
+      () =>
+        api.call('setMemberRole', {
+          path: { slug, account: row.id },
+          body: { role, was: row.brains.find((b) => b.slug === slug)?.role },
+        }),
       P.nowRoleIn(row.name, role, name),
       { undo: undoOf(slug, role) },
     )
@@ -710,6 +716,7 @@ function Ask({
   return (
     <Dialog open={what !== null} title={texts.title} onClose={onClose}>
       <p>{texts.lead}</p>
+      {what?.what === 'admin' && !what.to ? <p>{row.you ? P.invitesLessSelf : P.invitesLess}</p> : null}
       {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}
       <div class="actions">
         <Button

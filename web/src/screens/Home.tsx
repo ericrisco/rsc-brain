@@ -12,7 +12,16 @@ import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { browserStore, type HomeData, type Kept, keep, readKept } from '../lib/home.ts'
 import { firstPersonAlone } from '../lib/people.ts'
-import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
+import {
+  branding,
+  justDeleted,
+  justJoined,
+  justNotGiven,
+  justSetUp,
+  type Me,
+  me,
+  online,
+} from '../session.ts'
 import { connectHref, createOpen } from '../shell/dialogs.ts'
 import { useSignOut } from '../shell/signOut.ts'
 import { localizeMessage, T } from '../text.ts'
@@ -200,11 +209,13 @@ export function Home() {
   const [setUp] = useState(() => justSetUp.value)
   // "Welcome — you joined …" is said once, on the first home after accepting an invitation.
   const [joined] = useState(() => justJoined.value)
+  const [notGiven] = useState(() => justNotGiven.value)
   // "Growth was deleted." is said once, on the home the settings lead to after deleting it.
   const [deleted] = useState(() => justDeleted.value)
   useEffect(() => {
     justSetUp.value = false
     justJoined.value = null
+    justNotGiven.value = null
     justDeleted.value = null
   }, [])
   const state = viewState({
@@ -270,6 +281,21 @@ export function Home() {
         <p class="alert ok" role="status">
           <span class="kind">{T.kind.done}</span>
           <span>{T.home.welcome(joined)}</span>
+        </p>
+      ) : null}
+      {notGiven ? (
+        <p class="alert warn" role="alert">
+          <span class="kind">{T.kind.warning}</span>
+          <span>
+            {T.home.notGiven(
+              [
+                ...(notGiven.isAdmin ? [T.home.givesAdmin] : []),
+                ...(notGiven.canCreateBrains ? [T.home.givesCreate] : []),
+                ...notGiven.brains,
+              ].join(', '),
+            )}{' '}
+            {notGiven.ask.length ? T.home.notGivenAsk(notGiven.ask.join(', ')) : T.home.notGivenAskAny}
+          </span>
         </p>
       ) : null}
       {who ? <Told /> : null}

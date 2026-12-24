@@ -2,7 +2,7 @@
 // agents reach, change it, bring someone in, cut someone off, all beside the list. What each role is sent and may do is
 // the server's (test/accounts/people-manager.test.ts); here, that the screen offers it, says it, and keeps the keyboard.
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, INVITE, noSideScroll, scenario, test } from './fixture.ts'
 
 const row = (page: Page, text: string) =>
   page.getByRole('table', { name: 'People' }).getByRole('row').filter({ hasText: text })
@@ -288,7 +288,10 @@ test.describe('undoing', () => {
     await expect(status(page, 'needs that permission again')).toBeVisible()
     await expect(role(page, 'Ana', 'Growth', 'Contributor')).toHaveAttribute('aria-pressed', 'true')
     await expect(undo(page)).toHaveCount(0)
-    expect(sent.map((x) => x.split(' ')[1])).toEqual(['{"role":"reader"}', '{"role":"contributor"}'])
+    expect(sent.map((x) => x.split(' ')[1])).toEqual([
+      '{"role":"reader","was":"contributor"}',
+      '{"role":"contributor","was":"reader"}',
+    ])
   })
 
   test('someone taken out goes back with the role they had', async ({ page, context, baseURL }) => {
@@ -518,27 +521,67 @@ test.describe('when something is refused or half done', () => {
   })
 })
 
-test('what a curator was told waits on the home until it is read, in both languages', async ({
+test('what someone was told waits on the home until they read it, of every kind, in both languages', async ({
   page,
   context,
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
   await page.goto('/')
-  const told = page.getByRole('region', { name: 'Who is in your brains changed' })
+  const told = page.getByRole('region', { name: 'Notices for you' })
   await expect(told).toContainText('The administration (Eric) made Bo curator of "growth".')
+  await expect(told).toContainText('added the service account "Bot" to "growth" as reader.')
+  await expect(told).toContainText('and 2 more')
   await page.evaluate(() => localStorage.setItem('rscb.locale', 'es'))
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Ha cambiado quién está en tus cerebros' })).toContainText(
-    'La administración (Eric) ha nombrado a Bo para curar «growth».',
-  )
+  const es = page.getByRole('region', { name: 'Avisos para ti' })
+  await expect(es).toContainText('La administración (Eric) ha nombrado a Bo para curar «growth».')
+  await expect(es).toContainText('ha añadido la cuenta de servicio «Bot» a «growth» como lector.')
+  await expect(es).not.toContainText(/The |joined|brought|kept closing|curator/)
   await page.evaluate(() => localStorage.setItem('rscb.locale', 'en'))
   await page.reload()
+  // Only what was on screen is marked: the rest comes up next.
+  const sent = page.waitForRequest((r) => r.url().endsWith('/v1/me/notices/read'))
+  await told.getByRole('button', { name: 'Got it' }).click()
+  expect((await sent).postDataJSON().ids).toHaveLength(5)
+  await expect(told.getByRole('listitem')).toHaveCount(2)
   await told.getByRole('button', { name: 'Got it' }).click()
   await expect(told).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(told).toHaveCount(0)
+})
+
+test('what an invitation could no longer give is said on arriving, with whom to ask', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out', {}, { less: true })
+  await page.goto(`/invite#token=${INVITE}`)
+  await page.getByLabel('Your name').fill('Marta')
+  await page.getByLabel('Choose a password').fill('a long enough password')
+  await page.getByRole('button', { name: 'Create my account' }).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Your invitation could not give you everything it offered: administrator rights, Research. Whoever sent it may no longer give it. Ask Eric.',
+  )
+})
+
+test('a panel left behind by someone else’s change does not overwrite it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/people')
+  const side = await open(page, 'Ana')
+  await expect(role(page, 'Ana', 'Growth', 'Contributor')).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() =>
+    fetch('/v1/brains/growth/members/acc_ana', {
+      method: 'DELETE',
+      headers: { 'x-requested-with': 'rsc-brain-web' },
+    }),
+  )
+  await role(page, 'Ana', 'Growth', 'Curator').click()
+  await expect(side.getByRole('alert')).toContainText('Ana is no longer in "growth".')
+  await expect(page.getByRole('group', { name: 'Role of Ana in Growth' })).toHaveCount(0)
 })
 
 test.describe('cutting off one agent', () => {
