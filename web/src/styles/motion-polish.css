@@ -237,6 +237,10 @@
     transition-duration: 0.01ms;
     transform: none;
   }
+  .directory .cards > li:hover::before,
+  .directory .cards > li:focus-within::before {
+    opacity: 1;
+  }
 }
 @media (forced-colors: active) {
   .directory .cards > li:hover,

@@ -36,7 +36,7 @@ export const DARK = {
   accent: 'rgb(141, 226, 191)',
 } as const
 
-export const SANS = /^"?IBM Plex Sans"?(,|$)/
+export const SANS = /^"?Helvetica Neue"?(,|$)/
 export const MONO = /^"?IBM Plex Mono"?(,|$)/
 
 // What may be written in the monospaced face (spec «La letra»): addresses, ids, keys, commands, code, the

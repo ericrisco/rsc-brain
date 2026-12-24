@@ -472,7 +472,7 @@
   border-radius: 8px;
   color: var(--text);
   background: var(--surface);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  box-shadow: var(--shadow-float);
   font-size: 13px;
   line-height: 1.4;
   z-index: 2;
