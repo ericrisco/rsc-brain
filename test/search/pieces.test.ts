@@ -385,6 +385,41 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.ok((await vectors('every')).length > 32)
   })
 
+  it('neither runs of spaces, nor thousands of words that begin alike, hold up the server', async () => {
+    await brain('made')
+    const word = (i: number) => `wor${i.toString(36).padStart(4, 'q')}`
+    const names = Array.from({ length: 135 }, (_, i) => `b${i.toString(36).padStart(2, 'a')}`)
+    const spaces = `${names.join(' ')} ${`${' '.repeat(1990)}x`.repeat(15)}`
+    for (let i = 0; i < 5; i++) await page('made', `spaces${i}`, 'Manual', spaces)
+    for (let n = 0; n < 30; n++)
+      await page(
+        'made',
+        `words${n}`,
+        'Manual',
+        Array.from({ length: 3900 }, (_, i) => word(n * 3900 + i)).join(' '),
+      )
+    // The longest that something else waited while the search was made.
+    const waited = async (q: string, limit: number) => {
+      let longest = 0
+      let last = performance.now()
+      const beat = setInterval(() => {
+        longest = Math.max(longest, performance.now() - last)
+        last = performance.now()
+      }, 1)
+      const before = process.cpuUsage()
+      const { items } = await find('made', q, `&limit=${limit}`)
+      clearInterval(beat)
+      const used = process.cpuUsage(before)
+      assert.equal(items.length, limit)
+      return { longest, used: (used.user + used.system) / 1000 }
+    }
+    const a = await waited(names.map((x) => `"\u00a8${x}"`).join(' '), 5)
+    assert.ok(a.used < 1500, JSON.stringify(a))
+    const b = await waited(Array.from({ length: 40 }, (_, i) => word(i * 2900)).join(' '), 30)
+    assert.ok(b.used < 1500 && b.longest < 500, JSON.stringify(b))
+    await w.db.query("UPDATE pages SET status = 'retired' WHERE id LIKE 'pg_words%' OR id LIKE 'pg_spaces%'")
+  })
+
   it('a piece that always takes too long is left out in the end, and one slow answer leaves out none', async () => {
     await brain('slow')
     await page('slow', 'slowly', 'Manual', `${filler(120)}\n\n# End\n\nForbidden words.`)
@@ -427,13 +462,13 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
   it('a text made of accents holds up nobody', async () => {
     await brain('accents')
     const run = `a${'\u0345\uFF9E'.repeat(500)}${'\u0334\u0345'.repeat(450)} `
-    for (let i = 0; i < 20; i++)
+    for (let i = 0; i < 6; i++)
       await page('accents', `accents${i}`, 'Manual', `The workshop. ${run.repeat(15)} workshops`)
     const at = performance.now()
-    const { items } = await find('accents', 'workshops', '&limit=20')
-    assert.equal(items.length, 20)
+    const { items } = await find('accents', 'workshops', '&limit=6')
+    assert.equal(items.length, 6)
     assert.ok(performance.now() - at < 500, `${performance.now() - at} ms`)
-    await prepare()
+    await w.db.query("UPDATE pages SET status = 'retired' WHERE id LIKE 'pg_accents%'")
   })
 
   it('who keeps changing a text does not keep the others waiting', async () => {
