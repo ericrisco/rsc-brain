@@ -163,7 +163,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     `id enabled provider model accepted_by accepted_at changed_at openai_key openai_key_last4 ollama_url
      destination off_reason`,
   ),
-  t('meaning_vectors', 'kind target_id brain_id provider model text_hash vec updated_at', 'kind target_id'),
+  t(
+    'meaning_vectors',
+    'kind target_id piece pieces brain_id provider model text_hash vec updated_at',
+    'kind target_id piece',
+  ),
   t('meaning_failures', 'kind target_id brain_id attempts at', 'kind target_id'),
   t('repo_links', 'url_key brain_id added_by created_at', 'url_key brain_id'),
   t('audit', 'id at actor_id credential_id action brain_id target outcome detail'),

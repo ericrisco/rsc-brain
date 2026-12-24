@@ -6,7 +6,7 @@ import { seal } from '../auth/vault.ts'
 import { AppError, invalid, notFound } from '../core/errors.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
-import { type Provider, type Providers, SEND_CHARS } from '../meaning/providers.ts'
+import { type Provider, ProviderError, type Providers, SEND_CHARS } from '../meaning/providers.ts'
 import {
   applyStored,
   checkDestination,
@@ -20,6 +20,7 @@ import {
 } from '../meaning/stored.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
+import { sentOf, WHOLE } from './pieces.ts'
 import { webOnly } from './wiki/review.ts'
 
 export const WARNING =
@@ -64,21 +65,24 @@ function adminInWeb(ctx: Ctx): void {
 
 // What can be sent: active entries and pages not retired, of brains not excluded.
 const EMBEDDABLE = `
-  SELECT 'entry' AS kind, e.id, e.brain_id, e.title || E'\\n' || e.content AS text
+  SELECT 'entry' AS kind, e.id, e.brain_id, e.title || E'\\n' || e.content AS text, e.title, NULL AS summary, e.content AS body
     FROM entries e WHERE e.state = 'active'
   UNION ALL
-  SELECT 'page', p.id, p.brain_id, p.title || E'\\n' || p.summary || E'\\n' || p.body
+  SELECT 'page', p.id, p.brain_id, p.title || E'\\n' || p.summary || E'\\n' || p.body, p.title, p.summary, p.body
     FROM pages p WHERE p.status <> 'retired'`
+
+// A text is done when it has the vectors of what it says now: those of its pieces, or, when it is short, the one it had
+// from before there were pieces.
+const DONE = `EXISTS (SELECT 1 FROM meaning_vectors v
+                 WHERE v.kind = x.kind AND v.target_id = x.id AND v.provider = $1 AND v.model = $2
+                   AND v.text_hash = md5(x.text) AND (v.pieces IS NOT NULL OR length(x.text) <= ${WHOLE}))`
 
 const NOT_EXCLUDED = `NOT EXISTS (SELECT 1 FROM wiki_settings ws WHERE ws.brain_id = x.brain_id AND ws.meaning_excluded)`
 
 export async function meaningProgress(db: Db, s: MeaningSettings): Promise<{ done: number; total: number }> {
   const r = await db.one<{ total: number; done: number }>(
     `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE EXISTS (
-              SELECT 1 FROM meaning_vectors v
-               WHERE v.kind = x.kind AND v.target_id = x.id AND v.provider = $1 AND v.model = $2
-                 AND v.text_hash = md5(x.text)))::int AS done
+            count(*) FILTER (WHERE ${DONE})::int AS done
        FROM (${EMBEDDABLE}) x WHERE ${NOT_EXCLUDED}`,
     [s.provider ?? '', s.model ?? ''],
   )
@@ -402,8 +406,14 @@ export async function lockMeaning(db: Db, brainId: string, shared = false): Prom
   )
 }
 
-// Stores one vector if, under the brain's lock, its source still has the same text and may be sent.
-async function store(db: Db, r: Row, vec: number[], p: { name: string; model: string }, now: Date) {
+// Stores the vectors of a text, all at once, if, under the brain's lock, its source still says the same and may be sent.
+async function store(
+  db: Db,
+  r: Row,
+  vecs: (number[] | null)[],
+  p: { name: string; model: string },
+  now: Date,
+) {
   await db.tx(async (tx) => {
     await lockMeaning(tx, String(r.brain_id), true)
     const still = await tx.one(
@@ -413,16 +423,104 @@ async function store(db: Db, r: Row, vec: number[], p: { name: string; model: st
       [r.kind, r.id, r.hash],
     )
     if (!still) return
+    // One the provider refused has none; the others say how many there are.
+    const made = vecs.flatMap((vec, piece) => (vec ? [{ piece, vec }] : []))
     await tx.query(
-      `INSERT INTO meaning_vectors (kind, target_id, brain_id, provider, model, text_hash, vec, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (kind, target_id) DO UPDATE
-         SET provider = EXCLUDED.provider, model = EXCLUDED.model, text_hash = EXCLUDED.text_hash,
-             vec = EXCLUDED.vec, updated_at = EXCLUDED.updated_at`,
-      [r.kind, r.id, r.brain_id, p.name, p.model, r.hash, vec, now],
+      'DELETE FROM meaning_vectors WHERE kind = $1 AND target_id = $2 AND piece <> ALL($3::int[])',
+      [r.kind, r.id, made.map((x) => x.piece)],
     )
+    for (const { piece, vec } of made)
+      await tx.query(
+        `INSERT INTO meaning_vectors (kind, target_id, piece, pieces, brain_id, provider, model, text_hash, vec, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (kind, target_id, piece) DO UPDATE
+           SET pieces = EXCLUDED.pieces, provider = EXCLUDED.provider, model = EXCLUDED.model,
+               text_hash = EXCLUDED.text_hash, vec = EXCLUDED.vec, updated_at = EXCLUDED.updated_at`,
+        [r.kind, r.id, piece, vecs.length, r.brain_id, p.name, p.model, r.hash, vec, now],
+      )
     await tx.query('DELETE FROM meaning_failures WHERE kind = $1 AND target_id = $2', [r.kind, r.id])
   })
+}
+
+type Sent = { r: Row; texts: string[]; vecs: (number[] | null)[]; gone: boolean }
+type Piece = { of: Sent; n: number }
+
+async function failed(db: Db, r: Row, now: Date) {
+  await db.query(
+    `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
+     SELECT $1, $2, $3, 1, $4
+      WHERE EXISTS (SELECT 1 FROM (${EMBEDDABLE}) x WHERE x.kind = $1 AND x.id = $2)
+     ON CONFLICT (kind, target_id) DO UPDATE SET attempts = meaning_failures.attempts + 1, at = $4`,
+    [r.kind, r.id, r.brain_id, now],
+  )
+}
+
+// Whether what failed may be what was sent, and not the provider being busy, down, or without the right key. One that takes
+// too long may do with less; alone, and round after round, it is that text.
+function mayBeTheText(err: unknown, pieces: number, attempts: number): boolean {
+  if (err instanceof ProviderError) return [400, 413, 422, 500].includes(err.status)
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))
+    return pieces > 1 || attempts >= 3
+  // What fetch gives when nobody answers.
+  return !(err instanceof TypeError)
+}
+
+const isTheText = (err: unknown): boolean =>
+  err instanceof ProviderError && [400, 413, 422].includes(err.status)
+
+// After how many failures one behind another it is asked whether the provider still answers.
+const IN_A_ROW = 12
+
+// Sends these pieces in halves, until what the provider refuses is alone: the rest goes with few requests.
+async function inHalves(
+  all: Piece[],
+  some: Piece[],
+  embed: (some: Piece[]) => Promise<boolean>,
+  attempts: number,
+) {
+  let row = 0
+  const go = async (part: Piece[]): Promise<boolean> => {
+    try {
+      const ok = await embed(part)
+      row = 0
+      return ok
+    } catch (err) {
+      if (!mayBeTheText(err, part.length, attempts)) throw err
+      row += 1
+      if (row === IN_A_ROW) {
+        // One that went before or, when none did, the last one: what is refused may be all at the beginning.
+        if (!(await embed([all.find((x) => x.of.vecs[x.n]) ?? (all.at(-1) as Piece)]))) return false
+        row = 0
+      }
+    }
+    if (part.length === 1) return true
+    const half = Math.ceil(part.length / 2)
+    return (await go(part.slice(0, half))) && (await go(part.slice(half)))
+  }
+  return go(some)
+}
+
+// What has no vector is asked for once more, alone, before it is left without one for good: the provider may have failed for a
+// moment. And the last thing that goes is one that went before: a provider that is down refuses nothing.
+// When its answer does not say that it was the text, that happens in two rounds before it is believed.
+async function refusedForSure(
+  all: Piece[],
+  embed: (some: Piece[]) => Promise<boolean>,
+  attempts: number,
+): Promise<boolean> {
+  let last: unknown
+  for (const x of all.filter((x) => !x.of.gone && !x.of.vecs[x.n])) {
+    try {
+      if (!(await embed([x]))) return false
+    } catch (err) {
+      if (!mayBeTheText(err, 1, attempts) || (attempts < 3 && !isTheText(err))) throw err
+      last = err
+    }
+  }
+  if (last === undefined) return true
+  const good = all.find((x) => x.of.vecs[x.n])
+  if (!good) throw last
+  return embed([good])
 }
 
 // Processes up to one batch of what has no current vector. Whether a brain is excluded is checked right
@@ -443,12 +541,11 @@ export async function embedPending(
   if (typeof start === 'string') return 0
   const p = start.provider
   let rows = await db.query<Row>(
-    `SELECT x.kind, x.id, x.brain_id, x.text, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
+    `SELECT x.kind, x.id, x.brain_id, x.title, x.summary, x.body, md5(x.text) AS hash, coalesce(f.attempts, 0) AS attempts
        FROM (${EMBEDDABLE}) x
        LEFT JOIN meaning_failures f ON f.kind = x.kind AND f.target_id = x.id
       WHERE ${NOT_EXCLUDED}
-        AND NOT EXISTS (SELECT 1 FROM meaning_vectors v WHERE v.kind = x.kind AND v.target_id = x.id
-                          AND v.provider = $1 AND v.model = $2 AND v.text_hash = md5(x.text))
+        AND NOT ${DONE}
       ORDER BY coalesce(f.attempts, 0), x.kind, x.id LIMIT $3`,
     [p.name, p.model, batch],
   )
@@ -456,41 +553,72 @@ export async function embedPending(
   // After an outage everything pending failed once, and goes in full batches again. What failed twice
   // goes alone, so the text the provider refuses is found and the rest moves on.
   if (Number(rows[0]?.attempts) > 1) rows = rows.slice(0, 1)
-  const excluded = new Set(
-    (
-      await db.query<{ brain_id: string }>(
-        'SELECT brain_id FROM wiki_settings WHERE meaning_excluded AND brain_id = ANY($1)',
-        [rows.map((r) => r.brain_id)],
-      )
-    ).map((r) => r.brain_id),
-  )
-  const send = rows.filter((r) => !excluded.has(String(r.brain_id)))
+  // As many texts as go in one batch of pieces; a very long one, alone, in several.
+  const send: Sent[] = []
+  let pieces = 0
+  for (const r of rows) {
+    const texts = sentOf({
+      title: String(r.title),
+      summary: r.summary == null ? null : String(r.summary),
+      body: String(r.body),
+    })
+    if (send.length > 0 && pieces + texts.length > batch) break
+    send.push({ r, texts, vecs: texts.map(() => null), gone: false })
+    pieces += texts.length
+  }
   if (send.length === 0) return 0
-  const to = await accepted(db, providers, secret)
-  if (typeof to === 'string' || to.provider !== p) return 0
-  let vecs: number[][]
-  try {
-    vecs = await p.embed(
-      send.map((r) => String(r.text).slice(0, SEND_CHARS)),
+  // Right before every request, and not only the first: the text of a long one goes in several, and meanwhile its brain may
+  // have been excluded, or the text changed or purged. What is sent cannot be taken back. A text that is no longer the same
+  // is left, and the others go on. False when nothing may go there any more.
+  const may = async () => {
+    const still = await db.query<{ kind: string; id: string }>(
+      `SELECT x.kind, x.id FROM (${EMBEDDABLE}) x JOIN unnest($1::text[], $2::text[], $3::text[]) AS s(kind, id, hash)
+          ON x.kind = s.kind AND x.id = s.id AND md5(x.text) = s.hash
+        WHERE x.id = ANY($2::text[]) AND ${NOT_EXCLUDED}`,
+      [send.map((x) => x.r.kind), send.map((x) => x.r.id), send.map((x) => x.r.hash)],
+    )
+    const same = new Set(still.map((x) => `${x.kind}:${x.id}`))
+    for (const x of send) if (!same.has(`${x.r.kind}:${x.r.id}`)) x.gone = true
+    // The last thing asked: where it goes may have changed while the rest was.
+    const to = await accepted(db, providers, secret)
+    return typeof to !== 'string' && to.provider === p
+  }
+  // Sends these pieces, those that still may be sent, and keeps their vectors.
+  const embed = async (some: Piece[]): Promise<boolean> => {
+    if (!(await may())) return false
+    const go = some.filter((x) => !x.of.gone)
+    if (go.length === 0) return true
+    const got = await p.embed(
+      go.map((x) => (x.of.texts[x.n] as string).slice(0, SEND_CHARS)),
       { signal: AbortSignal.timeout(30_000) },
     )
-  } catch (err) {
-    for (const r of send) {
-      await db.query(
-        `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
-         SELECT $1, $2, $3, 1, $4
-          WHERE EXISTS (SELECT 1 FROM (${EMBEDDABLE}) x WHERE x.kind = $1 AND x.id = $2)
-         ON CONFLICT (kind, target_id) DO UPDATE SET attempts = meaning_failures.attempts + 1, at = $4`,
-        [r.kind, r.id, r.brain_id, now],
+    if (got.length !== go.length) throw new Error('The meaning provider gave an unexpected answer.')
+    for (const [i, x] of go.entries()) x.of.vecs[x.n] = got[i] as number[]
+    return true
+  }
+  const all = send.flatMap((of) => of.texts.map((_, n) => ({ of, n })))
+  try {
+    for (let i = 0; i < all.length; i += batch) {
+      // What failed twice, when it is long, goes without what the provider refuses of it.
+      const some = all.slice(i, i + batch)
+      if (
+        !(Number(rows[0]?.attempts) > 1 && all.length > 1
+          ? await inHalves(all, some, embed, Number(rows[0]?.attempts))
+          : await embed(some))
       )
+        return 0
     }
+    if (!(await refusedForSure(all, embed, Number(rows[0]?.attempts)))) return 0
+  } catch (err) {
+    for (const { r } of send) await failed(db, r, now)
     throw err
   }
-  for (const [i, r] of send.entries()) {
-    const v = vecs[i]
-    if (v) await store(db, r, v, p, now)
-  }
-  return send.length
+  // One that changed meanwhile goes after the others too: who keeps changing it does not keep them waiting.
+  for (const x of send)
+    if (x.gone) await failed(db, x.r, now)
+    else await store(db, x.r, x.vecs, p, now)
+  // When only what had failed before is left, and it changed again, the next round is soon enough.
+  return send.some((x) => !x.gone) || Number(rows[0]?.attempts) === 0 ? send.length : 0
 }
 
 // One run of the server's worker: batches while there is work, at most `max` of them. A failure ends the
@@ -516,18 +644,22 @@ export async function embedRound(
   return n
 }
 
+// What is close, the closest first: how much its closest piece is, and which one that is.
+export type Close = { ids: string[]; sims: number[]; pieces: number[] }
+export const NOTHING_CLOSE: Close = { ids: [], sims: [], pieces: [] }
+
 export type MeaningMatches = {
   status: 'off' | 'on' | 'unavailable'
-  entries: { ids: string[]; sims: number[] }
-  pages: { ids: string[]; sims: number[] }
+  entries: Close
+  pages: Close
   // The vector of the text asked, when it was made (spec learning-memory B1: a saved entry keeps it at once).
   vector?: { provider: string; model: string; vec: number[] }
 }
 
 const none = (status: MeaningMatches['status']): MeaningMatches => ({
   status,
-  entries: { ids: [], sims: [] },
-  pages: { ids: [], sims: [] },
+  entries: { ids: [], sims: [], pieces: [] },
+  pages: { ids: [], sims: [], pieces: [] },
 })
 
 // How long the similarity scan may take before the search goes on by words only.
@@ -577,9 +709,9 @@ export async function meaningMatches(
     ctx.db.tx(async (tx) => {
       await tx.query(`SET LOCAL statement_timeout = ${SCAN_TIMEOUT_MS}`)
       return tx.query<Row>(
-        `SELECT top.kind, top.target_id, top.sim FROM (
-           SELECT v.kind, v.target_id, v.text_hash,
-                  ${closeness} AS sim
+        // A text is as close as its closest piece, and takes one place however many of them are close (CA-D11).
+        `SELECT top.kind, top.target_id, top.best[1] AS sim, (-top.best[2])::int AS piece FROM (
+           SELECT v.kind, v.target_id, v.text_hash, max(ARRAY[(${closeness})::double precision, -v.piece]) AS best
              FROM meaning_vectors v
             WHERE v.brain_id = ANY($1) AND v.provider = $2 AND v.model = $3 AND cardinality(v.vec) = $5
               AND v.kind = ANY($6)
@@ -587,12 +719,13 @@ export async function meaningMatches(
                     WHEN 'entry' THEN EXISTS (SELECT 1 FROM entries e WHERE e.id = v.target_id AND e.state <> 'purged')
                     ELSE EXISTS (SELECT 1 FROM pages pg WHERE pg.id = v.target_id AND pg.status <> 'retired')
                   END
-            ORDER BY sim DESC, v.kind, v.target_id LIMIT ${NEAR_LIMIT}) top
+            GROUP BY v.kind, v.target_id, v.text_hash
+            ORDER BY best DESC, v.kind, v.target_id LIMIT ${NEAR_LIMIT}) top
           WHERE top.text_hash = CASE top.kind
             WHEN 'entry' THEN (SELECT md5(e.title || E'\\n' || e.content) FROM entries e WHERE e.id = top.target_id)
             ELSE (SELECT md5(p.title || E'\\n' || p.summary || E'\\n' || p.body) FROM pages p WHERE p.id = top.target_id)
           END
-          ORDER BY top.sim DESC`,
+          ORDER BY top.best[1] DESC`,
         [taking, p.name, p.model, q, q.length, kinds],
       )
     })
@@ -613,6 +746,7 @@ export async function meaningMatches(
     const bucket = r.kind === 'entry' ? out.entries : out.pages
     bucket.ids.push(String(r.target_id))
     bucket.sims.push(sim)
+    bucket.pieces.push(Number(r.piece))
   }
   return out
 }

@@ -98,7 +98,7 @@ count, and curators see it in **Memory use**: what is used, what is not, what mi
 
 **4 · Search before deciding.** Pages and journal together, accent-insensitive, in Catalan, Spanish and English, with
 numbers as they are written (`18/2026`, `v0.9.0`); rare words and titles first, or by BM25 when the `pg_search`
-extension is there; optional search by meaning, mixed by rank fusion. What was superseded never outranks what replaced
+extension is there; optional search by meaning, also of what is said deep in a long text. What was superseded never outranks what replaced
 it, and what a search leaves out is said.
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
