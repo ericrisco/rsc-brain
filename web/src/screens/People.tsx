@@ -1,694 +1,508 @@
-// People (spec B4 «Invitar», «Recuperar la contraseña»; B6 «Admin › people · invitations»; moved to PR18).
-// Who: the administration, and a curator when the installation lets curators invite. Job: bring the
-// people who work with you in — emails, brains and a role — and help one who cannot sign in. Done when:
-// the invitation went by email, or its link is copied. Risk: a single-use link that grants access; it
-// is shown only once, lives only in this screen's memory, and is gone when the person says it is copied.
-// Who may do what is the server's (B4): this screen only offers it to whoever may.
+// The people manager (spec rsc-brain-people-manager). Who: whoever administers the installation, or curates a brain.
+// Jobs, daily: find a person, see what they and their agents reach, change it, bring someone in, cut someone off. Done
+// when the panel says so, in words, without having left the list. Risks: a curator learning of a brain that is not
+// theirs (the server sends them nothing of it: src/domain/people.ts); an installation without an administrator or a
+// brain without a curator (refused by the server, and said before anyone tries); a link that gives access (it lives
+// only in this screen's memory). What is picked and filtered is in the address, so Back and a shared link work.
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { ApiError } from '../api/client.ts'
+import { useLocation } from 'preact-iso'
 import { useFresh } from '../api/fresh.ts'
-import { api } from '../api/index.ts'
-import { invalidate, resource } from '../api/resource.ts'
-import { emailsOf } from '../lib/people.ts'
-import { branding, type Me, me, online } from '../session.ts'
+import { ago } from '../lib/brains.ts'
+import { takeLeftAdmin } from '../lib/flags.ts'
+import {
+  counts,
+  type Filters,
+  found,
+  type InBrain,
+  type Managed,
+  managesPeople,
+  type Order,
+  ordered,
+  type Row,
+  rowsOf,
+  withoutCurator,
+} from '../lib/people.ts'
+import { formatNumber } from '../locale.ts'
+import { type Me, me } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
-import { CopyButton } from '../ui/CopyButton.tsx'
-import { Dialog } from '../ui/Dialog.tsx'
-import { LocalOnly } from '../ui/LocalOnly.tsx'
-import { writeBlocked } from '../ui/state.ts'
-import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
-import { TextArea } from '../ui/TextArea.tsx'
+import { Icon } from '../ui/icons.tsx'
+import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { blocked } from './admin/parts.tsx'
 import { brainsResource } from './Home.tsx'
+import { ImportedAuthors } from './people/Authors.tsx'
+import { invitationsResource, peopleResource } from './people/data.ts'
+import { type Draft, emptyDraft, InvitePanel, type Made } from './people/Invite.tsx'
+import { InvitedPanel } from './people/Invited.tsx'
+import { type Links, useLinks } from './people/links.tsx'
+import { PersonPanel } from './people/Person.tsx'
+import { Avatar, BrainChip, StateMark } from './people/parts.tsx'
 
-type Invited = {
-  id: string
-  email: string
-  link: string
-  expiresAt: string
-  mailed: boolean
-  mailError: string | null
-}
-type Invitation = {
-  id: string
-  email: string
-  status: 'pending' | 'expired' | 'used' | 'revoked'
-  brains: Array<{ slug: string; role: string }>
-  isAdmin: boolean
-  invitedBy: string
-  expiresAt: string
-}
-type AdminBrain = { slug: string; name: string; status: string }
-// A link to give by hand, shown once, next to what made it: under the form, or in the row of its
-// invitation or person. `key` is unique per link (a new link of the same invitation is another link).
-export type Shown = {
-  key: string
-  title: string
-  // Who it is for, for the status that announces it.
-  who: string
-  link: string
-  note: string
-  problem?: string
-  place: 'form' | 'invitation' | 'account'
-  // The invitation or account it belongs to.
-  of: string
-}
-export type Links = {
-  shown: Shown[]
-  // Adds links (and drops every earlier link of the same invitation or person: it no longer works).
-  add(more: Shown[]): void
-  // Drops the links of an invitation or person (withdrawn), or one link (copied).
-  drop(o: { of?: string; key?: string }): void
-}
+const P = T.people
 
-let made = 0
-export const nextKey = (kind: string) => `${kind}:${++made}`
+// How many rows are drawn at first and by each «Show more»; what is sought is sought among all.
+const PAGE = 50
+const CHIPS = 3
+const KEYS = ['q', 'brain', 'role', 'state', 'who', 'invite'] as const
+type Asked = Record<(typeof KEYS)[number], string>
 
-// An invitation waiting is live, one taken is done, one that ran out is a fault; a withdrawn one is just off.
-const INVITE_TONE: Record<string, string> = { pending: ' live', used: ' ok', expired: ' bad' }
-
-const ROLES = ['reader', 'contributor', 'curator'] as const
-
-// The first page of invitations of a status ('all' for every one); the rest come by «Show more» with the
-// server's cursor (spec B6 «Mucho dato»: never all at once).
-const INVITATIONS_PAGE = 20
-type InvitationsPage = { invitations: Invitation[]; next: string | null }
-const invitationsPage = (show: string, o: { cursor?: string; limit?: number } = {}) =>
-  api.call<InvitationsPage>('invitations', {
-    query: {
-      limit: String(o.limit ?? INVITATIONS_PAGE),
-      ...(show !== 'all' ? { status: show } : {}),
-      ...(o.cursor ? { cursor: o.cursor } : {}),
-    },
-  })
-const invitationsResource = (show: string) =>
-  resource<InvitationsPage>(`people:invitations:${show}`, () => invitationsPage(show))
-export const allBrainsResource = () =>
-  resource<{ brains: AdminBrain[] }>('admin:brains', () => api.call<{ brains: AdminBrain[] }>('allBrains'))
-
-// The brains this person may invite to: every brain for the administration; the ones they curate for a
-// curator (B4: a curator invites only to brains they curate).
-function useInvitable(who: Me): {
-  brains: Array<{ slug: string; name: string }> | undefined
-  error?: ApiError
-} {
-  const admin = who.account.isAdmin
-  const r = admin ? allBrainsResource() : brainsResource()
-  const d = r.data.value as
-    | { brains: Array<{ slug: string; name: string; role?: string; status: string }> }
-    | undefined
+// What the address asks for. `set` changes it in place; `push` adds a step, so Back closes what it opened.
+function useAsked(): { at: Asked; set: (change: Partial<Asked>, push?: boolean) => void } {
+  const { path, query, route } = useLocation()
+  const at = Object.fromEntries(KEYS.map((k) => [k, query[k] ?? ''])) as Asked
   return {
-    brains: d?.brains.filter((b) => b.status !== 'archived' && (admin || b.role === 'curator')),
-    ...(r.error.value ? { error: r.error.value } : {}),
+    at,
+    set: (change, push = false) => {
+      const next = { ...at, ...change }
+      const qs = new URLSearchParams(KEYS.flatMap((k) => (next[k] ? [[k, next[k]]] : []))).toString()
+      route(qs ? `${path}?${qs}` : path, !push)
+    },
   }
 }
 
-// One link to give by hand. The newest one takes the keyboard to its «Copy link» and comes into view,
-// wherever on the page it was made.
-function LinkCard({ x, focus, onDone }: { x: Shown; focus: boolean; onDone: (key: string) => void }) {
-  const copyId = `copy-${x.key.replace(/\W/g, '-')}`
-  useEffect(() => {
-    if (!focus) return
-    const b = document.getElementById(copyId)
-    b?.focus({ preventScroll: true })
-    b?.scrollIntoView({ block: 'center' })
-  }, [focus])
+function Chips({ brains, first }: { brains: InBrain[]; first: string }) {
+  if (!brains.length) return <span class="meta">{P.noBrain}</span>
+  // The brain one is looking at comes first, whatever its name.
+  const list = first
+    ? [...brains].sort((a, b) => Number(b.slug === first) - Number(a.slug === first))
+    : brains
+  // One left over is shown, not counted: «+1» takes the place of its name.
+  const shown = list.length === CHIPS + 1 ? list : list.slice(0, CHIPS)
+  const more = list.length - shown.length
   return (
-    <section class="link-card" aria-label={x.title}>
-      <p class="list-title">{x.title}</p>
-      {x.problem ? <p class="problem">{x.problem}</p> : null}
-      <pre class="command">
-        <code>{x.link}</code>
-      </pre>
-      <p class="meta">
-        {T.people.shownOnce} {x.note}
-      </p>
-      <div class="actions">
-        <CopyButton text={x.link} label={T.people.copyLink} id={copyId} />
-        <Button kind="quiet" onClick={() => onDone(x.key)}>
-          {T.people.copied}
-        </Button>
-      </div>
-    </section>
-  )
-}
-
-export function LinksOf({ links, of, newest }: { links: Links; of: string; newest: string | null }) {
-  const mine = links.shown.filter((x) => x.place !== 'form' && x.of === of)
-  return (
-    <>
-      {mine.map((x) => (
-        <LinkCard key={x.key} x={x} focus={x.key === newest} onDone={(k) => links.drop({ key: k })} />
+    <span class="chips-line">
+      {shown.map((b) => (
+        <BrainChip key={b.slug} b={b} />
       ))}
-    </>
-  )
-}
-
-function LinksToSend({ links, newest }: { links: Links; newest: string | null }) {
-  const mine = links.shown.filter((x) => x.place === 'form')
-  if (!mine.length) return null
-  return (
-    <section class="links-shown" aria-labelledby="links-title">
-      <h2 id="links-title">{T.people.linksTitle}</h2>
-      <p class="muted">{T.people.linksLead}</p>
-      <ul>
-        {mine.map((x) => (
-          <li key={x.key}>
-            <LinkCard x={x} focus={x.key === newest} onDone={(k) => links.drop({ key: k })} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function InviteForm({ who, links }: { who: Me; links: Links }) {
-  const admin = who.account.isAdmin
-  const mail = branding().data.value?.canSendMail !== false
-  const { brains, error: brainsError } = useInvitable(who)
-  const [text, setText] = useState('')
-  const [chosen, setChosen] = useState<Record<string, string>>({})
-  const [isAdmin, setIsAdmin] = useState(false)
-  const [canCreate, setCanCreate] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const [brainProblem, setBrainProblem] = useState<string | null>(null)
-  const [error, setError] = useState<ApiError | null>(null)
-  const [sent, setSent] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const count = emailsOf(text).emails.length
-
-  const focusEmails = () => document.querySelector<HTMLTextAreaElement>('textarea[name="emails"]')?.focus()
-
-  const submit = async (e: Event) => {
-    e.preventDefault()
-    if (pending || !online.value) return
-    setError(null)
-    setSent(null)
-    const { emails, bad } = emailsOf(text)
-    const n = T.people.need
-    const p = bad[0] ? n.bad(bad[0]) : emails.length === 0 ? n.none : emails.length > 50 ? n.many : null
-    setProblem(p)
-    if (p) return focusEmails()
-    const grants = Object.entries(chosen).map(([slug, role]) => ({ slug, role }))
-    if (!admin && grants.length === 0) {
-      setBrainProblem(T.people.brainsCurator)
-      return
-    }
-    setBrainProblem(null)
-    setPending(true)
-    try {
-      const out = await api.call<{ invitations: Invited[] }>('invite', {
-        body: {
-          emails,
-          brains: grants,
-          ...(admin ? { isAdmin, canCreateBrains: canCreate } : {}),
-        },
-      })
-      const mailed = out.invitations.filter((i) => i.mailed).map((i) => i.email)
-      if (mailed.length) setSent(T.people.sent(mailed))
-      links.add(
-        out.invitations
-          .filter((i) => !i.mailed)
-          .map((i) => ({
-            key: nextKey('inv'),
-            place: 'form' as const,
-            of: i.id,
-            who: i.email,
-            title: T.people.inviteFor(i.email),
-            link: i.link,
-            note: T.people.until(T.dateTime(i.expiresAt)),
-            ...(i.mailError && mail ? { problem: T.people.mailFailed(i.mailError) } : {}),
-          })),
-      )
-      setText('')
-      invalidate('people:')
-    } catch (err) {
-      setError(err as ApiError)
-    } finally {
-      setPending(false)
-    }
-  }
-
-  const blocked = writeBlocked({ online: online.value, pending: false })
-  return (
-    <form class="form invite-form" aria-label={T.people.formTitle} onSubmit={submit} noValidate>
-      {/* data-start: arriving on a tab of the administration, the keyboard lands here (lib/screen.ts). */}
-      <h2 tabIndex={-1} data-start>
-        {T.people.formTitle}
-      </h2>
-      {branding().data.value?.localOnly ? <LocalOnly /> : null}
-      {!mail ? (
-        <p class="alert warn">
-          <span class="kind">{T.kind.warning}</span>
-          <span>{T.people.noMail}</span>
-        </p>
-      ) : null}
-      <FormAlert error={error} />
-      {sent ? (
-        <p class="alert ok" role="status">
-          <span class="kind">{T.kind.done}</span>
-          <span>{sent}</span>
-        </p>
-      ) : null}
-      <TextArea
-        label={T.people.emails}
-        hint={T.people.emailsHint}
-        name="emails"
-        rows={2}
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck={false}
-        value={text}
-        problem={problem}
-        onValue={(v) => {
-          setText(v)
-          if (problem) setProblem(null)
-        }}
-      />
-      <fieldset class="brains-pick" aria-describedby={brainProblem ? 'brains-problem' : undefined}>
-        <legend>{T.people.brains}</legend>
-        <span class="hint">{admin ? T.people.brainsHint : T.people.brainsCurator}</span>
-        {brainsError ? <ErrorState error={brainsError} /> : null}
-        {!brains && !brainsError ? <Skeleton rows={1} /> : null}
-        {brains && brains.length === 0 ? <p class="muted">{T.people.noBrains}</p> : null}
-        {brains?.map((b) => {
-          const on = b.slug in chosen
-          const id = `pick-${b.slug}`
-          return (
-            <div class="pick" key={b.slug}>
-              <input
-                type="checkbox"
-                id={id}
-                checked={on}
-                onChange={(e) => {
-                  const next = { ...chosen }
-                  if (e.currentTarget.checked) next[b.slug] = 'contributor'
-                  else delete next[b.slug]
-                  setChosen(next)
-                  setBrainProblem(null)
-                }}
-              />
-              <label for={id}>{b.name}</label>
-              <select
-                aria-label={T.people.roleIn(b.name)}
-                value={chosen[b.slug] ?? 'contributor'}
-                disabled={!on}
-                onChange={(e) => setChosen({ ...chosen, [b.slug]: e.currentTarget.value })}
-              >
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {T.people.roles[r]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )
-        })}
-        {brainProblem ? (
-          <span id="brains-problem" class="problem">
-            {brainProblem}
-          </span>
-        ) : null}
-      </fieldset>
-      {admin ? (
-        <fieldset>
-          <legend>{T.people.rights}</legend>
-          <div class="pick">
-            <input
-              type="checkbox"
-              id="pick-admin"
-              checked={isAdmin}
-              onChange={(e) => setIsAdmin(e.currentTarget.checked)}
-            />
-            <label for="pick-admin">{T.people.isAdmin}</label>
-          </div>
-          <div class="pick">
-            <input
-              type="checkbox"
-              id="pick-create"
-              checked={canCreate}
-              onChange={(e) => setCanCreate(e.currentTarget.checked)}
-            />
-            <label for="pick-create">{T.people.canCreate}</label>
-          </div>
-        </fieldset>
-      ) : null}
-      <div class="actions">
-        <Button
-          type="submit"
-          kind="primary"
-          pending={pending}
-          pendingLabel={T.people.sending}
-          blocked={blocked}
+      {more ? (
+        <span
+          class="chip-more"
+          title={list
+            .slice(shown.length)
+            .map((b) => b.name)
+            .join(', ')}
         >
-          {mail ? T.people.send : T.people.create(count)}
-        </Button>
-      </div>
-    </form>
+          <span aria-hidden="true">{P.moreBrains(more)}</span>
+          <span class="sr-only">{P.moreBrainsSay(more)}</span>
+        </span>
+      ) : null}
+    </span>
   )
 }
 
-const SHOW = ['all', 'pending', 'expired', 'used', 'revoked'] as const
-
-function Invitations({
-  links,
-  newest,
-  names,
-  filter = false,
+function PersonRow({
+  row,
+  brain,
+  admin,
+  picked,
+  onOpen,
 }: {
-  links: Links
-  newest: string | null
-  names: Map<string, string>
-  // The administration's list: shown by status (pending, expired, accepted, withdrawn).
-  filter?: boolean
+  row: Row
+  brain: string
+  admin: boolean
+  picked: boolean
+  onOpen: () => void
 }) {
-  const [show, setShow] = useState<(typeof SHOW)[number]>('all')
-  const r = invitationsResource(show)
-  // Invitations may have been accepted since this list was loaded.
-  useFresh(r)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [said, setSaid] = useState<{ id: string; text: string; error?: boolean } | null>(null)
-  const [asking, setAsking] = useState<Invitation | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const p = T.people
-  // The pages after the first, for the first page they follow: a new first page (another status, a
-  // reload after an action) starts again from it.
-  const first = r.data.value
-  const [extra, setExtra] = useState<{
-    of: InvitationsPage
-    items: Invitation[]
-    next: string | null
-  } | null>(null)
-  const more = extra && extra.of === first ? extra : null
-  const list = first ? [...first.invitations, ...(more?.items ?? [])] : undefined
-  const next = more ? more.next : (first?.next ?? null)
-  const [moreBusy, setMoreBusy] = useState(false)
-  const [moreError, setMoreError] = useState<ApiError | null>(null)
-  // After «Show more», the keyboard goes to the first invitation just shown, every time (`n` makes each
-  // request new); with none new, to the count of the list.
-  const [land, setLand] = useState<{ at: number; n: number } | null>(null)
-  useEffect(() => {
-    if (!land) return
-    const row = document.querySelectorAll<HTMLElement>('li[data-invitation]')[land.at]
-    ;(row ?? document.getElementById('invitations-count'))?.focus()
-  }, [land])
-  const showMore = async () => {
-    if (!first || !next || moreBusy) return
-    const at = list?.length ?? 0
-    setMoreBusy(true)
-    setMoreError(null)
-    try {
-      const page = await invitationsPage(show, { cursor: next })
-      setExtra({ of: first, items: [...(more?.items ?? []), ...page.invitations], next: page.next })
-      setLand((l) => ({ at, n: (l?.n ?? 0) + 1 }))
-    } catch (e) {
-      setMoreError(e as ApiError)
-    } finally {
-      setMoreBusy(false)
-    }
-  }
-  // After an action, the same number of rows read again (the row acted on stays in view).
-  const refresh = async () => {
-    const count = list?.length ?? INVITATIONS_PAGE
-    await r.reload()
-    const fresh = r.data.value
-    if (!fresh || count <= fresh.invitations.length || !fresh.next) return
-    const page = await invitationsPage(show, {
-      cursor: fresh.next,
-      limit: Math.min(200, count - fresh.invitations.length),
-    })
-    setExtra({ of: fresh, items: page.invitations, next: page.next })
-  }
-
-  const resend = async (inv: Invitation) => {
-    setBusy(inv.id)
-    setSaid(null)
-    try {
-      const out = await api.call<{ invitation: Invited }>('inviteResend', { path: { id: inv.id } })
-      const i = out.invitation
-      // The link before this one no longer works: it goes, wherever it was shown.
-      links.drop({ of: inv.id })
-      if (i.mailed) setSaid({ id: inv.id, text: p.sentOne(i.email) })
-      // The link to copy, also when it went by email (to send it another way): shown once, here.
-      links.add([
-        {
-          key: nextKey('inv'),
-          place: 'invitation',
-          of: inv.id,
-          who: i.email,
-          title: p.inviteFor(i.email),
-          link: i.link,
-          note: `${p.until(T.dateTime(i.expiresAt))}${i.mailed ? ` ${p.alsoMailed}` : ''}`,
-          ...(i.mailError && branding().data.value?.canSendMail
-            ? { problem: p.mailFailed(i.mailError) }
-            : {}),
-        },
-      ])
-      await refresh()
-    } catch (e) {
-      const a = e as ApiError
-      setSaid({ id: inv.id, text: `${a.message} ${a.howToProceed}`, error: true })
-    } finally {
-      setBusy(null)
-    }
-  }
-  const withdraw = async (inv: Invitation) => {
-    setAsking(null)
-    setBusy(inv.id)
-    setSaid(null)
-    try {
-      await api.call('inviteWithdraw', { path: { id: inv.id } })
-      links.drop({ of: inv.id })
-      await refresh()
-      setSaid({ id: inv.id, text: p.withdrawn })
-      // The row loses its buttons: the keyboard goes to the list, not to the top of the page.
-      heading.current?.focus()
-    } catch (e) {
-      const a = e as ApiError
-      setSaid({ id: inv.id, text: `${a.message} ${a.howToProceed}`, error: true })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const blocked = writeBlocked({ online: online.value, pending: false })
+  const inv = row.invitation
+  const seen = inv
+    ? (row.state === 'expired' ? P.since : P.until)(T.date(inv.expiresAt))
+    : (ago(row.lastSeenAt) ?? P.never)
   return (
-    <section aria-labelledby="invitations-title">
-      <h2 id="invitations-title" class="section-title" tabIndex={-1} ref={heading}>
-        {p.listTitle}
-      </h2>
-      {filter && (show !== 'all' || list?.length) ? (
-        <div class="field inline-field">
-          <label for="invitations-show">{T.admin.show}</label>
-          <select
-            id="invitations-show"
-            value={show}
-            onChange={(e) => {
-              setShow(e.currentTarget.value as (typeof SHOW)[number])
-              setLand(null)
-              setMoreError(null)
-            }}
-          >
-            {SHOW.map((x) => (
-              <option key={x} value={x}>
-                {x === 'all' ? T.admin.showAll : p.status[x]}
-              </option>
-            ))}
-          </select>
+    <tr data-row={row.id} data-state={row.state} aria-selected={picked ? 'true' : undefined} onClick={onOpen}>
+      <th scope="row" class="cell-who">
+        <div class="person-cell">
+          <Avatar row={row} />
+          <span class="who-text">
+            <span class="who-line">
+              <button type="button" class="who-name" id={`open-${row.id}`}>
+                {row.name}
+              </button>
+              {row.you ? <span class="tag">{P.you}</span> : null}
+              {row.rights?.isAdmin ? (
+                <span class="who-right" title={P.rightAdmin}>
+                  <Icon name="admin" size={18} />
+                  <span class="sr-only">{P.rightAdmin}</span>
+                </span>
+              ) : null}
+            </span>
+            {row.kind === 'service' ? (
+              <span class="meta">{P.service}</span>
+            ) : row.email && row.kind === 'person' ? (
+              <span class="meta">{row.email}</span>
+            ) : inv ? (
+              <span class="meta">{P.invitedLead(inv.invitedBy, ago(inv.createdAt) ?? '')}</span>
+            ) : null}
+          </span>
         </div>
+      </th>
+      <td class="cell-brains">
+        <Chips brains={row.brains} first={brain} />
+      </td>
+      {admin ? (
+        <td class="cell-rights">
+          {row.rights?.isAdmin ? (
+            <span class="right-admin">
+              <Icon name="admin" size={18} />
+              {P.rightAdmin}
+            </span>
+          ) : row.rights?.canCreateBrains ? (
+            P.rightCreates
+          ) : (
+            <>
+              <span class="meta" aria-hidden="true">
+                –
+              </span>
+              <span class="sr-only">{P.rightNone}</span>
+            </>
+          )}
+        </td>
       ) : null}
-      {!list ? (
-        r.error.value ? (
-          <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
-        ) : (
-          <Skeleton rows={2} />
-        )
-      ) : list.length === 0 ? (
-        show === 'all' ? (
-          <p class="quiet-empty" data-state="empty">
-            {p.noInvitations}
+      <td class="cell-seen">{seen}</td>
+      <td class="cell-state">
+        <StateMark row={row} />
+      </td>
+    </tr>
+  )
+}
+
+function Toolbar({
+  at,
+  set,
+  rows,
+  managed,
+}: {
+  at: Asked
+  set: (c: Partial<Asked>) => void
+  rows: Row[]
+  managed: Managed
+}) {
+  const n = counts(rows, at)
+  const admin = managed.scope === 'installation'
+  // What is typed is found at once and written in the address too, so coming back finds it again.
+  const [text, setText] = useState(at.q)
+  useEffect(() => setText(at.q), [at.q])
+  return (
+    <div class="people-tools">
+      <div class="people-find">
+        <Icon name="search" size={20} />
+        <input
+          type="search"
+          id="people-find"
+          aria-label={P.find}
+          placeholder={P.find}
+          value={text}
+          autocomplete="off"
+          onInput={(e) => {
+            setText(e.currentTarget.value)
+            set({ q: e.currentTarget.value })
+          }}
+        />
+      </div>
+      {managed.brains.length > 1 ? (
+        <select
+          aria-label={P.filterBrain}
+          value={at.brain}
+          onChange={(e) => set({ brain: e.currentTarget.value })}
+        >
+          <option value="">{P.anyBrain}</option>
+          {managed.brains.map((b) => (
+            <option key={b.slug} value={b.slug}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <select
+        aria-label={P.filterRole}
+        value={at.role}
+        onChange={(e) => set({ role: e.currentTarget.value })}
+      >
+        <option value="">{P.anyRole}</option>
+        {(['curator', 'contributor', 'reader'] as const).map((r) => (
+          <option key={r} value={r}>
+            {P.roleNames[r]}
+          </option>
+        ))}
+        {admin ? <option value="admin">{P.roleAdmin}</option> : null}
+        <option value="service">{P.roleService}</option>
+      </select>
+      {/* biome-ignore lint/a11y/useSemanticElements: four buttons in a row of tools, not a part of a form */}
+      <div class="state-picker" role="group" aria-label={P.filterState}>
+        {(['', 'active', 'invited', 'removed'] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={at.state === s ? 'true' : 'false'}
+            onClick={() => set({ state: s })}
+          >
+            {P.states[s || 'all']} <span class="count">{formatNumber(n[s])}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Manager({ who, managed }: { who: Me; managed: Managed }) {
+  const { at, set } = useAsked()
+  const inv = invitationsResource()
+  useFresh(inv)
+  const links: Links = useLinks()
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft())
+  const [made, setMade] = useState<Made | null>(null)
+  const [order, setOrder] = useState<Order>('name')
+  const [land, setLand] = useState(at.who || at.invite ? 1 : 0)
+  const [gone, setGone] = useState<string | null>(null)
+  const goneAt = useRef<HTMLParagraphElement>(null)
+  const admin = managed.scope === 'installation'
+  const canInvite = who.account.canInvite
+  const all = rowsOf(managed, inv.data.value ?? [], who.account.id)
+  const people = all.filter((r) => r.kind === 'person').length
+  const services = all.filter((r) => r.kind === 'service').length
+  const waiting = all.length - people - services
+  const alone = all.length === 1
+  const filters: Filters = { q: at.q, brain: at.brain, role: at.role, state: at.state }
+  const rows = ordered(found(all, filters), order)
+  const filtered = Boolean(at.q || at.brain || at.role || at.state)
+  const asked = JSON.stringify(filters)
+  const [shown, setShown] = useState(PAGE)
+  useEffect(() => setShown(PAGE), [asked])
+  const picked = at.invite ? undefined : all.find((r) => r.id === at.who)
+  // Reached by an address, whoever is picked may be far down: the list is drawn as far as them and shows them.
+  const pickedAt = picked ? rows.findIndex((r) => r.id === picked.id) : -1
+  useEffect(() => {
+    if (pickedAt >= shown) setShown(Math.ceil((pickedAt + 1) / PAGE) * PAGE)
+    else if (picked)
+      document.getElementById(`open-${picked.id}`)?.closest('tr')?.scrollIntoView({ block: 'nearest' })
+  }, [picked?.id, pickedAt >= shown])
+  const orphans = withoutCurator(managed).filter((b) => !at.brain || b.slug === at.brain)
+
+  const open = (id: string) => {
+    setGone(null)
+    set({ who: id, invite: '' }, !at.who && !at.invite)
+    setLand((n) => n + 1)
+  }
+  const invite = (brain?: string, role?: string) => {
+    setGone(null)
+    // A brain being looked at is the one people are most likely invited to; what was already typed is kept.
+    if (brain && !draft.emails.length)
+      setDraft({ ...emptyDraft(), brains: { [brain]: role ?? 'contributor' } })
+    set({ who: '', invite: '1' }, !at.who && !at.invite)
+    setLand((n) => n + 1)
+  }
+  const close = () => {
+    const back = at.who ? `open-${at.who}` : 'people-invite'
+    set({ who: '', invite: '' })
+    requestAnimationFrame(() => document.getElementById(back)?.focus({ preventScroll: true }))
+  }
+  // After «Show more», the keyboard goes to the first person just shown (the button may be gone).
+  const [moreAt, setMoreAt] = useState(0)
+  useEffect(() => {
+    if (moreAt) document.querySelectorAll<HTMLElement>('.people-table .who-name')[moreAt]?.focus()
+  }, [moreAt])
+  // Up and down go from name to name; with the panel beside the list, it follows.
+  const move = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const names = [...document.querySelectorAll<HTMLElement>('.people-table .who-name')]
+    const i = names.indexOf(document.activeElement as HTMLElement)
+    const to = names[i + (e.key === 'ArrowDown' ? 1 : -1)]
+    if (i < 0 || !to) return
+    e.preventDefault()
+    to.focus()
+    if (picked) set({ who: to.id.slice('open-'.length) })
+  }
+
+  return (
+    <div class="people-page" data-side={picked || at.invite ? '' : undefined}>
+      <div class="people-list">
+        <header class="people-head">
+          <div>
+            <h1 class="title">{P.title}</h1>
+            <p class="muted">
+              {P.count(people)}
+              {services ? ` · ${P.services(services)}` : ''}
+              {waiting ? ` · ${P.waiting(waiting)}` : ''}
+              {admin ? '' : ` · ${P.leadCurator}`}
+            </p>
+          </div>
+          <Button
+            id="people-invite"
+            kind="primary"
+            blocked={blocked()}
+            onClick={() =>
+              invite(at.brain || (managed.brains.length === 1 ? managed.brains[0]?.slug : undefined))
+            }
+          >
+            <Icon name="plus" size={18} />
+            {canInvite ? P.invite : P.addSomeone}
+          </Button>
+        </header>
+        <p class="said ok" role="status" tabIndex={-1} ref={goneAt}>
+          {gone}
+        </p>
+        {orphans.map((b) => (
+          <p key={b.slug} class="orphan">
+            <Icon name="warn" size={20} />
+            <span>
+              {P.orphan(b.name)}
+              {at.brain === b.slug ? '' : ' '}
+              {at.brain === b.slug ? null : (
+                <button type="button" class="linkish" onClick={() => invite(b.slug, 'curator')}>
+                  {P.orphanGo}
+                </button>
+              )}
+            </span>
           </p>
-        ) : (
+        ))}
+        {alone ? null : <Toolbar at={at} set={set} rows={all} managed={managed} />}
+        {inv.error.value ? (
+          <ErrorState error={inv.error.value} onRetry={() => void inv.reload()} focus={false} />
+        ) : null}
+        {rows.length === 0 ? (
           <div class="quiet-empty" data-state="filtered-empty">
             <p>{T.states.filteredEmpty}</p>
             <Button
               onClick={() => {
-                setShow('all')
-                document.getElementById('invitations-show')?.focus()
+                set({ q: '', brain: '', role: '', state: '' })
+                document.getElementById('people-find')?.focus()
               }}
             >
-              {T.admin.showEvery}
+              {T.states.clearFilters}
             </Button>
           </div>
-        )
-      ) : (
-        <ul class="list">
-          {list.map((inv) => {
-            const open = inv.status === 'pending' || inv.status === 'expired'
-            return (
-              <li key={inv.id} class="with-actions" data-invitation tabIndex={-1}>
-                <div>
-                  <p class="list-title">
-                    <span class="mono">{inv.email}</span>{' '}
-                    <span class={`tag${INVITE_TONE[inv.status] ?? ''}`}>{p.status[inv.status]}</span>
-                    {inv.isAdmin ? <span class="tag">{p.admin}</span> : null}
-                  </p>
-                  <p class="meta">
-                    {inv.brains.length
-                      ? inv.brains.map((b) => p.asRole(names.get(b.slug) ?? b.slug, b.role)).join(', ')
-                      : p.noBrain}
-                  </p>
-                  <p class="meta">
-                    {inv.status === 'pending'
-                      ? p.invitedUntil(inv.invitedBy, T.date(inv.expiresAt))
-                      : inv.status === 'expired'
-                        ? p.invitedExpired(inv.invitedBy, T.date(inv.expiresAt))
-                        : p.invitedBy(inv.invitedBy)}
-                  </p>
-                  {said?.id === inv.id ? (
-                    <p class={said.error ? 'problem' : 'meta'} role={said.error ? 'alert' : 'status'}>
-                      {said.text}
-                    </p>
-                  ) : null}
-                </div>
-                {open ? (
-                  <div class="actions">
-                    <Button
-                      pending={busy === inv.id}
-                      blocked={blocked}
-                      aria-label={p.resendFor(inv.email)}
-                      onClick={() => void resend(inv)}
-                    >
-                      {p.resend}
-                    </Button>
-                    <Button
-                      kind="quiet"
-                      blocked={blocked}
-                      aria-label={p.withdrawFor(inv.email)}
-                      onClick={() => setAsking(inv)}
-                    >
-                      {p.withdraw}
-                    </Button>
-                  </div>
+        ) : (
+          <table class="people-table" aria-label={P.tableLabel} data-admin={admin ? '' : undefined}>
+            <thead>
+              <tr>
+                <th scope="col" class="cell-who" aria-sort={order === 'name' ? 'ascending' : undefined}>
+                  <button type="button" title={P.sortName} onClick={() => setOrder('name')}>
+                    {P.colPerson}
+                    {order === 'name' ? <Icon name="down" size={14} /> : null}
+                  </button>
+                </th>
+                <th scope="col" class="cell-brains">
+                  {P.colBrains}
+                </th>
+                {admin ? (
+                  <th scope="col" class="cell-rights">
+                    {P.colRights}
+                  </th>
                 ) : null}
-                <LinksOf links={links} of={inv.id} newest={newest} />
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {list?.length ? (
-        <p class="meta" id="invitations-count" role="status" tabIndex={-1}>
-          {next ? p.shownSoFar(list.length) : p.shownAll(list.length)}
-        </p>
-      ) : null}
-      {moreError ? <FormAlert error={moreError} /> : null}
-      {list && next ? (
-        <div class="actions">
-          <Button pending={moreBusy} pendingLabel={T.states.loading} onClick={() => void showMore()}>
-            {p.showMoreInvitations}
-          </Button>
-        </div>
-      ) : null}
-      <Dialog open={asking !== null} title={p.withdrawTitle} onClose={() => setAsking(null)}>
-        {asking ? (
-          <>
-            <p>{p.withdrawLead(asking.email)}</p>
-            <div class="actions">
-              <Button kind="danger" onClick={() => void withdraw(asking)}>
-                {p.withdrawConfirm}
-              </Button>
-              <Button kind="quiet" onClick={() => setAsking(null)}>
-                {p.cancel}
-              </Button>
-            </div>
-          </>
+                <th scope="col" class="cell-seen" aria-sort={order === 'seen' ? 'descending' : undefined}>
+                  <button type="button" title={P.sortSeen} onClick={() => setOrder('seen')}>
+                    {admin ? P.colSeen : P.colSession}
+                    {order === 'seen' ? <Icon name="down" size={14} /> : null}
+                  </button>
+                </th>
+                <th scope="col" class="cell-state">
+                  {P.colState}
+                </th>
+              </tr>
+            </thead>
+            <tbody onKeyDown={move}>
+              {rows.slice(0, shown).map((r) => (
+                <PersonRow
+                  key={r.id}
+                  row={r}
+                  brain={at.brain}
+                  admin={admin}
+                  picked={picked?.id === r.id}
+                  onOpen={() => open(r.id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+        {rows.length > shown ? (
+          <div class="actions people-more">
+            <Button
+              onClick={() => {
+                setMoreAt(shown)
+                setShown(shown + PAGE)
+              }}
+            >
+              {P.showMore(Math.min(PAGE, rows.length - shown))}
+            </Button>
+            <span class="meta">{P.shownOf(shown, rows.length)}</span>
+          </div>
         ) : null}
-      </Dialog>
-    </section>
+        {alone ? (
+          <section class="people-alone" data-state="empty" aria-labelledby="alone-title">
+            <h2 id="alone-title">{P.aloneTitle}</h2>
+            <p>{P.aloneLead}</p>
+            <Button blocked={blocked()} onClick={() => invite()}>
+              {canInvite ? P.invite : P.addSomeone}
+            </Button>
+          </section>
+        ) : null}
+        {admin && !filtered ? <ImportedAuthors /> : null}
+      </div>
+      {at.invite ? (
+        <InvitePanel
+          managed={managed}
+          canInvite={canInvite}
+          draft={draft}
+          setDraft={setDraft}
+          made={made}
+          setMade={setMade}
+          links={links}
+          land={land}
+          onClose={close}
+        />
+      ) : picked?.invitation ? (
+        <InvitedPanel
+          row={picked}
+          links={links}
+          land={land}
+          mayResend={canInvite}
+          onClose={close}
+          onGone={(text) => {
+            set({ who: '' })
+            setGone(text)
+            requestAnimationFrame(() => goneAt.current?.focus())
+          }}
+        />
+      ) : picked ? (
+        <PersonPanel row={picked} managed={managed} links={links} land={land} onClose={close} />
+      ) : null}
+    </div>
   )
 }
 
-// Kept for the admin screen's reset links (screens/admin/Admin.tsx builds the people list).
-export function resetLinkOf(
-  a: { name: string; email: string | null },
-  out: { link: string },
-  id: string,
-): Shown {
-  return {
-    key: nextKey('reset'),
-    place: 'account',
-    of: id,
-    who: a.name,
-    title: T.people.resetFor(a.name, a.email),
-    link: out.link,
-    note: T.people.resetUntil,
-  }
-}
-
-// The links shown once on a screen, the newest one taking the keyboard, and what the status says.
-export function useLinks(): { links: Links; newest: string | null; announce: string } {
-  const [shown, setShown] = useState<Shown[]>([])
-  const [newest, setNewest] = useState<string | null>(null)
-  const [announce, setAnnounce] = useState('')
-  // Put in the back/forward cache, the links shown are forgotten (they work once, like a token).
-  useEffect(() => {
-    const away = () => {
-      setShown([])
-      setAnnounce('')
-    }
-    window.addEventListener('pagehide', away)
-    return () => window.removeEventListener('pagehide', away)
-  }, [])
-  const links: Links = {
-    shown,
-    add: (more) => {
-      if (!more.length) return
-      const ofs = new Set(more.map((x) => x.of))
-      setShown((now) => [...more, ...now.filter((x) => !ofs.has(x.of))])
-      setNewest(more[0]?.key ?? null)
-      setAnnounce(T.people.linkReady(more.map((x) => x.who)))
-    },
-    drop: ({ of, key }) => {
-      setShown((now) => now.filter((x) => x.of !== of && x.key !== key))
-      // The link it announced is gone: so is the announcement.
-      setAnnounce('')
-    },
-  }
-  return { links, newest, announce }
-}
-
-// Inviting: the form, the links to send and the invitations (People, and the administration's
-// Invitations, which also shows them by status).
-export function InvitePeople({ who, filter = false }: { who: Me; filter?: boolean }) {
-  const { links, newest, announce } = useLinks()
-  const admin = who.account.isAdmin
-  const names = new Map<string, string>()
-  const b = admin ? allBrainsResource().data.value?.brains : brainsResource().data.value?.brains
-  for (const x of b ?? []) names.set(x.slug, x.name)
+function Loaded({ who }: { who: Me }) {
+  const r = peopleResource()
+  useFresh(r)
+  if (r.data.value) return <Manager who={who} managed={r.data.value} />
   return (
     <>
-      <p class="sr-only" role="status">
-        {announce}
-      </p>
-      <div class="people">
-        <div class="people-main">
-          <InviteForm who={who} links={links} />
-          <LinksToSend links={links} newest={newest} />
-        </div>
-        <div class="people-side">
-          <Invitations links={links} newest={newest} names={names} filter={filter} />
-          {admin && !filter ? (
-            <section aria-labelledby="accounts-title">
-              <h2 id="accounts-title" class="section-title">
-                {T.people.peopleTitle}
-              </h2>
-              <p class="muted small">
-                {T.people.managed} <a href="/admin/people">{T.people.managedLink}</a>
-              </p>
-            </section>
-          ) : null}
-        </div>
+      <div class="title-row">
+        <h1 class="title">{P.title}</h1>
+      </div>
+      {r.error.value ? (
+        <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
+      ) : (
+        <Skeleton rows={6} />
+      )}
+    </>
+  )
+}
+
+function Refused() {
+  // «You removed your own administrator rights» is said once, then it reads as any other refusal.
+  const [left, setLeft] = useState(false)
+  useEffect(() => {
+    if (takeLeftAdmin()) setLeft(true)
+  }, [])
+  return (
+    <>
+      <div class="title-row">
+        <h1 class="title">{P.title}</h1>
+      </div>
+      <div class="state forbidden" role="alert" data-state="forbidden">
+        <span class="kind">{T.kind.noAccess}</span>
+        <h2>{T.states.forbiddenTitle}</h2>
+        <p>{left ? T.admin.leftAdmin : P.cannot}</p>
+        <p class="how">{left ? T.admin.leftAdminHow : P.cannotHow}</p>
       </div>
     </>
   )
@@ -696,29 +510,9 @@ export function InvitePeople({ who, filter = false }: { who: Me; filter?: boolea
 
 export function People() {
   const who = me().data.value
+  const mine = brainsResource()
   if (!who) return <Skeleton rows={3} />
-  if (!who.account.canInvite) {
-    return (
-      <>
-        <div class="title-row">
-          <h1 class="title">{T.people.title}</h1>
-        </div>
-        <div class="state forbidden" role="alert" data-state="forbidden">
-          <span class="kind">{T.kind.noAccess}</span>
-          <h2>{T.states.forbiddenTitle}</h2>
-          <p>{T.people.cannot}</p>
-          <p class="how">{T.people.cannotHow}</p>
-        </div>
-      </>
-    )
-  }
-  return (
-    <>
-      <div class="title-row">
-        <h1 class="title">{T.people.title}</h1>
-      </div>
-      <p class="lead">{T.people.lead}</p>
-      <InvitePeople who={who} />
-    </>
-  )
+  if (!who.account.isAdmin && !mine.data.value && !mine.error.value) return <Skeleton rows={3} />
+  if (!managesPeople(who, mine.data.value?.brains)) return <Refused />
+  return <Loaded who={who} />
 }

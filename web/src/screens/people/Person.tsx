@@ -1,0 +1,564 @@
+// One person (or service account) in the panel: what they reach and with which role, what their agents reach, their
+// rights and, at the end, what cuts them off. Each change is saved as it is made and said in words; what cannot be
+// changed says why. A curator sees and changes only the brains they curate; rights and access are the administration's.
+import type { ComponentChildren } from 'preact'
+import { useEffect, useState } from 'preact/hooks'
+import type { ApiError } from '../../api/client.ts'
+import { useFresh } from '../../api/fresh.ts'
+import { api } from '../../api/index.ts'
+import { ago, clientLabel } from '../../lib/brains.ts'
+import { rightsChanged } from '../../lib/flags.ts'
+import { type Managed, type Row, whyNot } from '../../lib/people.ts'
+import { T } from '../../text.ts'
+import { Button } from '../../ui/Button.tsx'
+import { CopyButton } from '../../ui/CopyButton.tsx'
+import { Dialog } from '../../ui/Dialog.tsx'
+import { Icon } from '../../ui/icons.tsx'
+import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
+import { blocked, Said, useSaid } from '../admin/parts.tsx'
+import { DeactivateDialog } from './Deactivate.tsx'
+import { agentsResource, changed } from './data.ts'
+import { LinkBox, type Links } from './links.tsx'
+import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
+import { Side } from './Side.tsx'
+
+const P = T.people
+const S = T.settings
+const A = T.admin
+
+export function PanelPart({
+  title,
+  lead,
+  children,
+}: {
+  title: string
+  lead?: string | null
+  children: ComponentChildren
+}) {
+  return (
+    <section class="side-part" aria-label={title}>
+      <h3>{title}</h3>
+      {lead ? <p class="meta">{lead}</p> : null}
+      {children}
+    </section>
+  )
+}
+
+export function WhoHead({ row, children }: { row: Row; children?: ComponentChildren }) {
+  return (
+    <div class="who-head">
+      <Avatar row={row} large />
+      <div>
+        <h2 id="side-title" tabIndex={-1} data-land>
+          {row.name}
+        </h2>
+        <p class="who-marks">
+          <StateMark row={row} />
+          {row.you ? <span class="tag">{P.you}</span> : null}
+          {row.kind === 'service' ? <span class="tag">{P.service}</span> : null}
+          {children}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+// A right that is on or off. Off to the hand but reachable when it cannot change: the reason is read with it.
+function Switch({
+  id,
+  label,
+  hint,
+  on,
+  why,
+  busy,
+  onTurn,
+}: {
+  id: string
+  label: string
+  hint: string
+  on: boolean
+  why?: string | null
+  busy: boolean
+  onTurn: () => void
+}) {
+  return (
+    <div class="switch-row">
+      <div>
+        <p id={`${id}-label`} class="switch-label">
+          {label}
+        </p>
+        <p id={`${id}-hint`} class="meta">
+          {why ?? hint}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        class="right-switch"
+        aria-checked={on ? 'true' : 'false'}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-hint`}
+        aria-disabled={why || busy ? 'true' : undefined}
+        onClick={() => {
+          if (!why && !busy) onTurn()
+        }}
+      >
+        <span aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+function Agents({ row, brains }: { row: Row; brains: Managed['brains'] }) {
+  const r = agentsResource(row.id)
+  useFresh(r)
+  const d = r.data.value
+  const service = row.kind === 'service'
+  const nameOf = (slug: string) => brains.find((b) => b.slug === slug)?.name ?? slug
+  const inside = new Set(row.brains.map((b) => b.slug))
+  // A key named for a brain its person has left reaches it no more.
+  const where = (all: boolean, slugs: readonly string[]) => {
+    if (all) return P.inAll
+    const now = slugs.filter((s) => inside.has(s))
+    return now.length ? P.inSome(now.map(nameOf).join(', ')) : P.inNone
+  }
+  const items = d
+    ? [
+        ...d.keys.map((k) => ({
+          id: k.id,
+          name: k.name,
+          mark: `…${k.last4}`,
+          what: `${k.perm === 'read' ? P.canRead : P.canWrite} ${where(k.allBrains !== false, k.brains ?? [])}`,
+          with: k.liveShortKeys ? P.liveShort(k.liveShortKeys) : clientLabel(k.lastClient),
+          at: k.lastUsedAt,
+        })),
+        ...d.apps.map((a) => ({
+          id: a.id,
+          name: a.name,
+          mark: null,
+          what: `${a.perm === 'read' ? P.canRead : P.canWrite} ${where(a.allBrains, a.brains)}`,
+          with: null,
+          at: a.lastRequestAt,
+        })),
+      ]
+    : null
+  return (
+    <PanelPart title={service ? P.agentsService : P.agents} lead={service ? null : P.agentsLead}>
+      {!items ? (
+        r.error.value ? (
+          <ErrorState error={r.error.value} onRetry={() => void r.reload()} focus={false} />
+        ) : (
+          <Skeleton rows={2} />
+        )
+      ) : items.length === 0 ? (
+        <p class="muted">{service ? P.noKeys : P.noAgents}</p>
+      ) : (
+        <ul class="agents">
+          {items.map((x) => (
+            <li key={x.id}>
+              <Icon name={service ? 'key' : 'connect'} size={18} />
+              <div>
+                <p class="agent-name">
+                  {x.name} {x.mark ? <span class="mono meta">{x.mark}</span> : null}
+                </p>
+                <p class="meta">
+                  {x.what}
+                  {x.with ? ` · ${x.with}` : ''}
+                </p>
+              </div>
+              <p class="meta agent-used">{x.at ? P.usedAt(ago(x.at) ?? '') : P.neverUsed}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {service ? (
+        <p>
+          <a href="/admin/services">{P.keysLink}</a>
+        </p>
+      ) : null}
+    </PanelPart>
+  )
+}
+
+type Asking =
+  | { what: 'leave'; slug: string; name: string }
+  | { what: 'demote'; slug: string; name: string; role: string }
+  | { what: 'admin'; to: boolean }
+  | { what: 'deactivate' }
+
+export function PersonPanel({
+  row,
+  managed,
+  links,
+  land,
+  onClose,
+}: {
+  row: Row
+  managed: Managed
+  links: Links
+  land: number
+  onClose: () => void
+}) {
+  const said = useSaid()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [asking, setAsking] = useState<Asking | null>(null)
+  const [adding, setAdding] = useState<Chosen | null>(null)
+  // Another person: nothing said or half done about the one before stays.
+  useEffect(() => {
+    said.say(null)
+    setError(null)
+    setAsking(null)
+    setAdding(null)
+  }, [row.id])
+  const admin = managed.scope === 'installation'
+  const service = row.kind === 'service'
+  const active = row.state === 'active'
+  const others = active ? managed.brains.filter((b) => !row.brains.some((x) => x.slug === b.slug)) : []
+  const reason = (slug: string) => (role: string) => {
+    const why = whyNot(managed, row, slug, role)
+    return why === null ? null : why === 'only-curator' ? P.why.onlyCurator : P.why[why]
+  }
+
+  // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
+  const act = async (key: string, run: () => Promise<unknown>, done: string, o: { focus?: boolean } = {}) => {
+    if (busy) return false
+    setBusy(key)
+    setError(null)
+    said.say(null)
+    try {
+      await run()
+      await changed(row.you)
+      said.say(done, o.focus)
+      return true
+    } catch (e) {
+      setError(e as ApiError)
+      // Someone else may have changed it meanwhile: what is on screen is what there is.
+      await changed(false)
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+  const setRole = (slug: string, name: string, role: string) =>
+    act(
+      `role:${slug}`,
+      () => api.call('setMemberRole', { path: { slug, account: row.id }, body: { role } }),
+      P.nowRoleIn(row.name, role, name),
+    )
+  const pick = (slug: string, name: string, role: string) => {
+    if (row.you && row.brains.find((b) => b.slug === slug)?.role === 'curator')
+      setAsking({ what: 'demote', slug, name, role })
+    else void setRole(slug, name, role)
+  }
+  const patch = async (body: Record<string, boolean>, done: string) => {
+    const ok = await act('rights', () => api.call('updateAccount', { path: { id: row.id }, body }), done)
+    rightsChanged({ ok, self: row.you, body })
+  }
+  const add = async () => {
+    const chosen = Object.entries(adding ?? {})
+    if (!chosen.length) return
+    const names = chosen.map(([slug]) => managed.brains.find((b) => b.slug === slug)?.name ?? slug)
+    const ok = await act(
+      'add',
+      async () => {
+        for (const [slug, role] of chosen)
+          await api.call('addMember', { path: { slug }, body: { account: row.id, role } })
+      },
+      P.addedTo(row.name, names.join(', ')),
+      { focus: true },
+    )
+    if (ok) setAdding(null)
+  }
+  const reset = async () => {
+    setError(null)
+    setBusy('reset')
+    try {
+      const out = await api.call<{ link: string }>('resetLink', { path: { id: row.id } })
+      links.put([
+        {
+          of: row.id,
+          title: P.resetFor(row.name),
+          who: row.email ?? row.name,
+          link: out.link,
+          note: P.linkHour,
+        },
+      ])
+      said.say(P.linkMade(row.name))
+      requestAnimationFrame(() => document.getElementById(`copy-${row.id}`)?.focus())
+    } catch (e) {
+      setError(e as ApiError)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const seen = ago(row.lastSeenAt)
+  const link = links.of(row.id)
+  const off = blocked()
+  return (
+    <Side title={row.name} land={land} onClose={onClose} head={<WhoHead row={row} />}>
+      <div class="who-facts">
+        {row.email ? (
+          <p class="who-email">
+            <span>{row.email}</span>
+            <CopyButton text={row.email} label={P.copyEmail} />
+          </p>
+        ) : null}
+        <p class="meta">
+          {admin
+            ? seen
+              ? (service ? P.lastUsed : P.seenAt)(seen)
+              : service
+                ? P.neverUsed
+                : P.neverSeen
+            : seen
+              ? P.sessionAt(seen)
+              : P.neverSession}
+        </p>
+      </div>
+      <Said text={said.said} id="people-said" focus={said.focus} />
+      <FormAlert error={error} />
+
+      <PanelPart
+        title={service ? P.reachesService : P.reaches}
+        lead={active ? (service ? P.reachesServiceNote : P.reachesNote) : P.goneNote}
+      >
+        {row.brains.length === 0 ? (
+          <p class="muted">{active ? P.reachesNothing : P.reachesNothingGone}</p>
+        ) : (
+          <ul class="reach-list">
+            {row.brains.map((b) => (
+              <li key={b.slug}>
+                <p class="reach-name">{b.name}</p>
+                {active ? (
+                  <RolePicker
+                    label={P.roleOfIn(row.name, b.name)}
+                    value={b.role}
+                    why={off ? () => off : reason(b.slug)}
+                    busy={busy === `role:${b.slug}`}
+                    onPick={(role) => pick(b.slug, b.name, role)}
+                  />
+                ) : (
+                  <p class="meta">{P.roleNames[b.role]}</p>
+                )}
+                {b.only ? null : (
+                  <button
+                    type="button"
+                    class="button quiet reach-out"
+                    aria-label={row.you ? S.leave(b.name) : S.removeFrom(row.name, b.name)}
+                    title={row.you ? S.leaveShort : S.removeShort}
+                    aria-disabled={off ? 'true' : undefined}
+                    onClick={() => {
+                      if (!off) setAsking({ what: 'leave', slug: b.slug, name: b.name })
+                    }}
+                  >
+                    <Icon name="close" size={18} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {others.length === 0 ? null : adding === null ? (
+          <div>
+            <Button blocked={off} onClick={() => setAdding({})}>
+              <Icon name="plus" size={18} />
+              {P.addToBrain}
+            </Button>
+          </div>
+        ) : (
+          <div class="adding">
+            <BrainPicker brains={others} chosen={adding} onChange={setAdding} service={service} />
+            <div class="actions">
+              <Button
+                kind="primary"
+                pending={busy === 'add'}
+                pendingLabel={S.adding}
+                blocked={Object.keys(adding).length ? off : P.need.brain}
+                onClick={() => void add()}
+              >
+                {P.addNow(Object.keys(adding).length)}
+              </Button>
+              <Button kind="quiet" onClick={() => setAdding(null)}>
+                {P.cancel}
+              </Button>
+            </div>
+          </div>
+        )}
+      </PanelPart>
+
+      {admin && active ? <Agents key={row.id} row={row} brains={managed.brains} /> : null}
+
+      {row.rights && !service && active ? (
+        <PanelPart title={P.rights}>
+          <Switch
+            id="right-admin"
+            label={P.isAdmin}
+            hint={P.isAdminHint}
+            on={row.rights.isAdmin}
+            why={row.lastAdmin ? A.onlyAdminWhy : off}
+            busy={busy === 'rights'}
+            onTurn={() => setAsking({ what: 'admin', to: !row.rights?.isAdmin })}
+          />
+          <Switch
+            id="right-create"
+            label={P.canCreate}
+            hint={P.canCreateHint}
+            on={row.rights.canCreateBrains}
+            why={row.rights.isAdmin ? P.adminCreates : off}
+            busy={busy === 'rights'}
+            onTurn={() => {
+              const to = !row.rights?.canCreateBrains
+              void patch({ canCreateBrains: to }, to ? A.canCreateNow(row.name) : A.cannotCreateNow(row.name))
+            }}
+          />
+        </PanelPart>
+      ) : null}
+
+      {admin ? (
+        <PanelPart title={P.access}>
+          {row.you ? (
+            <p class="muted">
+              {P.ownAccess} <a href="/profile">{P.ownProfile}</a>
+            </p>
+          ) : active ? (
+            <>
+              {service ? null : (
+                <div class="access-row">
+                  <p class="meta">{P.passwordHint}</p>
+                  <Button pending={busy === 'reset'} blocked={off} onClick={() => void reset()}>
+                    {P.passwordLink}
+                  </Button>
+                </div>
+              )}
+              {link ? <LinkBox x={link} onDone={() => links.drop(row.id)} /> : null}
+              <div class="access-row">
+                <p class="meta">{service ? P.deactivateServiceHint : P.deactivateHint}</p>
+                <Button
+                  blocked={row.lastAdmin ? A.onlyAdminWhy : off}
+                  aria-label={A.deactivate(row.name)}
+                  onClick={() => setAsking({ what: 'deactivate' })}
+                >
+                  {A.deactivateShort}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div class="access-row">
+              <p class="meta">{P.reactivateHint}</p>
+              <Button
+                pending={busy === 'restore'}
+                pendingLabel={T.states.pending}
+                blocked={off}
+                aria-label={A.reactivate(row.name)}
+                onClick={() =>
+                  void act(
+                    'restore',
+                    () => api.call('restoreAccount', { path: { id: row.id } }),
+                    A.reactivated(row.name),
+                    { focus: true },
+                  )
+                }
+              >
+                {A.reactivateShort}
+              </Button>
+            </div>
+          )}
+        </PanelPart>
+      ) : null}
+
+      <Ask
+        row={row}
+        asking={asking}
+        onClose={() => setAsking(null)}
+        setRole={setRole}
+        patch={patch}
+        act={act}
+      />
+      <DeactivateDialog
+        a={asking?.what === 'deactivate' ? row : null}
+        onClose={() => setAsking(null)}
+        onDone={async (out) => {
+          setAsking(null)
+          links.drop(row.id)
+          await changed(false)
+          const slugs = out.brainsWithoutCurator
+          said.say(
+            slugs.length ? `${A.deactivated_(row.name)} ${A.orphans(slugs)}` : A.deactivated_(row.name),
+            true,
+          )
+        }}
+      />
+    </Side>
+  )
+}
+
+// What is asked before it is done: leaving a brain, giving up one's own role, the administrator's rights.
+function Ask({
+  row,
+  asking,
+  onClose,
+  setRole,
+  patch,
+  act,
+}: {
+  row: Row
+  asking: Asking | null
+  onClose: () => void
+  setRole: (slug: string, name: string, role: string) => Promise<boolean>
+  patch: (body: Record<string, boolean>, done: string) => Promise<void>
+  act: (key: string, run: () => Promise<unknown>, done: string, o?: { focus?: boolean }) => Promise<boolean>
+}) {
+  const what = asking && asking.what !== 'deactivate' ? asking : null
+  const texts = !what
+    ? { title: '', lead: '', go: '' }
+    : what.what === 'leave'
+      ? row.you
+        ? { title: S.leave(what.name), lead: S.removeSelfLead(what.name), go: S.leaveNow(what.name) }
+        : {
+            title: S.removeFrom(row.name, what.name),
+            lead: S.removeLead(row.name, what.name),
+            go: S.removeFrom(row.name, what.name),
+          }
+      : what.what === 'demote'
+        ? {
+            title: S.demoteSelfTitle,
+            lead: S.demoteSelfLead(what.name, what.role),
+            go: S.demoteSelfConfirm,
+          }
+        : what.to
+          ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
+          : row.you
+            ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
+            : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
+  const go = () => {
+    onClose()
+    if (!what) return
+    if (what.what === 'leave')
+      void act(
+        `role:${what.slug}`,
+        () => api.call('removeMember', { path: { slug: what.slug, account: row.id } }),
+        S.removed(row.name, what.name),
+        { focus: true },
+      )
+    else if (what.what === 'demote') void setRole(what.slug, what.name, what.role)
+    else void patch({ isAdmin: what.to }, what.to ? A.nowAdmin(row.name) : A.noLongerAdmin(row.name))
+  }
+  return (
+    <Dialog open={what !== null} title={texts.title} onClose={onClose}>
+      <p>{texts.lead}</p>
+      <div class="actions">
+        <Button
+          kind={what?.what === 'admin' && what.to ? 'primary' : 'danger'}
+          blocked={blocked()}
+          onClick={go}
+        >
+          {texts.go}
+        </Button>
+        <Button kind="quiet" onClick={onClose}>
+          {P.cancel}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}

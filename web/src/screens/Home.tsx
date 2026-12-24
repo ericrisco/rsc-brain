@@ -122,7 +122,7 @@ function GetStarted({ who }: { who: Me }) {
         {who.account.canInvite ? (
           <li>
             <p>{T.home.startInvite(branding().data.value?.canSendMail !== false)}</p>
-            <a class="button" href="/people">
+            <a class="button" href="/people?invite=1">
               {T.home.invite}
             </a>
             {branding().data.value?.localOnly ? <LocalOnly /> : null}
@@ -180,7 +180,7 @@ function InvitePanel({ onClose }: { onClose: () => void }) {
         {branding().data.value?.localOnly ? <LocalOnly /> : null}
       </div>
       <div class="actions">
-        <a class="button" href="/people">
+        <a class="button" href="/people?invite=1">
           {T.home.invite}
         </a>
         <Button kind="quiet" onClick={onClose}>

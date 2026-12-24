@@ -34,6 +34,9 @@ export const ROUTE_TABLE = {
   invite: { route: 'POST /v1/invitations' },
   inviteResend: { route: 'POST /v1/invitations/{id}/resend' },
   inviteWithdraw: { route: 'DELETE /v1/invitations/{id}' },
+  // Everyone I may manage (the people manager), and what the agents of one of them reach.
+  people: { route: 'GET /v1/people' },
+  accountApps: { route: 'GET /v1/admin/accounts/{id}/apps' },
   accounts: { route: 'GET /v1/admin/accounts' },
   authors: { route: 'GET /v1/admin/authors' },
   resetLink: { route: 'POST /v1/admin/accounts/{id}/reset-link' },

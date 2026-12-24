@@ -138,7 +138,7 @@ test('a state tag shows a mark, a word and a colour', async ({ page, context, ba
   await scenario(context, baseURL as string, 'signed-in')
   for (const [path, selector, mark] of [
     ['/b/growth/wiki', '.tag.warn', '!'],
-    ['/admin/people', '.tag.ok', null],
+    ['/admin/services', '.tag.ok', null],
   ] as const) {
     await page.goto(path)
     const tag = page.locator(selector).first()

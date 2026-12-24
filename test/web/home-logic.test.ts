@@ -135,21 +135,6 @@ describe('the client of a session, in words', () => {
   })
 })
 
-// The final review of B6: links for several people are «them», shown once each.
-describe('the words when invitation links are ready', () => {
-  it('one link is «it»; several are «them»', async () => {
-    const { T } = await import('../../web/src/text.ts')
-    assert.equal(
-      T.people.linkReady(['ana@x.test']),
-      'Link for ana@x.test is ready: copy it now, it is shown only once.',
-    )
-    assert.equal(
-      T.people.linkReady(['ana@x.test', 'bo@x.test']),
-      'Links for ana@x.test, bo@x.test are ready: copy them now, each is shown only once.',
-    )
-  })
-})
-
 // Review R4: the strip of figures on home (canvas-ui CA1: home uses the width) sums the brains in use; an
 // archived brain is shown on its card but counts in none of the figures.
 describe('the figures across your brains', () => {

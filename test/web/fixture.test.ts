@@ -411,6 +411,12 @@ describe('the fixture API', () => {
     )
     assert.equal((await call('GET', '/v1/admin/accounts', { scenario: s.id, cookie })).status, 200)
     assert.equal((await call('GET', '/v1/admin/brains', { scenario: s.id, cookie })).status, 200)
+    const people = (await call('GET', '/v1/people', { scenario: s.id, cookie })).body as { scope: string }
+    assert.equal(people.scope, 'installation')
+    assert.equal(
+      (await call('GET', '/v1/admin/accounts/acc_ana/apps', { scenario: s.id, cookie })).status,
+      200,
+    )
     const link = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', {
       scenario: s.id,
       cookie,
@@ -426,7 +432,12 @@ describe('the fixture API', () => {
     assert.match(String((token.body as { token: { secret: string } }).token.secret), /^rscb_/)
     const member = fx.scenario('member')
     const ana = 'rscb_session=fx.acc_ana'
-    assert.equal((await call('GET', '/v1/invitations', { scenario: member.id, cookie: ana })).status, 403)
+    // As on the server: whoever does not administer sees the invitations they sent, here none.
+    assert.deepEqual((await call('GET', '/v1/invitations', { scenario: member.id, cookie: ana })).body, {
+      invitations: [],
+      next: null,
+    })
+    assert.equal((await call('GET', '/v1/people', { scenario: member.id, cookie: ana })).status, 403)
     assert.equal((await call('GET', '/v1/admin/accounts', { scenario: member.id, cookie: ana })).status, 403)
     assert.equal(
       (

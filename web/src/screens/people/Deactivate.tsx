@@ -1,0 +1,66 @@
+// Deactivating says what ends now and what stays, and asks first (people and service accounts).
+import { useEffect, useState } from 'preact/hooks'
+import type { ApiError } from '../../api/client.ts'
+import { api } from '../../api/index.ts'
+import { online } from '../../session.ts'
+import { T } from '../../text.ts'
+import { Button } from '../../ui/Button.tsx'
+import { Dialog } from '../../ui/Dialog.tsx'
+import { writeBlocked } from '../../ui/state.ts'
+import { FormAlert } from '../../ui/states.tsx'
+
+const A = T.admin
+
+export function DeactivateDialog({
+  a,
+  onClose,
+  onDone,
+}: {
+  a: { id: string; name: string; kind?: string } | null
+  onClose: () => void
+  onDone: (out: { brainsWithoutCurator: string[] }) => void
+}) {
+  const service = a?.kind === 'service'
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ApiError | null>(null)
+  useEffect(() => setError(null), [a?.id])
+  return (
+    <Dialog open={a !== null} title={a ? A.deactivateTitle(a.name) : ''} onClose={onClose}>
+      {a ? (
+        <>
+          <p>{service ? A.deactivateServiceLead(a.name) : A.deactivateLead(a.name)}</p>
+          <p>{service ? A.deactivateServiceKeeps(a.name) : A.deactivateKeeps(a.name)}</p>
+          <FormAlert error={error} />
+          <div class="actions">
+            <Button
+              kind="danger"
+              pending={pending}
+              pendingLabel={T.states.pending}
+              blocked={writeBlocked({ online: online.value, pending: false })}
+              onClick={async () => {
+                setPending(true)
+                setError(null)
+                try {
+                  onDone(
+                    await api.call<{ brainsWithoutCurator: string[] }>('removeAccount', {
+                      path: { id: a.id },
+                    }),
+                  )
+                } catch (e) {
+                  setError(e as ApiError)
+                } finally {
+                  setPending(false)
+                }
+              }}
+            >
+              {A.deactivate(a.name)}
+            </Button>
+            <Button kind="quiet" onClick={onClose}>
+              {T.settings.cancel}
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </Dialog>
+  )
+}

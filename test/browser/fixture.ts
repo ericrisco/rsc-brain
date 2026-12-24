@@ -61,6 +61,11 @@ export async function scenario(
     companion?: boolean
     // The installation's public address (its kit's commands use it).
     publicUrl?: string
+    // With «member»: Ana cures Growth, and is in no other brain. curatorsInvite: curators may bring in new people.
+    curator?: boolean
+    curatorsInvite?: boolean
+    // This many more people, in nine brains (the people manager).
+    crew?: number
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -74,6 +79,9 @@ export async function scenario(
       ...(o.factoryUrl ? { factoryUrl: o.factoryUrl } : {}),
       ...(o.companion ? { companion: true } : {}),
       ...(o.publicUrl ? { publicUrl: o.publicUrl } : {}),
+      ...(o.curator ? { curator: true } : {}),
+      ...(o.curatorsInvite ? { curatorsInvite: true } : {}),
+      ...(o.crew ? { crew: o.crew } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }

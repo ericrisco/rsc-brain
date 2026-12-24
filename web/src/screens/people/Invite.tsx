@@ -1,0 +1,428 @@
+// Inviting, in the panel: the emails as chips, the brains they join, and the button. Whoever already has an account is
+// not invited: they are added to the brains at once. What was typed waits here while the person looks at someone else
+// in the list; the links made stay until they say it is done.
+import { useId, useRef, useState } from 'preact/hooks'
+import type { ApiError } from '../../api/client.ts'
+import { api } from '../../api/index.ts'
+import { emailsOf, type Managed } from '../../lib/people.ts'
+import { branding, online } from '../../session.ts'
+import { T } from '../../text.ts'
+import { Button } from '../../ui/Button.tsx'
+import { CopyButton } from '../../ui/CopyButton.tsx'
+import { Icon } from '../../ui/icons.tsx'
+import { LocalOnly } from '../../ui/LocalOnly.tsx'
+import { FormAlert } from '../../ui/states.tsx'
+import { blocked } from '../admin/parts.tsx'
+import { changed } from './data.ts'
+import { type Invited, linkOf } from './Invited.tsx'
+import { LinkBox, type Links } from './links.tsx'
+import { BrainPicker, type Chosen } from './parts.tsx'
+import { Side } from './Side.tsx'
+
+const P = T.people
+
+export type Draft = { emails: string[]; brains: Chosen; isAdmin: boolean; canCreate: boolean }
+export const emptyDraft = (brain?: string): Draft => ({
+  emails: [],
+  brains: brain ? { [brain]: 'contributor' } : {},
+  isAdmin: false,
+  canCreate: false,
+})
+export type Made = { links: string[]; sent: string[]; added: string[] }
+
+const isEmail = (v: string) => emailsOf(v).emails.length === 1
+
+function EmailChips({
+  value,
+  onChange,
+  problem,
+  hint,
+  known,
+}: {
+  value: string[]
+  onChange: (v: string[]) => void
+  problem: string | null
+  hint: string
+  known: ReadonlySet<string>
+}) {
+  const id = useId()
+  const [text, setText] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  // What is in the box becomes chips: an email that is not one too, marked, so it is seen and taken out or typed again.
+  const take = (v: string) => {
+    const { emails, bad } = emailsOf(v)
+    const next = [...value]
+    for (const e of [...emails, ...bad]) if (!next.includes(e)) next.push(e)
+    if (next.length !== value.length) onChange(next)
+    setText('')
+  }
+  return (
+    <div class="field">
+      <label for={id}>{P.emails}</label>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a press beside the chips puts the keyboard in the box, as in any field */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the box itself takes the keyboard */}
+      <div
+        class="chips-field"
+        data-invalid={problem ? '' : undefined}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) input.current?.focus()
+        }}
+      >
+        {value.map((e) => (
+          <span
+            key={e}
+            class="email-chip"
+            data-bad={isEmail(e) ? undefined : ''}
+            data-known={known.has(e) ? '' : undefined}
+          >
+            <span>{e}</span>
+            <button
+              type="button"
+              aria-label={P.dropEmail(e)}
+              onClick={() => {
+                onChange(value.filter((x) => x !== e))
+                input.current?.focus()
+              }}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </span>
+        ))}
+        <input
+          ref={input}
+          id={id}
+          type="text"
+          inputMode="email"
+          name="emails"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck={false}
+          data-land
+          value={text}
+          aria-invalid={problem ? 'true' : undefined}
+          aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ''}`}
+          onInput={(e) => {
+            const v = e.currentTarget.value
+            if (/[\s,;]$/.test(v) && v.trim()) take(v)
+            else setText(v)
+          }}
+          onPaste={(e) => {
+            const v = e.clipboardData?.getData('text') ?? ''
+            if (!/[\s,;@]/.test(v.trim())) return
+            e.preventDefault()
+            take(`${text}${v}`)
+          }}
+          onBlur={() => {
+            if (text.trim()) take(text)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && text.trim()) {
+              e.preventDefault()
+              take(text)
+            } else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1))
+          }}
+        />
+      </div>
+      <span id={`${id}-hint`} class="hint">
+        {hint}
+      </span>
+      {problem ? (
+        <span id={`${id}-problem`} class="problem" role="alert">
+          {problem}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+export function InvitePanel({
+  managed,
+  canInvite,
+  draft,
+  setDraft,
+  made,
+  setMade,
+  links,
+  land,
+  onClose,
+}: {
+  managed: Managed
+  // Whether this person may bring in someone new; otherwise only whoever has an account.
+  canInvite: boolean
+  draft: Draft
+  setDraft: (d: Draft) => void
+  made: Made | null
+  setMade: (m: Made | null) => void
+  links: Links
+  land: number
+  onClose: () => void
+}) {
+  const admin = managed.scope === 'installation'
+  const mail = branding().data.value?.canSendMail !== false
+  const [problem, setProblem] = useState<string | null>(null)
+  const [brainProblem, setBrainProblem] = useState<string | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [pending, setPending] = useState(false)
+  // Emails the server said have an account (a curator cannot see that in the list).
+  const [told, setTold] = useState<string[]>([])
+  const brains = managed.brains.filter((b) => b.status !== 'archived')
+  const accounts = new Map(
+    managed.people.flatMap((p) => (p.email ? [[p.email.toLowerCase(), p] as const] : [])),
+  )
+  const has = (e: string) => accounts.has(e) || told.includes(e)
+  const known = new Set(canInvite ? draft.emails.filter(has) : [])
+  const fresh = draft.emails.length - known.size
+  const title = canInvite ? P.invite : P.addSomeone
+
+  const addAll = async (emails: string[], grants: Array<[string, string]>) => {
+    for (const email of emails) {
+      const already = new Set(accounts.get(email)?.brains.map((b) => b.slug))
+      for (const [slug, role] of grants) {
+        if (already.has(slug)) continue
+        try {
+          await api.call('addMember', { path: { slug }, body: { account: email, role } })
+        } catch (e) {
+          if ((e as ApiError).code !== 'already_member') throw e
+        }
+      }
+    }
+  }
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    if (pending || !online.value) return
+    setError(null)
+    const { emails } = draft
+    const bad = emails.find((x) => !isEmail(x))
+    const grants = Object.entries(draft.brains)
+    const p =
+      bad !== undefined
+        ? P.need.bad(bad)
+        : emails.length === 0
+          ? P.need.none
+          : emails.length > 50
+            ? P.need.many
+            : null
+    setProblem(p)
+    if (p) {
+      document.querySelector<HTMLInputElement>('.chips-field input')?.focus()
+      return
+    }
+    const b =
+      grants.length > 0
+        ? null
+        : !admin || !canInvite
+          ? P.need.brain
+          : known.size
+            ? P.need.brainFor([...known].join(', '))
+            : null
+    setBrainProblem(b)
+    if (b) {
+      document.querySelector<HTMLInputElement>('.brain-picker input')?.focus()
+      return
+    }
+    setPending(true)
+    const here = new Set(canInvite ? emails.filter(has) : emails)
+    let out: Invited[] = []
+    try {
+      // The server names one email with an account at a time: each is set aside to be added, and the rest invited.
+      for (;;) {
+        const rest = emails.filter((x) => !here.has(x))
+        if (!rest.length) break
+        try {
+          const r = await api.call<{ invitations: Invited[] }>('invite', {
+            body: {
+              emails: rest,
+              brains: grants.map(([slug, role]) => ({ slug, role })),
+              ...(admin ? { isAdmin: draft.isAdmin, canCreateBrains: draft.canCreate } : {}),
+            },
+          })
+          out = r.invitations
+          break
+        } catch (err) {
+          const a = err as ApiError
+          const who = a.code === 'email_taken' ? rest.find((x) => a.message.startsWith(`${x} `)) : undefined
+          if (!who) throw err
+          here.add(who)
+          setTold((t) => [...t, who])
+          if (!grants.length) {
+            setBrainProblem(P.need.brainFor(who))
+            return
+          }
+        }
+      }
+      const byHand = out.filter((i) => !i.mailed)
+      links.put(byHand.map((i) => linkOf(i, mail)))
+      const done: Made = {
+        links: byHand.map((i) => i.id),
+        sent: out.filter((i) => i.mailed).map((i) => i.email),
+        added: [],
+      }
+      // The links are safe before anything else can fail.
+      if (out.length) setMade(done)
+      await addAll([...here], grants)
+      setMade({ ...done, added: [...here] })
+      setDraft(emptyDraft())
+      setTold([])
+    } catch (err) {
+      setError(err as ApiError)
+      if (out.length) setDraft({ ...draft, emails: [...here] })
+    } finally {
+      setPending(false)
+      await changed(false)
+      requestAnimationFrame(() => document.getElementById('side-title')?.focus())
+    }
+  }
+
+  if (made && !error) {
+    const mine = made.links.flatMap((id) => {
+      const x = links.of(id)
+      return x ? [x] : []
+    })
+    return (
+      <Side
+        title={P.doneTitle}
+        land={land}
+        onClose={onClose}
+        foot={
+          <div class="actions">
+            <Button
+              kind="primary"
+              onClick={() => {
+                for (const id of made.links) links.drop(id)
+                setMade(null)
+                onClose()
+              }}
+            >
+              {P.done}
+            </Button>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                for (const id of made.links) links.drop(id)
+                setMade(null)
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>('.chips-field input')?.focus(),
+                )
+              }}
+            >
+              {canInvite ? P.again : P.againAdd}
+            </Button>
+          </div>
+        }
+      >
+        <div role="status" class="made">
+          {made.sent.length ? <p>{P.doneSent(made.sent.join(', '))}</p> : null}
+          {made.added.length ? <p>{P.doneAdded(made.added.join(', '))}</p> : null}
+          {mine.length ? <p>{P.doneLinks(mine.length)}</p> : null}
+        </div>
+        {mine.length > 1 ? (
+          <div class="copy-all">
+            <CopyButton text={mine.map((x) => `${x.who}\n${x.link}`).join('\n\n')} label={P.copyAll} />
+          </div>
+        ) : null}
+        {mine.map((x) => (
+          <LinkBox key={x.of} x={x} />
+        ))}
+        {mine.length ? <p class="meta">{P.doneOnce}</p> : null}
+      </Side>
+    )
+  }
+  return (
+    <Side
+      title={title}
+      land={land}
+      onClose={onClose}
+      foot={
+        <div class="invite-foot">
+          <p class="meta">
+            {!canInvite || (known.size && !fresh) ? P.quietAdd : mail ? P.quietMail : P.quietLink}
+          </p>
+          <Button
+            type="submit"
+            form="invite-form"
+            kind="primary"
+            pending={pending}
+            pendingLabel={canInvite ? P.sending : T.settings.adding}
+            blocked={blocked()}
+          >
+            {!canInvite || (known.size && !fresh)
+              ? P.add(draft.emails.length)
+              : mail
+                ? P.send(fresh)
+                : P.create(fresh)}
+          </Button>
+        </div>
+      }
+    >
+      <form id="invite-form" class="form" aria-label={title} onSubmit={submit} noValidate>
+        {canInvite && branding().data.value?.localOnly ? <LocalOnly /> : null}
+        <FormAlert error={error} />
+        <EmailChips
+          value={draft.emails}
+          problem={problem}
+          hint={canInvite ? P.emailsHint : P.addHint}
+          known={known}
+          onChange={(emails) => {
+            setDraft({ ...draft, emails })
+            setProblem(null)
+          }}
+        />
+        {known.size ? <p class="note-known">{P.hasAccount([...known].join(', '))}</p> : null}
+        <fieldset class="invite-brains" aria-describedby={brainProblem ? 'brains-problem' : undefined}>
+          <legend>
+            {P.brains}{' '}
+            {admin && canInvite && brains.length ? <span class="meta">{P.brainsLater}</span> : null}
+          </legend>
+          {brains.length ? (
+            <BrainPicker
+              brains={brains}
+              chosen={draft.brains}
+              onChange={(c) => {
+                setDraft({ ...draft, brains: c })
+                setBrainProblem(null)
+              }}
+            />
+          ) : (
+            <p class="muted">{P.noBrains}</p>
+          )}
+          {brainProblem ? (
+            <span id="brains-problem" class="problem" role="alert">
+              {brainProblem}
+            </span>
+          ) : null}
+        </fieldset>
+        {admin ? (
+          <details class="more-options" open={draft.isAdmin || draft.canCreate}>
+            <summary>
+              <Icon name="right" size={18} />
+              {P.options}
+            </summary>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={draft.isAdmin}
+                onChange={(e) => setDraft({ ...draft, isAdmin: e.currentTarget.checked })}
+              />
+              <span>
+                {P.optionAdmin}
+                <span class="meta">{P.isAdminHint}</span>
+              </span>
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={draft.canCreate || draft.isAdmin}
+                disabled={draft.isAdmin}
+                onChange={(e) => setDraft({ ...draft, canCreate: e.currentTarget.checked })}
+              />
+              <span>
+                {P.optionCreate}
+                <span class="meta">{P.canCreateHint}</span>
+              </span>
+            </label>
+          </details>
+        ) : null}
+      </form>
+    </Side>
+  )
+}
