@@ -37,17 +37,18 @@
   --graph-node: #6b6e72;
   --graph-lone: #b4b7ba;
   --graph-ring: 2.5;
-  /* What the cloud's well falls away to at its edges. */
-  --graph-edge: color-mix(in srgb, var(--raised) 45%, var(--ground));
+  /* The space the cloud floats in, and the communities too small for a colour there: quieter than the rest. */
+  --graph-space: #f7f9fc;
+  --graph-quiet: #7f8ca5;
   /* One hue per community, for the graph's nodes and the dots of the panel (the biggest first). Six: few enough that
-     every pair is told apart, also without seeing red or green (ΔE in OKLab: 15 or more between any two, 9 or more as
+     every pair is told apart, also without seeing red or green (ΔE in OKLab: 15 or more between any two, 8 or more as
      a colour-blind person sees them), and each reaches 3:1 on the graph's well. */
-  --graph-c0: #0d4bc2;
-  --graph-c1: #d95206;
-  --graph-c2: #0f8873;
-  --graph-c3: #900072;
-  --graph-c4: #9d63e6;
-  --graph-c5: #5f4700;
+  --graph-c0: #4d8cf3;
+  --graph-c1: #ee5c00;
+  --graph-c2: #00a177;
+  --graph-c3: #c80f8f;
+  --graph-c4: #7a10e8;
+  --graph-c5: #0b2f86;
 
   /* The plate a light logo sits on, in every mode: a logo's tone does not follow the mode. */
   --plate-dark: #131416;
@@ -67,12 +68,14 @@
     --edge: #8d9197;
     --graph-node: #c4c7cb;
     --graph-lone: #8a8e94;
-    --graph-c0: #378ed4;
-    --graph-c1: #ffaa70;
-    --graph-c2: #7febd6;
-    --graph-c3: #c3608b;
-    --graph-c4: #d1a6fe;
-    --graph-c5: #9d8600;
+    --graph-c0: #4db8ff;
+    --graph-c1: #ff8438;
+    --graph-c2: #62fed5;
+    --graph-c3: #ff5fa8;
+    --graph-c4: #9d6bff;
+    --graph-c5: #ffd94a;
+    --graph-space: #0d111c;
+    --graph-quiet: #74829e;
   }
 }
 
@@ -85,12 +88,14 @@
   --edge: #8d9197;
   --graph-node: #c4c7cb;
   --graph-lone: #8a8e94;
-  --graph-c0: #378ed4;
-  --graph-c1: #ffaa70;
-  --graph-c2: #7febd6;
-  --graph-c3: #c3608b;
-  --graph-c4: #d1a6fe;
-  --graph-c5: #9d8600;
+  --graph-c0: #4db8ff;
+  --graph-c1: #ff8438;
+  --graph-c2: #62fed5;
+  --graph-c3: #ff5fa8;
+  --graph-c4: #9d6bff;
+  --graph-c5: #ffd94a;
+  --graph-space: #0d111c;
+  --graph-quiet: #74829e;
 }
 
 @media (prefers-contrast: more) {
@@ -105,6 +110,8 @@
     --graph-c3: #790057;
     --graph-c4: #4d029b;
     --graph-c5: #8e6400;
+    --graph-space: #f2f2f2;
+    --graph-quiet: #3d3d3d;
   }
 }
 
@@ -119,4 +126,6 @@
   --graph-c3: #790057;
   --graph-c4: #4d029b;
   --graph-c5: #8e6400;
+  --graph-space: #f2f2f2;
+  --graph-quiet: #3d3d3d;
 }

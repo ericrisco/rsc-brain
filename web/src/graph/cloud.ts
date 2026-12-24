@@ -14,6 +14,7 @@ import {
   ease,
   easeOut,
   frontYaw,
+  PALEST,
   PITCH0,
   project,
   reachOf,
@@ -23,6 +24,7 @@ import {
 } from './camera.ts'
 import type { Drawn, Scene, State } from './render.ts'
 import {
+  backdrop,
   type Ctx,
   css,
   isDark,
@@ -50,13 +52,17 @@ const SLABS = 6
 const DUST = 150
 const PULSES = 24
 const PULSE_MS = 2600
+// At rest, how many lights travel the links at most, one for this many links, and how long one takes.
+const WANDER = { most: 9, each: 9, ms: 5200 }
+// Up to this many links each is painted with a gradient of its own; more go in batches, half in each end's colour.
+const THREADS = 700
 // Names are bigger in a big window, smaller on a phone.
 const nameSize = (st: State) => {
   const small = Math.min(st.width, st.height)
-  return small > 1000 ? 18 : small < 560 ? 13 : 15
+  return small > 1000 ? 17 : small < 560 ? 12.5 : 14
 }
 // How wide a line of a name is, at most, for each pixel of its letters.
-const NAME_WIDE = 14.4
+const NAME_WIDE = 18
 
 export type Order =
   | { op: 'turn'; dx: number; dy: number }
@@ -143,6 +149,8 @@ export class Cloud {
   private spine: Uint8Array | null = null
   private names = new Map<number, Name>()
   private namesKey = ''
+  private space: Sheet | null = null
+  private spaceKey = ''
   private readonly dust = new Float32Array(4 * DUST)
   private readonly times: number[] = []
 
@@ -400,7 +408,7 @@ export class Cloud {
     return this.scene?.radius?.[i] ?? 5
   }
   private eyeFor(): number {
-    return 2.3 * this.reach
+    return 2.7 * this.reach
   }
 
   private area(): Area {
@@ -441,14 +449,14 @@ export class Cloud {
     if (!st || st.width === 0) return { ...this.cam, yaw, pitch, tx: 0, ty: 0, tz: 0 }
     const radius = Float32Array.from({ length: sc.n }, (_, i) => this.size(i))
     const small = Math.min(st.width, st.height) < 560
-    const room = roomFor(this.area(), reachOf(to, radius, st.nodes, this.eyeFor(), pitch), small ? 10 : 20)
+    const room = roomFor(this.area(), reachOf(to, radius, st.nodes, this.eyeFor(), pitch), small ? 8 : 12)
     let big = 1
     for (let i = 0; i < sc.n; i++) if (st.nodes[i]) big = Math.max(big, radius[i] as number)
     // A handful of nodes is not blown up to fill the window; and in a big window the spheres stop growing before the
     // room between them does.
     const scale = Math.min(room.scale, (small ? 34 : 84) / big)
     this.fitScale = scale
-    this.bulk = Math.min(1, 44 / (big * scale))
+    this.bulk = Math.min(1, 40 / (big * scale))
     return { yaw, pitch, scale, ox: room.x, oy: room.y, tx: 0, ty: 0, tz: 0 }
   }
 
@@ -627,6 +635,15 @@ export class Cloud {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.globalAlpha = 1
     ctx.clearRect(0, 0, st.width, st.height)
+    const dark = isDark(ground)
+    if (!contrast) {
+      const key = `${st.width}|${st.height}|${palette.ground}`
+      if (key !== this.spaceKey) {
+        this.spaceKey = key
+        this.space = backdrop(this.make, st.width, st.height, ground)
+      }
+      if (this.space) ctx.drawImage(this.space as CanvasImageSource, 0, 0, st.width, st.height)
+    }
 
     // Where each is, how big and how near.
     const at = new Float32Array(4 * n)
@@ -686,20 +703,46 @@ export class Cloud {
     for (const i of order) this.lit[i] = toward(this.lit[i] as number, on < 0 || about[i] ? 1 : this.behind)
     const reveal = this.opened ? 1 : smooth(0, 0.7, grown)
 
-    if (!contrast) this.paintDust(ctx, st, isDark(ground), rgbOf(palette.text), grown)
+    if (!contrast) this.paintDust(ctx, st, dark, rgbOf(palette.text), grown)
     this.paintShells(ctx, sc, st, at)
 
     // Links and nodes by slabs of depth, so that what is in front covers what is behind.
     const lines = this.linesOf(sc, st, at, on)
     let next = 0
+    // The node the picture is about, and those it links with, keep their light wherever they are.
+    const nearness = (i: number) => ((on >= 0 && about[i]) || i === st.focus ? Math.max(Q(i), 0.8) : Q(i))
+    const dimmed = (i: number) => (this.lit[i] as number) * (sc.superseded[i] ? 0.55 : 1) * reveal
+    const glows = (from: number, to: number) => {
+      ctx.globalCompositeOperation = dark ? 'lighter' : 'multiply'
+      for (let k = from; k < to; k++) {
+        const i = order[k] as number
+        const slot = Math.min(sc.colour[i] as number, colours.length - 1)
+        const r = at[4 * i + 2] as number
+        const own = slot < palette.com.length ? 1 : 0.45
+        this.spheres.glow(
+          ctx,
+          slot,
+          own * (0.3 + 0.7 * nearness(i)) * dimmed(i) ** 1.6,
+          at[4 * i] as number,
+          (at[4 * i + 1] as number) + (dark ? 0 : r * 0.42),
+          dark ? r : r * 0.86,
+        )
+      }
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    // Shadows fall on the ground, never on another node: they would soil its colour. Light falls on what is behind.
+    if (!dark && !contrast) glows(0, order.length)
     for (let s = 0; s < SLABS; s++) {
-      this.paintLines(ctx, st, lines.quiet[s] as number[][], colours, (s + 0.5) / SLABS, contrast, reveal)
+      let end = next
+      while (end < order.length && (s === SLABS - 1 || Q(order[end] as number) < (s + 1) / SLABS)) end++
+      if (dark && !contrast) glows(next, end)
+      this.paintLines(ctx, sc, st, at, lines.quiet[s] as number[], colours, contrast, reveal)
       if (s === SLABS - 1) this.paintLit(ctx, sc, st, at, lines.lit, contrast)
-      while (next < order.length && (s === SLABS - 1 || Q(order[next] as number) < (s + 1) / SLABS)) {
+      while (next < end) {
         const i = order[next++] as number
-        // The node the picture is about, and those it links with, keep their light wherever they are.
-        const q = (on >= 0 && about[i]) || i === st.focus ? Math.max(Q(i), 0.8) : Q(i)
-        const dim = (this.lit[i] as number) * (sc.superseded[i] ? 0.55 : 1) * reveal
+        const q = nearness(i)
+        const dim = dimmed(i)
         this.spheres.stamp(
           ctx,
           Math.min(sc.colour[i] as number, colours.length - 1),
@@ -712,7 +755,9 @@ export class Cloud {
         )
       }
     }
-    const pulses = this.paintPulses(ctx, sc, at, now, rgbOf(palette.accent), isDark(ground))
+    const pulses =
+      this.paintPulses(ctx, sc, at, now, rgbOf(palette.accent), dark) +
+      (contrast ? 0 : this.paintWanderers(ctx, sc, at, now, lines.quiet, colours, dark))
     this.paintStrikes(ctx, sc, st, at, about, on)
     const names = this.paintNames(ctx, sc, st, at, about, on, contrast)
     const rings = this.paintRings(ctx, sc, st, at)
@@ -791,7 +836,7 @@ export class Cloud {
           py < (blocks[b + 1] as number) + (blocks[b + 3] as number) + 8
       if (under) continue
       const r = 0.6 + w * 0.9
-      ctx.globalAlpha = (dark ? 0.16 + 0.36 * w : 0.1 + 0.2 * w) * smooth(0, this.reach * 0.5, depth) * grown
+      ctx.globalAlpha = (dark ? 0.26 + 0.5 * w : 0.1 + 0.2 * w) * smooth(0, this.reach * 0.5, depth) * grown
       ctx.beginPath()
       ctx.arc(px, py, r, 0, 2 * Math.PI)
       ctx.fill()
@@ -820,10 +865,9 @@ export class Cloud {
   }
 
   // Each link as a slight arc bowed away from the middle of the cloud, from the edge of one sphere to the edge of the
-  // other: [x0, y0, cx, cy, x1, y1] by slab and by colour (its community's when both ends are of it).
+  // other, by slab: [edge, x0, y0, cx, cy, x1, y1, …].
   private linesOf(sc: Scene, st: State, at: Float32Array, on: number) {
-    const slots = st.palette.com.length + 1
-    const quiet = Array.from({ length: SLABS }, () => Array.from({ length: slots }, (): number[] => []))
+    const quiet = Array.from({ length: SLABS }, (): number[] => [])
     const lit: number[] = []
     let count = 0
     const out = new Float32Array(3)
@@ -845,8 +889,7 @@ export class Cloud {
       count += 1
       const q = ((at[4 * i + 3] as number) + (at[4 * j + 3] as number)) / 2
       const slab = Math.min(SLABS - 1, Math.floor(q * SLABS))
-      const own = sc.colour[i] === sc.colour[j] && (sc.colour[i] as number) < slots - 1
-      quiet[slab]?.[own ? (sc.colour[i] as number) : slots - 1]?.push(...arc)
+      quiet[slab]?.push(e, ...arc)
     }
     return { quiet, lit, count }
   }
@@ -891,41 +934,170 @@ export class Cloud {
     ]
   }
 
+  // Fine threads that go from the colour of one end to that of the other, and fade with the distance of each.
   private paintLines(
     ctx: Ctx,
+    sc: Scene,
     st: State,
-    slots: number[][],
+    at: Float32Array,
+    arcs: number[],
     colours: Rgb[],
-    q: number,
     contrast: boolean,
     reveal: number,
   ): void {
-    const ground = rgbOf(st.palette.ground)
+    if (!arcs.length) return
+    const dark = isDark(rgbOf(st.palette.ground))
+    const back = (1 - this.hush * (1 - (this.behind * 0.6 + 0.02))) * reveal
+    const colour = (i: number): Rgb => {
+      const c = colours[Math.min(sc.colour[i] as number, colours.length - 1)] as Rgb
+      return dark ? mix(c, [255, 255, 255], 0.12) : c
+    }
+    const alpha = (i: number) =>
+      (contrast ? 0.4 + 0.5 * (at[4 * i + 3] as number) : 0.24 + 0.62 * (at[4 * i + 3] as number)) *
+      ((sc.colour[i] as number) < st.palette.com.length ? 1 : 0.75)
+    const curve = (k: number) => {
+      ctx.moveTo(arcs[k + 1] as number, arcs[k + 2] as number)
+      ctx.quadraticCurveTo(
+        arcs[k + 3] as number,
+        arcs[k + 4] as number,
+        arcs[k + 5] as number,
+        arcs[k + 6] as number,
+      )
+    }
     ctx.lineCap = 'round'
-    slots.forEach((arcs, slot) => {
-      if (!arcs.length) return
-      const own = slot < st.palette.com.length
-      const colour = own ? (colours[slot] as Rgb) : rgbOf(st.palette.edge)
+    // The more threads, the fainter each: together they must not burn to white.
+    const many = sc.edges.length / 2
+    ctx.globalAlpha = back * (contrast ? 1 : Math.min(1, (160 / many) ** 0.45))
+    if (dark && !contrast) ctx.globalCompositeOperation = 'lighter'
+    if (contrast) {
+      ctx.strokeStyle = st.palette.edge
+      ctx.lineWidth = 1.2
       ctx.beginPath()
-      for (let k = 0; k < arcs.length; k += 6) {
-        ctx.moveTo(arcs[k] as number, arcs[k + 1] as number)
-        ctx.quadraticCurveTo(
-          arcs[k + 2] as number,
-          arcs[k + 3] as number,
-          arcs[k + 4] as number,
-          arcs[k + 5] as number,
-        )
-      }
-      // Lines cross nodes further away: they are paint of their own, never see-through colour over a sphere's edge.
-      ctx.strokeStyle = css(mix(ground, colour, contrast ? 0.95 : 0.9))
-      ctx.globalAlpha =
-        (contrast ? 0.35 + 0.5 * q : 0.1 + 0.5 * q ** 1.4) *
-        (1 - this.hush * (1 - (this.behind * 0.6 + 0.02))) *
-        reveal
-      ctx.lineWidth = 0.6 + 1.1 * q
+      for (let k = 0; k < arcs.length; k += 7) curve(k)
       ctx.stroke()
-    })
+    } else if (sc.edges.length / 2 <= THREADS) {
+      for (let k = 0; k < arcs.length; k += 7) {
+        const e = arcs[k] as number
+        const i = sc.edges[2 * e] as number
+        const j = sc.edges[2 * e + 1] as number
+        const thread = ctx.createLinearGradient(
+          arcs[k + 1] as number,
+          arcs[k + 2] as number,
+          arcs[k + 5] as number,
+          arcs[k + 6] as number,
+        )
+        thread.addColorStop(0, css(colour(i), alpha(i)))
+        thread.addColorStop(1, css(colour(j), alpha(j)))
+        ctx.strokeStyle = thread
+        ctx.lineWidth = 0.8 + 0.9 * (((at[4 * i + 3] as number) + (at[4 * j + 3] as number)) / 2)
+        ctx.beginPath()
+        curve(k)
+        ctx.stroke()
+      }
+    } else {
+      // Half of each in the colour of its end, all of a colour at once.
+      const halves = new Map<number, { path: number[]; i: number }>()
+      for (let k = 0; k < arcs.length; k += 7) {
+        const e = arcs[k] as number
+        const [x0, y0, cx, cy, x1, y1] = arcs.slice(k + 1, k + 7) as [
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ]
+        const mx = (x0 + 2 * cx + x1) / 4
+        const my = (y0 + 2 * cy + y1) / 4
+        for (const [i, ax, ay] of [
+          [sc.edges[2 * e] as number, x0, y0],
+          [sc.edges[2 * e + 1] as number, x1, y1],
+        ] as const) {
+          const slot = sc.colour[i] as number
+          let h = halves.get(slot)
+          if (!h) {
+            h = { path: [], i }
+            halves.set(slot, h)
+          }
+          h.path.push(ax, ay, (ax + cx) / 2, (ay + cy) / 2, mx, my)
+        }
+      }
+      ctx.lineWidth = 0.9
+      for (const { path, i } of halves.values()) {
+        ctx.strokeStyle = css(colour(i), alpha(i) * 0.7)
+        ctx.beginPath()
+        for (let k = 0; k < path.length; k += 6) {
+          ctx.moveTo(path[k] as number, path[k + 1] as number)
+          ctx.quadraticCurveTo(
+            path[k + 2] as number,
+            path[k + 3] as number,
+            path[k + 4] as number,
+            path[k + 5] as number,
+          )
+        }
+        ctx.stroke()
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over'
     ctx.globalAlpha = 1
+  }
+
+  // While it turns by itself, a few points of light travel its links, one after another, never many at once. They come
+  // and go with the turning: still, there are none.
+  private paintWanderers(
+    ctx: Ctx,
+    sc: Scene,
+    at: Float32Array,
+    now: number,
+    quiet: number[][],
+    colours: Rgb[],
+    dark: boolean,
+  ): number {
+    const calm = Math.min(1, this.speed / SPEED) * (1 - this.hush)
+    if (this.motion.reduced || calm < 0.05) return 0
+    const all: [number[], number][] = []
+    for (const arcs of quiet) for (let k = 0; k < arcs.length; k += 7) all.push([arcs, k])
+    if (!all.length) return 0
+    // In the order of the links, so that a light stays on its own as the cloud turns.
+    all.sort((a, b) => (a[0][a[1]] as number) - (b[0][b[1]] as number))
+    const many = Math.min(WANDER.most, Math.ceil(all.length / WANDER.each))
+    const m = sc.edges.length / 2
+    let drawn = 0
+    ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over'
+    for (let p = 0; p < many; p++) {
+      const clock = now / WANDER.ms + p / many
+      const turn = Math.floor(clock)
+      const t = ease(clock - turn)
+      // Which link this one takes this time.
+      const want = ((turn * 7 + p * 13 + 5) * 7919) % m
+      const [arcs, k] = all.find(([a, b]) => (a[b] as number) >= want) ?? (all[0] as [number[], number])
+      const e = arcs[k] as number
+      const i = sc.edges[2 * e] as number
+      const j = sc.edges[2 * e + 1] as number
+      const u = 1 - t
+      const x =
+        u * u * (arcs[k + 1] as number) +
+        2 * u * t * (arcs[k + 3] as number) +
+        t * t * (arcs[k + 5] as number)
+      const y =
+        u * u * (arcs[k + 2] as number) +
+        2 * u * t * (arcs[k + 4] as number) +
+        t * t * (arcs[k + 6] as number)
+      const q = (at[4 * i + 3] as number) * u + (at[4 * j + 3] as number) * t
+      const slot = Math.min(sc.colour[t < 0.5 ? i : j] as number, colours.length - 1)
+      const a = calm * Math.sin(Math.PI * (clock - turn)) * (0.35 + 0.65 * q)
+      const r = 1.3 + 1.1 * q
+      this.spheres.glow(ctx, slot, a, x, y, r * 2.1)
+      ctx.globalAlpha = a
+      ctx.fillStyle = dark ? '#ffffff' : css(colours[slot] as Rgb)
+      ctx.beginPath()
+      ctx.arc(x, y, r, 0, 2 * Math.PI)
+      ctx.fill()
+      drawn += 1
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.globalAlpha = 1
+    return drawn
   }
 
   private paintLit(ctx: Ctx, sc: Scene, st: State, at: Float32Array, lit: number[], contrast: boolean): void {
@@ -1047,122 +1219,30 @@ export class Cloud {
         this.shown[i] = 0
         continue
       }
-      const least = on >= 0 ? 0.05 : seen > 0 ? 0.44 : 0.5
+      const least = on >= 0 ? 0.05 : seen > 0 ? 0.48 : 0.54
       if (!pinned && q < least) {
         this.shown[i] = 0
         continue
       }
-      wanted.push({ k, i, w: (pinned ? 10 : 0) + q * 0.9 + 0.8 * (1 - k / total) + (seen > 0 ? 0.45 : 0) })
+      const grey = (sc.colour[i] as number) >= st.palette.com.length ? 0.4 : 0
+      wanted.push({
+        k,
+        i,
+        w: (pinned ? 10 : 0) + q * 0.9 + 0.8 * (1 - k / total) + (seen > 0 ? 0.45 : 0) - grey,
+      })
     }
     wanted.sort((a, b) => b.w - a.w || a.k - b.k)
-    const room = Math.max(5, Math.min(44, Math.round((st.width * st.height) / 42_000)))
-    const zoomed = Math.min(3, this.cam.scale / this.fitScale)
-    const cap = Math.round(room * Math.max(1, zoomed))
+    // Few at rest: the nearest and the largest. Closer, more.
+    const room = Math.max(4, Math.min(16, Math.round((st.width * st.height) / 105_000)))
+    const zoomed = Math.min(4, this.cam.scale / this.fitScale)
+    const cap = Math.round(room * Math.max(1, zoomed ** 1.5))
     const boxes: number[] = []
     const h0 = Math.max(120, st.height - st.inset)
     const out: { i: number; x: number; y: number; w: number; h: number }[] = []
     const calm = this.speed === 0 && !this.flight && this.opened
-    // The spheres in front that a name must not run over.
-    const big: number[] = []
-    for (let i = 0; i < sc.n; i++)
-      if ((at[4 * i + 2] as number) > 7 && (on < 0 ? (at[4 * i + 3] as number) > 0.5 : about[i])) big.push(i)
-    const kept = new Set<number>()
     const blocks = st.blocks ?? []
-    for (const { k, i } of wanted) {
-      if (out.length >= cap) break
-      const name = this.name(sc.labelText[k] as string, k, st)
-      const pinned = i === on || i === st.selected || i === st.focus
-      const [x, y, r] = [at[4 * i], at[4 * i + 1], at[4 * i + 2]] as [number, number, number]
-      const q = at[4 * i + 3] as number
-      const free = (left: number, top: number) => {
-        const right = left + name.w
-        const bottom = top + name.h
-        if (left < 2 || right > st.width - 2 || top < 2 || bottom > h0 - 2) return false
-        for (let b = 0; b < boxes.length; b += 4)
-          if (
-            left < (boxes[b + 2] as number) + 6 &&
-            right + 6 > (boxes[b] as number) &&
-            top < (boxes[b + 3] as number) + 2 &&
-            bottom + 2 > (boxes[b + 1] as number)
-          )
-            return false
-        for (let b = 0; b < blocks.length; b += 4)
-          if (
-            left < (blocks[b] as number) + (blocks[b + 2] as number) &&
-            right > (blocks[b] as number) &&
-            top < (blocks[b + 1] as number) + (blocks[b + 3] as number) &&
-            bottom > (blocks[b + 1] as number)
-          )
-            return false
-        for (const j of big) {
-          if (j === i || (at[4 * j + 3] as number) < q - 0.12) continue
-          const nx = Math.min(right, Math.max(left, at[4 * j] as number))
-          const ny = Math.min(bottom, Math.max(top, at[4 * j + 1] as number))
-          if (
-            Math.hypot(nx - (at[4 * j] as number), ny - (at[4 * j + 1] as number)) <
-            (at[4 * j + 2] as number) * 0.8
-          )
-            return false
-        }
-        return true
-      }
-      // Under it, or at its right, its left or over it: where it was, while there is room.
-      const place = (s: number): [number, number] =>
-        s === 1
-          ? [x + r + 5, y - name.h / 2]
-          : s === 2
-            ? [x - r - 5 - name.w, y - name.h / 2]
-            : [x - name.w / 2, s === 0 ? y + r + 4 : y - r - 4 - name.h]
-      // How many nodes a name would lie over, there.
-      const over = ([left, top]: [number, number]) => {
-        let n = 0
-        for (let j = 0; j < sc.n; j++) {
-          const rj = at[4 * j + 2] as number
-          if (!rj || j === i) continue
-          const jx = at[4 * j] as number
-          const jy = at[4 * j + 1] as number
-          if (jx + rj > left && jx - rj < left + name.w && jy + rj > top && jy - rj < top + name.h) n += 1
-        }
-        return n
-      }
-      const last = this.side[i] as number
-      let side: number | undefined
-      if ((this.shown[i] as number) > 0 && free(...place(last))) side = last
-      else {
-        let least = Number.POSITIVE_INFINITY
-        for (const s of [0, 1, 2, 3]) {
-          const spot = place(s)
-          if (!free(...spot)) continue
-          const n = over(spot)
-          if (n < least) {
-            least = n
-            side = s
-          }
-        }
-      }
-      if (side === undefined && !pinned) continue
-      let [left, top] = place(side ?? 0)
-      if (side === undefined) {
-        // The name of the node picked is moved in, never left out.
-        left = Math.min(st.width - st.right - name.w - 4, Math.max(4, left))
-        top = Math.min(h0 - name.h - 4, Math.max(4, top))
-      }
-      // From one side to another it does not jump: it goes, and comes in there.
-      if (side !== undefined && side !== last) this.shown[i] = 0
-      this.side[i] = side ?? 0
-      const right = left + name.w
-      const bottom = top + name.h
-      boxes.push(left, top, right, bottom)
-      kept.add(i)
-      out.push({ i, x: left, y: top, w: name.w, h: name.h })
-      // It comes in and goes out softly, and pales with the distance.
-      const goal = 1
-      const was = this.shown[i] as number
-      const show = this.motion.reduced ? goal : Math.min(goal, was + 0.07)
-      if (show < goal) this.fading = true
-      this.shown[i] = Math.max(show, 0.01)
-      const pale = pinned || on >= 0 || contrast ? 1 : smooth(0.4, 0.72, q)
-      ctx.globalAlpha = show * (0.25 + 0.75 * pale)
+    const draw = (name: Name, left: number, top: number, alpha: number) => {
+      ctx.globalAlpha = alpha
       ctx.drawImage(
         name.sheet as CanvasImageSource,
         calm ? Math.round(left * st.dpr) / st.dpr : left,
@@ -1171,23 +1251,102 @@ export class Cloud {
         name.h,
       )
     }
+    const kept = new Set<number>()
+    let tries = 0
+    for (const { k, i } of wanted) {
+      if (out.length >= cap || tries++ > 4 * cap + 20) break
+      const name = this.name(sc.labelText[k] as string, k, st)
+      const pinned = i === on || i === st.selected || i === st.focus
+      const q = at[4 * i + 3] as number
+      // How many nodes, and how many names or panels, a name would lie over: only a clean place will do.
+      const over = ([left, top]: [number, number]) => {
+        const right = left + name.w
+        const bottom = top + name.h
+        if (left < 2 || right > st.width - 2 || top < 2 || bottom > h0 - 2) return 1000
+        let n = 0
+        for (let b = 0; b < boxes.length; b += 4)
+          if (
+            left < (boxes[b + 2] as number) + 8 &&
+            right + 8 > (boxes[b] as number) &&
+            top < (boxes[b + 3] as number) + 4 &&
+            bottom + 4 > (boxes[b + 1] as number)
+          )
+            n += 100
+        for (let b = 0; b < blocks.length; b += 4)
+          if (
+            left < (blocks[b] as number) + (blocks[b + 2] as number) &&
+            right > (blocks[b] as number) &&
+            top < (blocks[b + 1] as number) + (blocks[b + 3] as number) &&
+            bottom > (blocks[b + 1] as number)
+          )
+            n += 100
+        for (let j = 0; j < sc.n; j++) {
+          const rj = at[4 * j + 2] as number
+          if (!rj || j === i) continue
+          const jx = at[4 * j] as number
+          const jy = at[4 * j + 1] as number
+          const dx = jx - Math.min(right, Math.max(left, jx))
+          const dy = jy - Math.min(bottom, Math.max(top, jy))
+          if (dx * dx + dy * dy < (rj + 1) * (rj + 1)) {
+            n += 1
+            if (!pinned) return n
+          }
+        }
+        return n
+      }
+      const last = this.side[i] as number
+      let side: number | undefined
+      if ((this.shown[i] as number) > 0 && over(sideOf(last, at, i, name)) === 0) side = last
+      else {
+        let least = pinned ? 1000 : 1
+        for (let s = 0; s < SIDES; s++) {
+          const n = over(sideOf(s, at, i, name))
+          if (n >= least) continue
+          least = n
+          side = s
+          if (n === 0) break
+        }
+      }
+      if (side === undefined && !pinned) continue
+      let [left, top] = sideOf(side ?? 0, at, i, name)
+      if (side === undefined) {
+        // The name of the node picked is moved in, never left out.
+        left = Math.min(st.width - st.right - name.w - 4, Math.max(4, left))
+        top = Math.min(h0 - name.h - 4, Math.max(4, top))
+      }
+      // From one side to another it does not jump: it goes, and comes in there.
+      if (side !== undefined && side !== last) this.shown[i] = 0
+      this.side[i] = side ?? 0
+      boxes.push(left, top, left + name.w, top + name.h)
+      kept.add(i)
+      out.push({ i, x: left, y: top, w: name.w, h: name.h })
+      // It comes in softly, and pales a little with the distance: never so much that it cannot be read.
+      const show = this.motion.reduced ? 1 : Math.min(1, (this.shown[i] as number) + 0.07)
+      if (show < 1) this.fading = true
+      this.shown[i] = Math.max(show, 0.01)
+      draw(
+        name,
+        left,
+        top,
+        show * (pinned || on >= 0 || contrast ? 1 : PALEST + (1 - PALEST) * smooth(0.45, 0.8, q)),
+      )
+    }
     for (const { i } of wanted) if (!kept.has(i)) this.shown[i] = 0
     ctx.globalAlpha = 1
     return out
   }
 
-  // A name painted once, on two lines at most, with a halo of the ground around its letters.
+  // A name painted once, on one line, with a halo of the ground around its letters.
   private name(text: string, k: number, st: State): Name {
     const known = this.names.get(k)
     if (known) return known
     const size = nameSize(st)
-    const font = `600 ${size}px ${st.palette.font ?? 'sans-serif'}, sans-serif`
+    const font = `500 ${size}px ${st.palette.font ?? 'sans-serif'}, sans-serif`
     const tool = this.make(1, 1).getContext('2d') as Ctx
     tool.font = font
-    const lines = twoLines(text, (s) => tool.measureText(s).width, size * NAME_WIDE)
-    const high = Math.round(size * 1.2)
-    const w = Math.ceil(Math.max(...lines.map((l) => tool.measureText(l).width))) + 8
-    const h = high * lines.length + 6
+    const line = shorten(text, (s) => tool.measureText(s).width, size * NAME_WIDE)
+    const w = Math.ceil(tool.measureText(line).width) + 8
+    const h = Math.round(size * 1.2) + 4
     const sheet = this.make(Math.ceil(w * st.dpr), Math.ceil(h * st.dpr))
     const ctx = sheet.getContext('2d') as Ctx
     ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0)
@@ -1195,15 +1354,11 @@ export class Cloud {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineJoin = 'round'
-    ctx.lineWidth = 4.5
+    ctx.lineWidth = 3.5
     ctx.strokeStyle = st.palette.ground
     ctx.fillStyle = st.palette.text
-    lines.forEach((l, n) => {
-      ctx.strokeText(l, w / 2, 3 + high * (n + 0.5))
-    })
-    lines.forEach((l, n) => {
-      ctx.fillText(l, w / 2, 3 + high * (n + 0.5))
-    })
+    ctx.strokeText(line, w / 2, h / 2)
+    ctx.fillText(line, w / 2, h / 2)
     const name = { sheet, w, h }
     this.names.set(k, name)
     return name
@@ -1242,23 +1397,51 @@ export class Cloud {
   }
 }
 
-// A name on one line, or on two; what does not fit in two is cut.
-export function twoLines(text: string, wide: (s: string) => number, most: number): string[] {
+// Where a name can go beside its node: under it, right, left, over it, and at its four corners.
+const SIDES = 8
+function sideOf(s: number, at: Float32Array, i: number, name: Name): [number, number] {
+  const [x, y, r] = [at[4 * i], at[4 * i + 1], at[4 * i + 2]] as [number, number, number]
+  const c = r * 0.72
+  if (s === 1) return [x + r + 5, y - name.h / 2]
+  if (s === 2) return [x - r - 5 - name.w, y - name.h / 2]
+  if (s === 0 || s === 3) return [x - name.w / 2, s === 0 ? y + r + 3 : y - r - 3 - name.h]
+  return [s % 2 ? x + c + 3 : x - c - 3 - name.w, s < 6 ? y + c : y - c - name.h]
+}
+
+// A date between commas («, of 21 February,»; «, del 21 de febrer,»; «, de 3 de octubre,»): what a long name loses first.
+const DATED =
+  /,\s+(?:del?|of|d[’']|de\s+l[’'])\s*\d{1,2}(?:[-/.]\d{1,2}[-/.]\d{2,4}|\s+(?:de\s+|d[’'])?\p{L}+(?:\s+(?:de\s+)?\d{4})?)\s*(?:,\s*|$)/iu
+
+// A name on one line: whole when it fits; without its date when that is enough to tell it; else cut after a word that
+// says something.
+export function shorten(text: string, wide: (s: string) => number, most: number): string {
   const t = text.trim()
-  if (wide(t) <= most) return [t]
-  const cut = (s: string) => {
-    if (wide(s) <= most) return s
-    let k = s.length
-    while (k > 1 && wide(`${s.slice(0, k)}…`) > most) k--
-    return `${s.slice(0, k).replace(/[\s,.;:]+$/u, '')}…`
+  if (wide(t) <= most) return t
+  const plain = t
+    .replace(DATED, ' · ')
+    .replace(/( ·|\.)\s*$/u, '')
+    .trim()
+  if (wide(plain) <= most) return plain
+  const words = plain.split(/\s+/)
+  let line = ''
+  for (const w of words) {
+    if (wide(`${line} ${w}…`) > most) break
+    line = line ? `${line} ${w}` : w
   }
-  const words = t.split(/\s+/)
-  let first = ''
-  let k = 0
-  while (k < words.length && wide(first ? `${first} ${words[k]}` : (words[k] as string)) <= most)
-    first = first ? `${first} ${words[k++]}` : (words[k++] as string)
-  if (k === 0) return [cut(t)]
-  return [first, cut(words.slice(k).join(' '))]
+  // One word alone says little: then part of the next.
+  if (wide(line) < 0.5 * most) {
+    let k = plain.length
+    while (k > 1 && wide(`${plain.slice(0, k)}…`) > most) k--
+    return `${plain.slice(0, k).replace(/[\s,.;:·]+$/u, '')}…`
+  }
+  // Never left hanging on a small word or a mark.
+  const kept = line.split(' ')
+  while (
+    kept.length > 1 &&
+    (/^\P{L}+$/u.test(kept.at(-1) as string) || /^[\p{Ll}’']{1,3}$/u.test(kept.at(-1) as string))
+  )
+    kept.pop()
+  return `${kept.join(' ').replace(/[\s,.;:·]+$/u, '')}…`
 }
 
 // When there are more links than the eye can follow, the picture at rest keeps the strongest of each node; pointing at a

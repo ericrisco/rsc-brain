@@ -873,14 +873,14 @@ function palette(deep: boolean): Palette {
     muted: v('--muted'),
     accent: v('--accent'),
     // What the cloud fades into with the distance is the well it is drawn on.
-    ground: v(deep ? '--raised' : '--ground'),
+    ground: v(deep ? '--graph-space' : '--ground'),
     edge: v('--edge'),
     // One hue per community (tokens.css, each mode its own set); the small ones share the neutral grey and the
     // pages without links a lighter one.
     com: Array.from({ length: COLOURS }, (_, k) => v(`--graph-c${k}`)),
     font: css.getPropertyValue('--font-sans').trim() || 'sans-serif',
-    other: v('--graph-node'),
-    lone: v('--graph-lone'),
+    other: v(deep ? '--graph-quiet' : '--graph-node'),
+    lone: v(deep ? '--graph-quiet' : '--graph-lone'),
     ring: Number.parseFloat(v('--graph-ring')) || 2.5,
   }
 }
@@ -910,12 +910,15 @@ const ARROWS: Record<string, Direction> = {
 const DRAG_FROM = 4
 
 // How big each item's sphere is: a page by its links, a group by its pages against the biggest one drawn.
-function radiusOf(model: Model): Float32Array {
+// Those of a small community, or of none, are smaller: the coloured ones lead.
+function radiusOf(model: Model, colour: Uint8Array): Float32Array {
   const most = Math.max(1, ...model.items.map((it) => (it.kind === 'group' ? it.count : 0)))
   const size = model.mode === 'groups' ? 22 : 9
-  return Float32Array.from(model.items, (it, i) =>
-    it.kind === 'group' ? 7 + size * Math.sqrt(it.count / most) : 4.2 * grow(model.degree[i] as number),
-  )
+  return Float32Array.from(model.items, (it, i) => {
+    const r =
+      it.kind === 'group' ? 7 + size * Math.sqrt(it.count / most) : 4.2 * grow(model.degree[i] as number)
+    return (colour[i] as number) >= COLOURS ? 0.66 * r : r
+  })
 }
 
 // `before`: the picture there was, so that what stays goes from where it was (the cloud).
@@ -935,7 +938,7 @@ function sceneOf(model: Model, colour: Uint8Array, deep: boolean, before: Model 
     ...namesOf(model, deep),
     ...(deep
       ? {
-          radius: radiusOf(model),
+          radius: radiusOf(model, colour),
           links: model.count,
           from: Int32Array.from(model.items, (it) => before?.index.get(keyOf(it)) ?? -1),
         }
@@ -1098,7 +1101,7 @@ function GraphCanvas({
   const around = useMemo(
     () =>
       deep && hood && focus >= 0
-        ? shells(model.items.length, hood, (i) => via?.get(i), radiusOf(model))
+        ? shells(model.items.length, hood, (i) => via?.get(i), radiusOf(model, communities.colour))
         : null,
     [model, hood, focus, via],
   )
@@ -1432,7 +1435,9 @@ function GraphCanvas({
       weights: model.weights.slice(),
       role,
       seed: SEED,
-      ...(deep ? { cloud: { radius: radiusOf(model), cluster: communities.of.slice() } } : {}),
+      ...(deep
+        ? { cloud: { radius: radiusOf(model, communities.colour), cluster: communities.of.slice() } }
+        : {}),
     })
     sendState()
   }, [model])

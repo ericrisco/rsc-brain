@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { PALEST } from '../../web/src/graph/camera.ts'
 import { COLOURS } from '../../web/src/graph/communities.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
@@ -306,10 +307,20 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       for (let k = 0; k < COLOURS; k++) {
         const name = `--graph-c${k}`
         assert.ok(contrast(vars, name, '--raised') >= 3, `${name} on --raised in ${mode}`)
+        assert.ok(contrast(vars, name, '--graph-space') >= 3, `${name} on --graph-space in ${mode}`)
         const v = (vars.get(name) as string).toLowerCase()
         assert.ok(!seen.has(v), `${name} repeats a hue`)
         seen.add(v)
       }
+    })
+
+    it(`in the cloud, names read at 4.5:1 or more at their palest and the small communities at 3:1, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const [t, g] = [hex(vars.get('--text') as string), hex(vars.get('--graph-space') as string)]
+      const pale = t.map((v, k) => Math.round(v * PALEST + (g[k] as number) * (1 - PALEST)))
+      vars.set('--pale', `#${pale.map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+      assert.ok(contrast(vars, '--pale', '--graph-space') >= 4.5)
+      assert.ok(contrast(vars, '--graph-quiet', '--graph-space') >= 3)
     })
 
     it(`the graph's pages and what is picked stand out from its well, in ${mode}`, () => {

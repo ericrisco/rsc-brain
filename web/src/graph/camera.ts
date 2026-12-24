@@ -15,8 +15,10 @@ export type Camera = {
 }
 
 export const YAW0 = 0.5
-export const PITCH0 = 0.3
+export const PITCH0 = 0.2
 export const PITCH_MAX = 1.3
+// How pale a name gets with the distance, at most: always readable.
+export const PALEST = 0.74
 // Nothing nearer the eye than this part of the distance is seen.
 const NEAR = 0.14
 

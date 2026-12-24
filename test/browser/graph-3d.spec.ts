@@ -514,7 +514,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
           const f = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
           return 0.2126 * f(d[0] as number) + 0.7152 * f(d[1] as number) + 0.0722 * f(d[2] as number)
         }
-        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--raised').trim()
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--graph-space').trim()
         const ground = (() => {
           const k = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D
           k.fillStyle = ctx.fillStyle

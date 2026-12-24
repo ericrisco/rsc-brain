@@ -1,6 +1,7 @@
-// The cloud's nodes as lit spheres (spec rsc-brain-graph-3d). Each look a sphere can have (its colour, how far it is,
-// how dimmed) is painted once on a sheet and stamped from there, so a thousand of them cost a thousand stamps. The light
-// comes from above at the left; far spheres lose colour and edge into the ground, as things do in air.
+// The cloud's nodes as lights (spec rsc-brain-graph-3d): in the dark, a luminous core in a coloured glow that adds up
+// where nodes meet; in the light, clear coloured glass over a soft shadow of its own colour. Each look a node can have
+// (its colour, how far it is, how dimmed) is painted once on a sheet and stamped from there, so a thousand of them cost a
+// thousand stamps. Distance takes light and size away, never the hue.
 
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type Sheet = HTMLCanvasElement | OffscreenCanvas
@@ -43,8 +44,10 @@ const SIZES = [
   { r: 52, side: 12 },
   { r: 104, side: 8 },
 ] as const
-// The room around a sphere for its glow or its shadow, in radii.
-const ROOM = 1.5
+// The room around a body, in radii; and how far its glow (or its shadow) reaches.
+const ROOM = 1.12
+export const GLOW = 3
+const GLOW_PX = 96
 
 export type Skin = { colours: Rgb[]; ground: Rgb; contrast: boolean }
 
@@ -52,6 +55,7 @@ export class Spheres {
   private sheets: { sheet: Sheet; ctx: Ctx; cells: Map<number, number> }[] = []
   private skin: Skin = { colours: [], ground: [0, 0, 0], contrast: false }
   private key = ''
+  private glows = new Map<number, Sheet>()
   private readonly make: MakeSheet
   constructor(make: MakeSheet) {
     this.make = make
@@ -63,6 +67,43 @@ export class Spheres {
     this.key = key
     this.skin = skin
     this.sheets = []
+    this.glows.clear()
+  }
+
+  // The light around a node (in a light theme, the soft shadow of its colour): painted under the bodies, over what is
+  // further away. `alpha`: how strong.
+  glow(ctx: Ctx, slot: number, alpha: number, x: number, y: number, r: number): void {
+    let sheet = this.glows.get(slot)
+    if (!sheet) {
+      sheet = this.make(GLOW_PX * 2, GLOW_PX * 2)
+      const g = sheet.getContext('2d') as Ctx
+      const c = this.skin.colours[slot] ?? [136, 136, 136]
+      const dark = isDark(this.skin.ground)
+      const fall = g.createRadialGradient(GLOW_PX, GLOW_PX, 0, GLOW_PX, GLOW_PX, GLOW_PX)
+      const stops: [number, number][] = dark
+        ? [
+            [0, 0.5],
+            [0.3, 0.36],
+            [0.42, 0.16],
+            [0.62, 0.055],
+            [0.82, 0.018],
+            [1, 0],
+          ]
+        : [
+            [0, 0.4],
+            [0.3, 0.32],
+            [0.5, 0.11],
+            [0.72, 0.03],
+            [1, 0],
+          ]
+      for (const [at, a] of stops) fall.addColorStop(at, css(c, a))
+      g.fillStyle = fall
+      g.fillRect(0, 0, GLOW_PX * 2, GLOW_PX * 2)
+      this.glows.set(slot, sheet)
+    }
+    const w = r * GLOW
+    ctx.globalAlpha = alpha
+    ctx.drawImage(sheet as CanvasImageSource, x - w, y - w, 2 * w, 2 * w)
   }
 
   // `depth`: 0 (far) … 1 (near); `dim`: 0 (gone) … 1 (as it is). `px`: device pixels to a canvas unit.
@@ -123,9 +164,11 @@ export class Spheres {
   }
 }
 
-// How much of its colour a sphere keeps at a distance and a dimming.
+// How much of its light a node keeps at a distance and a dimming.
 export const strength = (depth: number, dim: number, contrast: boolean) =>
-  (contrast ? 0.7 + 0.3 * depth : 0.36 + 0.64 * Math.min(1, depth / 0.72) ** 1.3) * (0.14 + 0.86 * dim)
+  (contrast ? 0.72 + 0.28 * depth : 0.62 + 0.38 * Math.min(1, depth / 0.7) ** 1.2) * (0.13 + 0.87 * dim)
+
+const scaled = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k]
 
 function paintSphere(
   ctx: Ctx,
@@ -141,78 +184,102 @@ function paintSphere(
   const dark = isDark(ground)
   const s = strength(depth, dim, contrast)
   const seen = (c: Rgb) => mix(ground, c, s)
-  // What its unlit side falls to: near black in the dark, a deep tone of its own colour in the light.
-  const night: Rgb = dark ? [8, 10, 16] : mix(colour, [16, 20, 44], 0.62)
-  const day = mix(colour, WHITE, dark ? 0.62 : 0.7)
-  ctx.save()
-  if (!contrast) {
-    // A soft glow in the dark, a soft shadow in the light: what lifts it off the ground.
-    const off = dark ? 0 : r * 0.2
-    const halo = ctx.createRadialGradient(x, y + off, r * 0.72, x, y + off, r * (ROOM - 0.2))
-    const tone: Rgb = dark ? colour : [30, 38, 66]
-    halo.addColorStop(0, css(tone, (dark ? 0.3 : 0.24) * s))
-    halo.addColorStop(0.45, css(tone, (dark ? 0.12 : 0.1) * s))
-    halo.addColorStop(1, css(tone, 0))
-    ctx.fillStyle = halo
-    ctx.beginPath()
-    ctx.arc(x, y + off, r * (ROOM - 0.2), 0, 2 * Math.PI)
-    ctx.fill()
-  }
-  const lx = x - r * 0.34
-  const ly = y - r * 0.4
-  const body = ctx.createRadialGradient(lx, ly, 0, x - r * 0.12, y - r * 0.14, r * 1.17)
-  body.addColorStop(0, css(seen(mix(colour, day, 0.9))))
-  body.addColorStop(0.22, css(seen(mix(colour, day, 0.42))))
-  body.addColorStop(0.52, css(seen(colour)))
-  body.addColorStop(0.82, css(seen(mix(colour, night, contrast ? 0.2 : 0.42))))
-  body.addColorStop(1, css(seen(mix(colour, night, contrast ? 0.35 : 0.62))))
-  // The far ones have no hard edge.
-  const blur = contrast ? 0 : 0.34 * (1 - depth) ** 1.5
-  const rim = r * (1 + blur * 0.25)
-  ctx.fillStyle = body
-  ctx.beginPath()
-  ctx.arc(x, y, rim, 0, 2 * Math.PI)
-  ctx.fill()
-  if (blur > 0.04) {
-    const edge = ctx.createRadialGradient(x, y, r * (1 - blur), x, y, rim)
-    edge.addColorStop(0, css(ground, 0))
-    edge.addColorStop(1, css(ground, 1))
-    ctx.fillStyle = edge
-    ctx.beginPath()
-    ctx.arc(x, y, rim + 0.6, 0, 2 * Math.PI)
-    ctx.fill()
-  }
-  // The light that comes back from below at the right, and the spark at the top left.
-  if (!contrast && depth > 0.25) {
-    const back = ctx.createRadialGradient(x - r * 0.22, y - r * 0.26, r * 0.86, x, y, r * 1.02)
-    back.addColorStop(0, css(day, 0))
-    back.addColorStop(0.75, css(day, 0.1 * s))
-    back.addColorStop(1, css(day, 0.34 * s * depth))
-    ctx.fillStyle = back
+  const disc = (fill: string | CanvasGradient) => {
+    ctx.fillStyle = fill
     ctx.beginPath()
     ctx.arc(x, y, r, 0, 2 * Math.PI)
     ctx.fill()
-    const spark = ctx.createRadialGradient(
-      x - r * 0.38,
-      y - r * 0.45,
-      0,
-      x - r * 0.38,
-      y - r * 0.45,
-      r * 0.34,
-    )
-    spark.addColorStop(0, css(WHITE, 0.55 * s * depth))
-    spark.addColorStop(1, css(WHITE, 0))
-    ctx.fillStyle = spark
-    ctx.beginPath()
-    ctx.arc(x - r * 0.38, y - r * 0.45, r * 0.34, 0, 2 * Math.PI)
-    ctx.fill()
   }
+  ctx.save()
   if (contrast) {
+    // High contrast: a plain disc with a black edge, and a little light so that it is still round.
+    const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r)
+    body.addColorStop(0, css(seen(mix(colour, WHITE, 0.3))))
+    body.addColorStop(0.6, css(seen(colour)))
+    body.addColorStop(1, css(seen(scaled(colour, 0.8))))
+    disc(body)
     ctx.lineWidth = Math.max(1, r * 0.09)
     ctx.strokeStyle = css(mix(ground, [0, 0, 0], 0.35 + 0.65 * dim))
     ctx.beginPath()
     ctx.arc(x, y, r - ctx.lineWidth / 2, 0, 2 * Math.PI)
     ctx.stroke()
+    ctx.restore()
+    return
   }
+  if (dark) {
+    // Light from within: a core almost white, its colour around it, deeper toward the edge, and a crisp bright rim.
+    const body = ctx.createRadialGradient(x - r * 0.1, y - r * 0.14, 0, x, y, r)
+    body.addColorStop(0, css(seen(mix(colour, WHITE, 0.86))))
+    body.addColorStop(0.2, css(seen(mix(colour, WHITE, 0.58))))
+    body.addColorStop(0.5, css(seen(mix(colour, WHITE, 0.1))))
+    body.addColorStop(0.8, css(seen(scaled(colour, 0.84))))
+    body.addColorStop(1, css(seen(scaled(colour, 0.68))))
+    disc(body)
+  } else {
+    // Glass: clear at the top where the light enters, full colour in the middle, and the light gathered at the bottom.
+    const body = ctx.createLinearGradient(x - r * 0.4, y - r, x + r * 0.4, y + r)
+    body.addColorStop(0, css(seen(mix(colour, WHITE, 0.3))))
+    body.addColorStop(0.42, css(seen(colour)))
+    body.addColorStop(1, css(seen(mix(colour, WHITE, 0.16))))
+    disc(body)
+    const caught = ctx.createRadialGradient(
+      x + r * 0.22,
+      y + r * 0.62,
+      0,
+      x + r * 0.22,
+      y + r * 0.62,
+      r * 0.85,
+    )
+    caught.addColorStop(0, css(WHITE, 0.3 * s))
+    caught.addColorStop(1, css(WHITE, 0))
+    disc(caught)
+    const lens = ctx.createRadialGradient(x - r * 0.2, y - r * 0.52, 0, x - r * 0.2, y - r * 0.52, r * 0.62)
+    lens.addColorStop(0, css(WHITE, 0.72 * s))
+    lens.addColorStop(0.45, css(WHITE, 0.26 * s))
+    lens.addColorStop(1, css(WHITE, 0))
+    disc(lens)
+  }
+  // The rim: one thin line, brighter where the light falls.
+  const line = Math.max(0.7, r * 0.045)
+  const rim = ctx.createLinearGradient(x - r * 0.6, y - r, x + r * 0.6, y + r)
+  const bright = dark ? mix(colour, WHITE, 0.72) : scaled(colour, 0.82)
+  rim.addColorStop(0, css(seen(bright), dark ? 0.95 : 0.85))
+  rim.addColorStop(0.55, css(seen(dark ? colour : bright), dark ? 0.55 : 0.6))
+  rim.addColorStop(1, css(seen(dark ? mix(colour, WHITE, 0.4) : bright), dark ? 0.75 : 0.85))
+  ctx.lineWidth = line
+  ctx.strokeStyle = rim
+  ctx.beginPath()
+  ctx.arc(x, y, r - line / 2, 0, 2 * Math.PI)
+  ctx.stroke()
   ctx.restore()
+}
+
+// The space the cloud floats in: a little lighter in the middle, falling away to the edges. Half as many points as the
+// canvas and a grain of one shade, so that no bands show. Null where there are no pixels to write.
+export function backdrop(make: MakeSheet, w: number, h: number, ground: Rgb): Sheet | null {
+  const W = Math.max(1, Math.round(w / 2))
+  const H = Math.max(1, Math.round(h / 2))
+  const sheet = make(W, H)
+  const ctx = sheet.getContext('2d') as Ctx
+  const img = ctx?.createImageData?.(W, H)
+  if (!img?.data) return null
+  const dark = isDark(ground)
+  const middle: Rgb = dark ? [21, 29, 50] : [255, 255, 255]
+  const edge: Rgb = dark ? [6, 8, 14] : [240, 244, 250]
+  let seed = 48291
+  const { data } = img
+  for (let y = 0, k = 0; y < H; y++)
+    for (let x = 0; x < W; x++, k += 4) {
+      const d = Math.min(1, Math.hypot((x / W - 0.5) / 0.62, (y / H - 0.52) / 0.66))
+      const t = d * d * (3 - 2 * d)
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+      const grain = seed / 0x7fffffff
+      for (let c = 0; c < 3; c++)
+        data[k + c] = Math.floor(
+          (middle[c] as number) + ((edge[c] as number) - (middle[c] as number)) * t + grain,
+        )
+      data[k + 3] = 255
+    }
+  ctx.putImageData(img, 0, 0)
+  return sheet
 }

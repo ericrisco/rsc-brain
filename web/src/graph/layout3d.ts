@@ -45,7 +45,7 @@ function sphere(k: number, n: number): [number, number, number] {
 // The room kept between two spheres that touch neither.
 const GAP = 1.5
 // How much flatter than wide the cloud is: a window is wider than it is tall.
-const FLAT = 0.9
+const FLAT = 0.78
 
 export function createLayout3(input: Layout3Input): Layout3 {
   const { n, radius } = input
@@ -104,7 +104,8 @@ export function createLayout3(input: Layout3Input): Layout3 {
   teams.forEach((list, k) => {
     const [cx, cy, cz] = teams.length === 1 ? [0, 0, 0] : sphere(k, teams.length)
     const wide = room * Math.cbrt(list.length) * 0.6
-    const out = Math.max(0, R - wide * 0.4)
+    // Near the middle: the communities are the heart of the cloud.
+    const out = Math.max(0, 0.5 * R - wide * 0.3)
     list.forEach((i, j) => {
       const [bx, by2, bz] = ball(j, list.length)
       single[i] = 0
@@ -116,16 +117,21 @@ export function createLayout3(input: Layout3Input): Layout3 {
   const singles: number[] = []
   for (let i = 0; i < m; i++) if (single[i]) singles.push(i)
   singles.forEach((i, k) => {
-    const [bx, by2, bz] = ball(k, singles.length)
-    x[i] = bx * R
-    y[i] = by2 * R
-    z[i] = bz * R
+    // Those that link with nothing are scattered all around them.
+    const [bx, by2, bz] = sphere(k, singles.length)
+    const out = teams.length
+      ? (0.8 + 0.3 * ((k * 0.618034) % 1)) * R
+      : R * Math.cbrt((k + 0.5) / singles.length)
+    x[i] = bx * out
+    y[i] = by2 * out
+    z[i] = bz * out
   })
 
   // The more nodes, the fewer steps: about the same time for 100 as for 1 000.
   const STEPS = m <= 1 ? 0 : Math.round(Math.min(260, Math.max(70, 60_000 / m)))
   let step = 0
   let parting = 0
+  let filled = false
   let done = false
 
   function tick() {
@@ -247,6 +253,29 @@ export function createLayout3(input: Layout3Input): Layout3 {
     return !touching
   }
 
+  // No hole in the middle, and nobody far out: each keeps its direction, and goes part of the way to where it would be
+  // if the cloud were filled evenly from the inside out.
+  function fill(cx: number, cy: number, cz: number) {
+    if (m < 8 || filled) return
+    filled = true
+    const far = Array.from({ length: m }, (_, i) =>
+      Math.hypot((x[i] as number) - cx, ((y[i] as number) - cy) / FLAT, (z[i] as number) - cz),
+    )
+    const order = Array.from({ length: m }, (_, i) => i).sort(
+      (a, b) => (far[a] as number) - (far[b] as number) || a - b,
+    )
+    const out = far[order[Math.floor(m * 0.7)] as number] as number
+    order.forEach((i, k) => {
+      const even = out * Math.cbrt((k + 0.5) / m)
+      const now = Math.max(1e-6, far[i] as number)
+      const s = 1 + 0.85 * (even / now - 1)
+      x[i] = cx + ((x[i] as number) - cx) * s
+      y[i] = cy + ((y[i] as number) - cy) * s
+      z[i] = cz + ((z[i] as number) - cz) * s
+    })
+    for (let k = 0; k < 60 && !part(); k++);
+  }
+
   function finish() {
     // The middle of the cloud is the middle of the world.
     let cx = 0
@@ -257,6 +286,7 @@ export function createLayout3(input: Layout3Input): Layout3 {
       cy += (y[i] as number) / m
       cz += (z[i] as number) / m
     }
+    fill(cx, cy, cz)
     let reach = 0
     free.forEach((i, k) => {
       const px = (x[k] as number) - cx

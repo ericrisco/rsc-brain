@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { type Area, frontYaw, project, roomFor, round, wrap } from '../../web/src/graph/camera.ts'
-import { Cloud, REST_MS } from '../../web/src/graph/cloud.ts'
+import { Cloud, REST_MS, shorten } from '../../web/src/graph/cloud.ts'
 import { createLayout3, shells } from '../../web/src/graph/layout3d.ts'
 import type { Palette, Scene, State } from '../../web/src/graph/render.ts'
 
@@ -367,7 +367,7 @@ describe('what is painted', () => {
   it('names: some, only of what is in front, never two over each other', () => {
     const { d } = open({ reduced: true }).paint()
     const names = d.names ?? []
-    assert.ok(names.length > 2, `${names.length}`)
+    assert.ok(names.length > 2 && names.length <= 16, `${names.length}`)
     for (const a of names) {
       assert.ok((d.at[4 * a.i + 3] as number) > 0.35, 'in front')
       for (const b of names)
@@ -378,16 +378,44 @@ describe('what is painted', () => {
           )
     }
   })
-  it('a name goes to the side where it covers the fewest nodes', () => {
-    const { d } = open({ reduced: true }).paint()
-    const at = (i: number) => [d.at[4 * i], d.at[4 * i + 1], d.at[4 * i + 2]] as [number, number, number]
-    let covered = 0
-    for (const n of d.names ?? [])
-      for (let j = 0; j < N; j++) {
-        const [x, y, r] = at(j)
-        if (j !== n.i && x + r > n.x && x - r < n.x + n.w && y + r > n.y && y - r < n.y + n.h) covered++
+  it('a name never lies over another node, at any point of the turn: without a clean place it is left out', () => {
+    const c = open({ reduced: true })
+    let written = 0
+    for (let k = 0; k < 24; k++) {
+      const { d } = c.paint()
+      for (const n of d.names ?? []) {
+        written++
+        for (let j = 0; j < N; j++) {
+          const [x, y, r] = [d.at[4 * j], d.at[4 * j + 1], d.at[4 * j + 2]] as [number, number, number]
+          if (!r || j === n.i) continue
+          const dx = x - Math.min(n.x + n.w, Math.max(n.x, x))
+          const dy = y - Math.min(n.y + n.h, Math.max(n.y, y))
+          assert.ok(Math.hypot(dx, dy) >= r, `the name of ${n.i} over ${j}, turn ${k}`)
+        }
       }
-    assert.ok(covered <= 1, `${covered} nodes under names`)
+      c.cloud.camera({ op: 'turn', dx: 47, dy: 0 }, 0)
+    }
+    assert.ok(written > 24, `${written} names`)
+  })
+  it('a long name is shortened to one line that still tells it: its date goes first', () => {
+    const wide = (s: string) => s.length * 7
+    const cut = (s: string) => shorten(s, wide, 36 * 7)
+    assert.equal(cut('Retention'), 'Retention')
+    assert.equal(
+      cut('Llei 1/2019, del 17 de gener, de la funció pública'),
+      'Llei 1/2019 · de la funció pública',
+    )
+    assert.equal(cut('Codi Penal de Andorra, de l’11 de juliol de 1990'), 'Codi Penal de Andorra')
+    const long = cut('Llei 8/2013, sobre els requisits organitzatius i les condicions de funcionament')
+    assert.match(long, /^Llei 8\/2013, sobre els requisits…$/)
+    assert.ok(cut('Donaudampfschifffahrtselektrizitätenhauptbetriebswerk').length <= 36)
+  })
+  it('at rest a few lights travel its links while it turns; stopped, none', () => {
+    const c = open()
+    const { d } = c.run(2500)
+    assert.ok(d.pulses > 0 && d.pulses <= 9, `${d.pulses}`)
+    const still = open({ spin: false })
+    assert.equal(still.run(1500).d.pulses, 0)
   })
   it('the name of the node picked is there wherever it is', () => {
     const { d } = open({ reduced: true, state: { selected: 22 } }).paint()
