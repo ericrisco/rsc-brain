@@ -2,6 +2,8 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
+import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
+import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import type { ChunkKind } from './chunked-reply.ts'
 import type { Route } from './router.ts'
@@ -1087,55 +1089,144 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/health': {
     summary:
-      'The checks of the wiki (no AI): orphans, broken links, conflicts, stale pages, sources no longer available, long pages, titles almost the same; and whether a cleanup is due (daily, since v0.6).',
+      'The checks of the wiki (no AI): orphans, broken links, conflicts, stale pages, sources no longer available, long pages, titles almost the same; what to do about each kind; what somebody marked as fine as it is; and whether a cleanup is due (daily, since v0.6). Without "limit", every problem; if they do not all fit in the answer, the first 20 of each kind.',
+    query: {
+      limit: 'The first ones of each list (1 to 200); "left" says how many come after.',
+      kind: `Only this list, to go on in it: ${HEALTH_KINDS.join(', ')} or marked. The others come empty; the counts are of all.`,
+      offset: 'With "kind": how many to skip.',
+    },
     reply: (() => {
-      const ref = obj({ address: s('The page.'), title: s('Its title.') })
-      const pair = obj({
+      const waits = {
+        waits: b(
+          'Only when true, for who may change the wiki: it is for a person (a protected page, or a change to it that waits).',
+        ),
+      }
+      const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits'])
+      const ref = item({ address: s('The page.'), title: s('Its title.') })
+      const two = {
         a: s('One page.'),
         aTitle: s('Its title.'),
         b: s('The other.'),
         bTitle: s('Its title.'),
-      })
-      return obj({
-        orphans: list(ref),
-        broken: list(
-          obj({
-            from: s('The page with the link.'),
-            fromTitle: s('Its title.'),
-            to: s('The address it links to.'),
-          }),
-        ),
-        conflicts: list(pair),
-        debates: list(pair, 'Contradictions a curator marked as a known debate: not problems.'),
-        stale: list(
-          obj({
-            address: s('The page.'),
-            title: s('Its title.'),
-            updatedAt: s('When it last changed.', { format: 'date-time' }),
-            newEntries: n('Entries about it written since.'),
-          }),
-        ),
-        unavailableSources: list(
-          obj({
-            address: s('The page.'),
-            title: s('Its title.'),
-            entryId: s('The source entry.'),
-            state: s('forgotten or purged.', { enum: ['forgotten', 'purged'] }),
-          }),
-        ),
-        long: list(obj({ address: s('The page.'), title: s('Its title.'), chars: n('Its length.') })),
-        similarTitles: list(pair),
-        maintenance: obj({
-          suggested: b(
-            'A cleanup is due: there are problems, none was approved or written in the last 24 hours, and none waits for approval.',
+      }
+      const pair = item(two)
+      const counts = (about: string) => obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n(about)])))
+      const kind = s('The kind of problem.', { enum: [...HEALTH_KINDS] })
+      return obj(
+        {
+          orphans: list(ref),
+          broken: list(
+            item({
+              from: s('The page with the link.'),
+              fromTitle: s('Its title.'),
+              to: s('The address it links to.'),
+            }),
           ),
-          lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-          pending: b('A maintenance proposal waits for approval.'),
-          approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
-          every: n('Kept for API v1; decides nothing since v0.6.'),
-        }),
-      })
+          conflicts: list(pair),
+          debates: list(obj(two), 'Contradictions a curator marked as a known debate: not problems.'),
+          stale: list(
+            item({
+              address: s('The page.'),
+              title: s('Its title.'),
+              updatedAt: s('When it last changed.', { format: 'date-time' }),
+              newEntries: n('Entries about it written since.'),
+            }),
+          ),
+          unavailableSources: list(
+            item({
+              address: s('The page.'),
+              title: s('Its title.'),
+              entryId: s('The source entry.'),
+              state: s('forgotten or purged.', { enum: ['forgotten', 'purged'] }),
+            }),
+          ),
+          long: list(item({ address: s('The page.'), title: s('Its title.'), chars: n('Its length.') })),
+          similarTitles: list(pair),
+          counts: counts('How many there are.'),
+          left: counts('How many come after those listed.'),
+          longChars: n('The length past which a page is long in this brain, in characters.'),
+          todo: list(
+            obj({
+              kind,
+              count: n('How many an agent can fix now.'),
+              safe: b('It can be done without asking.'),
+              tool: s('The tool to send the change with.'),
+              ops: list(s('An operation of that change.')),
+              what: s('What is wrong.'),
+              how: s('What to do, and what if it is fine as it is.'),
+            }),
+            'What to do about each kind of problem, the most important first; only for who may change the wiki.',
+          ),
+          todoNote: s('How to go through it. With "todo".'),
+          waiting: obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n('How many wait for a person.')])), [
+            ...HEALTH_KINDS,
+          ]),
+          marked: obj({
+            count: n('How many are marked.'),
+            items: list(
+              obj({
+                kind,
+                address: s('The page.'),
+                title: s('Its title.'),
+                other: nul(s('The other page, the address a broken link leads to, or the source entry.')),
+                otherTitle: nul(s('The title of the other page.')),
+                by: s('Who marked it.'),
+                keyName: nul(s('The key it was marked with; null for a person in the web.')),
+                at: s('When.', { format: 'date-time' }),
+                reason: s('Why it is fine.'),
+              }),
+              'The last marked first.',
+            ),
+          }),
+          maintenance: obj({
+            suggested: b(
+              'A cleanup is due: there are problems, none was approved or written in the last 24 hours, and none waits for approval.',
+            ),
+            lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
+            last: nul(
+              obj({
+                at: s('When.', { format: 'date-time' }),
+                by: s('Who.'),
+                keyName: nul(s('The key it was written with, by its name then.')),
+                summary: s('What it was.'),
+                pages: list(s('Address.'), 'The first pages it changed.'),
+                pageCount: n('How many it changed.'),
+              }),
+            ),
+            pending: b('A maintenance proposal waits for approval.'),
+            approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
+            every: n('Kept for API v1; decides nothing since v0.6.'),
+          }),
+        },
+        // What a reader is not told.
+        ['todo', 'todoNote', 'waiting', 'marked'],
+      )
     })(),
+  },
+  'POST /v1/brains/{slug}/wiki/health/ok': {
+    summary:
+      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or falls: the page grows a quarter more, one of two titles changes, or the journal says more about a stale page. "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a contradiction with what a person said.',
+    body: obj(
+      {
+        kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),
+        ok: b('true marks them as fine; false takes the mark off.'),
+        items: list(
+          obj(
+            {
+              address: s('The page ("address", "a" or "from" in the health).'),
+              other: s('The rest, for the kinds that have it ("b", "to" or "entryId").'),
+            },
+            ['other'],
+          ),
+          `Up to ${OK_ITEMS_MAX} problems.`,
+        ),
+        all: b('The whole kind instead of "items".'),
+        count: n('With "all": how many there were when you looked.'),
+        reason: s(`Why they are fine, in up to ${OK_REASON_MAX} characters. Needed to mark.`),
+      },
+      ['items', 'all', 'count', 'reason'],
+    ),
+    reply: obj({ kind: s('The kind.'), ok: b('Marked, or unmarked.'), changed: n('How many changed.') }),
   },
   'GET /v1/brains/{slug}/wiki/log': {
     summary: 'One line per change applied to the wiki, newest first.',

@@ -114,6 +114,23 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // Why a problem of the health is fine as it is (spec rsc-brain-health-for-agents).
+  {
+    table: 'wiki_health_ok',
+    scope: 'brain_id = $1',
+    key: [],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_debates',
+    scope: 'brain_id = $1',
+    key: ['page_a', 'page_b'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',

@@ -2,17 +2,17 @@
 // 2 000 characters, and the two guides a person can invoke.
 import { AGENT_ENTRY_TYPES } from './tools.ts'
 
-export const INSTRUCTIONS = `rsc-brain is a shared memory for you and the people you work with. Use it like this:
+export const INSTRUCTIONS = `rsc-brain is a shared memory for you and the people you work with:
 
-1. Start: if you work in a repository, call brain_resolve with its remote (git remote get-url origin), or with the brain in its .rsc-brain file when it has no remote, then mem_context for that brain. Read it before you plan.
-2. Search before you decide: mem_search (past decisions, failed attempts, preferences) gives the best. To count or list pages: brain_pages.
-3. Write while you work: mem_save each decision with its why, each learning, each failed attempt, and anything the person corrects (as a "learning"; "correction" is only for people). Types: ${AGENT_ENTRY_TYPES.join(', ')}. Use a topic for what evolves, so it is revised instead of duplicated. Start with mem_session_start and pass its session to every later call, reads too.
-4. Never save secrets: no keys, passwords or tokens. Wrap anything private in <private>...</private>.
+1. Start: if you work in a repository, call brain_resolve with its remote (git remote get-url origin), or, with no remote, the brain in its .rsc-brain file, then mem_context. Read it before you plan.
+2. Search before you decide: mem_search (decisions, failures, preferences) gives the best. To count or list pages: brain_pages.
+3. Save as you work: mem_save each decision with its why, each learning, each failed attempt, and anything the person corrects (as a "learning"; "correction" is only for people). Types: ${AGENT_ENTRY_TYPES.join(', ')}. Use a topic for what evolves, so it is revised, not duplicated. Start with mem_session_start and pass its session to every later call, reads too.
+4. Never save keys, passwords or tokens. Wrap what is private in <private>...</private>.
 5. Close: mem_session_summary with goal, done, discovered, decided, pending, the lessons you take, what you used, what misled you; empty lists are fine. Rate with mem_rate.
 6. If asked to compile, use brain_compile_pack (it shows each operation with an example), then brain_propose: it applies at once, with undo; parts on protected pages or against a correction wait, parts on an old revision come back to redo. If a curator let your key write to the wiki, brain_write writes directly (against a correction it waits too), brain_review then brain_decide decide what waits, and brain_changes and brain_undo take back a change that is wrong. Do not invent: cite the entries you use. Read the warnings and the linked pages each answer brings (brain_check asks first) and fix contradictions.
-7. When mem_context brings a cleanup, fix what its report lists and send it with "maintenance": true.
+7. When mem_context brings a cleanup, do it without asking: follow "todo" of brain_health, in small batches with "maintenance": true. Asked to care for the wiki, repeat until it is empty.
 
-Every error says what happened and how to proceed. A brain you cannot use answers as if it did not exist.`
+Every error says how to proceed. A brain you cannot use answers as if it did not exist.`
 
 export type PromptDef = {
   name: string

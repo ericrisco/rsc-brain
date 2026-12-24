@@ -8,6 +8,9 @@ import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
+import { CLEANUP_LIST_MAX } from '../domain/wiki/health.ts'
+import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
+import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
@@ -569,11 +572,59 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_health',
     title: 'Wiki health',
-    description: 'What needs care in the wiki: stale, orphan, contradicted or too long pages.',
-    inputSchema: obj({ brain: BRAIN, session: SESSION }),
+    description:
+      'What needs care in the wiki, and what to do about it. "todo" goes in order of importance: each kind of problem with how many there are, how to fix it, with which tool, and whether it is safe without asking. The lists have the first 20 of each kind; "counts" says how many there are and "left" how many come after. "waits": true is for a person. "marked" is what somebody said is fine as it is.',
+    inputSchema: obj({
+      brain: BRAIN,
+      session: SESSION,
+      kind: str('Only this list, to go on in it with "offset".', { enum: [...HEALTH_KINDS, 'marked'] }),
+      offset: { type: 'integer', minimum: 0, description: 'How many of "kind" to skip.' },
+    }),
     writes: false,
     annotations: { readOnlyHint: true },
-    call: async (a, k) => ({ method: 'GET', path: `/v1/brains/${enc(await k.brain(a))}/wiki/health` }),
+    call: async (a, k) => ({
+      method: 'GET',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health`,
+      query: { limit: String(CLEANUP_LIST_MAX), ...query(a, { kind: 'kind', offset: 'offset' }) },
+    }),
+  },
+  // Spec rsc-brain-health-for-agents (D1).
+  {
+    name: 'brain_health_ok',
+    title: 'Fine as it is',
+    description:
+      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A contradiction with what a person said is refused (waits_for_person).',
+    inputSchema: obj(
+      {
+        brain: BRAIN,
+        session: SESSION,
+        kind: { type: 'string', enum: [...HEALTH_KINDS] },
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: OK_ITEMS_MAX,
+          items: obj(
+            {
+              address: str('The page: "address", "a" or "from" in the report.', { maxLength: 200 }),
+              other: str('The rest, for the kinds that have it: "b", "to" or "entryId".', { maxLength: 200 }),
+            },
+            ['address'],
+          ),
+          description: 'The problems, each as the report has it.',
+        },
+        ok: { type: 'boolean', description: 'false takes the mark off. true if left out.' },
+        reason: str('Why they are fine: what you read that shows it.', { maxLength: OK_REASON_MAX }),
+      },
+      ['kind', 'items'],
+    ),
+    wikiWriter: true,
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => ({
+      method: 'POST',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/ok`,
+      body: { ok: true, ...pick(a, ['kind', 'items', 'ok', 'reason']) },
+    }),
   },
   {
     name: 'brain_compile_pack',

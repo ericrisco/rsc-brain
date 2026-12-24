@@ -1,0 +1,101 @@
+// What to do about each problem of the wiki's health (spec rsc-brain-health-for-agents): one line per kind, in order of
+// importance, for the agent that cares for the wiki. `safe`: done without asking. The rest needs judgment, and says when
+// to leave the page as it is instead. The server fixes nothing itself (D5).
+import type { OpKind } from './model.ts'
+
+// From what makes the wiki say something wrong or lead nowhere, to what only makes it harder to read.
+export const HEALTH_KINDS = [
+  'broken',
+  'conflicts',
+  'orphans',
+  'stale',
+  'unavailableSources',
+  'long',
+  'similarTitles',
+] as const
+export type HealthKind = (typeof HEALTH_KINDS)[number]
+export type Counts = Record<HealthKind, number>
+
+export type Todo = {
+  kind: HealthKind
+  count: number
+  safe: boolean
+  tool: 'brain_propose'
+  ops: OpKind[]
+  what: string
+  how: string
+}
+
+type Line = Omit<Todo, 'kind' | 'count' | 'tool'> & {
+  // When it is no problem after all. Safe kinds have it too: a link to a page still to be written is one.
+  fine: string
+}
+
+const LINES: Record<HealthKind, Line> = {
+  broken: {
+    safe: true,
+    ops: ['edit'],
+    what: 'The page in "from" mentions [[to]], an address where no page lives.',
+    how: 'Read the page (brain_page) and look for the page it means (mem_search, brain_pages). If it lives at another address, correct the [[address]]; if there is none, take the link out and keep its words. Send the whole new body.',
+    fine: 'If that page is to be written soon',
+  },
+  conflicts: {
+    safe: false,
+    ops: ['edit', 'unlink'],
+    what: 'Two pages are linked as contradicting each other and nobody settled it.',
+    how: 'Read both and their sources. Correct the page that is wrong, following the newest and best sourced, and in the same change unlink "contradicts" from the page that has it. Never decide against what a person said or corrected: leave that one and tell the person.',
+    fine: 'If they disagree on purpose, such as two papers',
+  },
+  orphans: {
+    safe: true,
+    ops: ['link'],
+    what: 'No page links to it and it links to none.',
+    how: 'Find the page it belongs with (mem_search, brain_map) and link them: "part-of", "related" or whatever kind is true.',
+    fine: 'If it is meant to stand alone',
+  },
+  stale: {
+    safe: true,
+    ops: ['edit'],
+    what: 'The journal has written about the page since it last changed ("updatedAt").',
+    how: 'Search the entries with the address or the title of the page and "from" the day in "updatedAt" (mem_search with "in": "entries"), fold what is new into the page, and cite those entries with the sources it had.',
+    fine: 'If what they say changes nothing in the page',
+  },
+  unavailableSources: {
+    safe: true,
+    ops: ['edit'],
+    what: 'The page cites an entry ("entryId") that was forgotten or purged.',
+    how: 'Search for another entry that says the same (mem_search) and send the whole list of "sources" of the page with it in place of the one that is gone. Never cite one that does not say it: if there is none, leave it and tell the person.',
+    fine: 'If the page stands on its other sources',
+  },
+  long: {
+    safe: false,
+    ops: ['edit', 'create'],
+    what: 'The page is past the length limit of this brain ("chars").',
+    how: 'Read it. Only if it covers several subjects, split it: a page for each, with its sources and a "part-of" link to this one, which keeps the rest and mentions them, all in one change.',
+    fine: 'If it is one thing that is long, such as a law or a contract',
+  },
+  similarTitles: {
+    safe: false,
+    ops: ['merge'],
+    what: 'Two pages have almost the same title.',
+    how: 'Read both. Only if they are really about the same thing, merge "b" into "a" with a body that keeps what both say.',
+    fine: 'If they are different things with a similar name, such as two laws or two months',
+  },
+}
+
+export const ITEMS =
+  '"address" is the page ("address", "a" or "from"), "other" the rest ("b", "to" or "entryId")'
+
+// `mayMark`: the key may write to the wiki, so it marks what is fine by itself; otherwise a person does.
+export function todoOf(open: Counts, mayMark: boolean): Todo[] {
+  return HEALTH_KINDS.filter((k) => open[k] > 0).map((kind) => {
+    const { fine, how, ...line } = LINES[kind]
+    const mark = mayMark
+      ? `${fine}, mark it with brain_health_ok and why.`
+      : `${fine}, leave it and tell the person: a curator marks it as fine in Health.`
+    return { kind, count: open[kind], tool: 'brain_propose', ...line, how: `${how} ${mark}` }
+  })
+}
+
+export const TODO_NOTE =
+  'Go from the first line down, in small batches (a few pages each), every one sent with "maintenance": true. Lines with "safe": true need no permission. Lines without it need you to read the pages and judge; when in doubt, change nothing. Items with "waits": true (a protected page, or a change that already waits) are for a person: leave them. Then read brain_health again; the care is done when "todo" is empty or only holds what you left for a person.'

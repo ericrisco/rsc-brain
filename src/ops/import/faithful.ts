@@ -161,6 +161,21 @@ export const FILES: Record<string, Spec> = {
     people: {},
     refs: { page_id: 'page', entry_id: 'entry' },
   },
+  // Older exports have neither of these two.
+  wiki_debates: {
+    table: 'wiki_debates',
+    columns: 'page_a page_b acknowledged_by acknowledged_at reason key_name'.split(' '),
+    people: people('acknowledged_by'),
+    refs: { page_a: 'page', page_b: 'page' },
+  },
+  wiki_health_ok: {
+    table: 'wiki_health_ok',
+    columns: 'kind page_id other_page to_address entry_id chars reason marked_by marked_at key_name'.split(
+      ' ',
+    ),
+    people: people('marked_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
   wiki_settings: {
     table: 'wiki_settings',
     columns:
@@ -192,9 +207,19 @@ const ORDER = [
   'page_revisions',
   'page_links',
   'page_sources',
+  'wiki_debates',
+  'wiki_health_ok',
   'wiki_settings',
   'wiki_log',
 ]
+// A pair of pages is kept smaller id first, as this database orders them: under new ids, or in another collation, the
+// order of the export may not be that one.
+const PAIR_SORTED: Record<string, string> = {
+  'wiki_debates.page_a': 'least(page_a, page_b)',
+  'wiki_debates.page_b': 'greatest(page_a, page_b)',
+  'wiki_health_ok.page_id': 'least(page_id, other_page)',
+  'wiki_health_ok.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
+}
 // Tables that need a key of this installation: the importer's.
 const KEYED = new Set(['sessions', 'page_revisions', 'proposals'])
 // The ids an export may hold: what this product makes ("ent_…"), and nothing that could be anything else.
@@ -582,6 +607,9 @@ export async function writeFaithful(
       // An import line of the export named who imported in its text, a name this installation could not anonymise:
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
+      // The key a mark was made with is one of the installation it comes from.
+      if ((name === 'wiki_debates' || name === 'wiki_health_ok') && row.key_name != null)
+        row.key_name = authorName(String(row.key_name))
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
@@ -624,7 +652,7 @@ export async function writeFaithful(
       await fits(spec.table, () =>
         db.query(
           `INSERT INTO ${spec.table} (${cols.join(', ')})
-           SELECT ${cols.join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
+           SELECT ${cols.map((c) => PAIR_SORTED[`${spec.table}.${c}`] ?? c).join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
           [JSON.stringify(batch)],
         ),
       )

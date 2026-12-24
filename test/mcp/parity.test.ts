@@ -32,6 +32,9 @@ const SIDE = /mcpside|apiside/g
 const IDS = /\b(acc|brn|crd|ses|ent|rel|pg|prp|wlg|inv|app|chg)_[0-9a-f]{12}\b/g
 const fold = (v: unknown) => JSON.parse(JSON.stringify(v).replace(SIDE, 'side').replace(IDS, '$1_*'))
 
+// The page of the tests mentions one that does not exist.
+const PLANNED = { address: 'audience/retention', other: 'audience/hooks' }
+
 describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () => {
   let w: World
   let eric: { id: string; key: string }
@@ -224,7 +227,22 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       api: () => ['GET', '/v1/brains/par/neighbours?address=audience%2Fretention&hops=2&direction=both'],
     },
     brain_map: { args: () => ({ brain: 'par' }), api: () => ['GET', '/v1/brains/par/wiki/map'] },
-    brain_health: { args: () => ({ brain: 'par' }), api: () => ['GET', '/v1/brains/par/wiki/health'] },
+    brain_health: {
+      args: () => ({ brain: 'par' }),
+      api: () => ['GET', '/v1/brains/par/wiki/health?limit=20'],
+    },
+    // Spec rsc-brain-health-for-agents: the same problem from both sides, marked once.
+    brain_health_ok: {
+      args: () => ({ brain: 'par', kind: 'broken', items: [PLANNED], reason: 'It will be written.' }),
+      api: () => [
+        'POST',
+        '/v1/brains/par/wiki/health/ok',
+        { kind: 'broken', ok: true, items: [PLANNED], reason: 'It will be written.' },
+      ],
+      drop: (r) => {
+        delete r.changed
+      },
+    },
     brain_compile_pack: {
       args: () => ({ brain: 'par', maxChars: 8000 }),
       api: () => ['GET', '/v1/brains/par/wiki/compile?maxChars=8000'],

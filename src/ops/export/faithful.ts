@@ -90,6 +90,20 @@ export const KINDS: readonly Kind[] = [
            WHERE p.brain_id = $1 AND ${kept('s.entry_id')} ORDER BY s.page_id, s.entry_id NULLS LAST, s.url`,
     people: [],
   },
+  // What is fine as it is in the health of the wiki, with who said it and why (spec rsc-brain-health-for-agents).
+  {
+    name: 'wiki_debates',
+    sql: `SELECT page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name
+            FROM wiki_debates WHERE brain_id = $1 ORDER BY page_a, page_b`,
+    people: ['acknowledged_by'],
+  },
+  {
+    name: 'wiki_health_ok',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, chars, reason, marked_by, marked_at, key_name
+            FROM wiki_health_ok WHERE brain_id = $1 AND ${kept('entry_id')}
+           ORDER BY kind, page_id, other_page, to_address COLLATE "C", entry_id`,
+    people: ['marked_by'],
+  },
   {
     name: 'proposals',
     sql: `SELECT id, title, reason, author_id, agent, status, supersedes_id, superseded_by, collected, comment,

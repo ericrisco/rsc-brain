@@ -1,0 +1,138 @@
+// Spec rsc-brain-health-for-agents: what is marked as fine travels in a copy of the installation, in the faithful export
+// and its import (also under new ids), and passes with its page through a purge.
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
+import { backup } from '../../src/ops/backup/backup.ts'
+import { restore } from '../../src/ops/backup/restore.ts'
+import { importTree } from '../../src/ops/import/import.ts'
+import { treeFromZip } from '../../src/ops/import/tree.ts'
+import { download } from '../helpers/download.ts'
+import { freshDatabase, skipPg } from '../helpers/pg.ts'
+import { principalOfSession } from '../helpers/principal.ts'
+import { filesOf } from '../helpers/unzip.ts'
+import { TEST_SECRET, type World, world } from '../helpers/world.ts'
+
+type Mark = { kind: string; address: string; other: string | null; by: string; reason: string; at: string }
+type Health = { counts: Record<string, number>; marked: { count: number; items: Mark[] } }
+
+describe('the marks of the health in copies, exports and purges', { skip: skipPg }, () => {
+  let w: World
+  let web: string
+  let key: string
+  const health = async (slug: string) =>
+    (await w.call(key, 'GET', `/v1/brains/${slug}/wiki/health`)).body as unknown as Health
+  const said = (h: Health) =>
+    h.marked.items.map((m) => [m.kind, m.address, m.other, m.reason, m.at]).sort() as unknown[][]
+  const make = async (address: string, title: string, extra: object = {}) => {
+    const r = await w.callWeb(web, 'POST', '/v1/brains/out/wiki/changes', {
+      op: 'create',
+      address,
+      type: 'topic',
+      title,
+      summary: '',
+      body: 'x',
+      ...extra,
+    })
+    assert.equal(r.status, 201, r.text)
+  }
+
+  before(async () => {
+    w = await world()
+    const eric = await w.person('Eric')
+    key = eric.key
+    await w.call(key, 'POST', '/v1/brains', { slug: 'out', purpose: 'Leaves.' })
+    await w.call(key, 'POST', '/v1/brains', { slug: 'in', purpose: 'Arrives.' })
+    web = await w.web(eric.id)
+    await make('law/z', 'Law 8 of 2013 about the banks', { body: 'See [[law/planned]].' })
+    // Enough pairs for new ids to come in another order.
+    for (const i of ['a', 'b', 'c']) await make(`law/${i}`, 'Law 9 of 2013 about the banks')
+    await make('law/long', 'Code', {
+      body: 'x'.repeat(20_500),
+      links: [{ kind: 'contradicts', to: 'law/z' }],
+    })
+    await make('alone', 'Parking')
+    const h = (await w.call(key, 'GET', '/v1/brains/out/wiki/health')).body.counts as Record<string, number>
+    assert.deepEqual([h.similarTitles, h.long, h.conflicts, h.broken], [6, 1, 1, 1])
+    for (const [kind, count] of Object.entries(h)) {
+      if (!count) continue
+      const r = await w.callWeb(web, 'POST', '/v1/brains/out/wiki/health/ok', {
+        kind,
+        ok: true,
+        all: true,
+        count,
+        reason: `Fine, says Quimeta (${kind}).`,
+      })
+      assert.equal(r.body.changed, count, r.text)
+    }
+  })
+  after(async () => w.close())
+
+  it('the faithful export takes them, and an import under new ids has them all, with their dates', async () => {
+    const was = await health('out')
+    assert.ok(was.marked.count >= 9)
+    const d = await download(w, { session: web }, '/v1/brains/out/export?format=faithful')
+    const files = filesOf(d.bytes)
+    assert.match(String(files.get('wiki_health_ok.ndjson')), /Quimeta/)
+    // The same installation already has these ids: every one is made anew.
+    await importTree(
+      { db: w.db, clock: w.clock, who: await principalOfSession(w, web) },
+      'in',
+      treeFromZip(d.bytes),
+      {
+        from: 'out.zip',
+      },
+    )
+    const now = await health('in')
+    assert.deepEqual(said(now), said(was))
+    assert.deepEqual(now.counts, was.counts)
+    assert.equal(
+      Object.values(now.counts).reduce((x, y) => x + y, 0),
+      0,
+    )
+  })
+
+  it('a copy of the installation restores them', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'brain-health-ok-'))
+    try {
+      const made = await backup.create(w.db, { dir, secret: TEST_SECRET, reason: 'manual', clock: w.clock })
+      const t = await freshDatabase()
+      try {
+        await restore(t.db, {
+          file: join(dir, made.file),
+          key: TEST_SECRET,
+          targetSecret: TEST_SECRET,
+          keepKeys: false,
+          clock: w.clock,
+        })
+        for (const table of ['wiki_health_ok', 'wiki_debates']) {
+          const rows = (db: typeof w.db) =>
+            db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
+          assert.ok((await rows(w.db)).length)
+          assert.deepEqual(await rows(t.db), await rows(w.db))
+        }
+      } finally {
+        await t.drop()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a purge takes the words out of why it was fine', async () => {
+    const ada = await w.web((await w.person('Ada', { isAdmin: true })).id)
+    await make('about', 'About', { body: 'Quimeta wrote it.' })
+    const r = await w.callWeb(ada, 'POST', '/v1/brains/out/wiki/purge', {
+      address: 'about',
+      revision: 1,
+      text: ['Quimeta'],
+      reason: 'A private name.',
+    })
+    assert.equal(r.status, 200, r.text)
+    const items = (await health('out')).marked.items
+    assert.ok(items.length >= 9)
+    for (const m of items) assert.match(m.reason, /^Fine, says \[purged\] \(/)
+  })
+})

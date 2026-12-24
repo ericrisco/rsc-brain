@@ -515,9 +515,9 @@ export async function applyOps(
             )
           // y's known debates pass to x (not with x itself); the links y loses below take the old ones away.
           await db.query(
-            `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at)
+            `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name)
              SELECT brain_id, least($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END),
-                    greatest($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END), acknowledged_by, acknowledged_at
+                    greatest($2::text, CASE WHEN page_a = $1 THEN page_b ELSE page_a END), acknowledged_by, acknowledged_at, reason, key_name
                FROM wiki_debates WHERE brain_id = $3 AND (page_a = $1 OR page_b = $1)
                 AND CASE WHEN page_a = $1 THEN page_b ELSE page_a END <> $2
              ON CONFLICT DO NOTHING`,
