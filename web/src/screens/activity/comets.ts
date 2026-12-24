@@ -32,6 +32,10 @@ export function sky(canvas: HTMLCanvasElement) {
     canvas.height = Math.round(size.h * ratio)
     canvas.getContext('2d')?.setTransform(ratio, 0, 0, ratio, 0, 0)
   }
+  // A canvas given back after the browser lost it has forgotten its scale.
+  canvas.addEventListener('contextrestored', () => {
+    size.w = 0
+  })
   const draw = (now: number) => {
     const g = canvas.getContext('2d')
     if (!g) return

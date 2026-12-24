@@ -172,6 +172,56 @@ test.describe('the cards', () => {
     await expect(first).not.toHaveAttribute('data-moving', '')
   })
 
+  test('asked for less motion while it moves, each portrait ends in its still picture', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
+    const first = page.locator('.sky canvas').first()
+    const picture = () => first.evaluate((c: HTMLCanvasElement) => c.toDataURL())
+    await page.goto('/')
+    await expect(first).toHaveAttribute('data-painted', '')
+    const still = await picture()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect.poll(async () => (await picture()) === still).toBe(false)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(page.locator('canvas[data-moving]')).toHaveCount(0)
+    await expect.poll(async () => (await picture()) === still).toBe(true)
+  })
+
+  test('a browser that loses what was painted gets the portraits again, with all they are made of', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    // Every canvas of the page, also the ones that are never in it: they are lost together.
+    await page.addInitScript(() => {
+      const all: HTMLCanvasElement[] = []
+      const make = document.createElement.bind(document)
+      document.createElement = ((name: string, o?: ElementCreationOptions) => {
+        const el = make(name, o)
+        if (el instanceof HTMLCanvasElement) all.push(el)
+        return el
+      }) as typeof document.createElement
+      Object.assign(window, {
+        lose: () => {
+          const lost = new Set([...all, ...document.querySelectorAll('canvas')])
+          for (const c of lost) c.getContext('2d')?.reset()
+          for (const c of lost) c.dispatchEvent(new Event('contextrestored'))
+        },
+      })
+    })
+    await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
+    const first = page.locator('.sky canvas').first()
+    const picture = () => first.evaluate((c: HTMLCanvasElement) => c.toDataURL())
+    await page.goto('/')
+    await expect(first).toHaveAttribute('data-painted', '')
+    const before = await picture()
+    await page.evaluate(() => (window as unknown as { lose(): void }).lose())
+    await expect.poll(async () => (await picture()) === before).toBe(true)
+  })
+
   test('the use, the portraits and the latest come again with the figures, without opening anew', async ({
     page,
     context,

@@ -10,6 +10,7 @@ import { describe, it } from 'node:test'
 import { PALEST } from '../../web/src/graph/camera.ts'
 import { COLOURS } from '../../web/src/graph/communities.ts'
 import { mix, type Rgb, css as rgba, strength } from '../../web/src/graph/spheres.ts'
+import { palette } from '../../web/src/scene/colours.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
 const shared = readFileSync(new URL('shared.css', STYLES), 'utf8')
@@ -292,6 +293,18 @@ describe('shared tokens (shared.css)', () => {
 })
 
 describe("Brain's tokens over the shared ones (tokens.css)", () => {
+  it('hold every colour the brain of the sign-in asks for: an amber and a blue, in each mode', () => {
+    for (const mode of MODES) {
+      const vars = new Map([...chosen(sharedBlocks, mode), ...chosen(brain, mode)])
+      const p = palette(mode, (name) => {
+        assert.match(vars.get(name) ?? '', /^#[0-9a-f]{6}$/i, `${mode}: ${name}`)
+        return vars.get(name) as string
+      })
+      assert.ok(p.hot[0] > p.hot[1] && p.hot[1] > p.hot[2], `${mode}: the warm one is an amber`)
+      assert.ok(p.cool[2] > p.cool[1] && p.cool[1] > p.cool[0], `${mode}: the cool one is a blue`)
+    }
+  })
+
   it('give the screens their names as aliases of the shared ones', () => {
     const vars = chosen(brain, 'light')
     assert.equal(vars.get('--sans'), 'var(--font-sans)')

@@ -51,6 +51,10 @@
   --graph-c4: #0498c8;
   --graph-c5: #c6021e;
 
+  /* The two colours of a wave in the brain of the sign-in: an amber and a blue. Its own, so the graph's may change. */
+  --door-hot: #a86f0c;
+  --door-cool: #0072b2;
+
   /* The plate a light logo sits on, in every mode: a logo's tone does not follow the mode. */
   --plate-dark: #131416;
 }
@@ -75,6 +79,8 @@
     --graph-c3: #f24ac2;
     --graph-c4: #17d2f7;
     --graph-c5: #fce40b;
+    --door-hot: #f0a030;
+    --door-cool: #5fd0d8;
     --graph-space: #0d111c;
     --graph-quiet: #6b7582;
   }
@@ -95,6 +101,8 @@
   --graph-c3: #f24ac2;
   --graph-c4: #17d2f7;
   --graph-c5: #fce40b;
+  --door-hot: #f0a030;
+  --door-cool: #5fd0d8;
   --graph-space: #0d111c;
   --graph-quiet: #6b7582;
 }
@@ -111,6 +119,8 @@
     --graph-c3: #a40190;
     --graph-c4: #015474;
     --graph-c5: #915c00;
+    --door-hot: #8c2f00;
+    --door-cool: #004a77;
     --graph-space: #f2f2f2;
     --graph-quiet: #3d3d3d;
   }
@@ -127,6 +137,8 @@
   --graph-c3: #a40190;
   --graph-c4: #015474;
   --graph-c5: #915c00;
+  --door-hot: #8c2f00;
+  --door-cool: #004a77;
   --graph-space: #f2f2f2;
   --graph-quiet: #3d3d3d;
 }

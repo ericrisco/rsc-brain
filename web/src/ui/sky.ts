@@ -62,6 +62,7 @@ let asked = 0
 let pace: Pace = START
 function tick(now: number) {
   asked = 0
+  calmed()
   const was = pace.level
   pace = next(pace, now)
   // With fewer pixels, or with all of them again.
@@ -78,9 +79,14 @@ function tick(now: number) {
 function ask() {
   if (!asked) asked = requestAnimationFrame(tick)
 }
-reduce?.addEventListener('change', () => {
+// Whether movement was unwanted when last looked at: a browser asked at every frame may not tell of the change.
+let calm = reduce?.matches === true
+function calmed() {
+  if ((reduce?.matches === true) === calm) return
+  calm = !calm
   for (const p of painters) p.again()
-})
+}
+reduce?.addEventListener('change', calmed)
 
 export type Shown = { slug: string; portrait: Portrait | null; uses: number; bright: number }
 
@@ -126,6 +132,7 @@ export class Sky {
       ask()
     })
     this.watch.observe(canvas)
+    canvas.addEventListener('contextrestored', this.restored)
     this.size = new ResizeObserver(() => this.measure())
     this.size.observe(canvas)
     painters.add(this)
@@ -134,8 +141,16 @@ export class Sky {
 
   stop(): void {
     painters.delete(this)
+    this.canvas.removeEventListener('contextrestored', this.restored)
     this.watch.disconnect()
     this.size.disconnect()
+  }
+
+  // The browser lost what was painted (its graphics process ended) and gives an empty canvas back. The sheets went with
+  // it, so they are painted again too.
+  private readonly restored = (): void => {
+    lights = null
+    this.again()
   }
 
   // What it shows. The first time it opens; after that, what is there moves to its new place.
