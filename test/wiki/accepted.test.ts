@@ -713,6 +713,154 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       assert.equal((await undoIt(undo, { parts: [0] })).status, 200)
     })
 
+    // The pages a person never touched link to others: a merge moves those links, and its undo moves them back.
+    const merged = async (extra: Json[] = [], into?: string) => {
+      const [x, y, l] = [into ?? fresh(), fresh(), fresh()]
+      await propose(cole.key, [
+        ...(into ? [] : [create(x)]),
+        create(y),
+        create(l, { links: [{ kind: 'related', to: y }] }),
+      ])
+      const merge = { op: 'merge', address: x, from: y, body: 'Both.', reason: 'R.' }
+      const undo = String((await propose(cole.key, [...extra, merge])).undo)
+      return { x, y, l, undo }
+    }
+    const linksOf = async (l: string) =>
+      (
+        await w.db.query(
+          `SELECT t.address FROM page_links k JOIN pages p ON p.id = k.from_page JOIN pages t ON t.id = k.to_page
+            WHERE p.address = $1 ORDER BY 1`,
+          [l],
+        )
+      ).map((r) => r.address)
+
+    it('a merge that moved the links of a page a person corrected since: refused, naming that page', async () => {
+      const { x, y, l, undo } = await merged()
+      assert.equal(await offered(undo), true)
+      await correct(l)
+      const said = await refused(undo, l)
+      assert.equal(
+        said,
+        `A person corrected the page "${l}", whose links this undo would write. A key does not undo over it. Nothing was undone.`,
+      )
+      assert.deepEqual([await offered(undo), await offered(undo, true)], [false, true])
+      // Overwriting one page of the merge still writes them on the other.
+      await refused(undo, l, { overwrite: [x] })
+      await refused(undo, l, { overwrite: [y] })
+      assert.deepEqual(await linksOf(l), [x])
+      // As the merge sent again would wait for it.
+      const person = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
+      assert.equal(person.status, 200, person.text)
+      assert.deepEqual(await linksOf(l), [y])
+    })
+
+    it('so is one into a page the same change made, and the undo of the undo of a merge', async () => {
+      const made = fresh()
+      const one = await merged([create(made)], made)
+      await correct(one.l)
+      await refused(one.undo, one.l)
+      assert.equal(await offered(one.undo), false)
+      // The page it made is only taken away, with the links into it as they are: overwriting the other writes none.
+      const forced = await undoIt(one.undo, { overwrite: [one.y] })
+      assert.equal(forced.status, 200, forced.text)
+      const left = await w.db.query(
+        `SELECT 1 FROM page_links k JOIN pages p ON p.id = k.from_page JOIN pages t ON t.id = k.to_page
+          WHERE p.address = $1 AND t.address = $2 AND t.status = 'retired'`,
+        [one.l, made],
+      )
+      assert.equal(left.length, 1)
+
+      const two = await merged()
+      w.advance(1000)
+      assert.equal((await undoIt(two.undo, {})).status, 200)
+      assert.deepEqual(await linksOf(two.l), [two.y])
+      const again = String(
+        ((await get('/v1/brains/ok/wiki/changes?limit=1', writer)).items as Change[])[0]?.id,
+      )
+      await correct(two.l)
+      await refused(again, two.l)
+      assert.equal(await offered(again), false)
+      assert.deepEqual(await linksOf(two.l), [two.y])
+    })
+
+    it('an undo that does not write its links goes on: another part, a page taken away, an overwrite, a page that is gone', async () => {
+      const other = fresh()
+      await propose(cole.key, [create(other, { body: 'One.' })])
+      const one = await merged([edit(other, 1, 'Two.')])
+      await correct(one.l)
+      assert.equal((await undoIt(one.undo, { parts: [0] })).status, 200)
+      assert.equal(await body(other), 'One.')
+      await refused(one.undo, one.l)
+      // Overwriting leaves the links of other pages as they are.
+      const forced = await undoIt(one.undo, { overwrite: [one.x, one.y] })
+      assert.equal(forced.status, 200, forced.text)
+      assert.deepEqual(await linksOf(one.l), [one.x])
+
+      // A page of the change itself, undone before it was corrected: its links are its own part's.
+      const [x, y, mine] = [fresh(), fresh(), fresh()]
+      await propose(cole.key, [create(x), create(y), create(mine)])
+      const two = String(
+        (
+          await propose(cole.key, [
+            { op: 'link', address: mine, to: y, kind: 'related', reason: 'R.' },
+            { op: 'merge', address: x, from: y, body: 'Both.', reason: 'R.' },
+          ])
+        ).undo,
+      )
+      const parts = (await get(`/v1/wiki/changes/${two}`)).parts as Array<{ part: number; address: string }>
+      const own = parts.find((p) => p.address === mine)?.part
+      const first = await undoIt(two, { parts: [own] })
+      assert.equal(first.status, 200, first.text)
+      await correct(mine)
+      assert.equal(await offered(two), true)
+      const rest = await undoIt(two, {})
+      assert.equal(rest.status, 200, rest.text)
+
+      const [a, l] = [fresh(), fresh()]
+      await propose(cole.key, [create(a), create(l, { links: [{ kind: 'related', to: a }] })])
+      const away = String(
+        (await propose(cole.key, [{ op: 'status', address: a, status: 'retired', reason: 'R.' }])).undo,
+      )
+      await correct(l)
+      assert.equal(await offered(away), true)
+      assert.equal((await undoIt(away, {})).status, 200)
+
+      const gone = await merged()
+      await correct(gone.l)
+      const id = (await w.db.one('SELECT id FROM pages WHERE address = $1', [gone.l]))?.id
+      for (const q of [
+        'DELETE FROM page_links WHERE from_page = $1',
+        'DELETE FROM page_sources WHERE page_id = $1',
+        'DELETE FROM page_addresses WHERE page_id = $1',
+        'DELETE FROM page_revisions WHERE page_id = $1',
+        'DELETE FROM wiki_change_parts WHERE page_id = $1',
+        'DELETE FROM pages WHERE id = $1',
+      ])
+        await w.db.query(q, [id])
+      assert.equal(await offered(gone.undo), true)
+      // The link the change left is not there: with «overwrite» the pages of the merge go back all the same.
+      const r = await undoIt(gone.undo, { overwrite: [gone.x] })
+      assert.equal(r.status, 200, r.text)
+    })
+
+    it('a page a person protected, whose links it writes: an exact undo is allowed, as on any protected page', async () => {
+      const { x, y, l, undo } = await merged()
+      await protect(l)
+      assert.equal(await offered(undo), true)
+      assert.equal((await undoIt(undo, {})).status, 200)
+      assert.deepEqual(await linksOf(l), [y])
+      // Its links changed since: a conflict; overwriting the pages of the merge leaves those links alone.
+      const two = await merged()
+      const off = { op: 'unlink', address: two.l, to: two.x, kind: 'related', reason: 'R.' }
+      await propose(cole.key, [off])
+      await protect(two.l)
+      assert.equal((await undoIt(two.undo, {})).body.error?.code, 'undo_conflict')
+      const r = await undoIt(two.undo, { overwrite: [two.x, two.y] })
+      assert.equal(r.status, 200, r.text)
+      assert.deepEqual(await linksOf(two.l), [])
+      assert.notEqual(x, two.x)
+    })
+
     it('undoing its own undo does not bring a page back to an address a person corrected', async () => {
       const a = fresh()
       const made = String((await propose(cole.key, [create(a, { body: 'One.' })])).undo)

@@ -142,6 +142,25 @@ function applyGroups(ops: (Op | RestoreOp)[]): number[][] {
   return out
 }
 
+// What undoing a change does to the links into one of its pages from pages outside the change: those the change put there
+// go, and those it took away are there again. None for a change that did not keep how it left them.
+type LinkIn = { fromPage: string; kind: LinkKind }
+export function linksPutBack(
+  pageId: string,
+  before: LinkIn[],
+  after: LinkIn[] | null,
+  changePages: Iterable<string>,
+): { gone: LinkIn[]; again: LinkIn[] } {
+  if (!after) return { gone: [], again: [] }
+  const ours = new Set([pageId, ...changePages])
+  const key = (l: LinkIn) => `${l.fromPage} ${l.kind}`
+  const [was, left] = [new Set(before.map(key)), new Set(after.map(key))]
+  return {
+    gone: after.filter((l) => !ours.has(l.fromPage) && !was.has(key(l))),
+    again: before.filter((l) => !ours.has(l.fromPage) && !left.has(key(l))),
+  }
+}
+
 export function applyOrder(ops: Op[]): number[] {
   return applyGroups(ops).flat()
 }
@@ -643,22 +662,16 @@ export async function applyOps(
           // The links into it from pages outside the change, back as they were before (replanteo of CA-A10). undo.ts
           // restores only when it found them exactly as the change left them, so this puts back what the change did and
           // nothing else. Links from pages of the change are theirs: each page's own links out are set above.
-          if (o.linksInAfter && o.restoreIncoming) {
-            const ours = new Set(o.changePages)
-            const key = (l: { fromPage: string; kind: string }) => `${l.fromPage} ${l.kind}`
-            const outside = (l: { fromPage: string }) => l.fromPage !== id && !ours.has(l.fromPage)
-            const before = new Set(o.linksInBefore.filter(outside).map(key))
-            const after = new Set(o.linksInAfter.filter(outside).map(key))
-            for (const l of o.linksInAfter.filter(outside)) {
-              if (before.has(key(l))) continue
+          if (o.restoreIncoming) {
+            const back = linksPutBack(id, o.linksInBefore, o.linksInAfter, o.changePages)
+            for (const l of back.gone) {
               await db.query('DELETE FROM page_links WHERE from_page = $1 AND kind = $2 AND to_page = $3', [
                 l.fromPage,
                 l.kind,
                 id,
               ])
             }
-            for (const l of o.linksInBefore.filter(outside)) {
-              if (after.has(key(l))) continue
+            for (const l of back.again) {
               await db.query(
                 `INSERT INTO page_links (brain_id, from_page, kind, to_page)
                  SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM pages WHERE id = $2)

@@ -496,16 +496,24 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
   if (ids.length === 0 || personInWeb(ctx)) return new Set()
   const parts = (
     await ctx.db.query(
-      `SELECT change_id, page_id, addresses_before FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
+      // The links into its page are read only where the change moved some: a page can have thousands.
+      `SELECT change_id, page_id, created, addresses_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after,
+              ARRAY(SELECT o.page_id FROM wiki_change_parts o WHERE o.change_id = x.change_id) AS change_pages
+         FROM wiki_change_parts x WHERE change_id = ANY($1) AND state = 'applied'`,
       [ids],
     )
-  ).map((r) => ({
-    change: String(r.change_id),
-    pageId: String(r.page_id),
-    addressesBefore: (r.addresses_before as string[]) ?? [],
+  ).map((row) => ({
+    change: String(row.change_id),
+    pageId: String(row.page_id),
+    row,
+    changePages: row.change_pages as string[],
   }))
-  const { correctedPages } = await guardedInUndo(ctx, brainId, parts)
-  return new Set(parts.filter((p) => correctedPages.has(p.pageId)).map((p) => p.change))
+  const { correctedPages, outside } = await guardedInUndo(ctx, brainId, parts)
+  return new Set(
+    parts.filter((p) => correctedPages.has(p.pageId) || outside.get(p)?.length).map((p) => p.change),
+  )
 }
 
 // The log, newest first; by kind of change and by a page it touched, when asked.
