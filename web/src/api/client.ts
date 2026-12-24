@@ -373,7 +373,9 @@ export function createClient(o: {
         const value = answerOf(text)
         const kind = IN_PARTS[op]
         if (!kind || c.query?.offset !== undefined) return value as T
-        // Where agents write all the time, something may change between two parts: it starts again, twice at most.
+        // Where agents write all the time, something may change between two parts of what is only read: it starts again,
+        // twice at most. What a person is about to decide on stops instead, and says it changed.
+        const tries = kind === 'map' || kind === 'page' ? 2 : 0
         let first = value
         for (let again = 0; ; again += 1) {
           try {
@@ -381,7 +383,7 @@ export function createClient(o: {
               client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
             )) as T
           } catch (e) {
-            if (again === 2 || !(e instanceof ApiError) || e.code !== `${kind}_changed`) throw e
+            if (again === tries || !(e instanceof ApiError) || e.code !== `${kind}_changed`) throw e
             first = await client.call(op, { ...c, query: { ...c.query, offset: 0 } })
           }
         }
