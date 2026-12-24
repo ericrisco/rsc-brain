@@ -334,7 +334,11 @@ export function InvitePanel({
     } finally {
       setPending(false)
       await changed(false)
-      if (here('invite')) requestAnimationFrame(() => document.getElementById('side-title')?.focus())
+      // Only if what had the keyboard went with the form: whoever is at the list goes on there.
+      if (here('invite'))
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) document.getElementById('side-title')?.focus()
+        })
     }
   }
 

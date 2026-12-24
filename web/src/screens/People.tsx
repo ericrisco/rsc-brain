@@ -377,7 +377,10 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
     if (i < 0 || !to) return
     e.preventDefault()
     to.focus()
-    if (picked) set({ who: to.id.slice('open-'.length) })
+    if (!picked) return
+    set({ who: to.id.slice('open-'.length) })
+    // Passed over, also when the panel of an invitation takes the place of a person's: the keyboard stays in the list.
+    setLand(0)
   }
 
   return (

@@ -2,7 +2,7 @@
 // stays in use (picking another person changes it); on a narrow one it covers the page, and the browser keeps the
 // keyboard inside. Esc closes it in both.
 import type { ComponentChildren } from 'preact'
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
 import { NotedHere, NotRead } from './late.tsx'
@@ -70,7 +70,8 @@ export function Side({
       document.removeEventListener('keydown', esc)
     }
   }, [])
-  useEffect(() => {
+  // As it is drawn, not a moment after: by then the person may be somewhere in the panel already.
+  useLayoutEffect(() => {
     if (!land) return
     // The box to type in, when the panel is for that; otherwise its title.
     const at = ref.current?.querySelector<HTMLElement>('input[data-land]')

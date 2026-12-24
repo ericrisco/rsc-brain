@@ -36,6 +36,12 @@ async function hold(page: Page, url: string, method: string, fail = false) {
   })
   return { go: () => go(), sent: () => sent }
 }
+// What would take the keyboard does so as it is drawn, or in the next picture.
+const drawn = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((go) => requestAnimationFrame(() => requestAnimationFrame(() => go()))),
+  )
+
 test.describe('while something is being saved', () => {
   test('a role in another brain and a right are saved too, and all of it is said', async ({
     page,
@@ -106,6 +112,49 @@ test.describe('while something is being saved', () => {
     await expect(agents.getByRole('listitem')).toHaveCount(n - 1)
     right.go()
     await expect(status(page, 'Ana can create brains.')).toBeVisible()
+  })
+
+  test('two presses in one instant are one request', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await open(page, 'Ana')
+    const held = await hold(page, '**/v1/brains/growth/members/*', 'PUT')
+    await role(page, 'Ana', 'Growth', 'Reader').evaluate((b) => {
+      ;(b as HTMLElement).click()
+      ;(b as HTMLElement).click()
+    })
+    await expect.poll(held.sent).toBe(1)
+    held.go()
+    await expect(status(page, 'Ana is now reader in Growth.')).toBeVisible()
+    await expect(role(page, 'Ana', 'Growth', 'Reader')).not.toHaveAttribute('aria-disabled')
+    expect(held.sent()).toBe(1)
+  })
+
+  test('what ends while the person is at something else does not take the keyboard from it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    const growth = await hold(page, '**/v1/brains/growth/members/*', 'PUT')
+    const support = await hold(page, '**/v1/brains/support/members/*', 'DELETE')
+    await role(page, 'Ana', 'Growth', 'Reader').click()
+    await expect.poll(growth.sent).toBe(1)
+    await side.getByRole('button', { name: 'Remove Ana from Support' }).click()
+    await page
+      .getByRole('dialog', { name: 'Remove Ana from Support' })
+      .getByRole('button', { name: 'Remove Ana from Support' })
+      .click()
+    await expect.poll(support.sent).toBe(1)
+    const right = side.getByRole('switch', { name: 'Creates brains' })
+    await right.focus()
+    support.go()
+    await expect(status(page, 'Ana is no longer in Support.')).toBeVisible()
+    await drawn(page)
+    await expect(right).toBeFocused()
+    growth.go()
   })
 
   test('one refused and another saved: both are said', async ({ page, context, baseURL }) => {
@@ -200,6 +249,9 @@ test.describe('an answer that comes when someone else is on screen', () => {
     await expect(status(page, 'Factory runner is no longer in Growth.')).toBeVisible()
     await expect(page.locator('dialog.side')).toHaveCount(0)
     await expect(find).toHaveValue('a')
+    // Whoever is at the list goes on there.
+    await drawn(page)
+    await expect(find).toBeFocused()
     await expect(page).toHaveURL(/q=a/)
     await undo(page).click()
     await expect(row(page, 'Factory runner')).toHaveCount(1)
@@ -258,6 +310,128 @@ test.describe('an answer that comes when someone else is on screen', () => {
     await expect(cy.getByText('The invitation of bo@example.test is withdrawn.')).toBeVisible()
     await expect(row(page, 'bo@example.test')).toHaveCount(0)
     await expect(cy).toBeVisible()
+  })
+
+  test('an invitation sent, and one sent again: said, and the keyboard stays where it is', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people?invite=1')
+    const held = await hold(page, '**/v1/invitations', 'POST')
+    await page.getByLabel('Emails').fill('new@example.test ')
+    await page.getByRole('button', { name: /^Send the invitation/ }).click()
+    await expect.poll(held.sent).toBe(1)
+    const ana = await open(page, 'Ana')
+    const at = role(page, 'Ana', 'Growth', 'Reader')
+    await at.focus()
+    held.go()
+    await expect(ana.getByText('Invited by email: new@example.test.')).toBeVisible()
+    await expect(row(page, 'new@example.test')).toHaveCount(1)
+    await drawn(page)
+    await expect(at).toBeFocused()
+
+    const bo = await open(page, 'bo@example.test')
+    const again = await hold(page, '**/v1/invitations/*/resend', 'POST')
+    await bo.getByRole('button', { name: 'Send again to bo@example.test' }).click()
+    await expect.poll(again.sent).toBe(1)
+    await open(page, 'Ana')
+    await at.focus()
+    again.go()
+    await expect(ana.getByText('Sent again to bo@example.test.')).toBeVisible()
+    await drawn(page)
+    await expect(at).toBeFocused()
+  })
+
+  test('a deactivation: said, and the keyboard stays with whoever is on screen', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    const held = await hold(page, '**/v1/admin/accounts/acc_ana/remove', 'POST')
+    await side.getByRole('button', { name: 'Deactivate Ana' }).click()
+    await page
+      .getByRole('dialog', { name: 'Deactivate Ana?' })
+      .getByRole('button', { name: 'Deactivate Ana' })
+      .click()
+    await expect.poll(held.sent).toBe(1)
+    await page.keyboard.press('Escape')
+    const eric = await open(page, 'Eric')
+    const heading = eric.getByRole('heading', { name: 'Eric', level: 2 })
+    await expect(heading).toBeFocused()
+    held.go()
+    await expect(eric.getByText('Ana is deactivated.')).toBeVisible()
+    await drawn(page)
+    await expect(heading).toBeFocused()
+  })
+
+  test('someone added to a brain: what is being chosen for another stays', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
+    await page.goto('/people')
+    const add = async (who: string) => {
+      const side = await open(page, who)
+      await side.getByRole('button', { name: 'Add to a brain' }).click()
+      await side.getByRole('checkbox', { name: 'Research' }).check()
+      return side
+    }
+    const held = await hold(page, '**/v1/brains/research/members', 'POST')
+    const ana = await add('Ana')
+    await ana.getByRole('button', { name: 'Add to the brain' }).click()
+    await expect.poll(held.sent).toBe(1)
+    const other = await add('Factory runner')
+    held.go()
+    await expect(other.getByText('Ana is now in Research.')).toBeVisible()
+    await drawn(page)
+    await expect(other.getByRole('checkbox', { name: 'Research' })).toBeChecked()
+  })
+
+  test('what is undone from the list, with someone open by then', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'member', {}, { curator: true })
+    await page.goto('/people')
+    const side = await open(page, 'Factory runner')
+    await side.getByRole('button', { name: 'Remove Factory runner from Growth' }).click()
+    await page
+      .getByRole('dialog', { name: 'Remove Factory runner from Growth' })
+      .getByRole('button', { name: 'Remove Factory runner from Growth' })
+      .click()
+    const held = await hold(page, '**/v1/brains/growth/members', 'POST')
+    await undo(page).click()
+    await expect.poll(held.sent).toBe(1)
+    const ana = await open(page, 'Ana')
+    const heading = ana.getByRole('heading', { name: 'Ana', level: 2 })
+    held.go()
+    await expect(ana.getByText(/^Factory runner is \w+ in Growth again\./)).toBeVisible()
+    await expect(row(page, 'Factory runner')).toHaveCount(1)
+    await drawn(page)
+    await expect(heading).toBeFocused()
+  })
+
+  test('an invitation sent while its sender is at the list: they go on there', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people?invite=1')
+    const held = await hold(page, '**/v1/invitations', 'POST')
+    await page.getByLabel('Emails').fill('one@example.test ')
+    await page.getByRole('button', { name: /^Send the invitation/ }).click()
+    await expect.poll(held.sent).toBe(1)
+    const find = page.getByLabel('Find by name or email')
+    await find.focus()
+    held.go()
+    await expect(page.getByText('Invited by email: one@example.test.')).toBeVisible()
+    await expect(row(page, 'one@example.test')).toHaveCount(1)
+    await drawn(page)
+    await expect(find).toBeFocused()
   })
 
   test('an invitation that fails while its sender looks at someone', async ({ page, context, baseURL }) => {

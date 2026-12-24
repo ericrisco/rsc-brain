@@ -104,6 +104,39 @@ test.describe('the list', () => {
     await expect(row(page, 'eric@example.test').getByRole('button')).toBeFocused()
   })
 
+  for (const width of [1440, 375])
+    test(`whoever is quick inside the panel keeps the keyboard where they put it, ${width} px`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await scenario(context, baseURL as string, 'signed-in')
+      // As fast as anyone can be: as soon as the panel of somebody is there, before it is painted.
+      await page.addInitScript(() => {
+        let of = ''
+        new MutationObserver(() => {
+          const who = document.querySelector('dialog.side #side-title')?.textContent ?? ''
+          const to = document.querySelector<HTMLElement>('dialog.side .role-picker button')
+          if (!to || !who || who === of) return
+          of = who
+          to.focus()
+        }).observe(document, { childList: true, subtree: true, characterData: true })
+      })
+      await page.goto('/people')
+      // The panel opened, and then, beside the list, changed to somebody else.
+      for (const name of width > 1000 ? ['Ana', 'Eric'] : ['Ana']) {
+        const side = await open(page, name)
+        await page.evaluate(
+          () =>
+            new Promise<void>((go) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(go, 0))),
+            ),
+        )
+        await expect(side.locator('.role-picker button').first()).toBeFocused()
+      }
+    })
+
   test('the members of a brain lead to it with that brain chosen', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
     await page.goto('/b/growth/members')
@@ -117,6 +150,30 @@ test.describe('the list', () => {
     const n = await rows.count()
     await page.getByLabel('In the brain').selectOption('')
     await expect.poll(() => rows.count()).toBeGreaterThan(n)
+  })
+
+  test('the arrows go from a person to the invitations and back without leaving the list', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await open(page, 'Ana')
+    await row(page, 'ana@example.test').getByRole('button').focus()
+    for (const [key, name] of [
+      ['ArrowUp', 'cy@example.test'],
+      ['ArrowUp', 'bo@example.test'],
+      ['ArrowDown', 'cy@example.test'],
+      ['ArrowDown', 'Ana'],
+    ] as const) {
+      await page.keyboard.press(key)
+      await expect(page.getByRole('dialog', { name, exact: true })).toBeVisible()
+      await expect(page.locator('.people-table .who-name:focus')).toHaveText(name)
+    }
+    // Opened on purpose after that, the keyboard goes to the panel as ever.
+    await open(page, 'Eric')
+    await expect(page.getByRole('heading', { name: 'Eric', level: 2 })).toBeFocused()
   })
 
   test('Back closes what was opened', async ({ page, context, baseURL }) => {
