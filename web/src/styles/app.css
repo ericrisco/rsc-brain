@@ -5429,6 +5429,8 @@ input[type="file"]:focus-visible {
 
 .graph-amount label {
   font-weight: 500;
+  /* In a narrow panel it goes on two lines, never letter by letter. */
+  overflow-wrap: normal;
 }
 
 .graph-amount input[type="range"] {
@@ -5473,8 +5475,8 @@ input[type="file"]:focus-visible {
   display: none;
 }
 
-/* A phone: the slider takes a line of its own. */
-@media (max-width: 767px) {
+/* A phone, or a small window whose inspector may be open: the slider takes a line of its own. */
+@media (max-width: 1299px) {
   .graph-amount {
     grid-template-columns: 1fr auto;
   }
@@ -5483,7 +5485,9 @@ input[type="file"]:focus-visible {
     grid-row: 2;
     grid-column: 1 / -1;
   }
+}
 
+@media (max-width: 767px) {
   /* Why it is drawn by groups: the line above already says how many pages in how many groups, and the picture needs
      the room. */
   .graph-over .graph-note.why {

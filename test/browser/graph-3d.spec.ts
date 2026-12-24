@@ -911,3 +911,23 @@ test('a picture the browser has thrown away is painted again (painted by the pag
   })
   await expect.poll(async () => (await canvasOf(page).screenshot()).equals(whole)).toBe(true)
 })
+
+for (const locale of ['en', 'es'])
+  test(`the name of the number keeps its words whole beside an open inspector in a small window (${locale})`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'laws' })
+    await page.addInitScript((l) => localStorage.setItem('rscb.locale', l), locale)
+    for (const width of [1100, 1200, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(`${GRAPH}?n=5&inspect=g%3Alaw-1`)
+      await settled(page)
+      const row = page.locator('.graph-amount')
+      const label = (await row.locator('label').boundingBox()) as { height: number }
+      expect(label.height, `at ${width}`).toBeLessThan(60)
+      const [scroll, client] = await row.evaluate((el) => [el.scrollWidth, el.clientWidth])
+      expect(scroll, `at ${width}`).toBeLessThanOrEqual(client as number)
+    }
+  })
