@@ -677,16 +677,20 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 ### Letting an agent care for the wiki
 
 Ask your agent to «care for the wiki». It also does it by itself: when a wiki has problems and nobody has cleaned it
-for 24 hours, `mem_context` brings a cleanup. The server fixes nothing on its own.
+for 24 hours, `mem_context` offers a cleanup, once in 24 hours for the whole brain. The server fixes nothing on its own.
 
 - `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
   with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
-  `offset` go on in one. Items with `waits: true` (a protected page, a change that waits) are for a person.
+  `offset` go on in one. Items with `waits: true` (a page a
+  person protected or corrected, or a change that waits) are for a person.
 - Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo.
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark falls by itself when a long
-  page grows a quarter more, or when one of two alike titles changes. An agent cannot settle a contradiction with what
-  a person protected or corrected: it gets `403 waits_for_person`.
+  page grows a quarter more, or when one of two alike titles changes. A key gets `403 waits_for_person` for a
+  page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
+  comes back when a person protects or corrects one of its pages. Every mark that goes is kept, with who and why.
+- `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. No cleanup is
+  offered again until there is something new.
 
 ### Keeping a copy of the wiki
 
@@ -761,20 +765,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 32 tools. A key sees only the ones it may use:
+- 33 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
-  - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+  - **11 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
-    `mem_session_end`, `brain_propose`, `brain_withdraw`.
+    `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`.
   - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
   - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
     curator let write to the wiki.
 
-  So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 26 (27 for a curator, 28 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  32 only with the wiki write permission.
+  33 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
