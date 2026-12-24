@@ -177,7 +177,9 @@ function MeaningPanel() {
     if (pending) return
     setPending(true)
     try {
-      r.data.value = await api.call<Meaning>('meaningOff')
+      // Another administrator may have turned it on since this was loaded: then this is no answer, and must not turn it off.
+      const now = await api.call<Meaning>('meaning')
+      r.data.value = now.decided === false ? await api.call<Meaning>('meaningOff') : now
     } catch {
       // Still not decided: the panel stays, and says so by being there.
     }

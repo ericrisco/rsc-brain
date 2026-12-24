@@ -4,6 +4,24 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.17.0
+
+A new installation asks whether search may find things by what they mean, and large wikis answer sooner.
+
+- **The setup asks about search by meaning.** It is a fourth step, after the installation key: you choose who reads the
+  texts, a paid service or a program of yours, and accept its warning by name. «Not now» leaves it off. Nothing leaves the
+  installation until you accept.
+- **Home asks an administrator once** when nobody has decided yet: installations made before this version, or without a
+  browser. «Not now» settles it for everyone. It never goes on by itself.
+- **The list of pages is much quicker in a large wiki.** It counted every link of the wiki to show those of a few pages.
+  With 77 000 pages, a list that took 12 seconds takes about one, with the same pages and the same numbers.
+- **A search with common words is quicker in a large brain.** How many texts have a very common word is counted once every
+  ten minutes, and not in each search. It only weighs the words: what is found is always read at that moment. With 77 000
+  pages, half the searches take 112 ms or less, where it was 155 ms.
+- The warning of search by meaning is in Spanish too when the web is.
+- API: the settings of search by meaning (`GET /v1/admin/meaning`) say `decided`: whether somebody turned it on, or left it
+  off, once.
+
 ## v0.16.0
 
 What an agent writes with a valid key is accepted. Nobody has to look at it, and nothing asks you to.

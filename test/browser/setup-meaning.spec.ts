@@ -105,6 +105,37 @@ test('nobody decided: Home asks an administrator, once', async ({ page, context,
   await expect(panel).toBeHidden()
 })
 
+test('«Not now» at home does not turn off what another administrator turned on meanwhile', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'fresh')
+  await upToMeaning(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create brain' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create a brain' })
+  await dialog.getByLabel('Name').fill('Retention lab')
+  await dialog.getByLabel('What it is for').fill('What works to grow.')
+  await dialog.getByRole('button', { name: 'Create brain' }).click()
+  await expect(page).toHaveURL(/\/b\/retention-lab$/)
+  await page.goto('/')
+  const panel = page.getByRole('region', { name: 'Search can find things by what they mean' })
+  await expect(panel).toBeVisible()
+  let off = 0
+  await page.route('**/v1/admin/meaning', async (route) => {
+    if (route.request().method() === 'DELETE') off++
+    const answer = await route.fetch()
+    await route.fulfill({
+      response: answer,
+      json: { ...(await answer.json()), enabled: true, decided: true },
+    })
+  })
+  await panel.getByRole('button', { name: 'Not now' }).click()
+  await expect(panel).toBeHidden()
+  expect(off).toBe(0)
+})
+
 test('the step in Spanish: the warning too', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'fresh')
   await upToMeaning(page)
