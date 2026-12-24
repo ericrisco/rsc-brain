@@ -1,0 +1,250 @@
+// The doors with the living brain (spec rsc-login-3d), still: the form at the right (below on a phone) and the
+// scene filling its side (C1); with less motion nothing moves (C3); without it the form works
+// just the same (C4); the form never moves (C5); its files are asked for on these screens only (C6); no
+// accessibility fault with the scene there (C7). What moves is in door-motion.spec.ts, on a graphics card.
+import AxeBuilder from '@axe-core/playwright'
+import type { Page } from '@playwright/test'
+import { expect, PASSWORD, scenario, test } from './fixture.ts'
+
+const canvas = (page: Page) => page.locator('canvas.door-canvas')
+const stage = (page: Page) => page.locator('.door-stage')
+const pause = (page: Page) => page.getByRole('button', { name: 'Stop the animation' })
+
+async function signIn(page: Page) {
+  await page.getByLabel('Email').fill('eric@example.test')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Your brains' })).toBeVisible()
+}
+
+// What the browser says went wrong, but for the answer 401 of «who is signed in»: that is how the web asks.
+function faults(page: Page): string[] {
+  const out: string[] = []
+  page.on('pageerror', (e) => out.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/status of 401/.test(m.text())) out.push(m.text())
+  })
+  return out
+}
+
+const box = async (page: Page, selector: string) => {
+  const b = await page.locator(selector).boundingBox()
+  if (!b) throw new Error(`${selector} is not there`)
+  return b
+}
+
+// The scene has come and its appearing has ended.
+async function settled(page: Page) {
+  await expect(canvas(page)).toBeVisible({ timeout: 30_000 })
+  await expect
+    .poll(() => canvas(page).evaluate((c) => c.getAnimations().every((a) => a.playState === 'finished')))
+    .toBe(true)
+}
+
+for (const theme of ['light', 'dark'])
+  for (const [width, height] of [
+    [2560, 1300],
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    test(`C1: ${theme} at ${width}x${height}, the scene fills its side and the form is whole on the first screen`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-out')
+      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.setViewportSize({ width, height })
+      await page.goto('/sign-in')
+      await settled(page)
+      const s = await box(page, '.door-stage')
+      const c = await box(page, 'canvas.door-canvas')
+      const f = await box(page, '.door-card')
+      expect([s.x, s.y]).toEqual([0, 0])
+      for (const k of ['width', 'height'] as const) expect(Math.abs(c[k] - s[k])).toBeLessThan(1)
+      expect(f.y + f.height).toBeLessThanOrEqual(height)
+      expect(f.width).toBeLessThanOrEqual(400)
+      const wide = width > 900
+      // Beside it on a desktop, under it on a phone.
+      expect(wide ? f.x - s.width : f.y - s.height).toBeGreaterThanOrEqual(0)
+      expect(wide ? s.height : s.width).toBe(wide ? height : width)
+      expect(s.width / width).toBeGreaterThan(0.58)
+      // What a wide screen has to spare belongs to the scene.
+      expect(width - s.width).toBeLessThanOrEqual(600)
+    })
+
+test('C3: with less motion, one still picture, no button to stop it, and nothing moves it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  await page.goto('/sign-in')
+  await settled(page)
+  await expect(pause(page)).toHaveCount(0)
+  const first = await stage(page).screenshot()
+  await page.mouse.move(400, 400)
+  await page.getByLabel('Email').fill('eric@example.test')
+  await page.waitForTimeout(1000)
+  expect((await stage(page).screenshot()).equals(first)).toBe(true)
+})
+
+// This browser draws without a graphics card, as some offices' computers do: moving, the scene would take the
+// machine for itself.
+test('C4: without a graphics card it is one still picture, and the form answers at once', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  const bad = faults(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/sign-in')
+  await settled(page)
+  await expect(pause(page)).toHaveCount(0)
+  const first = await stage(page).screenshot()
+  await page.waitForTimeout(1000)
+  expect((await stage(page).screenshot()).equals(first)).toBe(true)
+  await signIn(page)
+  expect(bad).toEqual([])
+})
+
+test('C4: without WebGL there is a still brain, no error, and the person signs in', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  const bad = faults(page)
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+      return a[0] === 'webgl2' ? null : (get as (...x: unknown[]) => unknown).apply(this, a)
+    } as typeof get
+  })
+  await page.goto('/sign-in')
+  await settled(page)
+  await expect(pause(page)).toHaveCount(0)
+  // Points well darker than the light ground: a brain, not a bare glow.
+  const drawn = await canvas(page).evaluate((c) => {
+    const k = c as HTMLCanvasElement
+    const d = k.getContext('2d')?.getImageData(0, 0, k.width, k.height).data ?? []
+    let n = 0
+    for (let i = 0; i < d.length; i += 4) if ((d[i] as number) < 170) n++
+    return n / (d.length / 4)
+  })
+  expect(drawn).toBeGreaterThan(0.03)
+  await signIn(page)
+  expect(bad).toEqual([])
+})
+
+for (const what of ['scene', 'brain'])
+  test(`C4: with the file «${what}» of the scene blocked, the person signs in`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    const bad = faults(page)
+    let asked = 0
+    await page.route(`**/assets/${what}-*`, (r) => {
+      asked++
+      return r.abort()
+    })
+    await page.goto('/sign-in')
+    await expect.poll(() => asked).toBe(1)
+    await expect(canvas(page)).toHaveCount(0)
+    // The place keeps its size and its tinted ground: never a hole.
+    expect((await box(page, '.door-scene')).height).toBe(900)
+    const ground = (s: string) => page.locator(s).evaluate((e) => getComputedStyle(e).backgroundColor)
+    expect(await ground('.door-scene')).not.toBe(await ground('.door'))
+    await signIn(page)
+    // The browser itself writes down the file this test refused; the web adds nothing.
+    expect(bad.filter((m) => !/net::ERR_FAILED/.test(m))).toEqual([])
+  })
+
+test('C5: the form is used before the scene comes, and does not move when it does', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  let release = () => {}
+  const held = new Promise<void>((r) => {
+    release = r
+  })
+  await page.route('**/assets/scene-*', async (r) => {
+    await held
+    await r.continue()
+  })
+  await page.goto('/sign-in')
+  await expect(page.getByLabel('Email')).toBeFocused()
+  await page.evaluate(() => document.fonts.ready)
+  await page.getByLabel('Email').fill('eric@example.test')
+  await expect(canvas(page)).toHaveCount(0)
+  const places = () =>
+    page.locator('.door-card, .door-card input, .door-card button, .door-card a').evaluateAll((all) =>
+      all.map((e) => {
+        const r = e.getBoundingClientRect()
+        return [r.x, r.y, r.width, r.height]
+      }),
+    )
+  const before = await places()
+  release()
+  await settled(page)
+  expect(await places()).toEqual(before)
+  await expect(page.getByLabel('Email')).toBeFocused()
+  await expect(page.getByLabel('Email')).toHaveValue('eric@example.test')
+})
+
+test('C6: a person with a session never asks for the files of the scene', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  const asked: string[] = []
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Your brains' })).toBeVisible()
+  await page.waitForTimeout(2000)
+  expect(asked.filter((p) => /\/assets\/(scene|brain)-/.test(p))).toEqual([])
+})
+
+for (const theme of ['light', 'dark', 'contrast'])
+  test(`C7: no accessibility fault with the scene there, ${theme}`, async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.goto('/sign-in')
+    await settled(page)
+    const r = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+      .analyze()
+    expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual(
+      [],
+    )
+    await expect(page.locator('.door-scene')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+for (const [width, height] of [
+  [320, 640],
+  [720, 450],
+] as const)
+  test(`nothing is cut at ${width}x${height} (a small phone, and a zoom of 200%)`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    await page.setViewportSize({ width, height })
+    for (const path of ['/sign-in', '/reset']) {
+      await page.goto(path)
+      await expect(page.getByLabel('Email')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      const [name, language] = [
+        await box(page, '.door-bar .brand'),
+        await box(page, '.language-picker--door'),
+      ]
+      expect(name.x + name.width).toBeLessThanOrEqual(language.x)
+    }
+  })

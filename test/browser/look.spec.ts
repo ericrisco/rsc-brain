@@ -80,24 +80,35 @@ test.describe('the frame and the sheet (CA2, CA34)', () => {
     await expect(page.getByRole('dialog', { name: /Search/ })).toBeVisible()
   })
 
-  test('a doorway: the form on a white sheet centred on the frame', async ({ page, context, baseURL }) => {
+  test('a doorway: the scene from edge to edge at the left, the form in a white panel at the right', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await scenario(context, baseURL as string, 'signed-out')
     await open(page, '/sign-in', (p) => p.getByRole('button', { name: 'Sign in', exact: true }))
-    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(bg).toBe(LIGHT.ground)
-    const card = await page.evaluate(() => {
-      const el = document.querySelector('.door-card') as HTMLElement
-      const cs = getComputedStyle(el)
-      const r = el.getBoundingClientRect()
+    const seen = await page.evaluate(() => {
+      const door = document.querySelector('.door') as HTMLElement
+      const stage = document.querySelector('.door-stage') as HTMLElement
+      const card = (document.querySelector('.door-card') as HTMLElement).getBoundingClientRect()
+      const s = stage.getBoundingClientRect()
       return {
-        bg: cs.backgroundColor,
-        radius: cs.borderTopLeftRadius,
-        border: cs.borderTopWidth,
-        centre: Math.abs(r.left + r.width / 2 - innerWidth / 2),
+        panel: getComputedStyle(door).backgroundColor,
+        ground: getComputedStyle(stage).backgroundColor,
+        edges: [s.left, s.top, s.height - innerHeight],
+        // The form is in the middle of what the scene leaves.
+        centre: Math.abs(card.left + card.width / 2 - (s.right + innerWidth) / 2),
+        width: card.width,
       }
     })
-    expect(card).toEqual({ bg: LIGHT.surface, radius: '16px', border: '1px', centre: expect.any(Number) })
-    expect(card.centre).toBeLessThan(2)
+    expect(seen).toEqual({
+      panel: LIGHT.surface,
+      ground: LIGHT.ground,
+      edges: [0, 0, 0],
+      centre: expect.any(Number),
+      width: 400,
+    })
+    expect(seen.centre).toBeLessThan(2)
   })
 })
 
