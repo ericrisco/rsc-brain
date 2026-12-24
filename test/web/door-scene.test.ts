@@ -276,6 +276,15 @@ describe('when it is slow', () => {
     live(p, 30, 60, (t) => [30, 20, 9, 4][t] as number)
     assert.equal(p.tier, 2)
   })
+  it('nothing holds a browser at 15 a second: a card that slow goes all the way down, on any screen', () => {
+    for (const hz of [60, 75, 120, 144]) {
+      const p = new Pace()
+      const cost = (t: number) => [62, 58, 54, 15][t] as number
+      live(p, 30, hz, cost)
+      assert.equal(p.tier, TIERS.length - 1, `${hz} Hz`)
+      assert.deepEqual([...live(p, 120, hz, cost)], [TIERS.length - 1], `${hz} Hz`)
+    }
+  })
   it('a card that becomes slow under a cap is seen all the same', () => {
     const p = new Pace()
     live(p, 20, 30, () => 3)

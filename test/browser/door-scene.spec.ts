@@ -249,6 +249,55 @@ for (const [width, height, before, scene] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 
+test('a window with no place for the scene loads none of it; given the place, it comes', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  const asked: string[] = []
+  page.on('request', (r) => {
+    if (/\/assets\/(scene|brain|prepare)-/.test(r.url())) asked.push(r.url())
+  })
+  await page.setViewportSize({ width: 390, height: 440 })
+  await page.goto('/sign-in')
+  await expect(page.getByLabel('Email')).toBeFocused()
+  await page.waitForTimeout(2000)
+  expect(asked).toEqual([])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settled(page)
+  expect(asked).toHaveLength(3)
+})
+
+test.describe('a worker that never answers', () => {
+  test.beforeEach(({ page }) =>
+    page.route('**/assets/prepare-*', (r) =>
+      r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = () => {}' }),
+    ),
+  )
+
+  test('is ended when the person leaves', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    await page.goto('/sign-in')
+    await expect.poll(() => page.workers().length).toBe(1)
+    await signIn(page)
+    await expect.poll(() => page.workers().length).toBe(0)
+  })
+
+  test('is ended after a time, and the plain ground stays', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    const bad = faults(page)
+    await page.clock.install()
+    await page.goto('/sign-in')
+    await page.clock.runFor(2000)
+    await expect.poll(() => page.workers().length).toBe(1)
+    await page.clock.runFor(31_000)
+    await expect.poll(() => page.workers().length).toBe(0)
+    await expect(canvas(page)).toHaveCount(0)
+    expect(bad).toEqual([])
+  })
+})
+
 test('the still picture is painted once on arrival, and once more for a new mode or a new size', async ({
   page,
   context,

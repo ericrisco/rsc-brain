@@ -169,11 +169,18 @@ test('when its graphics go away, the still picture takes its place, with no butt
   await page.evaluate(() => {
     const c = document.querySelector('canvas.door-canvas') as HTMLCanvasElement
     const lose = c.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+    // What is on the page the moment after: never the dead canvas, which the browser shows white.
+    c.addEventListener('webglcontextlost', () =>
+      queueMicrotask(() => {
+        document.documentElement.dataset.dead = String(c.isConnected)
+      }),
+    )
     lose?.loseContext()
     // The browser gives them back later: the scene does not ask for them.
     setTimeout(() => lose?.restoreContext(), 300)
   })
   await expect(pause(page)).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-dead', 'false')
   await expect(page.locator('canvas.door-canvas[data-paints="1"]')).toBeVisible()
   await expect(canvas(page)).toHaveCount(1)
   await page.waitForTimeout(1000)
