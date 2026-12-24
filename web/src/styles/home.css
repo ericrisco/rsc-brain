@@ -50,6 +50,26 @@
   color: var(--warning);
 }
 
+.home-find {
+  position: relative;
+  max-width: 420px;
+  margin-bottom: var(--gap);
+}
+
+.home-find .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--muted);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.home-find input {
+  width: 100%;
+  padding-left: 38px;
+}
+
 /* The cards: one takes the width, two or three share it, more make a grid. */
 .cards {
   display: grid;
@@ -117,12 +137,6 @@
   width: 100%;
   aspect-ratio: 2;
   container: sky / inline-size;
-  transition: scale 600ms var(--ease);
-}
-
-.brain:hover .sky,
-.brain:has(.name:focus-visible) .sky {
-  scale: 1.04;
 }
 
 .sky svg {
@@ -201,6 +215,10 @@
   opacity: 0.8;
 }
 
+.newborn .halo {
+  opacity: 0.2;
+}
+
 .portrait[data-bright="2"] .halo {
   opacity: 0.16;
 }
@@ -226,12 +244,16 @@
   fill: var(--viz-1);
 }
 
-.newborn .halo {
-  opacity: 0.2;
-}
-
 /* It opens in under a second, and then breathes. */
 @media (prefers-reduced-motion: no-preference) {
+  .sky {
+    transition: scale 600ms var(--ease);
+  }
+
+  .brain:is(:hover, :has(.name:focus-visible)) .sky {
+    scale: 1.04;
+  }
+
   .sky .stars {
     animation:
       sky-open 640ms var(--ease) backwards,
@@ -587,26 +609,6 @@
   .home-start .sky {
     scale: 1.7;
   }
-}
-
-.home-find {
-  position: relative;
-  max-width: 420px;
-  margin-bottom: var(--gap);
-}
-
-.home-find .icon {
-  position: absolute;
-  top: 50%;
-  left: 12px;
-  color: var(--muted);
-  translate: 0 -50%;
-  pointer-events: none;
-}
-
-.home-find input {
-  width: 100%;
-  padding-left: 38px;
 }
 
 .home-none {
