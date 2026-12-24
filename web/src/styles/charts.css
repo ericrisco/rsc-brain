@@ -492,10 +492,15 @@
   list-style: none;
 }
 
+.kpis + .kpis {
+  margin-top: var(--space-4);
+}
+
 .kpi {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) minmax(40px, 96px);
+  /* The words below cross both columns: they must wrap, never widen the first. */
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 2px var(--space-3);
   align-content: start;
   height: 100%;
@@ -537,7 +542,9 @@ a.kpi:hover {
 
 .kpi .spark {
   align-self: center;
+  justify-self: end;
   width: 100%;
+  max-width: 96px;
   height: 32px;
 }
 

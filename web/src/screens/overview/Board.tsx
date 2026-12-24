@@ -155,7 +155,8 @@ function Numbers({
   const [, conflicts] = o.conflicts(stats.conflicts)
   const [, pending] = o.pending(stats.pendingProposals)
   const [, later] = o.awaitingReview(stats.pendingReview ?? 0)
-  const items: (Kpi | null)[] = [
+  // What waits for the person has its own row, above the figures.
+  const waiting: (Kpi | null)[] = [
     stats.pendingProposals
       ? {
           key: 'pending',
@@ -178,6 +179,8 @@ function Numbers({
     stats.conflicts
       ? { key: 'conflicts', n: stats.conflicts, label: conflicts, href: conflictsHref(slug), waits: true }
       : null,
+  ]
+  const figures: (Kpi | null)[] = [
     {
       key: 'pages',
       n: stats.pages,
@@ -238,7 +241,13 @@ function Numbers({
       <h2 id="numbers-title" class="sr-only">
         {o.numbers}
       </h2>
-      <ul class="kpis">{items.map((k) => (k ? <KpiTile key={k.key} k={k} /> : null))}</ul>
+      {[waiting, figures].map((row, i) =>
+        row.some(Boolean) ? (
+          <ul class="kpis" key={i === 0 ? 'waiting' : 'figures'}>
+            {row.map((k) => (k ? <KpiTile key={k.key} k={k} /> : null))}
+          </ul>
+        ) : null,
+      )}
     </section>
   )
 }
