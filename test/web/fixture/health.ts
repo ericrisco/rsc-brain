@@ -140,6 +140,44 @@ const listsOf = (slug: string, st: string | undefined): Lists =>
       ? LAWS_OF_A_COUNTRY
       : FEW
 
+// Two marks that went: one a person took off, one that went with its link.
+const ENDED = [
+  {
+    kind: 'long',
+    address: 'r2025100/art-73',
+    title: 'Article 73. Addició d’un capítol quart',
+    area: null,
+    other: null,
+    otherTitle: null,
+    otherArea: null,
+    by: 'Ana',
+    keyName: 'Claude Code',
+    at: '2026-10-20T09:00:00.000Z',
+    reason: 'It is one article.',
+    why: 'unmarked',
+    endedBy: 'Eric',
+    endedKey: null,
+    endedAt: '2026-10-22T09:00:00.000Z',
+  },
+  {
+    kind: 'conflicts',
+    address: 'l2008002',
+    title: 'Llei 2/2008',
+    area: null,
+    other: 'l2009002',
+    otherTitle: 'Llei 2/2009',
+    otherArea: null,
+    by: 'Eric',
+    keyName: null,
+    at: '2026-10-18T09:00:00.000Z',
+    reason: 'The second one amends the first.',
+    why: 'link',
+    endedBy: 'Eric',
+    endedKey: null,
+    endedAt: '2026-10-19T09:00:00.000Z',
+  },
+]
+
 export function healthOf(
   slug: string,
   st: string | undefined,
@@ -204,7 +242,10 @@ export function healthOf(
     ...(writes ? { todo: todoOf(canDo, false), todoNote: TODO_NOTE, waiting } : {}),
     ...(who.role === 'reader'
       ? {}
-      : { marked: { count: fine.length, counts: fineCounts, items: cut('marked', fine) } }),
+      : {
+          marked: { count: fine.length, counts: fineCounts, items: cut('marked', fine) },
+          ended: lists === LAWS_OF_A_COUNTRY && !only ? ENDED : [],
+        }),
     maintenance: {
       suggested: lists === FEW && total > 0,
       lastAt,

@@ -29,6 +29,8 @@ export type Mark = {
   at: string
   reason: string
 }
+// A mark that went: who took it off, when and why.
+export type Ended = Mark & { why: string; endedBy: string | null; endedKey: string | null; endedAt: string }
 export type Lists = {
   orphans: Ref[]
   broken: ({ from: string; fromTitle?: string; to: string } & Extra)[]
@@ -45,6 +47,8 @@ export type Health = Lists & {
   waiting?: Partial<Record<SectionId, number>>
   // What somebody said is fine as it is: not problems, kept in a list of their own. Not for a reader.
   marked?: { count: number; counts: Record<SectionId, number>; items: Mark[] }
+  // The last marks that went. Not for a reader.
+  ended?: Ended[]
   maintenance: {
     suggested: boolean
     lastAt: string | null

@@ -1902,6 +1902,7 @@
     "came back to redo": "devuelta para rehacer",
     "waits: the page is protected": "espera: la página está protegida",
     "waits: a person’s correction points at this page": "espera: una corrección de una persona apunta a esta página",
+    "waits: it would take off what a person marked as a known debate": "espera: quitaría lo que una persona marcó como debate conocido",
     "waits: it needs a part that waits": "espera: necesita una parte que espera",
     "Since": "Desde",
     "Today": "Hoy",
@@ -7052,6 +7053,82 @@
         {
           "from": "⟦a0⟧ things to look at",
           "to": "⟦a0⟧ cosas que mirar"
+        }
+      ]
+    },
+    "health.endedTitle": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The last mark that went",
+          "to": "La última marca que se quitó"
+        },
+        {
+          "from": "The last ⟦a0⟧ marks that went",
+          "to": "Las últimas ⟦a0⟧ marcas que se quitaron"
+        }
+      ]
+    },
+    "health.endedMarked": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "Marked by ⟦a0⟧, ⟦a1⟧.",
+          "to": "La puso ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.endedWhy.unmarked": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "Taken off by ⟦a0⟧, ⟦a1⟧.",
+          "to": "La quitó ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.endedWhy.changed": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "It went when the page changed: ⟦a0⟧, ⟦a1⟧.",
+          "to": "Se quitó al cambiar la página: ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.endedWhy.again": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "It no longer held and was marked anew: ⟦a0⟧, ⟦a1⟧.",
+          "to": "Ya no valía y se marcó de nuevo: ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.endedWhy.link": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "It went with the link between the pages: ⟦a0⟧, ⟦a1⟧.",
+          "to": "Se quitó con el enlace entre las páginas: ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.endedWhy.merged": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "It went when a page was merged into another: ⟦a0⟧, ⟦a1⟧.",
+          "to": "Se quitó al fusionar una página con otra: ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.byKey": {
+      "args": ["who", "key"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ with the key ⟦a1⟧",
+          "to": "⟦a0⟧ con la clave ⟦a1⟧"
         }
       ]
     },

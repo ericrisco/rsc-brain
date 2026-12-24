@@ -297,6 +297,29 @@ test('a whole kind at once, saying how many; folded apart, with who, when and wh
   await expect(page.getByText('439 things to look at')).toBeVisible()
 })
 
+test('the last marks that went, folded: who had said it was fine, why, and who took it off', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', { health: 'much-data' })
+  await page.goto(H)
+  const ended = page.locator('details.hs-ended')
+  await expect(ended.getByRole('listitem').first()).toBeHidden()
+  await ended.getByText('The last 2 marks that went').click()
+  await expect(ended.getByRole('listitem')).toHaveCount(2)
+  await expect(ended.getByRole('listitem').first()).toContainText(
+    /Article 73.*It is one article\..*Marked by Ana with the key Claude Code, 20 Oct 2026.*Taken off by Eric, 22 Oct 2026/s,
+  )
+  await expect(ended.getByRole('listitem').nth(1)).toContainText(
+    'It went with the link between the pages: Eric',
+  )
+  await noSideScroll(page)
+  await s.state('health', 'normal')
+  await page.reload()
+  await expect(ended).toHaveCount(0)
+})
+
 test('a refusal says what happened and leaves everything as it was, in Spanish too', async ({
   page,
   context,

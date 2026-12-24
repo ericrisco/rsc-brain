@@ -13,6 +13,7 @@ import { writtenTitle } from '../lib/activity.ts'
 import {
   apart,
   askAgent,
+  type Ended,
   HEALTH_SECTIONS,
   type Health,
   type Lists,
@@ -564,6 +565,38 @@ function Marked({
   )
 }
 
+// The last marks that went, folded: what was fine, who said so and why, and who took it off.
+function EndedMarks({ slug, items }: { slug: string; items: Ended[] }) {
+  const h = T.health
+  const who = (by: string | null, key: string | null) =>
+    by === null ? h.nobody : key ? h.byKey(by, key) : by
+  return (
+    <details class="hs-ended">
+      <summary>{h.endedTitle(items.length)}</summary>
+      <ul>
+        {items.map((m) => (
+          <li key={`${m.kind}|${m.address}|${m.other ?? ''}|${m.endedAt}`}>
+            <p>
+              {markPages(slug, m).map((p, i) => (
+                <span key={p.address}>
+                  {i > 0 ? ' · ' : null}
+                  <a href={p.href}>{p.title}</a>
+                </span>
+              ))}{' '}
+              <span class="muted">({h.sections[m.kind]})</span>
+            </p>
+            {m.reason ? <p>{m.reason}</p> : null}
+            <p class="muted">
+              {h.endedMarked(who(m.by, m.keyName), T.dateTime(m.at))}{' '}
+              {h.endedWhy[m.why]?.(who(m.endedBy, m.endedKey), T.dateTime(m.endedAt))}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 type Asked = { kind: SectionId; one: Problem | null; index: number; count: number }
 
 // Why it is fine: written for the person, who changes it if it is not so. For a whole kind, how many they are.
@@ -955,6 +988,7 @@ export function HealthScreen({ slug }: { slug: string }) {
               </Kind>
             ) : null}
           </div>
+          {data.ended?.length ? <EndedMarks slug={slug} items={data.ended} /> : null}
         </>
       ) : null}
       <div class={`health-said${notice ? ' on' : ''}`}>

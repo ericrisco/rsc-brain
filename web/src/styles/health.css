@@ -346,6 +346,30 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ── The marks that went ─────────────────────────────────────────────── */
+.hs-ended {
+  margin-top: var(--gap);
+  color: var(--muted);
+}
+
+.hs-ended summary {
+  width: fit-content;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.hs-ended summary:hover {
+  color: var(--text);
+}
+
+.hs-ended li {
+  max-width: 110ch;
+  padding: 12px 0;
+  color: var(--text);
+  border-top: var(--line) solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
 /* ── The rows ────────────────────────────────────────────────────────── */
 .hp-list > li {
   border-top: var(--line) solid var(--rule);
