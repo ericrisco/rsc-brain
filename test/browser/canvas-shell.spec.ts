@@ -226,9 +226,9 @@ for (const state of ['folded', 'open'] as const) {
   })
 }
 
-// B9, as the charts have it (spec overview-charts): on a wide screen its figures are one row, what waits for a person
-// first, and under them the use with the state of the pages beside it, then the map with who uses it and the health.
-test('at 1920×1080 the overview shows its figures in one row and its charts side by side', async ({
+// B9, as the charts have it (spec overview-charts): on a wide screen what waits for a person has its row, the figures
+// have theirs, and under them come the use with the state of the pages beside it, then the map with who uses it and the health.
+test('at 1920×1080 the overview shows what waits and its figures in a row each, and its charts side by side', async ({
   page,
   context,
   baseURL,
@@ -255,7 +255,9 @@ test('at 1920×1080 the overview shows its figures in one row and its charts sid
   await expect(tiles).toHaveCount(8)
   await expect(tiles.first()).toContainText('proposals waiting for approval')
   const tops = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
-  expect(new Set(tops).size, 'one row of figures').toBe(1)
+  expect(new Set(tops.slice(0, 3)).size, 'one row of what waits').toBe(1)
+  expect(new Set(tops.slice(3)).size, 'one row of figures').toBe(1)
+  expect(tops[3]).toBeGreaterThan(tops[0] as number)
   const widths = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
   expect(Math.min(...widths), 'the tiles share the width').toBeGreaterThan(175)
 })

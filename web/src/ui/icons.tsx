@@ -35,6 +35,8 @@ const PATHS = {
   updown: 'M8 9.5l4-4 4 4M8 14.5l4 4 4-4',
   right: 'M10 6l6 6-6 6',
   down: 'M6 10l6 6 6-6',
+  pause: 'M8.5 6v12M15.5 6v12',
+  play: 'M8 5.5v13l10.5-6.5z',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   zoomIn: `${ring(11, 11, 6.5)}M16 16l4.5 4.5M8.5 11h5M11 8.5v5`,

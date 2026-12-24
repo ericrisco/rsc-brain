@@ -210,13 +210,13 @@ function SignedIn() {
   if (!m) {
     if (who.error.value && !isSignedOut(who.error.value)) {
       return (
-        <Door>
+        <Door quiet>
           <ErrorState error={who.error.value} onRetry={() => void who.reload()} />
         </Door>
       )
     }
     return (
-      <Door>
+      <Door quiet>
         <Skeleton rows={2} />
       </Door>
     )
@@ -305,7 +305,7 @@ function Routes() {
   // refused (503 setup_required) and logged as an error.
   if (path !== '/setup' && b.data.value === undefined && !b.error.value)
     return (
-      <Door brand={false}>
+      <Door brand={false} quiet={!DOORS.includes(path)}>
         <Skeleton rows={2} />
       </Door>
     )

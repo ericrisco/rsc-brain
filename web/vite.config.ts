@@ -21,7 +21,7 @@ function precompress(): Plugin {
           return statSync(p).isDirectory() ? walk(p) : [p]
         })
       for (const p of walk(out)) {
-        if (!/\.(js|css|html|svg|json)$/.test(p)) continue
+        if (!/\.(js|css|html|svg|json|bin)$/.test(p)) continue
         const body = readFileSync(p)
         if (body.length < 1024) continue
         writeFileSync(

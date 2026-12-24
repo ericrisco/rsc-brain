@@ -269,6 +269,14 @@ const english = {
     keptTyped: 'What you typed is kept.',
   },
 
+  // The left side of the screens before a session.
+  door: {
+    about: 'About this place',
+    words: 'Everything your team and your agents know, in one brain.',
+    pause: 'Stop the animation',
+    play: 'Play the animation',
+  },
+
   signIn: {
     title: 'Sign in',
     lead: (name: string) => `Sign in to ${name}.`,
