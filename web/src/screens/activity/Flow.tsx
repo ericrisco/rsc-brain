@@ -249,7 +249,7 @@ function Drawing({
         r[side] === key &&
         (side === 'who' ? !cut.area || r.where === cut.area : !cut.who || r.who === cut.who),
     )
-  const on = new Set(d.ribbons.filter((r) => chosen(r) && looked(r)).map((r) => r.key))
+  const on = new Set(d.ribbons.filter((r) => (look ? looked(r) : chosen(r))).map((r) => r.key))
   const lit = (side: Side, key: string) => d.ribbons.some((r) => r[side] === key && on.has(r.key))
 
   useRises(v, f, (list) => {

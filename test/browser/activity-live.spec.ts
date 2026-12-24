@@ -46,6 +46,35 @@ test('C3: what happens shows in the line, the columns and the drawing in under 2
   await expect(page.locator('.act-day').getByRole('status')).toContainText(/[12] reads/)
 })
 
+test.describe('far from UTC', () => {
+  test.use({ timezoneId: 'Asia/Kathmandu' })
+  test('C1: the hours are those of the person, and the stretch chosen holds what happened in them', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    const at = ago(180)
+    await s.emit('growth', 'read', { at, target: { id: 'pg_1', label: 'pricing/plans' } })
+    await s.emit('growth', 'read', { at: ago(600), target: { id: 'pg_1', label: 'pricing/plans' } })
+    await page.goto(A)
+    await live(page)
+    // 5 hours and 45 minutes ahead: the quarter it fell in, by the clock on that wall.
+    const there = new Date(Math.floor(Date.parse(at) / 900_000) * 900_000 + 345 * 60_000)
+    const hhmm = there.toISOString().slice(11, 16)
+    await page.locator('.act-timeline').focus()
+    await page.keyboard.press('End')
+    const said = page.locator('.act-day').getByRole('status')
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft')
+    await expect(said).toContainText(`${hhmm}–`)
+    await expect(said).toContainText('1 read')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.act-chosen')).toContainText(`${hhmm}–`)
+    await expect(kind(page, /^Reads/)).toHaveText(/1$/)
+    await expect(feed(page).getByRole('listitem')).toHaveCount(1)
+  })
+})
+
 const lights = (page: Page) =>
   page.locator('.act-sky').evaluate((c) => {
     const canvas = c as HTMLCanvasElement
@@ -134,6 +163,11 @@ test('C4: an agent, an area and a kind cut the rest, together; each lets go, and
   await expect(items).toHaveCount(1)
   await expect(items.first()).toContainText('Ana with Codex read the page pricing/plans')
   await expect(page).toHaveURL(/who=acc_ana\.codex/)
+  // Another one, looked at, shows its ribbons before it is chosen; the one chosen stays chosen.
+  await who(page, /^Eric/).hover()
+  await expect(page.locator('.act-ribbon.peek')).toHaveCount(2)
+  await expect(who(page, /^Eric/)).not.toHaveClass(/off/)
+  await expect(who(page, /^Ana/)).toHaveAttribute('aria-pressed', 'true')
   await page.reload()
   await live(page)
   await expect(items).toHaveCount(1)

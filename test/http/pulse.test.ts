@@ -292,6 +292,45 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     assert.equal((await ask(ana.key)).lastAt, '2026-10-20T08:00:00.000Z')
   })
 
+  // Each page is found by its key, so how many there are costs nothing here: 78,000 were measured apart (spec, C6).
+  it('C6: with 23,000 looks in the day it answers in under a second, and counts them all', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'huge' })
+    const huge = String((await w.db.one("SELECT id FROM brains WHERE slug = 'huge'"))?.id)
+    await w.member('huge', ana.id, 'contributor')
+    await w.db.query('DELETE FROM events WHERE brain_id = $1', [huge])
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+       SELECT 'h' || i, $1, 'l' || (i % 600) || '/a' || i, 'topic', 'T', 'current', now(), now()
+         FROM generate_series(1, 2000) i`,
+      [huge],
+    )
+    // One in four a search; one read in fifty, a copy of 200 pages.
+    await w.db.query(
+      `INSERT INTO trail (brain_id, at, account_id, credential_id, kind, result_ids)
+       SELECT $1, $2::timestamptz - (i * 3.7 || ' seconds')::interval, CASE WHEN i % 2 = 0 THEN $3 ELSE $4 END,
+              CASE WHEN i % 2 = 0 THEN 'codex1' ELSE 'claude' END, CASE WHEN i % 4 = 0 THEN 'search' ELSE 'read' END,
+              CASE WHEN i % 50 = 1 THEN (SELECT array_agg('h' || x) FROM generate_series(1, 200) x)
+                   ELSE ARRAY['h' || (1 + (i * 7919) % 2000)] END
+         FROM generate_series(1, 23000) i`,
+      [huge, at('10:06:00'), eric.id, ana.id],
+    )
+    await w.db.query('ANALYZE pages, trail')
+    for (const [who, n] of [
+      [eric.key, 23_000],
+      [ana.key, 11_500],
+    ] as const) {
+      // The best of three: what it costs, not what the neighbours of this machine do.
+      const took: number[] = []
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now()
+        const r = await w.call(who, 'GET', '/v1/brains/huge/pulse')
+        took.push(performance.now() - t0)
+        assert.equal(total(r.body as unknown as Pulse), n)
+      }
+      assert.ok(Math.min(...took) < 1_000, `${took.map(Math.round).join(', ')} ms`)
+    }
+  })
+
   it('refuses a stretch it cannot draw, and a brain one is not in', async () => {
     for (const q of [
       'since=yesterday',
