@@ -657,6 +657,96 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
     })
   })
 
+  describe('A7: nothing of a purged proposal stays waiting', () => {
+    let boss: string
+    const purge = (id: string) =>
+      w.callWeb(boss, 'POST', `/v1/proposals/${id}/purge`, { reason: 'Personal data.' })
+    const half = async () => {
+      const [a, b] = [fresh(), fresh()]
+      await propose(cole.key, [create(a)])
+      await w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/protection/${a}`, { protected: true })
+      const r = await propose(cole.key, [edit(a, 1, 'It names Freedonix.'), create(b)])
+      const { id, status } = r.proposal as { id: string; status: string }
+      assert.equal(status, 'partially_applied')
+      return { id, a, b, change: String(r.undo) }
+    }
+    const read = async (id: string) => {
+      const r = await get(`/v1/proposals/${id}`)
+      return [
+        (r.proposal as { status: string }).status,
+        ...(r.ops as Array<{ status: string }>).map((o) => o.status),
+      ]
+    }
+    const approve = async (id: string) => {
+      const { fingerprint } = (await w.callWeb(coraWeb, 'GET', `/v1/proposals/${id}/review`)).body
+      return w.callWeb(coraWeb, 'POST', `/v1/proposals/${id}/approve`, { fingerprint })
+    }
+    before(async () => {
+      boss = await w.web((await w.person('Bruna', { isAdmin: true })).id)
+    })
+
+    it('applied in part: what waited is discarded and cannot be approved; what applied keeps its history', async () => {
+      const { id, a, b, change } = await half()
+      const was = (await stats()).stats.pendingProposals
+      const waiting = async () =>
+        ((await get('/v1/brains/ok/proposals?status=partially_applied&limit=100')).items as Json[]).some(
+          (p) => p.id === id,
+        )
+      assert.equal(await waiting(), true)
+      const r = await purge(id)
+      assert.equal(r.status, 200, r.text)
+      assert.deepEqual(await read(id), ['applied', 'undone', 'applied'])
+      assert.equal(await waiting(), false)
+      assert.equal((await stats()).stats.pendingProposals, was - 1)
+      const no = await approve(id)
+      assert.deepEqual([no.status, no.body.error?.code], [409, 'already_decided'])
+      const rows = await w.db.query(
+        'SELECT address, revision FROM pages WHERE address = ANY($1) ORDER BY address',
+        [[a, b]],
+      )
+      assert.ok(rows.every((x) => x.revision === 1))
+      // The change it made is still there, and still undone.
+      assert.equal(((await get(`/v1/wiki/changes/${change}`)).change as Change).state, 'accepted')
+      const undo = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${change}/undo`, {})
+      assert.equal(undo.status, 200, undo.text)
+      assert.deepEqual(await read(id), ['applied', 'undone', 'undone'])
+    })
+
+    it('all of it waiting: withdrawn, and none of its parts waits', async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a)])
+      await w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/protection/${a}`, { protected: true })
+      const { id } = (await propose(cole.key, [edit(a, 1, 'It names Freedonix.')])).proposal as { id: string }
+      assert.equal((await purge(id)).status, 200)
+      assert.deepEqual(await read(id), ['withdrawn', 'undone'])
+      assert.equal((await approve(id)).status, 409)
+    })
+
+    it('a purged one still reads: decided in part, and sent again with its request key', async () => {
+      const [a, b] = [fresh(), fresh()]
+      const body = {
+        title: 'Again',
+        requestKey: `purged-${a}`,
+        ops: [create(a, { links: [{ kind: 'related', to: b }] }), create(b)],
+      }
+      const send = () => w.call(cole.key, 'POST', '/v1/brains/ok/proposals', body)
+      const { id } = (await send()).body.proposal as { id: string }
+      await w.db.query("UPDATE proposals SET status = 'partially_approved' WHERE id = $1", [id])
+      assert.equal((await purge(id)).status, 200)
+      assert.deepEqual(await read(id), ['partially_approved', 'applied', 'applied'])
+      const again = await send()
+      assert.equal(again.status, 201, again.text)
+      assert.deepEqual(again.body.warnings, [])
+    })
+
+    it('one an older version purged, and left waiting, is finished by purging it again', async () => {
+      const { id } = await half()
+      await w.db.query("UPDATE proposals SET title = '[purged]', purged_at = now() WHERE id = $1", [id])
+      assert.equal((await purge(id)).status, 200)
+      assert.deepEqual(await read(id), ['applied', 'undone', 'applied'])
+    })
+  })
+
   describe('D8: no wiki makes every change wait', () => {
     const path = '/v1/brains/ok/wiki/settings'
     it('the setting reads «auto»; asking for the old one is refused, and says what to do instead', async () => {

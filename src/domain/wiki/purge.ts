@@ -695,7 +695,6 @@ export async function purgeProposal(
     if (!row.purged_at) {
       await db.query(
         `UPDATE proposals SET title = '[purged]', reason = '', comment = NULL, agent = NULL, last_error = NULL,
-                status = CASE WHEN status = 'pending' THEN 'withdrawn' ELSE status END,
                 purged_by = $2, purged_at = $3, purged_reason = $4
           WHERE id = $1`,
         [id, ctx.who.accountId, now, why],
@@ -706,6 +705,17 @@ export async function purgeProposal(
         [id],
       )
     }
+    // Nothing of it waits any more: its words are gone, so nobody can decide on them (spec rsc-brain-trust-valid-keys, A7).
+    // One applied in part ends as applied, as when an undo leaves nothing of it waiting (undo.ts); what applied stays.
+    await db.query(
+      "UPDATE proposal_ops SET status = 'undone' WHERE proposal_id = $1 AND status = 'pending'",
+      [id],
+    )
+    await db.query(
+      `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+        WHERE id = $1 AND status IN ('pending', 'partially_applied')`,
+      [id],
+    )
     const changes = await changesOfProposal(db, id)
     const log = await logOfProposal(db, id, changes)
     // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words, less

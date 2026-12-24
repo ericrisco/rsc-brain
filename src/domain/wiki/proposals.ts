@@ -330,6 +330,8 @@ export async function warningsOf(
   skip: Set<number> = new Set(),
 ): Promise<Warning[]> {
   const out: Warning[] = []
+  // A purged proposal keeps of each part what it did and where, and nothing to look at.
+  if (ops.some((o) => 'purged' in o)) return out
   const known = await knownAddresses(db, brainId, ops)
   const born = bornIn(ops)
   const titles = await db.query(

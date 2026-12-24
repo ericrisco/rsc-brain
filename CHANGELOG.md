@@ -17,6 +17,8 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
   there, waits for a person.
 - **A key no longer undoes a page a person corrected**, nor writes over later changes to a protected page. A curator does it
   in the web.
+- **A purged proposal leaves nothing waiting.** One applied in part kept its emptied parts in «To review», where they could be
+  approved. Now they are discarded, and what had applied keeps its history. If you purged one before, purge it again.
 - **Pages no longer say «Unreviewed» or «Reviewed by an agent»**, and the wiki, the graph and the search lose those filters
   and marks. Search no longer puts a page lower because nobody had looked at it.
 - **Undo is in the log of the wiki.** Each line a curator can undo has «Undo». It opens the change, with every part before
