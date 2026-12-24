@@ -65,6 +65,21 @@ test.describe('a brain at work', () => {
     await expect(numbers).toContainText('37')
     // No first steps once the brain works.
     await expect(page.getByRole('region', { name: 'First steps' })).toHaveCount(0)
+    // The charts: each says what it draws, reads point by point, and turns into a table.
+    const use = page.getByRole('region', { name: 'Use', exact: true })
+    await expect(use.getByRole('region', { name: /queries in the last 7 days/ })).toBeVisible()
+    await use.getByRole('button', { name: 'Use: as a table' }).click()
+    await expect(use.getByRole('row')).toHaveCount(8)
+    await expect(page.getByRole('region', { name: 'Who uses it' }).getByRole('listitem')).toHaveCount(3)
+    const map = page.getByRole('list', { name: 'Map of the wiki' })
+    await expect(map.getByRole('link', { name: /^Audience ?: 120 pages, 100% up to date$/ })).toHaveAttribute(
+      'href',
+      '/b/growth/pages/audience',
+    )
+    await expect(map.getByRole('link', { name: /^product ?:/ })).toHaveAttribute(
+      'href',
+      '/b/growth/wiki?area=product',
+    )
     const today = page.getByRole('region', { name: "Today's sessions" })
     await expect(today.getByRole('listitem')).toHaveCount(3)
     await expect(today).toContainText('Review the intros of October')
@@ -84,6 +99,37 @@ test.describe('a brain at work', () => {
     const health = page.getByRole('region', { name: 'Health' })
     await expect(health).toContainText('3 broken links')
     await expect(health).toContainText('4 orphan pages')
+    await expect(health.getByRole('link', { name: /broken links/ })).toHaveAttribute(
+      'href',
+      '/b/growth/health#health-broken',
+    )
+  })
+
+  test('the arrow keys read the use point by point, and the period goes in the address', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/b/growth')
+    const chart = page.getByRole('region', { name: /queries in the last 7 days/ })
+    await chart.focus()
+    await page.keyboard.press('End')
+    await expect(
+      page.getByRole('status').filter({ hasText: /^Thu,? 29 Oct: \d+ reads, \d+ searches/ }),
+    ).toHaveCount(1)
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.getByRole('status').filter({ hasText: /^Wed,? 28 Oct:/ })).toHaveCount(1)
+    await page.getByRole('button', { name: '30 days' }).click()
+    await expect(page).toHaveURL(/\?days=30$/)
+    await expect(page.getByRole('region', { name: /queries in the last 30 days/ })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
+    // Over a column, its numbers.
+    const box = await page.getByRole('region', { name: /queries in the last 30 days/ }).boundingBox()
+    if (!box) throw new Error('no chart')
+    await page.mouse.move(box.x + box.width - 20, box.y + 80)
+    await expect(page.locator('.chart-tip')).toContainText('Reads')
   })
 
   test('a quiet day and a healthy wiki say so', async ({ page, context, baseURL }) => {
@@ -91,9 +137,8 @@ test.describe('a brain at work', () => {
     await page.goto('/b/legal-archive')
     await expect(page.getByRole('heading', { level: 1, name: 'Legal archive' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Health' })).toContainText('Nothing to fix')
-    await expect(page.getByRole('region', { name: 'Proposals waiting for approval' })).toContainText(
-      'No proposal waits for approval',
-    )
+    // What is empty takes no room.
+    await expect(page.getByRole('region', { name: 'Proposals waiting for approval' })).toHaveCount(0)
   })
 
   test('at 320 px nothing scrolls sideways', async ({ page, context, baseURL }) => {

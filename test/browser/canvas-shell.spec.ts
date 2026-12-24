@@ -226,9 +226,9 @@ for (const state of ['folded', 'open'] as const) {
   })
 }
 
-// B9: the overview of a brain is read at a glance on a wide screen: its figures in one row of tiles, and
-// today's sessions, what waits for review and the health side by side.
-test('at 1920×1080 the overview shows its figures in one row and its three parts side by side', async ({
+// B9, as the charts have it (spec overview-charts): on a wide screen its figures are one row, what waits for a person
+// first, and under them the use with the state of the pages beside it, then the map with who uses it and the health.
+test('at 1920×1080 the overview shows its figures in one row and its charts side by side', async ({
   page,
   context,
   baseURL,
@@ -236,22 +236,28 @@ test('at 1920×1080 the overview shows its figures in one row and its three part
   await scenario(context, baseURL as string, 'signed-in')
   await page.setViewportSize(WIDE)
   await page.goto('/b/growth')
-  const parts = ["Today's sessions", 'Proposals waiting for approval', 'Health'].map((name) =>
-    page.getByRole('region', { name, exact: true }),
-  )
-  for (const p of parts) await expect(p).toBeVisible()
-  const boxes = await Promise.all(parts.map((p) => p.boundingBox()))
-  const [today, waiting, health] = boxes.map((b) => b ?? { x: 0, y: 0, width: 0, height: 0 })
-  expect(Math.abs((waiting?.y ?? 0) - (today?.y ?? 0)), 'waiting beside today').toBeLessThanOrEqual(2)
-  expect(Math.abs((health?.y ?? 0) - (today?.y ?? 0)), 'health beside today').toBeLessThanOrEqual(2)
-  expect(today?.x ?? 0).toBeLessThan(waiting?.x ?? 0)
-  expect(waiting?.x ?? 0).toBeLessThan(health?.x ?? 0)
+  const at = async (name: string) => {
+    const part = page.getByRole('region', { name, exact: true })
+    await expect(part).toBeVisible()
+    return (await part.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }
+  }
+  for (const [left, right] of [
+    ['Use', 'State of the pages'],
+    ['Map of the wiki', 'Who uses it'],
+    ['Most read', 'Growth of the wiki'],
+    ["Today's sessions", 'Proposals waiting for approval'],
+  ] as const) {
+    const [l, r] = [await at(left), await at(right)]
+    expect(Math.abs(l.y - r.y), `${right} beside ${left}`).toBeLessThanOrEqual(2)
+    expect(l.x + l.width).toBeLessThan(r.x)
+  }
   const tiles = page.getByRole('region', { name: 'In numbers' }).getByRole('listitem')
-  await expect(tiles).toHaveCount(6)
+  await expect(tiles).toHaveCount(8)
+  await expect(tiles.first()).toContainText('proposals waiting for approval')
   const tops = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
   expect(new Set(tops).size, 'one row of figures').toBe(1)
   const widths = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
-  expect(Math.min(...widths), 'the tiles share the width').toBeGreaterThan(250)
+  expect(Math.min(...widths), 'the tiles share the width').toBeGreaterThan(175)
 })
 
 // Review R2: on a tablet the open rail covers the screen, so it is open for the moment only: never brought

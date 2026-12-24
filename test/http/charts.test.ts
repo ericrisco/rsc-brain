@@ -44,8 +44,7 @@ describe('the charts of the overview', { skip: skipPg }, () => {
       "INSERT INTO page_links (brain_id, from_page, to_page, kind) VALUES ($1, 'p2', 'p1', 'part-of'), ($1, 'p3', 'p1', 'part-of')",
       [brain],
     )
-    // Now is 2026-10-29T10:00Z. At 22:30Z of the 28th it is already the 29th in Madrid until the 25th of October… and
-    // 23:30 of the 28th after it: the clocks changed on the 25th.
+    // Now is 2026-10-29T10:00Z. 23:30 UTC of the 28th is already the 29th in Madrid.
     await track(eric.id, '2026-10-29T09:30:00Z', 'read', ['p1'])
     await track(eric.id, '2026-10-28T23:30:00Z', 'read', ['p1'])
     await track(eric.id, '2026-10-28T12:00:00Z', 'search', ['p2'])
