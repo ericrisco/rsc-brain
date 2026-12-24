@@ -26,6 +26,7 @@ import { obj } from '../input.ts'
 import { retryAfter } from '../maintenance.ts'
 import { type PublicReq, publicRoute, type Reply, type Route } from '../router.ts'
 import { cookie } from './auth.ts'
+import { DOOR_PICTURE } from './oauth-picture.ts'
 import { type PageLocale, pageLocale, pageMessage, pageWords } from './oauth-text.ts'
 
 const PAGE_HEADERS = {
@@ -55,8 +56,8 @@ const sameText = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-// The look of the web, drawn by the server without JavaScript: the frame's tinted ground, the form on a white
-// sheet with a hairline edge and 16px corners, IBM Plex served by this installation (/fonts, the same files as
+// The look of the web's doors, drawn by the server without JavaScript: the brain at the left, here a still drawing
+// (these pages give permissions, so they run no script and their policy allows none), the form at the right, IBM Plex served by this installation (/fonts, the same files as
 // the web's), sentence case, the one main action near black. With no script there is no choice to read, so the
 // page follows the system: light, dark, or high contrast when it asks for more contrast.
 const FONTS = [
@@ -66,27 +67,29 @@ const FONTS = [
   ['IBM Plex Mono', 400, 'ibm-plex-mono-latin1-400'],
 ] as const
 const LIGHT =
-  '--ground:#f9fbfc;--surface:#ffffff;--raised:#f4f6f8;--border:#e8eaec;--rule:#f0f1f2;--control:#878a8e;--text:#131416;--muted:#5d5f60;--focus:#1b6c80;--negative:#c4242a;--warn-bg:#fffbeb;--warn-ink:#92400e;--primary:#131416;--primary-ink:#ffffff;--focus-w:2px'
+  '--ground:#f9fbfc;--surface:#ffffff;--raised:#f4f6f8;--border:#e8eaec;--rule:#f0f1f2;--control:#878a8e;--text:#131416;--muted:#5d5f60;--focus:#1b6c80;--accent:#1b6c80;--warm:#d08a0f;--negative:#c4242a;--warn-bg:#fffbeb;--warn-ink:#92400e;--primary:#131416;--primary-ink:#ffffff;--focus-w:2px'
 const DARK =
-  '--ground:#0f1011;--surface:#17181a;--raised:#1e2022;--border:#2a2c2f;--rule:#202224;--control:#6b6f75;--text:#f2f3f4;--muted:#a4a7ab;--focus:#5fb3c7;--negative:#f0787c;--warn-bg:#36260f;--warn-ink:#f3cd94;--primary:#f2f3f4;--primary-ink:#131416'
+  '--ground:#0a0b0c;--surface:#1a1b1d;--raised:#1e2022;--border:#2a2c2f;--rule:#202224;--control:#6b6f75;--text:#f2f3f4;--muted:#a4a7ab;--focus:#5fb3c7;--accent:#5fb3c7;--warm:#f0a030;--negative:#f0787c;--warn-bg:#36260f;--warn-ink:#f3cd94;--primary:#f2f3f4;--primary-ink:#131416'
 const CONTRAST =
-  '--ground:#ffffff;--surface:#ffffff;--raised:#f2f2f2;--border:#595959;--rule:#767676;--control:#595959;--text:#000000;--muted:#3d3d3d;--focus:#000000;--negative:#a3161b;--warn-bg:#fff6dd;--warn-ink:#4d2203;--primary:#000000;--primary-ink:#ffffff;--focus-w:3px'
+  '--ground:#ffffff;--surface:#ffffff;--raised:#f2f2f2;--border:#595959;--rule:#767676;--control:#595959;--text:#000000;--muted:#3d3d3d;--focus:#000000;--accent:#000000;--warm:#8c2f00;--negative:#a3161b;--warn-bg:#fff6dd;--warn-ink:#4d2203;--primary:#000000;--primary-ink:#ffffff;--focus-w:3px'
 export const PAGE_STYLE = `${FONTS.map(([family, weight, file]) => `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${file}.woff2") format("woff2")}`).join('\n')}
 :root{color-scheme:light;${LIGHT}}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;${DARK}}}
-@media (prefers-contrast:more){:root{color-scheme:light;${CONTRAST}}.card,fieldset,.warn{border-color:var(--border)}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;background:var(--ground);color:var(--text);font:14px/20px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
-main{width:100%;max-width:30rem;margin:0 auto;padding:32px 16px}.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:32px}
-h1{font:600 22px/28px "IBM Plex Sans",system-ui,sans-serif;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted);font-size:12px;line-height:16px}
-label{display:block;margin:16px 0 8px;font-weight:500;font-size:14px}input[type=email],input[type=password],input[type=text]{width:100%;height:32px;padding:0 10px;border:1px solid var(--control);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
-fieldset{border:0;border-top:1px solid var(--rule);margin:16px 0;padding:12px 0 0}legend{font-weight:500;font-size:14px;color:var(--text);padding:0 8px 0 0}
-.opt{display:flex;gap:8px;align-items:baseline;margin:6px 0;font-weight:400;font-size:14px}.warn{background:var(--warn-bg);color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn-ink) 35%,var(--warn-bg));border-radius:8px;padding:10px 12px;font-size:13px;margin:12px 0}
+@media (prefers-contrast:more){:root{color-scheme:light;${CONTRAST}}fieldset,.warn{border-color:var(--border)}.stage{border-right:1px solid var(--border)}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) clamp(420px,40vw,600px);background:var(--surface);color:var(--text);font:16px/24px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+.stage{position:sticky;top:0;height:100vh;overflow:hidden;background:color-mix(in srgb,var(--accent) 7%,var(--ground))}.stage svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}.stage .cold{stroke:var(--accent)}.stage .warm{stroke:var(--warm)}.stage p{position:absolute;margin:0;left:32px}.stage .name{top:32px;font-weight:600;font-size:18px}.stage .words{bottom:32px;max-width:22ch;font:500 24px/32px "IBM Plex Sans",system-ui,sans-serif;text-wrap:balance}
+main{display:grid;align-content:center;justify-items:center;padding:48px 32px}.card{width:100%;max-width:440px}
+@media (max-width:899px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(132px,24vh,260px) minmax(0,1fr)}.stage{position:relative;height:auto}.stage .words{display:none}.stage p{left:20px}.stage .name{top:16px}.stage svg{top:28px;height:calc(100% - 32px)}main{align-content:start;padding:24px 20px}}
+h1{font:600 26px/34px "IBM Plex Sans",system-ui,sans-serif;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted);font-size:14px;line-height:20px}
+label{display:block;margin:16px 0 8px;font-weight:500}input[type=email],input[type=password],input[type=text]{width:100%;height:48px;padding:0 12px;border:1px solid var(--control);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+fieldset{border:0;border-top:1px solid var(--rule);margin:16px 0;padding:12px 0 0}legend{font-weight:500;color:var(--text);padding:0 8px 0 0}
+.opt{display:flex;gap:8px;align-items:baseline;margin:8px 0;font-weight:400}.warn{background:var(--warn-bg);color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn-ink) 35%,var(--warn-bg));border-radius:8px;padding:10px 12px;margin:12px 0}
 .domain{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-weight:400}.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:16px;height:16px;margin:2px 0 0;border:1px solid var(--control);background:var(--surface);color:inherit}input[type=checkbox]{border-radius:4px}input[type=radio]{border-radius:50%}input[type=checkbox]:checked,input[type=radio]:checked{background:var(--text);border-color:var(--text)}input[type=checkbox]:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--surface);border-width:0 2px 2px 0;transform:rotate(45deg)}input[type=radio]:checked{box-shadow:inset 0 0 0 3px var(--surface)}
-button{min-height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--control);font:inherit;font-weight:500;cursor:pointer;background:var(--surface);color:inherit}
+button{flex:1 1 auto;min-height:48px;padding:0 16px;border-radius:6px;border:1px solid var(--control);font:inherit;font-weight:500;cursor:pointer;background:var(--surface);color:inherit}
 button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:var(--focus-w,2px) solid var(--focus);outline-offset:2px}
-a{color:inherit;text-underline-offset:3px}strong,b{font-weight:600}.error{color:var(--negative);font-weight:500}.error::before{content:"! ";font-weight:600}.foot{text-align:center;margin-top:16px}
-@media (forced-colors:active){.card,button,input{border-color:CanvasText}input[type=checkbox]:checked,input[type=radio]:checked{background:Highlight;border-color:Highlight}input[type=checkbox]:checked::after{border-color:HighlightText}input[type=radio]:checked{box-shadow:inset 0 0 0 3px Canvas}}`
+a{color:inherit;text-underline-offset:3px}strong,b{font-weight:600}.error{color:var(--negative);font-weight:500}.error::before{content:"! ";font-weight:600}
+@media (forced-colors:active){button,input{border-color:CanvasText}input[type=checkbox]:checked,input[type=radio]:checked{background:Highlight;border-color:Highlight}input[type=checkbox]:checked::after{border-color:HighlightText}input[type=radio]:checked{box-shadow:inset 0 0 0 3px Canvas}}`
 
 // The installation's name on these pages (they are drawn without the web's script, so the server says it). Read
 // once per request that draws a page; the default until an administrator names it. A read that fails keeps the
@@ -110,7 +113,7 @@ function page(
 ): Reply {
   const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${esc(installation)}</title><style>
-${PAGE_STYLE}</style></head><body><main><div class="card">${body}</div><p class="muted foot">${esc(installation)}</p></main></body></html>`
+${PAGE_STYLE}</style></head><body><div class="stage"><p class="name">${esc(installation)}</p>${DOOR_PICTURE}<p class="words">${esc(pageWords(lang).doorWords)}</p></div><main><div class="card">${body}</div></main></body></html>`
   return { status, body: html, headers: { ...PAGE_HEADERS, ...headers } }
 }
 

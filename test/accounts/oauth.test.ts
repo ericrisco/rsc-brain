@@ -767,7 +767,7 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
       assert.match(String(page.headers.get('content-security-policy')), /font-src 'self'/)
       const html = page.text
       assert.match(html, /<title>[^<]* · Lumen &lt;Studio&gt;<\/title>/)
-      assert.match(html, /<p class="muted foot">Lumen &lt;Studio&gt;<\/p>/)
+      assert.match(html, /<p class="name">Lumen &lt;Studio&gt;<\/p>/)
       assert.match(html, /url\("\/fonts\/ibm-plex-sans-latin1-400\.woff2"\)/)
     } finally {
       await w.db.query("UPDATE installation SET name = '' WHERE id = 1")
