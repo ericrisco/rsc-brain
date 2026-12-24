@@ -435,7 +435,7 @@
     "Members": "Miembros",
     "People and service accounts in this brain. Readers read; contributors also write and propose; curators also approve and manage.": "Personas y cuentas de servicio de este cerebro. Los lectores leen; los colaboradores además escriben y proponen; los curadores además aprueban y gestionan.",
     "service account": "cuenta de servicio",
-    "Only curator": "Solo curador",
+    "Only curator": "Único curador",
     "A brain always keeps a curator. Make another member curator first.": "Un cerebro siempre tiene un curador. Haz curador antes a otro miembro.",
     "Save role": "Guardar rol",
     "Service accounts join as contributor or reader, never curator.": "Las cuentas de servicio se unen como colaborador o lector, nunca como curador.",
@@ -580,7 +580,7 @@
     "New service account": "Nueva cuenta de servicio",
     "What the program is, such as \"Nightly import\".": "Qué es el programa, por ejemplo «Importación nocturna».",
     "Brains it joins": "Cerebros a los que se une",
-    "As contributor (writes) or reader. You can change this later in each brain’s settings.": "Como colaborador (escribe) o lector. Puedes cambiarlo más tarde en los ajustes de cada cerebro.",
+    "As contributor (writes) or reader. You can change this later in the Members section of each brain.": "Como colaborador (escribe) o lector. Puedes cambiarlo más tarde en la sección Miembros de cada cerebro.",
     "Create service account": "Crear cuenta de servicio",
     "Give it a name of 1 to 80 characters.": "Dale un nombre de 1 a 80 caracteres.",
     "Shown only now: put it in the program’s secret settings. Nobody can see it again.": "Solo se muestra ahora: ponla en los ajustes secretos del programa. Nadie podrá volver a verla.",
@@ -1827,7 +1827,6 @@
     "How long entries last without use": "Cuánto duran las entradas sin uso",
     "After this many days an entry leaves search and the context agents get. It is not deleted: search can still ask for it. A pinned entry, or one a current page cites, stays.": "Pasados estos días, una entrada sale de la búsqueda y del contexto de los agentes. No se borra: la búsqueda aún puede pedirla. Una entrada fijada, o citada por una página vigente, se queda.",
     "never": "nunca",
-    "Whole days from 1 to 3650, or leave empty for never.": "Días enteros de 1 a 3650, o vacío para nunca.",
     "Write whole days from 1 to 3650, or leave it empty for never.": "Escribe días enteros de 1 a 3650, o déjalo vacío para nunca.",
     "Applied": "Aplicada",
     "Partly applied": "Aplicada en parte",
@@ -1891,7 +1890,31 @@
     "steps": "pasos",
     "summaries": "resúmenes",
     "notes": "notas",
-    "default: never": "por defecto: nunca",
+    "Default: never": "Por defecto: nunca",
+    "Back to never": "Volver a nunca",
+    "Never expires": "Nunca caduca",
+    "No changes to save.": "No hay cambios que guardar.",
+    "Discard": "Descartar",
+    "Changes discarded.": "Cambios descartados.",
+    "Steps": "Pasos",
+    "Attempts": "Intentos",
+    "Summaries": "Resúmenes",
+    "Notes": "Notas",
+    "Learnings": "Aprendizajes",
+    "Preferences": "Preferencias",
+    "Corrections": "Correcciones",
+    "What was decided, and why": "Lo que se decidió y por qué",
+    "What helps next time": "Lo que sirve para otra vez",
+    "What was tried, and how it went": "Lo que se probó y cómo salió",
+    "What a person put right": "Lo que corrigió una persona",
+    "How someone likes things done": "Cómo quiere alguien las cosas",
+    "What is known for certain": "Lo que se sabe seguro",
+    "What an agent does as it goes": "Lo que un agente va haciendo",
+    "How a session ended": "Cómo terminó una sesión",
+    "Anything else worth keeping": "Cualquier otro apunte",
+    "Who is here": "Quién está",
+    "Go to the members of this brain": "Ir a los miembros de este cerebro",
+    "\"Members\" in the side bar": "«Miembros» en la barra lateral",
     "applied": "aplicada",
     "partly applied": "aplicada en parte",
     "came back": "ha vuelto",
@@ -2973,8 +2996,8 @@
       "args": ["brain"],
       "entries": [
         {
-          "from": "How ⟦a0⟧ works: who is in it, what agents find it by and read first.",
-          "to": "Cómo funciona ⟦a0⟧: quién está, por qué lo encuentran los agentes y qué leen primero."
+          "from": "How ⟦a0⟧ works: how agents find it, what they read first and how long its memory lasts.",
+          "to": "Cómo funciona ⟦a0⟧: cómo lo encuentran los agentes, qué leen primero y cuánto dura su memoria."
         }
       ]
     },
@@ -3522,16 +3545,16 @@
       "args": ["slugs"],
       "entries": [
         {
-          "from": "⟦a0_0⟧ has no active curator now: name one in its settings.",
-          "to": "⟦a0_0⟧ se ha quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧ has no active curator now: name one in its Members section.",
+          "to": "⟦a0_0⟧ se ha quedado sin curador activo: nombra uno en su sección Miembros."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: name one in their settings.",
-          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: name one in their Members section.",
+          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: nombra uno en su sección Miembros."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: name one in their settings.",
-          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: name one in their Members section.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: nombra uno en su sección Miembros."
         }
       ]
     },
@@ -6838,8 +6861,52 @@
       "args": ["d"],
       "entries": [
         {
-          "from": "default: ⟦a0⟧",
-          "to": "por defecto: ⟦a0⟧"
+          "from": "Default: ⟦a0⟧",
+          "to": "Por defecto: ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.lifetimeUnit": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "day",
+          "to": "día"
+        },
+        {
+          "from": "days",
+          "to": "días"
+        }
+      ]
+    },
+    "settings.lifetimeBackTo": {
+      "args": ["d"],
+      "entries": [
+        {
+          "from": "Back to ⟦a0⟧",
+          "to": "Volver a ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.lifetimeNeverOf": {
+      "args": ["type"],
+      "entries": [
+        {
+          "from": "Never expires: ⟦a0⟧",
+          "to": "Nunca caduca: ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.membersCannot": {
+      "args": ["brain", "curators"],
+      "entries": [
+        {
+          "from": "Only curators of ⟦a0⟧ (⟦a1⟧) can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ (⟦a1⟧) pueden cambiar quién está."
+        },
+        {
+          "from": "Only curators of ⟦a0⟧ can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ pueden cambiar quién está."
         }
       ]
     },

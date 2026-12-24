@@ -65,6 +65,8 @@ export function Keyboard({
         route(`/b/${encodeURIComponent(brain)}/wiki/log`)
       } else if (id === 'go-journal' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/journal`)
+      } else if (id === 'go-members' && signedIn && brain) {
+        route(`/b/${encodeURIComponent(brain)}/members`)
       } else if (id === 'go-proposals' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/proposals`)
       } else if ((id === 'approve' || id === 'return') && signedIn) {

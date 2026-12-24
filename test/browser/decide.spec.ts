@@ -1,6 +1,6 @@
 // Deciding, and getting around, with real sizes (spec web-decidir-brain-factory, B1 to B13): a change of fifty parts in
 // less than six screens, with its index, what was looked at and the decision always at hand; hundreds of changes kept at
-// once after saying what it means; a wiki of thousands of pages by its areas; seven entries in the side bar; a session by
+// once after saying what it means; a wiki of thousands of pages by its areas; eight entries in the side bar; a session by
 // what it did. Axe on each, dark, and a phone of 390 and 320 px.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
@@ -377,7 +377,7 @@ test('B2: a wiki of thousands of pages opens by its areas with one question, and
   await expect(page.getByLabel('Filter by words')).toHaveValue('')
 })
 
-test('B4 and B5: seven entries, one count of all that waits, and the rest as tabs of its place', async ({
+test('B4 and B5: eight entries, one count of all that waits, and the rest as tabs of its place', async ({
   page,
   context,
   baseURL,
@@ -387,7 +387,8 @@ test('B4 and B5: seven entries, one count of all that waits, and the rest as tab
   await expect(page.locator('.rail .to-review')).toContainText('5')
   await page.goto('/b/growth')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  await expect(nav.locator('.rail-group a')).toHaveCount(7)
+  // Seven until Members came out of the settings (spec rsc-brain-members-and-days).
+  await expect(nav.locator('.rail-group a')).toHaveCount(8)
   await nav.getByRole('link', { name: /To review/ }).click()
   await expect(page).toHaveURL(/\/proposals$/)
   const tabs = page.getByRole('navigation', { name: 'To review' })

@@ -24,6 +24,7 @@ import { JournalEntry } from './screens/journal/Entry.tsx'
 import { JournalConflicts, JournalForgotten, JournalToReview } from './screens/journal/Lists.tsx'
 import { JournalSession } from './screens/journal/Session.tsx'
 import { JournalSessions } from './screens/journal/Sessions.tsx'
+import { MembersScreen } from './screens/Members.tsx'
 import { MemoryHealthScreen } from './screens/MemoryHealth.tsx'
 import { NotFound } from './screens/NotFound.tsx'
 import { People } from './screens/People.tsx'
@@ -146,8 +147,14 @@ function HealthPage({ slug }: { slug?: string }) {
 function MemoryPage({ slug }: { slug?: string }) {
   return <MemoryHealthScreen key={slug} slug={slug ?? ''} />
 }
-function SettingsPage({ slug }: { slug?: string }) {
-  return <BrainSettings key={slug} slug={slug ?? ''} tab="members" />
+function MembersPage({ slug }: { slug?: string }) {
+  return <MembersScreen key={slug} slug={slug ?? ''} />
+}
+// Who is in the brain was a tab of the settings: its address there leads to its section.
+function OldMembersPage({ slug }: { slug?: string }) {
+  const { route } = useLocation()
+  useEffect(() => route(`/b/${encodeURIComponent(slug ?? '')}/members`, true), [])
+  return null
 }
 function SettingsAgentsPage({ slug }: { slug?: string }) {
   return <BrainSettings key={slug} slug={slug ?? ''} tab="agents" />
@@ -243,7 +250,9 @@ function SignedIn() {
           <Route path="/b/:slug/activity" component={ActivityPage} />
           <Route path="/b/:slug/health" component={HealthPage} />
           <Route path="/b/:slug/memory" component={MemoryPage} />
-          <Route path="/b/:slug/settings" component={SettingsPage} />
+          <Route path="/b/:slug/members" component={MembersPage} />
+          <Route path="/b/:slug/settings" component={SettingsAgentsPage} />
+          <Route path="/b/:slug/settings/members" component={OldMembersPage} />
           <Route path="/b/:slug/settings/agents" component={SettingsAgentsPage} />
           <Route path="/b/:slug/settings/memory" component={SettingsMemoryPage} />
           <Route path="/b/:slug/settings/health" component={SettingsHealthPage} />
