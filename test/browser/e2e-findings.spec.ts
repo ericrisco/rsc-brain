@@ -334,5 +334,6 @@ test('setup: the installation key stays on screen until it is confirmed as saved
   // Once saved, the person goes on.
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+  await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page).toHaveURL(/\/$/)
 })

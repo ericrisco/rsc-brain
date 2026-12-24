@@ -160,6 +160,8 @@ type Life = { entries: number; agent: boolean; imported?: boolean }
 type Scen = {
   id: string
   setupDone: boolean
+  // Nobody decided about search by meaning yet: the installation is new.
+  undecided: boolean
   // Companion mode (F1-PR11): installed by rsc-factory, which sets it up; the setup of the web waits.
   companion?: boolean
   // The installation key of the wizard's last step: ready right after the setup, given once (B7 PR30).
@@ -503,6 +505,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     id,
     setupDone: preset !== 'fresh' && preset !== 'insecure',
     insecure: preset === 'insecure',
+    undecided: preset === 'fresh' || preset === 'insecure',
     mail: true,
     name: preset === 'fresh' || preset === 'insecure' ? '' : 'rsc-brain',
     // Never the address the browser is on: the web must show the installation's own.

@@ -29,9 +29,10 @@ import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { Newborn } from '../ui/Portrait.tsx'
-import { viewState } from '../ui/state.ts'
+import { viewState, writeBlocked } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
 import { Told } from '../ui/Told.tsx'
+import { type Meaning, meaningResource } from './admin/Meaning.tsx'
 import { Brains, Greeting } from './home/Brains.tsx'
 
 export type Stats = {
@@ -171,6 +172,49 @@ function NotInAny({ who }: { who: Me }) {
         {T.shell.signOut}
       </Button>
       {failed ? <p role="alert">{T.shell.signOutFailed}</p> : null}
+    </section>
+  )
+}
+
+// Shown to an administrator until somebody decides about search by meaning: the installations made before the setup asked for
+// it, and those that rsc-factory set up (spec learning-memory D4). It never goes on by itself.
+function MeaningPanel() {
+  const r = meaningResource()
+  const [pending, setPending] = useState(false)
+  const m = r.data.value
+  if (!m || m.enabled || m.decided !== false) return null
+  const later = async () => {
+    if (pending) return
+    setPending(true)
+    try {
+      // Another administrator may have turned it on since this was loaded: then this is no answer, and must not turn it off.
+      const now = await api.call<Meaning>('meaning')
+      r.data.value = now.decided === false ? await api.call<Meaning>('meaningOff') : now
+    } catch {
+      // Still not decided: the panel stays, and says so by being there.
+    }
+    setPending(false)
+  }
+  return (
+    <section class="callout" aria-label={T.home.meaningTitle}>
+      <div>
+        <h2>{T.home.meaningTitle}</h2>
+        <p class="muted">{T.home.meaningLead}</p>
+      </div>
+      <div class="actions">
+        <a class="button" href="/admin/meaning">
+          {T.home.meaningOpen}
+        </a>
+        <Button
+          kind="quiet"
+          pending={pending}
+          pendingLabel={T.states.pending}
+          blocked={writeBlocked({ online: online.value, pending: false })}
+          onClick={() => void later()}
+        >
+          {T.setup.meaning.later}
+        </Button>
+      </div>
     </section>
   )
 }
@@ -328,6 +372,7 @@ export function Home() {
           {who?.account.isAdmin && !kept.inviteClosed ? (
             <InvitePanel onClose={() => save({ ...kept, inviteClosed: true })} />
           ) : null}
+          {who?.account.isAdmin ? <MeaningPanel /> : null}
         </>
       ) : null}
     </>

@@ -23,6 +23,8 @@ export type AdminScen = {
   // The sessions of the scenario: a restore ends them all.
   sessions: Set<string>
   brains: Array<{ slug: string }>
+  // Nobody decided about search by meaning yet: the installation is new.
+  undecided: boolean
   // The states forced on the scenario's screens.
   states: ReadonlyMap<string, string>
 }
@@ -66,6 +68,8 @@ type Fx = {
     done: number
     total: number
     offReason?: string | null
+    // Somebody decided about it. A new installation, or one made before the setup asked, has nobody who did.
+    decided?: boolean
   }
   openai: { last4: string } | null
   ollama: { url: string } | null
@@ -552,6 +556,7 @@ function meaningView(s: AdminScen) {
   const m = f.meaning
   return {
     enabled: m.enabled,
+    decided: m.enabled || (m.decided ?? !s.undecided),
     provider: m.provider,
     model:
       m.provider === 'openai'
@@ -887,6 +892,7 @@ export const ADMIN_OPS: Record<string, Op> = {
     run: admin(
       (c) => {
         fxOf(c.s).meaning.enabled = false
+        fxOf(c.s).meaning.decided = true
         fxOf(c.s).meaning.offReason = null
         audited(c, 'meaning.disable', '')
         return { status: 200, body: meaningView(c.s) }

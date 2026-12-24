@@ -529,8 +529,9 @@ test.describe('first-time setup: the step «Installation key»', () => {
     ).toBeFocused()
     await page.keyboard.press('Space')
     await go.click()
-    await expect(page).toHaveURL(/\/$/)
     await expect(page.locator('body')).not.toContainText(KEY)
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await expect(page).toHaveURL(/\/$/)
     // Shown once: the server says it was given.
     const again = await page.request.post('/v1/setup/key', {
       headers: { 'x-requested-with': 'rsc-brain-web' },
@@ -585,6 +586,7 @@ test.describe('first-time setup: the step «Installation key»', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expect(page.getByText('You can download the key later in Admin › Backups & system')).toBeVisible()
     await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+    await page.getByRole('button', { name: 'Not now' }).click()
     await expect(page).toHaveURL(/\/$/)
   })
 

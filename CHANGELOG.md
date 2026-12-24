@@ -4,7 +4,7 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
-## v0.17.0
+## v0.18.0
 
 - **People is a manager**: everyone you may manage in one list, in which brains and with which role, and the panel of each
   person to change it. A curator sees only the people of the brains they curate. Inviting happens there too, and open
@@ -32,6 +32,25 @@ forward.
   and connected apps go on working, and where to revoke them.
 - API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be
   sent again, and `canCreateBrains`, whether it gives that right.
+
+## v0.17.0
+
+A new installation asks whether search may find things by what they mean, and large wikis answer sooner.
+
+- **The setup asks about search by meaning.** It is a fourth step, after the installation key: you choose who reads the
+  texts, a paid service or a program of yours, and accept its warning by name. «Not now» leaves it off. Nothing leaves the
+  installation until you accept.
+- **Home asks an administrator once** when nobody has decided yet: installations made before this version, or without a
+  browser. «Not now» settles it for everyone. It never goes on by itself.
+- **The list of pages is much quicker in a large wiki.** It counted every link of the wiki to show those of a few pages.
+  With 77 000 pages, a list that took 12 seconds takes about one, with the same pages and the same numbers.
+- **A search with common words is quicker in a large brain.** How many texts have a very common word is kept for ten
+  minutes, in proportion to how many texts there are, and counted again when the brain grows or shrinks by more than one in
+  fifty. It only weighs the words: what is found is always read at that moment. With 77 000 pages, half the searches take
+  40 ms or less, where it was 62 ms on the same machine.
+- The warning of search by meaning is in Spanish too when the web is.
+- API: the settings of search by meaning (`GET /v1/admin/meaning`) say `decided`: whether somebody turned it on, or left it
+  off, once.
 
 ## v0.16.0
 

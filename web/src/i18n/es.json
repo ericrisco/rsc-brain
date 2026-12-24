@@ -2297,6 +2297,17 @@
     "Invite more": "Invitar a más",
     "Add more": "Añadir a más",
     "See and manage them in People": "Verlos y gestionarlos en Personas",
+    "Find things by what they mean": "Encuentra las cosas por lo que significan",
+    "With search by meaning, your agents find the page that says «travel budget» when they ask what the trip costs, also in another language. Another program has to read the texts for that.": "Con la búsqueda por significado, tus agentes encuentran la página que dice «presupuesto de viaje» cuando preguntan cuánto cuesta el viaje, también en otro idioma. Para eso, otro programa tiene que leer los textos.",
+    "Which program reads them": "Qué programa los lee",
+    "A paid service on the internet. It asks for a key of your account there.": "Un servicio de pago en internet. Pide una clave de tu cuenta allí.",
+    "A free program on a machine of yours. It asks for its address.": "Un programa gratuito en una máquina tuya. Pide su dirección.",
+    "Without it, search finds words only. You can turn it on or off later in Administration › Meaning search.": "Sin ella, la búsqueda solo encuentra palabras. Puedes activarla o desactivarla más tarde en Administración › Búsqueda por significado.",
+    "Not now": "Ahora no",
+    "Search can find things by what they mean": "La búsqueda puede encontrar las cosas por lo que significan",
+    "Today it finds words only. With search by meaning it also finds what says the same in other words, or in another language. It is off, and nothing leaves this installation until you accept it.": "Hoy solo encuentra palabras. Con la búsqueda por significado encuentra también lo que dice lo mismo con otras palabras o en otro idioma. Está desactivada, y nada sale de esta instalación hasta que lo aceptes.",
+    "See how to turn it on": "Ver cómo activarla",
+    "The text of entries and pages, and of what is searched for, will be sent to this provider to compute its meaning. What is sent cannot be taken back.": "El texto de las entradas y las páginas, y el de lo que se busca, se enviará a este proveedor para calcular su significado. Lo enviado no se puede recuperar.",
     "Without this, what its agent sends for a protected page waits for a curator. With it, that applies at once too. It also decides what waits in Proposals, and undoes changes to the wiki.": "Sin esto, lo que su agente envía a una página protegida espera a un curador. Con esto, también se aplica al momento. Además decide lo que espera en Propuestas y deshace cambios de la wiki.",
     "What waits for a curator: changes to a protected page, or against a person’s correction. A curator approves them, in full or in part, or returns them with a comment the agent learns from.": "Lo que espera a un curador: cambios en una página protegida o contra la corrección de una persona. Un curador los aprueba, enteros o en parte, o los devuelve con un comentario del que el agente aprende.",
     "As a contributor, your text is saved in the journal as a note of yours and the page applies at once.": "Como colaborador, tu texto se guarda en el diario como una nota tuya y la página se aplica al momento.",
@@ -9086,6 +9097,15 @@
         {
           "from": "Table of ⟦a0⟧",
           "to": "Tabla de ⟦a0⟧"
+        }
+      ]
+    },
+    "setup.meaning.alreadySet": {
+      "args": ["label"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is already set on this server.",
+          "to": "⟦a0⟧ ya está configurado en este servidor."
         }
       ]
     },

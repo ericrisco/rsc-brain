@@ -278,12 +278,12 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
   it('refused whole, a text counts as failed; refused in the middle and at its end, the rest of it goes', async () => {
     await brain('both')
     await page('both', 'whole', 'Manual', filler(60))
-    await failedTwice('whole')
+    await failedTwice('whole', 3)
     test.refuse = (t) => t.includes('cleaned')
     try {
       await assert.rejects(() => embedPending(w.db, { test }, w.now))
       const f = await w.db.one("SELECT attempts FROM meaning_failures WHERE target_id = 'pg_whole'")
-      assert.equal(f?.attempts, 3)
+      assert.equal(f?.attempts, 4)
       await w.db.query("UPDATE pages SET status = 'retired' WHERE id = 'pg_whole'")
       const bad = (n: number) => `${'Forbidden '.repeat(190)}${n}.`
       const good = (n: number) => `${'Allowed '.repeat(230)}${n}.`
@@ -671,7 +671,12 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.ok((await find('kept', 'quartz')).items[0]?.snippet.includes('«quartz»'))
     const line = '저녁에는 작업장을 청소하고 공구는 정해진 선반에 정리합니다. '
     const korean = `${line.repeat(Math.floor(1930 / line.length))}계약금은 돌려줍니다.`
-    await page('kept', 'korean', 'Manual', [line.repeat(55), korean, line.repeat(55)].join('\n\n'))
+    await page(
+      'kept',
+      'korean',
+      'Manual',
+      [line.repeat(55), line.repeat(55), korean, line.repeat(55), line.repeat(55)].join('\n\n'),
+    )
     assert.ok((await find('kept', '계약금은')).items[0]?.snippet.includes('계약금은'))
   })
 

@@ -184,7 +184,7 @@ shasum -a 256 rsc-brain.sh            # must match the release notes
 sh rsc-brain.sh install --local       # PostgreSQL included; the web opens on http://localhost:8090
 ```
 
-Open the address, make the administration account, and keep the installation key it shows you.
+Open the address, make the administration account, keep the installation key it shows you, and say whether search may use meaning (you can leave it for later).
 
 **`--local` is for you alone.** Nobody else can open `localhost`, so invitations made there reach nobody. For a
 team, install on a server with a domain: `install --domain brain.example.com` puts Caddy and HTTPS in front.

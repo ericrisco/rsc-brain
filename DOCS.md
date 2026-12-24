@@ -442,8 +442,10 @@ A search gives the best matches, never all of them. **To count or to list** page
 
 ## Search by meaning (optional)
 
-Off by default; search by words works without it. The server offers a provider when its setting is
-present, and the administration turns it on in the web, accepting that text is sent to the provider:
+Off by default; search by words works without it. The last step of the setup asks about it, and Home asks an administrator
+once when nobody has answered. The administration can turn it on or off at any time in Administration › Meaning search,
+where it accepts that text is sent to the provider. The key or the address of the provider is given there, or in a setting
+of the server:
 
 - `RSC_BRAIN_OPENAI_KEY` — OpenAI, model `text-embedding-3-small`;
 - `RSC_BRAIN_OLLAMA_URL` — a local Ollama, model `nomic-embed-text`.

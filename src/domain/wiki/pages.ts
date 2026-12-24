@@ -795,7 +795,9 @@ async function pageRows(
         LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
         JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
        WHERE l.brain_id = $1 AND t.id <> l.from_page)`
-  const linked = links || o.linkKind !== undefined || column === 'in' || column === 'out'
+  // Every link of the brain is read only when it says which pages are given, or in which order. To show how many each one
+  // has, those of the pages given are enough: in a wiki of 77 000 pages, a hundredth of the time.
+  const linked = o.linkKind !== undefined || column === 'in' || column === 'out'
   const total = await ctx.db.one<{ n: number }>(
     `${o.linkKind === undefined ? '' : between} SELECT count(*)::int AS n FROM pages p WHERE ${filtered}`,
     [...params],
@@ -818,13 +820,42 @@ async function pageRows(
      i AS (SELECT to_id AS id, count(DISTINCT from_page)::int AS n FROM l GROUP BY to_id)`
         : 'WITH o AS (SELECT NULL::text AS id, 0 AS n WHERE false), i AS (SELECT * FROM o)'
     }
-     SELECT p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
+     SELECT p.id, p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
             coalesce(o.n, 0) AS out_n, coalesce(i.n, 0) AS in_n
        FROM pages p LEFT JOIN o ON o.id = p.id LEFT JOIN i ON i.id = p.id
       WHERE ${filtered}${keyset}
       ORDER BY ${order} LIMIT ${p(limit + 1)} OFFSET ${p(offset)}`,
     params,
   )
+  if (links && !linked && rows.length > 0) {
+    const of = new Map(
+      (
+        await ctx.db.query<{ id: string; out_n: number; in_n: number }>(
+          `WITH x AS (SELECT unnest($2::text[]) AS id)
+           SELECT x.id,
+                  (SELECT count(DISTINCT t.id)::int
+                     FROM page_links l
+                     LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
+                     JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
+                    WHERE l.from_page = p.id AND l.brain_id = $1 AND t.id <> p.id) AS out_n,
+                  (SELECT count(DISTINCT f.id)::int
+                     FROM (SELECT l.from_page FROM page_links l WHERE l.to_page = p.id AND l.brain_id = $1
+                           UNION
+                           SELECT l.from_page FROM page_addresses a
+                             JOIN page_links l ON l.brain_id = a.brain_id AND l.to_address = a.address AND l.to_page IS NULL
+                            WHERE a.page_id = p.id AND a.brain_id = $1) l
+                     JOIN pages f ON f.id = l.from_page AND f.status <> 'retired'
+                    WHERE f.id <> p.id) AS in_n
+             FROM x JOIN pages p ON p.id = x.id AND p.status <> 'retired'`,
+          [brain.id, rows.map((r) => r.id)],
+        )
+      ).map((x) => [x.id, x]),
+    )
+    for (const r of rows) {
+      r.out_n = of.get(String(r.id))?.out_n ?? 0
+      r.in_n = of.get(String(r.id))?.in_n ?? 0
+    }
+  }
   // `n` rows given, and where the next part starts when there are more.
   const nextAfter = (n: number) => {
     const last = rows[n - 1]
