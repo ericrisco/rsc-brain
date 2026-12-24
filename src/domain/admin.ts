@@ -156,6 +156,7 @@ export async function updateAccount(
       'UPDATE accounts SET is_admin = $2, can_create_brains = $3, can_invite = $4 WHERE id = $1',
       [id, next.isAdmin, next.canCreateBrains, next.canInvite],
     )
+    if (a.is_admin && !next.isAdmin) await endResetsMadeBy(db, id, ctx.clock())
     await ok(
       { ...ctx, db },
       'account.update',
@@ -166,6 +167,11 @@ export async function updateAccount(
     return { id, ...next }
   })
 }
+
+// The links for a new password they made for others and nobody used yet: whoever has one opens that account, so none
+// outlives their being an administrator (login.ts asks it again when one is used).
+const endResetsMadeBy = (db: Db, id: string, now: Date) =>
+  db.query('UPDATE password_resets SET used_at = $2 WHERE created_by = $1 AND used_at IS NULL', [id, now])
 
 // Its connections end first, and then the keys, those of the connections too: the order of endGrant.
 async function endKeys(db: Db, id: string, now: Date): Promise<number> {
@@ -211,6 +217,7 @@ export async function removeAccount(ctx: Ctx, id: string) {
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
     const keys = await endKeys(db, id, now)
+    await endResetsMadeBy(db, id, now)
     const orphan = await db.query(
       `SELECT b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id AND m.account_id = $1 AND m.role = 'curator'
         WHERE NOT EXISTS (SELECT 1 FROM memberships o JOIN accounts x ON x.id = o.account_id
