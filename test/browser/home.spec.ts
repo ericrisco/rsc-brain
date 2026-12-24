@@ -9,6 +9,13 @@ import { expect, INVITE, noSideScroll, PASSWORD, scenario, test } from './fixtur
 const card = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
 
+// The middle of a portrait, where the link of its card lies over it.
+const middle = async (page: Page, name: string): Promise<[number, number]> => {
+  const box = await card(page, name).locator('.sky').boundingBox()
+  assert.ok(box)
+  return [box.x + box.width / 2, box.y + box.height / 2]
+}
+
 test.describe('the cards', () => {
   test('each brain says what it is for, my role, its size, its use, what waits and when it last moved', async ({
     page,
@@ -33,7 +40,7 @@ test.describe('the cards', () => {
     await page.getByText('1 archived brain').click()
     await expect(card(page, 'Legal archive')).toContainText('archived')
     // The whole card opens the brain: also its portrait.
-    await growth.locator('.portrait').click({ position: { x: 200, y: 150 } })
+    await page.mouse.click(...(await middle(page, 'Growth')))
     await expect(page).toHaveURL(/\/b\/growth$/)
   })
 
@@ -93,7 +100,7 @@ test.describe('the cards', () => {
     const growth = card(page, 'Growth')
     await expect(growth.locator('.sky svg.stars')).toHaveCount(3)
     await expect(growth.locator('.names span')).toHaveCount(0)
-    await growth.locator('.portrait').hover()
+    await page.mouse.move(...(await middle(page, 'Growth')))
     await expect(growth.locator('.names b').first()).toBeVisible()
     await page.mouse.move(0, 0)
     await expect(growth.locator('.names span')).toHaveCount(0)

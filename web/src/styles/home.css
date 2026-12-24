@@ -19,6 +19,7 @@
 .greeting p {
   max-width: 60ch;
   font: 500 28px / 38px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.012em;
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -293,12 +294,8 @@
   border-radius: var(--radius-chip);
   font: 600 var(--fs-small) / 20px var(--font-sans);
   /* An edge of the night around the letters, so they read over the stars. */
-  text-shadow:
-    0 0 3px var(--ground),
-    0 0 3px var(--ground),
-    0 0 5px var(--ground),
-    0 0 8px var(--ground),
-    0 0 8px var(--ground);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px var(--ground);
   white-space: nowrap;
   pointer-events: none;
   transform: translateX(-50%);
@@ -331,7 +328,7 @@
   max-width: 340px;
   background: var(--text);
   color: var(--ground);
-  text-shadow: none;
+  -webkit-text-stroke: 0;
 }
 
 .names .ring {
