@@ -833,6 +833,21 @@ section + section:has(> .section-title) {
   width: auto;
 }
 
+/* The log, by days: what changed, and under it when, by whom and how many pages, on one line at any width. */
+.log-day {
+  margin-top: var(--space-5);
+}
+
+.list.log > li:not(.with-actions):has(> .meta:last-child) {
+  display: block;
+}
+
+.list.log > li > .meta:last-child {
+  max-width: none;
+  margin-top: 2px;
+  text-align: left;
+}
+
 /* The reason of a line of the log goes with its line. */
 .log .why {
   margin-top: 0;

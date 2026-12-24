@@ -295,7 +295,7 @@ test.describe('the keyboard stays where the person is', () => {
       }),
     )
     await page.goto('/b/growth/wiki/log')
-    await expect(page.getByRole('list', { name: 'Changes' })).toBeVisible()
+    await expect(page.getByRole('list', { name: /^Changes, / }).first()).toBeVisible()
     const kind = page.getByLabel('Kind of change')
     await kind.focus()
     await kind.selectOption('direct')

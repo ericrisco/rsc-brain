@@ -211,7 +211,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
     await expect(page.getByRole('link', { name: 'Annual plans' })).toBeVisible()
     await audit(page, `${theme} decisions`)
     await page.goto('/b/growth/wiki/log')
-    await expect(page.getByRole('list', { name: 'Changes' })).toBeVisible()
+    await expect(page.getByRole('list', { name: /^Changes, / }).first()).toBeVisible()
     await audit(page, `${theme} log`)
     await page.goto('/b/growth/pages/drafts/nothing-yet')
     await expect(page.getByRole('heading', { level: 1, name: 'No page at drafts/nothing-yet' })).toBeVisible()

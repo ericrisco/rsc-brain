@@ -179,7 +179,7 @@ test('history: revisions 1 to 3 compared word by word; a curator restores revisi
   await expect(list.getByRole('listitem')).toHaveCount(4)
   // The log has a line for it.
   await page.goto(`/b/${SLUG}/wiki/log?kind=revert`)
-  await expect(page.getByRole('list', { name: 'Changes' }).getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByRole('list', { name: /^Changes, / }).getByRole('listitem')).toHaveCount(1)
 })
 
 test('who read this: a curator sees the reads; a reader sees neither them nor the edit, and the API refuses', async ({
@@ -321,7 +321,11 @@ test('one Save: a source found by its words with Enter, a status with ⌘ Enter;
   await expect(list.getByRole('listitem').nth(0)).toContainText('Why: Needs the October numbers.')
   await expect(list.getByRole('listitem').nth(1)).toContainText('Revision 2 · page edited by Eric')
   await page.goto(`/b/${SLUG}/wiki/log?kind=direct`)
-  const line = page.getByRole('list', { name: 'Changes' }).getByRole('listitem').first()
+  const line = page
+    .getByRole('list', { name: /^Changes, / })
+    .first()
+    .getByRole('listitem')
+    .first()
   await expect(line).toContainText('Direct status → stale: audience/intros')
   await expect(line).toContainText('Why: Needs the October numbers.')
   // The map shows it, stale, and filters by status.

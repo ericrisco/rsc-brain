@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
+import { writtenTitle } from '../../lib/activity.ts'
 import { useOnChange } from '../../lib/follow.ts'
 import { online } from '../../session.ts'
 import { localizeMessage, T } from '../../text.ts'
@@ -15,6 +16,19 @@ import { pageHref, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import type { Listing, LogLine } from './data.ts'
 
 const KINDS = ['proposal', 'write', 'direct', 'revert', 'purge'] as const
+
+// A change to more pages than this says how many: a list of addresses tells nobody what changed.
+const PAGES_NAMED = 2
+
+// The lines by the day they were written, in the person's own time zone, in the order they came.
+function byDay(lines: LogLine[]): [string, LogLine[]][] {
+  const days = new Map<string, LogLine[]>()
+  for (const l of lines) {
+    const day = T.date(l.at)
+    days.set(day, [...(days.get(day) ?? []), l])
+  }
+  return [...days]
+}
 
 export function WikiLog({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
@@ -134,31 +148,37 @@ export function WikiLog({ slug }: { slug: string }) {
         )
       ) : (
         <>
-          <ul class="list log" aria-label={w.changesList}>
-            {lines.map((l) => (
-              <li key={l.id}>
-                <p class="list-title">
-                  {localizeMessage(l.summary)}
-                  {l.kind === 'write' ? <span class="tag">{w.writtenDirectly}</span> : null}
-                  {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
-                </p>
-                {l.reason ? <p class="why">{w.why(l.reason)}</p> : null}
-                <p class="meta">
-                  <span class="mono">{T.dateTime(l.at)}</span> ·{' '}
-                  {l.kind === 'write' && l.keyName ? w.byKey(l.actorName, l.keyName) : w.by(l.actorName)}
-                  {l.pages.length ? ' · ' : null}
-                  {l.pages.map((p, i) => (
-                    <span key={p}>
-                      {i ? ', ' : null}
-                      <a class="mono" href={pageHref(slug, p)}>
-                        {p}
-                      </a>
-                    </span>
-                  ))}
-                </p>
-              </li>
-            ))}
-          </ul>
+          {byDay(lines).map(([day, some]) => (
+            <section key={day} class="log-day">
+              <h2 class="sec-title">{day}</h2>
+              <ul class="list compact log" aria-label={`${w.changesList}, ${day}`}>
+                {some.map((l) => (
+                  <li key={l.id}>
+                    <p class="list-title">
+                      {(l.kind === 'write' && writtenTitle(l.summary)) || localizeMessage(l.summary)}
+                      {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
+                    </p>
+                    {l.reason ? <p class="why">{w.why(l.reason)}</p> : null}
+                    <p class="meta">
+                      <time dateTime={l.at}>{T.time(l.at)}</time> ·{' '}
+                      {l.kind === 'write' && l.keyName ? w.byKey(l.actorName, l.keyName) : w.by(l.actorName)}
+                      {l.pages.length ? ' · ' : null}
+                      {l.pages.length > PAGES_NAMED
+                        ? w.pages(l.pages.length)
+                        : l.pages.map((p, i) => (
+                            <span key={p}>
+                              {i ? ', ' : null}
+                              <a class="mono" href={pageHref(slug, p)}>
+                                {p}
+                              </a>
+                            </span>
+                          ))}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
           {error ? <ErrorState error={error} onRetry={() => void loadMore()} focus={false} /> : null}
           {next ? (
             <p class="actions">

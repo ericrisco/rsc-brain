@@ -74,6 +74,12 @@ function byKey(label: string): { verb: string; key: string | null; title: string
   return { verb, key: null, title: rest }
 }
 
+// What a key wrote, without the words that say it was a key: the line says who and with which key beside it.
+export function writtenTitle(label: string): string | null {
+  const by = byKey(label)
+  return by?.verb === 'Written directly' && by.key !== null ? by.title : null
+}
+
 // A change to the wiki, from its summary: a direct edit names the page without jargon; a proposal applied
 // names its summary.
 function wikiChange(label: string | null): { did: string; what: string | null } {

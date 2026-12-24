@@ -86,6 +86,74 @@ describe('loading a large wiki map (#55)', { skip: skipPg }, () => {
     }
   })
 
+  const client = (urls: string[]) =>
+    createClient({
+      here: () => '/b/sample/wiki',
+      onSignedOut: () => assert.fail('unexpected sign out'),
+      transport: async (url) => {
+        urls.push(url)
+        const r = await w.callWeb(session, 'GET', url)
+        assert.ok(r.text.length <= MAX_REPLY_CHARS, `${r.text.length} characters`)
+        return { status: r.status, text: async () => r.text }
+      },
+    })
+
+  it('a wiki with thousands of areas comes whole to the web, in parts', async () => {
+    await w.db.query(`INSERT INTO pages
+      (id,brain_id,address,type,title,summary,tags,status,created_at,updated_at)
+      SELECT 'big'||i,b.id,'law'||i||'/text','source',repeat('Law ',20)||i,'','{}','current',now(),now()
+      FROM brains b CROSS JOIN generate_series(1,2400) i WHERE b.slug='sample'`)
+    try {
+      const urls: string[] = []
+      const map = await client(urls).call<{ count: number; areas: { area: string; count: number }[] }>(
+        'wikiMap',
+        {
+          path: { slug: 'sample' },
+          query: { status: 'all', areas: '1' },
+        },
+      )
+      assert.ok(urls.length > 1, 'it does not fit in one answer')
+      assert.equal(new Set(map.areas.map((a) => a.area)).size, 19 + 2400)
+      assert.equal(map.count, 588 + 2400)
+    } finally {
+      await w.db.query("DELETE FROM pages WHERE id LIKE 'big%'")
+    }
+  })
+
+  it('a page thousands link to comes whole to the web, in parts, and counts as one read', async () => {
+    await w.db.query(`INSERT INTO pages
+      (id,brain_id,address,type,title,summary,tags,status,created_at,updated_at)
+      SELECT 'big'||i,b.id,CASE WHEN i=0 THEN 'law' ELSE 'law/article-'||i END,'topic',repeat('Article ',12)||i,'','{}',
+        'current',now(),now()
+      FROM brains b CROSS JOIN generate_series(0,2400) i WHERE b.slug='sample'`)
+    await w.db.query(`INSERT INTO page_addresses (brain_id,address,page_id,created_at)
+      SELECT brain_id,address,id,now() FROM pages WHERE id='big0'`)
+    await w.db.query(`INSERT INTO page_links (brain_id,from_page,to_page,to_address,kind)
+      SELECT p.brain_id,p.id,'big0',NULL,'part-of' FROM pages p WHERE p.id LIKE 'big%' AND p.id <> 'big0'`)
+    const reads = async () =>
+      (
+        await w.db.one<{ n: number }>(
+          "SELECT count(*)::int AS n FROM trail WHERE kind='read' AND 'big0' = ANY(result_ids)",
+        )
+      )?.n
+    try {
+      const urls: string[] = []
+      const page = await client(urls).call<{
+        page: { address: string }
+        links: { in: unknown[] }
+        history: unknown[]
+      }>('page', { path: { slug: 'sample', address: 'law' }, query: { include: 'history' } })
+      assert.ok(urls.length > 1, 'it does not fit in one answer')
+      assert.equal(page.page.address, 'law')
+      assert.equal(page.links.in.length, 2400)
+      assert.ok(Array.isArray(page.history))
+      assert.equal(await reads(), 1)
+    } finally {
+      await w.db.query("DELETE FROM page_links WHERE to_page='big0'")
+      await w.db.query("DELETE FROM pages WHERE id LIKE 'big%'")
+    }
+  })
+
   it('rejects continuation after a map edit', async () => {
     const first = await get('?status=all')
     const part = first.body.mapChunk as { snapshot: string; next: number }

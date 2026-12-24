@@ -175,15 +175,16 @@ function answerOf(text: string): unknown {
 }
 
 // The answers that come in parts when they are longer than one answer.
-const IN_PARTS: Partial<Record<OpName, 'map' | 'review' | 'change'>> = {
+const IN_PARTS: Partial<Record<OpName, 'map' | 'review' | 'change' | 'page'>> = {
   wikiMap: 'map',
   proposalReview: 'review',
   change: 'change',
+  page: 'page',
 }
 
 // Render only after every part of the same snapshot has arrived.
 async function wholeReply(
-  kind: 'map' | 'review' | 'change',
+  kind: 'map' | 'review' | 'change' | 'page',
   first: unknown,
   next: (offset: number, snapshot: string) => Promise<unknown>,
 ): Promise<unknown> {
@@ -233,9 +234,11 @@ async function wholeReply(
     } else if (kind === 'change') {
       if (!result?.change || !Array.isArray(result.parts) || typeof result.fingerprint !== 'string')
         throw bad()
+    } else if (kind === 'page') {
+      if (!result?.page || !Array.isArray(result.links?.in) || !Array.isArray(result.history)) throw bad()
     } else if (
       typeof result?.intro !== 'string' ||
-      !Array.isArray(result.groups) ||
+      !(Array.isArray(result.groups) || Array.isArray(result.areas)) ||
       !Number.isSafeInteger(result.count)
     )
       throw bad()

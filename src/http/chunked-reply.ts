@@ -8,7 +8,7 @@ const PART_CHARS = 120_000 // JSON text can double when escaped inside the respo
 const MCP_RESERVE = 12_000
 const fitsMcp = (text: string) => JSON.stringify(text).length <= MAX_REPLY_CHARS - MCP_RESERVE
 
-export type ChunkKind = 'map' | 'review' | 'change'
+export type ChunkKind = 'map' | 'review' | 'change' | 'page'
 
 // Return the usual body whenever it fits its transport. Continuations refer to an exact
 // serialization, so a concurrent edit can never splice two versions of a map, a review or a change.

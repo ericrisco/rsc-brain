@@ -74,7 +74,8 @@ export const wikiRoutes: Route[] = [
     // The web asks for a big wiki by its areas; without «areas» every page comes, as always.
     if (r.query.get('areas') === '1') {
       const areas = await wikiAreas(ctxOf(r), r.params.slug as string)
-      if (areas) return { body: areas, compress: true }
+      // Thousands of areas do not fit in one answer either: they come in parts, as the whole map does.
+      if (areas) return { body: chunkedReply('map', areas, r.query, r.viaMcp === true), compress: true }
     }
     const map = await wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' })
     return { body: chunkedReply('map', map, r.query, r.viaMcp === true), compress: true }
@@ -230,25 +231,32 @@ export const wikiRoutes: Route[] = [
       throw invalid('"include" is "history", or left out.', 'Fix "include".')
     const ctx = ctxOf(r)
     const reading = await getPage(ctx, slug, address)
-    await track(ctx.db, ctx, {
-      brainId: reading.page.brainId,
-      kind: 'read',
-      resultIds: [reading.page.id],
-      label: reading.page.address,
-      items: [
-        {
-          kind: 'page',
-          id: reading.page.id,
-          type: reading.page.type,
-          via: 'direct',
-          origin: pageOrigin(reading.page.unreviewed),
-          shown: true,
-        },
-      ],
-      ...(session ? { session } : {}),
-    })
-    if (include === 'history')
-      return { body: { ...reading, history: await historyOf(ctx.db, reading.page.id) } }
+    // The rest of an answer that comes in parts is the same read, not another one.
+    const more =
+      include === 'history' && (whole(r.query.get('offset'), 'offset', 0, Number.MAX_SAFE_INTEGER) ?? 0) > 0
+    if (!more)
+      await track(ctx.db, ctx, {
+        brainId: reading.page.brainId,
+        kind: 'read',
+        resultIds: [reading.page.id],
+        label: reading.page.address,
+        items: [
+          {
+            kind: 'page',
+            id: reading.page.id,
+            type: reading.page.type,
+            via: 'direct',
+            origin: pageOrigin(reading.page.unreviewed),
+            shown: true,
+          },
+        ],
+        ...(session ? { session } : {}),
+      })
+    // A page thousands link to does not fit in one answer: for the web, it comes in parts.
+    if (include === 'history') {
+      const all = { ...reading, history: await historyOf(ctx.db, reading.page.id) }
+      return { body: chunkedReply('page', all, r.query, r.viaMcp === true), compress: true }
+    }
     return { body: reading }
   }),
   route('POST /v1/brains/:slug/proposals', async (r) => {
