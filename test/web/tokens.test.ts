@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { PALEST } from '../../web/src/graph/camera.ts'
 import { COLOURS } from '../../web/src/graph/communities.ts'
-import { css as rgba, mix, type Rgb, strength } from '../../web/src/graph/spheres.ts'
+import { mix, type Rgb, css as rgba, strength } from '../../web/src/graph/spheres.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
 const shared = readFileSync(new URL('shared.css', STYLES), 'utf8')
@@ -95,9 +95,11 @@ const EYES: Record<Exclude<Eyes, 'all'>, number[][]> = {
 const seenAs = (v: string, eyes: Eyes) => {
   const c = hex(v).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4))
   const by = (m: number[]) => m.reduce((sum, k, i) => sum + k * (c[i] as number), 0)
-  const [r, g, b] = (
-    eyes === 'all' ? c : EYES[eyes].map((m) => Math.min(1, Math.max(0, by(m))))
-  ) as [number, number, number]
+  const [r, g, b] = (eyes === 'all' ? c : EYES[eyes].map((m) => Math.min(1, Math.max(0, by(m))))) as [
+    number,
+    number,
+    number,
+  ]
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
