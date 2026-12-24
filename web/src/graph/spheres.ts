@@ -164,9 +164,9 @@ export class Spheres {
   }
 }
 
-// How much of its light a node keeps at a distance and a dimming.
+// How much of its light a node keeps at a distance and a dimming. In high contrast the furthest still reads at 3:1.
 export const strength = (depth: number, dim: number, contrast: boolean) =>
-  (contrast ? 0.72 + 0.28 * depth : 0.62 + 0.38 * Math.min(1, depth / 0.7) ** 1.2) * (0.13 + 0.87 * dim)
+  (contrast ? 0.8 + 0.2 * depth : 0.62 + 0.38 * Math.min(1, depth / 0.7) ** 1.2) * (0.13 + 0.87 * dim)
 
 const scaled = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k]
 

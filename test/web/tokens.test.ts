@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { PALEST } from '../../web/src/graph/camera.ts'
 import { COLOURS } from '../../web/src/graph/communities.ts'
+import { css as rgba, mix, type Rgb, strength } from '../../web/src/graph/spheres.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
 const shared = readFileSync(new URL('shared.css', STYLES), 'utf8')
@@ -75,6 +76,40 @@ const lum = (v: string) => {
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   }) as [number, number, number]
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+// How far apart two colours look (ΔE in OKLab, ×100): to somebody who sees them all, and to somebody who does not see
+// red (protanopia) or green (deuteranopia), by the matrices of Machado, Oliveira and Fernandes (2009).
+type Eyes = 'all' | 'no red' | 'no green'
+const EYES: Record<Exclude<Eyes, 'all'>, number[][]> = {
+  'no red': [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  'no green': [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+}
+const seenAs = (v: string, eyes: Eyes) => {
+  const c = hex(v).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4))
+  const by = (m: number[]) => m.reduce((sum, k, i) => sum + k * (c[i] as number), 0)
+  const [r, g, b] = (
+    eyes === 'all' ? c : EYES[eyes].map((m) => Math.min(1, Math.max(0, by(m))))
+  ) as [number, number, number]
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ] as const
+}
+const apart = (a: string, b: string, eyes: Eyes) => {
+  const [p, q] = [seenAs(a, eyes), seenAs(b, eyes)]
+  return 100 * Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
 }
 function resolve(vars: Map<string, string>, value: string, depth = 0): string {
   const m = /^var\((--[\w-]+)\)$/.exec(value)
@@ -314,6 +349,48 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       }
     })
 
+    it(`every two of the six hues, and each and the quiet colour, are told apart by any eyes, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const names = [...Array.from({ length: COLOURS }, (_, k) => `--graph-c${k}`), '--graph-quiet']
+      const close: string[] = []
+      for (const [i, a] of names.entries())
+        for (const b of names.slice(0, i))
+          for (const eyes of ['all', 'no red', 'no green'] as const) {
+            const d = apart(vars.get(a) as string, vars.get(b) as string, eyes)
+            // The quiet colour is told by its greyness too: a little less for those who see every hue.
+            const least = eyes !== 'all' ? 8 : a === '--graph-quiet' ? 10 : 15
+            if (d < least) close.push(`${a} and ${b}, ${eyes}: ${d.toFixed(1)} < ${least}`)
+          }
+      assert.deepEqual(close, [])
+    })
+
+    it(`the quiet colour is quieter than every hue, and no hue is violet or outweighs the rest, in ${mode}`, () => {
+      const vars = chosen(brain, mode)
+      const spread = (v: string) => Math.max(...hex(v)) - Math.min(...hex(v))
+      const hues = Array.from({ length: COLOURS }, (_, k) => vars.get(`--graph-c${k}`) as string)
+      for (const v of hues) {
+        assert.ok(spread(v) > 2 * spread(vars.get('--graph-quiet') as string), v)
+        // The band the look forbids on the page (test/browser/look.ts): 250° to 300°.
+        const [r, g, b] = hex(v)
+        const [max, d] = [Math.max(r, g, b), spread(v)]
+        const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+        const deg = (h * 60 + 360) % 360
+        assert.ok(deg < 250 || deg > 300, `${v} is violet (${Math.round(deg)}°)`)
+      }
+      if (mode === 'light')
+        for (const [k, v] of hues.entries()) {
+          const c = contrast(vars, `--graph-c${k}`, '--graph-space')
+          assert.ok(c <= 7, `${v} is heavier than the rest: ${c.toFixed(2)}:1`)
+        }
+    })
+
+    it(`dark and high contrast hold the same graph, chosen or asked by the system: ${mode}`, () => {
+      if (mode === 'light') return
+      const ask = mode === 'dark' ? 'prefers-color-scheme: dark' : 'prefers-contrast: more'
+      const [a, b] = [chosen(brain, mode), system(blocks(tokens), ask)]
+      for (const [k, v] of a) if (k.startsWith('--graph-')) assert.equal(b.get(k), v, k)
+    })
+
     it(`in the cloud, names read at 4.5:1 or more at their palest and the small communities at 3:1, in ${mode}`, () => {
       const vars = chosen(brain, mode)
       const [t, g] = [hex(vars.get('--text') as string), hex(vars.get('--graph-space') as string)]
@@ -392,6 +469,18 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       '--graph-lone': '#767676',
     }))
       assert.equal(high.get(k), v, k)
+  })
+
+  it('high contrast: the node furthest away still reads at 3:1 on the ground', () => {
+    const vars = chosen(brain, 'contrast')
+    const rgb = (name: string) => [...hex(vars.get(name) as string)] as Rgb
+    for (const name of [...Array.from({ length: COLOURS }, (_, k) => `--graph-c${k}`), '--graph-quiet']) {
+      const far = mix(rgb('--graph-space'), rgb(name), strength(0, 1, true))
+      const [r, g, b] = (rgba(far).match(/\d+/g) ?? []).map(Number) as [number, number, number]
+      vars.set('--far', `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+      const c = contrast(vars, '--far', '--graph-space')
+      assert.ok(c >= 3, `${name}: ${c.toFixed(2)}:1`)
+    }
   })
 
   it('the pick in the graph has a thicker ring in high contrast', () => {
