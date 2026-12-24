@@ -149,15 +149,15 @@ export function linksPutBack(
   pageId: string,
   before: LinkIn[],
   after: LinkIn[] | null,
-  changePages: Iterable<string>,
+  changePages: ReadonlySet<string>,
 ): { gone: LinkIn[]; again: LinkIn[] } {
   if (!after) return { gone: [], again: [] }
-  const ours = new Set([pageId, ...changePages])
+  const outside = (l: LinkIn) => l.fromPage !== pageId && !changePages.has(l.fromPage)
   const key = (l: LinkIn) => `${l.fromPage} ${l.kind}`
   const [was, left] = [new Set(before.map(key)), new Set(after.map(key))]
   return {
-    gone: after.filter((l) => !ours.has(l.fromPage) && !was.has(key(l))),
-    again: before.filter((l) => !ours.has(l.fromPage) && !left.has(key(l))),
+    gone: after.filter((l) => outside(l) && !was.has(key(l))),
+    again: before.filter((l) => outside(l) && !left.has(key(l))),
   }
 }
 
@@ -663,7 +663,7 @@ export async function applyOps(
           // restores only when it found them exactly as the change left them, so this puts back what the change did and
           // nothing else. Links from pages of the change are theirs: each page's own links out are set above.
           if (o.restoreIncoming) {
-            const back = linksPutBack(id, o.linksInBefore, o.linksInAfter, o.changePages)
+            const back = linksPutBack(id, o.linksInBefore, o.linksInAfter, new Set(o.changePages))
             for (const l of back.gone) {
               await db.query('DELETE FROM page_links WHERE from_page = $1 AND kind = $2 AND to_page = $3', [
                 l.fromPage,

@@ -494,21 +494,28 @@ export type LogKind = (typeof LOG_KINDS)[number]
 async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
   const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
   if (ids.length === 0 || personInWeb(ctx)) return new Set()
-  const parts = (
-    await ctx.db.query(
-      // The links into its page are read only where the change moved some: a page can have thousands.
-      `SELECT change_id, page_id, created, addresses_before,
+  const rows = await ctx.db.query(
+    // The links into its page are read only where the change moved some: a page can have thousands.
+    `SELECT change_id, page_id, created, addresses_before,
               CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
-              CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after,
-              ARRAY(SELECT o.page_id FROM wiki_change_parts o WHERE o.change_id = x.change_id) AS change_pages
-         FROM wiki_change_parts x WHERE change_id = ANY($1) AND state = 'applied'`,
-      [ids],
-    )
-  ).map((row) => ({
+              CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after
+         FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
+    [ids],
+  )
+  // All the pages of a change, undone or not, read once for it and only when it moved links.
+  const moved = [...new Set(rows.filter((r) => r.links_in_after != null).map((r) => String(r.change_id)))]
+  const pagesOf = new Map<string, Set<string>>(moved.map((id) => [id, new Set()]))
+  if (moved.length > 0)
+    for (const r of await ctx.db.query(
+      'SELECT change_id, page_id FROM wiki_change_parts WHERE change_id = ANY($1)',
+      [moved],
+    ))
+      pagesOf.get(String(r.change_id))?.add(String(r.page_id))
+  const parts = rows.map((row) => ({
     change: String(row.change_id),
     pageId: String(row.page_id),
     row,
-    changePages: row.change_pages as string[],
+    changePages: pagesOf.get(String(row.change_id)) ?? new Set<string>(),
   }))
   const { correctedPages, outside } = await guardedInUndo(ctx, brainId, parts)
   return new Set(

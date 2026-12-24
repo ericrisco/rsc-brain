@@ -60,7 +60,7 @@ export async function correctedAddresses(
 }
 
 // A part of a change, as its row keeps it, and the pages of other parts of it.
-export type PartOfChange = { pageId: string; row: Row; changePages: Iterable<string> }
+export type PartOfChange = { pageId: string; row: Row; changePages: ReadonlySet<string> }
 
 // The pages outside a change whose links undoing this part writes: a merge had moved them, and its undo moves them back.
 // A page the change created is only taken away: the links into it stay.

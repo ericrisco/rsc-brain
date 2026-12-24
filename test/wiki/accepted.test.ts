@@ -899,6 +899,85 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       const p = await propose(cole.key, [edit(a, Number(page?.revision), 'As before.')])
       assert.deepEqual((p.held as Array<{ reason: string }>)[0]?.reason, 'correction')
     })
+
+    it('what the log reads for a key grows with the parts of the changes, not with their square', async () => {
+      const PARTS = 200
+      const CHANGES = 10
+      const { undo } = await merged()
+      // Changes of many parts: in half of them every part moved links, in the others none did.
+      await w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, created_at, updated_at)
+         SELECT 'pg_many_' || i, b.id, 'many/' || i, 'topic', 'M', '', 'M.', 1, $1, $1
+           FROM brains b, generate_series(1, $2::int) i WHERE b.slug = 'ok'`,
+        [w.clock(), PARTS],
+      )
+      await w.db.query(
+        `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages, credential_id, change_id)
+         SELECT 'wlg_many_' || c, l.brain_id, $2, l.actor_id, 'write', 'Many', '{many/1}', l.credential_id, 'chg_many_' || c
+           FROM wiki_log l, generate_series(1, $3::int) c WHERE l.change_id = $1`,
+        [undo, w.clock(), CHANGES],
+      )
+      await w.db.query(
+        `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, key_name, created_at)
+         SELECT 'chg_many_' || c, brain_id, 'wlg_many_' || c, actor_id, credential_id, key_name, created_at
+           FROM wiki_changes, generate_series(1, $2::int) c WHERE id = $1`,
+        [undo, CHANGES],
+      )
+      await w.db.query(
+        `INSERT INTO wiki_change_parts (change_id, part, page_id, created, revision_after, address_after, links_in_before, links_in_after)
+         SELECT 'chg_many_' || c, i, 'pg_many_' || i, i = 1, 1, 'many/' || i, '[]',
+                CASE c % 2 WHEN 0 THEN '[]' ELSE '[{"kind": "related", "fromPage": "pg_none"}]' END::jsonb
+           FROM generate_series(1, $1::int) c, generate_series(1, $2::int) i`,
+        [CHANGES, PARTS],
+      )
+      const query = w.db.query
+      let named = 0
+      w.db.query = (async (sql: string, params?: unknown[]) => {
+        const rows = await query(sql, params)
+        named += JSON.stringify(rows).split('pg_many_').length - 1
+        return rows
+      }) as typeof query
+      try {
+        assert.equal(await offered('chg_many_1'), true)
+      } finally {
+        w.db.query = query
+      }
+      // Each part names its page; a change that moved links (half of them), all of its own once more; and the guard, each
+      // page once.
+      const parts = PARTS * CHANGES
+      assert.ok(named >= parts, `${named}`)
+      assert.ok(named <= parts * 1.5 + PARTS * 2, `it read ${named} names of pages for ${parts} parts`)
+      for (const t of ['wiki_change_parts', 'wiki_changes'])
+        await w.db.query(
+          `DELETE FROM ${t} WHERE ${t === 'wiki_changes' ? 'id' : 'change_id'} LIKE 'chg_many_%'`,
+        )
+      await w.db.query("DELETE FROM wiki_log WHERE id LIKE 'wlg_many_%'")
+      await w.db.query("DELETE FROM pages WHERE id LIKE 'pg_many_%'")
+    })
+
+    it('a page that came to a corrected address after the correction, and left it, is not what was corrected', async () => {
+      const [a, own] = [fresh(), fresh()]
+      const { undo } = await propose(cole.key, [create(a, { body: 'One.' })])
+      await propose(cole.key, [create(own, { body: 'Mine.' })])
+      w.advance(1000)
+      await correct(a)
+      w.advance(1000)
+      assert.equal((await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})).status, 200)
+      // Another page moves there, by a key that may decide it, and a person takes the move back.
+      const move = await propose(cole.key, [{ op: 'move', address: own, to: a, reason: 'R.' }])
+      assert.equal(move.status, 'held')
+      const { id } = move.proposal as { id: string }
+      const { fingerprint } = (await w.call(writer, 'GET', `/v1/proposals/${id}/review`)).body
+      const yes = await w.call(writer, 'POST', `/v1/proposals/${id}/approve`, { fingerprint })
+      assert.equal(yes.status, 200, yes.text)
+      const moved = await w.db.one('SELECT id FROM wiki_changes WHERE proposal_id = $1', [id])
+      w.advance(1000)
+      const back = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${moved?.id}/undo`, {})
+      assert.equal(back.status, 200, back.text)
+      const page = await w.db.one('SELECT revision FROM pages WHERE address = $1', [own])
+      const r = await propose(cole.key, [edit(own, Number(page?.revision), 'Mine still.')])
+      assert.equal(r.status, 'applied', JSON.stringify(r))
+    })
   })
 
   describe('A1: an address a person corrected waits, also when no page has it', () => {
