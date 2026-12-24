@@ -127,7 +127,9 @@ test.describe('it turns (motion allowed)', () => {
     await expect.poll(async () => Number(await canvasOf(page).getAttribute('data-pulses'))).toBeGreaterThan(0)
   })
 
-  // C4: ten by mouse and ten by finger, each on a cloud that is turning when it is pressed.
+  // C4: ten by mouse and ten by finger, each on a cloud that is turning when it is pressed. Between reading where a node
+  // is and the press, the cloud goes on turning (on a busy machine, by a whole node): so what must open is worked out
+  // here, at the press itself, from the picture then on screen: the sphere in front of all those that hold the point.
   for (const how of ['mouse', 'finger'] as const)
     test.describe(`C4 with the ${how}`, () => {
       if (how === 'finger') test.use({ hasTouch: true })
@@ -136,11 +138,29 @@ test.describe('it turns (motion allowed)', () => {
         context,
         baseURL,
       }) => {
-        test.setTimeout(120_000)
+        test.setTimeout(180_000)
         await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+        await page.addInitScript(() => {
+          type Seen = { key: string; x: number; y: number; r: number; near3d: number; shown: boolean }
+          const w = window as unknown as { __graph: { items(): Seen[] }; __under?: string | null }
+          // Before the screen hears it.
+          window.addEventListener(
+            'pointerdown',
+            (e) => {
+              const c = document.querySelector('canvas.graph-canvas') as HTMLElement
+              if (e.target !== c) return
+              const b = c.getBoundingClientRect()
+              const [x, y] = [e.clientX - b.x, e.clientY - b.y]
+              const hit = w.__graph.items().filter((it) => it.shown && Math.hypot(it.x - x, it.y - y) <= it.r)
+              w.__under = hit.sort((p, q) => q.near3d - p.near3d)[0]?.key ?? null
+            },
+            true,
+          )
+        })
         const opened: string[] = []
         const pressed: string[] = []
-        for (let k = 0; k < 10; k++) {
+        // A press that finds bare ground (the node has moved on) is no press on a node: another is made.
+        for (let k = 0; pressed.length < 10 && k < 20; k++) {
           await page.goto(GRAPH)
           await settled(page)
           await spinning(page)
@@ -149,12 +169,17 @@ test.describe('it turns (motion allowed)', () => {
           await expect(canvasOf(page)).toHaveAttribute('data-spinning', 'true')
           if (how === 'mouse') await page.mouse.click(it.px, it.py)
           else await page.touchscreen.tap(it.px, it.py)
-          pressed.push(it.key.slice(2))
+          const under = await page.evaluate(() => (window as unknown as { __under?: string | null }).__under)
+          expect(under, 'the press reached the picture').not.toBeUndefined()
+          if (!under) continue
+          pressed.push(under.slice(2))
           const address = inspector(page).locator('.inspector-address')
           await expect(address).toBeVisible()
           opened.push((await address.textContent()) ?? '')
+          if (under !== it.key) console.log(`C4 ${how}: aimed at ${it.key}, under the pointer ${under}`)
           await page.mouse.move(0, 0)
         }
+        expect(pressed.length).toBe(10)
         expect(opened).toEqual(pressed)
         expect(new Set(pressed).size).toBeGreaterThan(7)
       })
