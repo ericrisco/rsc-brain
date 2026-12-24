@@ -101,6 +101,60 @@ describe('the pages of a wiki (G9, minimal), names and filters for the web', { s
     assert.equal(all.items[2]?.status, 'retired')
   })
 
+  it('counts each page once in and out, by any address it had, and never itself, a retired one or another wiki', async () => {
+    const pageIn = async (brain: string, address: string, status = 'current') =>
+      w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at)
+         SELECT 'pg_' || $1::text || '_' || $2::text, id, $2, 'topic', $2, '', '', $3, $4, $4 FROM brains WHERE slug = $1`,
+        [brain, address, status, w.now],
+      )
+    const named = (brain: string, page: string, address: string) =>
+      w.db.query(
+        `INSERT INTO page_addresses (brain_id, address, page_id, created_at)
+         SELECT id, $3, 'pg_' || $1::text || '_' || $2::text, $4 FROM brains WHERE slug = $1 ON CONFLICT DO NOTHING`,
+        [brain, page, address, w.now],
+      )
+    const link = (brain: string, from: string, kind: string, to: { page?: string; address?: string }) =>
+      w.db.query(
+        `INSERT INTO page_links (brain_id, from_page, kind, to_page, to_address)
+         SELECT id, 'pg_' || $1::text || '_' || $2::text, $3, 'pg_' || $1::text || '_' || $4::text, $5 FROM brains WHERE slug = $1`,
+        [brain, from, kind, to.page ?? null, to.address ?? null],
+      )
+    for (const b of ['many', 'other']) {
+      const r = await w.call(eric.key, 'POST', '/v1/brains', { slug: b, purpose: 'Links.' })
+      assert.equal(r.status, 201, r.text)
+      for (const p of ['a', 'b', 'c']) await pageIn(b, p)
+      await pageIn(b, 'gone', 'retired')
+      for (const p of ['a', 'b', 'c', 'gone']) await named(b, p, p)
+      await named(b, 'b', 'b-before')
+    }
+    // From a to b: linked in two ways, and mentioned by both of its addresses. One page.
+    await link('many', 'a', 'related', { page: 'b' })
+    await link('many', 'a', 'depends-on', { page: 'b' })
+    await link('many', 'a', 'mentions', { address: 'b' })
+    await link('many', 'a', 'mentions', { address: 'b-before' })
+    // Only by its old address.
+    await link('many', 'c', 'mentions', { address: 'b-before' })
+    // Itself, a retired one, one that is not there; and from a retired one.
+    await link('many', 'b', 'mentions', { address: 'b' })
+    await link('many', 'b', 'related', { page: 'gone' })
+    await link('many', 'c', 'mentions', { address: 'nowhere' })
+    await link('many', 'gone', 'related', { page: 'a' })
+    // The same addresses in another wiki.
+    await link('other', 'a', 'mentions', { address: 'c' })
+    await link('other', 'b', 'mentions', { address: 'c' })
+    const read = async (query: string) => {
+      const r = await w.call(eric.key, 'GET', `/v1/brains/many/wiki/pages${query}`)
+      assert.equal(r.status, 200, r.text)
+      return Object.fromEntries((r.body as unknown as Listing).items.map((x) => [x.address, [x.in, x.out]]))
+    }
+    const want = { a: [0, 1], b: [2, 0], c: [0, 1], gone: [0, 0] }
+    assert.deepEqual(await read(''), want)
+    // In the order of the links they are all counted, in another way: the same numbers.
+    assert.deepEqual(await read('?sort=-in'), want)
+    assert.deepEqual(await read('?sort=out'), want)
+  })
+
   it('goes by pages with a cursor, the total counting them all', async () => {
     const first = await list('?limit=3')
     assert.equal(first.items.length, 3)

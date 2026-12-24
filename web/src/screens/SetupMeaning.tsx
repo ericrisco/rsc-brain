@@ -6,7 +6,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { ApiError } from '../api/client.ts'
 import { api } from '../api/index.ts'
-import { resource } from '../api/resource.ts'
 import { online } from '../session.ts'
 import { Door } from '../shell/Door.tsx'
 import { localizeMessage, T } from '../text.ts'
