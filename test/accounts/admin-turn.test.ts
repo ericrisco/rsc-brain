@@ -10,8 +10,9 @@ import { hashPassword } from '../../src/auth/password.ts'
 import type { Principal } from '../../src/auth/principal.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { CONNECTION_WAIT_MS, type Db } from '../../src/db/db.ts'
-import { ADMIN_TURN, adminTurn, asAdmin, rightsNow } from '../../src/domain/admin-turn.ts'
+import { ADMIN_TURN, adminTurn, asAdmin, demotionWaitMs, rightsNow } from '../../src/domain/admin-turn.ts'
 import { mintMainKey } from '../../src/domain/keys.ts'
+import { TURN } from '../../src/domain/wiki/turn.ts'
 import { outside, skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -254,12 +255,16 @@ describe('an administrator who stops being one while what they asked for waits',
   }
 
   const LIMIT = ADMIN_TURN.waitMs
+  const WIKI = TURN.waitMs
+  const LONG = demotionWaitMs()
   before(async () => {
     // Here the order is what counts, however busy the machine is; the limit has its own tests.
     ADMIN_TURN.waitMs = 15_000
     dir = await mkdtemp(join(tmpdir(), 'rscb-turn-'))
     marks = await mkdtemp(join(tmpdir(), 'rscb-marks-'))
     w = await world({
+      // As an installation: many requests of one administrator at once.
+      pool: 10,
       backups: dir,
       update: { request: marks },
       releases: {
@@ -281,6 +286,7 @@ describe('an administrator who stops being one while what they asked for waits',
   })
   after(async () => {
     ADMIN_TURN.waitMs = LIMIT
+    TURN.waitMs = WIKI
     await w.close()
     await rm(dir, { recursive: true, force: true })
     await rm(marks, { recursive: true, force: true })
@@ -372,9 +378,12 @@ describe('an administrator who stops being one while what they asked for waits',
     assert.doesNotMatch(JSON.stringify(said), /administration/)
   })
   describe('the turn is not waited for without end', () => {
-    // Far under the 20 s someone waits for a free connection, and nobody waits past it.
-    it('five seconds, a quarter of what a connection is waited for', () => {
-      assert.deepEqual([LIMIT, CONNECTION_WAIT_MS], [5_000, 20_000])
+    // Each stands on the one before: whoever takes rights away outlasts whoever waits for a wiki, and what it does; and
+    // nobody waits longer than for a free connection.
+    it('a little for almost all, a wiki and some more to take rights away, a connection at most', () => {
+      assert.ok(LIMIT < WIKI, `${LIMIT} < ${WIKI}`)
+      assert.ok(WIKI + 2_000 <= LONG, `${WIKI} + 2000 <= ${LONG}`)
+      assert.ok(LONG + 1_000 <= CONNECTION_WAIT_MS, `${LONG} + 1000 <= ${CONNECTION_WAIT_MS}`)
     })
     // One of each way of taking it.
     for (const what of ['makes somebody an administrator', 'deletes a brain', 'invites an administrator'])
@@ -399,28 +408,80 @@ describe('an administrator who stops being one while what they asked for waits',
         const again = await go()
         assert.ok(again.status < 300, again.text)
       })
-    it('a demotion behind a deletion that waits for the wiki is answered', async () => {
-      const mallory = await person('Mallory', true)
-      const slug = await brain()
+    // The wiki of `slug` kept by somebody else until `fn` ends, with short limits: the wiki's, over that of the turn.
+    const wikiKept = async (slug: string, fn: (db: Db) => Promise<void>) => {
       const id = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
-      let deleting: Promise<Reply> | undefined
+      TURN.waitMs = 1_500
+      ADMIN_TURN.waitMs = 200
       try {
         await w.db.tx(async (db) => {
           await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${id}`])
-          deleting = outside(() => call(mallory, 'DELETE', `/v1/brains/${slug}`, { confirm: slug }))
-          await waiting(db, 1)
-          ADMIN_TURN.waitMs = 200
-          const r = await Promise.race([
-            outside(() => OUT.demoted(mallory)),
-            new Promise<null>((r) => setTimeout(() => r(null), 4000)),
-          ])
-          assert.deepEqual([r?.status, r?.body.error?.code], [503, 'busy'], 'it is answered')
+          await fn(db)
         })
       } finally {
+        TURN.waitMs = WIKI
         ADMIN_TURN.waitMs = 15_000
       }
-      assert.equal((await deleting)?.status, 200)
-      assert.equal((await OUT.demoted(mallory)).status, 200, 'and then it is done')
+    }
+    for (const [how, end] of Object.entries(OUT))
+      it(`${how} behind a deletion that waits for the wiki: done on the first try, once the deletion gives up`, async () => {
+        const mallory = await person('Mallory', true)
+        const slug = await brain()
+        await wikiKept(slug, async (db) => {
+          const deleting = outside(() => call(mallory, 'DELETE', `/v1/brains/${slug}`, { confirm: slug }))
+          await waiting(db, 1)
+          const r = await outside(() => end(mallory))
+          assert.equal(r.status, 200, r.text)
+          assert.deepEqual([(await deleting).status, (await deleting).body.error?.code], [503, 'busy'])
+        })
+        assert.ok(await w.db.one('SELECT 1 FROM brains WHERE slug = $1', [slug]))
+      })
+    it('nor do more deletions and purges, sent all along, put it off; and none goes ahead after it', async () => {
+      const mallory = await person('Mallory', true)
+      const [slug, kept] = [await brain(), await page()]
+      const free = await Promise.all(Array.from({ length: 40 }, entry))
+      let stop = false
+      const got: Reply[] = []
+      const keepSending = async (what: () => Promise<Reply>, more = () => true) => {
+        while (!stop && more()) {
+          got.push(await what())
+          await new Promise((r) => setTimeout(r, 25))
+        }
+      }
+      let sent: Array<Promise<void>> = []
+      await wikiKept(slug, async (db) => {
+        const del = () => call(mallory, 'DELETE', `/v1/brains/${slug}`, { confirm: slug })
+        sent = outside(() => [
+          keepSending(del),
+          keepSending(del),
+          keepSending(del),
+          keepSending(
+            () => call(mallory, 'POST', `/v1/entries/${free.pop()}/purge`, { reason: 'Gone.' }),
+            () => free.length > 0,
+          ),
+        ])
+        await waiting(db, 3)
+        const r = await outside(() => OUT.demoted(mallory))
+        assert.equal(r.status, 200, r.text)
+      })
+      // They go on, with the wiki free now, and one more kind.
+      const purged = await call(mallory, 'POST', `/v1/proposals/${kept.proposal}/purge`, { reason: 'Gone.' })
+      assert.equal(purged.status, 403, purged.text)
+      await new Promise((r) => setTimeout(r, 300))
+      stop = true
+      await Promise.all(sent)
+      const line = await w.db.one(
+        "SELECT max(id) AS id FROM audit WHERE action = 'account.update' AND target = $1",
+        [mallory.id],
+      )
+      const later = await w.db.query(
+        "SELECT action FROM audit WHERE actor_id = $1 AND outcome = 'ok' AND id > $2",
+        [mallory.id, line?.id],
+      )
+      assert.deepEqual(later, [])
+      assert.ok(await w.db.one('SELECT 1 FROM brains WHERE slug = $1', [slug]))
+      const codes = new Set(got.map((r) => r.status))
+      assert.ok(codes.has(503) && codes.has(403), `some gave up and some were refused: ${[...codes]}`)
     })
     it('the limit is of the turn: what comes after in the transaction has the one it had', async () => {
       const mallory = await person('Mallory', true)
@@ -430,6 +491,7 @@ describe('an administrator who stops being one while what they asked for waits',
       for (const take of [
         (db: Db) => adminTurn(db, who),
         (db: Db) => adminTurn(db, null),
+        (db: Db) => adminTurn(db, who, true),
         (db: Db) => asAdmin(db, who),
         (db: Db) => rightsNow(db, who),
       ])

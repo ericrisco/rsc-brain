@@ -131,7 +131,7 @@ export async function updateAccount(
     }
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
-    await adminTurn(db, ctx.who)
+    await adminTurn(db, ctx.who, input.isAdmin === false)
     if (input.isAdmin === false || input.canInvite === false) await lockSentInvitations(db, id)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
     if (!a) throw notFound('account')
@@ -222,7 +222,7 @@ export async function removeAccount(ctx: Ctx, id: string) {
     throw invalid('You cannot remove your own account.', 'Ask another administrator.')
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
-    await adminTurn(db, ctx.who)
+    await adminTurn(db, ctx.who, true)
     await lockSentInvitations(db, id)
     // The brains it curates are locked like a member change locks them, so a curator leaving at the
     // same moment is seen, and a brain left without a curator is reported.
