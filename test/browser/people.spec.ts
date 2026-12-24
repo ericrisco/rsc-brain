@@ -137,6 +137,35 @@ test.describe('the list', () => {
       }
     })
 
+  test('what a quick person starts as the panel opens is not undone by its opening', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    // Pressed as soon as it is there, before it is painted.
+    await page.addInitScript(() => {
+      const pressed = new Set<string>()
+      new MutationObserver(() => {
+        const side = document.querySelector('dialog.side')
+        const who = side?.querySelector('#side-title')?.textContent ?? ''
+        const of = (text: string) =>
+          [...(side?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === text)
+        const to =
+          who === 'Ana' ? of('Reader') : who === 'bo@example.test' ? of('Withdraw invitation') : undefined
+        if (!to || pressed.has(who)) return
+        pressed.add(who)
+        to.click()
+      }).observe(document, { childList: true, subtree: true, characterData: true })
+    })
+    await page.goto('/people')
+    await open(page, 'Ana')
+    await expect(status(page, 'Ana is now reader in Growth.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+    await open(page, 'bo@example.test')
+    await expect(page.getByRole('dialog', { name: 'Withdraw the invitation?' })).toBeVisible()
+  })
+
   test('the members of a brain lead to it with that brain chosen', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
     await page.goto('/b/growth/members')

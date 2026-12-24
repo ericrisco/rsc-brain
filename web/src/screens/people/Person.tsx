@@ -2,7 +2,7 @@
 // rights and, at the end, what cuts them off. Each change is saved as it is made and said in words; what cannot be
 // changed says why. A curator sees and changes only the brains they curate; rights and access are the administration's.
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
@@ -321,8 +321,9 @@ export function PersonPanel({
   const [asking, setAsking] = useState<Asking | null>(null)
   const [adding, setAdding] = useState<Chosen | null>(null)
   const [undoing, setUndoing] = useState<Undo | null>(null)
-  // Another person: nothing said or half done about the one before stays.
-  useEffect(() => {
+  // Another person: nothing said or half done about the one before stays. As it is drawn: a moment after, it would take
+  // away what a quick person has started with this one.
+  useLayoutEffect(() => {
     batch.current = { n: 0, said: [] }
     said.say(null)
     setErrors([])

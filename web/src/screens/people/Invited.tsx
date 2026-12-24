@@ -1,6 +1,6 @@
 // An invitation nobody has used yet, in the panel: what it gives, until when, and its link. The server keeps no copy of
 // a link, so copying one means making a new one, and the one before stops working: said before it is pressed.
-import { useEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { ago } from '../../lib/brains.ts'
@@ -60,7 +60,8 @@ export function InvitedPanel({
   const here = useHere(row.id)
   const [error, setError] = useState<ApiError | null>(null)
   const [asking, setAsking] = useState(false)
-  useEffect(() => {
+  // As it is drawn, as in Person.tsx.
+  useLayoutEffect(() => {
     said.say(null)
     setError(null)
     setAsking(false)
