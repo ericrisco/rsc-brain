@@ -4,7 +4,6 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { type Db, openPool, type Pool } from '../../src/db/db.ts'
-import { limitSearchFeatures } from '../../src/db/extensions.ts'
 
 export const PG_URL = process.env.RSC_BRAIN_PG_URL
 export const skipPg = !PG_URL
@@ -29,12 +28,10 @@ export async function withoutAudit<T>(db: Pool, action: string, fn: () => Promis
   }
 }
 
-// Spec v0.6: the same tests run on three databases. RSC_BRAIN_PG_EXTENSIONS lists the optional extensions each
-// fresh database gets ("none", "pg_search", "pg_search,vector"), created as the superuser of the tests the way an
-// administrator would; unset, a database is whatever the server's template gives. RSC_BRAIN_TEST_SEARCH=bm25
-// tells the app not to use pgvector even when it is there (pg_search 0.26 cannot be installed without it).
+// The same tests run on databases with extensions and without them. RSC_BRAIN_PG_EXTENSIONS lists those each fresh
+// database gets ("none", "vector", "vector,pg_search"), created as the superuser of the tests the way an administrator
+// would; unset, a database is whatever the server's template gives. rsc-brain uses pgvector, and pg_search for nothing.
 export const PG_EXTENSIONS = process.env.RSC_BRAIN_PG_EXTENSIONS
-export const TEST_SEARCH = process.env.RSC_BRAIN_TEST_SEARCH
 
 export type TestDb = { url: string; db: Pool; drop(): Promise<void> }
 
@@ -69,7 +66,6 @@ export async function freshDatabase(o: { max?: number } = {}): Promise<TestDb> {
   // Small: the test files run side by side (one per processor), each with its own pool, and together they
   // must stay well under PostgreSQL's max_connections (100 by default), with room for anything else.
   const db = openPool(url, { max: o.max ?? 4, strict: true })
-  if (TEST_SEARCH === 'bm25') limitSearchFeatures(db, { vector: false })
   return {
     url,
     db,

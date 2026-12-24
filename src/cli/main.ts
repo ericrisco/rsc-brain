@@ -176,13 +176,9 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'serve') {
     const cfg = readConfig()
     const db = openPool(cfg.databaseUrl)
-    await migrate(db, undefined, { log })
-    // Which optional extensions search uses (spec v0.6): BM25 ranking, meaning compared by pgvector.
-    const features = await searchFeatures(db)
-    log.info('search', {
-      code: features.bm25 ? 'bm25' : 'words',
-      outcome: features.vector ? 'ok' : undefined,
-    })
+    await migrate(db)
+    // Whether search by meaning compares with pgvector, which is optional (spec v0.6).
+    log.info('search', { code: (await searchFeatures(db)).vector ? 'pgvector' : 'no_pgvector' })
     // What was sealed before purposes is sealed again, bound to its column (once; logged).
     const resealed = await resealV1(db, cfg.secret)
     if (resealed) log.info('resealed', { count: resealed })
