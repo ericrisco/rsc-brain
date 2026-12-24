@@ -15,9 +15,10 @@ A new installation asks whether search may find things by what they mean, and la
   browser. «Not now» settles it for everyone. It never goes on by itself.
 - **The list of pages is much quicker in a large wiki.** It counted every link of the wiki to show those of a few pages.
   With 77 000 pages, a list that took 12 seconds takes about one, with the same pages and the same numbers.
-- **A search with common words is quicker in a large brain.** How many texts have a very common word is counted once every
-  ten minutes, and not in each search. It only weighs the words: what is found is always read at that moment. With 77 000
-  pages, half the searches take 112 ms or less, where it was 155 ms.
+- **A search with common words is quicker in a large brain.** How many texts have a very common word is kept for ten
+  minutes, in proportion to how many texts there are, and counted again when the brain grows or shrinks by more than one in
+  fifty. It only weighs the words: what is found is always read at that moment. With 77 000 pages, half the searches take
+  40 ms or less, where it was 62 ms on the same machine.
 - The warning of search by meaning is in Spanish too when the web is.
 - API: the settings of search by meaning (`GET /v1/admin/meaning`) say `decided`: whether somebody turned it on, or left it
   off, once.
