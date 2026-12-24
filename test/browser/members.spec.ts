@@ -149,7 +149,7 @@ test.describe('members of a brain', () => {
     await member(page, 'Eric').getByLabel('Role of Eric').selectOption('contributor')
     await member(page, 'Eric').getByRole('button', { name: 'Save role of Eric' }).click()
     const dialog = page.getByRole('dialog', { name: 'Give up the curator role?' })
-    await expect(dialog).toContainText('can no longer change its settings')
+    await expect(dialog).toContainText('can no longer change its settings or its members')
     await dialog.getByRole('button', { name: 'Give it up' }).click()
     await expect(page.getByRole('main')).toContainText('Only curators of Growth (Ana) can change who is here')
     await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0)
@@ -238,6 +238,37 @@ test.describe('members of a brain', () => {
     await members.getByRole('button', { name: 'Add member' }).click()
     await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('contributor')
     await expect(members.getByLabel('Email or account id')).toHaveValue('')
+  })
+
+  test('the list is read again when one comes back to it, from wherever it was first read', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    const change = (role: string) =>
+      page.evaluate(async (r) => {
+        const list = await (await fetch('/v1/brains/growth/members')).json()
+        const ana = list.members.find((m: { name: string }) => m.name === 'Ana')
+        const res = await fetch(`/v1/brains/growth/members/${ana.accountId}`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', 'x-requested-with': 'rsc-brain-web' },
+          body: JSON.stringify({ role: r }),
+        })
+        if (!res.ok) throw new Error(await res.text())
+      }, role)
+    // The proposals read the members too, for the names of the curators.
+    await page.goto('/b/growth/proposals')
+    await expect(page.getByRole('heading', { level: 1, name: 'Proposals' })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await change('reader')
+    await sections(page).getByRole('link', { name: 'Members' }).click()
+    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('reader')
+    await sections(page).getByRole('link', { name: 'Overview' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
+    await change('curator')
+    await sections(page).getByRole('link', { name: 'Members' }).click()
+    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('curator')
   })
 
   for (const width of [320, 375] as const) {

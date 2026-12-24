@@ -156,6 +156,97 @@ test('another curator saves meanwhile: theirs is shown, what was typed stays, wh
   await expect(days(page, 'steps')).toHaveValue('3')
 })
 
+const none = (page: Page) => expect(block(page).getByRole('alert')).toHaveCount(0)
+
+test('leaving never never brings back half a number, nor one that was discarded', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await open(page)
+  // Emptied by typing: the saved number comes back, not the 3 there was on the way.
+  await days(page, 'notes').focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await expect(days(page, 'notes')).toHaveValue('3')
+  await page.keyboard.press('Backspace')
+  await expect(never(page, 'notes')).toBeChecked()
+  await never(page, 'notes').uncheck()
+  await expect(days(page, 'notes')).toHaveValue('30')
+  // Switched on over a number just written: that number comes back.
+  await days(page, 'notes').fill('45')
+  await never(page, 'notes').check()
+  await never(page, 'notes').uncheck()
+  await expect(days(page, 'notes')).toHaveValue('45')
+  // Discarded, it is gone.
+  await block(page).getByRole('button', { name: 'Discard' }).click()
+  await days(page, 'notes').fill('')
+  await never(page, 'notes').uncheck()
+  await expect(days(page, 'notes')).toHaveValue('30')
+  await days(page, 'steps').fill('9')
+  await days(page, 'steps').blur()
+  await block(page).getByRole('button', { name: 'Discard' }).click()
+  await never(page, 'steps').check()
+  await never(page, 'steps').uncheck()
+  await expect(days(page, 'steps')).toHaveValue('7')
+})
+
+test('a conflict that was discarded is not announced again', async ({ page, context, baseURL }) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  await open(page)
+  await days(page, 'notes').fill('45')
+  await s.settingsEdit('growth', { entryLifetimes: { note: 10 } })
+  await save(page).click()
+  await expect(block(page).getByRole('alert')).toContainText('Someone changed this')
+  await block(page).getByRole('button', { name: 'Discard' }).click()
+  await expect(days(page, 'notes')).toHaveValue('10')
+  await days(page, 'steps').fill('8')
+  await expect(row(page, 'Steps')).toContainText('Not saved')
+  await none(page)
+})
+
+test('two curators who write the same number are told there is nothing left to save', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  await open(page)
+  await days(page, 'notes').fill('45')
+  await s.settingsEdit('growth', { entryLifetimes: { note: 45, step: 3 } })
+  await save(page).click()
+  const same = 'Someone else saved these same values: there is nothing left to save.'
+  await expect(block(page).getByRole('status')).toHaveText(same)
+  await expect(days(page, 'steps')).toHaveValue('3')
+  await none(page)
+  await days(page, 'facts').fill('8')
+  await expect(row(page, 'Facts')).toContainText('Not saved')
+  await none(page)
+  await expect(block(page).locator('#lifetimes-said')).toBeEmpty()
+})
+
+test('a number written back while its save is on the way is kept', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await open(page)
+  let answer = () => {}
+  const held = new Promise<void>((ok) => {
+    answer = ok
+  })
+  await page.route('**/wiki/settings', async (r) => {
+    if (r.request().method() === 'PUT') await held
+    await r.fallback()
+  })
+  await days(page, 'notes').fill('45')
+  await save(page).click()
+  await expect(block(page).getByRole('button', { name: 'Saving…' })).toBeVisible()
+  await days(page, 'notes').fill('30')
+  answer()
+  await expect(save(page)).toBeVisible()
+  await expect(row(page, 'Notes')).toContainText('Not saved')
+  await expect(days(page, 'notes')).toHaveValue('30')
+})
+
 test('an error keeps what was typed; offline, saving is off and says why', async ({
   page,
   context,
@@ -179,6 +270,9 @@ test('an error keeps what was typed; offline, saving is off and says why', async
   await expect(block(page).getByRole('alert')).toContainText('It failed.')
   await expect(days(page, 'notes')).toHaveValue('45')
   await expect(row(page, 'Notes')).toContainText('Not saved')
+  await block(page).getByRole('button', { name: 'Discard' }).click()
+  await none(page)
+  await days(page, 'notes').fill('45')
   await context.setOffline(true)
   await expect(save(page)).toHaveAttribute('aria-disabled', 'true')
   await expect(save(page)).toHaveAccessibleDescription(/offline|connection/i)

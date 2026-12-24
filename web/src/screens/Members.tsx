@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../api/client.ts'
+import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { invalidate, resource } from '../api/resource.ts'
 import { useOnChange } from '../lib/follow.ts'
@@ -19,7 +20,6 @@ import { Field } from '../ui/Field.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { blocked, Part, Said, useSaid } from './admin/parts.tsx'
 import { brainResource } from './Brain.tsx'
-import { curatorNames } from './journal/data.ts'
 
 const S = T.settings
 
@@ -222,6 +222,8 @@ function MemberLine({ m }: { m: MemberRow }) {
 // their role in the list. Whoever is not a curator reads the names and the roles, and who can change them.
 function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; curator: boolean }) {
   const r = membersResource(brain.slug)
+  // It may have changed while one was elsewhere in the web.
+  useFresh(r)
   const said = useSaid()
   const [failed, setFailed] = useState<{ id: string; error: ApiError } | null>(null)
   const [who, setWho] = useState('')
@@ -312,7 +314,14 @@ function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; c
             )}
           </ul>
         )}
-        {curator ? null : <p class="muted">{S.membersCannot(brain.name, curatorNames(brain.slug))}</p>}
+        {curator ? null : (
+          <p class="muted">
+            {S.membersCannot(
+              brain.name,
+              (rows ?? []).filter((m) => m.role === 'curator').map((m) => m.name),
+            )}
+          </p>
+        )}
       </Part>
       {curator ? (
         <Part id="add-member" title={S.add} lead={S.addLead}>

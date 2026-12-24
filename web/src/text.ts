@@ -942,8 +942,12 @@ const english = {
     membersHere: 'Who is here',
     membersLead:
       'People and service accounts in this brain. Readers read; contributors also write and propose; curators also approve and manage.',
-    membersCannot: (brain: string, curators: string) =>
-      `Only curators of ${brain}${curators ? ` (${curators})` : ''} can change who is here.`,
+    // At most three names, and how many more there are: never a part passed off as all.
+    membersCannot: (brain: string, curators: string[]) => {
+      const more = curators.length - 3
+      const named = `${curators.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `Only curators of ${brain}${named ? ` (${named})` : ''} can change who is here.`
+    },
     roleOf: (name: string) => `Role of ${name}`,
     service: 'service account',
     you: 'you',
@@ -980,7 +984,7 @@ const english = {
     removed: (name: string, brain: string) => `${name} is no longer in ${brain}.`,
     demoteSelfTitle: 'Give up the curator role?',
     demoteSelfLead: (brain: string, role: string) =>
-      `You become a ${role} of ${brain} and can no longer change its settings or approve proposals.`,
+      `You become a ${role} of ${brain} and can no longer change its settings or its members, or approve proposals.`,
     demoteSelfConfirm: 'Give it up',
     add: 'Add a member',
     addLead:
@@ -1056,6 +1060,7 @@ const english = {
     lifetimeBackTo: (d: number | null) => (d === null ? 'Back to never' : `Back to ${d}`),
     lifetimeProblem: 'Write whole days from 1 to 3650, or leave it empty for never.',
     lifetimesSame: 'No changes to save.',
+    lifetimesTheirs: 'Someone else saved these same values: there is nothing left to save.',
     unsaved: 'Not saved',
     discard: 'Discard',
     discarded: 'Changes discarded.',
@@ -1237,7 +1242,7 @@ const english = {
       `What ${name} wrote stays, under their name. You can reactivate them later; their old keys stay revoked.`,
     deactivated_: (name: string) => `${name} is deactivated.`,
     orphans: (slugs: string[]) =>
-      `${slugs.join(', ')} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: name one in ${slugs.length === 1 ? 'its' : 'their'} Members section.`,
+      `${slugs.join(', ')} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: reactivating this account brings ${slugs.length === 1 ? 'its' : 'their'} curator back.`,
     deactivateServiceLead: (name: string) =>
       `${name}'s main keys stop working now, and so do the short keys they made: the program using them stops.`,
     deactivateServiceKeeps: (name: string) =>
@@ -1283,7 +1288,7 @@ const english = {
     nameHint: 'What the program is, such as "Nightly import".',
     serviceBrains: 'Brains it joins',
     serviceBrainsHint:
-      'As contributor (writes) or reader. You can change this later in the Members section of each brain.',
+      'As contributor (writes) or reader. A curator of each brain can change this later, in its Members section.',
     serviceRole: (brain: string) => `Role in ${brain}`,
     create: 'Create service account',
     creating: 'Creating…',

@@ -318,7 +318,13 @@ function usePart(slug: string) {
     set((prev) => (prev === old ? now : prev))
   }
 
-  return { r, base, pending, error, said, theirs, save, follow }
+  // Nothing of the last try is left to say: what was typed was discarded, or it is what the others saved.
+  const settle = () => {
+    setTheirs(null)
+    setError(null)
+  }
+
+  return { r, base, pending, error, said, theirs, save, follow, settle }
 }
 
 function Conflict({ children }: { children?: ComponentChildren }) {
@@ -681,9 +687,12 @@ function LifetimeRow({
   problem: string | null
   onValue: (v: string) => void
 }) {
-  // The last days there were in the box: what switching «never» off brings back.
+  // The days written in the box and left there, or there when «never» was switched on: what switching it off brings
+  // back. Never a number half deleted: typing again forgets it until the box is left.
   const last = useRef<string | undefined>(undefined)
-  if (lifetimeOf(value)) last.current = value.trim()
+  const keep = () => {
+    if (lifetimeOf(value)) last.current = value.trim()
+  }
   const days = lifetimeOf(value)
   const id = `lifetime-${type}`
   const name = S.entryTypes[type] ?? type
@@ -728,7 +737,11 @@ function LifetimeRow({
           aria-invalid={problem ? 'true' : undefined}
           aria-describedby={described.filter(Boolean).join(' ')}
           value={value}
-          onInput={(e) => onValue(e.currentTarget.value)}
+          onInput={(e) => {
+            last.current = undefined
+            onValue(e.currentTarget.value)
+          }}
+          onBlur={keep}
         />
         <span class="life-unit" aria-hidden="true">
           {S.lifetimeUnit(days ?? 0)}
@@ -742,9 +755,10 @@ function LifetimeRow({
           class="switch"
           aria-label={S.lifetimeNeverOf(name)}
           checked={days === null}
-          onChange={(e) =>
+          onChange={(e) => {
+            if (e.currentTarget.checked) keep()
             onValue(e.currentTarget.checked ? '' : lifetimeBack(last.current, saved, standard))
-          }
+          }}
         />
         <span>{S.lifetimeExpires}</span>
       </label>
@@ -778,8 +792,12 @@ const lifetimeText = (d: number | null | undefined) => (d == null ? '' : String(
 // list from what lasts least to what lasts forever, as it was when the screen opened, so nothing moves while someone
 // writes. One Save for all, off until something changes, and Discard.
 function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
-  const { r, base, pending, error, said, theirs, save, follow } = usePart(slug)
+  const { r, base, pending, error, said, theirs, save, follow, settle } = usePart(slug)
   const [v, setV] = useState<Record<string, string> | null>(null)
+  // The types written on since the last Save: its answer never replaces them, not even one put back as it was.
+  const since = useRef(new Set<string>())
+  // Goes up with each Discard: the rows start again, with no number remembered.
+  const [round, setRound] = useState(0)
   const [order, setOrder] = useState(ENTRY_TYPE_ORDER)
   const [problems, setProblems] = useState<Record<string, string>>({})
   const read = () =>
@@ -790,15 +808,21 @@ function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
       setV(read())
       setOrder(lifetimeOrder(ENTRY_TYPE_ORDER, base.entryLifetimes))
     } else
-      for (const t of ENTRY_TYPE_ORDER)
+      for (const t of ENTRY_TYPE_ORDER.filter((x) => !since.current.has(x)))
         follow(
           (x) => lifetimeText(x.entryLifetimes?.[t]),
           (f) => setV((prev) => (prev ? { ...prev, [t]: f(prev[t] ?? '') } : prev)),
         )
   }, [base])
-  if (base && !base.entryLifetimes) return null
   const savedOf = (t: string) => base?.entryLifetimes?.[t] ?? null
   const changed = v !== null && ENTRY_TYPE_ORDER.some((t) => lifetimeOf(v[t] ?? '') !== savedOf(t))
+  // Someone else saved meanwhile, and what is written here is what they saved: said, and no conflict is left.
+  useEffect(() => {
+    if (!theirs || v === null || changed) return
+    settle()
+    said.say(S.lifetimesTheirs)
+  }, [theirs, v, changed])
+  if (base && !base.entryLifetimes) return null
   return (
     <Part id="lifetimes" title={S.lifetimes} lead={S.lifetimesLead}>
       <PartBody r={r} rows={9} ready={base !== null && v !== null}>
@@ -821,6 +845,7 @@ function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
                 document.getElementById(`lifetime-${first}`)?.focus()
                 return
               }
+              since.current.clear()
               void save({ entryLifetimes: next })
             }}
           >
@@ -841,14 +866,15 @@ function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
             <ul class="life-list">
               {order.map((t) => (
                 <LifetimeRow
-                  key={t}
+                  key={`${t} ${round}`}
                   type={t}
                   value={v[t] ?? ''}
                   saved={savedOf(t)}
                   standard={base?.entryLifetimesDefault?.[t] ?? null}
                   problem={problems[t] || null}
                   onValue={(x) => {
-                    setV({ ...v, [t]: x })
+                    since.current.add(t)
+                    setV((prev) => ({ ...prev, [t]: x }))
                     said.say(null)
                     if (problems[t]) setProblems({ ...problems, [t]: '' })
                   }}
@@ -873,6 +899,9 @@ function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
                   onClick={() => {
                     setV(read())
                     setProblems({})
+                    setRound((n) => n + 1)
+                    since.current.clear()
+                    settle()
                     said.say(S.discarded, true)
                   }}
                 >

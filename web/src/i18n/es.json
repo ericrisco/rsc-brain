@@ -580,7 +580,7 @@
     "New service account": "Nueva cuenta de servicio",
     "What the program is, such as \"Nightly import\".": "Qué es el programa, por ejemplo «Importación nocturna».",
     "Brains it joins": "Cerebros a los que se une",
-    "As contributor (writes) or reader. You can change this later in the Members section of each brain.": "Como colaborador (escribe) o lector. Puedes cambiarlo más tarde en la sección Miembros de cada cerebro.",
+    "As contributor (writes) or reader. A curator of each brain can change this later, in its Members section.": "Como colaborador (escribe) o lector. Un curador de cada cerebro puede cambiarlo más tarde, en su sección Miembros.",
     "Create service account": "Crear cuenta de servicio",
     "Give it a name of 1 to 80 characters.": "Dale un nombre de 1 a 80 caracteres.",
     "Shown only now: put it in the program’s secret settings. Nobody can see it again.": "Solo se muestra ahora: ponla en los ajustes secretos del programa. Nadie podrá volver a verla.",
@@ -1894,6 +1894,7 @@
     "Back to never": "Volver a nunca",
     "Never expires": "Nunca caduca",
     "No changes to save.": "No hay cambios que guardar.",
+    "Someone else saved these same values: there is nothing left to save.": "Otra persona ha guardado estos mismos valores: no queda nada que guardar.",
     "Discard": "Descartar",
     "Changes discarded.": "Cambios descartados.",
     "Steps": "Pasos",
@@ -3126,8 +3127,8 @@
       "args": ["brain", "role"],
       "entries": [
         {
-          "from": "You become a ⟦a1⟧ of ⟦a0⟧ and can no longer change its settings or approve proposals.",
-          "to": "Pasas a ser ⟦a1⟧ de ⟦a0⟧ y ya no puedes cambiar sus ajustes ni aprobar propuestas."
+          "from": "You become a ⟦a1⟧ of ⟦a0⟧ and can no longer change its settings or its members, or approve proposals.",
+          "to": "Pasas a ser ⟦a1⟧ de ⟦a0⟧ y ya no puedes cambiar sus ajustes ni sus miembros, ni aprobar propuestas."
         }
       ]
     },
@@ -3545,16 +3546,20 @@
       "args": ["slugs"],
       "entries": [
         {
-          "from": "⟦a0_0⟧ has no active curator now: name one in its Members section.",
-          "to": "⟦a0_0⟧ se ha quedado sin curador activo: nombra uno en su sección Miembros."
+          "from": "⟦a0_0⟧ has no active curator now: reactivating this account brings its curator back.",
+          "to": "⟦a0_0⟧ se ha quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: name one in their Members section.",
-          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: nombra uno en su sección Miembros."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: name one in their Members section.",
-          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: nombra uno en su sección Miembros."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
+        },
+        {
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧, ⟦a0_3⟧ have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧, ⟦a0_3⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         }
       ]
     },
@@ -6900,6 +6905,10 @@
     "settings.membersCannot": {
       "args": ["brain", "curators"],
       "entries": [
+        {
+          "from": "Only curators of ⟦a0⟧ (⟦a1_0⟧ and ⟦a1_1⟧ more) can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ (⟦a1_0⟧ y ⟦a1_1⟧ más) pueden cambiar quién está."
+        },
         {
           "from": "Only curators of ⟦a0⟧ (⟦a1⟧) can change who is here.",
           "to": "Solo los curadores de ⟦a0⟧ (⟦a1⟧) pueden cambiar quién está."
