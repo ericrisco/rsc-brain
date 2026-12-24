@@ -9,8 +9,8 @@ import { moves, readPaused, SCENE_KEY, setPaused, wakes } from '../../web/src/li
 import { Activity, envelope, MOST_RUNS, SPEED } from '../../web/src/scene/activity.ts'
 import { decode, encode, PART, surface } from '../../web/src/scene/anatomy.ts'
 import { palette, rgb } from '../../web/src/scene/colours.ts'
-import { fibre, network, scatter, threads } from '../../web/src/scene/network.ts'
-import { byProcessor, density, Pace, TIERS } from '../../web/src/scene/pace.ts'
+import { fibre, fibres, network, scatter, threads } from '../../web/src/scene/network.ts'
+import { byProcessor, changes, density, Pace, TIERS } from '../../web/src/scene/pace.ts'
 import { shade, tone } from '../../web/src/scene/shade.ts'
 import { cubeSphere, triangles } from '../../web/src/scene/sphere.ts'
 import { marks } from '../../web/src/scene/still.ts'
@@ -164,6 +164,16 @@ describe('the points, the threads and the fibres', () => {
   })
 })
 
+describe('the lines of the fibres', () => {
+  it('are whole pieces, every one knowing its fibre', () => {
+    const f = fibres(net)
+    assert.equal(f.line.length, f.along.length)
+    assert.equal(f.line.length % (net.links.length * 6), 0)
+    assert.ok(f.line.every(Number.isFinite))
+    assert.equal(f.along[f.along.length - 2], net.links.length - 1)
+  })
+})
+
 describe('the waves', () => {
   it('run along the fibres of the hub that lit, and light the other end on arrival, weaker', () => {
     const a = new Activity(net)
@@ -225,17 +235,53 @@ describe('when it is slow', () => {
     for (let i = 0; i < n; i++) if (p.took(ms)) changed++
     return changed
   }
-  it('stays whole at sixty pictures a second, and gets simpler, one step at a time, when it is not', () => {
+  // A made-up machine: its screen (or its browser) shows a picture at most `hz` times a second, and drawing takes
+  // what it takes for each step of quality. A picture is shown at the first turn after it is ready.
+  const live = (p: Pace, seconds: number, hz: number, cost: (tier: number) => number) => {
+    const turn = 1000 / hz
+    const seen = new Set([p.tier])
+    for (let t = 0; t < seconds * 1000; ) {
+      const wait = Math.max(cost(p.tier), TIERS[p.tier]?.every ?? 0)
+      const took = Math.max(1, Math.ceil(wait / turn - 1e-6)) * turn
+      p.took(took)
+      seen.add(p.tier)
+      t += took
+    }
+    return seen
+  }
+  it('stays whole at 60 and at 120 pictures a second', () => {
+    for (const hz of [60, 120]) {
+      const p = new Pace()
+      assert.deepEqual([...live(p, 60, hz, () => 3)], [0])
+    }
+  })
+  it('a browser held at 30 a second is not a slow card: after a try it goes back to the whole, and stays', () => {
     const p = new Pace()
-    assert.equal(feed(p, 16.7, 600), 0)
+    live(p, 12, 30, () => 3)
     assert.equal(p.tier, 0)
-    assert.equal(feed(p, 40, 44), 1)
-    assert.equal(p.tier, 1)
-    feed(p, 40, 400)
-    assert.equal(p.tier, TIERS.length - 1)
-    // Slow but steady at its simplest: it goes on.
-    assert.equal(feed(p, 100, 400), 0)
-    assert.equal(p.stopped, false)
+    assert.deepEqual([...live(p, 600, 30, () => 3)], [0])
+    // Let go of the cap (the charger is plugged in): still whole; and held again, still whole.
+    assert.deepEqual([...live(p, 60, 60, () => 3)], [0])
+    assert.deepEqual([...live(p, 60, 30, () => 3)], [0])
+  })
+  it('a truly slow card gets simpler until it keeps up, and stays there', () => {
+    const p = new Pace()
+    live(p, 30, 60, (t) => [70, 40, 14, 5][t] as number)
+    assert.equal(p.tier, 2)
+    assert.deepEqual([...live(p, 120, 60, (t) => [70, 40, 14, 5][t] as number)], [2])
+  })
+  it('a slow card whose first step does not show yet (it waits for the screen) still finds its place', () => {
+    // 30 ms and 20 ms are both shown every 33 ms at 60 Hz.
+    const p = new Pace()
+    live(p, 30, 60, (t) => [30, 20, 9, 4][t] as number)
+    assert.equal(p.tier, 2)
+  })
+  it('a card that becomes slow under a cap is seen all the same', () => {
+    const p = new Pace()
+    live(p, 20, 30, () => 3)
+    assert.equal(p.tier, 0)
+    live(p, 40, 30, (t) => [80, 50, 12, 5][t] as number)
+    assert.equal(p.tier, 2)
   })
   it('sees at once a machine that cannot: simplest in a few pictures, and stopped if that crawls too', () => {
     const p = new Pace()
@@ -287,6 +333,19 @@ describe('what is seen', () => {
   it('always a side of the brain, never its front or its back alone', () => {
     for (let t = 0; t < 130; t++) assert.ok(Math.abs(yaw(t, t % 2 ? 1 : -1) - Math.PI / 2) < 1.05)
   })
+  it('leaves the bar over it free (a long name crosses the whole of it) in every shape of the picture', () => {
+    for (const [w, h, bar] of [
+      [1960, 1300, 68],
+      [1000, 900, 68],
+      [1300, 700, 68],
+      [860, 520, 68],
+      [444, 390, 52],
+      [820, 270, 52],
+      [390, 253, 52],
+      [320, 170, 52],
+    ] as const)
+      for (const m of marks(dots, w, h, clearance(h))) assert.ok(m.y >= bar, `${w}x${h}: ${m.y}`)
+  })
   it('the whole brain fits the picture, in any shape of it', () => {
     for (const [w, h] of [
       [1960, 1300],
@@ -295,11 +354,10 @@ describe('what is seen', () => {
       [320, 192],
       [720, 135],
     ] as const) {
-      const all = marks(dots, w, h, clearance(w, h))
+      const all = marks(dots, w, h, clearance(h))
       assert.ok(all.length > 1000)
       for (const m of all) {
         assert.ok(m.x >= 0 && m.x <= w && m.y <= h, `${w}x${h}: ${m.x},${m.y}`)
-        assert.ok(m.y >= clearance(w, h) * h, `${w}x${h}: ${m.y} under the bar`)
       }
     }
     // Also at both ends of its turn, where it is seen longest and shortest.
@@ -339,6 +397,24 @@ describe('the colours', () => {
     assert.equal(p.look, 'dark')
     assert.deepEqual(p.accent, rgb('#5fb3c7'))
     assert.equal(palette(undefined, () => '#000').look, 'light')
+  })
+})
+
+describe('what is painted already', () => {
+  it('is not painted again for the same size and mode; a change is, once', () => {
+    const fresh = changes()
+    const at = { width: 800, height: 600, device: 2, theme: 'dark' }
+    assert.equal(fresh(at), true)
+    assert.equal(fresh({ ...at }), false)
+    for (const change of [{ width: 801 }, { height: 601 }, { device: 1 }, { theme: 'light' }]) {
+      assert.equal(fresh({ ...at, ...change }), true)
+      assert.equal(fresh({ ...at, ...change }), false)
+      assert.equal(fresh(at), true)
+    }
+  })
+  it('a place that is not on the page (a short window) is nothing to paint', () => {
+    const fresh = changes()
+    assert.equal(fresh({ width: 0, height: 0, device: 1, theme: 'dark' }), false)
   })
 })
 

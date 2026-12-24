@@ -36,12 +36,20 @@ async function settled(page: Page) {
     .toBe(true)
 }
 
+// Said once by each worker, loudly: a run where nothing that moves was looked at must not pass for one where it was.
+let told = false
 test.beforeEach(async ({ page }) => {
   const card = await page.evaluate(
     () =>
       document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }) !== null,
   )
-  test.skip(!card, 'no graphics card here')
+  if (!card && !told) {
+    told = true
+    process.stderr.write(
+      `\n${'!'.repeat(100)}\n!! NOT RUN: door-motion.spec.ts needs a graphics card and this browser has none.\n!! The moving brain of the doors (motion, pause, lost graphics, hidden tab) has NOT been checked here.\n${'!'.repeat(100)}\n\n`,
+    )
+  }
+  test.skip(!card, 'NOT RUN: no graphics card here, the moving brain has not been checked')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })
 
@@ -142,6 +150,77 @@ test('one scene serves every door, and its graphics are given back on leaving', 
   await signIn(page)
   await expect(canvas(page)).toHaveCount(0)
   await expect.poll(lost).toEqual([true])
+})
+
+test('when its graphics go away, the still picture takes its place, with no button and no complaint', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  const said: string[] = []
+  page.on('pageerror', (e) => said.push(e.message))
+  page.on('console', (m) => {
+    if (!/status of 401|context lost/i.test(m.text())) said.push(m.text())
+  })
+  await page.goto('/sign-in')
+  await settled(page)
+  await expect(pause(page)).toBeVisible()
+  await page.evaluate(() => {
+    const c = document.querySelector('canvas.door-canvas') as HTMLCanvasElement
+    const lose = c.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+    lose?.loseContext()
+    // The browser gives them back later: the scene does not ask for them.
+    setTimeout(() => lose?.restoreContext(), 300)
+  })
+  await expect(pause(page)).toHaveCount(0)
+  await expect(page.locator('canvas.door-canvas[data-paints="1"]')).toBeVisible()
+  await expect(canvas(page)).toHaveCount(1)
+  await page.waitForTimeout(1000)
+  const still = await stage(page).screenshot()
+  await page.mouse.move(400, 400)
+  await page.waitForTimeout(700)
+  expect((await stage(page).screenshot()).equals(still)).toBe(true)
+  // «restoreContext» on a context nobody asked back is refused by the browser itself: that is this test's doing.
+  expect(said.filter((m) => !/restoreContext/.test(m))).toEqual([])
+  await signIn(page)
+  await expect(canvas(page)).toHaveCount(0)
+})
+
+test('it draws nothing while its tab is hidden, and goes on when it is seen again', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  await page.addInitScript(() => {
+    const w = window as unknown as { drawn: number }
+    w.drawn = 0
+    const draw = WebGL2RenderingContext.prototype.drawElements
+    WebGL2RenderingContext.prototype.drawElements = function (this: WebGL2RenderingContext, ...a) {
+      w.drawn++
+      return draw.apply(this, a)
+    }
+  })
+  await page.goto('/sign-in')
+  await settled(page)
+  const during = async () => {
+    const count = () => page.evaluate(() => (window as unknown as { drawn: number }).drawn)
+    const before = await count()
+    await page.waitForTimeout(700)
+    return (await count()) - before
+  }
+  const hide = (hidden: boolean) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  expect(await during()).toBeGreaterThan(5)
+  await hide(true)
+  await page.waitForTimeout(100)
+  expect(await during()).toBe(0)
+  await hide(false)
+  expect(await during()).toBeGreaterThan(5)
 })
 
 for (const theme of ['light', 'dark', 'contrast'])

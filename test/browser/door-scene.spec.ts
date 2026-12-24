@@ -138,7 +138,7 @@ test('C4: without WebGL there is a still brain, no error, and the person signs i
   expect(bad).toEqual([])
 })
 
-for (const what of ['scene', 'brain'])
+for (const what of ['scene', 'brain', 'prepare'])
   test(`C4: with the file «${what}» of the scene blocked, the person signs in`, async ({
     page,
     context,
@@ -208,7 +208,7 @@ test('C6: a person with a session never asks for the files of the scene', async 
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Your brains' })).toBeVisible()
   await page.waitForTimeout(2000)
-  expect(asked.filter((p) => /\/assets\/(scene|brain)-/.test(p))).toEqual([])
+  expect(asked.filter((p) => /\/assets\/(scene|brain|prepare)-/.test(p))).toEqual([])
 })
 
 for (const theme of ['light', 'dark', 'contrast'])
@@ -225,6 +225,78 @@ for (const theme of ['light', 'dark', 'contrast'])
     )
     await expect(page.locator('.door-scene')).toHaveAttribute('aria-hidden', 'true')
   })
+
+// Where the button ended before the doors had a scene (v0.14.4), at each of these sizes: the form comes first.
+for (const [width, height, before, scene] of [
+  [844, 390, 416, true],
+  [667, 375, 429, true],
+  [720, 450, 435, true],
+  [1280, 400, 417, true],
+  [568, 320, 425, false],
+  [480, 420, 433, false],
+] as const)
+  test(`in a short window, ${width}x${height}, the button to sign in is no lower than before the scene`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    await page.setViewportSize({ width, height })
+    await page.goto('/sign-in')
+    const b = await box(page, 'button[type="submit"]')
+    expect(b.y + b.height).toBeLessThanOrEqual(before)
+    await expect(stage(page)).toBeVisible({ visible: scene })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+
+test('the still picture is painted once on arrival, and once more for a new mode or a new size', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  await page.goto('/sign-in')
+  await settled(page)
+  const paints = () => canvas(page).evaluate((c) => Number(c.dataset.paints))
+  await page.waitForTimeout(800)
+  expect(await paints()).toBe(1)
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark'
+  })
+  await expect.poll(paints).toBe(2)
+  // A window dragged wider: many sizes, one painting.
+  for (const width of [1300, 1320, 1340, 1360, 1380]) await page.setViewportSize({ width, height: 900 })
+  await expect.poll(paints).toBeGreaterThan(2)
+  await page.waitForTimeout(600)
+  expect(await paints()).toBeLessThanOrEqual(4)
+})
+
+test('a long installation name crosses the scene and never the brain or the language', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out')
+  await page.route('**/v1/branding', async (r) => {
+    const answer = await r.fetch()
+    await r.fulfill({
+      json: { ...(await answer.json()), name: 'The knowledge of every team '.repeat(8).trim() },
+    })
+  })
+  for (const [width, height] of [
+    [1440, 900],
+    [820, 700],
+    [844, 390],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/sign-in')
+    await expect(page.getByText('The knowledge of every team').first()).toBeVisible()
+    const [name, language] = [await box(page, '.door-bar .brand'), await box(page, '.language-picker--door')]
+    expect(name.x + name.width).toBeLessThanOrEqual(language.x)
+    expect(name.height).toBeLessThanOrEqual(44)
+  }
+})
 
 for (const [width, height] of [
   [320, 640],
