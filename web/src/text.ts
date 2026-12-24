@@ -3243,6 +3243,12 @@ const english = {
     seeLog: 'See it in the log',
     cleanupWaits: 'A cleanup waits for a curator.',
     noProblems: (names: string) => `No problems: ${names}.`,
+    checked: 'What was checked',
+    lanes: {
+      alone: 'An agent fixes them alone',
+      reads: 'An agent reads the pages and decides',
+      person: 'Wait for a person',
+    } as Record<string, string>,
     sections: {
       broken: 'Broken links',
       conflicts: 'Conflicts',

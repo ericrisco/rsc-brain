@@ -26,7 +26,8 @@ const FEW: Lists = {
   ],
   conflicts: [
     pair('audience/intros', 'Writing intros', 'audience/old-intros', 'Old intros'),
-    pair('audience/retention', 'Retention', 'product/pricing', 'Pricing'),
+    // Pricing is a page a curator protected.
+    { ...pair('audience/retention', 'Retention', 'product/pricing', 'Pricing'), waits: true },
   ],
   orphans: [
     { address: 'misc/naming', title: 'Naming videos', area: null },
@@ -150,10 +151,13 @@ export function healthOf(
   const limit = query.get('limit') ? Number(query.get('limit')) : Number.POSITIVE_INFINITY
   const offset = Number(query.get('offset') ?? 0)
   const only = query.get('kind')
+  const writes = !who.archived && who.role !== 'reader'
   const cut = <T>(kind: string, list: T[]): T[] =>
     only && only !== kind ? [] : list.slice(offset, offset + limit)
   const counts = {} as Record<HealthKind, number>
   const left = {} as Record<HealthKind, number>
+  const waiting: Partial<Record<HealthKind, number>> = {}
+  const canDo = {} as Record<HealthKind, number>
   const shown = {} as Lists
   const fine: Row[] = []
   const fineCounts = {} as Record<HealthKind, number>
@@ -167,7 +171,12 @@ export function healthOf(
     }
     const open = lists[kind].filter((r) => !markOf(r))
     counts[kind] = open.length
-    shown[kind] = cut(kind, open)
+    const held = open.filter((x) => x.waits).length
+    if (held > 0) waiting[kind] = held
+    canDo[kind] = open.length - held
+    // What waits is told only to who may change the wiki.
+    const told = writes ? open : open.map(({ waits: _, ...x }) => x)
+    shown[kind] = cut(kind, told)
     left[kind] = Math.max(0, open.length - offset - shown[kind].length)
     const done = lists[kind].filter(markOf)
     if (kind === 'conflicts') debates = done
@@ -185,7 +194,6 @@ export function healthOf(
       })
   }
   const total = Object.values(counts).reduce((x, y) => x + y, 0)
-  const writes = !who.archived && who.role !== 'reader'
   const lastAt = lists === FEW ? null : '2026-10-28T18:00:00.000Z'
   return {
     ...shown,
@@ -193,7 +201,7 @@ export function healthOf(
     counts,
     left,
     longChars: 20_000,
-    ...(writes ? { todo: todoOf(counts, false), todoNote: TODO_NOTE, waiting: {} } : {}),
+    ...(writes ? { todo: todoOf(canDo, false), todoNote: TODO_NOTE, waiting } : {}),
     ...(who.role === 'reader'
       ? {}
       : { marked: { count: fine.length, counts: fineCounts, items: cut('marked', fine) } }),

@@ -62,6 +62,43 @@ test('one kind open at a time, in the address; a link opens its own, and one wit
   await expect(kind(page, 'Broken links').getByRole('listitem')).toHaveCount(3)
 })
 
+test('who fixes what: an agent alone, an agent that reads first, or a person; a card has the colour of its own', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(H)
+  const summary = page.getByRole('region', { name: 'Summary' })
+  await expect(summary.getByRole('listitem')).toHaveText([
+    '8 An agent fixes them alone',
+    '4 An agent reads the pages and decides',
+    '1 Wait for a person',
+  ])
+  const ground = (sel: string) =>
+    page
+      .locator(sel)
+      .first()
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('--lane'))
+  expect(await ground('.hk-broken .hk-tile')).toBe(await ground('.hs-bar .alone'))
+  expect(await ground('.hk-conflicts .hk-tile')).toBe(await ground('.hs-bar .reads'))
+  expect(await ground('.hs-bar .alone')).not.toBe(await ground('.hs-bar .reads'))
+  await open(page, 'Conflicts')
+  await expect(kind(page, 'Conflicts').getByText('Waits for a person')).toHaveCount(1)
+})
+
+test('a line of the health in the overview opens its own kind here', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth')
+  await page
+    .getByRole('region', { name: 'Health' })
+    .getByRole('link', { name: /orphan pages/ })
+    .click()
+  await expect(page).toHaveURL(/\/b\/growth\/health#health-orphans$/)
+  await expect(kind(page, 'Orphan pages').getByRole('listitem')).toHaveCount(4)
+  await expect(kind(page, 'Broken links').getByRole('listitem')).toHaveCount(0)
+})
+
 test('one main action: an instruction for an agent to care for the whole wiki, and one a kind and a row', async ({
   page,
   context,
@@ -142,6 +179,7 @@ test('empty says «Nothing to fix», with the last cleanup and nothing to ask', 
   await scenario(context, baseURL as string, 'signed-in', { health: 'empty' })
   await page.goto(H)
   await expect(page.getByRole('heading', { name: 'Nothing to fix' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'What was checked' }).getByRole('listitem')).toHaveCount(7)
   await expect(page.getByText(/Last cleanup/)).toBeVisible()
   await expect(page.getByRole('button', { name: /Ask an agent/ })).toHaveCount(0)
 })
@@ -354,6 +392,12 @@ for (const width of [320, 375, 1440, 1700, 2560])
         await expect(rows.first().getByRole('button', { name: /^Fine as it is/ })).toBeInViewport({
           ratio: 0,
         })
+      // The main action takes the width of a phone.
+      if (width < 768 && state === 'much-data') {
+        const main = await page.locator('.hs-do .button.primary').boundingBox()
+        const summary = await page.locator('.hs').boundingBox()
+        expect(main?.width).toBe(summary?.width)
+      }
       // From 1700 px the open kind is beside its card.
       if (width >= 1700 && state === 'much-data') {
         const card = await page.locator('.hk-head').first().boundingBox()

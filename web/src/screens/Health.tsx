@@ -16,6 +16,8 @@ import {
   HEALTH_SECTIONS,
   type Health,
   type Lists,
+  laneOf,
+  lanesOf,
   type Mark,
   markPages,
   type OpenId,
@@ -303,6 +305,13 @@ function Row({
   )
 }
 
+// The icon of a kind, in the colour of who fixes it: the same as in the bar of the summary.
+const Tile = ({ id }: { id: OpenId }) => (
+  <span class={`hk-tile ${id === 'marked' ? 'fine' : laneOf(id)}`}>
+    <Icon name={ICON[id]} size={20} />
+  </span>
+)
+
 // A kind: its card, and, when it is the open one, what is in it.
 function Kind({
   id,
@@ -326,7 +335,7 @@ function Kind({
   return (
     <section class={`hk${open ? ' open' : ''} hk-${id}`} aria-labelledby={`hk-${id}`}>
       <div class="hk-head" id={`health-${id}`} ref={head}>
-        <Icon name={ICON[id]} size={20} />
+        <Tile id={id} />
         <h2>
           <button
             type="button"
@@ -655,48 +664,92 @@ function FineDialog({
   )
 }
 
-// How many things there are, when it was last cleaned, by whom and what changed; and the one main action.
+// How many things there are and who fixes them, when it was last cleaned, by whom and what changed; and the one main
+// action. With nothing to fix, everything that was checked.
 function Summary({ slug, data, total, can }: { slug: string; data: Health; total: number; can: boolean }) {
   const h = T.health
   const last = data.maintenance.last
   const [n, words] = /^(\S+) (.*)$/.exec(h.found(total))?.slice(1) ?? ['', '']
+  const lanes = can ? lanesOf(data) : []
   return (
-    <section class="card pad hs" aria-label={h.summary} {...(total === 0 ? { 'data-state': 'empty' } : {})}>
-      <div class="hs-what">
+    <section class="hs" aria-label={h.summary} {...(total === 0 ? { 'data-state': 'empty' } : {})}>
+      <div class="hs-top">
         {total === 0 ? (
-          <h2 class="hs-found ok">
-            <Icon name="check" size={24} />
-            {h.emptyTitle}
-          </h2>
+          <div class="hs-ok">
+            <span class="hk-tile fine">
+              <Icon name="check" size={32} />
+            </span>
+            <div>
+              <h2>{h.emptyTitle}</h2>
+              <p>{h.emptyLead}</p>
+            </div>
+          </div>
         ) : (
           <p class="hs-found">
             <strong>{n}</strong> {words}
           </p>
         )}
-        {total === 0 ? <p>{h.emptyLead}</p> : null}
-        <p class="hs-last">
+        {total === 0 ? null : can ? (
+          <div class="hs-do">
+            <CopyButton kind="primary" text={askAgent(slug, 'all')} label={h.askAll} />
+            <span class="muted small">{h.askHow}</span>
+          </div>
+        ) : (
+          <p class="muted hs-tell">{h.tellCuratorWho(curatorNames(slug))}</p>
+        )}
+      </div>
+      {lanes.length ? (
+        <div class="hs-who">
+          <div class="hs-bar" aria-hidden="true">
+            {lanes.flatMap((l) =>
+              l.kinds.map((k) => (
+                <span
+                  key={`${l.lane}${k.kind}`}
+                  class={l.lane}
+                  style={{ flexGrow: k.count }}
+                  title={`${h.sections[k.kind]}: ${h.count(k.count)}`}
+                />
+              )),
+            )}
+          </div>
+          <ul class="hs-lanes">
+            {lanes.map((l) => (
+              <li key={l.lane} class={l.lane}>
+                <strong>{h.count(l.count)}</strong> {h.lanes[l.lane]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {total === 0 ? (
+        <ul class="hs-checked" aria-label={h.checked}>
+          {HEALTH_SECTIONS.map((id) => (
+            <li key={id}>
+              <Icon name={ICON[id]} size={20} />
+              <span>{h.sections[id]}</span>
+              <Icon name="check" size={18} class="hs-tick" />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div class="hs-last">
+        <Icon name="log" size={18} />
+        <p>
           {last
             ? last.keyName
               ? h.lastCleanupKey(T.dateTime(last.at), last.by, last.keyName)
               : h.lastCleanup(T.dateTime(last.at), last.by)
             : h.never}
           {data.maintenance.pending ? ` ${h.cleanupWaits}` : null}
+          {last ? (
+            <>
+              {' '}
+              {writtenTitle(last.summary) || localizeMessage(last.summary)} ({h.changed(last.pageCount)}).{' '}
+              <a href={logHref(slug)}>{h.seeLog}</a>
+            </>
+          ) : null}
         </p>
-        {last ? (
-          <p class="hs-last">
-            {writtenTitle(last.summary) || localizeMessage(last.summary)} ({h.changed(last.pageCount)}).{' '}
-            <a href={logHref(slug)}>{h.seeLog}</a>
-          </p>
-        ) : null}
       </div>
-      {total === 0 ? null : can ? (
-        <div class="hs-do">
-          <CopyButton kind="primary" text={askAgent(slug, 'all')} label={h.askAll} />
-          <span class="muted small">{h.askHow}</span>
-        </div>
-      ) : (
-        <p class="muted hs-tell">{h.tellCuratorWho(curatorNames(slug))}</p>
-      )}
     </section>
   )
 }

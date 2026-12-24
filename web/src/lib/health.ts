@@ -75,6 +75,26 @@ export type OpenId = SectionId | 'marked'
 export const totalProblems = (h: Pick<Health, 'counts'>) =>
   HEALTH_SECTIONS.reduce((n, s) => n + h.counts[s], 0)
 
+// Who fixes what: an agent alone (what the server calls safe), an agent that reads the pages and judges, or a person (a
+// protected page, or one a change waits on).
+export type Lane = 'alone' | 'reads' | 'person'
+const ALONE: readonly SectionId[] = ['broken', 'orphans', 'stale', 'unavailableSources']
+export const laneOf = (kind: SectionId): Lane => (ALONE.includes(kind) ? 'alone' : 'reads')
+
+// How many problems are for each, and of which kinds; the ones with none are left out.
+export function lanesOf(h: Pick<Health, 'counts' | 'waiting'>) {
+  const waits = (kind: SectionId) => h.waiting?.[kind] ?? 0
+  return (['alone', 'reads', 'person'] as const)
+    .map((lane) => {
+      const kinds = HEALTH_SECTIONS.map((kind) => ({
+        kind,
+        count: lane === 'person' ? waits(kind) : laneOf(kind) === lane ? h.counts[kind] - waits(kind) : 0,
+      })).filter((x) => x.count > 0)
+      return { lane, count: kinds.reduce((n, x) => n + x.count, 0), kinds }
+    })
+    .filter((x) => x.count > 0)
+}
+
 // The kind a link opens: /b/:brain/health#health-long. Null for anything else.
 export function openOf(hash: string): OpenId | null {
   const id = /^#health-(\w+)$/.exec(hash)?.[1]

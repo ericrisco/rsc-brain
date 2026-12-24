@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, test } from 'node:test'
 import { SAFE_URL as SERVER_SAFE_URL } from '../../src/core/urls.ts'
 import { SEARCH_TYPES } from '../../src/domain/search.ts'
-import { HEALTH_KINDS } from '../../src/domain/wiki/health-todo.ts'
+import { HEALTH_KINDS, todoOf } from '../../src/domain/wiki/health-todo.ts'
 import { byKeyLabel, writtenLabel } from '../../src/domain/wiki/labels.ts'
 import {
   type ActivityFilters,
@@ -29,6 +29,8 @@ import {
   apart,
   askAgent,
   HEALTH_SECTIONS,
+  laneOf,
+  lanesOf,
   openOf,
   problemsOf,
   titleParts,
@@ -488,6 +490,35 @@ describe('activity, review of PR23', () => {
 })
 
 describe('health', () => {
+  it('who fixes what: an agent alone, an agent that reads first, or a person; as the server says it', () => {
+    const each = (n: number) =>
+      Object.fromEntries(HEALTH_KINDS.map((k) => [k, n])) as Record<(typeof HEALTH_KINDS)[number], number>
+    for (const t of todoOf(each(1), true)) assert.equal(laneOf(t.kind), t.safe ? 'alone' : 'reads', t.kind)
+    const lanes = lanesOf({
+      counts: { ...each(0), broken: 3, orphans: 4, long: 5 },
+      waiting: { broken: 1, long: 5 },
+    })
+    assert.deepEqual(lanes, [
+      {
+        lane: 'alone',
+        count: 6,
+        kinds: [
+          { kind: 'broken', count: 2 },
+          { kind: 'orphans', count: 4 },
+        ],
+      },
+      {
+        lane: 'person',
+        count: 6,
+        kinds: [
+          { kind: 'broken', count: 1 },
+          { kind: 'long', count: 5 },
+        ],
+      },
+    ])
+    assert.deepEqual(lanesOf({ counts: each(0), waiting: {} }), [])
+  })
+
   const counts = {
     broken: 1,
     conflicts: 1,
