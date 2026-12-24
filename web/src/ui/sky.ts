@@ -58,8 +58,29 @@ const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-m
 const painters = new Set<Sky>()
 let asked = 0
 let turn = 0
+// How it copes on this computer: where frames keep coming late (one with no graphics card), it paints every other
+// frame, and then with fewer pixels, so that the page still answers and scrolls.
+const LATE_MS = 23
+let eased = 0
+let beat = 0
+let before = 0
+let gap = 16
+function cope(now: number): boolean {
+  const since = now - before
+  before = now
+  // After a rest, or in a tab out of sight, a gap says nothing.
+  if (since < 200) gap += (since - gap) * 0.03
+  if (gap > LATE_MS && eased < 2) {
+    eased++
+    gap = 16
+    if (eased === 2) for (const p of painters) p.measure()
+  }
+  beat++
+  return eased === 0 || beat % 2 === 0
+}
 function tick(now: number) {
   asked = 0
+  if (!cope(now)) return ask()
   const list = [...painters].filter((p) => p.wants())
   const from = performance.now()
   // Where the last frame had no time left, this one goes on.
@@ -204,10 +225,10 @@ export class Sky {
     this.canvas.toggleAttribute('data-moving', this.inView && !this.still && this.shown !== null)
   }
 
-  private measure(): void {
+  measure(): void {
     const w = this.canvas.clientWidth
     const h = this.canvas.clientHeight
-    const px = Math.min(2, window.devicePixelRatio || 1)
+    const px = eased === 2 ? 1 : Math.min(2, window.devicePixelRatio || 1)
     if (w === this.width && h === this.height && px === this.px) return
     this.width = w
     this.height = h
