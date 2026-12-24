@@ -6,6 +6,7 @@
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
+import { correctedPage, debateHolds } from './debate-holds.ts'
 import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
 import { type Op, shareWords, titleWords } from './model.ts'
 import { SEEN, settingsOf } from './pages.ts'
@@ -95,7 +96,7 @@ async function before(db: Db, brainId: string, ops: Op[], staleDays: number, now
 }
 
 // What is so after it, for the pages it touched.
-async function after(db: Db, brainId: string, b: Before, touched: string[]): Promise<Checked> {
+async function after(db: Db, brainId: string, b: Before, touched: string[], at: Date): Promise<Checked> {
   const out: Coherence[] = []
   const ids = [...new Set([...touched, ...b.known])]
   const pages = await db.query(
@@ -164,9 +165,10 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
       WHERE l.kind = 'contradicts' AND (l.from_page = ANY($1) OR l.to_page = ANY($1))
         AND p.status IN ('current', 'stale') AND q.status IN ('current', 'stale')
         AND NOT EXISTS (SELECT 1 FROM wiki_debates d WHERE d.brain_id = l.brain_id
-                         AND d.page_a = least(p.id, q.id) AND d.page_b = greatest(p.id, q.id))
+                         AND d.page_a = least(p.id, q.id) AND d.page_b = greatest(p.id, q.id)
+                         AND ${debateHolds('d', 'p', 'q', (x) => correctedPage(x, '$2::timestamptz'))})
       ORDER BY 1, 2`,
-    [touched.filter((id) => live.has(id))],
+    [touched.filter((id) => live.has(id)), at],
   )
   for (const r of conflicts)
     out.push({
@@ -214,7 +216,7 @@ export async function checksNow(db: Db, brainId: string, pageIds: string[], now:
       ORDER BY p.address`,
     [pageIds, cutoff],
   )
-  return after(db, brainId, { known: [], around: [], orphans: new Set(), stale }, pageIds)
+  return after(db, brainId, { known: [], around: [], orphans: new Set(), stale }, pageIds, now)
 }
 
 // Applies `ops` inside the caller's transaction and returns the warnings of the result. `keep`: a direct write,
@@ -234,12 +236,19 @@ export async function checkChange(
   const items = ops.map((op, i) => ({ op, index: o.keep ? (o.indices?.[i] ?? i) : i, baseReviewed: !o.keep }))
   if (o.keep) {
     const applied = await applyOps(ctx, db, brainId, items, o.meta)
-    return { ...(await after(db, brainId, b, [...new Set(applied.revised.map((r) => r.pageId))])), applied }
+    return {
+      ...(await after(db, brainId, b, [...new Set(applied.revised.map((r) => r.pageId))], ctx.clock())),
+      applied,
+    }
   }
   await db.query('SAVEPOINT brain_check')
   try {
-    const applied = await applyOps(ctx, db, brainId, items, { kind: 'proposal', summary: 'check' })
-    return await after(db, brainId, b, [...new Set(applied.revised.map((r) => r.pageId))])
+    const applied = await applyOps(ctx, db, brainId, items, {
+      kind: 'proposal',
+      summary: 'check',
+      check: true,
+    })
+    return await after(db, brainId, b, [...new Set(applied.revised.map((r) => r.pageId))], ctx.clock())
   } catch {
     return NONE
   } finally {

@@ -47,6 +47,13 @@ export async function setDebate(
       )
     // The pair is kept smaller id first, as the database orders them (its collation, not the program's).
     const pair = [brain.id, first.id, second.id]
+    // What an agent had said gives way to a person.
+    const agents = await db.one(
+      `SELECT 1 FROM wiki_debates WHERE brain_id = $1 AND page_a = least($2::text, $3::text)
+          AND page_b = greatest($2::text, $3::text) AND key_name IS NOT NULL`,
+      pair,
+    )
+    if (o.known && agents) await unmark(c, brain.id, 'conflicts', [first.id], [second.id], 'again', null)
     const changed = o.known
       ? await db.one(
           `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at)

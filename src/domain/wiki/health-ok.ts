@@ -65,12 +65,16 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const inWeb = ctx.who.credential.kind === 'web'
-    const { brain, purged } = await inTurn(c, async (lock) => {
-      const at = await inBrain(c, { slug }, lock ? 'share' : null)
-      if (inWeb) await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
-      else await mayWriteWiki(c, at.brain, at.role, lock)
-      return at
-    })
+    const { brain, purged } = await inTurn(
+      c,
+      async (lock) => {
+        const at = await inBrain(c, { slug }, lock ? 'share' : null)
+        if (inWeb) await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+        else await mayWriteWiki(c, at.brain, at.role, lock)
+        return at
+      },
+      { notes: true },
+    )
     // The reason was written before what was purged while it waited, and may quote it.
     if (purged && reason) throw purgedMeanwhile()
     if (input.all && !inWeb)
@@ -217,8 +221,8 @@ async function mark(
   key: string | null,
 ): Promise<number> {
   const by = [reason, c.who.accountId, c.clock(), key]
-  // One that no longer held (the journal said more) is made anew.
-  if (kind !== 'conflicts') await unmark(c, brainId, kind, pages, others, 'again', key)
+  // One that no longer held (the journal said more, or an agent's on a page that is a person's now) is made anew.
+  await unmark(c, brainId, kind, pages, others, 'again', key)
   // The pair is kept smaller id first, as the database orders them (its collation, not the program's).
   const rows =
     kind === 'conflicts'

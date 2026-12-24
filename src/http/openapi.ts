@@ -637,9 +637,9 @@ const PROPOSAL_OP = obj(
     status: OP_STATUS,
     holdReason: nul(
       s(
-        'Why a pending part waits: protected, correction or depends; ask_first only for one sent before v0.16.',
+        'Why a pending part waits: protected, correction, marked (it would take off what a person marked as a known debate) or depends; ask_first only for one sent before v0.16.',
         {
-          enum: ['protected', 'correction', 'ask_first', 'depends', null],
+          enum: ['protected', 'correction', 'marked', 'ask_first', 'depends', null],
         },
       ),
     ),
@@ -1120,6 +1120,19 @@ const HAND: Record<string, Op> = {
       const pair = item(two)
       const counts = (about: string) => obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n(about)])))
       const kind = s('The kind of problem.', { enum: [...HEALTH_KINDS] })
+      const mark = {
+        kind,
+        address: s('The page.'),
+        title: s('Its title.'),
+        area,
+        other: nul(s('The other page, the address a broken link leads to, or the source entry.')),
+        otherTitle: nul(s('The title of the other page.')),
+        otherArea: area,
+        by: s('Who marked it.'),
+        keyName: nul(s('The key it was marked with; null for a person in the web.')),
+        at: s('When.', { format: 'date-time' }),
+        reason: s('Why it is fine.'),
+      }
       return obj(
         {
           orphans: list(ref),
@@ -1177,23 +1190,21 @@ const HAND: Record<string, Op> = {
           marked: obj({
             count: n('How many are marked.'),
             counts: counts('How many of them are of this kind.'),
-            items: list(
-              obj({
-                kind,
-                address: s('The page.'),
-                title: s('Its title.'),
-                area,
-                other: nul(s('The other page, the address a broken link leads to, or the source entry.')),
-                otherTitle: nul(s('The title of the other page.')),
-                otherArea: area,
-                by: s('Who marked it.'),
-                keyName: nul(s('The key it was marked with; null for a person in the web.')),
-                at: s('When.', { format: 'date-time' }),
-                reason: s('Why it is fine.'),
-              }),
-              'The last marked first.',
-            ),
+            items: list(obj(mark), 'The last marked first.'),
           }),
+          ended: list(
+            obj({
+              ...mark,
+              why: s(
+                'Why it went: unmarked (somebody took it off), changed (its page did), again (it no longer held and was marked anew), link (the contradiction is no longer linked) or merged (one of its pages went into another).',
+                { enum: ['unmarked', 'changed', 'again', 'link', 'merged'] },
+              ),
+              endedBy: nul(s('Who took it off, or changed the page.')),
+              endedKey: nul(s('The key they did it with; null for a person in the web.')),
+              endedAt: s('When.', { format: 'date-time' }),
+            }),
+            'The last marks that went, the latest first. With "kind" it comes empty.',
+          ),
           maintenance: obj(
             {
               suggested: b(
@@ -1227,7 +1238,7 @@ const HAND: Record<string, Op> = {
           ),
         },
         // What a reader is not told.
-        ['todo', 'todoNote', 'waiting', 'marked'],
+        ['todo', 'todoNote', 'waiting', 'marked', 'ended'],
       )
     })(),
   },
@@ -1258,7 +1269,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/health/done': {
     summary:
-      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there; what a key that may not mark left is still offered to one that may.',
+      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 30 days (7 if something safe to fix was left); what a key that may not mark left is still offered to one that may.',
     body: obj({ note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`) }),
     reply: obj({ left: n('How many problems an agent could act on were left.') }),
   },
@@ -2899,8 +2910,8 @@ const HAND: Record<string, Op> = {
         obj({
           op: n('The operation.'),
           address: s('The page that makes it wait.'),
-          reason: s('protected, correction or depends; ask_first only for one sent before v0.16.', {
-            enum: ['protected', 'correction', 'ask_first', 'depends'],
+          reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
+            enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
           }),
           detail: s('Why, in words.'),
         }),

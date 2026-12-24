@@ -442,6 +442,8 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       // A deadlock, a lock not had in time or a serialisation failure is the database's, not the proposal's: let it
       // fail whole so the curator retries, instead of recording it on the proposal.
       const code = (err as { code?: string }).code
+      // And what a key may not decide is no fault of the proposal, which goes on waiting for a person.
+      if (code === 'waits_for_person') throw err
       if (code === '40P01' || code === '55P03' || code === '40001') throw err
       const e =
         err instanceof ApplyError ? err : new ApplyError(undefined, 'the change could not be applied.')

@@ -92,7 +92,9 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
   it('and the overview and the start of a session, which look at it too', async (t) => {
     for (const p of ['/v1/brains/laws/overview', '/v1/brains/laws/context']) {
       // Offered to every one of them: the look is what takes time.
-      const r = await timed(p, () => w.db.query('UPDATE wiki_cleanup SET offered_at = NULL'))
+      const r = await timed(p, () =>
+        w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL'),
+      )
       t.diagnostic(`${p}: ${Math.round(r.ms)} ms`)
       assert.ok(r.ms < 2 * LIMIT_MS, `${p}: ${r.ms} ms`)
       if (p.endsWith('/context')) assert.ok(r.body.cleanup)
@@ -101,10 +103,15 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
     const done = await w.call(key, 'POST', `${path}/done`, { note: 'Laws.' })
     assert.ok((done.body.left as number) > 3000, done.text)
     const r = await timed('/v1/brains/laws/context', () =>
-      w.db.query('UPDATE wiki_cleanup SET offered_at = NULL'),
+      w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL'),
     )
     t.diagnostic(`context, all of it left: ${Math.round(r.ms)} ms`)
     assert.equal(r.body.cleanup, undefined)
+    // And looked for once a day: the rest of the sessions do not pay for it (R8).
+    const next = await timed('/v1/brains/laws/context')
+    t.diagnostic(`context, looked at today: ${Math.round(next.ms)} ms`)
+    assert.equal(next.body.cleanup, undefined)
+    assert.ok(next.ms < r.ms / 2, `${next.ms} of ${r.ms} ms`)
     assert.ok(r.ms < 2 * LIMIT_MS, `${r.ms} ms`)
   })
 })

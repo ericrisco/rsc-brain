@@ -14,11 +14,13 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
 import { purgedMeanwhile } from '../evidence.ts'
 import { sqlLiteral, vigentEntry } from '../lapse.ts'
+import { debateHolds } from './debate-holds.ts'
 import {
   type Counts,
   DATA_NOTE,
   HEALTH_KINDS,
   type HealthKind,
+  isSafe,
   TODO_NOTE,
   type Todo,
   todoOf,
@@ -57,6 +59,9 @@ export type Mark = {
   at: string
   reason: string
 }
+
+// A mark that went: what it was, and who took it off, when and why ('unmarked', 'changed', 'again', 'link', 'merged').
+export type Ended = Mark & { why: string; endedBy: string | null; endedKey: string | null; endedAt: string }
 
 export type Marked = { count: number; counts: Counts; items: Mark[] }
 
@@ -97,6 +102,8 @@ export type Health = {
   waiting?: Partial<Counts>
   // What was marked as fine as it is, the last first: for who writes in the brain (a reader is not told).
   marked?: Marked
+  // The last marks that went, the latest first; for them too.
+  ended?: Ended[]
   // `suggested`: a cleanup is due (v0.6). `lastAt`: the last one approved or written, and `last` who did it and what it
   // changed; `pending`: one waits for approval. `approvalsSince` and `every` are kept for API v1 and decide nothing.
   maintenance: {
@@ -188,8 +195,9 @@ const aside = (now: Date) => `held AS MATERIALIZED (
    WHERE e.brain_id = $1 AND e.type = 'correction' AND r.ref LIKE 'page:%' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)}
   UNION SELECT s.page_id FROM page_sources s JOIN entries e ON e.id = s.entry_id
    WHERE e.brain_id = $1 AND e.type = 'correction' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)})`
+const corrected = (p: string) => `${p}.id IN (SELECT page_id FROM corrected)`
 const held = (p: string) => `${p}.id IN (SELECT page_id FROM held)`
-const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${p}.id IN (SELECT page_id FROM corrected))`
+const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${corrected(p)})`
 
 // The marks of one kind, as columns every list shares (`k`: null when the problem is not marked).
 const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason, m.key_name`
@@ -261,7 +269,7 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
     params: [],
     order: 'address, other',
   }),
-  // One conflict per pair of pages, whichever way the links go. Its marks are the known debates.
+  // One conflict per pair of pages, whichever way the links go. Its marks are the known debates that hold.
   conflicts: () => ({
     sql: `SELECT p.id, p.address, p.title, q.id AS other_id, q.address AS other, q.title AS other_title, 0 AS n,
                  ${locked('p')} OR ${locked('q')} AS waits,
@@ -270,6 +278,7 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
                    WHERE brain_id = $1 AND kind = 'contradicts' AND to_page IS NOT NULL) z
             JOIN pages p ON p.id IN (z.x, z.y) JOIN pages q ON q.id IN (z.x, z.y) AND p.address < q.address
             LEFT JOIN wiki_debates m ON m.brain_id = $1 AND m.page_a = z.x AND m.page_b = z.y
+                 AND ${debateHolds('m', 'p', 'q', corrected)}
            WHERE ${LIVE} AND q.status IN ('current', 'stale')`,
     params: [],
     order: 'address, other',
@@ -616,7 +625,12 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     counts,
     left,
     longChars: s.longChars,
-    ...(atLeast(role, 'contributor') ? { marked: await marked(db, brain.id, o, want('marked')) } : {}),
+    ...(atLeast(role, 'contributor')
+      ? {
+          marked: await marked(db, brain.id, o, want('marked')),
+          ended: ask.kind === undefined ? await endedMarks(db, brain.id) : [],
+        }
+      : {}),
     maintenance: {
       suggested: due && !(await leftAsItIs(ctx, brain.id, mayMark)),
       lastAt: cleanup.lastAt?.toISOString() ?? null,
@@ -649,7 +663,39 @@ function firstOf<H extends Omit<Health, 'maintenance'>>(h: H, max: number): H {
   }
   out.debates = h.debates.slice(0, max)
   if (h.marked) out.marked = { ...h.marked, items: h.marked.items.slice(0, max) }
+  if (h.ended) out.ended = h.ended.slice(0, max)
   return out
+}
+
+const ENDED_SHOWN = 20
+async function endedMarks(db: Db, brainId: string): Promise<Ended[]> {
+  const rows = await db.query(
+    `SELECT t.kind, p.address, p.title, coalesce(q.address, t.to_address, t.entry_id) AS other, q.title AS other_title,
+            t.reason, a.name AS by, t.key_name, t.marked_at, t.why, b.name AS ended_by, t.ended_key, t.ended_at
+       FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
+       JOIN accounts a ON a.id = t.marked_by LEFT JOIN accounts b ON b.id = t.ended_by
+      WHERE t.brain_id = $1 ORDER BY t.ended_at DESC, t.id LIMIT ${ENDED_SHOWN}`,
+    [brainId],
+  )
+  const area = await areasOf(db, brainId, rows)
+  const text = (v: unknown) => (v == null ? null : String(v))
+  return rows.map((r) => ({
+    kind: r.kind as HealthKind,
+    address: String(r.address),
+    title: String(r.title),
+    area: area(r.address),
+    other: text(r.other),
+    otherTitle: text(r.other_title),
+    otherArea: r.other_title == null ? null : area(r.other),
+    by: String(r.by),
+    keyName: text(r.key_name),
+    at: (r.marked_at as Date).toISOString(),
+    reason: String(r.reason),
+    why: String(r.why),
+    endedBy: text(r.ended_by),
+    endedKey: text(r.ended_key),
+    endedAt: (r.ended_at as Date).toISOString(),
+  }))
 }
 
 async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
@@ -669,33 +715,41 @@ async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
     : null
 }
 
-// Every problem an agent can act on now, each as a digest. A stale page the journal says more about is another problem.
-async function canActOn(ctx: Ctx, brainId: string): Promise<string[]> {
-  const out: string[] = []
+// Every problem an agent can act on now, each as a digest, and whether some is safe to fix. A stale page the journal says
+// more about is another problem.
+async function canActOn(ctx: Ctx, brainId: string): Promise<{ keys: string[]; safe: boolean }> {
+  const keys: string[] = []
+  let safe = false
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false }))
       if (!x.waits) {
         const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
-        out.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))
+        keys.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))
+        safe ||= isSafe(kind)
       }
-  return out
+  return { keys, safe }
 }
+
+// What was left is not left for ever: a week when some of it was safe to fix, a month when it was all for a person.
+const LEFT_SAFE_MS = 7 * 24 * 3_600_000
+const LEFT_MS = 30 * 24 * 3_600_000
 
 // Whether an agent looked and left for a person all there is now. What one that could not mark left is still to be done by
 // one that can.
 async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean): Promise<boolean> {
-  const r = await ctx.db.one<{ may_mark: boolean; left_keys: string[] }>(
-    'SELECT may_mark, left_keys FROM wiki_cleanup WHERE brain_id = $1 AND looked_at IS NOT NULL',
+  const r = await ctx.db.one<{ may_mark: boolean; left_keys: string[]; left_safe: boolean; looked_at: Date }>(
+    'SELECT may_mark, left_keys, left_safe, looked_at FROM wiki_cleanup WHERE brain_id = $1 AND looked_at IS NOT NULL',
     [brainId],
   )
   if (!r || (mayMark && !r.may_mark)) return false
+  if (ctx.clock().getTime() - r.looked_at.getTime() > (r.left_safe ? LEFT_SAFE_MS : LEFT_MS)) return false
   const left = new Set(r.left_keys)
-  return (await canActOn(ctx, brainId)).every((k) => left.has(k))
+  return (await canActOn(ctx, brainId)).keys.every((k) => left.has(k))
 }
 
 export const DONE_NOTE_MAX = 500
 
-// «I looked, and the rest is for a person»: it counts as cleaned until there is something new.
+// «I looked, and the rest is for a person»: it counts as cleaned until there is something new, or for a while.
 export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise<{ left: number }> {
   const said = redact(note.trim()).text
   if (!said) throw invalid('Say what you leave for a person, and why.', 'Add "note".')
@@ -703,20 +757,24 @@ export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise
     throw invalid(`"note" is longer than ${DONE_NOTE_MAX} characters.`, 'Say it shorter.')
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { brain, purged } = await inTurn(c, async (lock) => {
-      const at = await inBrain(c, { slug }, lock ? 'share' : null)
-      await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
-      return at
-    })
+    const { brain, purged } = await inTurn(
+      c,
+      async (lock) => {
+        const at = await inBrain(c, { slug }, lock ? 'share' : null)
+        await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+        return at
+      },
+      { notes: true },
+    )
     if (purged) throw purgedMeanwhile()
-    const keys = await canActOn(c, brain.id)
+    const { keys, safe } = await canActOn(c, brain.id)
     const inWeb = ctx.who.credential.kind === 'web'
     await db.query(
-      `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, key_name, may_mark, note, left_keys)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, key_name, may_mark, note, left_keys, left_safe)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (brain_id) DO UPDATE SET looked_at = excluded.looked_at, looked_by = excluded.looked_by,
          key_name = excluded.key_name, may_mark = excluded.may_mark OR (wiki_cleanup.may_mark AND excluded.left_keys <@ wiki_cleanup.left_keys),
-         note = excluded.note, left_keys = excluded.left_keys`,
+         note = excluded.note, left_keys = excluded.left_keys, left_safe = excluded.left_safe`,
       [
         brain.id,
         ctx.clock(),
@@ -725,20 +783,26 @@ export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise
         await hasPermission(db, brain.id, ctx.who.credential),
         said,
         keys,
+        safe,
       ],
     )
     return { left: keys.length }
   })
 }
 
-// One offer in 24 hours for the whole brain, to whoever asks first.
-async function claimOffer(ctx: Ctx, brainId: string): Promise<boolean> {
+// The start of a session looks at the whole health once in 24 hours, whatever it finds: something new may be offered up to
+// a day late. A key that may not mark what is fine looks on its own turn, and does not spend that of one that may; after
+// one that may has been asked, the others are not.
+async function claimLook(ctx: Ctx, brainId: string, mayMark: boolean): Promise<boolean> {
   const now = ctx.clock()
+  const [mine, free] = mayMark
+    ? ['checked_at', 'true']
+    : ['checked_plain_at', '(c.checked_at IS NULL OR c.checked_at <= $3)']
   return Boolean(
     await ctx.db.one(
-      `INSERT INTO wiki_cleanup (brain_id, offered_at) VALUES ($1, $2)
-       ON CONFLICT (brain_id) DO UPDATE SET offered_at = excluded.offered_at
-         WHERE wiki_cleanup.offered_at IS NULL OR wiki_cleanup.offered_at <= $3 RETURNING 1`,
+      `INSERT INTO wiki_cleanup AS c (brain_id, ${mine}) VALUES ($1, $2)
+       ON CONFLICT (brain_id) DO UPDATE SET ${mine} = excluded.${mine}
+         WHERE (c.${mine} IS NULL OR c.${mine} <= $3) AND ${free} RETURNING 1`,
       [brainId, now, new Date(now.getTime() - CLEANUP_AFTER_MS)],
     ),
   )
@@ -749,13 +813,13 @@ export type Cleanup = {
   problems: number
   counts: Counts
   // The health report, with as many of each list as fit (the counts say how many there are); not when nothing does.
-  health?: Omit<Health, 'maintenance'>
+  health?: Omit<Health, 'maintenance' | 'ended'>
   suggestion: string
 }
 
 // For the start of a session (CA10, CA11): the suggestion and the report when a cleanup is due, for a caller
 // who may change the wiki; otherwise null. The health is worked out only when the rest says it could be due.
-// It is offered once in 24 hours to the whole brain, and takes no more than `maxChars` of the answer.
+// It is offered once in 24 hours, and takes no more than `maxChars` of the answer.
 export async function cleanupDue(
   ctx: Ctx,
   brain: Brain,
@@ -765,13 +829,10 @@ export async function cleanupDue(
   if (!can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok) return null
   const cleaned = await cleanups(ctx.db, brain.id)
   if (!dueAt(cleaned, ctx.clock())) return null
-  const soon = new Date(ctx.clock().getTime() - CLEANUP_AFTER_MS)
-  if (
-    await ctx.db.one('SELECT 1 FROM wiki_cleanup WHERE brain_id = $1 AND offered_at > $2', [brain.id, soon])
-  )
+  if (!(await claimLook(ctx, brain.id, await hasPermission(ctx.db, brain.id, ctx.who.credential))))
     return null
-  const { maintenance, ...health } = await healthOf(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
-  if (!maintenance.suggested || !(await claimOffer(ctx, brain.id))) return null
+  const { maintenance, ended: _, ...health } = await healthOf(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
+  if (!maintenance.suggested) return null
   const { counts } = health
   const problems = sum(counts)
   const listed = HEALTH_KINDS.filter((k) => counts[k] > 0)

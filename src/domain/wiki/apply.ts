@@ -11,6 +11,7 @@ import { noteWikiWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
 import { wikiTurn } from './turn.ts'
+import { keyName } from './writers.ts'
 
 export class ApplyError extends AppError {
   constructor(index: number | undefined, message: string) {
@@ -66,6 +67,8 @@ export type ApplyMeta = {
   keyName?: string
   // A maintenance pass: an approved maintenance proposal or a write marked as one (spec v0.6 «Limpieza diaria»).
   maintenance?: boolean
+  // Only to see what it would do: it is undone right after.
+  check?: true
 }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
@@ -165,6 +168,18 @@ export function applyOrder(ops: Op[]): number[] {
   return applyGroups(ops).flat()
 }
 
+// The contradictions a person said are fine, by their pages.
+async function settledByPeople(db: Db, brainId: string): Promise<{ pair: string; a: string; b: string }[]> {
+  return (
+    await db.query(
+      `SELECT d.page_a, d.page_b, p.address AS a, q.address AS b
+         FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
+        WHERE d.brain_id = $1 AND d.key_name IS NULL`,
+      [brainId],
+    )
+  ).map((r) => ({ pair: `${r.page_a} ${r.page_b}`, a: String(r.a), b: String(r.b) }))
+}
+
 export async function applyOps(
   ctx: Ctx,
   db: Db,
@@ -175,6 +190,13 @@ export async function applyOps(
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
   const now = ctx.clock()
+  // For what the database does on its own with the marks of the health (migration 0051).
+  const byKey = ctx.who.credential.kind !== 'web'
+  await db.query(
+    "SELECT set_config('rsc.wiki_who', $1, true), set_config('rsc.wiki_key', $2, true), set_config('rsc.wiki_at', $3, true)",
+    [ctx.who.accountId, byKey ? await keyName(db, ctx) : '', now.toISOString()],
+  )
+  const settled = byKey && !meta.check ? await settledByPeople(db, brainId) : []
   const revised: Revised[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
@@ -513,6 +535,7 @@ export async function applyOps(
                 AND (l.kind, t.address) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
               [y.id, o.dropLinks.map((l) => l.kind), o.dropLinks.map((l) => l.to)],
             )
+          await db.query("SELECT set_config('rsc.wiki_merging', 'on', true)")
           // y's known debates pass to x (not with x itself); the links y loses below take the old ones away.
           await db.query(
             `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name)
@@ -545,11 +568,18 @@ export async function applyOps(
           await db.query('UPDATE page_addresses SET page_id = $2 WHERE page_id = $1', [y.id, x.id])
           // Older data may contain a mark without a link. Leave only actual debates on the survivor.
           await db.query(
-            `DELETE FROM wiki_debates d WHERE d.brain_id = $2 AND (d.page_a = $1 OR d.page_b = $1)
-               AND NOT EXISTS (SELECT 1 FROM page_links l WHERE l.kind = 'contradicts'
-                 AND ((l.from_page = d.page_a AND l.to_page = d.page_b) OR (l.from_page = d.page_b AND l.to_page = d.page_a)))`,
+            `WITH gone AS (
+               DELETE FROM wiki_debates d WHERE d.brain_id = $2 AND (d.page_a = $1 OR d.page_b = $1)
+                 AND NOT EXISTS (SELECT 1 FROM page_links l WHERE l.kind = 'contradicts'
+                   AND ((l.from_page = d.page_a AND l.to_page = d.page_b) OR (l.from_page = d.page_b AND l.to_page = d.page_a)))
+               RETURNING *)
+             INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, reason, marked_by, marked_at, key_name, why,
+                                            ended_by, ended_key, ended_at)
+             SELECT brain_id, 'conflicts', page_a, page_b, reason, acknowledged_by, acknowledged_at, key_name, 'merged',
+                    w.who, w.key, w.at FROM gone, brain_wiki_writer() w`,
             [x.id, brainId],
           )
+          await db.query("SELECT set_config('rsc.wiki_merging', '', true)")
           await bump(String(x.id), 'body = $3', [o.body])
           await setMentions({ id: String(x.id), address: String(x.address) }, o.body)
           await revise(it, String(x.id), `merged "${y.address}" into it`)
@@ -763,6 +793,18 @@ export async function applyOps(
     deferred.clear()
   }
 
+  // Whatever the way it came (written directly, approved by a key, undone), a key does not take off what a person marked.
+  if (settled.length) {
+    const still = new Set((await settledByPeople(db, brainId)).map((x) => x.pair))
+    const gone = settled.find((x) => !still.has(x.pair))
+    if (gone)
+      throw new AppError(
+        403,
+        'waits_for_person',
+        `A person marked the contradiction between "${gone.a}" and "${gone.b}" as a known debate, and this would take the mark off. Nothing was changed.`,
+        'Leave that part out, or propose it (brain_propose): a curator decides it in the web.',
+      )
+  }
   const pages = [...touched]
   const logId = newId('wlg')
   await db.query(

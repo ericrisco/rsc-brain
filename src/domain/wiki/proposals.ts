@@ -491,7 +491,16 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
     ]),
   ]
   const { protectedPages, correctedPages } = await guardedAmong(ctx, brainId, ids)
+  // What a person said is no contradiction to settle: a change of the wiki does not take that back by itself.
+  const settled = ids.length
+    ? await db.query<{ a: string; b: string }>(
+        `SELECT page_a AS a, page_b AS b FROM wiki_debates
+          WHERE brain_id = $1 AND key_name IS NULL AND (page_a = ANY($2) OR page_b = ANY($2))`,
+        [brainId, ids],
+      )
+    : []
   return {
+    settled: settled.map((r) => [r.a, r.b] as const),
     canWrite: personInWeb(ctx) || (await hasPermission(db, brainId, ctx.who.credential, true)),
     protectedPages,
     correctedPages,

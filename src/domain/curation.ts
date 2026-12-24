@@ -391,11 +391,29 @@ export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE brain_id = $1`, [brainId])
 }
 
-// Every misleading note of the brain that quotes what was purged is emptied, as a wiki purge does (review round 2, G5):
+// Every misleading note of the brain, and every reason of a mark of its health, that quotes what was purged is emptied, as a wiki purge does (review round 2, G5):
 // six words in a row of its text, or its whole title when long enough; never a shared word (round 3, H-2). The notes are
 // gone through once for all the texts: a proposal can take thousands of corrections with it.
 export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
   const quoted = quoter(texts)
+  // Why a problem of the health was fine, now or before, and what an agent left for a person. They cannot be empty.
+  for (const [table, column] of [
+    ['wiki_health_ok', 'reason'],
+    ['wiki_debates', 'reason'],
+    ['wiki_health_ended', 'reason'],
+    ['wiki_cleanup', 'note'],
+  ] as const) {
+    const at = (
+      await db.query<{ at: string; said: string }>(
+        `SELECT ctid::text AS at, ${column} AS said FROM ${table} WHERE brain_id = $1 AND ${column} <> ''`,
+        [brainId],
+      )
+    )
+      .filter((r) => quoted(r.said))
+      .map((r) => r.at)
+    if (at.length)
+      await db.query(`UPDATE ${table} SET ${column} = '[purged]' WHERE ctid = ANY($1::tid[])`, [at])
+  }
   const ids = (
     await db.query<{ id: string; note: string }>(
       "SELECT id, note FROM evidence WHERE brain_id = $1 AND note IS NOT NULL AND note <> ''",

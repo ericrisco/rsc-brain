@@ -375,7 +375,7 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
     }
     // The cleanup is offered once a day, so only to the first of two that ask: it is spent before they are compared.
     await w.db.query(
-      "INSERT INTO wiki_cleanup (brain_id, offered_at) SELECT id, $1 FROM brains WHERE slug = 'par'",
+      "INSERT INTO wiki_cleanup (brain_id, checked_at, checked_plain_at) SELECT id, $1, $1 FROM brains WHERE slug = 'par'",
       [w.clock()],
     )
     readSession = await session()
