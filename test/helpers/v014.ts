@@ -8,10 +8,11 @@ export const AT = new Date('2026-12-01T10:00:00.000Z')
 export const DECIDED = new Date('2026-12-02T11:12:13.000Z')
 export const OLD_STATES = ['pending_review', 'kept', 'kept_by_agent', 'undone', 'partly_undone'] as const
 
-export async function migrateTo014(db: Db): Promise<void> {
+// `before`: the first migration left out. v0.15.1 had 0048 too.
+export async function migrateTo014(db: Db, before = '0048'): Promise<void> {
   const files = (await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4))
   await migrate(db, MIGRATIONS_DIR, {
-    until: [...files, ...STEPS.map((s) => s.id)].filter((id) => id < '0048').sort(),
+    until: [...files, ...STEPS.map((s) => s.id)].filter((id) => id < before).sort(),
   })
   await db.query(
     `INSERT INTO accounts (id, kind, email, name, status, created_at) VALUES

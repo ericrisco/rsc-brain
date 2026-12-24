@@ -215,13 +215,9 @@ const home = (slug: string, today: number, own = false): HomeBrain => ({
 })
 
 describe('what the greeting says', () => {
-  const waiting = (n: number, later = 0) => ({
-    ...brain('x').stats,
-    pendingProposals: n,
-    pendingReview: later,
-  })
+  const waiting = (n: number) => ({ ...brain('x').stats, pendingProposals: n })
   it('what waits goes first, and leads to it; then the brain used most today', () => {
-    const list = [brain('law'), brain('crm', { stats: waiting(3) }), brain('ops', { stats: waiting(0, 2) })]
+    const list = [brain('law'), brain('crm', { stats: waiting(3) }), brain('ops')]
     const n = newsOf(list, [home('law', 366), home('crm', 4)])
     assert.deepEqual(n.waits, {
       text: '3 proposals wait for your decision',
@@ -244,18 +240,16 @@ describe('what the greeting says', () => {
     assert.equal(newsOf(list, [home('crm', 1)]).used, 'CRM ha tenido 1 consulta hoy.')
     assert.equal(newsOf(list, [home('crm', 1, true)]).used, 'Hoy has hecho 1 consulta en CRM.')
   })
-  it('in several brains it counts them; changes to look over are said when no proposal waits', () => {
+  it('in several brains it counts them; a change already in the wiki is not said to wait, whatever an older server counts', () => {
     const two = [brain('a', { stats: waiting(2) }), brain('b', { stats: waiting(1) })]
     assert.deepEqual(newsOf(two, []).waits, {
       text: '3 proposals wait for your decision',
       where: 'in 2 brains.',
       href: '/b/a/proposals',
     })
-    assert.deepEqual(newsOf([brain('b', { stats: waiting(0, 12) })], []).waits, {
-      text: '12 changes by agents wait for you to look them over',
-      where: 'in B.',
-      href: '/b/b/review-later',
-    })
+    const older = { ...waiting(0), pendingReview: 12 }
+    const n = newsOf([brain('b', { stats: older })], [])
+    assert.deepEqual([n.waits, n.calm], [null, T.home.nothingWaits])
   })
   it('nothing waits: said to who decides, and to nobody else; an archived brain counts in none of it', () => {
     assert.equal(newsOf([brain('a')], []).calm, T.home.nothingWaits)

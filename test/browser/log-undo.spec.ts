@@ -111,18 +111,27 @@ test.describe('what is gone', () => {
     await expect(page).toHaveURL('/b/growth')
   })
 
-  test('C1: home, the overview, «To review», the map, search and the page say nothing of an applied change', async ({
+  test('C1: home, the overview, activity, members, «To review», the map, the graph and the page say nothing of an applied change', async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    for (const path of ['/', '/b/growth', '/b/growth/proposals', '/b/growth/wiki', '/b/growth/memory']) {
+    for (const path of [
+      '/',
+      '/b/growth',
+      '/b/growth/activity',
+      '/b/growth/members',
+      '/b/growth/proposals',
+      '/b/growth/wiki',
+      '/b/growth/wiki/graph',
+      '/b/growth/memory',
+    ]) {
       await page.goto(path)
       await expect(page.locator('main h1').first()).toBeVisible()
       await expect(page.locator('main .skeleton')).toHaveCount(0)
       await expect(page.locator('body')).not.toContainText(
-        /review later|unreviewed|changes? waiting for review/i,
+        /review later|unreviewed|changes? waiting for review|look (it|them) over|ask first/i,
       )
     }
     await page.goto('/b/growth/pages/people/ana')

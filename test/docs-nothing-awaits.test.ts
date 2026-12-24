@@ -18,6 +18,8 @@ const SAYS_IT_WAITS = [
   /\b(brain (that )?asks|set to ask|asking) first\b/i,
   /\bawait(s|ing)? (a )?review\b/i,
   /(?<!\bno )\bchanges? (that )?(waits?|waiting) (for (a )?review|to be reviewed)\b/i,
+  /\bwaits? for you to look (it|them) over\b/i,
+  /\besperan? que (le|les) eches un vistazo\b/i,
   /\b(nobody|no person|no one)( has| yet)* (reviewed|looked at|seen)\b/i,
   /\bkeeps? (it|them) or undo(es)?\b|\bkeeps or undoes\b/i,
   // «Revisar después de» is the date of an entry.
@@ -49,6 +51,8 @@ it('the check knows such a text when it sees one, and lets the others be', () =>
     'Already in the wiki: a curator keeps or undoes them.',
     'Ask first',
     'Changes waiting for review',
+    '12 changes by agents wait for you to look them over',
+    '12 cambios de agentes esperan que les eches un vistazo',
     'An agent changed it and no person has looked at it yet.',
     'Revisar después',
     'Sin revisar',

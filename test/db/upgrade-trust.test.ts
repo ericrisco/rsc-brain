@@ -26,7 +26,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
   it('no change waits and no page is marked; the rest of the history is as it was', async () => {
     const before = await pages()
     const applied = await migrate(t.db)
-    assert.ok(applied.includes('0049_trust_valid_keys'), applied.join())
+    assert.deepEqual(applied, ['0048_pieces', '0049_trust_valid_keys'])
     assert.deepEqual(
       (await t.db.query('SELECT state FROM wiki_changes ORDER BY id')).map((r) => r.state),
       ['accepted', ...OLD_STATES.slice(1)],
@@ -103,6 +103,31 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       assert.deepEqual(await migrate(fresh.db), [])
     } finally {
       await fresh.drop()
+    }
+  })
+
+  it('from v0.15.1 only 0049 is applied, after 0048; the vectors of the pieces of a long text stay as they are', async () => {
+    const from = await freshDatabase()
+    try {
+      await migrateTo014(from.db, '0049')
+      await fill014(from.db)
+      await from.db.query(
+        `INSERT INTO meaning_vectors (kind, target_id, piece, pieces, brain_id, provider, model, text_hash, vec, updated_at)
+         SELECT 'page', 'pg_unseen0000', i, 3, 'brn_old000000', 'p', 'm', 'h', '{0.5}', $1 FROM generate_series(0, 2) i`,
+        [AT],
+      )
+      const vectors = () => from.db.query('SELECT * FROM meaning_vectors ORDER BY kind, target_id, piece')
+      const had = await vectors()
+      assert.deepEqual(await migrate(from.db), ['0049_trust_valid_keys'])
+      assert.equal(had.length, 3)
+      assert.deepEqual(await vectors(), had)
+      const left = await from.db.one(
+        `SELECT (SELECT count(*)::int FROM pages WHERE reviewed_revision <> revision) AS pages,
+                (SELECT count(*)::int FROM wiki_changes WHERE state = 'pending_review') AS changes`,
+      )
+      assert.deepEqual({ ...left }, { pages: 0, changes: 0 })
+    } finally {
+      await from.drop()
     }
   })
 
