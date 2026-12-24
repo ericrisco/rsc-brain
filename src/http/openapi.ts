@@ -966,11 +966,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/graph': {
     summary:
-      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500: the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
+      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500 (or the number in most): the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
     query: {
       prefix: 'Open this group: the pages whose address starts with it (one or more parts).',
       loose:
         '1 opens the pages gathered at this level (the group marked loose): pages with no deeper part of their own.',
+      most: 'How many groups or pages to send of what is too much to send whole: 1 to 1 000 (500 when left out), as many as fit in an answer.',
       q: 'Only pages with these words in the title or the address.',
       type: 'Only this page type.',
       status: 'Only these statuses, separated by commas.',

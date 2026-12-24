@@ -2093,7 +2093,23 @@ const english = {
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     fitAll: 'Fit',
-    holoLook: 'Hologram look',
+    // The cloud (spec rsc-brain-graph-3d): how it is seen, whether it turns, and how much of the wiki is in it.
+    depth: 'How the graph is drawn',
+    depth3d: '3D',
+    depthFlat: 'Flat',
+    spinStop: 'Stop turning',
+    spinStart: 'Turn by itself',
+    cloudHelp:
+      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
+    cloudTouchHelp:
+      'Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.',
+    amountGroups: 'Groups drawn',
+    amountPages: 'Pages drawn',
+    amountSlider: (name: string) => `${name}, slider`,
+    amountOf: (all: number) => `of ${fmt(all)}`,
+    amountFixed: (min: number, max: number) =>
+      `Choose from ${fmt(min)} to ${fmt(max)}. The nearest is drawn.`,
+    leftOut: (n: number) => `Left out: ${fmt(n)}.`,
     keysHelp: 'Keys and gestures',
     legendSuperseded: 'Struck through and paler: superseded',
     // The strip over the canvas: what it is about, and how much it holds.

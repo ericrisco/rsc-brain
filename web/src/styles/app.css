@@ -3234,8 +3234,8 @@ label.op-head:hover {
 .graph-tools .tool {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   background: transparent;
   color: var(--text);
@@ -3295,6 +3295,8 @@ label.op-head:hover {
   position: sticky;
   top: 16px;
   display: grid;
+  /* What there is to say sits at the top: a short one does not stretch its rows down the panel. */
+  align-content: start;
   gap: 12px;
   min-width: 0;
   max-height: calc(100vh - 32px);
@@ -3717,7 +3719,7 @@ label.op-head:hover {
 
   .graph-center {
     top: auto;
-    bottom: 64px;
+    bottom: 72px;
     left: 16px;
     transform: none;
   }
@@ -3895,7 +3897,7 @@ label.op-head:hover {
 .graph-keys {
   position: absolute;
   left: 16px;
-  bottom: 64px;
+  bottom: 72px;
   z-index: 3;
   max-width: min(360px, calc(100% - 32px));
   margin: 0;
@@ -3922,11 +3924,11 @@ label.op-head:hover {
 
   /* The tools are two rows tall with the legend: Graph | List rises over them. */
   .graph-screen:has(.graph-mark) .graph-center {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 166px;
+    bottom: 174px;
   }
 
   .graph-mark {
@@ -5605,6 +5607,13 @@ input[type="file"]:focus-visible {
 .com-dot-lone {
   background: var(--graph-lone);
 }
+
+/* In the cloud the small communities and the pages without links share one quiet colour. */
+.graph-screen.deep .com-dot,
+.graph-screen.deep .com-dot-lone {
+  background: var(--graph-quiet);
+}
+
 .com-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5628,9 +5637,126 @@ input[type="file"]:focus-visible {
 @media (max-width: 1099px) {
   .graph-communities {
     top: auto;
-    bottom: 124px;
+    bottom: 132px;
     width: min(260px, calc(100% - 32px));
     max-height: 45%;
+  }
+}
+
+/* ── The cloud (spec rsc-brain-graph-3d) ──────────────────────────────────
+   The space it floats in is painted with it (spheres.ts): this is what shows until then. */
+.graph-screen .graph-box.deep {
+  background: var(--graph-space);
+}
+
+.graph-box.deep .graph-canvas[data-turning] {
+  cursor: grabbing;
+}
+
+/* 3D | Flat, first of the tools over the picture. */
+.graph-tools .graph-depth {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.graph-tools .graph-depth .button {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: var(--fs-body);
+}
+
+/* How many nodes are drawn: a slider and its number. */
+.graph-amount {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  font-size: var(--fs-body);
+}
+
+.graph-amount label {
+  font-weight: 500;
+  /* In a narrow panel it goes on two lines, never letter by letter. */
+  overflow-wrap: normal;
+}
+
+.graph-amount input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.amount-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.amount-number input[type="number"] {
+  width: 76px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  appearance: textfield;
+}
+
+.amount-number input[type="number"]::-webkit-inner-spin-button,
+.amount-number input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.amount-said {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
+.amount-said:empty {
+  display: none;
+}
+
+/* A phone, or a small window whose inspector may be open: the slider takes a line of its own. */
+@media (max-width: 1299px) {
+  .graph-amount {
+    grid-template-columns: 1fr auto;
+  }
+
+  .graph-amount input[type="range"] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Why it is drawn by groups: the line above already says how many pages in how many groups, and the picture needs
+     the room. */
+  .graph-over .graph-note.why {
+    display: none;
+  }
+
+  /* All the tools on one line, at 320 px too. */
+  .graph-screen .graph-tools {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  .graph-screen .graph-tools .tool {
+    width: 36px;
+  }
+
+  .graph-tools .graph-depth .button {
+    padding: 0 8px;
   }
 }
 
@@ -5783,11 +5909,11 @@ input[type="file"]:focus-visible {
   }
 
   .graph-screen .graph-communities {
-    bottom: 64px;
+    bottom: 72px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen .graph-box:has(.graph-canvas:focus-visible)::after {

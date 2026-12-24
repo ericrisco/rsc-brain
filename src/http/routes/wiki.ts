@@ -4,7 +4,7 @@ import { invalid } from '../../core/errors.ts'
 import { limitOf } from '../../domain/listing.ts'
 import { pageOrigin, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
-import { wikiGraph } from '../../domain/wiki/graph.ts'
+import { GRAPH_MOST, wikiGraph } from '../../domain/wiki/graph.ts'
 import { wikiHealth } from '../../domain/wiki/health.ts'
 import {
   getPage,
@@ -156,10 +156,10 @@ export const wikiRoutes: Route[] = [
   route('GET /v1/brains/:slug/wiki/graph', async (r) => {
     // The graph takes the list's filters only; anything else (a sort, a cursor) is a mistake worth saying.
     for (const k of r.query.keys())
-      if (!['prefix', 'loose', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
+      if (!['prefix', 'loose', 'most', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
         throw invalid(
           `"${k}" is not a parameter of the graph.`,
-          'Use prefix, loose, q, type, status, tag or linkKind.',
+          'Use prefix, loose, most, q, type, status, tag or linkKind.',
         )
     const loose = looseOf(r.query.get('loose'))
     return {
@@ -169,6 +169,7 @@ export const wikiRoutes: Route[] = [
         compact({
           prefix: q(r.query.get('prefix')),
           loose,
+          most: whole(r.query.get('most'), 'most', 1, GRAPH_MOST),
           q: q(r.query.get('q')),
           type: q(r.query.get('type')),
           status: q(r.query.get('status')),

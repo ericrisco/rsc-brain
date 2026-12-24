@@ -34,7 +34,15 @@
     "Decisions": "Decisiones",
     "Log": "Registro",
     "Graph": "Grafo",
-    "Hologram look": "Aspecto holográfico",
+    "How the graph is drawn": "Cómo se dibuja el grafo",
+    "3D": "3D",
+    "Flat": "Plano",
+    "Stop turning": "Parar el giro",
+    "Turn by itself": "Que gire solo",
+    "Groups drawn": "Grupos dibujados",
+    "Pages drawn": "Páginas dibujadas",
+    "Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.": "Arrastra para girar la nube, con Mayúsculas para moverla; la rueda acerca hacia el puntero. Las flechas te llevan al nodo enlazado en esa dirección. Intro lo abre en el inspector y Escape cierra el inspector. Más y menos acercan y alejan; 0 lo encaja todo. Si hay muchos enlaces, cada nodo muestra los más fuertes; señala un nodo o elígelo para ver todos los suyos. La lista muestra lo mismo en texto.",
+    "Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.": "Arrastra con un dedo para girar la nube; con dos la mueves y la acercas. Toca un nodo para abrirlo en el inspector. Ajustar lo devuelve todo a su sitio. La lista muestra lo mismo en texto.",
     "Journal": "Diario",
     "Proposals": "Propuestas",
     "Health": "Salud",
@@ -7930,6 +7938,46 @@
         {
           "from": "Drawn: the ⟦a0⟧ pages with most links of ⟦a0⟧. The filters look in all of them.",
           "to": "Se dibujan las ⟦a0⟧ páginas con más enlaces de ⟦a0⟧. Los filtros buscan en todas."
+        }
+      ]
+    },
+    "graph.amountSlider": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧, slider",
+          "to": "⟦a0⟧, deslizador"
+        }
+      ]
+    },
+    "graph.amountOf": {
+      "args": ["all"],
+      "entries": [
+        {
+          "from": "of ⟦a0⟧",
+          "to": "de ⟦a0⟧"
+        }
+      ]
+    },
+    "graph.amountFixed": {
+      "args": ["min", "max"],
+      "entries": [
+        {
+          "from": "Choose from ⟦a0⟧ to ⟦a1⟧. The nearest is drawn.",
+          "to": "Elige entre ⟦a0⟧ y ⟦a1⟧. Se dibuja el más cercano."
+        },
+        {
+          "from": "Choose from ⟦a0⟧ to ⟦a0⟧. The nearest is drawn.",
+          "to": "Elige entre ⟦a0⟧ y ⟦a0⟧. Se dibuja el más cercano."
+        }
+      ]
+    },
+    "graph.leftOut": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Left out: ⟦a0⟧.",
+          "to": "Quedan fuera: ⟦a0⟧."
         }
       ]
     },
