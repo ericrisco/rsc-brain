@@ -45,18 +45,19 @@ export function Told() {
     document.querySelector<HTMLElement>('h1')?.focus()
   }
   return (
-    <section class="callout" aria-labelledby="told-title">
-      <div>
-        <h2 id="told-title">{T.told.title}</h2>
-        <ul class="told">
-          {shown.map((n) => (
-            <li key={n.id}>
-              {wordsOf(n)} <span class="meta">{T.date(n.at)}</span>
-            </li>
-          ))}
-        </ul>
-        {more > 0 ? <p class="meta">{T.told.more(more)}</p> : null}
-      </div>
+    <section class="home-told" aria-labelledby="told-title">
+      {/* One says by itself what it is, on one line: its title is only heard. */}
+      <h2 id="told-title" class={shown.length + more === 1 ? 'sr-only' : 'sec-title'}>
+        {T.told.title}
+      </h2>
+      <ul>
+        {shown.map((n) => (
+          <li key={n.id}>
+            <time dateTime={n.at}>{T.date(n.at)}</time> <span>{wordsOf(n)}</span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <p class="meta">{T.told.more(more)}</p> : null}
       <Button
         pending={busy}
         blocked={writeBlocked({ online: online.value, pending: false })}

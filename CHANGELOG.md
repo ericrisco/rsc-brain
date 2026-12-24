@@ -18,8 +18,6 @@ forward.
   given it. They still open the brains they name, when whoever sent them can still give those. Give the right again: invite the
   same email again from People, or change it once the person is in.
 - **Open invitations that had been sent again have to be sent once more** after this update: nothing recorded who had their link.
-- A link for a new password that an administrator made for someone else stops working when that administrator is demoted or
-  deactivated.
 - **A change of the outgoing mail is told to the other administrators**, on their home and by the mail server there was. Before
   an administrator goes, People says whether they were the last to change it, and which services work with a key they made.
 - A new password no longer lets in someone who was signing in with the old one at that moment, and its page says that agents

@@ -50,6 +50,48 @@
   color: var(--warning);
 }
 
+/* What the server told this person and they have not read: between the greeting and the brains, a line each, and nothing
+   when there is none. */
+.home-told {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-6);
+  align-items: center;
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-sheet);
+}
+
+.home-told :is(ul, h2, .meta) {
+  grid-column: 1;
+}
+
+.home-told ul {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.home-told li {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0 var(--space-4);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.home-told time {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.home-told .button {
+  grid-row: 1;
+  grid-column: 2;
+}
+
 .home-find {
   position: relative;
   max-width: 420px;
@@ -575,6 +617,21 @@
   .greeting p {
     font-size: 23px;
     line-height: 32px;
+  }
+
+  .home-told {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .home-told .button {
+    grid-row: auto;
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .home-told li {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .brain-body {

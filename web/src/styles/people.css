@@ -1146,15 +1146,6 @@ dialog.side:modal {
   }
 }
 
-/* On the home: what the server told whoever curates. */
-.told {
-  display: grid;
-  gap: 4px;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* What an administrator who goes had set up, in the question. */
 .to-check {
   display: grid;

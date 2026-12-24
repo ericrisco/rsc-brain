@@ -625,6 +625,42 @@ test('what someone was told waits on the home until they read it, of every kind,
   await expect(told).toHaveCount(0)
 })
 
+for (const [width, height] of [
+  [1440, 900],
+  [375, 812],
+] as const)
+  test(`one notice on the home leaves the greeting first and the portrait on the first screen, ${width} px`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
+    await page.route('**/v1/me/notices', async (r) => {
+      const res = await r.fetch()
+      const body = await res.json()
+      await r.fulfill({ response: res, json: { ...body, unread: 1, notices: body.notices.slice(0, 1) } })
+    })
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    const box = async (sel: string) => {
+      const b = await page.locator(sel).first().boundingBox()
+      if (!b) throw new Error(`${sel} is not there`)
+      return { top: b.y, bottom: b.y + b.height }
+    }
+    await expect(page.locator('.brain .portrait')).toBeVisible()
+    const told = page.getByRole('region', { name: 'Notices for you' })
+    await expect(told.getByRole('listitem')).toHaveCount(1)
+    const [greeting, notice, portrait] = [
+      await box('.greeting'),
+      await box('.home-told'),
+      await box('.brain .portrait'),
+    ]
+    expect(greeting.bottom).toBeLessThanOrEqual(notice.top)
+    expect(notice.bottom).toBeLessThanOrEqual(portrait.top)
+    expect(portrait.bottom).toBeLessThanOrEqual(height)
+    await noSideScroll(page)
+  })
+
 for (const theme of ['light', 'dark', 'contrast'] as const)
   for (const width of [1440, 375])
     test(`axe: the notices of the home, ${theme}, ${width} px`, async ({ page, context, baseURL }) => {
