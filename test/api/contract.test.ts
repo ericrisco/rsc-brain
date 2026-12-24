@@ -1995,6 +1995,39 @@ describe('the v1 contract', { skip: skipPg }, () => {
         approve: [1],
       }),
     )
+    // «Fine as it is»: a page that is no problem, a number that is another now, and a key against a protected page.
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract-health', purpose: 'Health.' })
+    const fine = '/v1/brains/contract-health/wiki/health/ok'
+    for (const address of ['fine/a', 'fine/b'])
+      await w.callWeb(ericWeb, 'POST', '/v1/brains/contract-health/wiki/changes', {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: address,
+        summary: '',
+        body: 'x',
+        ...(address === 'fine/b' ? { links: [{ kind: 'contradicts', to: 'fine/a' }] } : {}),
+      })
+    const [items, reason] = [[{ address: 'fine/a' }], 'Contract.']
+    await add('not_a_problem', w.callWeb(ericWeb, 'POST', fine, { kind: 'long', ok: true, items, reason }))
+    await add(
+      'health_changed',
+      w.callWeb(ericWeb, 'POST', fine, { kind: 'conflicts', ok: true, all: true, count: 7, reason }),
+    )
+    const ericKey = await w.db.one("SELECT id FROM credentials WHERE account_id = $1 AND kind = 'token'", [
+      eric.id,
+    ])
+    await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-health/wiki/writers/${ericKey?.id}`)
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-health/protection/fine/a', { protected: true })
+    await add(
+      'waits_for_person',
+      w.call(eric.key, 'POST', fine, {
+        kind: 'conflicts',
+        ok: true,
+        items: [{ address: 'fine/a', other: 'fine/b' }],
+        reason,
+      }),
+    )
     await add('no_such_route', w.raw('GET', '/v1/nowhere'))
     await add('setup_done', w.raw('GET', '/v1/setup'))
     // Companion mode (F1-PR11), on an installation of its own that waits for rsc-factory.

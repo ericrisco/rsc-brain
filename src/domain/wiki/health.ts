@@ -44,6 +44,8 @@ export type Mark = {
   reason: string
 }
 
+export type Marked = { count: number; counts: Counts; items: Mark[] }
+
 export type LastCleanup = {
   at: string
   by: string
@@ -77,7 +79,7 @@ export type Health = {
   todoNote?: string
   waiting?: Partial<Counts>
   // What was marked as fine as it is, the last first: for who writes in the brain (a reader is not told).
-  marked?: { count: number; items: Mark[] }
+  marked?: Marked
   // `suggested`: a cleanup is due (v0.6). `lastAt`: the last one approved or written, and `last` who did it and what it
   // changed; `pending`: one waits for approval. `approvalsSince` and `every` are kept for API v1 and decide nothing.
   maintenance: {
@@ -423,12 +425,7 @@ async function areasOf(db: Db, brainId: string, rows: Row[]): Promise<(address: 
 }
 
 // What is marked as fine and would be a problem otherwise, the last marked first.
-async function marked(
-  db: Db,
-  brainId: string,
-  o: Facts,
-  want: Want,
-): Promise<{ count: number; items: Mark[] }> {
+async function marked(db: Db, brainId: string, o: Facts, want: Want): Promise<Marked> {
   const has = new Set(
     (
       await db.query(
@@ -439,7 +436,7 @@ async function marked(
     ).map((r) => String(r.kind)),
   )
   const items: Omit<Mark, 'area' | 'otherArea'>[] = []
-  let count = 0
+  const counts = none()
   for (const kind of HEALTH_KINDS) {
     if (!has.has(kind)) continue
     const q: Found =
@@ -450,7 +447,7 @@ async function marked(
         WHERE x.k IS NOT NULL ORDER BY x.at DESC, x.address, x.other LIMIT ${want.offset + want.limit}`,
       [brainId, ...q.params],
     )
-    count += Number(rows[0]?.total ?? 0)
+    counts[kind] = Number(rows[0]?.total ?? 0)
     for (const r of rows)
       items.push({
         kind,
@@ -468,7 +465,8 @@ async function marked(
   const page = items.slice(want.offset, want.offset + want.limit)
   const area = await areasOf(db, brainId, page)
   return {
-    count,
+    count: sum(counts),
+    counts,
     items: page.map((x) => ({
       ...x,
       area: area(x.address),

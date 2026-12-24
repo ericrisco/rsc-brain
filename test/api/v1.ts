@@ -209,6 +209,10 @@ export const ERROR_STATUS: Record<string, number> = {
   page_not_found: 404,
   page_changed: 409,
   revision_not_found: 404,
+  // «Fine as it is» (rsc-brain-health-for-agents): not what is there now, or a person's to say.
+  not_a_problem: 400,
+  health_changed: 409,
+  waits_for_person: 403,
   // The journal (PR20): an entry edited on a revision that moved on, one forgotten meanwhile, a topic
   // another entry holds now, and supersedes that would close a loop.
   entry_changed: 409,

@@ -1175,6 +1175,7 @@ const HAND: Record<string, Op> = {
           ]),
           marked: obj({
             count: n('How many are marked.'),
+            counts: counts('How many of them are of this kind.'),
             items: list(
               obj({
                 kind,
