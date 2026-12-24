@@ -54,7 +54,7 @@ test('L2: a brain opened again shows what happened while away', async ({ page, c
   await page.getByRole('link', { name: 'Onboarding' }).click()
   const items = page.getByRole('region', { name: 'First steps' }).getByRole('listitem')
   await expect(items.nth(0)).toContainText('Done', { timeout: 3_000 })
-  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 entry')
+  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 journal entry')
 })
 
 test('L4: home asks for the brains again every 30 seconds and when the tab comes back', async ({

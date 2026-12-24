@@ -30,7 +30,7 @@ test('"?" opens the list on every screen, signed in or not', async ({ page, cont
 test('each shortcut and its visible control do the same', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
-  await expect(page.getByRole('heading', { name: 'Growth' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible()
 
   // help: "?" and "Keyboard shortcuts" in the account menu.
   await page.keyboard.press('?')
@@ -76,7 +76,7 @@ test('each shortcut and its visible control do the same', async ({ page, context
   await page.keyboard.press('h')
   await expect(page).toHaveURL(/\/$/)
   await page.goto('/b/growth')
-  await expect(page.getByRole('heading', { name: 'Growth' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible()
   await page.locator('header').getByRole('link', { name: /home/ }).click()
   await expect(page).toHaveURL(/\/$/)
 

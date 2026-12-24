@@ -1,4 +1,5 @@
 import { createBrain, deleteBrain, setArchived } from '../../domain/brains.ts'
+import { brainCharts } from '../../domain/charts.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { brainOverview, getBrainWithStats, listBrainsWithStats } from '../../domain/overview.ts'
 import { linkRepo, listRepos, resolveRepo, unlinkRepo } from '../../domain/repos.ts'
@@ -38,6 +39,16 @@ export const brainRoutes: Route[] = [
   route('GET /v1/brains/:slug/overview', async (r) => ({
     body: await brainOverview(ctxOf(r), r.params.slug as string),
   })),
+  route('GET /v1/brains/:slug/charts', async (r) => {
+    const days = r.query.get('days')
+    return {
+      body: await brainCharts(ctxOf(r), r.params.slug as string, {
+        ...(days === null ? {} : { days: Number(days) }),
+        ...(r.query.get('tz') ? { tz: r.query.get('tz') as string } : {}),
+      }),
+      compress: true,
+    }
+  }),
   route('POST /v1/brains/:slug/archive', async (r) => ({
     body: { brain: await setArchived(ctxOf(r), r.params.slug as string, true) },
   })),

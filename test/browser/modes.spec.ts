@@ -159,7 +159,9 @@ test('CA10c: dark — the sheet a step lighter than the frame, no blue tint, the
     frame: getComputedStyle(document.querySelector('.rail') as Element).backgroundColor,
     sheet: getComputedStyle(document.querySelector('main#main') as Element).backgroundColor,
     sheetShadow: getComputedStyle(document.querySelector('main#main') as Element).boxShadow,
+    // The marks of a chart are data, not ground: their colour says something.
     grounds: [...document.querySelectorAll('body *')]
+      .filter((el) => !/\b(viz|shade)-/.test(el.getAttribute('class') ?? ''))
       .map((el) => getComputedStyle(el).backgroundColor)
       .filter((c) => c !== 'rgba(0, 0, 0, 0)'),
   }))

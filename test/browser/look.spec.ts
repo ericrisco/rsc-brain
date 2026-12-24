@@ -244,8 +244,8 @@ test.describe('the values (CA33)', () => {
     const v = await page.evaluate(() => {
       const cs = (sel: string) => getComputedStyle(document.querySelector(sel) as Element)
       const h1 = cs('main h1')
-      const h2 = cs('main section h2')
-      const fig = cs('main .tile-n')
+      const h2 = cs('main section .sec-title')
+      const fig = cs('main .kpi-n')
       const sheet = cs('main#main')
       return {
         text: getComputedStyle(document.body).color,
@@ -266,7 +266,7 @@ test.describe('the values (CA33)', () => {
     expect(v.small).toBe('14px')
     expect(v.h1).toEqual(['24px', '600'])
     expect(v.h2).toEqual(['18px', '600', 'none'])
-    expect(v.fig).toEqual(['28px', '400', LIGHT.text, 'tabular-nums'])
+    expect(v.fig).toEqual(['32px', '600', LIGHT.text, 'tabular-nums'])
     expect(v.card).toEqual([LIGHT.border, '8px'])
     expect(v.pad).toBe('24px')
     expect(v.gap).toBe('24px')

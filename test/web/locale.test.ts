@@ -33,7 +33,8 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
 test('formats Spanish counts, grammatical branches and dates without breaking English output', () => {
   setLocale('es')
   assert.equal(T.home.size(1, 1), '1 página · 1 entrada')
-  assert.deepEqual(T.overview.pages(1234), ['1.234', 'páginas'])
+  assert.equal(T.overview.useSays(1, T.overview.inRange[7] as string), '1 consulta en los últimos 7 días.')
+  assert.equal(T.overview.growthSays(1234), 'La wiki tiene 1.234 páginas.')
   assert.equal(T.graph.count(5000, 5000), '5.000 páginas')
   assert.equal(T.search.results(2, false), '2 resultados')
   assert.match(T.activity.newWaiting('24'), /24 eventos nuevos/)
