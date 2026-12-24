@@ -5,11 +5,8 @@ import './styles/app.css'
 import './styles/shell.css'
 import './styles/decide.css'
 import './styles/charts.css'
-<<<<<<< HEAD
 import './styles/activity.css'
-=======
 import './styles/home.css'
->>>>>>> feat/home-brains
 import { App } from './app.tsx'
 import { startMode } from './lib/mode.ts'
 import { watchPlace } from './lib/place.ts'
