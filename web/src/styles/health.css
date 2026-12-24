@@ -589,7 +589,7 @@
 @media (min-width: 1700px) {
   .hk-list {
     grid-template-columns: minmax(440px, 1fr) minmax(0, 3.4fr);
-    grid-template-rows: repeat(var(--kinds), auto) 1fr;
+    grid-template-rows: repeat(var(--kinds, 8), auto) 1fr;
     gap: 12px var(--gap);
     align-items: start;
   }

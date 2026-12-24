@@ -113,6 +113,8 @@ describe('the order by value (D1, D3)', { skip: skipPg, timeout: 600_000 }, () =
         [w.now, JSON.stringify(rows), slug],
       )
     }
+    // A cleanup of the wiki, offered to the first who reads, would take a part of the answer.
+    await w.db.query('INSERT INTO wiki_cleanup (brain_id, checked_at) SELECT id, $1 FROM brains', [w.now])
     await w.db.query('ANALYZE')
   })
   after(async () => {
