@@ -38,6 +38,8 @@ export type MeaningSettings = {
   model: string | null
   acceptedBy: string | null
   acceptedAt: string | null
+  // Somebody turned it on, or left it off, once: until then the administration is asked.
+  decided: boolean
 }
 
 export async function meaningSettings(db: Db): Promise<MeaningSettings> {
@@ -48,6 +50,7 @@ export async function meaningSettings(db: Db): Promise<MeaningSettings> {
     model: r?.model == null ? null : String(r.model),
     acceptedBy: r?.accepted_by == null ? null : String(r.accepted_by),
     acceptedAt: r?.accepted_at == null ? null : (r.accepted_at as Date).toISOString(),
+    decided: r?.changed_at != null,
   }
 }
 

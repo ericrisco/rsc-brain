@@ -2095,7 +2095,17 @@
     "Update with a button": "Actualizar con un botón",
     "Run this once on the server, where the launcher is. From then on, an administrator updates from this page with a button.": "Ejecuta esto una vez en el servidor, donde está el lanzador. Desde entonces, quien administra actualiza desde esta página con un botón.",
     "On the server": "En el servidor",
-    "It starts a container that controls Docker on that server. The command explains what that means and asks before it turns anything on.": "Arranca un contenedor que controla Docker en ese servidor. El comando explica qué significa y pregunta antes de encender nada."
+    "It starts a container that controls Docker on that server. The command explains what that means and asks before it turns anything on.": "Arranca un contenedor que controla Docker en ese servidor. El comando explica qué significa y pregunta antes de encender nada.",
+    "Find things by what they mean": "Encuentra las cosas por lo que significan",
+    "With search by meaning, your agents find the page that says «travel budget» when they ask what the trip costs, also in another language. Another program has to read the texts for that.": "Con la búsqueda por significado, tus agentes encuentran la página que dice «presupuesto de viaje» cuando preguntan cuánto cuesta el viaje, también en otro idioma. Para eso, otro programa tiene que leer los textos.",
+    "Which program reads them": "Qué programa los lee",
+    "A paid service on the internet. It asks for a key of your account there.": "Un servicio de pago en internet. Pide una clave de tu cuenta allí.",
+    "A free program on a machine of yours. It asks for its address.": "Un programa gratuito en una máquina tuya. Pide su dirección.",
+    "Without it, search finds words only. You can turn it on or off later in Administration › Meaning search.": "Sin ella, la búsqueda solo encuentra palabras. Puedes activarla o desactivarla más tarde en Administración › Búsqueda por significado.",
+    "Not now": "Ahora no",
+    "Search can find things by what they mean": "La búsqueda puede encontrar las cosas por lo que significan",
+    "Today it finds words only. With search by meaning it also finds what says the same in other words, or in another language. It is off, and nothing leaves this installation until you accept it.": "Hoy solo encuentra palabras. Con la búsqueda por significado encuentra también lo que dice lo mismo con otras palabras o en otro idioma. Está desactivada, y nada sale de esta instalación hasta que lo aceptes.",
+    "See how to turn it on": "Ver cómo activarla"
   },
   "functions": {
     "shell.yourRole": {
@@ -7879,6 +7889,15 @@
         {
           "from": "An administrator updates it: ⟦a5⟧.",
           "to": "La actualiza una persona administradora: ⟦a5⟧."
+        }
+      ]
+    },
+    "setup.meaning.alreadySet": {
+      "args": ["label"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is already set on this server.",
+          "to": "⟦a0⟧ ya está configurado en este servidor."
         }
       ]
     }

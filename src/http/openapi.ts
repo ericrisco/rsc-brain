@@ -162,6 +162,7 @@ const MEANING = obj({
   model: nul(s('Its model.')),
   acceptedBy: nul(s('Who accepted the warning (account id).')),
   acceptedAt: nul(s('When.', { format: 'date-time' })),
+  decided: b('Somebody turned it on, or left it off, once.'),
   available: list(s('A provider name.'), 'Providers it can use now.'),
   providers: list(
     obj({
@@ -2733,7 +2734,7 @@ const HAND: Record<string, Op> = {
     reply: MEANING,
   },
   'DELETE /v1/admin/meaning': {
-    summary: 'Turn meaning search off (web).',
+    summary: 'Turn meaning search off, or leave it off so nobody is asked again (web).',
     reply: MEANING,
   },
   'PUT /v1/admin/meaning/providers/{name}': {

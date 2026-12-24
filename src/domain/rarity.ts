@@ -85,6 +85,70 @@ const BELOW = 0.3 * 1.5
 export const countedSql = (e: string, forgottenOf: string) =>
   `(${e}.state = 'active' OR (${e}.state = 'forgotten' AND ${e}.brain_id = ANY(${forgottenOf}::text[])))`
 
+// Counting the rows of a common word is most of what a search costs in a large brain, and from one search to the next it is
+// hardly another number. So a count this large is kept for a while. A smaller one is made each time: it is quick, and it
+// says which rows are read and whether there are any.
+export const keptCounts = { from: 2000, forMs: 10 * 60_000, most: 5000 }
+const counted = new Map<string, { n: number; until: number }>()
+
+type Count = { t: Table; i: number; top: boolean; n: number }
+
+// How many rows of each table have each word: `i` is its place among the words, from 1; 0, how many rows there are.
+async function countsOf(
+  db: Db,
+  tables: Table[],
+  brainIds: string[],
+  asked: (Forms | undefined)[],
+  forgottenOf: string[],
+): Promise<Count[]> {
+  const now = performance.now()
+  const out: Count[] = []
+  const params: unknown[] = []
+  const p = (v: unknown) => {
+    params.push(v)
+    return `$${params.length}`
+  }
+  const brains = p(brainIds)
+  const keys = new Map<string, string>()
+  const questions: string[] = []
+  for (const t of tables) {
+    // Only when it is asked: PostgreSQL does not take a parameter that nothing names.
+    let from: string | undefined
+    const whose = () =>
+      `FROM ${t} x WHERE x.brain_id = ANY(${brains}::text[])${t === 'entries' ? ` AND ${countedSql('x', p(forgottenOf))}` : ''}`
+    const one = (i: number, top: boolean, q: string | null) => {
+      // Whose forgotten entries are counted is part of what is asked: a count of one who may see them is not for the others.
+      const key = JSON.stringify([t, [...brainIds].sort(), t === 'entries' ? [...forgottenOf].sort() : [], q])
+      const had = counted.get(key)
+      if (had && had.until > now) {
+        out.push({ t, i, top, n: had.n })
+        return
+      }
+      keys.set(`${t} ${i} ${top}`, key)
+      from ??= whose()
+      questions.push(
+        `SELECT '${t}' AS t, ${i} AS i, ${top} AS top, count(*)::int AS n ${from}${q === null ? '' : ` AND x.search @@ ${p(q)}::tsquery`}`,
+      )
+    }
+    one(0, false, null)
+    for (const [i, f] of asked.entries()) {
+      if (f?.any != null) one(i + 1, false, f.any)
+      if (f?.top != null) one(i + 1, true, f.top)
+    }
+  }
+  if (questions.length === 0) return out
+  for (const x of await db.query<Count>(questions.join(' UNION ALL '), params)) {
+    out.push(x)
+    if (x.n < keptCounts.from) continue
+    const key = keys.get(`${x.t} ${x.i} ${x.top}`) as string
+    counted.delete(key)
+    // The oldest goes when there are too many.
+    if (counted.size >= keptCounts.most) counted.delete(counted.keys().next().value as string)
+    counted.set(key, { n: x.n, until: now + keptCounts.forMs })
+  }
+  return out
+}
+
 // How many rows of each table have each word, in these brains, and what follows from it for each table. `question`: when
 // the text is what somebody asks, so the words of the question itself count more than those around it. `known`: the words
 // as queries, when they were worked out already.
@@ -102,20 +166,13 @@ export async function rankingOf(
   const out = new Map<Table, Ranking>()
   if (tables.length === 0) return out
   const forms = known ?? (await formsOf(db, words))
-  const from = (t: Table) =>
-    `FROM ${t} x WHERE x.brain_id = ANY($1::text[])${t === 'entries' ? ` AND ${countedSql('x', `$${2 * words.length + 2}`)}` : ''}`
-  const counts = tables.flatMap((t) => [
-    `SELECT '${t}' AS t, 0 AS i, false AS top, count(*)::int AS n ${from(t)}`,
-    ...words.flatMap((_, i) => [
-      `SELECT '${t}', ${i + 1}, false, count(*)::int ${from(t)} AND x.search @@ $${2 * i + 2}::tsquery`,
-      `SELECT '${t}', ${i + 1}, true, count(*)::int ${from(t)} AND x.search @@ $${2 * i + 3}::tsquery`,
-    ]),
-  ])
-  const rows = await db.query<{ t: Table; i: number; top: boolean; n: number }>(counts.join(' UNION ALL '), [
+  const rows = await countsOf(
+    db,
+    tables,
     brainIds,
-    ...words.flatMap((w) => [forms.get(w)?.any ?? null, forms.get(w)?.top ?? null]),
-    ...(tables.includes('entries') ? [forgottenOf] : []),
-  ])
+    words.map((w) => forms.get(w)),
+    forgottenOf,
+  )
   const total = new Array<number>(words.length + 1).fill(0)
   const tops = [...total]
   for (const r of rows) {

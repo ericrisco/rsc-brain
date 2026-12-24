@@ -20,8 +20,9 @@ import { Button } from '../ui/Button.tsx'
 import { CopyButton } from '../ui/CopyButton.tsx'
 import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { SectionHead } from '../ui/Section.tsx'
-import { viewState } from '../ui/state.ts'
+import { viewState, writeBlocked } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { type Meaning, meaningResource } from './admin/Meaning.tsx'
 
 export type Stats = {
   pages: number
@@ -181,6 +182,47 @@ function InvitePanel() {
   )
 }
 
+// Shown to an administrator until somebody decides about search by meaning: the installations made before the setup asked for
+// it, and those that rsc-factory set up (spec learning-memory D4). It never goes on by itself.
+function MeaningPanel() {
+  const r = meaningResource()
+  const [pending, setPending] = useState(false)
+  const m = r.data.value
+  if (!m || m.enabled || m.decided !== false) return null
+  const later = async () => {
+    if (pending) return
+    setPending(true)
+    try {
+      r.data.value = await api.call<Meaning>('meaningOff')
+    } catch {
+      // Still not decided: the panel stays, and says so by being there.
+    }
+    setPending(false)
+  }
+  return (
+    <section class="callout" aria-label={T.home.meaningTitle}>
+      <div>
+        <h2>{T.home.meaningTitle}</h2>
+        <p class="muted">{T.home.meaningLead}</p>
+      </div>
+      <div class="actions">
+        <a class="button" href="/admin/meaning">
+          {T.home.meaningOpen}
+        </a>
+        <Button
+          kind="quiet"
+          pending={pending}
+          pendingLabel={T.states.pending}
+          blocked={writeBlocked({ online: online.value, pending: false })}
+          onClick={() => void later()}
+        >
+          {T.setup.meaning.later}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
 // A brain's card: its name, its role, what it holds and what waits; the whole card opens the brain.
 function Card({ b }: { b: BrainRow }) {
   const waiting = b.stats.pendingProposals
@@ -325,6 +367,7 @@ export function Home() {
       {state === 'ready' && data ? (
         <>
           {who?.account.isAdmin ? <InvitePanel /> : null}
+          {who?.account.isAdmin ? <MeaningPanel /> : null}
           <Totals brains={data.brains} />
           <section aria-label={T.home.title}>
             <ul class="cards">

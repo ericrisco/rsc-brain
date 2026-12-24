@@ -331,6 +331,21 @@ const english = {
       passwordShort: 'Use at least 12 characters; a few unrelated words make a good password.',
       passwordLong: 'Use 200 characters or fewer.',
     },
+    // The step «Search by meaning», the last one (learning-memory D4).
+    meaning: {
+      step: 'Search by meaning',
+      title: 'Find things by what they mean',
+      lead: 'With search by meaning, your agents find the page that says «travel budget» when they ask what the trip costs, also in another language. Another program has to read the texts for that.',
+      which: 'Which program reads them',
+      about: (needs: string) =>
+        needs === 'key'
+          ? 'A paid service on the internet. It asks for a key of your account there.'
+          : 'A free program on a machine of yours. It asks for its address.',
+      alreadySet: (label: string) => `${label} is already set on this server.`,
+      without:
+        'Without it, search finds words only. You can turn it on or off later in Administration › Meaning search.',
+      later: 'Not now',
+    },
     // The step «Installation key», right after the setup (B7 PR30).
     keyStep: 'Installation key',
     keyTitle: 'Keep the installation key',
@@ -467,6 +482,10 @@ const english = {
         : `${n} changes to review later (already in the wiki)`,
     lastActivity: (when: string) => `Last activity ${when}`,
     noActivity: 'No activity yet',
+    meaningTitle: 'Search can find things by what they mean',
+    meaningLead:
+      'Today it finds words only. With search by meaning it also finds what says the same in other words, or in another language. It is off, and nothing leaves this installation until you accept it.',
+    meaningOpen: 'See how to turn it on',
     inviteTitle: 'Invite people',
     inviteLead: (mail: boolean) =>
       mail

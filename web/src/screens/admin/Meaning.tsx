@@ -33,8 +33,10 @@ type Provider = {
   unreadable: boolean
   model: string | null
 }
-type Meaning = {
+export type Meaning = {
   enabled: boolean
+  // Somebody turned it on, or left it off, once. An older server does not send it.
+  decided?: boolean
   provider: string | null
   model: string | null
   acceptedAt: string | null
@@ -44,7 +46,17 @@ type Meaning = {
   warning: string
   progress: { done: number; total: number } | null
 }
-const meaningResource = () => resource<Meaning>('admin:meaning', () => api.call<Meaning>('meaning'))
+export const meaningResource = () => resource<Meaning>('admin:meaning', () => api.call<Meaning>('meaning'))
+
+// What is wrong with a key or an address before it is sent, or nothing.
+export const valueProblem = (needs: 'key' | 'url', v: string): string | null =>
+  needs === 'key'
+    ? v.length < 20 || /\s/.test(v)
+      ? A.needKey
+      : null
+    : /^https?:\/\/\S+$/.test(v)
+      ? null
+      : A.needAddress
 
 const labelOf = (m: Meaning, name: string | null) =>
   m.providers.find((p) => p.name === name)?.label ?? name ?? ''
@@ -155,9 +167,9 @@ function ProviderPart({ p, onSaid }: { p: Provider; onSaid: (t: string) => void 
           e.preventDefault()
           if (pending || !online.value) return
           const t = v.trim()
-          const bad = key ? t.length < 20 || /\s/.test(t) : !/^https?:\/\/\S+$/.test(t)
+          const bad = valueProblem(p.needs, t)
           if (bad) {
-            setProblem(key ? A.needKey : A.needAddress)
+            setProblem(bad)
             document.getElementById(`${id}-value`)?.focus()
             return
           }
