@@ -892,6 +892,22 @@ test.describe('inviting', () => {
     expect(kept).not.toContain('inv_fixture')
   })
 
+  for (const mail of [true, false])
+    test(`sent with the keyboard, it goes on to the title of what was done, ${mail ? 'with' : 'without'} mail`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in', {}, { mail })
+      await page.goto('/people?invite=1')
+      await invite(page, 'zoe@example.test')
+      await page.getByRole('button', { name: mail ? 'Send the invitation' : 'Create the link' }).focus()
+      await page.keyboard.press('Enter')
+      const done = page.getByRole('dialog', { name: 'Ready' })
+      await expect(done.getByRole('heading', { name: 'Ready' })).toBeFocused()
+      await expect(done.getByRole('button', { name: /^Copy link for/ })).toHaveCount(mail ? 0 : 1)
+    })
+
   test('the links go when the page is put away', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { mail: false })
     await page.goto('/people?invite=1')

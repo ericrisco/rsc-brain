@@ -12,8 +12,8 @@ import { forgetEntry } from '../../src/domain/curation.ts'
 import { recount } from '../../src/domain/evidence.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { foldTrail } from '../../src/domain/trail.ts'
-import { purgeTurn, TURN, wikiTurn } from '../../src/domain/wiki/turn.ts'
-import { outside, skipPg, withoutAudit } from '../helpers/pg.ts'
+import { oneLimit, purgeTurn, TURN, wikiTurn } from '../../src/domain/wiki/turn.ts'
+import { outside, skipPg, waitsFor, withoutAudit } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
@@ -690,6 +690,56 @@ describe('the waits have an end', { skip: skipPg }, () => {
       assert.equal(await limit(db), was)
     } finally {
       await db.close()
+    }
+  })
+
+  // To PostgreSQL 0 is no limit: who had used it all would wait for ever.
+  it('one limit for several waits: once it is used up, what is left is the least there is, never none', async () => {
+    const was = TURN.waitMs
+    TURN.waitMs = 20
+    try {
+      const left = await w.db.tx(async (db) => {
+        const { wait } = await oneLimit(db)
+        for (let i = 0; i < 2; i++) await wait(() => db.query('SELECT pg_sleep(0.05)'))
+        return (await db.one('SHOW lock_timeout'))?.lock_timeout
+      })
+      assert.equal(left, '1ms')
+    } finally {
+      TURN.waitMs = was
+    }
+  })
+
+  it('deleting a brain: the wait for its row counts too, so what comes after has only what is left', async () => {
+    const boss = await w.person('Bruna', { isAdmin: true })
+    const web = await w.web(boss.id)
+    assert.equal((await w.call(boss.key, 'POST', '/v1/brains', { slug: 'gone' })).status, 201)
+    // The limit there is when the row goes, in milliseconds.
+    await w.db.query(`
+      CREATE TABLE test_limit (ms int);
+      CREATE FUNCTION test_limit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        INSERT INTO test_limit SELECT setting::int FROM pg_settings WHERE name = 'lock_timeout';
+        RETURN OLD;
+      END $$;
+      CREATE TRIGGER test_limit BEFORE DELETE ON brains FOR EACH ROW EXECUTE FUNCTION test_limit();`)
+    try {
+      let coming: Promise<Call> | undefined
+      let held = 0
+      await w.db.tx(async (db) => {
+        await db.query("SELECT 1 FROM brains WHERE slug = 'gone' FOR UPDATE")
+        coming = outside(() => w.callWeb(web, 'DELETE', '/v1/brains/gone', { confirm: 'gone' }))
+        assert.ok(await waitsFor(db, coming))
+        const from = performance.now()
+        await db.query('SELECT pg_sleep(0.5)')
+        held = performance.now() - from
+      })
+      const r = await coming
+      assert.ok(r && r.status < 300, r?.text)
+      const ms = Number((await w.db.one('SELECT ms FROM test_limit'))?.ms)
+      assert.ok(ms > 0 && ms <= TURN.waitMs - held, `${ms} left of ${TURN.waitMs}, after ${held}`)
+    } finally {
+      await w.db.query(
+        'DROP TRIGGER test_limit ON brains; DROP FUNCTION test_limit(); DROP TABLE test_limit;',
+      )
     }
   })
 })
