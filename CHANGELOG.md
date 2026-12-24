@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.14.5
+
+- The overview: the words of a figure no longer run out of its card, and what waits for you has its own row above the figures.
+
 ## v0.14.4
 
 - **The members of a brain have their own section** in the side bar. They are no longer inside Settings, which now opens on

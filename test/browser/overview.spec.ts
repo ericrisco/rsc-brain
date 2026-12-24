@@ -169,6 +169,30 @@ test.describe('a brain at work', () => {
     await expect(page.getByRole('region', { name: 'Proposals waiting for approval' })).toHaveCount(0)
   })
 
+  for (const width of [320, 768, 1024, 1440, 2560])
+    test(`at ${width} px every figure keeps its words inside its card, and what waits has its own row`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await scenario(context, baseURL as string, 'signed-in')
+      await page.goto('/b/growth')
+      await expect(page.locator('.kpi-n').nth(4)).toBeVisible()
+      const out = await page.locator('.kpi').evaluateAll((cards) =>
+        cards.flatMap((card) => {
+          const edge = card.getBoundingClientRect().right
+          return [...card.querySelectorAll('span, strong, svg')]
+            .filter((x) => x.getBoundingClientRect().right > edge)
+            .map((x) => x.textContent)
+        }),
+      )
+      expect(out).toEqual([])
+      const waiting = page.locator('.kpis').first()
+      await expect(waiting.locator('.kpi')).toHaveCount(3)
+      await expect(waiting).toContainText('conflicts')
+    })
+
   test('at 320 px nothing scrolls sideways', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { overview: 'much-data' })
     await page.setViewportSize({ width: 320, height: 640 })
