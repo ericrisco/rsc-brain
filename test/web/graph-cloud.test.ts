@@ -378,6 +378,17 @@ describe('what is painted', () => {
           )
     }
   })
+  it('a name goes to the side where it covers the fewest nodes', () => {
+    const { d } = open({ reduced: true }).paint()
+    const at = (i: number) => [d.at[4 * i], d.at[4 * i + 1], d.at[4 * i + 2]] as [number, number, number]
+    let covered = 0
+    for (const n of d.names ?? [])
+      for (let j = 0; j < N; j++) {
+        const [x, y, r] = at(j)
+        if (j !== n.i && x + r > n.x && x - r < n.x + n.w && y + r > n.y && y - r < n.y + n.h) covered++
+      }
+    assert.ok(covered <= 1, `${covered} nodes under names`)
+  })
   it('the name of the node picked is there wherever it is', () => {
     const { d } = open({ reduced: true, state: { selected: 22 } }).paint()
     assert.ok(d.names?.some((x) => x.i === 22))

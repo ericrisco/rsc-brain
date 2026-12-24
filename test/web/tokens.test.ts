@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { COLOURS } from '../../web/src/graph/communities.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
 const shared = readFileSync(new URL('shared.css', STYLES), 'utf8')
@@ -299,10 +300,10 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
       )
     })
 
-    it(`the ten community hues stand out from the graph's well and from each other, in ${mode}`, () => {
+    it(`the six community hues stand out from the graph's well and from each other, in ${mode}`, () => {
       const vars = chosen(brain, mode)
       const seen = new Set<string>()
-      for (let k = 0; k < 10; k++) {
+      for (let k = 0; k < COLOURS; k++) {
         const name = `--graph-c${k}`
         assert.ok(contrast(vars, name, '--raised') >= 3, `${name} on --raised in ${mode}`)
         const v = (vars.get(name) as string).toLowerCase()

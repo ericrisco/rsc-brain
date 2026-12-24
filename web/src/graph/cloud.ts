@@ -1113,8 +1113,33 @@ export class Cloud {
           : s === 2
             ? [x - r - 5 - name.w, y - name.h / 2]
             : [x - name.w / 2, s === 0 ? y + r + 4 : y - r - 4 - name.h]
-      const last = (this.shown[i] as number) > 0 ? (this.side[i] as number) : 0
-      const side = [last, 0, 1, 2, 3].find((s) => free(...place(s)))
+      // How many nodes a name would lie over, there.
+      const over = ([left, top]: [number, number]) => {
+        let n = 0
+        for (let j = 0; j < sc.n; j++) {
+          const rj = at[4 * j + 2] as number
+          if (!rj || j === i) continue
+          const jx = at[4 * j] as number
+          const jy = at[4 * j + 1] as number
+          if (jx + rj > left && jx - rj < left + name.w && jy + rj > top && jy - rj < top + name.h) n += 1
+        }
+        return n
+      }
+      const last = this.side[i] as number
+      let side: number | undefined
+      if ((this.shown[i] as number) > 0 && free(...place(last))) side = last
+      else {
+        let least = Number.POSITIVE_INFINITY
+        for (const s of [0, 1, 2, 3]) {
+          const spot = place(s)
+          if (!free(...spot)) continue
+          const n = over(spot)
+          if (n < least) {
+            least = n
+            side = s
+          }
+        }
+      }
       if (side === undefined && !pinned) continue
       let [left, top] = place(side ?? 0)
       if (side === undefined) {

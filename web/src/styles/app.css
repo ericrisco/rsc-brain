@@ -3044,6 +3044,8 @@ label.op-head:hover {
   position: sticky;
   top: 16px;
   display: grid;
+  /* What there is to say sits at the top: a short one does not stretch its rows down the panel. */
+  align-content: start;
   gap: 12px;
   min-width: 0;
   max-height: calc(100vh - 32px);
