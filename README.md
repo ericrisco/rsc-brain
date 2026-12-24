@@ -60,7 +60,7 @@ asset you keep.
 | What one agent learned is invisible to the next tool or colleague | Claude Code, Codex, Cursor and your own programs share one memory |
 | Knowledge lives in chat histories nobody will ever search | Decisions, lessons and facts end up in one wiki, with sources |
 | When a person leaves or a vendor changes, the know-how leaves too | The record stays on your server, in plain pages anyone can read |
-| An agent's mistake quietly becomes "how we do things" | Agents' changes apply with an undo and wait in Review later for a curator, or for an agent the curator trusts; protected pages and Ask first brains wait before they apply |
+| An agent's mistake quietly becomes "how we do things" | Every change says who made it and can be undone exactly; a change to a protected page, or against a person's correction, waits for a curator |
 | Your context sits in someone else's cloud | Self-hosted, MIT licensed, no model on the server, nothing sent out unless you turn it on |
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
@@ -79,16 +79,17 @@ asset you keep.
 preferences. Every save has a receipt, a retry never duplicates, a topic is revised instead of repeated, and
 secrets are removed before anything is stored.
 
-**2 · Proposals — an agent compiles, a person decides.** An agent turns the journal into typed pages with typed
-links (*depends on, part of, supersedes, contradicts…*), each citing the entries it came from. A curator approves
+**2 · Proposals — an agent compiles.** An agent turns the journal into typed pages with typed
+links (*depends on, part of, supersedes, contradicts…*), each citing the entries it came from. They apply at once. Only
+two things wait for a curator: a change to a protected page, and one against a person's correction. The curator approves
 all of it, approves part and returns the rest, corrects a change, or returns it with a comment the agent reads next
 time. Only what was seen can be approved: the review carries a fingerprint.
 
 **3 · The wiki — what the team knows.** Revisions, history, an undo for every change, and a log that says who did
-what. By default agents' changes apply at once and wait in **Review later**, where a curator keeps them or undoes
-them, whole or in parts; a brain set to **Ask first** keeps every change in Proposals until a curator approves it.
-A key a curator trusts can write, decide and review directly, over MCP or the API. It never keeps a change of its own
-account, and a page says whether a person or an agent reviewed it.
+what. What agents write with a valid key is accepted: it waits for nobody and marks nothing. When one is wrong, a curator
+undoes it from the log, whole or in parts, and a comment teaches the agent. A key a curator trusts can write to
+protected pages, decide what waits and undo too, over MCP or the API. Two limits stay: what it writes against a person's
+correction waits, and it does not undo over what was written later on a page a person protected or corrected.
 
 **Memory that fades.** Steps, attempts and notes leave search and context after some days without use; decisions,
 facts, preferences and corrections stay. Each brain sets the days by type. Using an entry starts its days again.
@@ -119,11 +120,11 @@ panel. The page you pick and its neighbours light up in one colour. Pages with n
 
 ---
 
-### Proposals — nothing becomes knowledge by accident
+### Proposals — what needs a person, shown whole
 
 <p align="center"><img width="100%" alt="A proposal under review: each change shown before and after, a warning that one change was written on an older revision, and the curator's controls to approve all, approve part, or return it with a comment." src="docs/assets/ui-proposal-review.webp" /></p>
 
-Every change shown before and after, with its reason, its sources and what it depends on. Changes written on an
+A change to a protected page, or against a person's correction, waits here: shown before and after, with its reason, its sources and what it depends on. Changes written on an
 older revision are flagged. Approve all, approve part, correct, or return with a comment that becomes a correction
 in the agent's journal. All or nothing when it applies.
 
@@ -153,7 +154,7 @@ next agent to start a session is asked to.
 
 | Component | What it does |
 | :--- | :--- |
-| **[MCP server](#for-agents)** | 32 tools: resolve the brain, read context, save, search, list and read pages, propose, review, decide; each key sees only the ones it may use |
+| **[MCP server](#for-agents)** | 31 tools: resolve the brain, read context, save, search, list and read pages, propose, review, decide; each key sees only the ones it may use |
 | **[HTTP API](DOCS.md#the-api-for-programs)** | The same routes for programs, with OpenAPI; each MCP tool runs the same route with the same key |
 | **[Many brains](DOCS.md#people-keys-and-mail)** | One installation, a brain per product, client or channel; people invited by role |
 | **[Live feed](DOCS.md#following-a-brain-live)** | Follow what agents save, search and propose as it happens |
@@ -223,7 +224,7 @@ when there is no remote).
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
 save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 15 to read
 for every key; 25 with read + write (26 for a curator, who also sees `brain_changes`; 27 when the person may create
-brains and uses a personal token: the standard sign-in never creates brains); all 32 only when a curator let the
+brains and uses a personal token: the standard sign-in never creates brains); all 31 only when a curator let the
 key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
@@ -234,7 +235,7 @@ key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 | Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_pages` (list and count) · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` · `brain_compile_pack` · `brain_check` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |
-| Review what applied | `brain_changes` · `brain_keep` and `brain_undo` (with the permission) |
+| See and undo what applied | `brain_changes` · `brain_undo` (with the permission) |
 | Decide proposals | `brain_review` · `brain_decide` (with the permission) |
 | Make a new brain | `brain_create` (with a personal token) |
 

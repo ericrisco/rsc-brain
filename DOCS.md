@@ -365,7 +365,7 @@ ports»): an installation on one of them answers `curl` but not the web, the bri
 A short guide for curators and anyone who works with the web rather than with an agent. **What the words
 mean**, in the menu of your account, says what each word is, in one screen.
 
-- **Home** lists your brains with what waits for you: proposals to approve, changes to review later.
+- **Home** lists your brains with what waits for you: the proposals to approve.
 - **Overview** (a brain) shows its numbers, today's sessions, the proposals waiting for approval and the
   health of the wiki. A new brain shows three first steps: connect your agent, ask it to save its first entry, import a documentation folder.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
@@ -373,26 +373,23 @@ mean**, in the menu of your account, says what each word is, in one screen.
 - **Wiki** is the compiled knowledge, in four tabs: the pages, the decisions, the graph and the log. A wiki of more
   than 1500 pages opens by its areas (the first part of each address), the one written last first, and its filter
   looks through every title and address. **New page**
-  writes a page by hand. A curator's goes straight into the wiki. A contributor's goes in as a proposal: in a
-  brain that applies changes at once (the default) it is in the wiki at once and waits in the curators' Review
-  later; with Ask first it waits in Proposals. Each page keeps its history; a curator can protect it.
-- **To review** holds, in two tabs, everything that waits for a decision. **Proposals** are changes that are not in
-  the wiki yet. A curator approves them, all or by parts, or returns
-  them with a comment.
-- **Review later**, its other tab (curators), holds what agents, and contributors from the web, already changed in a brain that
-  applies changes at once. A curator keeps each change or undoes it, whole or by parts. Only a curator's own
-  changes from the web count as reviewed when written. A change of many pages opens with an index: each part says how
-  many lines came and went, folds, and can be marked as seen (`j` and `k` go from part to part, `v` marks one; no key
-  keeps or undoes). In the list you can choose several, or all, and keep them together. **Kept by an agent** lists what a key you let write to the wiki
-  kept on its own, with its reason; keep it too, and it counts as reviewed by a person, or undo it.
+  writes a page by hand, and it is in the wiki at once: a curator's directly, a contributor's as a proposal that applies.
+  Each page keeps its history; a curator can protect it.
+- **The log**, a tab of Wiki, has a line for each change, newest first. **Undo** (curators), on the line of a change an
+  agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
+  A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
+  seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
+- **To review** holds the proposals, which are what waits for a person: changes to a protected page, or against a person's
+  correction. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
+  Everything else agents send is in the wiki already and waits for nobody.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
-- **Settings** (curators) holds the repositories linked to the brain, what agents read first, how agents write to the wiki, how long entries last, import and export,
-  and archive.
+- **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
+  entries last, import and export, and archive.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **People** and **Administration** are for those who invite and run the installation.
 
@@ -419,7 +416,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
   so: `score`, and `factors` with the five.
   - `age`: an entry is worth half after 7 days if it is a step, 14 an attempt or a summary, 30 a note, 90 a learning, from
     when it was written or last used. Decisions, facts, preferences and corrections do not age, nor do pages.
-  - `confidence`: a page a person has seen, 1.5; a page nobody has, 1.2 (a stale one, a fifth less); a decision, a fact, a
+  - `confidence`: a page, 1.5 (a stale one, a fifth less); a decision, a fact, a
     preference or a learning, 1; a note, 0.8; a summary or an attempt, 0.7; a step, 0.5.
   - `usefulness`: 1 when new, up to 2 with use, and below 1, down to 0.5, only when something says it is wrong: a person
     corrected it, or it misled more often than it was used. Not being used never lowers it.
@@ -507,49 +504,42 @@ ranking.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
 
-## Review later, protected pages and Ask first
+## Changes, undo and protected pages
 
-A brain applies agents' changes at once by default. Each proposal answers with a receipt: `applied` (something
-applied, with `undo`, the change in Review later), `held` (nothing applied: something waits for a person) or
-`returned` (written on an old revision: redo it on the page now, in `current`).
+What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
+Two things wait for a person: a change to a protected page and a change against a person's correction (and the parts that
+need one that waits). A key with the wiki write permission writes to protected pages; against a correction, it waits too.
+Each proposal answers with a receipt: `applied` (something applied, with `undo`, the change that undoes it), `held`
+(nothing applied: something waits for a person) or `returned` (written on an old revision: redo it on the page now, in
+`current`).
 
-- **Review later** (the web, `GET /v1/brains/:slug/wiki/changes`, `brain_changes`) lists what agents changed and no
-  person reviewed, oldest first, with who, which key, which run and the pages touched. A curator **keeps** a change
-  (its pages lose the Unreviewed mark) or **undoes** it, whole or by parts (`POST /v1/wiki/changes/:id/undo`,
-  `brain_undo` for a key with the wiki write permission). A part another part needs is undone with it. Each page goes
-  back exactly as it was; a page the change created is retired and its address freed. An undo detects, it never
-  merges: if anything about a page changed since the change (its revision, status, addresses, links out, the links
-  into it from other pages, or a page of the change that links to it), the undo is refused whole (`409 undo_conflict`,
-  with what differs and who wrote last) and nothing changes. `overwrite` with the addresses of those pages undoes each
-  page's own text, status, addresses and links out anyway; the links into it from other pages, and an address another
-  page took, stay as they are (the answer lists them), and what came after stays in the history. A comment
-  becomes a correction for whoever made the change. A partly undone change still waits until kept.
-- **Several at once.** `POST /v1/brains/:slug/wiki/changes/keep`, for a curator signed in to the web (never a key): `ids`
-  names up to 500 changes, or `until` (the `asOf` of the list), with `since` if the list had it, keeps what waited then,
-  500 at a time. It answers `kept` and `left`; a change somebody decided meanwhile does not count.
-- **An agent that reviews.** A key with the wiki write permission keeps changes on its own with `brain_keep`, or
-  `POST /v1/wiki/changes/:id/keep` with `{fingerprint, reason, requestKey?}`:
-  - It reads the change first (`brain_changes` with its `id`): the parts and a `fingerprint`. Each part has the
-    difference of the body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type,
-    tags, status, sources, links, what supersedes it, address). `sourceEntries` names the entries among the sources. What
-    was purged is marked `purged` and not shown; a forgotten entry keeps its title only for a curator.
-    Keeping sends the fingerprint back. If the change or a page it touched changed since, nothing is kept and the
-    answer is `409 change_changed` with what is there now in `current`.
-  - It says why (`reason`, up to 2000 characters). The page and Review later show it.
-  - Never a change its own account made or proposed, nor one that puts back (an undo, a revert) a version its account
-    wrote or one that still carries text of its account no person has reviewed (`403 own_change`). What counts is the
-    account, not the key. So an agent that
-    uses a token of yours cannot keep what you or your other agents do with your tokens; it can keep what a service
-    account does, such as RSC Factory, in the jobs you launch too.
-  - The change becomes `kept_by_agent`, never `kept`, which is what people kept. Its pages read `reviewedByAgent: true`
-    with `agentReview` (which agent, its key, why and when), and `unreviewed: true` stays, because no person has seen
-    them. A page counts as reviewed by an agent only when nothing on it still waits for review: undo one part of the
-    change and the pages left wait again, until it is kept again. What a person kept stays seen by a person.
-  - A curator can keep the change in the web too, and then its pages count as reviewed by a person; or undo it.
-  - The audit (`wiki.keep`) and the activity name the key and its owner.
-  - Purging a proposal takes the reason away too, also from the undos of it an agent kept. An undo or a keep sent before
-    a purge of the wiki and still waiting for its turn is refused (`409 change_changed`), so its comment does not bring
-    the text back: send it again. Purging the same proposal again is safe and finishes what an older version left.
+- **Undo.** Every change stays in the log of the wiki with who made it, which key and when. A curator undoes it from its
+  line, whole or by parts (`POST /v1/wiki/changes/:id/undo`, `brain_undo` for a key with the wiki write permission). A
+  part another part needs is undone with it. Each page goes back exactly as it was; a page the change created is retired
+  and its address freed. An undo detects, it never merges: if anything about a page changed since the change (its
+  revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it),
+  the undo is refused whole (`409 undo_conflict`, with what differs and who wrote last) and nothing changes. `overwrite`
+  with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
+  from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
+  in the history. A key does not undo over a page that a person protected or corrected and somebody wrote again since
+  (`403 undo_needs_person`): a curator does it in the web. A comment becomes a correction for whoever made the change.
+- **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
+  run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
+  body (`diff`) and every other field it changed (`fields`, before and after: title, summary, type, tags, status, sources,
+  links, what supersedes it, address). `sourceEntries` names the entries among the sources. What was purged is marked
+  `purged` and not shown; a forgotten entry keeps its title only for a curator. The state of a change is `accepted`,
+  `undone` or `partly_undone`; `kept` and `kept_by_agent` are from before 0.16.0, when changes were looked at one by one,
+  and say who did.
+- **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
+  permission wait for a person (`held`, reason `protected`). To make the changes to a page wait, protect it: a whole brain
+  cannot be set to wait.
+- **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
+- **For older clients** the API still answers `unreviewed` and `reviewedByAgent` (always false), `pendingReview` (always 0)
+  and `writeMode` (always `auto`; asking for anything else is a `400`).
+- **Purging a proposal** takes the words away also from the changes that came from it, their undos and what was said when
+  they were kept. An undo sent before a purge of the wiki and still waiting for its turn is refused
+  (`409 change_changed`), so its comment does not bring the text back: send it again. Purging the same proposal again is
+  safe and finishes what an older version left.
   - **What a purge of words of a page finds.** The exact words, whole, in any case: in every page, revision, proposal, line
     of the log, label of the activity and rating note of the brain. And the start of them, cut or not, in the names of the
     proposals that wrote or proposed what is purged, and in the lines of the log and the labels about those and about the
@@ -563,14 +553,6 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
     there. What you see left, purge it as it is written there.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
-  - An import, faithful or readable, keeps an agent's review as an agent's: the agent and its owner are named as
-    «(imported)», and the page still says no person has seen it.
-- **Protected pages.** A curator protects a page from the page itself. Changes to it from keys without the wiki write
-  permission wait for a person (`held`, reason `protected`).
-- **Corrections.** A part against a person's correction about that page waits too (reason `correction`).
-- **Ask first.** Settings → Memory → "When agents change the wiki". With Ask first every change waits in Proposals, as
-  before 0.8.0 (reason `ask_first`). The update to 0.8.0 switches existing brains to apply at once and tells each
-  curator once, with the way back.
 
 ### How long entries last
 
@@ -614,7 +596,7 @@ moves it:
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
   moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
-  it; what lapses soon and what waits for review.
+  it; what lapses soon.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
   A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
   own), and a forgotten entry is `404` for them.
@@ -625,24 +607,26 @@ moves it:
   A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no
   revision left loses its lines too. A rating or a close with a note that waited for a purge is refused
   (`409 purged_meanwhile`), so the note does not bring the text back: write it again. Deleting a brain removes it all.
-- **Reviewing is not using.** What an agent keeps with `brain_keep` says that a change is right, not that it was used:
-  it moves no count, and the page still counts as one no person has reviewed.
 - **Copies and exports.** A backup keeps all of this. An export does not: the counts of an imported brain start again.
 
 Nothing ranks by these counts yet; they are gathered for the next releases.
 
 ## Writing to the wiki directly
 
-Without the permission, an agent proposes and its changes apply at once (or wait, in a brain set to Ask first). A
-curator can let
-one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
+Without the permission, an agent proposes and its changes apply at once, but those on a protected page or against a
+person's correction wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
 when making it or later. The permission is per key and per brain, only a curator of that brain gives it (in
 the web, never with a key), and any curator takes it back; it counts from the next request.
 
 - A key with the permission sends the same operations as a proposal (`brain_write`, or
-  `POST /v1/brains/:slug/wiki/write`), checked the same way. They apply at once, all or none, each page with a
-  new revision and the change with a line in the log that says which key wrote it. It is undone like any
-  other change: go back to a revision. Repeating a write with the same `requestKey` writes nothing twice.
+  `POST /v1/brains/:slug/wiki/write`), checked the same way. A problem in one refuses them all.
+  They apply at once, on protected pages too, each page with a new revision and the change with a line in the log that
+  says which key wrote it. It is undone like any other change. Repeating a write with the same `requestKey` writes nothing
+  twice.
+- What goes against a person's correction is not written: it waits for a person, with what needs it, and the rest applies.
+  The answer says it: `held` (each operation that waits, the page and why), `proposalId` (the proposal that keeps them,
+  which counts in «To review») and `message`. When all of it waits, `applied` is `false`. Do not send it again: a curator
+  decides it in the web, or a key with the permission (`brain_decide`).
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
 
@@ -719,20 +703,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 32 tools. A key sees only the ones it may use:
+- 31 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
   - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
     `mem_session_end`, `brain_propose`, `brain_withdraw`.
-  - `brain_changes` (Review later) for a curator's keys; `brain_create` for a person allowed to create brains.
-  - `brain_write`, `brain_keep`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
+  - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
+  - `brain_write`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
     the wiki.
 
   So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  32 only with the wiki write permission.
+  31 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -760,15 +744,14 @@ A change to the proposal or page states returns `409 review_changed`; restart fr
 Every part checks access again. Small reviews keep their ordinary response. The web assembles parts
 automatically and only enables decisions after the complete review has loaded.
 
-Large changes of Review later work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
-return `changeChunk` with the same paging parameters. The `fingerprint` that `brain_keep` needs is at the end of the
-joined text, so an agent has it only after the rest. On `409 change_changed`, start again from the first part.
+Large changes work the same way: `brain_changes` with an `id`, and `GET /v1/wiki/changes/:id`,
+return `changeChunk` with the same paging parameters. On `409 change_changed`, start again from the first part.
 
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
 every part. On `409 map_changed`, request the first part again. The web loads the complete map
 automatically, including page summaries and tags. With `areas=1` a wiki of more than 1500 pages answers instead with
-its areas, in one short answer: how many pages each has, how many are unreviewed and when it was last written.
+its areas, in one short answer: how many pages each has and when it was last written.
 
 ## Connect your agent
 
