@@ -388,10 +388,14 @@ mean**, in the menu of your account, says what each word is, in one screen.
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
+- **People** is everyone you may manage, in one list. An administrator sees the whole installation; a curator, only the people
+  of the brains they curate, and only those brains. Pick a person to see what they and their agents reach, change a role
+  or add them to a brain; an administrator also sets their rights, gives a link for a new password and deactivates.
+  Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
   entries last, import and export, and archive.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
-  agent. **People** and **Administration** are for those who invite and run the installation.
+  agent. **Administration** is for those who run the installation.
 
 ## Searching, and listing
 
@@ -497,6 +501,9 @@ ranking.
 
 - The administration invites people by email to brains, each with a role: curator, contributor or
   reader. The link works once, for 72 hours. Without mail, the administration copies it from the web.
+- `GET /v1/people` (a web session) is what the People page reads. Nobody raises their own role: an administrator joins a
+  brain as a reader, and only one of its curators gives them more. Where no active curator is left, an administrator
+  names one, themselves included.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without

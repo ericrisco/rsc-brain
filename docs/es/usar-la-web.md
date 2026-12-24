@@ -37,7 +37,11 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   repositorios vinculados al cerebro, cuánto duran las entradas, importar
   y exportar, y archivar.
 - **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
-  cada agente. **Personas** y **Administración** son para quien invita y gestiona la instalación.
+  cada agente. **Administración** es para quien gestiona la instalación.
+- **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
+  curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan
+  ella y sus agentes, cambiarle el rol o añadirla a un cerebro; quien administra también cambia sus permisos, le da un
+  enlace para una contraseña nueva y la desactiva. Las invitaciones esperan en la misma lista.
 
 Las horas se muestran en la zona horaria de tu navegador, en todas las pantallas.
 
