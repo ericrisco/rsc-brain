@@ -195,8 +195,18 @@ test('C5: the form is used before the scene comes, and does not move when it doe
     await expect.poll(() => asking.size, { timeout: 20_000 }).toBe(0)
   }
   expect(await email.isVisible()).toBe(true)
-  await page.clock.runFor(2000)
-  await scene
+  // The scene is asked for once the size of its place is known, which comes with the browser's own frames and not with
+  // this clock: moved on once, it could stop before that and nobody would ask.
+  let asked = false
+  void scene.then(() => {
+    asked = true
+  })
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(2000)
+      return asked
+    })
+    .toBe(true)
   // Asked for and not answered: the form is whole and works.
   await expect(canvas(page)).toHaveCount(0)
   await expect(email).toBeFocused()
