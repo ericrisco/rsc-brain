@@ -586,6 +586,7 @@ test.describe('first-time setup: the step «Installation key»', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expect(page.getByText('You can download the key later in Admin › Backups & system')).toBeVisible()
     await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+    await page.getByRole('button', { name: 'Not now' }).click()
     await expect(page).toHaveURL(/\/$/)
   })
 

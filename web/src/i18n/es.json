@@ -2105,7 +2105,8 @@
     "Not now": "Ahora no",
     "Search can find things by what they mean": "La búsqueda puede encontrar las cosas por lo que significan",
     "Today it finds words only. With search by meaning it also finds what says the same in other words, or in another language. It is off, and nothing leaves this installation until you accept it.": "Hoy solo encuentra palabras. Con la búsqueda por significado encuentra también lo que dice lo mismo con otras palabras o en otro idioma. Está desactivada, y nada sale de esta instalación hasta que lo aceptes.",
-    "See how to turn it on": "Ver cómo activarla"
+    "See how to turn it on": "Ver cómo activarla",
+    "The text of entries and pages, and of what is searched for, will be sent to this provider to compute its meaning. What is sent cannot be taken back.": "El texto de las entradas y las páginas, y el de lo que se busca, se enviará a este proveedor para calcular su significado. Lo enviado no se puede recuperar."
   },
   "functions": {
     "shell.yourRole": {

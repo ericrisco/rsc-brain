@@ -46,7 +46,7 @@ test('the setup asks for a provider and its key, and turns it on once the warnin
   const on = page.getByRole('button', { name: 'Turn on meaning search' })
   await expect(on).toHaveAttribute('aria-disabled', 'true')
   await page.getByLabel('OpenAI', { exact: true }).check()
-  await expect(page.getByText('What is sent cannot be taken back.')).toBeVisible()
+  await expect(page.getByRole('note')).toContainText('What is sent cannot be taken back.')
   await expect(on).toHaveAttribute('aria-disabled', 'true')
   await page.getByLabel(/I understand that the text .* will be sent to OpenAI/).check()
   // Without the key: said next to its field, and nothing is sent.
@@ -84,12 +84,12 @@ test('nobody decided: Home asks an administrator, once', async ({ page, context,
   await upToMeaning(page)
   // The tab is closed in the middle: the installation is made, and this was not answered.
   await page.goto('/')
-  await page.getByRole('button', { name: 'Create a brain' }).first().click()
-  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Growth')
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: /^Create/ })
-    .click()
+  await page.getByRole('button', { name: 'Create brain' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create a brain' })
+  await dialog.getByLabel('Name').fill('Retention lab')
+  await dialog.getByLabel('What it is for').fill('What works to grow.')
+  await dialog.getByRole('button', { name: 'Create brain' }).click()
+  await expect(page).toHaveURL(/\/b\/retention-lab$/)
   await page.goto('/')
   const panel = page.getByRole('region', { name: 'Search can find things by what they mean' })
   await expect(panel).toBeVisible()
@@ -103,4 +103,15 @@ test('nobody decided: Home asks an administrator, once', async ({ page, context,
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(panel).toBeHidden()
+})
+
+test('the step in Spanish: the warning too', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'fresh')
+  await upToMeaning(page)
+  await page.getByRole('button', { name: 'Spanish' }).click()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Encuentra las cosas por lo que significan' }),
+  ).toBeVisible()
+  await page.getByLabel('Ollama', { exact: true }).check()
+  await expect(page.getByRole('note')).toContainText('Lo enviado no se puede recuperar.')
 })

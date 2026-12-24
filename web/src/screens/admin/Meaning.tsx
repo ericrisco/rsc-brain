@@ -12,7 +12,7 @@ import { api } from '../../api/index.ts'
 import { resource } from '../../api/resource.ts'
 import { progressLabel } from '../../lib/admin.ts'
 import { online } from '../../session.ts'
-import { T } from '../../text.ts'
+import { localizeMessage, T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dialog } from '../../ui/Dialog.tsx'
 import { Field } from '../../ui/Field.tsx'
@@ -343,7 +343,7 @@ function TurnOn({ m, onSaid }: { m: Meaning; onSaid: (t: string) => void }) {
         {chosen ? (
           <>
             <div class="alert warn" role="note">
-              <p>{m.warning}</p>
+              <p>{localizeMessage(m.warning)}</p>
             </div>
             <div class="pick">
               <input

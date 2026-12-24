@@ -9,7 +9,7 @@ import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { online } from '../session.ts'
 import { Door } from '../shell/Door.tsx'
-import { T } from '../text.ts'
+import { localizeMessage, T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { Field } from '../ui/Field.tsx'
 import { writeBlocked } from '../ui/state.ts'
@@ -149,7 +149,7 @@ export function SetupMeaning({ onDone }: { onDone: () => void }) {
                   />
                 )}
                 <div class="alert warn" role="note">
-                  <p>{m.warning}</p>
+                  <p>{localizeMessage(m.warning)}</p>
                 </div>
                 <div class="pick">
                   <input
