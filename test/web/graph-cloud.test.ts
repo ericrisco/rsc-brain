@@ -138,7 +138,7 @@ describe('the camera', () => {
   })
 })
 
-type Op = { op: string; args: unknown[]; alpha: number; stroke: string }
+type Op = { op: string; args: unknown[]; alpha: number; stroke: string; fill: string }
 function recorder() {
   const ops: Op[] = []
   const state: Record<string, unknown> = { globalAlpha: 1 }
@@ -148,7 +148,13 @@ function recorder() {
       if (k === 'measureText') return (s: string) => ({ width: s.length * 7 })
       if (k.startsWith('create')) return () => ({ addColorStop() {} })
       return (...args: unknown[]) => {
-        ops.push({ op: k, args, alpha: Number(t.globalAlpha ?? 1), stroke: String(t.strokeStyle ?? '') })
+        ops.push({
+          op: k,
+          args,
+          alpha: Number(t.globalAlpha ?? 1),
+          stroke: String(t.strokeStyle ?? ''),
+          fill: String(t.fillStyle ?? ''),
+        })
       }
     },
     set(t, k: string, v) {
@@ -309,6 +315,59 @@ describe('what turns, and when (C1, C2)', () => {
     const spread = (d: typeof a) => Math.abs((d.at[4 * 3] as number) - (d.at[4 * 12] as number))
     assert.ok(Math.abs(spread(b) / spread(a) - 1.8) < 0.01)
   })
+  for (const [what, order] of [
+    ['a turn of the wheel', { op: 'zoom', k: 0.9, x: 300, y: 200 }],
+    ['a move', { op: 'pan', dx: 30, dy: -10 }],
+  ] as const)
+    it(`${what} while the camera flies to a much bigger cloud loses no node`, () => {
+      const c = open({ spin: false })
+      c.run(1000)
+      // The next wiki is thirty times as wide: from the eye of the first, half of it is behind.
+      c.cloud.setScene(scene)
+      c.cloud.setState(state({ seq: 2 }), c.at())
+      c.cloud.setPositions(
+        place().map((v) => 30 * v),
+        c.at(),
+      )
+      c.run(60)
+      const before = c.paint().d
+      c.cloud.camera(order, c.at())
+      // The picture goes on from where it was: what is under the pointer stays there.
+      const after = c.paint().d
+      const goes = (v: number, axis: 0 | 1) =>
+        order.op === 'pan'
+          ? v + (axis ? order.dy : order.dx)
+          : (axis ? order.y : order.x) + (v - (axis ? order.y : order.x)) * order.k
+      for (let i = 0; i < N; i++) {
+        if (!before.at[4 * i + 2]) continue
+        for (const axis of [0, 1] as const)
+          assert.ok(
+            Math.abs(goes(before.at[4 * i + axis] as number, axis) - (after.at[4 * i + axis] as number)) < 1,
+            `node ${i} jumps`,
+          )
+      }
+      const { d } = c.run(2000)
+      const lost = Array.from({ length: N }, (_, i) => i).filter((i) => !d.at[4 * i + 2])
+      assert.deepEqual(lost, [])
+      assert.equal(d.moving, false)
+    })
+  for (const reduced of [false, true])
+    it(`turned by hand and let go, the last picture says it is still${reduced ? ', with reduced motion too' : ''}`, () => {
+      const c = open({ spin: false, reduced })
+      c.run(1200)
+      c.cloud.camera({ op: 'turn', dx: 40, dy: 0 }, c.at())
+      assert.equal(c.paint().d.moving, true)
+      // As the worker does: a picture while something moves, or when it asked to be woken.
+      let last = c.paint().d
+      for (let k = 0; k < 400; k++) {
+        const now = c.at()
+        const at = c.cloud.wakeAt()
+        if (!c.cloud.animating(now) && (at === null || at < now)) break
+        last = c.run(16).d
+      }
+      assert.equal(last.moving, false)
+      assert.equal(c.cloud.animating(c.at()), false)
+    })
 })
 
 describe('what is painted', () => {
@@ -417,6 +476,30 @@ describe('what is painted', () => {
     const still = open({ spin: false })
     assert.equal(still.run(1500).d.pulses, 0)
   })
+  it('the lights it counts are seen: each is painted, as bright as a light', () => {
+    // At rest: small white points.
+    const c = open()
+    c.run(2500)
+    let [counted, seen] = [0, 0]
+    for (let k = 0; k < 60; k++) {
+      const { d, ops } = c.run(80)
+      counted += d.pulses
+      seen += ops.filter((o) => o.op === 'fill' && o.fill === '#ffffff' && o.alpha > 0.25).length
+    }
+    assert.ok(seen > 0.4 * counted, `${seen} of ${counted} at rest`)
+    // Picked: points along its links, their heads brighter than the accent.
+    const p = open({ spin: false, state: { selected: 14 } })
+    p.run(1500)
+    ;[counted, seen] = [0, 0]
+    for (let k = 0; k < 60; k++) {
+      const { d, ops } = p.run(80)
+      counted += d.pulses
+      seen += ops.filter(
+        (o) => o.op === 'fill' && o.fill === 'rgba(115, 255, 115, 1)' && o.alpha > 0.4,
+      ).length
+    }
+    assert.ok(counted > 0 && seen > 0.4 * counted, `${seen} of ${counted} picked`)
+  })
   it('the name of the node picked leaves the nodes it links with in sight: it lies over a paled one before', () => {
     const linked = (i: number) =>
       edges.flatMap((a, k) => (k % 2 ? [] : a === i ? [edges[k + 1]] : edges[k + 1] === i ? [a] : []))
@@ -438,6 +521,70 @@ describe('what is painted', () => {
       }
     }
     assert.equal(hidden, 0)
+  })
+  it('a name that had to go further out is tied to its node by a thin line; one beside it is not', () => {
+    let far = 0
+    for (let i = 0; i < 30; i++) {
+      const c = open({ reduced: true, state: { selected: i } })
+      for (let k = 0; k < 12; k++) {
+        const { d, ops } = c.paint()
+        const n = d.names?.find((x) => x.i === i) as NonNullable<typeof d.names>[number]
+        const [x, y, r] = [d.at[4 * i], d.at[4 * i + 1], d.at[4 * i + 2]] as [number, number, number]
+        const away =
+          Math.hypot(x - Math.min(n.x + n.w, Math.max(n.x, x)), y - Math.min(n.y + n.h, Math.max(n.y, y))) - r
+        // From the edge of its node to the edge of its name.
+        const tied = ops.some((o, at) => {
+          const to = ops[at + 1]
+          if (o.op !== 'moveTo' || to?.op !== 'lineTo') return false
+          const [ax, ay] = o.args as [number, number]
+          const [bx, by] = to.args as [number, number]
+          return (
+            Math.abs(Math.hypot(ax - x, ay - y) - r) < 8 &&
+            bx >= n.x - 1 &&
+            bx <= n.x + n.w + 1 &&
+            by >= n.y - 1 &&
+            by <= n.y + n.h + 1
+          )
+        })
+        assert.equal(tied, away > 14, `the name of ${i}, turn ${k}: ${away.toFixed(1)} away`)
+        if (tied) far++
+        assert.ok(away < 130, `never lost: ${away}`)
+        c.cloud.camera({ op: 'turn', dx: 95, dy: 0 }, 0)
+      }
+    }
+    assert.ok(far > 0 && far < 60, `${far} of 360 names go out`)
+  })
+  it('the sheets it keeps are painted again when the browser has thrown them away', () => {
+    const made: { restored: (() => void) | undefined }[] = []
+    const cloud = new Cloud(() => {
+      const sheet = {
+        width: 1,
+        height: 1,
+        getContext: () => recorder().ctx,
+        addEventListener: (what: string, f: () => void) => {
+          if (what === 'contextrestored') sheet.restored = f
+        },
+        restored: undefined as (() => void) | undefined,
+      }
+      made.push(sheet)
+      return sheet as never
+    })
+    let asked = 0
+    cloud.onLost = () => asked++
+    cloud.setMotion({ reduced: true, seen: true, spin: false })
+    cloud.setScene(scene)
+    cloud.setState(state(), 0)
+    cloud.setPositions(place(), 0)
+    const paint = () => cloud.paint(recorder().ctx, 0)
+    paint()
+    const first = made.length
+    assert.ok(first > 10)
+    paint()
+    assert.equal(made.length, first, 'kept from one picture to the next')
+    made[0]?.restored?.()
+    assert.equal(asked, 1, 'and another picture is asked for')
+    paint()
+    assert.equal(made.length, 2 * first, 'all of them again')
   })
   it('the name of the node picked is there wherever it is', () => {
     const { d } = open({ reduced: true, state: { selected: 22 } }).paint()

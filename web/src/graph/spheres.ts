@@ -70,6 +70,12 @@ export class Spheres {
     this.glows.clear()
   }
 
+  // What was painted is gone: it is painted again when it is needed.
+  forget(): void {
+    this.sheets = []
+    this.glows.clear()
+  }
+
   // The light around a node (in a light theme, the soft shadow of its colour): painted under the bodies, over what is
   // further away. `alpha`: how strong.
   glow(ctx: Ctx, slot: number, alpha: number, x: number, y: number, r: number): void {

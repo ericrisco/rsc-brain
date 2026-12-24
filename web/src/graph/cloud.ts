@@ -63,6 +63,8 @@ const nameSize = (st: State) => {
 }
 // How wide a line of a name is, at most, for each pixel of its letters.
 const NAME_WIDE = 18
+// After the last move of a drag, how long the picture still counts as moving.
+const DRAGGED_MS = 120
 
 export type Order =
   | { op: 'turn'; dx: number; dy: number }
@@ -134,13 +136,15 @@ export class Cloud {
   private speed = 0
   private toss = { x: 0, y: 0 }
   private turnedAt = Number.NEGATIVE_INFINITY
+  // The last picture said it was moving only because of a drag just made: one more says it is still.
+  private dragged = false
   private clock = 0
   private started = false
   private arrived = 0
   // Per item, eased: how lit it is, and how much of its name shows. `hush`: how far the rest has stepped back.
   private lit = new Float32Array(0)
   private shown = new Float32Array(0)
-  // Per item: where its name was last written (0 under it, then right, left, over).
+  // Per item: the place where its name was last written (placeOf).
   private side = new Uint8Array(0)
   private hush = 0
   private behind: number = BEHIND.picked
@@ -154,9 +158,16 @@ export class Cloud {
   private readonly dust = new Float32Array(4 * DUST)
   private readonly times: number[] = []
 
+  // Called when the browser has thrown away what was painted on the sheets kept: another picture is needed.
+  onLost: () => void = () => {}
+
   constructor(make: MakeSheet) {
-    this.make = make
-    this.spheres = new Spheres(make)
+    this.make = (w, h) => {
+      const sheet = make(w, h)
+      sheet.addEventListener?.('contextrestored', () => this.forget())
+      return sheet
+    }
+    this.spheres = new Spheres(this.make)
     // The same dust every time.
     for (let i = 0; i < DUST; i++) {
       const y = 1 - (2 * (i + 0.5)) / DUST
@@ -168,6 +179,14 @@ export class Cloud {
         4 * i,
       )
     }
+  }
+
+  // The sheets are painted again in the next picture.
+  forget(): void {
+    this.spheres.forget()
+    this.names.clear()
+    this.spaceKey = ''
+    this.onLost()
   }
 
   // ── What the page says ──────────────────────────────────────────────────
@@ -287,20 +306,19 @@ export class Cloud {
       }
       return
     }
-    this.flight = null
     this.follow = false
-    if (o.op === 'pan') {
-      this.cam = { ...this.cam, ox: this.cam.ox + o.dx, oy: this.cam.oy + o.dy }
-      return
-    }
-    const scale = Math.min(this.fitScale * 14, Math.max(this.fitScale * 0.35, this.cam.scale * o.k))
-    const k = scale / this.cam.scale
-    this.cam = {
-      ...this.cam,
-      scale,
-      ox: o.x - (o.x - this.cam.ox) * k,
-      oy: o.y - (o.y - this.cam.oy) * k,
-    }
+    // In flight too: both its ends move alike, so that the picture goes on from where it is and the eye still gets to
+    // its place (left half way, the nodes behind it would be lost).
+    const f = this.flight
+    const goal = (f?.to ?? this.cam).scale
+    const k =
+      o.op === 'pan' ? 1 : Math.min(this.fitScale * 14, Math.max(this.fitScale * 0.35, goal * o.k)) / goal
+    const moved = (c: Camera): Camera =>
+      o.op === 'pan'
+        ? { ...c, ox: c.ox + o.dx, oy: c.oy + o.dy }
+        : { ...c, scale: c.scale * k, ox: o.x - (o.x - c.ox) * k, oy: o.y - (o.y - c.oy) * k }
+    this.cam = moved(this.cam)
+    if (f) this.flight = { ...f, from: moved(f.from), to: moved(f.to) }
   }
 
   // ── What moves ──────────────────────────────────────────────────────────
@@ -332,10 +350,12 @@ export class Cloud {
     )
   }
 
-  // When it will turn by itself again, if it is waiting to.
+  // When there is something to paint again, if it is waiting to: the end of a drag, or turning by itself.
   wakeAt(): number | null {
     const m = this.motion
-    if (!m.spin || m.reduced || !m.seen || this.held || !this.to) return null
+    if (!m.seen || !this.to) return null
+    if (this.dragged) return this.turnedAt + DRAGGED_MS
+    if (!m.spin || m.reduced || this.held) return null
     return Number.isFinite(this.touched) ? this.touched + REST_MS : null
   }
 
@@ -769,6 +789,7 @@ export class Cloud {
       i >= 0 && i < n && (at[4 * i + 2] as number) > 0
         ? [Math.round(at[4 * i] as number), Math.round(at[4 * i + 1] as number)]
         : null
+    this.dragged = now - this.turnedAt < DRAGGED_MS
     let lit = 0
     if (st.probe) for (const i of order) lit += on < 0 || about[i] ? 1 : 0
     return {
@@ -779,12 +800,7 @@ export class Cloud {
       seq: this.arrived,
       at,
       settled: this.everOpened,
-      moving:
-        !this.opened ||
-        this.flight !== null ||
-        this.toss.x !== 0 ||
-        this.toss.y !== 0 ||
-        now - this.turnedAt < 120,
+      moving: !this.opened || this.flight !== null || this.toss.x !== 0 || this.toss.y !== 0 || this.dragged,
       yaw: cam.yaw,
       spinning: this.speed > 0,
       pulses,
@@ -1251,6 +1267,20 @@ export class Cloud {
         name.h,
       )
     }
+    // A name far from its node is tied to it by a thin line, from edge to edge.
+    const tie = (i: number, name: Name, left: number, top: number, alpha: number) => {
+      const [x, y, r] = [at[4 * i], at[4 * i + 1], at[4 * i + 2]] as [number, number, number]
+      const tx = Math.min(left + name.w - 4, Math.max(left + 4, x))
+      const ty = Math.min(top + name.h - 3, Math.max(top + 3, y))
+      const l = Math.hypot(tx - x, ty - y) || 1
+      ctx.beginPath()
+      ctx.moveTo(x + ((tx - x) / l) * (r + 5), y + ((ty - y) / l) * (r + 5))
+      ctx.lineTo(tx, ty)
+      ctx.lineWidth = 1
+      ctx.strokeStyle = st.palette.text
+      ctx.globalAlpha = 0.6 * alpha
+      ctx.stroke()
+    }
     const kept = new Set<number>()
     let tries = 0
     for (const { k, i } of wanted) {
@@ -1262,7 +1292,9 @@ export class Cloud {
       const over = ([left, top]: [number, number]) => {
         const right = left + name.w
         const bottom = top + name.h
-        if (left < 2 || right > st.width - 2 || top < 2 || bottom > h0 - 2) return 1000
+        const side = pinned ? st.right : 0
+        if (left < 2 || right > st.width - side - 2 || top < 2 || bottom > h0 - 2)
+          return Number.POSITIVE_INFINITY
         let n = 0
         for (let b = 0; b < boxes.length; b += 4)
           if (
@@ -1297,19 +1329,22 @@ export class Cloud {
       }
       const last = this.side[i] as number
       let side: number | undefined
-      if ((this.shown[i] as number) > 0 && over(sideOf(last, at, i, name)) === 0) side = last
+      const stays = (this.shown[i] as number) > 0 && (pinned || last < SIDES)
+      if (stays && over(placeOf(last, at, i, name)) === 0) side = last
       else {
-        let least = pinned ? 1000 : 1
-        for (let s = 0; s < SIDES; s++) {
-          const n = over(sideOf(s, at, i, name))
-          if (n >= least) continue
-          least = n
+        // The name of the node picked always goes somewhere: further out when there is no room beside it.
+        let least = pinned ? Number.POSITIVE_INFINITY : 1
+        for (let s = 0; s < (pinned ? SIDES * OUT.length : SIDES); s++) {
+          const n = over(placeOf(s, at, i, name))
+          const cost = n + 3 * Math.floor(s / SIDES)
+          if (cost >= least) continue
+          least = cost
           side = s
           if (n === 0) break
         }
       }
       if (side === undefined && !pinned) continue
-      let [left, top] = sideOf(side ?? 0, at, i, name)
+      let [left, top] = placeOf(side ?? 0, at, i, name)
       if (side === undefined) {
         // The name of the node picked is moved in, never left out.
         left = Math.min(st.width - st.right - name.w - 4, Math.max(4, left))
@@ -1325,6 +1360,7 @@ export class Cloud {
       const show = this.motion.reduced ? 1 : Math.min(1, (this.shown[i] as number) + 0.07)
       if (show < 1) this.fading = true
       this.shown[i] = Math.max(show, 0.01)
+      if (side !== undefined && side >= SIDES) tie(i, name, left, top, show)
       draw(
         name,
         left,
@@ -1398,15 +1434,20 @@ export class Cloud {
   }
 }
 
-// Where a name can go beside its node: under it, right, left, over it, and at its four corners.
+// Where a name can go beside its node: under it, right, left, over it, and at its four corners; and the same, further
+// and further out (px).
 const SIDES = 8
-function sideOf(s: number, at: Float32Array, i: number, name: Name): [number, number] {
+const OUT = [0, 18, 38, 62, 90]
+function placeOf(s: number, at: Float32Array, i: number, name: Name): [number, number] {
   const [x, y, r] = [at[4 * i], at[4 * i + 1], at[4 * i + 2]] as [number, number, number]
-  const c = r * 0.72
-  if (s === 1) return [x + r + 5, y - name.h / 2]
-  if (s === 2) return [x - r - 5 - name.w, y - name.h / 2]
-  if (s === 0 || s === 3) return [x - name.w / 2, s === 0 ? y + r + 3 : y - r - 3 - name.h]
-  return [s % 2 ? x + c + 3 : x - c - 3 - name.w, s < 6 ? y + c : y - c - name.h]
+  const out = OUT[Math.floor(s / SIDES)] as number
+  const side = s % SIDES
+  if (side === 1) return [x + r + 5 + out, y - name.h / 2]
+  if (side === 2) return [x - r - 5 - out - name.w, y - name.h / 2]
+  if (side === 0) return [x - name.w / 2, y + r + 3 + out]
+  if (side === 3) return [x - name.w / 2, y - r - 3 - out - name.h]
+  const c = r * 0.72 + out * 0.72
+  return [side % 2 ? x + c + 3 : x - c - 3 - name.w, side < 6 ? y + c : y - c - name.h]
 }
 
 // A date between commas («, of 21 February,»; «, del 21 de febrer,»; «, de 3 de octubre,»): what a long name loses first.

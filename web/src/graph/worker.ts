@@ -40,6 +40,7 @@ let slicing = false
 let moved = false
 
 const cloud = new Cloud((w, h) => new OffscreenCanvas(w, h))
+cloud.onLost = () => request()
 let deep = false
 let wake: ReturnType<typeof setTimeout> | undefined
 
@@ -200,8 +201,11 @@ scope.onmessage = (e) => {
   const m = e.data
   if (m.type === 'layout') return layout(m)
   if (m.type === 'hold') return hold(m.id, m.i, m.x, m.y)
-  if (m.type === 'canvas') canvas = m.canvas
-  else if (m.type === 'scene') {
+  if (m.type === 'canvas') {
+    canvas = m.canvas
+    // The browser threw the picture away (the graphics process died, or it ran short of memory) and gives a blank one.
+    canvas.addEventListener('contextrestored', () => (deep ? cloud.forget() : request()))
+  } else if (m.type === 'scene') {
     deep = m.deep
     if (deep) cloud.setScene(m.scene)
     else renderer.setScene(m.scene)
