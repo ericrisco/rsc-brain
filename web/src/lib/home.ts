@@ -63,6 +63,10 @@ const folded = (s: string) =>
   s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/gu, "'").toLowerCase().trim()
 export const named = (name: string, q: string): boolean => folded(name).includes(folded(q))
 
+// The lines of the brains the person still has: they may have left one since these were asked for.
+export const latestIn = (latest: readonly Latest[], brains: readonly Pick<Listed, 'slug'>[]): Latest[] =>
+  latest.filter((l) => brains.some((b) => b.slug === l.brain))
+
 export type News = {
   // What waits for the person, with the way to it.
   waits: { text: string; where: string; href: string } | null
@@ -102,7 +106,8 @@ export function newsOf(all: readonly Listed[], homes: readonly HomeBrain[] | und
     if (top)
       used = top.n
         ? (top.own ? h.youToday : h.usedToday)(top.name, top.n)
-        : today.every((x) => x.own)
+        : // Where only one's own is known, that others made none is not.
+          today.some((x) => x.own)
           ? h.noneTodayByYou
           : h.noneToday
   }

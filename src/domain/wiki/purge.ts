@@ -625,7 +625,13 @@ export async function purgePageRevisions(
       )
     }
     // Open reviews hear it (B5 events).
-    await emit(db, c, { brainId, kind: 'wiki.changed', targetId: String(page.id), label: 'purge' })
+    await emit(db, c, {
+      brainId,
+      kind: 'wiki.changed',
+      targetId: String(page.id),
+      label: 'purge',
+      at: now,
+    })
     await audit(db, {
       at: now,
       actorId: ctx.who.accountId,

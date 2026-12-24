@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Charts } from '../../src/domain/charts.ts'
-import { HOME_AREAS, type HomeData, LATEST_RUN } from '../../src/domain/home.ts'
+import { type HomeData, LATEST_RUN } from '../../src/domain/home.ts'
+import { HOME_AREAS } from '../../src/domain/portraits.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -315,6 +316,8 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
            FROM generate_series(1, $2::int) i, generate_series(1, CASE WHEN i <= 2 THEN 1 ELSE 2 END) j`,
       [ids.crm, HOME_AREAS + 2],
     )
+    // Written past the log: what is kept of the portrait stands for some minutes.
+    w.advance(6 * 60_000)
     const b = of(await get(eric.key), 'crm')
     assert.equal(b.areas.length, HOME_AREAS)
     assert.equal(b.areas[0]?.area, 'area-03')

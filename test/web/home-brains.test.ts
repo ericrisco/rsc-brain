@@ -7,6 +7,7 @@ import {
   brightnessOf,
   type HomeBrain,
   keep,
+  latestIn,
   named,
   newsOf,
   orderOf,
@@ -275,6 +276,29 @@ describe('what the greeting says', () => {
       'A has had 3 queries today.',
     )
   })
+})
+
+it('to who decides in a quiet brain and only reads in another, today is said of their own queries', () => {
+  const list = [brain('quiet'), brain('busy', { role: 'reader' })]
+  assert.equal(newsOf(list, [home('quiet', 0), home('busy', 0, true)]).used, T.home.noneTodayByYou)
+})
+
+it('the latest is only of the brains the person still has', () => {
+  const line = (slug: string) => ({
+    brain: slug,
+    at: '2026-10-29T09:00:00Z',
+    kind: 'entry.saved',
+    who: 'Ana',
+    client: null,
+    onBehalf: null,
+    label: 'A title',
+    to: null,
+    times: 1,
+  })
+  assert.deepEqual(
+    latestIn([line('law'), line('left'), line('crm')], [brain('crm'), brain('law')]).map((l) => l.brain),
+    ['law', 'crm'],
+  )
 })
 
 it('the web knows how far the server counts a run of the same change', () => {

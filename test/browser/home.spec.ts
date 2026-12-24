@@ -188,7 +188,7 @@ test.describe('the cards', () => {
       await route.fulfill({ json: body })
     })
     await page.goto('/')
-    await expect(page.locator('.greeting')).toContainText('No queries yet today.')
+    await expect(page.locator('.greeting')).toContainText('You have made no queries today.')
     const canvas = await card(page, 'Growth').locator('canvas').elementHandle()
     uses = 5000
     await page.clock.fastForward(30_000)

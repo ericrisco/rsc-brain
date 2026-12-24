@@ -8,6 +8,7 @@ import {
   type HomeBrain,
   type HomeData,
   type Latest,
+  latestIn,
   named,
   newsOf,
   orderOf,
@@ -346,7 +347,7 @@ export function Brains({
             </details>
           ) : null}
         </div>
-        {home ? <LatestList latest={home.latest} brains={brains} /> : null}
+        {home ? <LatestList latest={latestIn(home.latest, brains)} brains={brains} /> : null}
       </div>
       <p class="home-totals meta">
         <span class="sr-only">{h.totals}: </span>

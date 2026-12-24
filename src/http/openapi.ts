@@ -1641,7 +1641,7 @@ const HAND: Record<string, Op> = {
               current: n('Those that are current.'),
               stale: n('Those that are stale; the rest are superseded.'),
             }),
-            'The largest areas (at most 40).',
+            'The largest areas (at most 40). In a large wiki, these and the links may be up to five minutes old.',
           ),
           areasLeft: obj({ areas: n('Other areas.'), pages: n('Their pages.') }),
           between: list(
