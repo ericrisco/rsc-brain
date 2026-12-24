@@ -69,13 +69,11 @@ export function sky(canvas: HTMLCanvasElement) {
         g.stroke()
       }
       const p = point(f, ease(t))
-      const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 5)
-      glow.addColorStop(0, colour)
-      glow.addColorStop(1, 'transparent')
-      g.globalAlpha = fade * 0.6
-      g.fillStyle = glow
+      // Around it, a pale disc of its colour: flat, as everything here.
+      g.globalAlpha = fade * 0.25
+      g.fillStyle = colour
       g.beginPath()
-      g.arc(p.x, p.y, r * 5, 0, Math.PI * 2)
+      g.arc(p.x, p.y, r * 2.4, 0, Math.PI * 2)
       g.fill()
       g.globalAlpha = fade
       g.fillStyle = colour

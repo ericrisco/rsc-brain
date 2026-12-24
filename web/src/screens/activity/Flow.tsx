@@ -369,15 +369,6 @@ function Drawing({
       })}
       <div class="act-river">
         <svg width={wide} height={height} aria-hidden="true">
-          <defs>
-            {PULSE_KINDS.map((k) => (
-              <linearGradient key={k} id={`act-g-${k}`} class={`act-g viz-${slotOf(k)}`}>
-                <stop offset="0" stop-opacity="0.85" />
-                <stop offset="0.5" stop-opacity="0.38" />
-                <stop offset="1" stop-opacity="0.85" />
-              </linearGradient>
-            ))}
-          </defs>
           <g class="act-ribbons">
             {[...d.ribbons]
               .sort((a, b) => b.h - a.h)
@@ -395,7 +386,7 @@ function Drawing({
                     })
                   }
                 >
-                  <path class="ink" d={pathOf(r, wide)} fill={`url(#act-g-${r.kind})`} />
+                  <path class={`ink viz-${slotOf(r.kind)}`} d={pathOf(r, wide)} />
                   <path class="hit" d={pathOf(r, wide)} />
                 </g>
               ))}

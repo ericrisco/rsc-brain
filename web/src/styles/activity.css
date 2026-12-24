@@ -1,29 +1,30 @@
 /* The Activity page (spec activity-live): the line of now, the day in columns, who touches what, and the detail. A fourth
-   colour joins the three of the charts; the four were checked together on both sheets for who does not see red and green
-   (worst pair ΔE 8.9 or more, 3:1 on the sheet), and in high contrast each part also has its edge and its words. */
+   colour joins the three of the charts, a green that is told from each of them by who does not see red and green as well
+   as they are from one another (worst pair of the four: ΔE 9.0 light, 6.9 dark, 5.8 high contrast), and 3:1 on its
+   sheet. Never alone: the legend, the words under the pointer and the table say the same, and high contrast adds edges. */
 :root {
-  --viz-4: #b8336a;
+  --viz-4: #3f6b1f;
   --comet-core: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --viz-4: #e2668f;
+    --viz-4: #5f7d22;
   }
 }
 
 :root[data-theme="dark"] {
-  --viz-4: #e2668f;
+  --viz-4: #5f7d22;
 }
 
 @media (prefers-contrast: more) {
   :root:not([data-theme]) {
-    --viz-4: #7a0f3c;
+    --viz-4: #078345;
   }
 }
 
 :root[data-theme="contrast"] {
-  --viz-4: #7a0f3c;
+  --viz-4: #078345;
 }
 
 :is(.swatch, .key, .parts-bar span).viz-4 {
@@ -53,6 +54,7 @@
   margin: 0;
   color: var(--muted);
   font: 400 22px / 32px var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .act-now-line strong {
@@ -170,7 +172,7 @@
 }
 
 .act-timeline .fill.viz-4,
-.act-drawing .fill.viz-4 {
+.act-drawing :is(.fill, .ink).viz-4 {
   fill: var(--viz-4);
 }
 
@@ -359,41 +361,25 @@ button.act-end:hover {
   display: block;
 }
 
-.act-g.viz-1 stop {
-  stop-color: var(--viz-1);
-}
-
-.act-g.viz-2 stop {
-  stop-color: var(--viz-2);
-}
-
-.act-g.viz-3 stop {
-  stop-color: var(--viz-3);
-}
-
-.act-g.viz-4 stop {
-  stop-color: var(--viz-4);
-}
-
 .act-ribbon {
   cursor: pointer;
 }
 
 .act-ribbon .ink {
-  opacity: 0.62;
+  opacity: 0.4;
   pointer-events: none;
 }
 
 .act-ribbon.on .ink {
-  opacity: 1;
+  opacity: 0.75;
 }
 
 .act-ribbon.back .ink {
-  opacity: 0.14;
+  opacity: 0.1;
 }
 
 .act-ribbon.off .ink {
-  opacity: 0.07;
+  opacity: 0.05;
 }
 
 /* A thin ribbon is still easy to point at. */
@@ -403,15 +389,15 @@ button.act-end:hover {
   stroke-width: 8;
 }
 
-.act-drawing .fill.viz-1 {
+.act-drawing :is(.fill, .ink).viz-1 {
   fill: var(--viz-1);
 }
 
-.act-drawing .fill.viz-2 {
+.act-drawing :is(.fill, .ink).viz-2 {
   fill: var(--viz-2);
 }
 
-.act-drawing .fill.viz-3 {
+.act-drawing :is(.fill, .ink).viz-3 {
   fill: var(--viz-3);
 }
 
@@ -613,22 +599,18 @@ button.act-row {
 }
 
 .act-icon.k-reads {
-  background: color-mix(in srgb, var(--viz-1) 16%, transparent);
   color: var(--viz-1);
 }
 
 .act-icon.k-searches {
-  background: color-mix(in srgb, var(--viz-2) 16%, transparent);
   color: var(--viz-2);
 }
 
 .act-icon.k-writes {
-  background: color-mix(in srgb, var(--viz-3) 16%, transparent);
   color: var(--viz-3);
 }
 
 .act-icon.k-wiki {
-  background: color-mix(in srgb, var(--viz-4) 16%, transparent);
   color: var(--viz-4);
 }
 
