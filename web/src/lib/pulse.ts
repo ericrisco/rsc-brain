@@ -351,10 +351,11 @@ export function layout(
       const h = heights[i] as number
       const mine = ribbons
         .filter((r) => r[side] === n.key)
+        // By kind, then by the other end: each end is a few blocks of colour, not stripes.
         .sort(
           (a, b) =>
-            order[other].indexOf(a[other]) - order[other].indexOf(b[other]) ||
-            slotOf(a.kind) - slotOf(b.kind),
+            slotOf(a.kind) - slotOf(b.kind) ||
+            order[other].indexOf(a[other]) - order[other].indexOf(b[other]),
         )
       let at = top + (h - sum(mine, (r) => r.h)) / 2
       for (const r of mine) {

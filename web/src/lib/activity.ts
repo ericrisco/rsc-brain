@@ -4,6 +4,8 @@
 import { KEEP, type LiveEvent } from '../live/stream.ts'
 import { T } from '../text.ts'
 import { clientLabel } from './brains.ts'
+import { isAddress } from './markdown.ts'
+import { doerKey, placeKey } from './pulse.ts'
 
 // The same rule as src/core/urls.ts (a test keeps them equal): http(s), a plain host, an optional port and
 // path; no credentials, no query, no fragment.
@@ -108,12 +110,39 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   }
 }
 
+const isEntry = (e: LiveEvent) => e.target?.id?.startsWith('ent_') === true
+
+// A program that copies the wiki reads many pages at once, and the server says how many where the address of one would
+// go (src/domain/wiki/sync.ts). How many, or null when it is not that: an address holds no space.
+export function copiedPages(e: LiveEvent): number | null {
+  if (e.kind !== 'read' || isEntry(e)) return null
+  const m = /^(\d+) pages$/.exec(e.target?.label ?? '')
+  return m ? Number(m[1]) : null
+}
+
+// Where it happened, by the same names as the drawing (lib/pulse.ts), as far as the event says it: a change to the wiki
+// names its page only when someone wrote it directly.
+export function placeOf(e: LiveEvent): string | null {
+  if (e.kind === 'search' || copiedPages(e) !== null) return placeKey({ kind: 'several', area: null })
+  if (e.kind.startsWith('entry.') || (e.kind === 'read' && isEntry(e)))
+    return placeKey({ kind: 'journal', area: null })
+  const page = e.kind === 'read' ? e.target?.label : e.kind === 'wiki.changed' ? directPage(e) : null
+  return page && isAddress(page) ? (page.split('/')[0] as string) : null
+}
+const directPage = (e: LiveEvent) =>
+  /^(?:Direct [a-z]+(?: → [a-z]+)?|Back to revision \d+): (.+)$/.exec(e.target?.label ?? '')?.[1] ?? null
+
 export function describeEvent(e: LiveEvent): Said {
   const a = T.activity
   const label = e.target?.label ?? null
   let did = own(a.did, e.kind) ?? e.kind
   let what: string | null = label
-  if (e.kind === 'search') what = e.query ? `“${e.query}”` : null
+  const copied = copiedPages(e)
+  if (copied !== null) {
+    did = a.copied(copied, 1)
+    what = null
+  } else if (e.kind === 'read' && isEntry(e)) did = a.readEntry
+  else if (e.kind === 'search') what = e.query ? `“${e.query}”` : null
   else if (e.kind === 'proposal.decided') {
     // Its status, then, when a key decided (spec v0.7), "with the key <name>".
     const [status, ...key] = (label ?? '').split(' ')
@@ -131,49 +160,113 @@ export function describeEvent(e: LiveEvent): Said {
   }
 }
 
-// One row of the feed: an event, or a search repeated by the same person with the same words within a minute
-// of the newest (agents refine and retry; the feed says it once, with how many).
-export type FeedRow = { e: LiveEvent; count: number }
-export const REPEAT_MS = 60_000
+// One row of the feed: an event, or what one person did in a row with one program (`events`, newest first), said once
+// and opened to see each. What was looked at always goes together; what was written keeps its titles in sight, unless
+// there are many.
+type Burst = 'copies' | 'reads' | 'entries' | 'searches' | 'writes' | 'wiki'
+export type FeedRow = { e: LiveEvent; events: LiveEvent[]; burst: Burst | null; pages: number }
+// As long as nothing breaks it for this long, and no longer than an hour: the list still has to say when.
+export const BREAK_MS = 10 * 60_000
+export const ROW_MS = 60 * 60_000
+export const MANY_WRITES = 5
+
+function burstOf(e: LiveEvent): Burst | null {
+  if (e.kind === 'search') return 'searches'
+  if (e.kind === 'read') return copiedPages(e) !== null ? 'copies' : isEntry(e) ? 'entries' : 'reads'
+  if (e.kind === 'entry.saved' || e.kind === 'entry.revised' || e.kind === 'entry.repeated') return 'writes'
+  return e.kind === 'wiki.changed' ? 'wiki' : null
+}
 
 export function groupEvents(events: readonly LiveEvent[]): FeedRow[] {
   const rows: FeedRow[] = []
+  const open = new Map<string, FeedRow>()
   for (const e of events) {
-    let joined = false
-    if (e.kind === 'search') {
-      // Newest first: look back over the rows of the last minute (before this one) for the same search.
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const r = rows[i] as FeedRow
-        if (Date.parse(r.e.at) - Date.parse(e.at) > REPEAT_MS) break
-        if (r.e.kind === 'search' && r.e.query === e.query && (r.e.who?.id ?? null) === (e.who?.id ?? null)) {
-          r.count += 1
-          joined = true
-          break
-        }
-      }
+    const burst = burstOf(e)
+    const key = burst && JSON.stringify([burst, e.who?.id, clientLabel(e.client), e.onBehalf?.id])
+    const row = key ? open.get(key) : undefined
+    const at = Date.parse(e.at)
+    if (
+      row &&
+      Date.parse((row.events.at(-1) as LiveEvent).at) - at <= BREAK_MS &&
+      Date.parse(row.e.at) - at <= ROW_MS
+    ) {
+      row.events.push(e)
+      row.pages += copiedPages(e) ?? 0
+      continue
     }
-    if (!joined) rows.push({ e, count: 1 })
+    const made: FeedRow = { e, events: [e], burst, pages: copiedPages(e) ?? 0 }
+    rows.push(made)
+    if (key) open.set(key, made)
   }
+  const few = (r: FeedRow) => (r.burst === 'writes' || r.burst === 'wiki') && r.events.length < MANY_WRITES
+  if (!rows.some((r) => r.events.length > 1 && few(r))) return rows
+  const place = new Map(events.map((e, i) => [e, i]))
   return rows
+    .flatMap((r) => (few(r) ? r.events.map((e) => ({ ...r, e, events: [e] })) : [r]))
+    .sort((x, y) => (place.get(x.e) ?? 0) - (place.get(y.e) ?? 0))
 }
 
-// How many new events wait while paused, as the filters would show them; past the cap, "500+".
-export function waitingLabel(waiting: readonly LiveEvent[], f: ActivityFilters, overflow: boolean): string {
-  if (overflow) return `${KEEP}+`
+// The words of a row: what was done, to what, and how many times when that is not said already (0 when it is).
+const NAMED = 3
+export function sayRow(r: FeedRow): { did: string; what: string | null; times: number } {
+  const a = T.activity
+  const n = r.events.length
+  const one = describeEvent(r.e)
+  if (n === 1 || !r.burst) return { did: one.did, what: one.what, times: 0 }
+  if (r.burst === 'copies') return { did: a.copied(r.pages, n), what: null, times: 0 }
+  if (r.burst === 'writes') return { did: a.wroteTimes(n), what: null, times: 0 }
+  if (r.burst === 'wiki') return { did: a.wikiTimes(n), what: null, times: 0 }
+  const what = [...new Set(r.events.map((e) => describeEvent(e).what).filter((w) => w !== null))]
+  if (what.length <= 1) return { did: one.did, what: what[0] ?? null, times: n }
+  const named = what.slice(0, NAMED).join(', ')
+  const said = what.length > NAMED ? a.andMore(named, what.length - NAMED) : named
+  if (r.burst === 'searches') return { did: a.searchedTimes(n), what: said, times: 0 }
+  return {
+    did: (r.burst === 'reads' ? a.readPages : a.readEntries)(what.length),
+    what: said,
+    times: n > what.length ? n : 0,
+  }
+}
+
+// How many new events wait while paused, as the filters would show them; past the cap, its number and a «+».
+export function waitingLabel(
+  waiting: readonly LiveEvent[],
+  f: ActivityFilters,
+  overflow: boolean,
+  keep = KEEP,
+): string {
+  if (overflow) return `${keep}+`
   return String(filterEvents(waiting, f).length)
 }
 
-export type ActivityFilters = { client: string; kind: string; ref: string }
+// `who`, `area` and the stretch [from, to) are the choices of the drawing (lib/pulse.ts); the rest, the list's own.
+export type ActivityFilters = {
+  client: string
+  kind: string
+  ref: string
+  who?: string
+  area?: string
+  from?: number | null
+  to?: number | null
+}
 
 export function filterEvents(events: readonly LiveEvent[], f: ActivityFilters): LiveEvent[] {
   const ref = f.ref.trim().toLowerCase()
+  const { from = null, to = null } = f
+  const during = (e: LiveEvent) => {
+    const at = Date.parse(e.at)
+    return (from === null || at >= from) && (to === null || at < to)
+  }
   return events.filter(
     (e) =>
       (!f.client || clientLabel(e.client) === f.client) &&
       (!f.kind || kindOf(e.kind) === f.kind) &&
       (!ref ||
         (e.key?.ref ?? '').toLowerCase().includes(ref) ||
-        (e.sessionRef ?? '').toLowerCase().includes(ref)),
+        (e.sessionRef ?? '').toLowerCase().includes(ref)) &&
+      (!f.who || doerKey(e.who?.id ?? null, e.client) === f.who) &&
+      (!f.area || placeOf(e) === f.area) &&
+      ((from === null && to === null) || during(e)),
   )
 }
 

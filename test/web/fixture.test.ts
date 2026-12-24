@@ -346,6 +346,8 @@ describe('the fixture API', () => {
     assert.equal((growth.body as { todaySessions: unknown[] }).todaySessions.length, 3)
     const charts = await call('GET', '/v1/brains/growth/charts?days=30', { scenario: s.id, cookie })
     assert.equal((charts.body as { points: unknown[] }).points.length, 30)
+    const pulse = await call('GET', '/v1/brains/growth/pulse', { scenario: s.id, cookie })
+    assert.deepEqual((pulse.body as { cells: unknown[] }).cells, [])
     const made = await call('POST', '/v1/brains', {
       scenario: s.id,
       cookie,

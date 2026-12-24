@@ -10,14 +10,18 @@ import { SAFE_URL as SERVER_SAFE_URL } from '../../src/core/urls.ts'
 import { SEARCH_TYPES } from '../../src/domain/search.ts'
 import { byKeyLabel, writtenLabel } from '../../src/domain/wiki/labels.ts'
 import {
+  type ActivityFilters,
   clientsOf,
+  copiedPages,
   describeEvent,
+  type FeedRow,
   factoryRunHref,
   filterEvents,
   groupEvents,
   hideForgotten,
   KINDS,
   SAFE_URL,
+  sayRow,
   waitingLabel,
 } from '../../web/src/lib/activity.ts'
 import { askAgent, HEALTH_SECTIONS, healthItems, totalProblems } from '../../web/src/lib/health.ts'
@@ -338,34 +342,112 @@ describe('activity, review of PR23', () => {
     assert.equal(d.forWhom, 'Eric')
   })
 
-  it('repeated searches by the same person and words within 60 s are one row with a count', () => {
-    const at = (s: number) => new Date(Date.UTC(2026, 10, 1, 10, 0, s)).toISOString()
-    const q = (id: string, s: number, query = 'pricing', who = { id: 'acc_ana', name: 'Ana' }) =>
-      ev('search', { id, at: at(s), query, who, target: null })
+  // Spec activity-live, C5: what one person does in a row is one line that opens.
+  const at = (m: number, s = 0) => new Date(Date.UTC(2026, 10, 1, 10, m, s)).toISOString()
+  const copy = (id: string, m: number, pages: number, o: Partial<LiveEvent> = {}) =>
+    ev('read', { id, at: at(m), target: { id: `pg_${id}`, label: `${pages} pages` }, ...o })
+
+  it('a copy of the wiki by a program is said as one, never as a page called «51 pages»', () => {
+    const one = describeEvent(copy('1', 0, 51))
+    assert.deepEqual([one.did, one.what, one.kind], ['copied 51 pages', null, 'reads'])
+    assert.equal(describeEvent(copy('1', 0, 1430)).did, 'copied 1,430 pages')
+    // An entry someone called so is an entry; and reading an entry is not reading a page.
+    const entry = describeEvent(ev('read', { target: { id: 'ent_1', label: '51 pages' } }))
+    assert.deepEqual([entry.did, entry.what], ['read the entry', '51 pages'])
+    assert.equal(copiedPages(ev('read', { target: { id: 'pg_1', label: 'law/51-pages' } })), null)
+  })
+
+  it('copies, reads and searches of one person in a row are one row each, however others mix in', () => {
     const rows = groupEvents([
-      q('6', 50),
-      q('5', 40),
-      q('4', 30, 'other'),
-      q('3', 20),
-      q('2', 10, 'pricing', { id: 'acc_bob', name: 'Bob' }),
-      ev('entry.saved', { id: '1', at: at(5) }),
+      copy('9', 30, 51),
+      ev('search', { id: '8', at: at(29), query: 'pricing', target: null }),
+      copy('7', 28, 76),
+      ev('read', {
+        id: '6',
+        at: at(27),
+        who: { id: 'acc_bob', name: 'Bob' },
+        target: { id: 'pg_a', label: 'a' },
+      }),
+      ev('search', { id: '5', at: at(26), query: 'pricing', target: null }),
+      copy('4', 25, 92),
+      ev('entry.saved', { id: '3', at: at(24) }),
+      // Another program of hers, and one long before: rows of their own.
+      copy('2', 23, 10, { client: 'codex' }),
+      copy('1', 3, 60),
     ])
     assert.deepEqual(
-      rows.map((r) => [r.e.id, r.count]),
+      rows.map((r) => [r.e.id, r.events.length, r.pages]),
       [
-        ['6', 3],
-        ['4', 1],
-        ['2', 1],
-        ['1', 1],
+        ['9', 3, 219],
+        ['8', 2, 0],
+        ['6', 1, 0],
+        ['3', 1, 0],
+        ['2', 1, 10],
+        ['1', 1, 60],
       ],
     )
-    // Not within 60 s of the newest of the row: a row of its own.
-    assert.equal(
-      groupEvents([
-        q('2', 0),
-        ev('search', { id: '1', at: '2026-11-01T09:58:00.000Z', query: 'pricing', target: null }),
-      ]).length,
-      2,
+    assert.deepEqual(sayRow(rows[0] as FeedRow), { did: 'copied 219 pages in 3 goes', what: null, times: 0 })
+    assert.deepEqual(sayRow(rows[1] as FeedRow), { did: 'searched', what: '“pricing”', times: 2 })
+  })
+
+  it('a row lasts an hour at most, so the list still says when', () => {
+    const rows = groupEvents(Array.from({ length: 20 }, (_, i) => copy(String(40 - i), 200 - i * 5, 2)))
+    assert.deepEqual(
+      rows.map((r) => r.events.length),
+      [13, 7],
+    )
+  })
+
+  it('writes keep their titles in sight: only five or more in a row are one', () => {
+    const saved = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        ev('entry.saved', { id: String(50 - i), at: at(30 - i), target: { id: `ent_${i}`, label: `T${i}` } }),
+      )
+    assert.equal(groupEvents(saved(4)).length, 4)
+    const five = groupEvents(saved(5))
+    assert.equal(five.length, 1)
+    assert.equal(sayRow(five[0] as FeedRow).did, 'wrote in the journal 5 times')
+  })
+
+  it('says how many pages, and how many searches with their first words', () => {
+    const read = (id: string, m: number, label: string) =>
+      ev('read', { id, at: at(m), target: { id: `pg_${label}`, label } })
+    const pages = groupEvents([read('4', 9, 'a'), read('3', 8, 'b'), read('2', 7, 'a')])[0] as FeedRow
+    assert.deepEqual(sayRow(pages), { did: 'read 2 pages', what: 'a, b', times: 3 })
+    const q = (id: string, query: string) => ev('search', { id, at: at(Number(id)), query, target: null })
+    const searches = groupEvents([
+      q('9', 'a'),
+      q('8', 'b'),
+      q('7', 'c'),
+      q('6', 'd'),
+      q('5', 'e'),
+    ])[0] as FeedRow
+    assert.deepEqual(sayRow(searches), {
+      did: 'searched 5 times:',
+      what: '“a”, “b”, “c” and 2 more',
+      times: 0,
+    })
+  })
+
+  it('the list goes by whom, where and when, as the drawing counts them', () => {
+    const none = { client: '', kind: '', ref: '' }
+    const all = [
+      ev('read', { id: '6', at: at(6), target: { id: 'pg_1', label: 'law/one' } }),
+      copy('5', 5, 12),
+      ev('entry.saved', { id: '4', at: at(4), target: { id: 'ent_1', label: 'x' }, client: 'codex' }),
+      ev('wiki.changed', { id: '3', at: at(3), target: { id: null, label: 'Direct edit: law/two' } }),
+      ev('wiki.changed', { id: '2', at: at(2), target: { id: 'prp_1', label: 'Approved: law/two' } }),
+      ev('search', { id: '1', at: at(1), query: 'x', target: null }),
+    ]
+    const ids = (f: Partial<ActivityFilters>) => filterEvents(all, { ...none, ...f }).map((e) => e.id)
+    assert.deepEqual(ids({ area: 'law' }), ['6', '3'])
+    assert.deepEqual(ids({ area: '~journal' }), ['4'])
+    assert.deepEqual(ids({ area: '~several' }), ['5', '1'])
+    assert.deepEqual(ids({ who: 'acc_ana.codex' }), ['4'])
+    assert.deepEqual(ids({ from: Date.parse(at(2)), to: Date.parse(at(4)) }), ['3', '2'])
+    assert.deepEqual(
+      ids({ from: Date.parse(at(2)), to: Date.parse(at(9)), who: 'acc_ana.claude-code', area: 'law' }),
+      ['6', '3'],
     )
   })
 

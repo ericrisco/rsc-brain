@@ -1,225 +1,41 @@
-// Activity, live (spec B6 «Activity: en vivo», CA6b, CA8; T037). Who: any member. Job: see what agents and
-// people do in this brain now, and which sessions are open. Done when: the person sees the write they wait
-// for (in under 2 seconds), or reads the list still with pause. Who sees what follows pack rule 7, decided
-// by the server (the stream and its replay); the screen only says the rule. A Factory reference opens its
-// run only when the installation has a safe Factory address (CA9, read side).
-import { useState } from 'preact/hooks'
-import { useFresh } from '../api/fresh.ts'
+// Activity, a live picture (spec B6 «Activity: en vivo», CA6b, CA8; spec activity-live). Who: any member. Job: see at a
+// glance whether something happens in this brain, who does it and on what; then go into any stretch of the last 24
+// hours, any agent, any area. Done when: the person sees what they wait for (in under 2 seconds), or reads the page
+// still, with pause. Who sees what follows pack rule 7, decided by the server (the sums, the stream and its replay);
+// the screen only says the rule. What is chosen is in the address, so a link shows the same.
+import { useMemo, useState } from 'preact/hooks'
+import { hideForgotten, waitingLabel } from '../lib/activity.ts'
 import {
-  type ActivityFilters,
-  clientsOf,
-  describeEvent,
-  factoryRunHref,
-  filterEvents,
-  groupEvents,
-  hideForgotten,
-  KINDS,
-  waitingLabel,
-} from '../lib/activity.ts'
-import { ago, clientLabel } from '../lib/brains.ts'
-import { sessionWhat } from '../lib/journal.ts'
-import { isAddress, pageHref } from '../lib/markdown.ts'
-import { KEEP, type LiveEvent, type Stream } from '../live/stream.ts'
+  type Cut,
+  cutOf,
+  instantOf,
+  type Pulse as PulseData,
+  QUARTER_MS,
+  quietFor,
+  type View,
+  view,
+  working,
+} from '../lib/pulse.ts'
+import type { LiveEvent, Stream } from '../live/stream.ts'
 import { useStream } from '../live/useStream.ts'
 import { me } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
-import { Empty, ErrorState, Skeleton } from '../ui/states.tsx'
-import { entryHref, sessionHref, sessionsHref } from './journal/common.tsx'
-import { type SessionView, sessionsResource } from './journal/data.ts'
-import { proposalHref } from './proposals/data.ts'
-import { useBrain } from './wiki/common.tsx'
+import { Icon } from '../ui/icons.tsx'
+import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { useEvents, useLastDay, usePulse } from './activity/data.ts'
+import { Feed } from './activity/Feed.tsx'
+import { Flow } from './activity/Flow.tsx'
+import { Sessions } from './activity/Sessions.tsx'
+import { Timeline } from './activity/Timeline.tsx'
+import { clock, dayName, doerWhole, placeName, stretch } from './activity/words.ts'
+import { useBrain, useFilters } from './wiki/common.tsx'
 
-const PAGE = 50
-const SESSIONS_SHOWN = 20
-// An open session with nothing written for this long is quiet, not active.
-export const QUIET_MS = 30 * 60_000
-const NO_FILTERS: ActivityFilters = { client: '', kind: '', ref: '' }
+export { QUIET_MS } from './activity/Sessions.tsx'
 
-// The reference of a session or an event: a link to its Factory run when a service wrote it and there is one,
-// else text.
-function Ref({
-  value,
-  factoryUrl,
-  byService,
-}: {
-  value: string
-  factoryUrl: string | null
-  byService: boolean | undefined
-}) {
-  const href = factoryRunHref(factoryUrl, value, byService)
-  if (!href) return <span class="mono wrap">{value}</span>
-  return (
-    <a class="mono wrap" href={href} target="_blank" rel="noopener noreferrer">
-      {value}
-      <span class="sr-only"> ({T.activity.run})</span>
-    </a>
-  )
-}
-
-const hhmm = (iso: string) => {
-  const d = new Date(iso)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-function SessionList({
-  slug,
-  items,
-  factoryUrl,
-  quiet,
-}: {
-  slug: string
-  items: SessionView[]
-  factoryUrl: string | null
-  quiet: boolean
-}) {
-  const a = T.activity
-  return (
-    <ul class="list compact">
-      {items.slice(0, SESSIONS_SHOWN).map((s) => (
-        <li key={s.id}>
-          <p class="list-title">
-            <span class={quiet ? 'quiet-dot' : 'live-dot'} aria-hidden="true" />
-            <a href={sessionHref(slug, s.id)}>{sessionWhat(s).title}</a>
-          </p>
-          <p class="meta wrap">
-            {[
-              clientLabel(s.client),
-              s.author.name,
-              quiet ? a.quietSince(hhmm(s.lastActivityAt)) : a.opened(ago(s.openedAt) ?? ''),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            {s.ref ? (
-              <>
-                {' · '}
-                <Ref value={s.ref} factoryUrl={factoryUrl} byService={s.viaService} />
-              </>
-            ) : null}
-          </p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function Sessions({ slug, factoryUrl }: { slug: string; factoryUrl: string | null }) {
-  const a = T.activity
-  // Agents' and services' sessions, filtered by the server (so a page and its total count only those);
-  // the web's own edits show in the feed, not here.
-  const r = sessionsResource(slug, { status: 'open', agents: '1' })
-  useFresh(r)
-  const list = r.data.value
-  const now = Date.now()
-  const quiet = (s: SessionView) => now - Date.parse(s.lastActivityAt) > QUIET_MS
-  const open = list?.items ?? []
-  const active = open.filter((s) => !quiet(s))
-  const idle = open.filter(quiet)
-  return (
-    <div class="act-sessions">
-      <section aria-labelledby="act-sessions-title">
-        <h2 id="act-sessions-title" class="section-title">
-          {a.sessionsTitle}
-          {list ? <span class="count">{active.length}</span> : null}
-        </h2>
-        {!list ? (
-          r.error.value ? (
-            <ErrorState error={r.error.value} onRetry={() => void r.reload()} focus={false} />
-          ) : (
-            <Skeleton rows={1} />
-          )
-        ) : active.length === 0 ? (
-          <div class="quiet-empty">
-            <p>{a.noSessions}</p>
-            <p class="muted">{a.noSessionsHow}</p>
-          </div>
-        ) : (
-          <SessionList slug={slug} items={active} factoryUrl={factoryUrl} quiet={false} />
-        )}
-      </section>
-      {idle.length ? (
-        <section aria-labelledby="act-quiet-title">
-          <h2 id="act-quiet-title" class="section-title">
-            {a.quietTitle}
-            <span class="count">{idle.length}</span>
-          </h2>
-          <SessionList slug={slug} items={idle} factoryUrl={factoryUrl} quiet />
-        </section>
-      ) : null}
-      {list && list.total > SESSIONS_SHOWN ? (
-        <p class="muted small">
-          <a href={`${sessionsHref(slug)}?status=open`}>{T.journal.title}</a>
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-// Where an event leads: the entry, the proposal or the page it names.
-function hrefOf(slug: string, e: LiveEvent): string | null {
-  const id = e.target?.id ?? ''
-  if (e.kind.startsWith('entry.') && id.startsWith('ent_') && e.target?.label !== 'forgotten')
-    return entryHref(slug, id)
-  if (e.kind.startsWith('proposal.') && id.startsWith('prp_')) return proposalHref(slug, id)
-  if (e.kind === 'read' && e.target?.label && isAddress(e.target.label)) return pageHref(slug, e.target.label)
-  return null
-}
-
-function Line({
-  slug,
-  e,
-  count,
-  factoryUrl,
-}: {
-  slug: string
-  e: LiveEvent
-  count: number
-  factoryUrl: string | null
-}) {
-  const a = T.activity
-  const d = describeEvent(e)
-  const href = hrefOf(slug, e)
-  return (
-    <li data-kind={d.kind}>
-      <p class="act-line">
-        <strong>{d.who}</strong> {d.client ? <span class="muted">{a.by(d.client)} </span> : null}
-        {d.forWhom ? <span class="muted">{a.forWhom(d.forWhom)} </span> : null}
-        {d.did}
-        {d.what ? (
-          <>
-            {' '}
-            {href ? (
-              <a class="act-what" href={href}>
-                {d.what}
-              </a>
-            ) : (
-              <span class="act-what">{d.what}</span>
-            )}
-          </>
-        ) : null}
-        {count > 1 ? <span class="tag act-count">{a.times(count)}</span> : null}
-      </p>
-      <p class="meta wrap">
-        <span class="tag act-tag">{a.kinds[d.kind] ?? e.kind}</span>{' '}
-        <time dateTime={e.at} title={e.at ? T.dateTime(e.at) : undefined}>
-          {ago(e.at) ?? ''}
-        </time>
-        {e.key?.ref ? (
-          <>
-            {' · '}
-            <Ref value={e.key.ref} factoryUrl={factoryUrl} byService={e.key.service} />
-          </>
-        ) : null}
-        {e.sessionRef && e.sessionRef !== e.key?.ref ? (
-          <>
-            {' · '}
-            <Ref value={e.sessionRef} factoryUrl={factoryUrl} byService={e.key?.service} />
-          </>
-        ) : null}
-      </p>
-    </li>
-  )
-}
+// The events the list holds: enough for a stretch of a busy day to have its detail.
+const KEEP_HERE = 5_000
+const CHOICES = ['who', 'area', 'kind', 'client', 'ref', 'from', 'to'] as const
 
 function Notices({ s }: { s: Stream }) {
   const a = T.activity
@@ -254,150 +70,279 @@ function Notices({ s }: { s: Stream }) {
   )
 }
 
-function Feed({
+// One line: is something happening now, and how much; or for how long nothing has.
+function Now({ p, v, newest }: { p: PulseData; v: View; newest: string | undefined }) {
+  const t = T.activity.pulse
+  const at = working(v, v.now, p.recent.minutes)
+  const agents = at.filter((d) => d.agent).length
+  const looks = p.recent.reads + p.recent.searches
+  const changes = p.recent.writes + p.recent.wiki
+  if (at.length) {
+    const who = [
+      agents ? t.agents(agents) : '',
+      at.length - agents ? t.people(at.length - agents) : '',
+    ].filter(Boolean)
+    const did = [looks ? t.lookups(looks) : '', changes ? t.changes(changes) : ''].filter(Boolean)
+    return (
+      <p class="act-now-line on">
+        <span class="act-heart" aria-hidden="true" />
+        <span>
+          <strong>{who.length > 1 ? t.both(who[0] as string, who[1] as string) : who[0]}</strong>
+          {did.length ? (
+            <>
+              {' · '}
+              {t.inLast(
+                did.length > 1 ? t.both(did[0] as string, did[1] as string) : (did[0] as string),
+                p.recent.minutes,
+              )}
+            </>
+          ) : null}
+        </span>
+      </p>
+    )
+  }
+  // A session or a proposal counts too: they are in the list, not in the drawing.
+  const last = [p.lastAt, newest]
+    .filter((x): x is string => Boolean(x))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+    .at(-1)
+  const quiet = last ? quietFor(last, v.now) : null
+  return (
+    <p class="act-now-line">
+      <span class="act-heart" aria-hidden="true" />
+      <strong>{quiet ? (p.own ? t.quietSeen : t.quiet)[quiet.unit](quiet.n) : t.never}</strong>
+    </p>
+  )
+}
+
+// What is chosen, each with its way out: the drawing, the columns and the list say the same.
+function Chosen({
+  v,
+  cut,
+  set,
+}: {
+  v: View
+  cut: Cut
+  set: (c: Partial<Record<(typeof CHOICES)[number], string>>) => void
+}) {
+  const t = T.activity.pulse
+  const doer = v.doers.find((d) => d.key === cut.who)
+  const place = v.places.find((p) => p.key === cut.area)
+  const chips: { key: string; words: string; off: Parameters<typeof set>[0] }[] = []
+  if (cut.who) chips.push({ key: 'who', words: doer ? doerWhole(doer) : cut.who, off: { who: '' } })
+  if (cut.area) chips.push({ key: 'area', words: place ? placeName(place) : cut.area, off: { area: '' } })
+  if (cut.kind) chips.push({ key: 'kind', words: T.activity.kinds[cut.kind] ?? cut.kind, off: { kind: '' } })
+  if (cut.client) chips.push({ key: 'client', words: cut.client, off: { client: '' } })
+  if (cut.from !== null && cut.to !== null)
+    chips.push({
+      key: 'time',
+      words: stretch(v.since + cut.from * QUARTER_MS, v.since + cut.to * QUARTER_MS, v.now),
+      off: { from: '', to: '' },
+    })
+  if (!chips.length) return null
+  return (
+    <section class="act-chosen" aria-label={t.chosen}>
+      {chips.map((c) => (
+        <button
+          key={c.key}
+          type="button"
+          class="act-chip"
+          aria-label={t.letGo(c.words)}
+          onClick={() => set(c.off)}
+        >
+          {c.words}
+          <Icon name="close" size={14} />
+        </button>
+      ))}
+      <button
+        type="button"
+        class="read-more"
+        onClick={() => set({ who: '', area: '', kind: '', client: '', ref: '', from: '', to: '' })}
+      >
+        {t.everything}
+      </button>
+    </section>
+  )
+}
+
+function Live({
   slug,
   s,
-  factoryUrl,
   curator,
+  factoryUrl,
 }: {
   slug: string
   s: Stream
-  factoryUrl: string | null
   curator: boolean
+  factoryUrl: string | null
 }) {
   const a = T.activity
-  const [f, setF] = useState<ActivityFilters>(NO_FILTERS)
-  const [limit, setLimit] = useState(PAGE)
-  const all = hideForgotten(s.events.value, curator)
-  const paused = s.paused.value
-  const waiting = waitingLabel(s.waiting.value, f, s.overflow.value)
-  const rows = groupEvents(filterEvents(all, f))
-  const nActive = [f.client, f.kind, f.ref].filter(Boolean).length
-  const filtered = nActive > 0
-  const clients = clientsOf([...s.waiting.value, ...all])
-  const state = s.state.value
-  const set = (k: keyof ActivityFilters) => (e: Event) => {
-    setF({ ...f, [k]: (e.currentTarget as HTMLInputElement | HTMLSelectElement).value })
-    setLimit(PAGE)
+  const t = a.pulse
+  const pulse = usePulse(slug, s)
+  const lastDay = useLastDay(slug, pulse.data)
+  const { events, waiting } = useEvents(s)
+  const f = useFilters(CHOICES)
+  // While a stretch is being dragged it is only here; let go, it is in the address.
+  const [dragged, setDragged] = useState<{ from: number; to: number } | null | undefined>(undefined)
+  const all: LiveEvent[] = useMemo(() => hideForgotten(events, curator), [events, curator])
+  const now = pulse.data
+  const drawn = lastDay ? lastDay.data : now
+  const nowView = useMemo(() => (now ? view(now) : null), [now])
+  const v = useMemo(() => (drawn?.cells.length ? view(drawn) : null), [drawn])
+  const { who, area, kind, client, ref, from, to } = f.values
+  const cut = useMemo(() => {
+    if (!v) return null
+    const c = cutOf(v, { who, area, kind, client, from, to })
+    return dragged === undefined ? c : { ...c, from: dragged?.from ?? null, to: dragged?.to ?? null }
+  }, [v, who, area, kind, client, from, to, dragged])
+
+  const set = (c: Partial<Record<(typeof CHOICES)[number], string>>) => {
+    setDragged(undefined)
+    f.set(c)
   }
-  // The badge says what the list does: paused wins over a live stream (it still listens, the list holds).
+  const paused = s.paused.value
+  const state = s.state.value
+  const filters = {
+    client,
+    kind,
+    ref,
+    who,
+    area,
+    from: v && cut && cut.from !== null ? v.since + cut.from * QUARTER_MS : null,
+    to: v && cut && cut.to !== null ? v.since + cut.to * QUARTER_MS : null,
+  }
+  const waits = waitingLabel(waiting, filters, s.overflow.value, KEEP_HERE)
+  // The badge says what the page does: paused wins over a live stream (it still listens, the page holds).
   const badge = paused && state === 'live' ? 'paused' : state
+  const filtered = f.active || dragged !== undefined
   return (
-    <section class="act-feed" aria-labelledby="act-feed-title">
-      <div class="section-head">
-        <h2 id="act-feed-title" class="section-title">
-          {a.feedTitle}
-        </h2>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape lets go of the chosen stretch wherever the keyboard is on the page; its button does the same
+    <div
+      class="act-page"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || !(e.target instanceof Element)) return
+        if (e.target.matches('input, select, textarea') || !cut || cut.from === null) return
+        e.preventDefault()
+        set({ from: '', to: '' })
+      }}
+    >
+      <div class="act-top">
+        {now && nowView ? (
+          <Now p={now} v={nowView} newest={events[0]?.at} />
+        ) : (
+          <p class="act-now-line">{pulse.error ? null : <span class="act-wait" />}</p>
+        )}
         <p class={`live-state ${badge}`} role="status">
           <span class="dot" aria-hidden="true" />
           {a.state[badge] ?? badge}
         </p>
         <Button onClick={() => (paused ? s.resume() : s.pause())}>
-          {paused ? (waiting !== '0' ? a.resumeWith(waiting) : a.resume) : a.pause}
+          {paused ? (waits !== '0' ? a.resumeWith(waits) : a.resume) : a.pause}
         </Button>
       </div>
       <Notices s={s} />
-      {paused ? (
-        <p class="paused-note muted" role="status">
-          {waiting !== '0' ? a.newWaiting(waiting) : a.pausedNote}
-        </p>
+      {paused ? <p class="paused-note muted">{waits !== '0' ? a.newWaiting(waits) : a.pausedNote}</p> : null}
+      {now && pulse.error ? (
+        <div class="alert warn act-notice" role="status">
+          <span class="kind">{T.kind.warning}</span>
+          <span>{t.old(clock(Date.parse(now.now)))}</span>
+          <span>
+            <Button onClick={pulse.retry}>{T.states.tryAgain}</Button>
+          </span>
+        </div>
       ) : null}
-      <details class="filter-box act-filters">
-        <summary>
-          {a.filters}
-          {nActive ? <span class="tag">{nActive}</span> : null}
-        </summary>
-        <search aria-label={a.filters}>
-          <form class="filters" onSubmit={(e) => e.preventDefault()}>
-            <div class="field">
-              <label for="act-client">{a.client}</label>
-              <select id="act-client" value={f.client} onChange={set('client')}>
-                <option value="">{a.anyClient}</option>
-                {[...new Set([...clients, ...(f.client ? [f.client] : [])])].map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div class="field">
-              <label for="act-kind">{a.kind}</label>
-              <select id="act-kind" value={f.kind} onChange={set('kind')}>
-                <option value="">{a.anyKind}</option>
-                {KINDS.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {a.kinds[k.id]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div class="field grow">
-              <label for="act-ref">{a.ref}</label>
-              <input
-                id="act-ref"
-                type="search"
-                value={f.ref}
-                autocomplete="off"
-                aria-describedby="act-ref-hint"
-                onInput={set('ref')}
-              />
-              <span id="act-ref-hint" class="hint">
-                {a.refHint}
-              </span>
-            </div>
-          </form>
-        </search>
-      </details>
-      {all.length === 0 && (state === 'connecting' || state === 'reconnecting') && waiting === '0' ? (
-        <Skeleton rows={3} />
-      ) : all.length === 0 && waiting === '0' ? (
-        <Empty title={a.emptyTitle}>
-          <p>{a.emptyLead}</p>
-        </Empty>
-      ) : rows.length === 0 && filtered ? (
-        <Empty title={a.filteredEmpty} filtered onClear={() => setF(NO_FILTERS)} />
-      ) : (
+      {!now ? (
+        pulse.error ? (
+          <ErrorState error={pulse.error} onRetry={pulse.retry} focus={false} />
+        ) : (
+          <Skeleton rows={6} />
+        )
+      ) : now.cells.length === 0 && (all.length > 0 || lastDay) ? (
+        <p class="act-still">{all.length > 0 ? t.onlyList : t.nothingNow}</p>
+      ) : null}
+      {lastDay && !lastDay.data ? (
+        lastDay.error ? (
+          <ErrorState error={lastDay.error} onRetry={lastDay.retry} focus={false} />
+        ) : (
+          <Skeleton rows={6} />
+        )
+      ) : null}
+      {v && cut ? (
         <>
-          <ul class="list act-list" aria-label={a.feedTitle}>
-            {rows.slice(0, limit).map((r) => (
-              <Line key={r.e.id} slug={slug} e={r.e} count={r.count} factoryUrl={factoryUrl} />
-            ))}
-          </ul>
-          {rows.length > limit ? (
-            <Button onClick={() => setLimit(limit + PAGE)}>
-              {a.showMore(Math.min(PAGE, rows.length - limit))}
-            </Button>
-          ) : all.length >= KEEP ? (
-            <p class="muted small">{a.tooMuch(KEEP)}</p>
-          ) : null}
+          <Timeline
+            v={v}
+            cut={cut}
+            title={lastDay ? t.lastDay(dayName(v.since)) : t.day}
+            live={!lastDay}
+            show={setDragged}
+            choose={(c) =>
+              set(c ? { from: instantOf(v, c.from), to: instantOf(v, c.to) } : { from: '', to: '' })
+            }
+            chooseKind={(k) => set({ kind: k })}
+          />
+          <Chosen v={v} cut={cut} set={set} />
+          <Flow
+            v={v}
+            cut={cut}
+            live={!lastDay}
+            recent={now?.recent.minutes ?? 5}
+            choose={set}
+            clear={() => {
+              setDragged(undefined)
+              f.clear()
+            }}
+          />
         </>
+      ) : null}
+      <Sessions slug={slug} factoryUrl={factoryUrl} />
+      {lastDay && all.length === 0 && !waiting.length && state === 'live' ? (
+        <p class="muted">{t.listIsNow}</p>
+      ) : (
+        <Feed
+          slug={slug}
+          s={s}
+          all={all}
+          waiting={waiting}
+          factoryUrl={factoryUrl}
+          filters={filters}
+          filtered={filtered}
+          set={(k, x) => set({ [k]: x })}
+          clear={() => {
+            setDragged(undefined)
+            f.clear()
+          }}
+          keep={KEEP_HERE}
+        />
       )}
-    </section>
+    </div>
   )
 }
 
 export function Activity({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
-  const s = useStream(brain ? slug : null)
+  const s = useStream(brain ? slug : null, KEEP_HERE)
   if (!brain) return gate
   const a = T.activity
-  const factoryUrl = me().data.value?.installation.factoryUrl ?? null
+  const curator = brain.role === 'curator'
   return (
     <>
       <div class="title-row start">
         <h1 class="title">{a.title}</h1>
       </div>
       <p class="lead screen-lead">
-        {a.lead} {brain.role === 'curator' ? a.leadCurator : a.leadRule}
+        {a.lead} {curator ? a.leadCurator : a.leadRule}
       </p>
-      <div class="activity">
-        <Sessions slug={slug} factoryUrl={factoryUrl} />
-        {s ? (
-          <Feed slug={slug} s={s} factoryUrl={factoryUrl} curator={brain.role === 'curator'} />
-        ) : (
-          <Skeleton rows={3} />
-        )}
-      </div>
+      {s ? (
+        <Live
+          key={slug}
+          slug={slug}
+          s={s}
+          curator={curator}
+          factoryUrl={me().data.value?.installation.factoryUrl ?? null}
+        />
+      ) : (
+        <Skeleton rows={6} />
+      )}
     </>
   )
 }

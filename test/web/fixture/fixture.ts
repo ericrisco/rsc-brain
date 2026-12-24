@@ -31,6 +31,7 @@ import { exportZip } from './export.ts'
 import * as G from './graph.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
+import { type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
@@ -66,6 +67,7 @@ export type Screen =
   | 'reset'
   | 'branding'
   | 'overview'
+  | 'pulse'
   | 'people'
   | 'map'
   | 'page'
@@ -181,7 +183,14 @@ type Scen = {
   saved?: string[]
   seq: number
   // Every event of the scenario, so a stream that comes back with Last-Event-ID gets what it missed.
-  log: Array<{ seq: number; brain: string; frame: string; kind: string; who: string | null }>
+  log: Array<{
+    seq: number
+    brain: string
+    frame: string
+    kind: string
+    who: string | null
+    happened: Happened
+  }>
   // The wiki of each brain, made when first read.
   wikis: Map<string, Wiki>
   // The journal of each brain, made when first read ("<slug>#big" for the much-data state).
@@ -1149,6 +1158,26 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           entries: b.stats.entries,
           // Asked for by nobody: a brain an importer filled, or the state that says so.
           used: st !== 'empty' && b.stats.pages > 0,
+        }),
+      }
+    },
+  },
+  'GET /v1/brains/{slug}/pulse': {
+    screen: 'pulse',
+    run: ({ s, who, params, query }) => {
+      const b = [...brainsOf(s, who), ...MANY].find((x) => x.slug === params.slug)
+      if (!b) return NO_BRAIN
+      const viewer = { id: who?.id ?? '', curator: b.role === 'curator' }
+      const seen = s.log.filter((e) => e.brain === b.slug && sees(viewer, e)).map((e) => e.happened)
+      const since = query.get('since')
+      const until = query.get('until')
+      return {
+        status: 200,
+        body: pulseOf(s.states.get('pulse') === 'empty' ? [] : seen, {
+          now: new Date(),
+          own: !viewer.curator,
+          ...(since ? { since } : {}),
+          ...(until ? { until } : {}),
         }),
       }
     },
@@ -3197,6 +3226,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}',
   'GET /v1/brains/{slug}/overview',
   'GET /v1/brains/{slug}/charts',
+  'GET /v1/brains/{slug}/pulse',
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',
@@ -3790,6 +3820,8 @@ export type EmitOptions = {
   query?: string | null
   // A service account's key did it; by default when it has a reference (only short keys have one).
   service?: boolean
+  // When it happened, if not now.
+  at?: string
 }
 
 function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
@@ -3824,7 +3856,7 @@ function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
   const who = o.who === undefined ? { id: 'acc_eric', name: 'Eric' } : o.who
   const event = {
     id: String(s.seq),
-    at: NOW(),
+    at: o.at ?? NOW(),
     brain: slug,
     kind,
     who,
@@ -3838,9 +3870,20 @@ function emit(s: Scen, slug: string, kind: string, o: EmitOptions = {}): void {
     summaryEntryId: kind === 'session.closed' ? (o.summaryEntryId ?? null) : null,
   }
   const frame = `id: ${s.seq}\ndata: ${JSON.stringify(event)}\n\n`
-  const line = { seq: s.seq, brain: slug, frame, kind, who: who?.id ?? null }
+  const line = {
+    seq: s.seq,
+    brain: slug,
+    frame,
+    kind,
+    who: who?.id ?? null,
+    happened: { ...event, service: event.key.service },
+  }
   s.log.push(line)
   for (const st of s.streams) if (st.brain === slug && sees(st.viewer, line)) st.res.write(frame)
+}
+
+function fill(s: Scen, slug: string, size: Day): void {
+  for (const { kind, ...e } of dayOf(size, Date.now())) emit(s, slug, kind, e)
 }
 
 export type ScenarioHandle = {
@@ -3976,7 +4019,17 @@ export async function startFixture(
         if (b.sessionRef !== undefined) o.sessionRef = b.sessionRef as string | null
         if (b.summaryEntryId !== undefined) o.summaryEntryId = b.summaryEntryId as string | null
         if (b.onBehalf !== undefined) o.onBehalf = b.onBehalf as { id: string; name: string } | null
+        if (b.at !== undefined) o.at = String(b.at)
         emit(s, String(b.brain), String(b.kind ?? 'entry.saved'), o)
+        return send(res, { status: 200, body: {} })
+      }
+      // A whole day of events in a brain: much, little, or one that is days gone (spec activity-live).
+      const filling = /^\/__fixture\/scenarios\/([\w]+)\/day$/.exec(url.pathname)
+      if (filling && method === 'POST') {
+        const s = scenarios.get(filling[1] as string)
+        if (!s) return send(res, { status: 404, body: {} })
+        const b = await bodyOf(req)
+        fill(s, String(b.brain), String(b.size) as Day)
         return send(res, { status: 200, body: {} })
       }
       // The server ends the open streams of a brain, saying why (a role changed, a key revoked, an error).
@@ -4143,6 +4196,8 @@ export async function startFixture(
           const [screen, state] = x.split(':')
           s.states.set(screen as Screen, state as State)
         }
+        const day = url.searchParams.get('day')
+        if (day) fill(s, 'growth', day as Day)
         const signed = [...s.sessions][0]
         res.writeHead(303, {
           location: url.searchParams.get('next') ?? '/',
@@ -4195,7 +4250,13 @@ export async function startFixture(
         const given = String(req.headers['last-event-id'] ?? url.searchParams.get('lastEventId') ?? '')
         if (/^\d+$/.test(given))
           for (const e of s.log)
-            if (e.brain === slug && e.seq > Number(given) && sees(viewer, e)) res.write(e.frame)
+            if (
+              e.brain === slug &&
+              e.seq > Number(given) &&
+              Date.now() - Date.parse(e.happened.at) < 24 * 3_600_000 &&
+              sees(viewer, e)
+            )
+              res.write(e.frame)
         const stream = { brain: slug, res, viewer }
         s.streams.add(stream)
         req.on('close', () => s.streams.delete(stream))

@@ -21,6 +21,8 @@ type Scenario = {
   endSessions(): Promise<void>
   // An event in a brain, as an agent's write makes it (the open live streams hear it).
   emit(brain: string, kind?: string, o?: EmitOptions): Promise<void>
+  // A whole day of events in a brain: much, little, or one that is days gone.
+  day(brain: string, size: 'much' | 'little' | 'gone'): Promise<void>
   // The live events go down (open streams cut, new ones refused) or come back.
   streams(down: boolean): Promise<void>
   // The server ends the open streams of a brain with "closed" and its reason.
@@ -42,6 +44,8 @@ export type EmitOptions = {
   query?: string | null
   // A service account's key did it (default: when it has a reference).
   service?: boolean
+  // When it happened, if not now.
+  at?: string
 }
 
 export async function scenario(
@@ -101,6 +105,13 @@ export async function scenario(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ brain, kind, ...more }),
+      })
+    },
+    day: async (brain, size) => {
+      await fetch(`${baseURL}/__fixture/scenarios/${id}/day`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ brain, size }),
       })
     },
     close: async (brain, reason, message) => {
