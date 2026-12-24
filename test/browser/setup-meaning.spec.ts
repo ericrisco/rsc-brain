@@ -152,7 +152,7 @@ test('«Not now» at home does not turn off what another administrator turned on
   expect(off).toBe(0)
 })
 
-test('when the server refuses to turn it on, the step says so and stays; «Not now» always goes on', async ({
+test('when the server refuses to turn it on, the step says so and stays; the next try needs no key', async ({
   page,
   context,
   baseURL,
@@ -169,6 +169,16 @@ test('when the server refuses to turn it on, the step says so and stays; «Not n
   // The key was saved: it is not asked for again, nor kept in the page.
   await expect(page.getByLabel('OpenAI API key')).toHaveCount(0)
   await expect(page.getByText('OpenAI is already set on this server.')).toBeVisible()
+  // The next try needs no key.
+  await page.unroute('**/v1/admin/meaning')
+  await page.getByRole('button', { name: 'Turn on meaning search' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(await meaning(page)).toMatchObject({ enabled: true, provider: 'openai' })
+})
+
+test('«Not now» goes on also when the server does not take it', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'fresh')
+  await upToMeaning(page)
   await refuse(page, 'DELETE', 500, 'internal')
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page).toHaveURL(/\/$/)
