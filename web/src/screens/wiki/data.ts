@@ -202,13 +202,22 @@ export const graphResource = (
   group: string,
   filters: Record<string, string> = {},
   loose = false,
+  // How many to ask for of what comes in part (the server's own number without it).
+  most?: number,
 ) => {
   const f = Object.fromEntries(Object.entries(filters).filter(([, v]) => v))
-  return resource(key(slug, `graph:${group}:${loose ? 'loose:' : ''}${JSON.stringify(f)}`), () =>
-    api.call<Answer>('wikiGraph', {
-      path: { slug },
-      query: { prefix: group || undefined, ...(loose ? { loose: '1' } : {}), ...f },
-    }),
+  return resource(
+    key(slug, `graph:${group}:${loose ? 'loose:' : ''}${most ? `most${most}:` : ''}${JSON.stringify(f)}`),
+    () =>
+      api.call<Answer>('wikiGraph', {
+        path: { slug },
+        query: {
+          prefix: group || undefined,
+          ...(loose ? { loose: '1' } : {}),
+          ...(most ? { most: String(most) } : {}),
+          ...f,
+        },
+      }),
   )
 }
 

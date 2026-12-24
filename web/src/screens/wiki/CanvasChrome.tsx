@@ -2,7 +2,7 @@
 // which names the clusters the picture is coloured by and hides them, and the canvas while it loads.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { type Communities, NO_LINKS, OTHER } from '../../graph/communities.ts'
-import { communityColourToken, graphLook } from '../../lib/graphLook.ts'
+import type { Amount } from '../../graph/model.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 
@@ -14,6 +14,89 @@ export function CanvasSkeleton({ wait = false }: { wait?: boolean }) {
     <div class="graph-box loading" role="status" aria-live="polite" data-state="loading">
       <span class="sr-only">{T.states.loading}</span>
       {cards}
+    </div>
+  )
+}
+
+// How long a slider rests before the picture follows it.
+const AMOUNT_PAUSE_MS = 180
+
+// How many nodes are drawn (spec rsc-brain-graph-3d, D2): a slider and the number itself, which can be typed. A number out
+// of range is brought in, and that is said.
+export function AmountControl({
+  amount,
+  total,
+  byGroups,
+  onSet,
+}: {
+  amount: Amount
+  total: number
+  byGroups: boolean
+  onSet: (n: number) => void
+}) {
+  const g = T.graph
+  const { n, min, max, wrong } = amount
+  const [slid, setSlid] = useState(n)
+  const [typed, setTyped] = useState(String(n))
+  const [fixed, setFixed] = useState(false)
+  useEffect(() => {
+    setSlid(n)
+    setTyped(String(n))
+  }, [n])
+  useEffect(() => {
+    if (slid === n) return
+    const t = setTimeout(() => onSet(slid), AMOUNT_PAUSE_MS)
+    return () => clearTimeout(t)
+  }, [slid])
+  const enter = (raw: string) => {
+    const asked = Number(raw)
+    if (raw.trim() === '' || !Number.isFinite(asked)) {
+      setTyped(String(n))
+      return
+    }
+    const next = Math.min(max, Math.max(min, Math.round(asked)))
+    setFixed(next !== asked)
+    setTyped(String(next))
+    setSlid(next)
+    if (next !== n) onSet(next)
+  }
+  const name = byGroups ? g.amountGroups : g.amountPages
+  return (
+    <div class="graph-amount">
+      <label for="graph-amount">{name}</label>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={slid}
+        aria-label={g.amountSlider(name)}
+        onInput={(e) => {
+          const next = Number((e.currentTarget as HTMLInputElement).value)
+          setFixed(false)
+          setSlid(next)
+          setTyped(String(next))
+        }}
+      />
+      <span class="amount-number">
+        <input
+          id="graph-amount"
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={typed}
+          aria-describedby="graph-amount-of"
+          onInput={(e) => setTyped((e.currentTarget as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') enter((e.currentTarget as HTMLInputElement).value)
+          }}
+          onChange={(e) => enter((e.currentTarget as HTMLInputElement).value)}
+        />
+        <span id="graph-amount-of">{g.amountOf(total)}</span>
+      </span>
+      <p class="amount-said" role="status">
+        {fixed || wrong ? g.amountFixed(min, max) : null}
+      </p>
     </div>
   )
 }
@@ -137,7 +220,7 @@ export function CommunitiesPanel({
                   class={`com-dot com-dot-${r.colour}`}
                   style={
                     typeof r.colour === 'number'
-                      ? { backgroundColor: `var(${communityColourToken(graphLook.value, r.colour)})` }
+                      ? { backgroundColor: `var(--graph-c${r.colour})` }
                       : undefined
                   }
                   aria-hidden="true"

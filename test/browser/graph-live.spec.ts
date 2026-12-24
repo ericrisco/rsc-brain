@@ -7,6 +7,9 @@ import type { Page } from '@playwright/test'
 import { expect, scenario, test } from './fixture.ts'
 
 const GRAPH = '/b/growth/wiki/graph'
+
+// This file is about the flat picture (the cloud has its own, graph-3d.spec.ts).
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat')))
 const settled = (page: Page) =>
   expect(page.locator('canvas.graph-canvas[data-settled]')).toHaveCount(1, { timeout: 30_000 })
 const atRest = (page: Page) =>
@@ -267,7 +270,8 @@ test('the Communities panel lists the clusters the picture is coloured by, bigge
   const n = await rows.count()
   expect(n).toBeGreaterThan(2)
   const counts = await panel.locator('ul .com-count').allTextContents()
-  const firstCounts = counts.slice(0, -1).map((c) => Number(c.replace(/,/g, '')))
+  // The last two rows are the small communities together and the pages without links.
+  const firstCounts = counts.slice(0, -2).map((c) => Number(c.replace(/,/g, '')))
   expect(firstCounts, 'biggest first').toEqual([...firstCounts].sort((a, b) => b - a))
   // Each row has its colour: the first community's.
   const before = await items(page)
