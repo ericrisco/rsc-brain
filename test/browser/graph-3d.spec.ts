@@ -448,12 +448,14 @@ test.describe('C3: how many nodes are drawn, in a wiki of 2 352 groups', () => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'few-laws' })
     await page.goto(`${GRAPH}?type=guide&n=10`)
     await settled(page)
-    await drawn(page, 10)
-    // Four guides in a law of five pages, against one in a law of twelve.
-    for (const x of (await items(page)).filter((i) => i.shown)) {
-      const law = Number(/^g:law-(\d+)$/.exec(x.key)?.[1])
-      expect(1 + (((law - 1) * 37) % 11), `${x.key} has four guides`).toBe(4)
-    }
+    // Four guides in a law of five pages, against one in a law of twelve. What matches comes in an answer of its own, so
+    // the picture before it is of others.
+    const guides = async () =>
+      (await items(page).catch(() => []))
+        .filter((x) => x.shown)
+        .map((x) => Number(/^g:law-(\d+)$/.exec(x.key)?.[1]))
+        .map((law) => (1 + (((law - 1) * 37) % 11) === 4 ? 4 : `law ${law}`))
+    await expect.poll(guides).toEqual(Array(10).fill(4))
   })
 
   test('a group opens with its own number, and a small wiki draws all it has, or the most linked', async ({
