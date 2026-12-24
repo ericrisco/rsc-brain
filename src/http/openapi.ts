@@ -1692,6 +1692,73 @@ const HAND: Record<string, Op> = {
       }),
     }),
   },
+  'GET /v1/brains/{slug}/charts': {
+    summary:
+      'What the overview draws: how much the brain is used and by which keys, how its wiki grows, what it is made of, its areas and its most read pages. Only a curator gets what other keys did.',
+    query: {
+      days: '1, 7 (the default), 30 or 90. With 1 it goes by hours; else by days.',
+      tz: 'The time zone of the days, e.g. Europe/Madrid (default: that of the installation).',
+    },
+    reply: obj({
+      days: n('The length asked for.'),
+      step: s('hour or day.', { enum: ['hour', 'day'] }),
+      own: b('The use counts only what your own keys did: you are not a curator.'),
+      points: list(
+        obj({
+          at: s('The start of the hour, or the day (YYYY-MM-DD).'),
+          reads: n('Pages and entries read.'),
+          searches: n('Searches.'),
+          contexts: n('Contexts asked for.'),
+          changes: n('Changes to the wiki.'),
+          pages: n('Pages at its end, those retired aside.'),
+          entries: n('Journal entries at its end.'),
+        }),
+        'One an hour or a day, oldest first.',
+      ),
+      before: nul(
+        obj({
+          uses: n('Reads, searches and contexts.'),
+          changes: n('Changes to the wiki.'),
+        }),
+      ),
+      keys: list(
+        obj({
+          name: s('The agent, app or key.'),
+          who: s('Whose it is.'),
+          lastAt: s('Last use in that time.', { format: 'date-time' }),
+          reads: n('Reads.'),
+          searches: n('Searches.'),
+          contexts: n('Contexts.'),
+        }),
+        'Who used it most (at most 8).',
+      ),
+      keysLeft: obj({ keys: n('Other keys.'), uses: n('What they did.') }),
+      types: list(
+        obj({
+          type: PAGE_TYPE,
+          current: n('Current pages.'),
+          stale: n('Stale pages.'),
+          superseded: n('Superseded pages.'),
+        }),
+        'What the wiki is made of.',
+      ),
+      links: n('Links between pages.'),
+      areas: list(
+        obj({
+          area: s('The first part of the address.'),
+          title: nul(s('The title of the page at that address.')),
+          count: n('Its pages.'),
+          current: n('Those that are current.'),
+        }),
+        'The largest areas (at most 60).',
+      ),
+      areasLeft: obj({ areas: n('Other areas.'), pages: n('Their pages.') }),
+      read: list(
+        obj({ address: s('Address.'), title: s('Title.'), type: PAGE_TYPE, reads: n('Times read.') }),
+        'The most read pages (at most 8).',
+      ),
+    }),
+  },
   'POST /v1/invitations': {
     summary:
       'Invite people by email (the rsc-brain web only): the administration anywhere; a curator, when allowed, to brains they curate.',
