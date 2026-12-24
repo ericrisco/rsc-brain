@@ -77,6 +77,10 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     'who[]': ['kind', 'id', 'name', 'client', 'service', 'lastAt', 'keys'],
     'where[]': ['kind', 'area', 'title', 'areas'],
   },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    '': ['total', 'items'],
+    'items[]': ['area', 'title', 'times'],
+  },
   'GET /v1/brains/{slug}/overview': {
     '': ['cursor', 'stats', 'todaySessions', 'pending', 'health', 'firstSteps'],
     stats: ['pages', 'entries', 'uncompiled', 'conflicts', 'pendingProposals', 'lastActivityAt'],
@@ -824,6 +828,11 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ],
     })
     assert.equal(proposed.status, 201, proposed.text)
+    await w.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages)
+       SELECT 'wlg_pinned', id, $1, $2, 'write', 'x', '{growth/retention}' FROM brains WHERE slug = 'contract'`,
+      [w.now, eric.id],
+    )
     const answers: Record<string, Json> = {
       'GET /v1/me': (await w.call(eric.key, 'GET', '/v1/me')).body,
       'POST /v1/brains': brain.body,
@@ -832,6 +841,8 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'GET /v1/brains/{slug}/overview': (await w.call(eric.key, 'GET', '/v1/brains/contract/overview')).body,
       'GET /v1/brains/{slug}/charts': (await w.call(eric.key, 'GET', '/v1/brains/contract/charts')).body,
       'GET /v1/brains/{slug}/pulse': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse')).body,
+      'GET /v1/brains/{slug}/pulse/areas': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse/areas'))
+        .body,
       'POST /v1/brains/{slug}/sessions': session.body,
       'POST /v1/brains/{slug}/entries': saved.body,
       'GET /v1/entries/{id}': (await w.call(eric.key, 'GET', `/v1/entries/${entryId}`)).body,

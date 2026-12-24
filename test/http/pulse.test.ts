@@ -32,27 +32,37 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     }
     return Object.fromEntries([...out].sort())
   }
-  const look = (o: {
+  // A look as the server keeps it: its line in the trail and its event, with the program that made it (domain/trail.ts).
+  const look = async (o: {
     who: string
     at: string
     kind?: string
     ids?: string[]
     credential?: string
     in?: string
-  }) =>
-    w.db.query(
+  }) => {
+    const search = o.kind === 'search'
+    const ids = o.ids ?? []
+    const args = [o.in ?? brain, o.at, o.who, o.credential ?? null, o.kind ?? 'read']
+    const credential = 'coalesce($4, (SELECT id FROM credentials WHERE account_id = $3 ORDER BY id LIMIT 1))'
+    await w.db.query(
       `INSERT INTO trail (brain_id, at, account_id, credential_id, kind, query, result_ids)
-       VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM credentials WHERE account_id = $3 ORDER BY id LIMIT 1)), $5, $6, $7)`,
+       VALUES ($1, $2, $3, ${credential}, $5, $6, $7)`,
+      [...args, search ? 'secret-words' : null, ids],
+    )
+    if (o.kind === 'context') return
+    await w.db.query(
+      `INSERT INTO events (brain_id, at, account_id, credential_id, kind, query, target_id, label, client)
+       SELECT $1, $2, $3, c.id, $5, $6, $7, coalesce($8, (SELECT address FROM pages WHERE id = $7)), coalesce(c.agent, c.name)
+         FROM credentials c WHERE c.id = ${credential}`,
       [
-        o.in ?? brain,
-        o.at,
-        o.who,
-        o.credential ?? null,
-        o.kind ?? 'read',
-        o.kind === 'search' ? 'secret-words' : null,
-        o.ids ?? [],
+        ...args,
+        search ? 'secret-words' : null,
+        search ? null : (ids[0] ?? null),
+        !search && ids.length > 1 ? `${ids.length} pages` : null,
       ],
     )
+  }
   const key = async (
     id: string,
     account: string,
@@ -101,13 +111,12 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
       `INSERT INTO events (brain_id, at, kind, account_id, credential_id, target_id, label, client) VALUES
          ($1, $2, 'entry.saved', $4, 'claude', 'ent_1', 'x', 'claude-code'),
          ($1, $3, 'entry.revised', $5, 'codex1', 'ent_1', 'x', 'codex'),
-         ($1, $3, 'read', $5, 'codex1', 'p1', 'law', 'codex'),
          ($1, $3, 'session.opened', $5, 'codex1', 'ses_1', 'x', 'codex')`,
       [brain, at('09:00:00'), at('10:05:00'), ana.id, eric.id],
     )
     await w.db.query(
       `INSERT INTO wiki_log (id, brain_id, at, actor_id, credential_id, kind, summary, pages) VALUES
-         ('l1', $1, $2, $3, 'codex1', 'write', 'x', '{p1,p2}'), ('l2', $1, $2, $3, 'codex1', 'write', 'x', '{p1,p3}'),
+         ('l1', $1, $2, $3, 'codex1', 'write', 'x', '{law,law/one}'), ('l2', $1, $2, $3, 'codex1', 'write', 'x', '{law,people/ana}'),
          ('l3', $1, $2, $3, 'codex1', 'write', 'x', '{}')`,
       [brain, at('09:10:00'), eric.id],
     )
@@ -177,7 +186,7 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
       day.cells.map((c) => c[0]),
       [10, 14],
     )
-    await w.db.query("DELETE FROM trail WHERE at < '2026-10-26'")
+    await w.db.query("DELETE FROM events WHERE at < '2026-10-26'")
   })
 
   it('C2: a contributor gets nothing of what others searched or read: no number, no name, no area, no last time', async () => {
@@ -207,7 +216,7 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     await look({ who: eric.id, credential: 'codex1', at: at('10:06:50'), ids: ['p1', 'p3'] })
     assert.equal(JSON.stringify(await get(ana.key)), was)
     assert.ok((await get(eric.key)).who.some((a) => a.name === 'Cleo'))
-    await w.db.query("DELETE FROM trail WHERE at >= '2026-10-29T10:06:00Z'")
+    await w.db.query("DELETE FROM events WHERE at >= '2026-10-29T10:06:00Z'")
   })
 
   it("C2: a reader too; and an agent's short key gets only what it did itself, not what its service did", async () => {
@@ -237,7 +246,128 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     assert.deepEqual(looks(await get(one.secret)), [['Factory (one) > law: reads', 1]])
     assert.deepEqual(looks(await get(two.secret)), [['Factory (two) > people: reads', 1]])
     assert.equal(looks(await get(factory.key)).length, 2, 'a service sees what its own keys did')
-    await w.db.query('DELETE FROM trail WHERE account_id = $1', [factory.id])
+    await w.db.query('DELETE FROM events WHERE account_id = $1', [factory.id])
+  })
+
+  // Through the door, as a person does it: what is asked with a key changes what the key says of its program.
+  it('C2: using a key later, with another program, tells a contributor nothing and rewrites nothing', async () => {
+    const boss = await w.person('Boss')
+    await w.call(boss.key, 'POST', '/v1/brains', { slug: 'door' })
+    const mate = await w.person('Mate')
+    await w.member('door', mate.id, 'contributor')
+    const ask = async (program: string, method: string, path: string, body?: unknown) => {
+      const r = await fetch(`${w.base}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${boss.key}`,
+          'user-agent': program,
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      })
+      const text = await r.text()
+      assert.ok(r.ok, `${path}: ${text}`)
+      return JSON.parse(text)
+    }
+    const seen = async (who: string) =>
+      (await w.call(who, 'GET', '/v1/brains/door/pulse')).body as unknown as Pulse
+    const before = w.now
+    const key = String((await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [boss.id]))?.id)
+    const granted = await w.callWeb(await w.web(boss.id), 'PUT', `/v1/brains/door/wiki/writers/${key}`)
+    assert.equal(granted.status, 200, granted.text)
+    const saved = await ask('writer/1.0', 'POST', '/v1/brains/door/entries', {
+      type: 'fact',
+      title: 'One',
+      content: 'Something said.',
+    })
+    await ask('writer/1.0', 'POST', '/v1/brains/door/wiki/write', {
+      title: 'A first page',
+      reason: 'A page to have.',
+      ops: [
+        {
+          op: 'create',
+          address: 'plans',
+          type: 'topic',
+          title: 'Plans',
+          summary: 'A page.',
+          body: 'About plans.',
+          sources: [{ entryId: saved.receipt.entryId }],
+          reason: 'From the journal.',
+        },
+      ],
+    })
+    const was = JSON.stringify(await seen(mate.key))
+    assert.match(was, /writer/)
+    // Past the minute in which a key keeps its last program (auth/principal.ts).
+    w.advance(120_000)
+    await ask('snooper/9.9', 'GET', '/v1/search?q=said&brains=door')
+    await ask('snooper/9.9', 'GET', '/v1/brains/door/pages/plans')
+    assert.match(
+      String((await w.db.one('SELECT last_client FROM credentials WHERE id = $1', [key]))?.last_client),
+      /snooper/,
+    )
+    w.now = before
+    const now = await seen(mate.key)
+    assert.equal(JSON.stringify(now), was)
+    // To a curator: each thing with the program that did it, as the list says.
+    w.advance(120_000)
+    const f = flows(await seen(boss.key))
+    assert.deepEqual(Object.keys(f), [
+      'Boss (snooper/9.9) > plans: reads',
+      'Boss (snooper/9.9) > several: searches',
+      'Boss (writer/1.0) > journal: writes',
+      'Boss (writer/1.0) > plans: wiki',
+    ])
+    // A change whose event cannot be told says the key, not a program.
+    await w.db.query("UPDATE events SET label = 'other' WHERE kind = 'wiki.changed'")
+    assert.ok('Boss (test) > plans: wiki' in flows(await seen(mate.key)))
+    w.now = before
+  })
+
+  it('an area out of the busiest is there when asked for, and all of them can be looked for', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'laws' })
+    const laws = String((await w.db.one("SELECT id FROM brains WHERE slug = 'laws'"))?.id)
+    await w.member('laws', ana.id, 'contributor')
+    await w.db.query('DELETE FROM events WHERE brain_id = $1', [laws])
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+       SELECT 'n' || i, $1, 'law-' || i, 'topic', CASE WHEN i = 150 THEN 'Llei de l''habitatge digne i accessió' ELSE 'L' || i END,
+              'current', now(), now() FROM generate_series(1, 150) i`,
+      [laws],
+    )
+    for (let i = 1; i <= 150; i++)
+      await look({ in: laws, who: eric.id, credential: 'codex1', at: at('09:00:00'), ids: [`n${i}`] })
+    const law = 'law-150'
+    const p = async (q = '') =>
+      (await w.call(eric.key, 'GET', `/v1/brains/laws/pulse${q}`)).body as unknown as Pulse
+    // The first 40 by name when all are as busy: this one is not.
+    const busiest = (await p()).where.filter((a) => a.kind === 'area').map((a) => String(a.area))
+    const out = Array.from({ length: 150 }, (_, i) => `law-${i + 1}`).find(
+      (a) => !busiest.includes(a),
+    ) as string
+    const asked = await p(`?area=${out}`)
+    assert.ok(asked.where.some((a) => a.area === out))
+    assert.equal(asked.where.find((a) => a.kind === 'rest')?.areas, 109)
+    assert.equal(total(asked), 150)
+    assert.equal((await p('?area=nowhere')).where.length, 41)
+    type Areas = { total: number; items: { area: string; title: string | null; times: number }[] }
+    const find = async (who: string, q = '') => {
+      const r = await w.call(who, 'GET', `/v1/brains/laws/pulse/areas${q}`)
+      assert.equal(r.status, 200, r.text)
+      return r.body as unknown as Areas
+    }
+    const every = await find(eric.key)
+    assert.deepEqual([every.total, every.items.length], [150, 100])
+    // By its title, whatever its accents and capitals, or by its address; and only in the stretch asked for.
+    assert.deepEqual(await find(eric.key, '?q=ACCESSIO'), {
+      total: 1,
+      items: [{ area: law, title: "Llei de l'habitatge digne i accessió", times: 1 }],
+    })
+    assert.equal((await find(eric.key, '?q=law-150')).total, 1)
+    assert.equal((await find(eric.key, `?since=${at('06:00:00')}&until=${at('07:00:00')}`)).total, 0)
+    // Pack rule 7: where others read is not told, not even as «nothing found».
+    assert.deepEqual(await find(ana.key), { total: 0, items: [] })
+    assert.deepEqual((await w.call(ana.key, 'GET', `/v1/brains/laws/pulse?area=${law}`)).body.where, [])
   })
 
   it('names go out clean: a secret pasted as a name is not said, two people of one name stay two', async () => {
@@ -250,7 +380,7 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     assert.ok(!JSON.stringify(p).includes(secret))
     assert.equal(p.who.filter((a) => a.name === 'Eric').length, 2)
     assert.equal(new Set(p.who.map((a) => a.id)).size, 3)
-    await w.db.query("DELETE FROM trail WHERE credential_id = 'leaky'")
+    await w.db.query("DELETE FROM events WHERE credential_id = 'leaky'")
   })
 
   it('keeps the busiest areas and people, and adds up the rest', async () => {
@@ -306,15 +436,14 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     )
     // One in four a search; one read in fifty, a copy of 200 pages.
     await w.db.query(
-      `INSERT INTO trail (brain_id, at, account_id, credential_id, kind, result_ids)
+      `INSERT INTO events (brain_id, at, account_id, credential_id, client, kind, target_id, label)
        SELECT $1, $2::timestamptz - (i * 3.7 || ' seconds')::interval, CASE WHEN i % 2 = 0 THEN $3 ELSE $4 END,
-              CASE WHEN i % 2 = 0 THEN 'codex1' ELSE 'claude' END, CASE WHEN i % 4 = 0 THEN 'search' ELSE 'read' END,
-              CASE WHEN i % 50 = 1 THEN (SELECT array_agg('h' || x) FROM generate_series(1, 200) x)
-                   ELSE ARRAY['h' || (1 + (i * 7919) % 2000)] END
+              CASE WHEN i % 2 = 0 THEN 'codex1' ELSE 'claude' END, 'codex', CASE WHEN i % 4 = 0 THEN 'search' ELSE 'read' END,
+              CASE WHEN i % 4 > 0 THEN 'h' || (1 + (i * 7919) % 2000) END, CASE WHEN i % 50 = 1 THEN '200 pages' END
          FROM generate_series(1, 23000) i`,
       [huge, at('10:06:00'), eric.id, ana.id],
     )
-    await w.db.query('ANALYZE pages, trail')
+    await w.db.query('ANALYZE pages, events')
     for (const [who, n] of [
       [eric.key, 23_000],
       [ana.key, 11_500],
@@ -338,6 +467,10 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
       `since=${at('10:00:00')}&until=${at('09:00:00')}`,
       'since=2026-10-27T10:00:00Z&until=2026-10-29T10:00:00Z',
       'since=2026-13-45T10:00:00Z',
+      // Days that are not: a clock would move them on in silence.
+      'since=2026-02-30T10:00:00Z',
+      'until=2026-02-29T10:00:00Z',
+      'since=2026-04-31T10:00:00%2B02:00',
     ])
       assert.equal((await w.call(eric.key, 'GET', `/v1/brains/pulse/pulse?${q}`)).status, 400, q)
     const out = await w.person('Out')

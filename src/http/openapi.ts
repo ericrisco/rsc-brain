@@ -1769,6 +1769,7 @@ const HAND: Record<string, Op> = {
     query: {
       since: 'Where it starts, an instant such as 2026-10-29T10:00:00Z (default: 24 hours before the end).',
       until: 'Where it ends (default: the end of the running quarter of an hour). 25 hours at most.',
+      area: 'An area that must be there by itself, however little was done in it.',
     },
     reply: obj({
       now: DATE,
@@ -1792,12 +1793,12 @@ const HAND: Record<string, Op> = {
           kind: s('who, or rest: the least busy, together.', { enum: ['who', 'rest'] }),
           id: nul(s('Account id.')),
           name: nul(s('Its name.')),
-          client: nul(s('The agent, app or key it used; "web" for this web.')),
+          client: nul(s('The agent, app or key that did it, as it was kept then; "web" for this web.')),
           service: b('A service account.'),
           lastAt: s('The last thing in this stretch.', { format: 'date-time' }),
           keys: n('How many are together here.'),
         }),
-        'Who did it, the busiest first (at most 40, and the rest).',
+        'Who did it, the busiest first (at most 100, and the rest).',
       ),
       where: list(
         obj({
@@ -1814,6 +1815,26 @@ const HAND: Record<string, Op> = {
       cells: list(
         list({ type: ['integer', 'string'] }),
         'One each: the quarter from "since", the position in "who", the position in "where", the kind (reads, searches, writes or wiki), how many times, and how many pages were read.',
+      ),
+    }),
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    summary:
+      'Every area of the wiki something was done in, the busiest first: to choose one the drawing of /pulse has no room for. Only a curator gets those of what others read.',
+    query: {
+      since: 'As in /pulse.',
+      until: 'As in /pulse.',
+      q: 'Only those whose title or address holds these words, whatever their accents and capitals.',
+    },
+    reply: obj({
+      total: n('How many there are.'),
+      items: list(
+        obj({
+          area: s('The first part of the address.'),
+          title: nul(s('The title of the page at that address.')),
+          times: n('How many things were done in it.'),
+        }),
+        'At most 100.',
       ),
     }),
   },

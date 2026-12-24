@@ -6,17 +6,17 @@
 // nothing behind: no number, no name, no place, no «last time».
 import { invalid } from '../core/errors.ts'
 import { redact } from '../privacy/redact.ts'
-import { CLIENT_SQL } from './clients.ts'
+import { FIXED_CLIENT_SQL } from './clients.ts'
 import { type Ctx, inBrain } from './context.ts'
 
 export const QUARTER_MS = 15 * 60_000
 // A day may have 25 hours: the one the clocks go back.
 export const PULSE_MAX_MS = 25 * 3_600_000
-export const PULSE_WHO = 40
+export const PULSE_WHO = 100
 export const PULSE_WHERE = 40
 export const RECENT_MINUTES = 5
-// A change to more pages than this is said to be in several areas without looking where each one is.
-const LOOKED_UP = 50
+// The areas one search of them brings at most.
+export const AREAS_FOUND = 100
 
 // The same names as the kinds of the feed (web/src/lib/activity.ts).
 export const PULSE_KINDS = ['reads', 'searches', 'writes', 'wiki'] as const
@@ -68,7 +68,10 @@ const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
 
 function instantOf(name: string, v: string | undefined): number | undefined {
   if (v === undefined) return undefined
-  const t = INSTANT.test(v) ? Date.parse(v) : Number.NaN
+  // A day the month does not have is refused: the parser would move it on to the next month.
+  const day = Date.UTC(Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1, Number(v.slice(8, 10)))
+  const t =
+    INSTANT.test(v) && new Date(day).getUTCDate() === Number(v.slice(8, 10)) ? Date.parse(v) : Number.NaN
   if (Number.isNaN(t))
     throw invalid(`"${name}" is not an instant.`, 'Send one such as 2026-10-29T10:00:00Z, or leave it out.')
   return t
@@ -91,59 +94,76 @@ function stretchOf(now: number, o: { since?: string; until?: string }): { since:
   return { since: new Date(since), until: new Date(until) }
 }
 
+// Whose looks the caller may know of: one rule, for every look that is counted, here only. Null: everybody's.
+const mineOf = (ctx: Ctx, own: boolean) =>
+  !own ? null : ctx.who.credential.kind === 'short' ? ctx.who.credential.id : ctx.who.accountId
+const seen = (ctx: Ctx, own: boolean, param: string) =>
+  own
+    ? `e.${ctx.who.credential.kind === 'short' ? 'credential_id' : 'account_id'} = ${param}`
+    : `${param}::text IS NULL`
+
+// Everything done in the stretch ($1 the brain, $2 to $3 its ends, $4 whose looks), each with its place and the program
+// that did it as it was kept then: never the one the key says now, which moves with every later use of it, looks included.
+// What was looked at and written comes from the events, so the drawing and the list are the same things. A change to the
+// wiki keeps no program: it takes the one of its own event, when every event it could be says the same.
+const didSql = (looks: string) => `did AS (
+        SELECT e.at, e.account_id, e.credential_id, e.client, true AS kept,
+               CASE e.kind WHEN 'read' THEN 'reads' WHEN 'search' THEN 'searches' ELSE 'writes' END AS kind,
+               CASE WHEN e.kind <> 'read' THEN 0
+                    WHEN e.target_id NOT LIKE 'ent\\_%' AND e.label ~ '^[0-9]{1,9} pages$'
+                      THEN split_part(e.label, ' ', 1)::int ELSE 1 END AS pages,
+               CASE WHEN e.kind = 'read' THEN e.target_id END AS target,
+               CASE WHEN e.kind LIKE 'entry.%' OR e.target_id LIKE 'ent\\_%' THEN 'journal'
+                    WHEN e.kind = 'search' OR e.label ~ '^[0-9]{1,9} pages$' THEN 'several' END AS place
+          FROM events e
+         WHERE e.brain_id = $1 AND e.at >= $2 AND e.at < $3
+           AND (e.kind LIKE 'entry.%' OR (e.kind IN ('read', 'search') AND ${looks}))
+        UNION ALL
+        SELECT l.at, l.actor_id, l.credential_id, w.client, w.client IS NOT NULL, 'wiki', 0, NULL,
+               coalesce((SELECT CASE WHEN count(DISTINCT split_part(x, '/', 1)) = 1
+                                     THEN 'area:' || min(split_part(x, '/', 1)) END FROM unnest(l.pages) x), 'several')
+          FROM wiki_log l LEFT JOIN LATERAL (
+                 SELECT CASE WHEN count(DISTINCT coalesce(e.client, '')) = 1 THEN min(e.client) END AS client
+                   FROM events e
+                  WHERE e.brain_id = $1 AND e.kind = 'wiki.changed' AND e.at >= l.at
+                    AND e.at < l.at + interval '1 minute' AND e.credential_id = l.credential_id
+                    AND e.account_id = l.actor_id AND e.target_id IS NOT DISTINCT FROM l.proposal_id
+                    AND e.label = left(l.summary, 200)) w ON true
+         WHERE l.brain_id = $1 AND l.at >= $2 AND l.at < $3),
+     placed AS (
+        SELECT d.*, coalesce(d.place, 'area:' || split_part(p.address, '/', 1), 'gone') AS put
+          FROM did d LEFT JOIN pages p ON p.id = d.target AND p.brain_id = $1 AND d.place IS NULL)`
+
 export async function brainPulse(
   ctx: Ctx,
   slug: string,
-  o: { since?: string; until?: string } = {},
+  // `area`: one that is there whatever its use, when something was done in it.
+  o: { since?: string; until?: string; area?: string } = {},
 ): Promise<Pulse> {
   const now = ctx.clock()
   const { since, until } = stretchOf(now.getTime(), o)
   const { brain, role } = await inBrain(ctx, { slug })
   const { db } = ctx
   const own = role !== 'curator'
-  const short = ctx.who.credential.kind === 'short'
-  // One rule for every look that is counted, here only.
-  const seen = (param: string) =>
-    own ? `t.${short ? 'credential_id' : 'account_id'} = ${param}` : `${param}::text IS NULL`
-  const mine = own ? (short ? ctx.who.credential.id : ctx.who.accountId) : null
+  const mine = mineOf(ctx, own)
 
   const rows = await db.query(
-    `WITH did AS (
-        SELECT t.at, t.account_id, t.credential_id, NULL::text AS client,
-               CASE t.kind WHEN 'read' THEN 'reads' ELSE 'searches' END AS kind,
-               CASE WHEN t.kind = 'read' THEN cardinality(t.result_ids) ELSE 0 END AS pages,
-               CASE WHEN t.kind = 'read' AND cardinality(t.result_ids) = 1 THEN t.result_ids[1] END AS target,
-               CASE WHEN t.kind = 'read' AND cardinality(t.result_ids) = 1 THEN NULL ELSE 'several' END AS place
-          FROM trail t
-         WHERE t.brain_id = $1 AND t.at >= $2 AND t.at < $3 AND t.kind IN ('read', 'search') AND ${seen('$4')}
-        UNION ALL
-        SELECT e.at, e.account_id, e.credential_id, e.client, 'writes', 0, NULL, 'journal'
-          FROM events e
-         WHERE e.brain_id = $1 AND e.at >= $2 AND e.at < $3 AND e.kind LIKE 'entry.%'
-        UNION ALL
-        SELECT l.at, l.actor_id, l.credential_id, NULL, 'wiki', 0, NULL,
-               coalesce(CASE WHEN cardinality(l.pages) <= ${LOOKED_UP} THEN
-                 (SELECT CASE WHEN count(DISTINCT split_part(p.address, '/', 1)) = 1
-                              THEN 'area:' || min(split_part(p.address, '/', 1)) END
-                    FROM pages p WHERE p.id = ANY(l.pages) AND p.brain_id = $1) END, 'several')
-          FROM wiki_log l
-         WHERE l.brain_id = $1 AND l.at >= $2 AND l.at < $3)
+    `WITH ${didSql(seen(ctx, own, '$4'))}
      SELECT floor(extract(epoch FROM d.at - $2) / ${QUARTER_MS / 1000})::int AS quarter,
-            d.account_id, a.name, a.kind = 'service' AS service, coalesce(${CLIENT_SQL}, d.client) AS client,
-            coalesce(d.place, CASE WHEN d.target LIKE 'ent\\_%' THEN 'journal'
-                                   ELSE coalesce('area:' || split_part(p.address, '/', 1), 'gone') END) AS place,
+            d.account_id, a.name, a.kind = 'service' AS service,
+            CASE WHEN d.kept THEN d.client ELSE ${FIXED_CLIENT_SQL} END AS client, d.put AS place,
             d.kind, count(*)::int AS times, sum(d.pages)::int AS pages, max(d.at) AS last_at,
             count(*) FILTER (WHERE d.at > $5::timestamptz - interval '${RECENT_MINUTES} minutes' AND d.at <= $5)::int
               AS recent
-       FROM did d LEFT JOIN accounts a ON a.id = d.account_id LEFT JOIN credentials c ON c.id = d.credential_id
-            LEFT JOIN oauth_grants g ON g.id = c.grant_id LEFT JOIN pages p ON p.id = d.target AND p.brain_id = $1
+       FROM placed d LEFT JOIN accounts a ON a.id = d.account_id LEFT JOIN credentials c ON c.id = d.credential_id
+            LEFT JOIN oauth_grants g ON g.id = c.grant_id
       GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 5, 6, 7`,
     [brain.id, since, until, mine, now],
   )
   const last = await db.one<{ at: Date | null }>(
     `SELECT greatest(
-        (SELECT t.at FROM trail t WHERE t.brain_id = $1 AND t.kind IN ('read', 'search') AND ${seen('$2')}
-          ORDER BY t.at DESC LIMIT 1),
+        (SELECT e.at FROM events e WHERE e.brain_id = $1 AND e.kind IN ('read', 'search') AND ${seen(ctx, own, '$2')}
+          ORDER BY e.at DESC LIMIT 1),
         (SELECT e.at FROM events e WHERE e.brain_id = $1 AND e.kind LIKE 'entry.%' ORDER BY e.at DESC LIMIT 1),
         (SELECT l.at FROM wiki_log l WHERE l.brain_id = $1 ORDER BY l.at DESC LIMIT 1)) AS at`,
     [brain.id, mine],
@@ -217,6 +237,7 @@ export async function brainPulse(
   const used = [...places].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
   const areas = used.filter(([k]) => k.startsWith('area:'))
   const kept = new Set(areas.slice(0, PULSE_WHERE).map(([k]) => k))
+  if (o.area && places.has(`area:${o.area}`)) kept.add(`area:${o.area}`)
   const shown = used.filter(([k]) => !k.startsWith('area:') || kept.has(k))
   const names = [...kept].map((k) => k.slice(5))
   const titles = new Map(
@@ -234,8 +255,8 @@ export async function brainPulse(
       : { kind: k as Place['kind'], area: null, title: null, areas: 0 },
   )
   const whereAt = new Map(shown.map(([k], i) => [k, i]))
-  if (areas.length > PULSE_WHERE)
-    where.push({ kind: 'rest', area: null, title: null, areas: areas.length - PULSE_WHERE })
+  if (areas.length > kept.size)
+    where.push({ kind: 'rest', area: null, title: null, areas: areas.length - kept.size })
 
   const cells = new Map<string, Cell>()
   for (const d of dids) {
@@ -259,4 +280,42 @@ export async function brainPulse(
     where,
     cells: [...cells.values()],
   }
+}
+
+export type FoundAreas = { total: number; items: { area: string; title: string | null; times: number }[] }
+
+const plain = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+// Every area something was done in, the busiest first, or the ones whose name or address holds the words: to choose one
+// that the drawing has no room for. Counted by the same rule as the drawing.
+export async function pulseAreas(
+  ctx: Ctx,
+  slug: string,
+  o: { since?: string; until?: string; q?: string } = {},
+): Promise<FoundAreas> {
+  const { since, until } = stretchOf(ctx.clock().getTime(), o)
+  const { brain, role } = await inBrain(ctx, { slug })
+  const own = role !== 'curator'
+  const rows = await ctx.db.query(
+    `WITH ${didSql(seen(ctx, own, '$4'))},
+     used AS (SELECT substr(put, 6) AS area, count(*)::int AS times FROM placed WHERE put LIKE 'area:%' GROUP BY 1)
+     SELECT u.area, u.times, p.title FROM used u
+       LEFT JOIN pages p ON p.brain_id = $1 AND p.address = u.area AND p.status <> 'retired'
+      ORDER BY u.times DESC, u.area`,
+    [brain.id, since, until, mineOf(ctx, own)],
+  )
+  const words = plain(o.q ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+  const found = rows
+    .map((r) => ({
+      area: String(r.area),
+      title: r.title == null ? null : String(r.title),
+      times: Number(r.times),
+    }))
+    .filter((a) => {
+      const said = plain(`${a.title ?? ''} ${a.area}`)
+      return words.every((x) => said.includes(x))
+    })
+  return { total: found.length, items: found.slice(0, AREAS_FOUND) }
 }

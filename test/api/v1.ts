@@ -46,6 +46,7 @@ export const V1 = [
   'GET /v1/brains/{slug}/memory/health',
   'GET /v1/brains/{slug}/charts',
   'GET /v1/brains/{slug}/pulse',
+  'GET /v1/brains/{slug}/pulse/areas',
   'GET /v1/brains/{slug}/overview',
   'GET /v1/brains/{slug}/neighbours',
   'GET /v1/brains/{slug}/pages/{address}',
