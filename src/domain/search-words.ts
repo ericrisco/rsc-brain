@@ -33,17 +33,22 @@ export type Chunk = {
   next: boolean // only a space between it and the one before
 }
 
-// Every word of a text, in order.
-export function chunks(text: string): Chunk[] {
-  const out: Chunk[] = []
-  let end = 0
-  // As a stored text is read (brain_same, migration 0043).
-  const t = text
+// A text as a stored one is read (brain_same, migration 0043). Of the accents one letter has, which are put in order when it
+// is normalised, only the first ones: a thousand on one letter, that nobody writes, would take a thousand times a thousand.
+export const readAs = (text: string): string =>
+  text
+    .replace(/([\p{M}\uFF9E\uFF9F]{8})[\p{M}\uFF9E\uFF9F]+/gu, '$1')
     .replace(/([0-9])\.(?=[ºª])/g, '$1')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/ŀ/gu, 'l·')
     .replace(/l·(?=l)/gu, 'l')
+
+// Every word of a text, in order.
+export function chunks(text: string): Chunk[] {
+  const out: Chunk[] = []
+  let end = 0
+  const t = readAs(text)
   for (const m of t.matchAll(/[\p{L}\p{M}\p{N}]+(?:[-/.:,_][\p{L}\p{M}\p{N}]+)*/gu)) {
     const parts = m[0].split(SIGNS)
     out.push({

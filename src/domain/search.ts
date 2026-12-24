@@ -16,7 +16,8 @@ import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
 import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
-import { MIN_SIMILARITY, meaningMatches } from './meaning.ts'
+import { MIN_SIMILARITY, meaningMatches, NOTHING_CLOSE } from './meaning.ts'
+import { piecesOf } from './pieces.ts'
 import {
   countedSql,
   ENOUGH,
@@ -36,7 +37,7 @@ import {
   type Table,
   textIndexOnly,
 } from './rarity.ts'
-import { kept, partsOf, plain, searchWords, withSigns, wordsOf } from './search-words.ts'
+import { kept, partsOf, plain, readAs, searchWords, withSigns, wordsOf } from './search-words.ts'
 import { pageOrigin, type Served, track } from './trail.ts'
 import { entryFactors, type Factors, most, pageFactors, SEEN, short, VALUED } from './value.ts'
 import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
@@ -191,6 +192,7 @@ export type Candidate = {
   depth: number // how many replacements away from something not superseded (0: not superseded)
   byWords: boolean // false: found by meaning only
   byMeaning: boolean
+  piece?: number // of a long text found by meaning, the piece that is closest (pieces.ts)
   score: number // 0 when nothing is scored: an empty search, or one by date
   factors: Factors | null
   // Left out by its state: what has to be asked for to see it.
@@ -274,8 +276,10 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
           .filter((c) => c.needs.length > 0)
   const ordered = candidates.sort(inOrder)
   const slice = ordered.slice(offset, offset + limit)
-  const items = await describe(ctx.db, ctx.clock(), slice, asked, found.empty || byDate)
-  const leftOut = missing.length > 0 ? await leftOutOf(ctx, missing, include, asked) : undefined
+  const words = [...query.anyWords, ...query.phrases.flatMap(wordsOf)]
+  const items = await describe(ctx.db, ctx.clock(), slice, asked, found.empty || byDate, words, query.phrases)
+  const leftOut =
+    missing.length > 0 ? await leftOutOf(ctx, missing, include, asked, words, query.phrases) : undefined
 
   const result: SearchResult = {
     items,
@@ -406,7 +410,7 @@ export async function ranked(
   const parts = partsOf(clean)
   const meaning =
     empty || byDate || query.phrases.length > 0 || clean.length === 0
-      ? { status: 'off' as const, entries: { ids: [], sims: [] }, pages: { ids: [], sims: [] } }
+      ? { status: 'off' as const, entries: NOTHING_CLOSE, pages: NOTHING_CLOSE }
       : await meaningMatches(
           ctx,
           targets.map((t) => t.id),
@@ -539,6 +543,10 @@ export async function ranked(
       .sort(inOrder)
       .slice(0, wantOf(k)),
   )
+  const closest = new Map(
+    [meaning.entries, meaning.pages].flatMap((m) => m.ids.map((id, i) => [id, m.pieces[i] ?? 0] as const)),
+  )
+  for (const c of [...firsts, ...out]) if (c.byMeaning) c.piece = closest.get(c.id) ?? 0
   return { candidates: firsts, out, asked, empty, meaning: meaning.status, enough }
 }
 
@@ -600,7 +608,14 @@ const product = (f: Factors) => (f.relevance ?? 1) * f.age * f.confidence * f.us
 
 // How many are left out, in which states, how to ask for them, and the best three, each with what replaced it while
 // that can be read.
-async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, asked: string | null) {
+async function leftOutOf(
+  ctx: Ctx,
+  missing: Candidate[],
+  include: Set<Include>,
+  asked: string | null,
+  words: string[],
+  phrases: string[],
+) {
   const states: LeftOut['states'] = {}
   const ask = new Set<Include>(include)
   for (const c of missing) {
@@ -608,7 +623,7 @@ async function leftOutOf(ctx: Ctx, missing: Candidate[], include: Set<Include>, 
     if (state) states[state] = (states[state] ?? 0) + 1
     for (const n of c.needs) ask.add(n)
   }
-  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), asked, false)
+  const best = await describe(ctx.db, ctx.clock(), missing.slice(0, 3), asked, false, words, phrases)
   // The end of the chain, what is in force now. When the end cannot be read, or there is none (a loop), nothing is named:
   // what is in between was replaced too.
   const last = (table: Table, address: string, inForce: string) =>
@@ -983,6 +998,12 @@ const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,
 // parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
 const APART = "E'\\uE000'"
+// The Catalan stems as PostgreSQL gives them to a text that is read as it is written: there «col·lecció» is «col.lec», and
+// «novel·la», «novel.»; here they are «collec» and «novel» (migration 0043).
+const CATALAN = (() => {
+  const q = "replace(w.q::text, '''~', '''')"
+  return `(${q}::tsquery || replace(${q}, 'll', 'l.l')::tsquery || replace(${q}, 'l''', 'l.''')::tsquery)`
+})()
 const headline = (text: string, tsq: string) => {
   const read = (as: string, q = 'w.q') => `ts_headline('${as}', w.t, ${q}, ${HEADLINE})`
   // One way of reading after another, and only until something is marked.
@@ -990,7 +1011,7 @@ const headline = (text: string, tsq: string) => {
               coalesce((SELECT h FROM (SELECT ${read('simple')} AS h
                                        UNION ALL SELECT ${read('spanish')}
                                        UNION ALL SELECT ${read('english')}
-                                       UNION ALL SELECT ${read('catalan', "replace(w.q::text, '''~', '''')::tsquery")}) v
+                                       UNION ALL SELECT ${read('catalan', CATALAN)}) v
                          WHERE position('«' IN h) > 0 LIMIT 1), ${read('simple')}),
               '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
             ' ' || ${APART}, ''), ${APART} || ' ', '')
@@ -1008,6 +1029,8 @@ async function describe(
   slice: Candidate[],
   asked: string | null, // what was searched for, as a query
   recent: boolean, // in the order of their dates
+  words: string[],
+  phrases: string[],
 ): Promise<Hit[]> {
   const entryIds = slice.filter((c) => c.kind === 'entry').map((c) => c.id)
   const pageIds = slice.filter((c) => c.kind === 'page').map((c) => c.id)
@@ -1024,7 +1047,7 @@ async function describe(
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
             ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
-            NULL::boolean AS unreviewed, NULL::boolean AS by_agent
+            NULL::boolean AS unreviewed, NULL::boolean AS by_agent, length(e.title) + length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
      SELECT 'page', p.id, p.address, p.type, p.title, b.slug, p.status,
@@ -1033,11 +1056,16 @@ async function describe(
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
                 : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
             },
-            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}
+            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}, length(p.title) + length(p.summary) + length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
     params,
   )
   const byKey = new Map(rows.map((x) => [`${x.kind}:${x.id}`, x]))
+  if (asked !== null && !recent)
+    for (const [key, snippet] of await deepSnippets(db, slice, byKey, asked, words, phrases)) {
+      const x = byKey.get(key)
+      if (x) x.snippet = snippet
+    }
   const out: Hit[] = []
   for (const c of slice) {
     const x = byKey.get(`${c.kind}:${c.id}`)
@@ -1068,6 +1096,234 @@ async function describe(
     }
     out.push(hit)
   }
+  return out
+}
+
+// How much a quoted phrase says of a piece, next to each word. How many words the database is asked about to choose the pieces
+// of one answer, and how much text it reads, at most, to find the phrases in it: reading costs as much as saving it did.
+const QUOTED = 100
+const ASKED_ABOUT = 1500
+const READ_AGAIN = 60_000
+// How much of a piece is looked at once it is normalised, when a character may become eighteen: one in Korean, whose
+// syllables become three letters, whole.
+const LOOKED_AT = 6000
+// How many milliseconds in a row the choice of what to show may take from the others the server attends to.
+const SLICE = 5
+
+// To call between one step and the next: by the time they take, and not by what was read, so whatever a text is made of the
+// others wait this long at most.
+function givingWay(): () => Promise<void> {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since < SLICE) return
+    await new Promise((ok) => setImmediate(ok))
+    since = performance.now()
+  }
+}
+
+// How much of what was asked each piece has, by its text and its number: the words, and above them the phrases. Only the
+// database knows all the forms of a word, but it is not given the pieces to read, which may be hundreds: it is given the
+// words in them that begin like those asked for, each one once, and says of which they are a form.
+async function saidIn(
+  db: Db,
+  texts: { key: string; pieces: { text: string }[] }[],
+  words: string[],
+  phrases: string[],
+): Promise<Map<string, number>> {
+  const has = new Map<string, number>()
+  const forms = await formsOf(db, words)
+  const asked = [...forms].flatMap(([w, f]) =>
+    f.any == null ? [] : [{ word: plain(readAs(w)), form: f.any }],
+  )
+  const begins = [...new Set(asked.map((x) => x.word.slice(0, x.word.length > 5 ? 3 : 2)))]
+  if (begins.length === 0) return has
+  // With their accents, which tell one word from another («té», «te»), each one after its letter.
+  const begun = begins.map((x) => [...x].map((c) => `${literal(c)}\\p{M}*`).join(''))
+  const any = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${begun.join('|')})[\\p{L}\\p{M}\\p{N}]*`, 'gu')
+  const withThem = asked.filter((x) => withSigns(x.word)).map((x) => ({ ...x, said: spaced(x.word) }))
+  const quoted = phrases.map((x) => ({
+    said: spaced(plain(readAs(x))),
+    words: wordsOf(x)
+      .filter((w) => forms.get(w)?.any != null)
+      .map((w) => plain(w)),
+  }))
+  type Said = { key: string; text: string; words: Set<string>; also: string[]; literal: number }
+  const read: Said[][] = []
+  // The words found, by how far they are from the nearest one asked for.
+  const found: string[][] = []
+  const seen = new Set<string>()
+  const pause = givingWay()
+  for (const t of texts) {
+    const pieces: Said[] = []
+    for (const [n, p] of t.pieces.entries()) {
+      await pause()
+      const text = readAs(p.text).normalize('NFKD').slice(0, LOOKED_AT)
+      const bare = withThem.length + quoted.length > 0 ? spaced(plain(text)) : ''
+      const words = new Set(text.match(any))
+      pieces.push({
+        key: `${t.key} ${n}`,
+        text: p.text,
+        words,
+        also: withThem.filter((x) => apartIn(bare, x.said)).map((x) => x.word),
+        literal: quoted.filter((q) => apartIn(bare, q.said)).length,
+      })
+      for (const x of words) {
+        if (seen.has(x) || x.length > 200) continue
+        await pause()
+        seen.add(x)
+        const bare = plain(x)
+        const far = asked.reduce((least, a) => Math.min(least, apart(bare, a.word)), bare.length + 1)
+        found[far] ??= []
+        found[far].push(x)
+      }
+    }
+    read.push(pieces)
+  }
+  // Those most like a word that was asked for first, should there be too many.
+  const some: string[] = []
+  for (const xs of found) {
+    if (some.length >= ASKED_ABOUT) break
+    some.push(...(xs ?? []).slice(0, ASKED_ABOUT - some.length))
+  }
+  // Of each word in the pieces, the ones asked for that it is a form of, and how like them it is, up to 1.
+  const formOf = new Map<string, [string, number][]>()
+  if (some.length > 0)
+    for (const r of await db.query<{ said: string; words: string[] }>(
+      `SELECT x.said, array_agg(q.word) AS words
+         FROM (SELECT w AS said, brain_tsv(w) AS v FROM unnest($1::text[]) w OFFSET 0) x
+         JOIN unnest($2::text[], $3::text[]) AS q(word, form) ON x.v @@ q.form::tsquery GROUP BY 1`,
+      [some.map((x) => x.normalize('NFC')), asked.map((x) => x.word), asked.map((x) => x.form)],
+    )) {
+      const said = r.said.normalize('NFKD')
+      formOf.set(
+        said,
+        r.words.map((w) => [w, 1 / (1 + apart(plain(said), w))]),
+      )
+    }
+  const doubts: { key: string; text: string; rank: number; n: number }[] = []
+  for (const pieces of read) {
+    const counts: { p: Said; n: number; may: number }[] = []
+    for (const p of pieces) {
+      await pause()
+      const there = new Map<string, number>(p.also.map((w) => [w, 1]))
+      for (const x of p.words)
+        for (const [w, like] of formOf.get(x) ?? []) there.set(w, Math.max(like, there.get(w) ?? 0))
+      // As many words, but more as they were asked: «mesa», and not «mes», which some reading takes for a form of it.
+      const n = there.size + [...there.values()].reduce((s, like) => s + like, 0) / 100
+      has.set(p.key, n + QUOTED * p.literal)
+      // A phrase may be there in other forms of its words, when all of them are: to know it, it has to be read.
+      const may = quoted.filter((q) => q.words.every((w) => there.has(w))).length
+      counts.push({ p, n, may })
+    }
+    const best = Math.max(0, ...pieces.map((p) => p.literal))
+    counts
+      .filter((x) => x.may > best)
+      .sort((x, y) => y.may - x.may || y.n - x.n)
+      .forEach(({ p, n }, rank) => {
+        doubts.push({ key: p.key, text: p.text, rank, n })
+      })
+  }
+  // The likeliest of each text, then the second of each, while there is room.
+  let room = READ_AGAIN
+  const again = doubts
+    .sort((x, y) => x.rank - y.rank)
+    .filter((x) => {
+      room -= x.text.length
+      return room >= 0
+    })
+  if (again.length === 0) return has
+  const rows = await db.query<{ key: string; n: number }>(
+    `WITH quoted AS MATERIALIZED (SELECT brain_phrase(f) AS q FROM unnest($3::text[]) f)
+     SELECT x.key, (SELECT count(*) FROM quoted WHERE x.said @@ quoted.q)::int AS n
+       FROM (SELECT key, brain_tsv(text) AS said FROM unnest($1::text[], $2::text[]) AS u(key, text) OFFSET 0) x`,
+    [again.map((x) => x.key), again.map((x) => x.text), phrases],
+  )
+  const without = new Map(again.map((x) => [x.key, x.n]))
+  for (const r of rows) has.set(r.key, (without.get(r.key) ?? 0) + QUOTED * r.n)
+  return has
+}
+
+const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const spaced = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+// Whether a text has this as it is, and not as a part of a longer word. Both with one space where there were some. Not with
+// an expression made of what is asked: on a text made for it, one may go back over it again and again.
+function apartIn(text: string, said: string): boolean {
+  if (said === '') return false
+  const letter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c)
+  for (let at = text.indexOf(said); at !== -1; at = text.indexOf(said, at + said.length))
+    if (!letter(text[at - 1]) && !letter(text[at + said.length])) return true
+  return false
+}
+
+// How many letters two words do not share, from where they part.
+function apart(a: string, b: string): number {
+  let same = 0
+  while (same < a.length && a[same] === b[same]) same++
+  return a.length + b.length - 2 * same
+}
+
+// Of a long text, what is shown is the piece that says why it is there, and not how it begins (CA-D11): the one with most of
+// the words, after its title and its summary, which may be what has them; and, when it is there only for its meaning, the
+// closest one. The first of them, when several do.
+async function deepSnippets(
+  db: Db,
+  slice: Candidate[],
+  rows: Map<string, Row>,
+  asked: string,
+  words: string[],
+  phrases: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const deep = slice.filter((c) =>
+    c.byWords ? Number(rows.get(`${c.kind}:${c.id}`)?.size) > SNIPPET_WINDOW : (c.piece ?? 0) > 0,
+  )
+  if (deep.length === 0) return out
+  const idsOf = (kind: Candidate['kind']) => deep.filter((c) => c.kind === kind).map((c) => c.id)
+  const texts = await db.query<{ key: string; title: string; summary: string; body: string }>(
+    `SELECT 'entry:' || id AS key, title, '' AS summary, content AS body FROM entries WHERE id = ANY($1::text[])
+     UNION ALL SELECT 'page:' || id, title, summary, body FROM pages WHERE id = ANY($2::text[])`,
+    [idsOf('entry'), idsOf('page')],
+  )
+  const pause = givingWay()
+  const cutUp: ((typeof texts)[number] & { pieces: ReturnType<typeof piecesOf> })[] = []
+  for (const t of texts) {
+    await pause()
+    cutUp.push({ ...t, pieces: piecesOf(t.body) })
+  }
+  const has = deep.some((c) => c.byWords)
+    ? await saidIn(
+        db,
+        cutUp.filter((t) => deep.some((c) => c.byWords && `${c.kind}:${c.id}` === t.key)),
+        words,
+        phrases,
+      )
+    : new Map<string, number>()
+  const said: { key: string; text: string }[] = []
+  for (const t of cutUp) {
+    const c = deep.find((x) => `${x.kind}:${x.id}` === t.key)
+    // The closest one, unless another has more of the words.
+    let at = Math.min(c?.piece ?? 0, t.pieces.length - 1)
+    if (c?.byWords) {
+      // How the words are written says less than what is close in meaning.
+      const of = (n: number) => {
+        const x = has.get(`${t.key} ${n}`) ?? 0
+        return c.byMeaning ? Math.floor(x) : x
+      }
+      for (const n of t.pieces.keys()) if (of(n) > of(at)) at = n
+    }
+    const best = t.pieces[at]
+    if (best)
+      said.push({
+        key: t.key,
+        text: [t.title, ...(c?.byWords && t.summary ? [t.summary] : []), best.text].join(' — '),
+      })
+  }
+  const found = await db.query<{ key: string; snippet: string }>(
+    `SELECT x.key, ${headline('x.text', '$3::tsquery')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
+    [said.map((x) => x.key), said.map((x) => x.text), asked],
+  )
+  for (const x of found) out.set(x.key, x.snippet)
   return out
 }
 

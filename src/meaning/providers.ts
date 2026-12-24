@@ -24,6 +24,15 @@ export function normalise(v: number[]): number[] {
   return n > 0 ? v.map((x) => x / n) : v
 }
 
+// What the provider answered when it was not vectors: its status says whether it was the text (meaning.ts).
+export class ProviderError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super(`The meaning provider answered ${status}.`)
+    this.status = status
+  }
+}
+
 async function post(url: string, body: unknown, headers: Record<string, string>, signal: AbortSignal) {
   const res = await fetch(url, {
     method: 'POST',
@@ -31,7 +40,7 @@ async function post(url: string, body: unknown, headers: Record<string, string>,
     body: JSON.stringify(body),
     signal,
   })
-  if (!res.ok) throw new Error(`The meaning provider answered ${res.status}.`)
+  if (!res.ok) throw new ProviderError(res.status)
   return (await res.json()) as Record<string, unknown>
 }
 

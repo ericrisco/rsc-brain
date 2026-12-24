@@ -42,8 +42,8 @@ const MISSES = 20
 
 // The answer has the text and, item by item, what is in it: with many short ones the second takes more than the first, and
 // an answer over the limit comes without either. Counted as an agent's tool gives it, a text inside a text, with room for
-// the rest of the answer.
-const REPLY = MAX_REPLY_CHARS - 16_000
+// the closing note and the counts.
+const REPLY = MAX_REPLY_CHARS - 8_000
 const inReply = (x: unknown) => JSON.stringify(JSON.stringify(x)).length
 
 export const CONTEXT = { default: 32_000, min: 4_000, max: 128_000 }
@@ -415,7 +415,7 @@ export async function startContext(
   const pieces: Piece[] = []
   const head = HEADER + purpose + usage + cleaning + cutNote
   let used = head.length
-  let reply = inReply(head)
+  let reply = inReply(head) + inReply(cleanup ?? '')
   const seen = new Set<string>()
   const missed = new Map<string, string>() // an item that did not fit, and the first part it was due in
   let mapLeft = 0
@@ -424,6 +424,12 @@ export async function startContext(
   // It goes in by whole lines, so one more is kept: with less it could end just below its part.
   const longest = mapLines.reduce((n, l) => Math.max(n, l.length + 1), 0)
   const kept = Math.min(Math.floor(max * MAP_PART) + longest, mapTakes)
+  let keptReply = 0
+  for (let i = 0, room = kept; i < mapLines.length && room > 0; i++) {
+    const line = mapLines[i] as string
+    room -= line.length + 1
+    keptReply += inReply(line)
+  }
   for (const s of sections) {
     const until = s.name === 'pinned' ? used + max * PINNED_PART : max
     let title = `\n\n## ${s.title ?? `${s.name[0]?.toUpperCase()}${s.name.slice(1)}`}`
@@ -437,6 +443,8 @@ export async function startContext(
         let body = ''
         for (const line of it.lines) {
           if (used + open.length + body.length + line.length + 1 + close.length + reserve > max) break
+          if (reply + inReply(line) > REPLY) break
+          reply += inReply(line)
           body += `${line}\n`
           n++
         }
@@ -456,8 +464,7 @@ export async function startContext(
       const text = `${title}\n${it.block}`
       const item = it.about ? { section: s.name, ...it.about, ...s.why(it.id) } : undefined
       const more = it.size === undefined ? inReply(text) + inReply(item ?? '') : 0
-      // What is left of the room is taken in the end, by the others or by the map.
-      if (it.size !== undefined || text.length > left || reply + more + max - used - text.length > REPLY) {
+      if (it.size !== undefined || text.length > left || reply + more + keptReply > REPLY) {
         if (!missed.has(it.id)) missed.set(it.id, s.name)
         continue
       }

@@ -4,6 +4,23 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.15.0
+
+What is said deep in a long text is found.
+
+- **With search by meaning on, long texts are read by pieces.** Until now a text had one meaning for all of it, and only of its
+  first 8 000 characters: what came later was not found by its meaning. Now it is cut where its headings or its paragraphs end,
+  and each piece has its own. The text still takes one place among the results.
+- **What a result shows is the part that matches**, also far into a long page, by words too. Before, past the first 8 000
+  characters it showed how the page begins. Of a quoted phrase, the part that says it as it was asked.
+- After the update the long texts there are get prepared again in the background, and their text is sent again to the provider you
+  accepted, now whole. Meanwhile they are found as before. Nothing is sent if search by meaning is off.
+- What the provider refuses of a long text no longer keeps the rest of it out, and a text somebody keeps changing no longer
+  keeps the others waiting to be prepared.
+- A start context of the largest size is always whole. With many page titles full of quotes, what an agent's tool gave could be
+  cut; and asking for more room could give less.
+- After a password or a key taken out of a text, the next word is no longer lost from a search by meaning.
+
 ## v0.14.6
 
 - **A new way in.** The form is at the right, and at the left a living brain in three dimensions: areas light up, and their
