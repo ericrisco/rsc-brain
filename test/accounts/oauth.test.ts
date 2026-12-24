@@ -767,11 +767,53 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
       assert.match(String(page.headers.get('content-security-policy')), /font-src 'self'/)
       const html = page.text
       assert.match(html, /<title>[^<]* · Lumen &lt;Studio&gt;<\/title>/)
-      assert.match(html, /<p class="muted foot">Lumen &lt;Studio&gt;<\/p>/)
+      assert.match(html, /<p class="name">Lumen &lt;Studio&gt;<\/p>/)
       assert.match(html, /url\("\/fonts\/ibm-plex-sans-latin1-400\.woff2"\)/)
     } finally {
       await w.db.query("UPDATE installation SET name = '' WHERE id = 1")
     }
+  })
+
+  it('the consent offers Deny, and choosing it tells the app so and gives it nothing', async () => {
+    const redirect = 'http://127.0.0.1:43129/cb'
+    const client = String((await register(redirect)).body.client_id)
+    const session = await w.web(eric.id)
+    const q = authzQuery(client, redirect, s256('d'.repeat(43)))
+    const page = await get(`/oauth/authorize?${q}`, `rscb_session=${session}`)
+    // The button of the page itself, live and in the words of the page: what it sends is what is sent here.
+    const deny = [...page.text.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].find((m) => m[2] === 'Deny')
+    assert.ok(deny, 'a Deny button on the page')
+    assert.doesNotMatch(deny[1] as string, /disabled|hidden|style=/)
+    const [, name = '', value = ''] = /name="([^"]+)" value="([^"]+)"/.exec(deny[1] as string) ?? []
+    const given = async () =>
+      Number(
+        (
+          await w.db.one<{ n: string }>(
+            'SELECT (SELECT count(*) FROM oauth_codes) + (SELECT count(*) FROM oauth_grants) AS n',
+          )
+        )?.n,
+      )
+    const before = await given()
+    const alphaId = String((await w.db.one("SELECT id FROM brains WHERE slug = 'alpha'"))?.id)
+    const done = await form(
+      '/oauth/authorize',
+      {
+        ...Object.fromEntries(new URLSearchParams(q)),
+        csrf: field(page.text, 'csrf'),
+        [name]: value,
+        // The rest of the form goes with it, ticked as it was.
+        perm: 'write',
+        [`brain_${alphaId}`]: 'on',
+      },
+      `rscb_session=${session}`,
+    )
+    assert.equal(done.status, 303, done.text)
+    const back = new URL(String(done.headers.get('location')))
+    assert.equal(back.origin + back.pathname, redirect)
+    assert.equal(back.searchParams.get('error'), 'access_denied')
+    assert.equal(back.searchParams.get('state'), 'st-123')
+    assert.equal(back.searchParams.has('code'), false)
+    assert.equal(await given(), before)
   })
 
   it('the consent cannot be made by another site: no form token, no approval; the page cannot be framed', async () => {

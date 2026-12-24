@@ -52,8 +52,8 @@ test('the last curator of a brain stays: the screen says why, and the server ref
   await signedInAdmin(page, baseURL as string)
   const slug = await newBrain(page, 'Settings last curator')
   const me = ((await (await page.request.get('/v1/me')).json()) as { account: { id: string } }).account.id
-  await page.goto(`/b/${slug}/settings`)
-  const eric = region(page, 'Members').getByRole('listitem').filter({ hasText: 'Eric' })
+  await page.goto(`/b/${slug}/members`)
+  const eric = region(page, 'Who is here').getByRole('listitem').filter({ hasText: 'Eric' })
   await expect(eric).toContainText('Only curator')
   await expect(eric.getByRole('combobox')).toBeDisabled()
   // What the screen does not offer, the server still refuses (the web only hides).
@@ -68,7 +68,7 @@ test('the last curator of a brain stays: the screen says why, and the server ref
   const leave = await page.request.delete(`/v1/brains/${slug}/members/${me}`, { headers: WEB })
   expect(leave.status()).toBe(409)
   await page.reload()
-  await expect(region(page, 'Members').getByRole('listitem').filter({ hasText: 'Eric' })).toContainText(
+  await expect(region(page, 'Who is here').getByRole('listitem').filter({ hasText: 'Eric' })).toContainText(
     'curator',
   )
 })

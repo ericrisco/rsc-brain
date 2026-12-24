@@ -1,16 +1,14 @@
 // A brain's settings (spec B6 «Settings de un cerebro», plan T046; PR25a). Who: its curators (and, for
-// deleting it, the administration). Jobs: say who is in the brain and with which role; link the
-// repositories agents find it by; write the compile guide and the usage note, or go back to the default;
-// leave it out of meaning search; set the health thresholds; archive it or bring it back. Done when: each
-// part says it is saved, in words. Risks: a brain left without a curator (refused by the server, and said
-// on the row before anyone tries); two curators saving at once (each part sends only the fields it
+// deleting it, the administration). Jobs: link the repositories agents find it by; write the compile guide
+// and the usage note, or go back to the default; leave it out of meaning search; set how long entries last and
+// the health thresholds; archive it or bring it back. Done when: each part says it is saved, in words. Risks: two curators saving at once (each part sends only the fields it
 // changed, each with the value it read: a field someone changed since is refused, the other's value is
 // shown and what was typed stays; other fields are never touched); archiving by mistake (asked first,
 // with what stops). Who may do what is the server's (B4); this screen only offers it to whoever may.
 //
-// Five tabs, one job each, each its own address: Members, Agents (what agents find and read: repositories,
-// guide, usage note, meaning search), Health, Import and export, Archive (archive, delete). On a phone each fits in
-// about two screens.
+// Five tabs, one job each, each its own address: Agents (what agents find and read: repositories, guide, usage
+// note, meaning search), Memory, Health, Import and export, Archive (archive, delete). On a phone each fits in about
+// two screens. Who is in the brain is not a setting: it has its own section (Members.tsx).
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
@@ -20,15 +18,14 @@ import { api } from '../api/index.ts'
 import { invalidate, resource } from '../api/resource.ts'
 import { ago } from '../lib/brains.ts'
 import { type ExportFormat, exportAsk, sizeLabel } from '../lib/exporting.ts'
-import { useOnChange } from '../lib/follow.ts'
 import { fileProblem, type ImportReport, importAsk, importDone, whyText } from '../lib/importing.ts'
 import { focusOnArrival } from '../lib/screen.ts'
 import {
   fieldDrafts,
+  lifetimeBack,
   lifetimeOf,
-  type MemberRow,
-  memberRows,
-  ROLES,
+  lifetimeOrder,
+  lifetimeShare,
   repoKey,
   type SettingsRead,
   settingsSave,
@@ -43,6 +40,7 @@ import { Button } from '../ui/Button.tsx'
 import { Dash } from '../ui/Dash.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 import { Field } from '../ui/Field.tsx'
+import { Icon, type IconName } from '../ui/icons.tsx'
 import { writeBlocked } from '../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { TextArea } from '../ui/TextArea.tsx'
@@ -52,18 +50,12 @@ import { curatorNames } from './journal/data.ts'
 const S = T.settings
 
 type Settings = SettingsRead
-type Member = { accountId: string; kind: string; name: string; email: string | null; role: string }
 type Repo = { repo: string; linkedAt: string }
 type BrainInfo = { slug: string; name: string; role: string; status: string }
-export type SettingsTab = 'members' | 'agents' | 'memory' | 'health' | 'import' | 'archive'
+export type SettingsTab = 'agents' | 'memory' | 'health' | 'import' | 'archive'
 
 const settingsResource = (slug: string) =>
   resource<Settings>(`brain:${slug}:settings`, () => api.call<Settings>('wikiSettings', { path: { slug } }))
-// The members with their emails (curators see them); the journal reads the same list for names.
-const membersResource = (slug: string) =>
-  resource<{ members: Member[] }>(`brain:${slug}:members`, () =>
-    api.call<{ members: Member[] }>('members', { path: { slug } }),
-  )
 const reposResource = (slug: string) =>
   resource<{ repos: Repo[] }>(`brain:${slug}:repos`, () =>
     api.call<{ repos: Repo[] }>('repos', { path: { slug } }),
@@ -121,315 +113,6 @@ function useSaid(): { said: string | null; focus: number; say: (t: string | null
       if (take && t) setFocus((n) => n + 1)
     },
   }
-}
-
-function MemberItem({
-  m,
-  brain,
-  onSaved,
-  onFailed,
-  failed,
-}: {
-  m: MemberRow
-  brain: BrainInfo
-  onSaved: (text: string, you: boolean) => Promise<void>
-  onFailed: (id: string, e: ApiError | null) => void
-  failed: ApiError | null
-}) {
-  const [pick, setPick] = useState(m.role)
-  const [busy, setBusy] = useState(false)
-  const [asking, setAsking] = useState(false)
-  const [selfDemote, setSelfDemote] = useState(false)
-  const { route } = useLocation()
-  // The choice follows the saved role when that role changes (a save, another curator's change read again).
-  useOnChange(m.role, () => setPick(m.role))
-  useEffect(() => {
-    if (asking) document.getElementById(`remove-yes-${m.accountId}`)?.focus()
-  }, [asking])
-  const reasonId = `only-curator-${m.accountId}`
-  const save = async () => {
-    setBusy(true)
-    onFailed(m.accountId, null)
-    try {
-      await api.call('setMemberRole', {
-        path: { slug: brain.slug, account: m.accountId },
-        body: { role: pick },
-      })
-      await onSaved(S.nowRole(m.name, pick), m.you)
-    } catch (e) {
-      onFailed(m.accountId, e as ApiError)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const remove = async () => {
-    setBusy(true)
-    onFailed(m.accountId, null)
-    try {
-      await api.call('removeMember', { path: { slug: brain.slug, account: m.accountId } })
-      setAsking(false)
-      if (m.you) {
-        invalidate('brains')
-        route('/', true)
-        return
-      }
-      await onSaved(S.removed(m.name, brain.name), false)
-    } catch (e) {
-      onFailed(m.accountId, e as ApiError)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const changed = pick !== m.role
-  return (
-    <li class="with-actions" data-member={m.accountId}>
-      <div>
-        <p class="list-title">
-          {m.name}
-          {m.you ? <span class="tag">{S.you}</span> : null}
-          {m.kind === 'service' ? <span class="tag">{S.service}</span> : null}
-          {m.lastCurator ? <span class="tag ok">{S.onlyCurator}</span> : null}
-        </p>
-        {m.email ? <p class="meta mono wrap">{m.email}</p> : null}
-        {m.lastCurator ? (
-          <p class="meta" id={reasonId}>
-            {S.onlyCuratorWhy}
-          </p>
-        ) : null}
-        {failed ? (
-          <p class="problem" role="alert">
-            {failed.message} {failed.howToProceed}
-          </p>
-        ) : null}
-      </div>
-      <div class="actions member-actions">
-        <select
-          id={`role-${m.accountId}`}
-          aria-label={S.roleOf(m.name)}
-          aria-describedby={m.lastCurator ? reasonId : undefined}
-          value={pick}
-          aria-disabled={m.lastCurator ? 'true' : undefined}
-          onChange={(e) => {
-            // Off but reachable (its reason is read with it): a change there goes back at once.
-            if (m.lastCurator) {
-              e.currentTarget.value = m.role
-              return
-            }
-            setPick(e.currentTarget.value)
-          }}
-        >
-          {m.roles.map((x) => (
-            <option key={x} value={x}>
-              {T.people.roles[x]}
-            </option>
-          ))}
-        </select>
-        {changed ? (
-          <Button
-            kind="primary"
-            pending={busy}
-            pendingLabel={S.saving}
-            blocked={blocked()}
-            aria-label={S.saveRoleOf(m.name)}
-            onClick={() => {
-              if (m.you && m.role === 'curator' && pick !== 'curator') setSelfDemote(true)
-              else void save()
-            }}
-          >
-            {S.saveRole}
-          </Button>
-        ) : null}
-        {m.lastCurator || asking || changed ? null : (
-          <Button
-            blocked={blocked()}
-            aria-label={m.you ? S.leave(brain.name) : S.remove(m.name)}
-            onClick={() => setAsking(true)}
-          >
-            {m.you ? S.leaveShort : S.removeShort}
-          </Button>
-        )}
-      </div>
-      {asking ? (
-        <div class="confirm">
-          <p>{m.you ? S.removeSelfLead(brain.name) : S.removeLead(m.name, brain.name)}</p>
-          <div class="actions">
-            <Button
-              id={`remove-yes-${m.accountId}`}
-              kind="primary"
-              pending={busy}
-              pendingLabel={T.states.pending}
-              blocked={blocked()}
-              onClick={() => void remove()}
-            >
-              {m.you ? S.leaveNow(brain.name) : S.removeFrom(m.name, brain.name)}
-            </Button>
-            <Button
-              kind="quiet"
-              onClick={() => {
-                setAsking(false)
-                document.getElementById(`role-${m.accountId}`)?.focus()
-              }}
-            >
-              {S.keep}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <Dialog open={selfDemote} title={S.demoteSelfTitle} onClose={() => setSelfDemote(false)}>
-        <p>{S.demoteSelfLead(brain.name, pick)}</p>
-        <div class="actions">
-          <Button
-            kind="danger"
-            onClick={() => {
-              setSelfDemote(false)
-              void save()
-            }}
-          >
-            {S.demoteSelfConfirm}
-          </Button>
-          <Button kind="quiet" onClick={() => setSelfDemote(false)}>
-            {S.keep}
-          </Button>
-        </div>
-      </Dialog>
-    </li>
-  )
-}
-
-function Members({ brain, me: myId }: { brain: BrainInfo; me: string }) {
-  const r = membersResource(brain.slug)
-  const said = useSaid()
-  const [failed, setFailed] = useState<{ id: string; error: ApiError } | null>(null)
-  const [who, setWho] = useState('')
-  const [role, setRole] = useState('contributor')
-  const [problem, setProblem] = useState<string | null>(null)
-  const [addError, setAddError] = useState<ApiError | null>(null)
-  const [adding, setAdding] = useState(false)
-  const rows = r.data.value ? memberRows(r.data.value.members, myId) : undefined
-
-  // Someone already in the list: the form says so and the keyboard goes to their role.
-  const already = (m: MemberRow) => {
-    setAddError(null)
-    setProblem(S.already(m.name, m.role))
-    requestAnimationFrame(() => document.getElementById(`role-${m.accountId}`)?.focus())
-  }
-  const add = async (e: Event) => {
-    e.preventDefault()
-    if (adding || !online.value) return
-    setAddError(null)
-    said.say(null)
-    const v = who.trim()
-    if (!v) {
-      setProblem(S.needWho)
-      document.getElementById('member-who')?.focus()
-      return
-    }
-    const known = rows?.find((m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase())
-    if (known) return already(known)
-    setProblem(null)
-    setAdding(true)
-    try {
-      const out = await api.call<{ member: { name: string; role: string } }>('addMember', {
-        path: { slug: brain.slug },
-        body: { account: v, role },
-      })
-      setWho('')
-      await r.reload()
-      said.say(S.added(out.member.name, out.member.role))
-    } catch (err) {
-      const a = err as ApiError
-      if (a.code === 'already_member') {
-        // Added meanwhile by someone else: the list is read again and the row named.
-        await r.reload()
-        const row = memberRows(r.data.value?.members ?? [], myId).find(
-          (m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase(),
-        )
-        if (row) already(row)
-        else setProblem(a.message)
-      } else setAddError(a)
-    } finally {
-      setAdding(false)
-    }
-  }
-
-  return (
-    <Part id="members" title={S.members} lead={S.membersLead}>
-      <Said text={said.said} id="members-said" focus={said.focus} />
-      {!rows ? (
-        r.error.value ? (
-          <ErrorState error={r.error.value} onRetry={() => void r.reload()} focus={false} />
-        ) : (
-          <Skeleton rows={2} />
-        )
-      ) : (
-        <ul class="list">
-          {rows.map((m) => (
-            <MemberItem
-              key={m.accountId}
-              m={m}
-              brain={brain}
-              failed={failed?.id === m.accountId ? failed.error : null}
-              onFailed={(id, e) => setFailed(e ? { id, error: e } : null)}
-              onSaved={async (text, you) => {
-                await r.reload()
-                said.say(text, true)
-                if (you) {
-                  // What I may do here changed: the brain is read again (a non-curator is shown why).
-                  invalidate(`brain:${brain.slug}:basic`)
-                  invalidate('brains')
-                }
-              }}
-            />
-          ))}
-        </ul>
-      )}
-      <form class="settings-form add-form" aria-label={S.add} onSubmit={add} noValidate>
-        <h3 class="part-title">{S.add}</h3>
-        <p class="muted small">{S.addLead}</p>
-        <FormAlert error={addError} />
-        <div class="add-member">
-          <Field
-            id="member-who"
-            label={S.who}
-            value={who}
-            problem={problem}
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck={false}
-            onValue={(v) => {
-              setWho(v)
-              if (problem) setProblem(null)
-            }}
-          />
-          <div class="field">
-            <label for="member-role">{S.newRole}</label>
-            <select
-              id="member-role"
-              value={role}
-              aria-describedby={role === 'curator' ? 'member-role-hint' : undefined}
-              onChange={(e) => setRole(e.currentTarget.value)}
-            >
-              {ROLES.map((x) => (
-                <option key={x} value={x}>
-                  {T.people.roles[x]}
-                </option>
-              ))}
-            </select>
-            {role === 'curator' ? (
-              <span class="hint" id="member-role-hint">
-                {S.curatorNotService}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div class="actions">
-          <Button type="submit" pending={adding} pendingLabel={S.adding} blocked={blocked()}>
-            {S.addButton}
-          </Button>
-        </div>
-      </form>
-    </Part>
-  )
 }
 
 function Repositories({ brain, archived }: { brain: BrainInfo; archived: boolean }) {
@@ -635,7 +318,13 @@ function usePart(slug: string) {
     set((prev) => (prev === old ? now : prev))
   }
 
-  return { r, base, pending, error, said, theirs, save, follow }
+  // Nothing of the last try is left to say: what was typed was discarded, or it is what the others saved.
+  const settle = () => {
+    setTheirs(null)
+    setError(null)
+  }
+
+  return { r, base, pending, error, said, theirs, save, follow, settle }
 }
 
 function Conflict({ children }: { children?: ComponentChildren }) {
@@ -967,27 +656,176 @@ const ENTRY_TYPE_ORDER = [
   'correction',
 ]
 
-// How long each type of entry lasts without use (spec learning-memory B2): a row per type, days or empty for never,
-// with the default beside it.
+// The sign of each type: the section's where it has one (decisions), its own otherwise.
+const ENTRY_TYPE_ICONS: Record<string, IconName> = {
+  step: 'step',
+  attempt: 'attempt',
+  summary: 'summary',
+  note: 'note',
+  learning: 'learning',
+  decision: 'decisions',
+  fact: 'fact',
+  preference: 'preference',
+  correction: 'correction',
+}
+
+// One type of entry: what it is, how long it lasts drawn as a bar, its days as a sentence and a switch for never. An
+// empty box and the switch on are the same thing. What is not saved yet is marked; the default shows only where it is
+// not the value, with the way back to it.
+function LifetimeRow({
+  type,
+  value,
+  saved,
+  standard,
+  problem,
+  onValue,
+}: {
+  type: string
+  value: string
+  saved: number | null
+  standard: number | null
+  problem: string | null
+  onValue: (v: string) => void
+}) {
+  // The days written in the box and left there, or there when «never» was switched on: what switching it off brings
+  // back. Never a number half deleted: typing again forgets it until the box is left.
+  const last = useRef<string | undefined>(undefined)
+  const keep = () => {
+    if (lifetimeOf(value)) last.current = value.trim()
+  }
+  const days = lifetimeOf(value)
+  const id = `lifetime-${type}`
+  const name = S.entryTypes[type] ?? type
+  const unsaved = days !== saved
+  const custom = days !== standard
+  const described = [
+    problem ? `${id}-problem` : '',
+    `${id}-says`,
+    unsaved ? `${id}-unsaved` : '',
+    custom ? `${id}-default` : '',
+  ]
+  return (
+    <li class="life">
+      <span class="life-sign">
+        <Icon name={ENTRY_TYPE_ICONS[type] ?? 'note'} size={20} />
+      </span>
+      <div class="life-what">
+        <p class="life-name">
+          <span>{S.entryTypeNames[type] ?? type}</span>
+          {unsaved ? (
+            <span class="tag warn" id={`${id}-unsaved`}>
+              {S.unsaved}
+            </span>
+          ) : null}
+        </p>
+        <p class="life-says" id={`${id}-says`}>
+          {S.entryTypeSays[type]}
+        </p>
+      </div>
+      <div class="life-bar" aria-hidden="true">
+        <span style={{ width: `${(lifetimeShare(days) * 100).toFixed(1)}%` }} />
+      </div>
+      <div class={days === null ? 'life-value forever' : 'life-value'}>
+        <input
+          type="text"
+          id={id}
+          inputMode="numeric"
+          autocomplete="off"
+          maxLength={6}
+          placeholder="–"
+          aria-label={S.lifetimeType(name)}
+          aria-invalid={problem ? 'true' : undefined}
+          aria-describedby={described.filter(Boolean).join(' ')}
+          value={value}
+          onInput={(e) => {
+            last.current = undefined
+            onValue(e.currentTarget.value)
+          }}
+          onBlur={keep}
+        />
+        <span class="life-unit" aria-hidden="true">
+          {S.lifetimeUnit(days ?? 0)}
+        </span>
+      </div>
+      <label class="life-never">
+        <input
+          type="checkbox"
+          // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says whether it is on; aria-checked on it is an error
+          role="switch"
+          class="switch"
+          aria-label={S.lifetimeNeverOf(name)}
+          checked={days === null}
+          onChange={(e) => {
+            if (e.currentTarget.checked) keep()
+            onValue(e.currentTarget.checked ? '' : lifetimeBack(last.current, saved, standard))
+          }}
+        />
+        <span>{S.lifetimeExpires}</span>
+      </label>
+      {custom ? (
+        <p class="life-default">
+          <span id={`${id}-default`}>{S.lifetimeDefault(standard)}</span>
+          <button
+            type="button"
+            class="linkish"
+            onClick={() => {
+              onValue(standard === null ? '' : String(standard))
+              document.getElementById(id)?.focus()
+            }}
+          >
+            {S.lifetimeBackTo(standard)}
+          </button>
+        </p>
+      ) : null}
+      {problem ? (
+        <p class="problem" id={`${id}-problem`}>
+          {problem}
+        </p>
+      ) : null}
+    </li>
+  )
+}
+
+const lifetimeText = (d: number | null | undefined) => (d == null ? '' : String(d))
+
+// How long each type of entry lasts without use (spec learning-memory B2, redesigned by rsc-brain-members-and-days): a
+// list from what lasts least to what lasts forever, as it was when the screen opened, so nothing moves while someone
+// writes. One Save for all, off until something changes, and Discard.
 function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
-  const { r, base, pending, error, said, theirs, save } = usePart(slug)
+  const { r, base, pending, error, said, theirs, save, follow, settle } = usePart(slug)
   const [v, setV] = useState<Record<string, string> | null>(null)
+  // The types written on since the last Save: its answer never replaces them, not even one put back as it was.
+  const since = useRef(new Set<string>())
+  // Goes up with each Discard: the rows start again, with no number remembered.
+  const [round, setRound] = useState(0)
+  const [order, setOrder] = useState(ENTRY_TYPE_ORDER)
   const [problems, setProblems] = useState<Record<string, string>>({})
+  const read = () =>
+    Object.fromEntries(ENTRY_TYPE_ORDER.map((t) => [t, lifetimeText(base?.entryLifetimes?.[t])]))
   useEffect(() => {
-    if (base?.entryLifetimes)
-      setV(
-        Object.fromEntries(
-          ENTRY_TYPE_ORDER.map((t) => [
-            t,
-            base.entryLifetimes?.[t] == null ? '' : String(base.entryLifetimes[t]),
-          ]),
-        ),
-      )
+    if (!base?.entryLifetimes) return
+    if (v === null) {
+      setV(read())
+      setOrder(lifetimeOrder(ENTRY_TYPE_ORDER, base.entryLifetimes))
+    } else
+      for (const t of ENTRY_TYPE_ORDER.filter((x) => !since.current.has(x)))
+        follow(
+          (x) => lifetimeText(x.entryLifetimes?.[t]),
+          (f) => setV((prev) => (prev ? { ...prev, [t]: f(prev[t] ?? '') } : prev)),
+        )
   }, [base])
+  const savedOf = (t: string) => base?.entryLifetimes?.[t] ?? null
+  const changed = v !== null && ENTRY_TYPE_ORDER.some((t) => lifetimeOf(v[t] ?? '') !== savedOf(t))
+  // Someone else saved meanwhile, and what is written here is what they saved: said, and no conflict is left.
+  useEffect(() => {
+    if (!theirs || v === null || changed) return
+    settle()
+    said.say(S.lifetimesTheirs)
+  }, [theirs, v, changed])
   if (base && !base.entryLifetimes) return null
   return (
     <Part id="lifetimes" title={S.lifetimes} lead={S.lifetimesLead}>
-      <PartBody r={r} rows={4} ready={base !== null && v !== null}>
+      <PartBody r={r} rows={9} ready={base !== null && v !== null}>
         {v ? (
           <form
             class="settings-form"
@@ -1002,57 +840,74 @@ function Lifetimes({ slug, archived }: { slug: string; archived: boolean }) {
                 else next[t] = d
               }
               setProblems(p)
-              const first = ENTRY_TYPE_ORDER.find((t) => p[t])
+              const first = order.find((t) => p[t])
               if (first) {
                 document.getElementById(`lifetime-${first}`)?.focus()
                 return
               }
+              since.current.clear()
               void save({ entryLifetimes: next })
             }}
           >
             {archived ? <p class="note">{S.archivedNote}</p> : null}
             <FormAlert error={error} />
-            {theirs?.entryLifetimes ? (
+            {changed && theirs?.entryLifetimes ? (
               <Conflict>
                 <ul class="theirs-values">
-                  {ENTRY_TYPE_ORDER.map((t) => (
+                  {order.map((t) => (
                     <li key={t}>
-                      {S.entryTypes[t] ?? t}: <strong>{theirs.entryLifetimes?.[t] ?? S.lifetimeNever}</strong>
+                      {S.entryTypeNames[t] ?? t}:{' '}
+                      <strong>{theirs.entryLifetimes?.[t] ?? S.lifetimeNever}</strong>
                     </li>
                   ))}
                 </ul>
               </Conflict>
             ) : null}
-            <p class="hint">{S.lifetimeHint}</p>
-            <div class="thresholds lifetimes">
-              {ENTRY_TYPE_ORDER.map((t) => (
-                <Field
-                  key={t}
-                  id={`lifetime-${t}`}
-                  label={S.lifetimeType(S.entryTypes[t] ?? t)}
-                  hint={S.lifetimeDefault(base?.entryLifetimesDefault?.[t] ?? null)}
-                  inputMode="numeric"
-                  placeholder={S.lifetimeNever}
+            <ul class="life-list">
+              {order.map((t) => (
+                <LifetimeRow
+                  key={`${t} ${round}`}
+                  type={t}
                   value={v[t] ?? ''}
-                  problem={problems[t] ?? null}
+                  saved={savedOf(t)}
+                  standard={base?.entryLifetimesDefault?.[t] ?? null}
+                  problem={problems[t] || null}
                   onValue={(x) => {
-                    setV({ ...v, [t]: x })
+                    since.current.add(t)
+                    setV((prev) => ({ ...prev, [t]: x }))
                     said.say(null)
                     if (problems[t]) setProblems({ ...problems, [t]: '' })
                   }}
                 />
               ))}
-            </div>
+            </ul>
             <Said text={said.said} id="lifetimes-said" focus={said.focus} />
             <div class="actions">
               <Button
                 type="submit"
+                kind="primary"
                 pending={pending}
                 pendingLabel={S.saving}
-                blocked={archived ? S.archivedNote : blocked()}
+                blocked={archived ? S.archivedNote : (blocked() ?? (changed ? null : S.lifetimesSame))}
               >
                 {S.save}
               </Button>
+              {changed ? (
+                <Button
+                  kind="quiet"
+                  blocked={pending ? T.states.writePending : null}
+                  onClick={() => {
+                    setV(read())
+                    setProblems({})
+                    setRound((n) => n + 1)
+                    since.current.clear()
+                    settle()
+                    said.say(S.discarded, true)
+                  }}
+                >
+                  {S.discard}
+                </Button>
+              ) : null}
             </div>
           </form>
         ) : null}
@@ -1628,7 +1483,6 @@ function TabFocus({ tab }: { tab: SettingsTab }) {
 }
 
 const TABS: Array<{ tab: SettingsTab; path: string; label: string }> = [
-  { tab: 'members', path: '', label: S.tabs.members },
   { tab: 'agents', path: '/agents', label: S.tabs.agents },
   { tab: 'memory', path: '/memory', label: S.tabs.memory },
   { tab: 'health', path: '/health', label: S.tabs.health },
@@ -1695,7 +1549,6 @@ export function BrainSettings({ slug, tab }: { slug: string; tab: SettingsTab })
       </nav>
       <TabFocus tab={tab} />
       <div class="settings-tab">
-        {tab === 'members' ? <Members brain={info} me={who.account.id} /> : null}
         {tab === 'agents' ? (
           <>
             <Repositories brain={info} archived={archived} />

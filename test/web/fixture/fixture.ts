@@ -26,6 +26,7 @@ import {
   underMaintenance,
   versionOf,
 } from './admin.ts'
+import { chartsOf } from './charts.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
 import * as J from './journal.ts'
@@ -1133,6 +1134,25 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             importable: !(life.imported || life.entries > 0 || b.stats.pages > 0 || b.stats.entries > 0),
           },
         },
+      }
+    },
+  },
+  'GET /v1/brains/{slug}/charts': {
+    screen: 'overview',
+    run: ({ s, who, params, query }) => {
+      const b = [...brainsOf(s, who), ...MANY].find((x) => x.slug === params.slug)
+      if (!b) return NO_BRAIN
+      const st = s.states.get('overview')
+      return {
+        status: 200,
+        body: chartsOf({
+          days: Number(query.get('days') ?? 7),
+          own: b.role !== 'curator',
+          pages: b.stats.pages,
+          entries: b.stats.entries,
+          // Asked for by nobody: a brain an importer filled, or the state that says so.
+          used: st !== 'empty' && b.stats.pages > 0,
+        }),
       }
     },
   },
@@ -3179,6 +3199,7 @@ const PRIVATE = new Set([
   'POST /v1/brains',
   'GET /v1/brains/{slug}',
   'GET /v1/brains/{slug}/overview',
+  'GET /v1/brains/{slug}/charts',
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',

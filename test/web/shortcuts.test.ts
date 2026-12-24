@@ -36,6 +36,15 @@ describe('keyboard shortcuts', () => {
     assert.match(String(people?.control), /People/)
   })
 
+  it('"g" then "m" goes to the members of the brain', () => {
+    const m = createKeymap(() => 0)
+    assert.equal(m.handle(key('g')), null)
+    assert.equal(m.handle(key('m')), 'go-members')
+    const members = SHORTCUTS.find((s) => s.id === 'go-members')
+    assert.equal(members?.inBrain, true)
+    assert.match(String(members?.control), /Members/)
+  })
+
   it('"g" then a letter goes to a section, within a second and a half', () => {
     let now = 0
     const m = createKeymap(() => now)
@@ -75,6 +84,7 @@ describe('keyboard shortcuts', () => {
       'go-home',
       'go-journal',
       'go-log',
+      'go-members',
       'go-overview',
       'go-people',
       'go-proposals',

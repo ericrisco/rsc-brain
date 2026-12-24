@@ -344,6 +344,8 @@ describe('the fixture API', () => {
     assert.equal(list.brains.find((b) => b.slug === 'growth')?.stats.pendingProposals, 3)
     const growth = await call('GET', '/v1/brains/growth/overview', { scenario: s.id, cookie })
     assert.equal((growth.body as { todaySessions: unknown[] }).todaySessions.length, 3)
+    const charts = await call('GET', '/v1/brains/growth/charts?days=30', { scenario: s.id, cookie })
+    assert.equal((charts.body as { points: unknown[] }).points.length, 30)
     const made = await call('POST', '/v1/brains', {
       scenario: s.id,
       cookie,

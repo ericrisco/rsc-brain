@@ -389,8 +389,9 @@ mean**, in the menu of your account, says what each word is, in one screen.
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
-- **Activity** is who did what in the brain. **Settings** (curators) holds the members and their roles, the
-  repositories linked to the brain, how agents write to the wiki, how long entries last, import and export,
+- **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
+  everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
+- **Settings** (curators) holds the repositories linked to the brain, what agents read first, how agents write to the wiki, how long entries last, import and export,
   and archive.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **People** and **Administration** are for those who invite and run the installation.
@@ -576,7 +577,8 @@ applied, with `undo`, the change in Review later), `held` (nothing applied: some
 Settings → Memory sets, per brain and per entry type, how many days an entry lasts without use: by default steps 7,
 attempts 14, summaries and notes 30, learnings 60; decisions, facts, preferences and corrections never expire. An
 entry past its days leaves search and the context agents get; it is not deleted, search can still ask for it, and a
-pinned entry or one a current page cites stays. Entries written before 0.8.0 count from the update.
+pinned entry or one a current page cites stays. The list goes from what lasts least to what never expires; what you
+changed says **Not saved** until you save or discard it, and a type away from its default offers the way back. Entries written before 0.8.0 count from the update.
 
 ### Memory use and evidence
 

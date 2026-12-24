@@ -84,7 +84,7 @@ test('CA19: a new brain shows three first steps; an agent writing marks steps 1 
   // With an entry, the brain is no longer empty: the third step says an import can no longer be taken.
   await expect(steps.nth(2)).toContainText('only into an empty brain')
   expect(page.url()).toBe(url)
-  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 entry')
+  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 journal entry')
   await expect(page.getByRole('region', { name: "Today's sessions" }).getByRole('listitem')).toHaveCount(1)
 })
 
@@ -156,7 +156,7 @@ test('L2: leaving a brain for home and coming back shows what the agent wrote me
   expect(saved.status()).toBe(201)
   await page.getByRole('link', { name: 'Revisit' }).click()
   await expect(steps.nth(0)).toContainText('Done', { timeout: 3_000 })
-  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 entry')
+  await expect(page.getByRole('region', { name: 'In numbers' })).toContainText('1 journal entry')
 })
 
 test('home: the card of the new brain carries its numbers and my role', async ({ page, baseURL }) => {

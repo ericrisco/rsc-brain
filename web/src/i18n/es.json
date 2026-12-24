@@ -435,7 +435,7 @@
     "Members": "Miembros",
     "People and service accounts in this brain. Readers read; contributors also write and propose; curators also approve and manage.": "Personas y cuentas de servicio de este cerebro. Los lectores leen; los colaboradores además escriben y proponen; los curadores además aprueban y gestionan.",
     "service account": "cuenta de servicio",
-    "Only curator": "Solo curador",
+    "Only curator": "Único curador",
     "A brain always keeps a curator. Make another member curator first.": "Un cerebro siempre tiene un curador. Haz curador antes a otro miembro.",
     "Save role": "Guardar rol",
     "Service accounts join as contributor or reader, never curator.": "Las cuentas de servicio se unen como colaborador o lector, nunca como curador.",
@@ -580,7 +580,7 @@
     "New service account": "Nueva cuenta de servicio",
     "What the program is, such as \"Nightly import\".": "Qué es el programa, por ejemplo «Importación nocturna».",
     "Brains it joins": "Cerebros a los que se une",
-    "As contributor (writes) or reader. You can change this later in each brain’s settings.": "Como colaborador (escribe) o lector. Puedes cambiarlo más tarde en los ajustes de cada cerebro.",
+    "As contributor (writes) or reader. A curator of each brain can change this later, in its Members section.": "Como colaborador (escribe) o lector. Un curador de cada cerebro puede cambiarlo más tarde, en su sección Miembros.",
     "Create service account": "Crear cuenta de servicio",
     "Give it a name of 1 to 80 characters.": "Dale un nombre de 1 a 80 caracteres.",
     "Shown only now: put it in the program’s secret settings. Nobody can see it again.": "Solo se muestra ahora: ponla en los ajustes secretos del programa. Nadie podrá volver a verla.",
@@ -1435,12 +1435,21 @@
     "Go home": "Ir al inicio",
     "Invalid Date": "Fecha no válida",
     "Invalid Date UTC": "Fecha no válida UTC",
+    "About this place": "Sobre este sitio",
+    "Everything your team and your agents know, in one brain.": "Todo lo que saben tu equipo y tus agentes, en un solo cerebro.",
+    "Stop the animation": "Parar la animación",
+    "Play the animation": "Poner en marcha la animación",
     "Language": "Idioma",
     "English": "Inglés",
     "Spanish": "Español",
     "by someone": "por alguien",
     "the web": "la web",
     "an API client": "un cliente de API",
+    "query of yours": "consulta tuya",
+    "queries of yours": "consultas tuyas",
+    "Your own keys asked this brain nothing in this period.": "Tus claves no han consultado este cerebro en este periodo.",
+    "Your own keys read no page in this period.": "Tus claves no han leído ninguna página en este periodo.",
+    "A key without a name": "Una clave sin nombre",
     "a browser": "un navegador",
     "the rsc-brain bridge": "el puente de rsc-brain",
     "All your brains, and the ones you join later": "Todos tus cerebros, incluidos aquellos a los que te unas más adelante",
@@ -1822,7 +1831,6 @@
     "How long entries last without use": "Cuánto duran las entradas sin uso",
     "After this many days an entry leaves search and the context agents get. It is not deleted: search can still ask for it. A pinned entry, or one a current page cites, stays.": "Pasados estos días, una entrada sale de la búsqueda y del contexto de los agentes. No se borra: la búsqueda aún puede pedirla. Una entrada fijada, o citada por una página vigente, se queda.",
     "never": "nunca",
-    "Whole days from 1 to 3650, or leave empty for never.": "Días enteros de 1 a 3650, o vacío para nunca.",
     "Write whole days from 1 to 3650, or leave it empty for never.": "Escribe días enteros de 1 a 3650, o déjalo vacío para nunca.",
     "Applied": "Aplicada",
     "Partly applied": "Aplicada en parte",
@@ -1886,7 +1894,32 @@
     "steps": "pasos",
     "summaries": "resúmenes",
     "notes": "notas",
-    "default: never": "por defecto: nunca",
+    "Default: never": "Por defecto: nunca",
+    "Back to never": "Volver a nunca",
+    "Never expires": "Nunca caduca",
+    "No changes to save.": "No hay cambios que guardar.",
+    "Someone else saved these same values: there is nothing left to save.": "Otra persona ha guardado estos mismos valores: no queda nada que guardar.",
+    "Discard": "Descartar",
+    "Changes discarded.": "Cambios descartados.",
+    "Steps": "Pasos",
+    "Attempts": "Intentos",
+    "Summaries": "Resúmenes",
+    "Notes": "Notas",
+    "Learnings": "Aprendizajes",
+    "Preferences": "Preferencias",
+    "Corrections": "Correcciones",
+    "What was decided, and why": "Lo que se decidió y por qué",
+    "What helps next time": "Lo que sirve para otra vez",
+    "What was tried, and how it went": "Lo que se probó y cómo salió",
+    "What a person put right": "Lo que corrigió una persona",
+    "How someone likes things done": "Cómo quiere alguien las cosas",
+    "What is known for certain": "Lo que se sabe seguro",
+    "What an agent does as it goes": "Lo que un agente va haciendo",
+    "How a session ended": "Cómo terminó una sesión",
+    "Anything else worth keeping": "Cualquier otro apunte",
+    "Who is here": "Quién está",
+    "Go to the members of this brain": "Ir a los miembros de este cerebro",
+    "\"Members\" in the side bar": "«Miembros» en la barra lateral",
     "applied": "aplicada",
     "partly applied": "aplicada en parte",
     "came back": "ha vuelto",
@@ -2104,6 +2137,53 @@
     "Run this once on the server, where the launcher is. From then on, an administrator updates from this page with a button.": "Ejecuta esto una vez en el servidor, donde está el lanzador. Desde entonces, quien administra actualiza desde esta página con un botón.",
     "On the server": "En el servidor",
     "It starts a container that controls Docker on that server. The command explains what that means and asks before it turns anything on.": "Arranca un contenedor que controla Docker en ese servidor. El comando explica qué significa y pregunta antes de encender nada.",
+    "Period": "Periodo",
+    "24 hours": "24 horas",
+    "7 days": "7 días",
+    "30 days": "30 días",
+    "90 days": "90 días",
+    "in the last 24 hours": "en las últimas 24 horas",
+    "in the last 7 days": "en los últimos 7 días",
+    "in the last 30 days": "en los últimos 30 días",
+    "in the last 90 days": "en los últimos 90 días",
+    "Read more": "Leer más",
+    "Read less": "Leer menos",
+    "queries": "consultas",
+    "changes to the wiki": "cambios en la wiki",
+    "links between pages": "enlaces entre páginas",
+    "journal entries": "entradas del diario",
+    "as before": "igual que antes",
+    "Use": "Uso",
+    "what agents and people asked this brain": "lo que agentes y personas han consultado",
+    "only what your own keys asked": "solo lo que han consultado tus claves",
+    "Reads": "Lecturas",
+    "Contexts": "Contextos",
+    "Nobody asked this brain anything in this period.": "Nadie ha consultado este cerebro en este periodo.",
+    "When an agent searches or reads, it shows here.": "Cuando un agente busque o lea, saldrá aquí.",
+    "Who uses it": "Quién lo usa",
+    "each agent or app, with its queries": "cada agente o aplicación, con sus consultas",
+    "This web": "Esta web",
+    "Agent or app": "Agente o aplicación",
+    "Whose": "De quién",
+    "Map of the wiki": "Mapa de la wiki",
+    "0% up to date": "0 % al día",
+    "100%": "100 %",
+    "Area": "Área",
+    "Up to date": "Al día",
+    "State of the pages": "Estado de las páginas",
+    "Most read": "Lo más leído",
+    "the pages asked for most": "las páginas más consultadas",
+    "No page was read in this period.": "No se ha leído ninguna página en este periodo.",
+    "Growth of the wiki": "Crecimiento de la wiki",
+    "As a table": "Como tabla",
+    "The arrow keys read it point by point.": "Con las flechas se lee punto por punto.",
+    "Out of date": "Desactualizadas",
+    "Superseded pages": "Sustituidas",
+    "Each rectangle is an area: the bigger, the more pages; the brighter, the more of them up to date.": "Cada rectángulo es un área: cuanto más grande, más páginas; cuanto más vivo, más al día.",
+    "query": "consulta",
+    "change to the wiki": "cambio en la wiki",
+    "link between pages": "enlace entre páginas",
+    "journal entry": "entrada del diario",
     "Find things by what they mean": "Encuentra las cosas por lo que significan",
     "With search by meaning, your agents find the page that says «travel budget» when they ask what the trip costs, also in another language. Another program has to read the texts for that.": "Con la búsqueda por significado, tus agentes encuentran la página que dice «presupuesto de viaje» cuando preguntan cuánto cuesta el viaje, también en otro idioma. Para eso, otro programa tiene que leer los textos.",
     "Which program reads them": "Qué programa los lee",
@@ -2932,8 +3012,8 @@
       "args": ["brain"],
       "entries": [
         {
-          "from": "How ⟦a0⟧ works: who is in it, what agents find it by and read first.",
-          "to": "Cómo funciona ⟦a0⟧: quién está, por qué lo encuentran los agentes y qué leen primero."
+          "from": "How ⟦a0⟧ works: how agents find it, what they read first and how long its memory lasts.",
+          "to": "Cómo funciona ⟦a0⟧: cómo lo encuentran los agentes, qué leen primero y cuánto dura su memoria."
         }
       ]
     },
@@ -3062,8 +3142,8 @@
       "args": ["brain", "role"],
       "entries": [
         {
-          "from": "You become a ⟦a1⟧ of ⟦a0⟧ and can no longer change its settings or approve proposals.",
-          "to": "Pasas a ser ⟦a1⟧ de ⟦a0⟧ y ya no puedes cambiar sus ajustes ni aprobar propuestas."
+          "from": "You become a ⟦a1⟧ of ⟦a0⟧ and can no longer change its settings or its members, or approve proposals.",
+          "to": "Pasas a ser ⟦a1⟧ de ⟦a0⟧ y ya no puedes cambiar sus ajustes ni sus miembros, ni aprobar propuestas."
         }
       ]
     },
@@ -3481,16 +3561,20 @@
       "args": ["slugs"],
       "entries": [
         {
-          "from": "⟦a0_0⟧ has no active curator now: name one in its settings.",
-          "to": "⟦a0_0⟧ se ha quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧ has no active curator now: reactivating this account brings its curator back.",
+          "to": "⟦a0_0⟧ se ha quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: name one in their settings.",
-          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧ have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧ y ⟦a0_1⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: name one in their settings.",
-          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: nombra uno en sus ajustes."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
+        },
+        {
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ and ⟦a0_3⟧ more have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ y ⟦a0_3⟧ más se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         }
       ]
     },
@@ -6797,8 +6881,56 @@
       "args": ["d"],
       "entries": [
         {
-          "from": "default: ⟦a0⟧",
-          "to": "por defecto: ⟦a0⟧"
+          "from": "Default: ⟦a0⟧",
+          "to": "Por defecto: ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.lifetimeUnit": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "day",
+          "to": "día"
+        },
+        {
+          "from": "days",
+          "to": "días"
+        }
+      ]
+    },
+    "settings.lifetimeBackTo": {
+      "args": ["d"],
+      "entries": [
+        {
+          "from": "Back to ⟦a0⟧",
+          "to": "Volver a ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.lifetimeNeverOf": {
+      "args": ["type"],
+      "entries": [
+        {
+          "from": "Never expires: ⟦a0⟧",
+          "to": "Nunca caduca: ⟦a0⟧"
+        }
+      ]
+    },
+    "settings.membersCannot": {
+      "args": ["brain", "curators"],
+      "entries": [
+        {
+          "from": "Only curators of ⟦a0⟧ (⟦a1_0⟧ and ⟦a1_1⟧ more) can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ (⟦a1_0⟧ y ⟦a1_1⟧ más) pueden cambiar quién está."
+        },
+        {
+          "from": "Only curators of ⟦a0⟧ (⟦a1⟧) can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ (⟦a1⟧) pueden cambiar quién está."
+        },
+        {
+          "from": "Only curators of ⟦a0⟧ can change who is here.",
+          "to": "Solo los curadores de ⟦a0⟧ pueden cambiar quién está."
         }
       ]
     },
@@ -7924,6 +8056,137 @@
         {
           "from": "An administrator updates it: ⟦a5⟧.",
           "to": "La actualiza una persona administradora: ⟦a5⟧."
+        }
+      ]
+    },
+    "overview.added": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "+⟦a0⟧",
+          "to": "+⟦a0⟧"
+        }
+      ]
+    },
+    "overview.perPage": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ a page",
+          "to": "⟦a0⟧ por página"
+        }
+      ]
+    },
+    "overview.versus": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ vs the period before",
+          "to": "⟦a0⟧ respecto al periodo anterior"
+        }
+      ]
+    },
+    "overview.useSays": {
+      "args": ["n", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ query ⟦a1⟧.",
+          "to": "⟦a0⟧ consulta ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ queries ⟦a1⟧.",
+          "to": "⟦a0⟧ consultas ⟦a1⟧."
+        }
+      ]
+    },
+    "overview.otherKeys": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ other",
+          "to": "⟦a0⟧ más"
+        },
+        {
+          "from": "⟦a0⟧ others",
+          "to": "⟦a0⟧ más"
+        }
+      ]
+    },
+    "overview.mapAbout": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 area",
+          "to": "1 área"
+        },
+        {
+          "from": "⟦a0⟧ areas",
+          "to": "⟦a0⟧ áreas"
+        }
+      ]
+    },
+    "overview.mapRest": {
+      "args": ["areas", "pages"],
+      "entries": [
+        {
+          "from": "The largest are drawn. ⟦a0⟧ smaller area more, with ⟦a1⟧ page.",
+          "to": "Se dibujan las más grandes. Hay ⟦a0⟧ área más pequeña, con ⟦a1⟧ página."
+        },
+        {
+          "from": "The largest are drawn. ⟦a0⟧ smaller area more, with ⟦a1⟧ pages.",
+          "to": "Se dibujan las más grandes. Hay ⟦a0⟧ área más pequeña, con ⟦a1⟧ páginas."
+        },
+        {
+          "from": "The largest are drawn. ⟦a0⟧ smaller areas more, with ⟦a1⟧ page.",
+          "to": "Se dibujan las más grandes. Hay ⟦a0⟧ áreas más pequeñas, con ⟦a1⟧ página."
+        },
+        {
+          "from": "The largest are drawn. ⟦a0⟧ smaller areas more, with ⟦a1⟧ pages.",
+          "to": "Se dibujan las más grandes. Hay ⟦a0⟧ áreas más pequeñas, con ⟦a1⟧ páginas."
+        }
+      ]
+    },
+    "overview.mapWords": {
+      "args": ["pages", "part"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ page, ⟦a1⟧ up to date",
+          "to": "⟦a0⟧ página, ⟦a1⟧ al día"
+        },
+        {
+          "from": "⟦a0⟧ pages, ⟦a1⟧ up to date",
+          "to": "⟦a0⟧ páginas, ⟦a1⟧ al día"
+        }
+      ]
+    },
+    "overview.growthSays": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The wiki has ⟦a0⟧ page.",
+          "to": "La wiki tiene ⟦a0⟧ página."
+        },
+        {
+          "from": "The wiki has ⟦a0⟧ pages.",
+          "to": "La wiki tiene ⟦a0⟧ páginas."
+        }
+      ]
+    },
+    "charts.asTable": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "⟦a0⟧: as a table",
+          "to": "⟦a0⟧: como tabla"
+        }
+      ]
+    },
+    "charts.tableOf": {
+      "args": ["title"],
+      "entries": [
+        {
+          "from": "Table of ⟦a0⟧",
+          "to": "Tabla de ⟦a0⟧"
         }
       ]
     },

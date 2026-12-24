@@ -12,7 +12,7 @@ What is said deep in a long text is found.
   first 8 000 characters: what came later was not found by its meaning. Now it is cut where its headings or its paragraphs end,
   and each piece has its own. The text still takes one place among the results.
 - **What a result shows is the part that matches**, also far into a long page, by words too. Before, past the first 8 000
-  characters it showed how the page begins. Of a quoted phrase, the part that has it.
+  characters it showed how the page begins. Of a quoted phrase, the part that says it as it was asked.
 - After the update the long texts there are get prepared again in the background, and their text is sent again to the provider you
   accepted, now whole. Meanwhile they are found as before. Nothing is sent if search by meaning is off.
 - What the provider refuses of a long text no longer keeps the rest of it out, and a text somebody keeps changing no longer
@@ -20,6 +20,41 @@ What is said deep in a long text is found.
 - A start context of the largest size is always whole. With many page titles full of quotes, what an agent's tool gave could be
   cut; and asking for more room could give less.
 - After a password or a key taken out of a text, the next word is no longer lost from a search by meaning.
+
+## v0.14.6
+
+- **A new way in.** The form is at the right, and at the left a living brain in three dimensions: areas light up, and their
+  sparks run along its fibres to light others. The same frame serves signing in, the first account, invitations, a new
+  password and the pages where a person connects an agent.
+- The form works before the brain arrives and never moves because of it. What is written in the password has no effect on it.
+- It can be stopped, and the browser remembers it. It stays still for those who ask their system for less motion, and where
+  there is no graphics card. On a phone it is a band above the form.
+- The brain is only downloaded on these pages, from the installation itself.
+
+## v0.14.5
+
+- The overview: the words of a figure no longer run out of its card, and what waits for you has its own row above the figures.
+
+## v0.14.4
+
+- **The members of a brain have their own section** in the side bar. They are no longer inside Settings, which now opens on
+  the agents.
+- **How long entries last without use reads as a list**: each type of entry on its line, with its days or "never", and what
+  changed is marked before it is saved.
+- If two curators change those days at once, the second one sees what the first one saved and decides.
+- When a brain is left without an active curator, the people who can fix it are told how.
+
+## v0.14.3
+
+- **The overview of a brain is now a board of charts.** How much it is used, who uses it, what its wiki holds, what is read
+  most and how it grows, over 24 hours, 7, 30 or 90 days. Each chart says its figures under the pointer or the keyboard, and
+  has the same data as a table.
+- The areas of the wiki are a map: the bigger the box, the more pages, and its colour says how many are current. A box opens
+  its area.
+- What came in during the period stands beside each total.
+- A curator sees everybody's use; anyone else sees only their own, and the screen says so.
+- The health of the wiki lists only what there is to look at, and each line goes to it.
+- API: `GET /v1/brains/{slug}/charts?days=1|7|30|90&tz=` answers what the board draws. Nothing else changes.
 
 ## v0.14.2
 

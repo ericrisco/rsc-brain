@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
     await expect(page.getByRole('link', { name: 'Growth' })).toBeVisible()
     await audit(page, `${theme} home`)
     await page.goto('/b/growth')
-    await expect(page.getByRole('heading', { name: 'Growth' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible()
     await audit(page, `${theme} brain`)
     await page.keyboard.press('?')
     // Each dialog has its name, and is open before it is audited.
