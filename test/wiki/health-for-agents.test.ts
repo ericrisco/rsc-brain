@@ -1003,13 +1003,65 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         const stays = await settled(page, 'x-one')
         const id = String(change_.body.undo)
         const r = await mcp(writer, 'brain_undo', { id })
-        assert.match(r.text, /waits_for_person/)
-        assert.match(r.text, /a curator undoes it in the log of the wiki/)
+        assert.match(r.text, /undo_needs_person/)
+        assert.match(r.text, /marked the contradiction/)
+        // The log offers it to a person, and not to the key.
+        const offered = async (line: Promise<{ body: Json }>) =>
+          ((await line).body.items as Json[]).find((l) => l.change === id)?.undoable
+        const log = '/v1/brains/guard/wiki/log?limit=200'
+        assert.equal(await offered(w.call(writer, 'GET', log)), false, page)
+        assert.equal(await offered(w.callWeb(web, 'GET', log)), true, page)
         assert.doesNotMatch(r.text, /brain_propose/)
         assert.equal(await stays(), true)
         assert.equal((await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, {})).status, 200)
         assert.equal(await stays(), false)
       }
+    })
+
+    it('the log offers a key every other undo that keeps the marks of people, and the undo goes through', async () => {
+      // Two pages that contradict each other both ways, marked by a person; and a third merged into one of them.
+      await make('guard', 'q-one', 'Quince', hung())
+      await make('guard', 'q-two', 'Quartz', contradicting('q-one'))
+      await make('guard', 'q-old', 'Quarry', hung())
+      await make('guard', 'q-out', 'Quiver', contradicting('q-old'))
+      const both = await send('brain_write', [
+        { op: 'link', address: 'q-one', kind: 'contradicts', to: 'q-two', reason: 'x' },
+      ])
+      const stays = await settled('q-one', 'q-two')
+      const text = await send('brain_write', [
+        { op: 'edit', address: 'q-two', baseRevision: 1, body: 'New.', reason: 'x' },
+      ])
+      // One whose only link was there before the change.
+      await make('guard', 'q-near', 'Quiz', hung())
+      await make('guard', 'q-lone', 'Quill', contradicting('q-near'))
+      const lone = await settled('q-lone', 'q-near')
+      const words = await send('brain_write', [
+        { op: 'edit', address: 'q-lone', baseRevision: 1, body: 'New.', reason: 'x' },
+      ])
+      const merged = await send('brain_write', [
+        { op: 'merge', address: 'hub/first', from: 'q-old', body: 'Both.', reason: 'x' },
+      ])
+      // A person marks what the merge brought to the page: its undo would take the contradiction elsewhere.
+      const moved = await settled('hub/first', 'q-out')
+      const offers = async (r: { body: Json }) =>
+        ((await w.call(writer, 'GET', '/v1/brains/guard/wiki/log?limit=200')).body.items as Json[]).find(
+          (l) => l.change === r.body.undo,
+        )?.undoable
+      for (const [r, may] of [
+        [text, true],
+        [both, true],
+        [words, true],
+        [merged, false],
+      ] as const) {
+        assert.ok(r.body.undo, JSON.stringify(r.body))
+        assert.equal(await offers(r), may)
+        const u = await mcp(writer, 'brain_undo', { id: String(r.body.undo) })
+        assert.equal(u.ok, may, u.text)
+        if (!may) assert.match(u.text, /undo_needs_person/)
+      }
+      assert.equal(await stays(), true)
+      assert.equal(await lone(), true)
+      assert.equal(await moved(), true)
     })
 
     it('T4: when a merge joins what a person marked and what an agent did, the person’s stays', async () => {
@@ -1436,6 +1488,48 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await say(writer, { note: `It has ghp_${'a1B2'.repeat(9)}` })
       const kept = await w.db.one('SELECT note FROM wiki_cleanup WHERE note IS NOT NULL')
       assert.doesNotMatch(String(kept?.note), /ghp_/)
+    })
+
+    it('a proposal nobody decides does not stop the offer: the rest is still offered, and what it is about is not', async () => {
+      await brain('forgot')
+      await make('forgot', 'typo', 'Spelling', hung({ body: 'Look at [[nowhere]].' }))
+      await make('forgot', 'lone', 'Parking')
+      const protect = async (on: boolean) => {
+        const r = await w.callWeb(web, 'PUT', '/v1/brains/forgot/protection/typo', { protected: on })
+        assert.equal(r.status, 200, r.text)
+      }
+      const offer = async () =>
+        (await w.call(plain, 'GET', '/v1/brains/forgot/context')).body.cleanup as Json | undefined
+      const kinds = (c: Json | undefined) =>
+        ((c?.health as Health | undefined)?.todo ?? []).map((t) => t.kind)
+      await protect(true)
+      const waits = await w.call(plain, 'POST', '/v1/brains/forgot/proposals', {
+        title: 'Take the link out',
+        maintenance: true,
+        ops: [{ op: 'edit', address: 'typo', baseRevision: 1, body: 'Look.', reason: 'x' }],
+      })
+      assert.equal(waits.body.status, 'held', waits.text)
+      // Only the proposal keeps it aside from here on.
+      await protect(false)
+      for (let day = 0; day < 3; day += 1) {
+        w.advance(DAY + 60_000)
+        const h = await health('forgot')
+        assert.deepEqual([h.counts.broken, h.waiting?.broken], [1, 1])
+        assert.equal(h.maintenance.suggested, true)
+        assert.deepEqual(kinds(await offer()), ['orphans'])
+      }
+      // When all that is left is what waits, nothing is offered, that day or any other.
+      const link = [{ op: 'link', address: 'lone', kind: 'part-of', to: 'hub', reason: 'x' }]
+      const done_ = await w.call(plain, 'POST', '/v1/brains/forgot/proposals', {
+        title: 'Link it',
+        ops: link,
+      })
+      assert.equal(done_.body.status, 'applied', done_.text)
+      for (let day = 0; day < 3; day += 1) {
+        w.advance(DAY + 60_000)
+        assert.equal(await offer(), undefined)
+        assert.equal((await health('forgot')).maintenance.suggested, false)
+      }
     })
 
     it('N3: the report fits in what was asked for, with the words, and no title of an area is long', async () => {

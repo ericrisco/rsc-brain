@@ -94,7 +94,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.equal((await context(rita.key)).cleanup, undefined)
   })
 
-  it('CA11: a maintenance proposal waiting for approval: no other is suggested', async () => {
+  it('CA11: a maintenance proposal that waits is said, is no cleanup, and does not stop the offer of the rest', async () => {
     const r = await w.call(ana.key, 'POST', '/v1/brains/yt/proposals', {
       title: 'Link the orphans',
       maintenance: true,
@@ -103,7 +103,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.equal(r.status, 201, r.text)
     assert.equal((r.body.proposal as { maintenance: boolean }).maintenance, true)
     assert.equal((await context(ana.key)).cleanup, undefined)
-    assert.deepEqual([(await health()).suggested, (await health()).pending], [false, true])
+    assert.deepEqual([(await health()).suggested, (await health()).pending], [true, true])
     // Approved: the cleanup counts from then.
     const id = (r.body.proposal as { id: string }).id
     const fp = (await w.callWeb(ericWeb, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint

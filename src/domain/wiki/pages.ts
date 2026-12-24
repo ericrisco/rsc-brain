@@ -9,6 +9,7 @@ import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { mayWithChanges } from './changes.ts'
 import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
+import { marksInUndo } from './marks-in-undo.ts'
 import { isAddress, type LinkKind, type PageStatus, type PageType, type Source } from './model.ts'
 
 export const pageNotFound = (address: string) =>
@@ -482,7 +483,7 @@ export type LogLine = {
   maintenance: boolean
   // The change it wrote, or the one it undid, for who may read the changes; and whether whoever asks can undo it now: it
   // is this line's own, something of it is still applied, and its text before was not purged. For a key, no page it still
-  // applies to is one a person's correction points at: that undo is refused (undo.ts).
+  // applies to is one a person's correction points at, and no mark of a person goes: that undo is refused (undo.ts).
   change: string | null
   undoable: boolean
 }
@@ -490,13 +491,13 @@ export type LogLine = {
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
 
-// The changes of these lines that a key does not undo, because of a person's correction. None for a person in the web.
+// The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for a person in the web.
 async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
   const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
   if (ids.length === 0 || personInWeb(ctx)) return new Set()
   const rows = await ctx.db.query(
     // The links into its page are read only where the change moved some: a page can have thousands.
-    `SELECT change_id, page_id, created, addresses_before,
+    `SELECT change_id, page_id, created, revision_before, addresses_before,
               CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
               CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after
          FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
@@ -518,9 +519,12 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
     changePages: pagesOf.get(String(row.change_id)) ?? new Set<string>(),
   }))
   const { correctedPages, outside } = await guardedInUndo(ctx, brainId, parts)
-  return new Set(
-    parts.filter((p) => correctedPages.has(p.pageId) || outside.get(p)?.length).map((p) => p.change),
-  )
+  const byChange = new Map(ids.map((id) => [id, parts.filter((p) => p.change === id)]))
+  const marks = await marksInUndo(ctx, brainId, [...byChange.values()])
+  return new Set([
+    ...parts.filter((p) => correctedPages.has(p.pageId) || outside.get(p)?.length).map((p) => p.change),
+    ...[...marks.keys()].flatMap((undo) => undo[0]?.change ?? []),
+  ])
 }
 
 // The log, newest first; by kind of change and by a page it touched, when asked.

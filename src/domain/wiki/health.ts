@@ -3,8 +3,8 @@
 // too long and titles that are almost the same. Retired and superseded pages are history, not health.
 // What somebody marked as fine as it is (health-ok.ts) is no problem: it leaves the lists, the counts and the cleanup.
 // And the daily cleanup (spec v0.6 «Limpieza diaria», replacing the nudge every so many approvals): when no
-// maintenance pass was approved or written in the last 24 hours, none waits for approval and the health has
-// problems an agent may fix, a cleanup is suggested — to an agent at the start of its session, and on the health screen.
+// maintenance pass was approved or written in the last 24 hours and the health has problems an agent may fix (what a
+// change that waits is about is not one), a cleanup is suggested — to an agent at the start of its session, and on the health screen.
 import { createHash } from 'node:crypto'
 import { atLeast, can, type Role } from '../../auth/can.ts'
 import { actorOf } from '../../auth/principal.ts'
@@ -161,7 +161,7 @@ const dueAt = (c: Cleanups, now: Date) => {
   const last = [c.lastAt, c.baseline]
     .filter((d): d is Date => d !== null)
     .sort((x, y) => y.getTime() - x.getTime())[0]
-  return !c.pending && (last === undefined || now.getTime() - last.getTime() > CLEANUP_AFTER_MS)
+  return last === undefined || now.getTime() - last.getTime() > CLEANUP_AFTER_MS
 }
 
 export const LIVE = "p.status IN ('current', 'stale')"
