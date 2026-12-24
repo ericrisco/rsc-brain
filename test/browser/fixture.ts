@@ -162,8 +162,10 @@ export async function noSideScroll(page: Page): Promise<void> {
   expect(r.scroll, `page is ${r.scroll}px wide in a ${r.client}px window`).toBeLessThanOrEqual(r.client)
 }
 
-// The last step of the first-time setup (B7 PR30): the installation key, ticked as saved, then in.
+// The last steps of the first-time setup: the installation key (B7 PR30), ticked as saved, and search by meaning left for later
+// (learning-memory D4); then in.
 export async function keepTheKey(page: Page): Promise<void> {
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
+  await page.getByRole('button', { name: 'Not now' }).click()
 }

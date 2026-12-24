@@ -81,6 +81,11 @@ describe('search by meaning', { skip: skipPg }, () => {
     assert.equal(noAccept.status, 400)
     assert.match(JSON.stringify(noAccept.body), /cannot be taken back/)
     assert.equal((await w.callWeb(adminWeb, 'GET', '/v1/admin/meaning')).body.enabled, false)
+    // Nobody decided yet, so the administration is asked; leaving it off is an answer too, and turns nothing on.
+    assert.equal(get.body.decided, false)
+    const later = await w.callWeb(adminWeb, 'DELETE', '/v1/admin/meaning')
+    assert.deepEqual([later.status, later.body.enabled, later.body.decided], [200, false, true])
+    assert.equal(test.calls, 0)
     assert.equal(
       (await w.callWeb(ericWeb, 'PUT', '/v1/admin/meaning', { provider: 'test', accept: true })).status,
       403,
