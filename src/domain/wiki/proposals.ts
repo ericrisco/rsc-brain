@@ -13,6 +13,7 @@ import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
+import { marksTakenBy } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import { correctedAddresses, guardedAmong } from './corrected.ts'
@@ -491,16 +492,7 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
     ]),
   ]
   const { protectedPages, correctedPages } = await guardedAmong(ctx, brainId, ids)
-  // What a person said is no contradiction to settle: a change of the wiki does not take that back by itself.
-  const settled = ids.length
-    ? await db.query<{ a: string; b: string }>(
-        `SELECT page_a AS a, page_b AS b FROM wiki_debates
-          WHERE brain_id = $1 AND key_name IS NULL AND (page_a = ANY($2) OR page_b = ANY($2))`,
-        [brainId, ids],
-      )
-    : []
   return {
-    settled: settled.map((r) => [r.a, r.b] as const),
     canWrite: personInWeb(ctx) || (await hasPermission(db, brainId, ctx.who.credential, true)),
     protectedPages,
     correctedPages,
@@ -511,6 +503,27 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
     ),
     current,
     linksInto,
+  }
+}
+
+// Which parts apply, wait or come back. Those that would apply are tried first, in a wiki that has marks of people: one
+// that takes a mark off waits, whatever operation it is, and so does what needs it. Without it another may be the one that
+// does, so they are tried again until none does.
+const DROPS_LINKS = new Set<Op['op']>(['unlink', 'merge', 'revert'])
+export async function partsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Classified> {
+  const facts = await factsOf(ctx, brainId, ops)
+  const unmarks = new Set<number>()
+  for (;;) {
+    const parts = classify(ops, { ...facts, unmarks })
+    if (!parts.apply.some((i) => DROPS_LINKS.has((ops[i] as Op).op))) return parts
+    const taken = await marksTakenBy(
+      ctx,
+      ctx.db,
+      brainId,
+      parts.apply.map((i) => ({ op: ops[i] as Op, index: i })),
+    )
+    if (taken.length === 0) return parts
+    for (const i of taken) unmarks.add(i)
   }
 }
 
@@ -786,7 +799,7 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
     }
     // The warnings of every part, on the wiki as it was when the proposal came (as before).
     const warnings = await warningsOf(db, brain.id, good)
-    const parts = classify(good, await factsOf(c, brain.id, good))
+    const parts = await partsOf(c, brain.id, good)
     const now = ctx.clock()
     const kept = await keepPackage(c, brain.id, { title, reason, agent, collected, ops: good }, parts, {
       maintenance: Boolean(input.maintenance),

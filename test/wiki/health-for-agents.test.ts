@@ -2,6 +2,7 @@
 // without asking (C1), a problem that is fine as it is can be marked and unmarked (C2, D2), and who may do it (C3).
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import type { Db } from '../../src/db/db.ts'
 import { MODERN } from '../../src/mcp/server.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -733,6 +734,38 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         ],
       })
     const LONG = WORDS.repeat(500)
+    // Somebody has the turn of the wiki, and changes something while the call waits for it.
+    const whileWaiting = async <T>(
+      id: string,
+      call: () => Promise<T>,
+      does: (db: Db) => Promise<unknown>,
+    ) => {
+      let go: () => void = () => {}
+      const asked = new Promise<void>((r) => {
+        go = r
+      })
+      let has: () => void = () => {}
+      const held = new Promise<void>((r) => {
+        has = r
+      })
+      const doing = w.db.tx(async (db) => {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${id}`])
+        has()
+        await asked
+        await does(db)
+      })
+      await held
+      const calling = call()
+      const waits = () =>
+        w.db.one(
+          `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+            WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`,
+        )
+      while (!(await waits())) await new Promise((r) => setTimeout(r, 10))
+      go()
+      await doing
+      return calling
+    }
 
     before(async () => {
       await brain('guard')
@@ -828,31 +861,11 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
 
     it('a reason written before a purge is not kept; a page that grew is asked about again though it stands alone', async () => {
       const id = (await w.db.one("SELECT id FROM brains WHERE slug = 'guard'"))?.id
-      // Somebody has the turn of the wiki, and purges while the mark waits for it.
-      let purge: () => void = () => {}
-      const asked = new Promise<void>((r) => {
-        purge = r
-      })
-      let has: () => void = () => {}
-      const held = new Promise<void>((r) => {
-        has = r
-      })
-      const purging = w.db.tx(async (db) => {
-        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${id}`])
-        has()
-        await asked
-        await db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [id])
-      })
-      await held
-      const marking = ok(null, 'guard', { ...long, ok: true, reason: 'It quotes it.' })
-      const waits = () =>
-        w.db.one(
-          `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
-            WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`,
-        )
-      while (!(await waits())) await new Promise((r) => setTimeout(r, 10))
-      purge()
-      await purging
+      const marking = whileWaiting(
+        String(id),
+        () => ok(null, 'guard', { ...long, ok: true, reason: 'It quotes it.' }),
+        (db) => db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [id]),
+      )
       assert.deepEqual(code(await marking), [409, 'purged_meanwhile'])
 
       const lone = { kind: 'orphans', items: [{ address: 'lone' }] }
@@ -891,6 +904,147 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await change('guard', unlink)
       const [t] = await trace()
       assert.deepEqual([t?.why, t?.reason, t?.by, t?.ended_by], ['link', 'I decided.', 'Eric', 'Eric'])
+    })
+
+    const send = (tool: string, ops: Json[]) => mcp(writer, tool, { brain: 'guard', title: 'Tidy', ops })
+    const settled = async (address: string, other: string) => {
+      const x = { kind: 'conflicts', items: [{ address, other }] }
+      await mark(null, x, `I decided on ${address}.`)
+      return async () => (await marks()).some((m) => m[2] === `I decided on ${address}.`)
+    }
+
+    it('T1: only the part that would take the mark off waits, however it does it; the rest goes in', async () => {
+      await make('guard', 'v-one', 'Sigma', hung())
+      await make('guard', 'v-two', 'Tau', hung())
+      await change('guard', { op: 'link', address: 'v-two', kind: 'contradicts', to: 'v-one' })
+      const stays = await settled('v-one', 'v-two')
+      const harmless = { op: 'link', address: 'hub/first', kind: 'related', to: 'v-one', reason: 'x' }
+      const back = await send('brain_propose', [
+        { op: 'revert', address: 'v-two', toRevision: 1, reason: 'x' },
+        harmless,
+      ])
+      const held = (r: { body: Json }) => (r.body.held as Json[] | undefined)?.map((h) => [h.op, h.reason])
+      assert.equal(back.body.status, 'applied', back.text)
+      assert.deepEqual(held(back), [[0, 'marked']])
+      assert.equal(await stays(), true)
+      const page = await w.call(writer, 'GET', '/v1/brains/guard/pages/hub/first')
+      assert.match(page.text, /"related"/)
+
+      const moved = await send('brain_propose', [
+        { op: 'move', address: 'v-two', to: 'v-three', reason: 'x' },
+        { op: 'unlink', address: 'v-three', kind: 'contradicts', to: 'v-one', reason: 'x' },
+      ])
+      assert.equal(moved.body.status, 'applied', moved.text)
+      assert.deepEqual(held(moved), [[1, 'marked']])
+      assert.equal(await stays(), true)
+      // Two parts that would each take it off: both wait.
+      const both = await send('brain_propose', [
+        { op: 'unlink', address: 'v-three', kind: 'contradicts', to: 'v-one', reason: 'x' },
+        { op: 'merge', address: 'hub/first', from: 'v-three', body: 'Both.', reason: 'x' },
+      ])
+      assert.deepEqual(held(both), [
+        [0, 'marked'],
+        [1, 'marked'],
+      ])
+      assert.equal(await stays(), true)
+    })
+
+    it('T3: asking first says which part would wait, and changes nothing', async () => {
+      await make('guard', 'w-one', 'Upsilon', hung())
+      await make('guard', 'w-two', 'Phi', contradicting('w-one'))
+      const stays = await settled('w-one', 'w-two')
+      const r = await send('brain_check', [
+        { op: 'link', address: 'hub/first', kind: 'related', to: 'w-one', reason: 'x' },
+        { op: 'unlink', address: 'w-two', kind: 'contradicts', to: 'w-one', reason: 'x' },
+      ])
+      assert.ok(r.ok, r.text)
+      assert.deepEqual(
+        (r.body.held as Json[]).map((h) => [h.op, h.address, h.reason]),
+        [[1, 'w-two', 'marked']],
+      )
+      assert.match(String((r.body.held as Json[])[0]?.detail), /known debate/)
+      assert.equal(await stays(), true)
+      const none = await send('brain_check', [
+        { op: 'link', address: 'hub/first', kind: 'related', to: 'w-one', reason: 'x' },
+      ])
+      assert.deepEqual(none.body.held, [])
+    })
+
+    it('a key does not undo its own change when that takes off what a person marked; a person may', async () => {
+      await make('guard', 'x-one', 'Chi', hung())
+      await make('guard', 'x-two', 'Psi', hung())
+      const linked = await send('brain_propose', [
+        { op: 'link', address: 'x-two', kind: 'contradicts', to: 'x-one', reason: 'x' },
+      ])
+      const entry = await save('guard', 'A fact', 'Some fact of the matter.')
+      const created = await send('brain_propose', [
+        {
+          op: 'create',
+          address: 'x-made',
+          type: 'topic',
+          title: 'Omega',
+          summary: '',
+          body: 'x',
+          sources: [{ entryId: entry }],
+          links: [{ kind: 'contradicts', to: 'x-one' }],
+          reason: 'x',
+        },
+      ])
+      for (const [change_, page] of [
+        [linked, 'x-two'],
+        [created, 'x-made'],
+      ] as const) {
+        const stays = await settled(page, 'x-one')
+        const id = String(change_.body.undo)
+        const r = await mcp(writer, 'brain_undo', { id })
+        assert.match(r.text, /waits_for_person/)
+        assert.match(r.text, /a curator undoes it in the web/)
+        assert.doesNotMatch(r.text, /brain_propose/)
+        assert.equal(await stays(), true)
+        assert.equal((await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, {})).status, 200)
+        assert.equal(await stays(), false)
+      }
+    })
+
+    it('T4: when a merge joins what a person marked and what an agent did, the person’s stays', async () => {
+      await make('guard', 'y-into', 'Uno', hung())
+      await make('guard', 'y-other', 'Dos', contradicting('y-into'))
+      await make('guard', 'y-from', 'Tres', contradicting('y-other'))
+      await mark(writer, { kind: 'conflicts', items: [{ address: 'y-into', other: 'y-other' }] }, 'An agent.')
+      await mark(null, { kind: 'conflicts', items: [{ address: 'y-from', other: 'y-other' }] }, 'A person.')
+      await w.db.query('DELETE FROM wiki_health_ended')
+      await change('guard', { op: 'merge', address: 'y-into', from: 'y-from', body: 'All.' })
+      const now = ((await health('guard')).marked?.items ?? []).filter((m) =>
+        [m.address, m.other].includes('y-into'),
+      )
+      assert.deepEqual(
+        now.map((m) => [m.reason, m.by, m.keyName]),
+        [['A person.', 'Eric', null]],
+      )
+      assert.deepEqual((await trace()).map((t) => [t.reason, t.why]).sort(), [
+        ['A person.', 'merged'],
+        ['An agent.', 'merged'],
+      ])
+    })
+
+    it('a reason, or what is left for a person, written before an entry is purged is not kept', async () => {
+      const id = (await w.db.one("SELECT id FROM brains WHERE slug = 'guard'"))?.id
+      const note = { note: 'It quotes the entry.' }
+      for (const call of [
+        () => ok(null, 'guard', { ...long, ok: true, reason: 'It quotes the entry.' }),
+        () => w.call(writer, 'POST', '/v1/brains/guard/wiki/health/done', note),
+      ]) {
+        const entry = await save('guard', 'To go', 'Words that will go.')
+        await w.db.query('DELETE FROM wiki_cleanup')
+        const r = await whileWaiting(String(id), call, async (db) => {
+          await db.query(
+            "UPDATE entries SET state = 'purged', title = '[purged]', content = '' WHERE id = $1",
+            [entry],
+          )
+        })
+        assert.deepEqual(code(r), [409, 'purged_meanwhile'], r.text)
+      }
+      assert.equal((await w.db.query('SELECT 1 FROM wiki_cleanup WHERE note IS NOT NULL')).length, 0)
     })
 
     it('R1: what an agent marked goes with its link or in a merge, and that is written down', async () => {
@@ -1000,7 +1154,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(left.length, 0)
     })
 
-    it('R5, R6: the last marks that went are told to who writes; 500 are kept, a person’s before an agent’s', async () => {
+    it('R5, R6: the last marks that went are told to who writes; 500 of people are kept and 100 of agents, apart', async () => {
       await w.db.query('DELETE FROM wiki_health_ended')
       await mark(writer, long, 'An agent said so.')
       await off(null, long)
@@ -1035,9 +1189,9 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         ).map((x) => [x.people, x.n])[0]
       await fill(120, null, '2020-01-01')
       await fill(600, 'Claude', '2026-01-01')
-      assert.deepEqual(await kept(), [120, 500])
+      assert.deepEqual(await kept(), [120, 220])
       await fill(520, null, '2021-01-01')
-      assert.deepEqual(await kept(), [500, 500])
+      assert.deepEqual(await kept(), [500, 600])
       await w.db.query('DELETE FROM wiki_health_ended')
     })
 

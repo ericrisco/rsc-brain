@@ -5,8 +5,8 @@
 //     one, waits, with the permission too: only people write corrections (pack rule 4; CA-A6). So does a new page at an
 //     address a live correction names, or a page moved to it, though no page is there now: the one it was about may have
 //     been taken away (spec rsc-brain-trust-valid-keys, A1).
-//   - A part that would take off what a person marked as a known debate (its contradicts link, or one of its pages in a
-//     merge) waits, with the permission too (spec rsc-brain-health-for-agents).
+//   - A part that would take off what a person marked as a known debate, whatever operation it is, waits, with the
+//     permission too (spec rsc-brain-health-for-agents).
 //   - An edit written on a revision that is no longer the page's comes back with the current one (CA-A20), before any
 //     reason to wait: on a protected or corrected page too (review R3).
 //   - A merge writes every page with a typed link into the page it takes in (review R4).
@@ -27,8 +27,8 @@ export type Facts = {
   current: Map<string, { pageId: string; revision: number }>
   // Address → the pages with a typed link into the page at that address (a merge changes their links; review R4).
   linksInto?: Map<string, { pageId: string; address: string }[]>
-  // The pairs of pages a person said disagree on purpose.
-  settled?: (readonly [string, string])[]
+  // The parts seen to take off what a person marked as a known debate (proposals.ts partsOf tries them).
+  unmarks?: Set<number>
 }
 
 // 'ask_first': only parts sent before v0.16, to a brain that made every change wait. They still wait.
@@ -107,7 +107,7 @@ function ownFate(op: Op, i: number, f: Facts): Own | null {
     (given !== null && f.correctedAddresses?.has(given) ? given : undefined)
   if (c !== undefined)
     return { kind: 'held', address: c, reason: 'correction', detail: holdDetail('correction', c) }
-  if (unmarks(op, f))
+  if (f.unmarks?.has(i))
     return {
       kind: 'held',
       address: op.address,
@@ -115,15 +115,6 @@ function ownFate(op: Op, i: number, f: Facts): Own | null {
       detail: holdDetail('marked', op.address),
     }
   return null
-}
-
-// Whether a part takes off what a person marked: it unlinks the contradiction, or merges one of the two pages away.
-function unmarks(op: Op, f: Facts): boolean {
-  const id = (address: string) => f.current.get(address)?.pageId
-  const has = (...pages: (string | undefined)[]) =>
-    (f.settled ?? []).some((pair) => pages.every((p) => p !== undefined && pair.includes(p)))
-  if (op.op === 'unlink') return op.kind === 'contradicts' && has(id(op.address), id(op.to))
-  return op.op === 'merge' && has(id(op.from))
 }
 
 // Why a part waits, in words for the agent and the curator (also rebuilt for a retry's receipt, which keeps codes only).

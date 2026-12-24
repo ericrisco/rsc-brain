@@ -758,7 +758,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_check',
     title: 'Check wiki changes',
     description:
-      'What a change to the wiki would break, before sending it: the problems that would block it, the warnings (duplicate_title, broken_link, orphan_created, stale_page, open_conflict) on the wiki as it would be, and the pages linked to what it touches, to read for contradictions. Writes nothing.',
+      'What a change to the wiki would break, before sending it: the problems that would block it, the warnings (duplicate_title, broken_link, orphan_created, stale_page, open_conflict) on the wiki as it would be, the parts that would wait for a person if you proposed it ("held"), and the pages linked to what it touches, to read for contradictions. Writes nothing.',
     inputSchema: obj(
       {
         brain: BRAIN,

@@ -691,7 +691,8 @@ for the keys that may mark what is fine and once for the others, so something ne
   page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
   does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
   protected later. A change of an agent that would take off what a person marked waits for a person. The last marks
-  that went show in **Health**, with who and why; the last 500 are kept.
+  that went show in **Health**, with who and why; the last 500 of people and 100 of
+  agents are kept.
 - `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. No cleanup is
   offered again until there is something new, or for 30 days: 7 if something safe to fix was left.
 

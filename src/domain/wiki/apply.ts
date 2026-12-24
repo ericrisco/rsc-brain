@@ -67,8 +67,9 @@ export type ApplyMeta = {
   keyName?: string
   // A maintenance pass: an approved maintenance proposal or a write marked as one (spec v0.6 «Limpieza diaria»).
   maintenance?: boolean
-  // Only to see what it would do: it is undone right after.
+  // Only to see what it would do: it is undone right after. `taken`: the operations that take off what a person marked.
   check?: true
+  taken?: Set<number | undefined>
 }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
@@ -180,6 +181,28 @@ async function settledByPeople(db: Db, brainId: string): Promise<{ pair: string;
   ).map((r) => ({ pair: `${r.page_a} ${r.page_b}`, a: String(r.a), b: String(r.b) }))
 }
 
+// Which of these operations would take off what a person marked, as far as they can be applied: tried, and undone.
+export async function marksTakenBy(
+  ctx: Ctx,
+  db: Db,
+  brainId: string,
+  items: { op: Op; index: number }[],
+): Promise<number[]> {
+  if ((await settledByPeople(db, brainId)).length === 0) return []
+  const taken = new Set<number | undefined>()
+  await db.query('SAVEPOINT brain_marks')
+  try {
+    await applyOps(ctx, db, brainId, items, { kind: 'proposal', summary: 'check', check: true, taken })
+  } catch (e) {
+    // What cannot be applied says so when it is. A lock not had, or a deadlock, is the database's.
+    if (!(e instanceof ApplyError)) throw e
+  } finally {
+    await db.query('ROLLBACK TO SAVEPOINT brain_marks')
+    await db.query('RELEASE SAVEPOINT brain_marks')
+  }
+  return [...taken].filter((i): i is number => i !== undefined)
+}
+
 export async function applyOps(
   ctx: Ctx,
   db: Db,
@@ -196,7 +219,7 @@ export async function applyOps(
     "SELECT set_config('rsc.wiki_who', $1, true), set_config('rsc.wiki_key', $2, true), set_config('rsc.wiki_at', $3, true)",
     [ctx.who.accountId, byKey ? await keyName(db, ctx) : '', now.toISOString()],
   )
-  const settled = byKey && !meta.check ? await settledByPeople(db, brainId) : []
+  let settled = (byKey && !meta.check) || meta.taken ? await settledByPeople(db, brainId) : []
   const revised: Revised[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
@@ -536,6 +559,21 @@ export async function applyOps(
               [y.id, o.dropLinks.map((l) => l.kind), o.dropLinks.map((l) => l.to)],
             )
           await db.query("SELECT set_config('rsc.wiki_merging', 'on', true)")
+          // What a person said of y holds over what an agent had said of x and the same page.
+          await db.query(
+            `WITH gone AS (
+               DELETE FROM wiki_debates d USING wiki_debates m
+                WHERE m.brain_id = $3 AND m.key_name IS NULL AND (m.page_a = $1 OR m.page_b = $1)
+                  AND d.brain_id = $3 AND d.key_name IS NOT NULL
+                  AND d.page_a = least($2::text, CASE WHEN m.page_a = $1 THEN m.page_b ELSE m.page_a END)
+                  AND d.page_b = greatest($2::text, CASE WHEN m.page_a = $1 THEN m.page_b ELSE m.page_a END)
+               RETURNING d.*)
+             INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, reason, marked_by, marked_at, key_name, why,
+                                            ended_by, ended_key, ended_at)
+             SELECT brain_id, 'conflicts', page_a, page_b, reason, acknowledged_by, acknowledged_at, key_name, 'merged',
+                    w.who, w.key, w.at FROM gone, brain_wiki_writer() w`,
+            [y.id, x.id, brainId],
+          )
           // y's known debates pass to x (not with x itself); the links y loses below take the old ones away.
           await db.query(
             `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name)
@@ -774,6 +812,11 @@ export async function applyOps(
           break
         }
       }
+      if (meta.taken && settled.length) {
+        const now = await settledByPeople(db, brainId)
+        if (settled.some((x) => !now.some((y) => y.pair === x.pair))) meta.taken.add(it.index)
+        settled = now
+      }
     }
 
     for (const [pageId, { it, links }] of deferred) {
@@ -794,7 +837,7 @@ export async function applyOps(
   }
 
   // Whatever the way it came (written directly, approved by a key, undone), a key does not take off what a person marked.
-  if (settled.length) {
+  if (settled.length && !meta.taken) {
     const still = new Set((await settledByPeople(db, brainId)).map((x) => x.pair))
     const gone = settled.find((x) => !still.has(x.pair))
     if (gone)
@@ -802,7 +845,11 @@ export async function applyOps(
         403,
         'waits_for_person',
         `A person marked the contradiction between "${gone.a}" and "${gone.b}" as a known debate, and this would take the mark off. Nothing was changed.`,
-        'Leave that part out, or propose it (brain_propose): a curator decides it in the web.',
+        meta.kind === 'undo'
+          ? 'Leave it, and tell the person: a curator undoes it in the web.'
+          : meta.kind === 'write'
+            ? 'Leave that part out, or propose it (brain_propose): a curator decides it in the web.'
+            : 'Leave it, and tell the person: a curator decides it in the web.',
       )
   }
   const pages = [...touched]

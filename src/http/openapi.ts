@@ -627,6 +627,17 @@ const OP_STATUS = s(
   'pending (waits for a person: see holdReason), approved or returned (decided), applied (at once), stale (came back: written on an old revision), undone (a person or key undid it).',
   { enum: ['pending', 'approved', 'returned', 'applied', 'stale', 'undone'] },
 )
+const HELD = list(
+  obj({
+    op: n('The operation.'),
+    address: s('The page that makes it wait.'),
+    reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
+      enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
+    }),
+    detail: s('Why, in words.'),
+  }),
+  'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
+)
 const PROPOSAL_OP = obj(
   {
     index: n('Its number in the proposal, from 0.'),
@@ -2906,17 +2917,7 @@ const HAND: Record<string, Op> = {
       undo: nul(
         s('The change that undoes it (chg_…); null when nothing applied or a curator in the web sent it.'),
       ),
-      held: list(
-        obj({
-          op: n('The operation.'),
-          address: s('The page that makes it wait.'),
-          reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
-            enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
-          }),
-          detail: s('Why, in words.'),
-        }),
-        'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
-      ),
+      held: HELD,
       returned: list(
         obj({
           op: n('The operation.'),
@@ -2933,7 +2934,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/check': {
     summary:
-      'What a change would do, without doing it (anyone who may propose): the problems that would block it; and when there are none, the warnings on the wiki as it would be and the pages linked to what it touches.',
+      'What a change would do, without doing it (anyone who may propose): the problems that would block it; and when there are none, the parts that would wait for a person if it were proposed, the warnings on the wiki as it would be and the pages linked to what it touches.',
     body: obj(
       {
         title: s('What it changes (optional here: a check writes nothing).'),
@@ -2947,6 +2948,7 @@ const HAND: Record<string, Op> = {
       problems: list(
         obj({ op: nul(n('The operation, or null for the whole.')), message: s('What to fix.') }),
       ),
+      held: HELD,
       ...CHECKED,
     }),
   },
@@ -3003,8 +3005,8 @@ const HAND: Record<string, Op> = {
           op: n('The operation.'),
           address: s('The page that makes it wait.'),
           reason: s(
-            "correction (a person's correction points at the page) or depends (it needs an operation that waits).",
-            { enum: ['correction', 'depends'] },
+            "correction (a person's correction points at the page), marked (it would take off what a person marked as a known debate) or depends (it needs an operation that waits).",
+            { enum: ['correction', 'marked', 'depends'] },
           ),
           detail: s('Why, in words.'),
         }),

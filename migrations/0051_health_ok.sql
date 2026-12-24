@@ -34,8 +34,6 @@ ALTER TABLE wiki_debates
   ADD COLUMN reason text NOT NULL DEFAULT '' CHECK (length(reason) <= 1000),
   ADD COLUMN key_name text;
 
--- A mark falls by itself when what was judged is no longer what is there: the title of one of the two changes, or the
--- page grows a quarter more. Done in the database, so every path that changes a page does it.
 -- Who is changing the wiki in this transaction, as apply.ts says it (nobody: another way in).
 CREATE FUNCTION public.brain_wiki_writer(OUT who text, OUT key text, OUT at timestamptz, OUT merging boolean)
   LANGUAGE sql STABLE AS $$
@@ -43,6 +41,9 @@ CREATE FUNCTION public.brain_wiki_writer(OUT who text, OUT key text, OUT at time
          coalesce(nullif(current_setting('rsc.wiki_at', true), '')::timestamptz, now()),
          coalesce(current_setting('rsc.wiki_merging', true), '') = 'on';
 $$;
+
+-- A mark falls by itself when what was judged is no longer what is there: the title of one of the two changes, or the
+-- page grows a quarter more. Done in the database, so every path that changes a page does it.
 CREATE FUNCTION public.brain_health_ok_on_page() RETURNS trigger
   LANGUAGE plpgsql AS $$
 BEGIN
@@ -89,15 +90,15 @@ CREATE INDEX wiki_health_ended_page ON wiki_health_ended (page_id);
 CREATE INDEX wiki_health_ended_other ON wiki_health_ended (other_page) WHERE other_page IS NOT NULL;
 CREATE INDEX wiki_health_ended_entry ON wiki_health_ended (entry_id) WHERE entry_id IS NOT NULL;
 
--- The last 500 of a brain are kept, and what a person marked never goes to make room for what an agent did.
+-- Of each brain, the last 500 marks of people and the last 100 of agents are kept, apart: neither pushes the other out.
 CREATE FUNCTION public.brain_health_ended_keep() RETURNS trigger
   LANGUAGE plpgsql AS $$
 BEGIN
   DELETE FROM public.wiki_health_ended e USING (
     SELECT id FROM (
-      SELECT x.id, row_number() OVER (PARTITION BY x.brain_id ORDER BY (x.key_name IS NULL) DESC, x.ended_at DESC, x.id) AS n
+      SELECT x.id, x.key_name, row_number() OVER (PARTITION BY x.brain_id, x.key_name IS NULL ORDER BY x.ended_at DESC, x.id) AS n
         FROM public.wiki_health_ended x WHERE x.brain_id IN (SELECT DISTINCT brain_id FROM added)) y
-     WHERE n > 500) extra
+     WHERE n > CASE WHEN key_name IS NULL THEN 500 ELSE 100 END) extra
    WHERE e.id = extra.id;
   RETURN NULL;
 END $$;
