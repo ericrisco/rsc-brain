@@ -84,7 +84,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'pages',
     `id brain_id address type title summary body tags status superseded_by revision created_at updated_at protected
-     protected_by protected_at reviewed_revision agent_reviewed_revision agent_reviewed_by agent_reviewed_key
+     protected_by protected_at agent_reviewed_revision agent_reviewed_by agent_reviewed_key
      agent_reviewed_reason agent_reviewed_at ev_for ev_against ev_against_error ev_used ev_misleading`,
   ),
   t('page_addresses', 'brain_id address page_id created_at', 'brain_id address'),

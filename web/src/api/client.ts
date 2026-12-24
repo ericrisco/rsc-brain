@@ -232,8 +232,7 @@ async function wholeReply(
       if (!result?.proposal || !Array.isArray(result.ops) || typeof result.fingerprint !== 'string')
         throw bad()
     } else if (kind === 'change') {
-      if (!result?.change || !Array.isArray(result.parts) || typeof result.fingerprint !== 'string')
-        throw bad()
+      if (!result?.change || !Array.isArray(result.parts)) throw bad()
     } else if (kind === 'page') {
       if (!result?.page || !Array.isArray(result.links?.in) || !Array.isArray(result.history)) throw bad()
     } else if (

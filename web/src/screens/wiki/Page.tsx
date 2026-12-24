@@ -27,18 +27,7 @@ import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import type { BrainOne } from '../Brain.tsx'
 import { EvidenceSection } from '../Evidence.tsx'
 import { correctHref, entryHref } from '../journal/common.tsx'
-import { changeHref, reviewHref } from '../review/data.ts'
-import {
-  blockedNow,
-  isCurator,
-  mapHref,
-  pageHref,
-  ReviewTag,
-  Said,
-  StatusTag,
-  TypeTag,
-  useBrain,
-} from './common.tsx'
+import { blockedNow, isCurator, mapHref, pageHref, Said, StatusTag, TypeTag, useBrain } from './common.tsx'
 import { entryResource, type LinkView, pageResource, type Reading, readersResource } from './data.ts'
 import { PageEdit, UnsavedEdit, wikiNotice } from './Edit.tsx'
 import { History, RecentHistory } from './History.tsx'
@@ -422,11 +411,6 @@ function Head({ slug, reading, view }: { slug: string; reading: Reading; view: s
       <h1 class={page.title.length > LONG_TITLE ? 'title long' : 'title'}>{title}</h1>
       <p class="page-meta meta">
         <TypeTag type={page.type} /> <StatusTag status={page.status} />{' '}
-        {page.unreviewed ? (
-          <>
-            <ReviewTag page={page} agent={reading.agentReview?.agent} />{' '}
-          </>
-        ) : null}
         {page.protected ? (
           <>
             <span class="tag" data-mark="protected">
@@ -480,27 +464,6 @@ function Wrong({ slug, brain, reading }: { slug: string; brain: BrainOne; readin
             </a>
           </p>
         </>
-      ) : null}
-    </section>
-  )
-}
-
-// Which agent reviewed the page, whose key it used, when and why; for a curator, the change it kept, to keep it too or
-// undo it (spec rsc-brain-agent-review).
-function AgentReviewed({ review, slug }: { review: NonNullable<Reading['agentReview']>; slug: string }) {
-  const w = T.wiki
-  return (
-    <section class="aside-block card pad" aria-labelledby="agent-review-title" data-agent-review="">
-      <SectionHead id="agent-review-title" title={w.byAgent} />
-      <p class="agent-review">
-        {w.byAgentOn(review.agent, T.dateTime(review.at))} {w.byAgentKey(review.keyName, review.owner.name)}{' '}
-        {w.byAgentNoPerson}
-      </p>
-      {review.reason ? <p class="agent-review">{w.byAgentWhy(review.reason)}</p> : null}
-      {review.change ? (
-        <p class="agent-review">
-          <a href={changeHref(slug, review.change)}>{w.byAgentChange}</a>
-        </p>
       ) : null}
     </section>
   )
@@ -571,16 +534,6 @@ function ReadView({ slug, brain, reading }: { slug: string; brain: BrainOne; rea
             names={w.kindsIn}
           />
         </section>
-        {page.reviewedByAgent && reading.agentReview ? (
-          <AgentReviewed review={reading.agentReview} slug={slug} />
-        ) : page.unreviewed && isCurator(brain) ? (
-          <p class="note">
-            {T.wiki.unreviewedTitle}{' '}
-            <a href={reading.reviewChange ? changeHref(slug, reading.reviewChange) : reviewHref(slug)}>
-              {T.wiki.openReview}
-            </a>
-          </p>
-        ) : null}
         {isCurator(brain) ? <Protection slug={slug} reading={reading} /> : null}
         <Wrong slug={slug} brain={brain} reading={reading} />
         <RecentHistory slug={slug} address={page.address} />

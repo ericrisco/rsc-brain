@@ -37,29 +37,23 @@
   --graph-node: #6b6e72;
   --graph-lone: #b4b7ba;
   --graph-ring: 2.5;
-  /* One hue per community, for the graph's pages and the dots of the panel (the biggest first). Each reaches 3:1
-     on the graph's well and none leans on red against green alone. */
-  --graph-c0: #0072b2;
-  --graph-c1: #c2410c;
-  --graph-c2: #00805e;
-  --graph-c3: #a8327a;
-  --graph-c4: #7a5c00;
-  --graph-c5: #5b3fb0;
-  --graph-c6: #0f7a8a;
-  --graph-c7: #9a3412;
-  --graph-c8: #4d7c0f;
-  --graph-c9: #c2185b;
-  /* The opt-in hologram uses a colour per community. */
-  --holo-com-0: oklch(0.52 0.16 255);
-  --holo-com-1: oklch(0.6 0.17 55);
-  --holo-com-2: oklch(0.55 0.2 25);
-  --holo-com-3: oklch(0.55 0.1 185);
-  --holo-com-4: oklch(0.55 0.15 140);
-  --holo-com-5: oklch(0.62 0.13 90);
-  --holo-com-6: oklch(0.5 0.17 300);
-  --holo-com-7: oklch(0.6 0.18 350);
-  --holo-com-8: oklch(0.48 0.08 55);
-  --holo-com-9: oklch(0.52 0.1 110);
+  /* The space the cloud floats in, and the communities too small for a colour there: quieter than the rest. */
+  --graph-space: #f7f9fc;
+  --graph-quiet: #7b8493;
+  /* One hue per community, for the graph's nodes and the dots of the panel (the biggest first). Six: few enough that
+     every pair is told apart, also without seeing red or green (ΔE in OKLab: 15 or more between any two, 8 or more as
+     a colour-blind person sees them, the quiet colour among them), and each reaches 3:1 on the graph's well. None is
+     violet, as nowhere on the page, and none is so dark that it outweighs the rest. */
+  --graph-c0: #1858f3;
+  --graph-c1: #f65803;
+  --graph-c2: #1fa247;
+  --graph-c3: #b40090;
+  --graph-c4: #0498c8;
+  --graph-c5: #c6021e;
+
+  /* The two colours of a wave in the brain of the sign-in: an amber and a blue. Its own, so the graph's may change. */
+  --door-hot: #a86f0c;
+  --door-cool: #0072b2;
 
   /* The plate a light logo sits on, in every mode: a logo's tone does not follow the mode. */
   --plate-dark: #131416;
@@ -79,16 +73,16 @@
     --edge: #8d9197;
     --graph-node: #c4c7cb;
     --graph-lone: #8a8e94;
-    --graph-c0: #5db4ee;
-    --graph-c1: #f0a030;
-    --graph-c2: #3ddc97;
-    --graph-c3: #f08fc0;
-    --graph-c4: #e8d84a;
-    --graph-c5: #b9a2ff;
-    --graph-c6: #5fd0d8;
-    --graph-c7: #e8946a;
-    --graph-c8: #a6d85c;
-    --graph-c9: #ff7fa6;
+    --graph-c0: #3b8bff;
+    --graph-c1: #ff6721;
+    --graph-c2: #2cffab;
+    --graph-c3: #f24ac2;
+    --graph-c4: #17d2f7;
+    --graph-c5: #fce40b;
+    --door-hot: #f0a030;
+    --door-cool: #5fd0d8;
+    --graph-space: #0d111c;
+    --graph-quiet: #6b7582;
   }
 }
 
@@ -101,26 +95,16 @@
   --edge: #8d9197;
   --graph-node: #c4c7cb;
   --graph-lone: #8a8e94;
-  --graph-c0: #5db4ee;
-  --graph-c1: #f0a030;
-  --graph-c2: #3ddc97;
-  --graph-c3: #f08fc0;
-  --graph-c4: #e8d84a;
-  --graph-c5: #b9a2ff;
-  --graph-c6: #5fd0d8;
-  --graph-c7: #e8946a;
-  --graph-c8: #a6d85c;
-  --graph-c9: #ff7fa6;
-  --holo-com-0: oklch(0.72 0.15 255);
-  --holo-com-1: oklch(0.77 0.16 60);
-  --holo-com-2: oklch(0.68 0.2 25);
-  --holo-com-3: oklch(0.78 0.12 185);
-  --holo-com-4: oklch(0.78 0.17 140);
-  --holo-com-5: oklch(0.88 0.16 98);
-  --holo-com-6: oklch(0.7 0.16 300);
-  --holo-com-7: oklch(0.8 0.13 350);
-  --holo-com-8: oklch(0.66 0.09 55);
-  --holo-com-9: oklch(0.74 0.11 110);
+  --graph-c0: #3b8bff;
+  --graph-c1: #ff6721;
+  --graph-c2: #2cffab;
+  --graph-c3: #f24ac2;
+  --graph-c4: #17d2f7;
+  --graph-c5: #fce40b;
+  --door-hot: #f0a030;
+  --door-cool: #5fd0d8;
+  --graph-space: #0d111c;
+  --graph-quiet: #6b7582;
 }
 
 @media (prefers-contrast: more) {
@@ -129,16 +113,16 @@
     --graph-node: #3d3d3d;
     --graph-lone: #767676;
     --graph-ring: 4;
-    --graph-c0: #004a77;
-    --graph-c1: #8c2f00;
-    --graph-c2: #005a42;
-    --graph-c3: #7a1f58;
-    --graph-c4: #5a4300;
-    --graph-c5: #3f2a8a;
-    --graph-c6: #0a5560;
-    --graph-c7: #6e2409;
-    --graph-c8: #365807;
-    --graph-c9: #8f0f43;
+    --graph-c0: #0720cc;
+    --graph-c1: #751b00;
+    --graph-c2: #1a7c55;
+    --graph-c3: #a40190;
+    --graph-c4: #015474;
+    --graph-c5: #915c00;
+    --door-hot: #8c2f00;
+    --door-cool: #004a77;
+    --graph-space: #f2f2f2;
+    --graph-quiet: #3d3d3d;
   }
 }
 
@@ -147,14 +131,14 @@
   --graph-node: #3d3d3d;
   --graph-lone: #767676;
   --graph-ring: 4;
-  --graph-c0: #004a77;
-  --graph-c1: #8c2f00;
-  --graph-c2: #005a42;
-  --graph-c3: #7a1f58;
-  --graph-c4: #5a4300;
-  --graph-c5: #3f2a8a;
-  --graph-c6: #0a5560;
-  --graph-c7: #6e2409;
-  --graph-c8: #365807;
-  --graph-c9: #8f0f43;
+  --graph-c0: #0720cc;
+  --graph-c1: #751b00;
+  --graph-c2: #1a7c55;
+  --graph-c3: #a40190;
+  --graph-c4: #015474;
+  --graph-c5: #915c00;
+  --door-hot: #8c2f00;
+  --door-cool: #004a77;
+  --graph-space: #f2f2f2;
+  --graph-quiet: #3d3d3d;
 }

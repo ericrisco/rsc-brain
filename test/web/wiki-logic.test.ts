@@ -56,27 +56,6 @@ describe('the map', () => {
     assert.equal(filterMap(GROUPS, {}), GROUPS)
   })
 
-  it('«Unreviewed only» leaves out what an agent reviewed (spec rsc-brain-agent-review)', () => {
-    const page = (address: string, marks: object) => ({
-      address,
-      title: address,
-      summary: '',
-      tags: [],
-      ...marks,
-    })
-    const pages = [
-      page('waits', { unreviewed: true }),
-      page('by-agent', { unreviewed: true, reviewedByAgent: true }),
-      page('by-person', {}),
-    ]
-    assert.deepEqual(
-      filterMap([{ type: 'topic', area: 'a', pages }], { unreviewed: '1' }).flatMap((g) =>
-        g.pages.map((p) => p.address),
-      ),
-      ['waits'],
-    )
-  })
-
   it('offers the tags and types that are there, in a stable order', () => {
     assert.deepEqual(mapTags(GROUPS), ['metric', 'q4'])
     assert.deepEqual(mapTypes(GROUPS), ['topic', 'decision'])

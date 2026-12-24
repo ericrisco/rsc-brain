@@ -2,9 +2,9 @@
 // the compile pack; send, read, list and withdraw proposals. Deciding is in the web only.
 import { invalid } from '../../core/errors.ts'
 import { limitOf } from '../../domain/listing.ts'
-import { pageOrigin, track, trackPageRead } from '../../domain/trail.ts'
+import { originOf, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
-import { wikiGraph } from '../../domain/wiki/graph.ts'
+import { GRAPH_MOST, wikiGraph } from '../../domain/wiki/graph.ts'
 import { wikiHealth } from '../../domain/wiki/health.ts'
 import {
   getPage,
@@ -49,16 +49,6 @@ function whole(v: string | null, name: string, min: number, max: number): number
 }
 
 // "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
-function unreviewedOf(v: string | null): true | 'nobody' | undefined {
-  if (v === null) return undefined
-  if (v !== '1' && v !== 'nobody')
-    throw invalid(
-      '"unreviewed" is "1", "nobody" or left out.',
-      'Send unreviewed=1 for the pages no person has seen, or "nobody" for those no agent has reviewed either.',
-    )
-  return v === '1' ? true : v
-}
-
 function looseOf(v: string | null): true | undefined {
   if (v === null) return undefined
   if (v !== '1')
@@ -96,15 +86,19 @@ export const wikiRoutes: Route[] = [
     ),
   })),
   // The pages by pages, filtered and sorted (plan §3.5 G9): the list beside the graph.
-  route('GET /v1/brains/:slug/wiki/pages', async (r) => ({
-    body: await listPages(
+  route('GET /v1/brains/:slug/wiki/pages', async (r) => {
+    if (r.query.has('unreviewed'))
+      throw invalid(
+        '"unreviewed" is no longer a filter: what comes in with a valid key is accepted, and no page waits for a review.',
+        'Leave "unreviewed" out. What waits for a person is in GET /v1/brains/{slug}/proposals.',
+      )
+    const body = await listPages(
       ctxOf(r),
       r.params.slug as string,
       compact({
         q: q(r.query.get('q')),
         prefix: q(r.query.get('prefix')),
         loose: looseOf(r.query.get('loose')),
-        unreviewed: unreviewedOf(r.query.get('unreviewed')),
         type: q(r.query.get('type')),
         status: q(r.query.get('status')),
         tag: q(r.query.get('tag')),
@@ -113,8 +107,9 @@ export const wikiRoutes: Route[] = [
         cursor: q(r.query.get('cursor')),
         limit: limitOf(r.query.get('limit')),
       }),
-    ),
-  })),
+    )
+    return { body }
+  }),
   // The same list for an agent that lists or counts (the MCP tool brain_pages): short rows.
   route('GET /v1/brains/:slug/wiki/list', async (r) => ({
     body: await listShort(
@@ -156,10 +151,10 @@ export const wikiRoutes: Route[] = [
   route('GET /v1/brains/:slug/wiki/graph', async (r) => {
     // The graph takes the list's filters only; anything else (a sort, a cursor) is a mistake worth saying.
     for (const k of r.query.keys())
-      if (!['prefix', 'loose', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
+      if (!['prefix', 'loose', 'most', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
         throw invalid(
           `"${k}" is not a parameter of the graph.`,
-          'Use prefix, loose, q, type, status, tag or linkKind.',
+          'Use prefix, loose, most, q, type, status, tag or linkKind.',
         )
     const loose = looseOf(r.query.get('loose'))
     return {
@@ -169,6 +164,7 @@ export const wikiRoutes: Route[] = [
         compact({
           prefix: q(r.query.get('prefix')),
           loose,
+          most: whole(r.query.get('most'), 'most', 1, GRAPH_MOST),
           q: q(r.query.get('q')),
           type: q(r.query.get('type')),
           status: q(r.query.get('status')),
@@ -256,7 +252,7 @@ export const wikiRoutes: Route[] = [
             id: reading.page.id,
             type: reading.page.type,
             via: 'direct',
-            origin: pageOrigin(reading.page.unreviewed),
+            origin: originOf('page'),
             shown: true,
           },
         ],

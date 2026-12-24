@@ -625,7 +625,13 @@ export async function purgePageRevisions(
       )
     }
     // Open reviews hear it (B5 events).
-    await emit(db, c, { brainId, kind: 'wiki.changed', targetId: String(page.id), label: 'purge' })
+    await emit(db, c, {
+      brainId,
+      kind: 'wiki.changed',
+      targetId: String(page.id),
+      label: 'purge',
+      at: now,
+    })
     await audit(db, {
       at: now,
       actorId: ctx.who.accountId,
@@ -680,7 +686,7 @@ export async function purgeProposal(
     const c = { ...ctx, db }
     const at = await db.one<{ brain_id: string }>('SELECT brain_id FROM proposals WHERE id = $1', [id])
     if (!at) throw notFound('proposal')
-    // Whoever keeps or undoes one of its changes ends before this reads, or finds it purged.
+    // Whoever undoes one of its changes ends before this reads, or finds it purged.
     const brainId = at.brain_id
     await purgeTurn(db, brainId)
     const row = (await db.one('SELECT purged_at FROM proposals WHERE id = $1 FOR UPDATE', [id])) as Row
@@ -689,7 +695,6 @@ export async function purgeProposal(
     if (!row.purged_at) {
       await db.query(
         `UPDATE proposals SET title = '[purged]', reason = '', comment = NULL, agent = NULL, last_error = NULL,
-                status = CASE WHEN status = 'pending' THEN 'withdrawn' ELSE status END,
                 purged_by = $2, purged_at = $3, purged_reason = $4
           WHERE id = $1`,
         [id, ctx.who.accountId, now, why],
@@ -700,6 +705,17 @@ export async function purgeProposal(
         [id],
       )
     }
+    // Nothing of it waits any more: its words are gone, so nobody can decide on them (spec rsc-brain-trust-valid-keys, A7).
+    // One applied in part ends as applied, as when an undo leaves nothing of it waiting (undo.ts); what applied stays.
+    await db.query(
+      "UPDATE proposal_ops SET status = 'undone' WHERE proposal_id = $1 AND status = 'pending'",
+      [id],
+    )
+    await db.query(
+      `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+        WHERE id = $1 AND status IN ('pending', 'partially_applied')`,
+      [id],
+    )
     const changes = await changesOfProposal(db, id)
     const log = await logOfProposal(db, id, changes)
     // Its activity, and that of its undos: also a line that does not say which proposal it is of, told by its words, less
@@ -730,16 +746,16 @@ export async function purgeProposal(
         WHERE p.id = its.page_id AND p.agent_reviewed_revision = its.revision`,
       [changes, id],
     )
-    // The revisions an undo of it made keep the comment as their reason. They are listed first, and then found by their
-    // number: a page can have many of them, and many changes.
+    // The revisions an undo of it made keep the comment as their reason, and those a key wrote directly keep why each part
+    // was. They are listed first, and then found by their number: a page can have many of them, and many changes.
     await db.query(
       `UPDATE page_revisions r SET reason = NULL FROM (
-           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind = 'undo'
+           SELECT page_id, revision FROM page_revisions WHERE proposal_id = $1 AND kind IN ('undo', 'write')
            UNION SELECT page_id, undo_revision FROM wiki_change_parts WHERE change_id = ANY($2)
            UNION SELECT x.page_id, n FROM wiki_change_parts x
              CROSS JOIN LATERAL generate_series(coalesce(x.revision_before, 0) + 1, x.revision_after) n
             WHERE x.change_id = ANY($2)) its
-        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind = 'undo'`,
+        WHERE r.page_id = its.page_id AND r.revision = its.revision AND r.kind IN ('undo', 'write')`,
       [id, changes],
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.

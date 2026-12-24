@@ -371,9 +371,9 @@ describe('the start context by value', { skip: skipPg, timeout: 300_000 }, () =>
   it('a page there for a link goes after the one that brought it, and says it is held back by it (CA-D15, D10)', async () => {
     await brain('link')
     await w.db.query(
-      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, reviewed_revision, created_at, updated_at)
-       SELECT 'pg_link_' || x.id, b.id, 'p/' || x.id, 'topic', x.title, '', 'x', 2, x.seen, $1, $1::timestamptz - make_interval(days => x.days)
-         FROM brains b, (VALUES ('a', 'Harbour crane', 1, 5), ('b', 'Oil suppliers', 2, 1), ('c', 'Other', 2, 0)) x(id, title, seen, days) WHERE b.slug = 'link'`,
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, ev_for, created_at, updated_at)
+       SELECT 'pg_link_' || x.id, b.id, 'p/' || x.id, 'topic', x.title, '', 'x', x.used, $1, $1::timestamptz - make_interval(days => x.days)
+         FROM brains b, (VALUES ('a', 'Harbour crane', 1, 5), ('b', 'Oil suppliers', 3, 1), ('c', 'Other', 1, 0)) x(id, title, used, days) WHERE b.slug = 'link'`,
       [w.now],
     )
     await w.db.query(

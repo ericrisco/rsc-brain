@@ -39,8 +39,7 @@ const TEXTS = [
 ]
 
 const COLUMNS = {
-  pages:
-    'id, address, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at',
+  pages: 'id, address, title, summary, body, tags, status, revision, created_at, updated_at',
   entries: 'id, topic, title, content, tags, state, revision, created_at, updated_at',
   page_revisions: 'page_id, revision, title, summary, body',
 }

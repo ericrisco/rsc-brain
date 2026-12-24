@@ -231,7 +231,8 @@ test('states: empty says what will appear; no access says who to ask; sessions f
   await expect(
     page.getByRole('heading', { name: 'Nothing has happened here in the last 24 hours' }),
   ).toBeVisible()
-  await expect(page.getByText('No session is open right now.')).toBeVisible()
+  // Sessions show only when there are some (spec activity-live).
+  await expect(page.locator('.act-sessions')).toHaveCount(0)
   await s.state('sessions', 'error')
   await page.reload()
   await expect(page.getByRole('region', { name: 'Active sessions now' }).getByRole('alert')).toBeVisible()
@@ -418,5 +419,8 @@ test('the quiet sessions start a section of their own, clear of the list above',
   const above = await active.boundingBox()
   const below = await quiet.boundingBox()
   expect(above && below).toBeTruthy()
-  expect((below?.y ?? 0) - ((above?.y ?? 0) + (above?.height ?? 0))).toBeGreaterThanOrEqual(20)
+  // Below it, or beside it where there is room.
+  const under = (below?.y ?? 0) - ((above?.y ?? 0) + (above?.height ?? 0))
+  const beside = (below?.x ?? 0) - ((above?.x ?? 0) + (above?.width ?? 0))
+  expect(Math.max(under, beside)).toBeGreaterThanOrEqual(20)
 })

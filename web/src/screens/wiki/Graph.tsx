@@ -7,8 +7,14 @@
 // a group is that big); the list stays whole, by pages.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
+import { Cloud, type Order } from '../../graph/cloud.ts'
 import { COLOURS, type Communities, communitiesOf, shortName } from '../../graph/communities.ts'
+import { grow } from '../../graph/layout.ts'
+import { shells } from '../../graph/layout3d.ts'
 import {
+  AMOUNT,
+  type Answer,
+  amountOf,
   countKey,
   type Direction,
   type Filters,
@@ -19,10 +25,12 @@ import {
   type Item,
   keepInView,
   keyOf,
-  largestOf,
+  LARGEST,
   linksOf,
   type Model,
   modelOf,
+  partOf,
+  pickAt,
   placeOf,
   radial,
   roles,
@@ -30,10 +38,10 @@ import {
   type View,
   visibility,
 } from '../../graph/model.ts'
-import type { DrawnMessage, FromWorker, ToWorker } from '../../graph/protocol.ts'
-import { type Look, NODE_R, type Palette, Renderer, type Scene, type State } from '../../graph/render.ts'
+import type { CloudMessage, DrawnMessage, FromWorker, ToWorker } from '../../graph/protocol.ts'
+import { NODE_R, type Palette, Renderer, type Scene, type State } from '../../graph/render.ts'
 import { LONG_TITLE, short } from '../../lib/clip.ts'
-import { communityColourToken, graphLook, setGraphLook } from '../../lib/graphLook.ts'
+import { graphDepth, graphSpin, setGraphDepth, setGraphSpin } from '../../lib/graphView.ts'
 import { landing } from '../../lib/landing.ts'
 import { isField } from '../../lib/screen.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../../lib/wiki.ts'
@@ -42,7 +50,7 @@ import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { CanvasSkeleton, CommunitiesPanel, hiddenKey, KINDS } from './CanvasChrome.tsx'
+import { AmountControl, CanvasSkeleton, CommunitiesPanel, hiddenKey, KINDS } from './CanvasChrome.tsx'
 import { useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import { graphResource, pagesResource } from './data.ts'
 import { GraphList } from './GraphList.tsx'
@@ -83,6 +91,7 @@ const KEYS = [
   'hops',
   'sort',
   'inspect',
+  'n',
 ] as const
 
 // Only values the graph and the list both understand: anything else in the address is left out of both.
@@ -123,49 +132,98 @@ function GraphScreen({ slug }: { slug: string }) {
   // The page in focus is looked for in what is there without the filters, as in a wiki sent whole.
   const r =
     part && filtering && !v.focus ? graphResource(slug, group, filters as Record<string, string>, loose) : all
-  const data = r.data.value
-  // Every group; the picture of a huge wiki draws the largest ones, unless something is looked for in it.
-  const whole = useMemo(() => (data ? modelOf(data) : null), [data])
-  const unfiltered = useMemo(() => (all.data.value ? modelOf(all.data.value) : null), [all.data.value])
-  const some = v.view !== 'list' && !v.focus && (!filtering || part)
-  const model = useMemo(() => (data && some ? modelOf(largestOf(data)) : whole), [data, whole, some])
-  // The pages gathered at a level are no group of their own in what is said.
-  const groupsDrawn = useMemo(() => groupsIn(model), [model])
-  const every = useMemo(() => groupsIn(whole) + (data?.left ?? 0), [whole, data])
-  const left = every - groupsDrawn
+  const sent = r.data.value
+  const list = v.view === 'list'
   // The server's answer under the filters: by groups, how many pages each group has; in one group (or the
   // gathered pages), which pages have a link of the kind asked for (links out of a group carry no kind here).
   const counted =
-    model && filtering && (model.mode === 'groups' || (filters.linkKind && (group || loose || part)))
+    sent && filtering && (sent.mode === 'groups' || (filters.linkKind && (group || loose || part)))
       ? graphResource(slug, group, filters as Record<string, string>, loose)
       : null
   const answer = counted?.data.value
   const counts = useMemo(
     () =>
-      model?.mode === 'groups' && answer
+      sent?.mode === 'groups' && answer
         ? new Map(answer.groups.map((x) => [countKey(x), x.count]))
         : undefined,
-    [model, answer],
+    [sent?.mode, answer],
   )
   const countedTypes = useMemo(
     () =>
-      model?.mode === 'groups' && answer
+      sent?.mode === 'groups' && answer
         ? new Map(answer.groups.map((x) => [countKey(x), x.types]))
         : undefined,
-    [model, answer],
+    [sent?.mode, answer],
   )
-  const matching = useMemo(
+  const linked = useMemo(
     () => (filters.linkKind && answer ? new Set(answer.nodes.map((n) => n[0])) : undefined),
     [filters.linkKind, answer],
   )
+  // How many nodes are drawn (spec rsc-brain-graph-3d, D2): the person's number, or the usual one, of what the filters
+  // leave. In focus, and in the list, there is no number: a page's neighbours are all drawn, and the list has them all.
+  const filterKey = [filters.q, filters.type, filters.status, filters.tag, filters.linkKind].join('|')
+  const things = (a: Answer | undefined) => {
+    if (!a) return { whole: null, seen: null, here: 0 }
+    const whole = modelOf(a)
+    const seen = visibility(whole, filters, counts, linked).nodes
+    let here = 0
+    for (let i = 0; i < seen.length; i++) {
+      const it = whole.items[i] as Item
+      if (seen[i] && (a.mode === 'groups' ? it.kind === 'group' && !it.loose : it.kind === 'page')) here += 1
+    }
+    return { whole, seen, here }
+  }
+  const first = useMemo(() => things(sent), [sent, counts, linked, filterKey])
+  const total = first.here + (sent?.left ?? 0)
+  const asked = amountOf(v.n, { total, usual: sent?.mode === 'groups' ? LARGEST : first.here })
+  // More than the server sends by itself: it is asked for more, and what was sent is drawn meanwhile.
+  const extra =
+    sent && !list && !v.focus && sent.left > 0 && asked.n > first.here
+      ? graphResource(
+          slug,
+          group,
+          part && filtering ? (filters as Record<string, string>) : {},
+          loose,
+          AMOUNT.max,
+        )
+      : null
+  const more = extra?.data.value
+  const data = more ?? sent
+  const all2 = useMemo(() => (more ? things(more) : first), [more, first, counts, linked, filterKey])
+  const whole = all2.whole
+  // Not even asking does everything fit in an answer: what fits is the most there is to choose.
+  const amount = more ? amountOf(v.n, { total: Math.min(total, all2.here), usual: LARGEST }) : asked
+  const unfiltered = useMemo(() => (all.data.value ? modelOf(all.data.value) : null), [all.data.value])
+  const some = !list && !v.focus
+  const model = useMemo(() => {
+    if (!data || !whole || !some || !all2.seen) return whole
+    const a = partOf(data, amount.n, all2.seen, (x) => counts?.get(countKey(x)) ?? x.count)
+    return a === data ? whole : modelOf(a)
+  }, [data, whole, some, all2, amount.n])
+  // Which pages have a link of the kind asked for, also when the other end is not among those drawn.
+  const matching = useMemo(
+    () =>
+      filters.linkKind && whole && model !== whole && all2.seen
+        ? new Set(whole.items.flatMap((it, i) => (it.kind === 'page' && all2.seen?.[i] ? [it.address] : [])))
+        : linked,
+    [linked, whole, model, all2],
+  )
+  // The pages gathered at a level are no group of their own in what is said.
+  const groupsDrawn = useMemo(() => groupsIn(model), [model])
+  const every = some ? total : groupsIn(whole) + (data?.left ?? 0)
+  const left = every - groupsDrawn
   const hops: 1 | 2 = v.hops === '2' ? 2 : 1
-  const list = v.view === 'list'
   const opener = useRef<HTMLElement | null>(null)
   // Where the keyboard goes once the screen has drawn what an action changed (lib/landing.ts): never left
   // waiting, and never taking the keyboard back after a key or click of the person's own.
   const [landed] = useState(() => landing(document, '#graph-focus, #graph-place'))
   useEffect(() => () => landed.dispose(), [])
   const want = landed.want
+  // 3D or flat is another canvas, with tools of its own: the keyboard stays on the button pressed.
+  const setDepth = (d: '3d' | 'flat') => {
+    want('.graph-depth [aria-pressed="true"]')
+    setGraphDepth(d)
+  }
   // Where to go back to when focus is left: the row button that set it, or the page on the canvas.
   const focusFrom = useRef<{ address: string; row: boolean } | null>(null)
   const [startKey, setStartKey] = useState<string | null>(null)
@@ -209,7 +267,7 @@ function GraphScreen({ slug }: { slug: string }) {
     [model],
   )
   const byGroups = model?.mode === 'groups'
-  const total = byGroups && answer ? answer.total : (model?.total ?? 0)
+  const pagesHere = byGroups && answer ? answer.total : (model?.total ?? 0)
   const emptyWiki = model !== null && model.total === 0 && !group && !loose && !filtering
   // The list says how many pages it has: the header says the same (Retired ones too, when asked for).
   const listQuery = {
@@ -309,7 +367,13 @@ function GraphScreen({ slug }: { slug: string }) {
     // A first focus, or one that moves to another group, is a step Back undoes.
     const moves = sub !== group || gathered !== loose
     f.set(
-      { focus: address, hops: h === 2 ? '2' : '', group: sub, loose: gathered ? '1' : '' },
+      {
+        focus: address,
+        hops: h === 2 ? '2' : '',
+        group: sub,
+        loose: gathered ? '1' : '',
+        ...(moves ? { n: '' } : {}),
+      },
       { push: !v.focus || moves },
     )
   }
@@ -327,7 +391,8 @@ function GraphScreen({ slug }: { slug: string }) {
   // `asLoose`: the pages gathered at that level, not the group of that name.
   const openGroup = (prefix: string, asLoose = false) => {
     want('#graph-place')
-    f.set({ group: prefix, loose: asLoose ? '1' : '', focus: '', inspect: '' }, { push: true })
+    // The number was of this picture: the group opens with its own.
+    f.set({ group: prefix, loose: asLoose ? '1' : '', focus: '', inspect: '', n: '' }, { push: true })
   }
   const clearFilters = () => {
     want('#graph-q')
@@ -574,7 +639,7 @@ function GraphScreen({ slug }: { slug: string }) {
           <span class="tag">
             {byGroups
               ? g.groupsCount(
-                  vis?.pages ?? total,
+                  vis?.pages ?? pagesHere,
                   model.items.filter((it, i) => it.kind === 'group' && !it.loose && vis?.nodes[i]).length,
                 )
               : list && listTotal !== undefined
@@ -586,10 +651,18 @@ function GraphScreen({ slug }: { slug: string }) {
     ) : null
   const notes = (
     <>
+      {some && model && !emptyWiki && total > AMOUNT.min && model.mode !== 'too-big' ? (
+        <AmountControl
+          amount={amount}
+          total={total}
+          byGroups={byGroups}
+          onSet={(n) => f.set({ n: String(n) })}
+        />
+      ) : null}
       {byGroups && !list && !focusItem && model?.items.length ? (
-        <p class="graph-note">
+        <p class={`graph-note${left > 0 ? '' : ' why'}`}>
           {left > 0
-            ? g.largest(groupsDrawn, every)
+            ? `${g.largest(groupsDrawn, every)} ${g.leftOut(left)}`
             : group
               ? g.nested(group, model?.total ?? 0)
               : g.huge(model?.total ?? 0)}{' '}
@@ -603,9 +676,9 @@ function GraphScreen({ slug }: { slug: string }) {
       {byGroups && list && !focusItem && data?.left ? (
         <p class="graph-note">{g.largestListed(groupsDrawn, every)}</p>
       ) : null}
-      {!byGroups && !list && !focusItem && data?.left ? (
+      {!byGroups && some && model && model.pages < total ? (
         <p class="graph-note">
-          {g.mostLinked(model?.pages ?? 0, data.total)}{' '}
+          {g.mostLinked(model.pages, total)} {g.leftOut(total - model.pages)}{' '}
           <button type="button" class="linkish" onClick={() => setView('list')}>
             {g.openList}
           </button>
@@ -751,6 +824,9 @@ function GraphScreen({ slug }: { slug: string }) {
   else if (vis && drawn && communities)
     body = (
       <GraphCanvas
+        key={graphDepth.value}
+        deep={graphDepth.value === '3d'}
+        onDepth={setDepth}
         model={model}
         communities={communities}
         nodes={drawn.nodes}
@@ -759,6 +835,7 @@ function GraphScreen({ slug }: { slug: string }) {
         focus={vis.focus}
         hood={vis.focused?.hood ?? null}
         bridges={vis.focused?.bridges ?? null}
+        via={vis.focused?.via ?? null}
         counts={counts}
         focusSaid={focusItem?.kind === 'page' ? place : ''}
         selected={selectedIndex}
@@ -768,7 +845,7 @@ function GraphScreen({ slug }: { slug: string }) {
           if (it) select(keyOf(it))
         }}
         panel={Boolean(target) || pinned}
-        refit={`${group}|${loose}|${v.focus}|${hops}|${filters.q}|${filters.type}|${filters.status}|${filters.tag}|${filters.linkKind}|${counts ? 'c' : ''}|${[...hidden].join()}`}
+        refit={`${group}|${loose}|${v.focus}|${hops}|${filters.q}|${filters.type}|${filters.status}|${filters.tag}|${filters.linkKind}|${counts ? 'c' : ''}|${amount.n}|${[...hidden].join()}`}
       />
     )
 
@@ -787,28 +864,29 @@ function GraphScreen({ slug }: { slug: string }) {
       </>
     )
   return (
-    <div class="graph-screen">
+    <div class={`graph-screen${graphDepth.value === '3d' ? ' deep' : ''}`}>
       {head}
       {layout}
     </div>
   )
 }
 
-function palette(look: Look): Palette {
+function palette(deep: boolean): Palette {
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim() || '#888'
   return {
     text: v('--text'),
     muted: v('--muted'),
     accent: v('--accent'),
-    ground: v('--ground'),
+    // What the cloud fades into with the distance is the well it is drawn on.
+    ground: v(deep ? '--graph-space' : '--ground'),
     edge: v('--edge'),
     // One hue per community (tokens.css, each mode its own set); the small ones share the neutral grey and the
-    // pages without links a lighter one. The optional hologram keeps its own glow colours.
-    com: Array.from({ length: COLOURS }, (_, k) => v(communityColourToken(look, k))),
+    // pages without links a lighter one.
+    com: Array.from({ length: COLOURS }, (_, k) => v(`--graph-c${k}`)),
     font: css.getPropertyValue('--font-sans').trim() || 'sans-serif',
-    other: v('--graph-node'),
-    lone: v('--graph-lone'),
+    other: v(deep ? '--graph-quiet' : '--graph-node'),
+    lone: v(deep ? '--graph-quiet' : '--graph-lone'),
     ring: Number.parseFloat(v('--graph-ring')) || 2.5,
   }
 }
@@ -837,7 +915,20 @@ const ARROWS: Record<string, Direction> = {
 // How far a press must move before it is a drag, in px.
 const DRAG_FROM = 4
 
-function sceneOf(model: Model, colour: Uint8Array): Scene {
+// How big each item's sphere is: a page by its links, a group by its pages against the biggest one drawn.
+// Those of a small community, or of none, are smaller: the coloured ones lead.
+function radiusOf(model: Model, colour: Uint8Array): Float32Array {
+  const most = Math.max(1, ...model.items.map((it) => (it.kind === 'group' ? it.count : 0)))
+  const size = model.mode === 'groups' ? 22 : 9
+  return Float32Array.from(model.items, (it, i) => {
+    const r =
+      it.kind === 'group' ? 7 + size * Math.sqrt(it.count / most) : 4.2 * grow(model.degree[i] as number)
+    return (colour[i] as number) >= COLOURS ? 0.66 * r : r
+  })
+}
+
+// `before`: the picture there was, so that what stays goes from where it was (the cloud).
+function sceneOf(model: Model, colour: Uint8Array, deep: boolean, before: Model | null): Scene {
   return {
     n: model.items.length,
     pages: model.pages,
@@ -850,12 +941,19 @@ function sceneOf(model: Model, colour: Uint8Array): Scene {
     degree: model.degree,
     edges: model.edges,
     colour,
-    ...namesOf(model),
+    ...namesOf(model, deep),
+    ...(deep
+      ? {
+          radius: radiusOf(model, colour),
+          links: model.count,
+          from: Int32Array.from(model.items, (it) => before?.index.get(keyOf(it)) ?? -1),
+        }
+      : {}),
   }
 }
 
 // The names the picture may write: the largest groups and the most linked pages first, at most 400.
-function namesOf(model: Model): { labelOf: Uint32Array; labelText: string[] } {
+function namesOf(model: Model, deep: boolean): { labelOf: Uint32Array; labelText: string[] } {
   const order: number[] = []
   // A group has a name whatever its links: without it, it is only a circle. The largest ones first.
   const weight = (i: number) => {
@@ -863,13 +961,16 @@ function namesOf(model: Model): { labelOf: Uint32Array; labelText: string[] } {
     return it.kind === 'group' ? it.count : (model.degree[i] as number)
   }
   for (let i = 0; i < model.items.length; i++)
-    if (model.items[i]?.kind === 'group' || (model.degree[i] as number) > 0) order.push(i)
+    if (deep || model.items[i]?.kind === 'group' || (model.degree[i] as number) > 0) order.push(i)
   order.sort((a, b) => weight(b) - weight(a) || a - b)
   const top = order.slice(0, 400)
   return {
     labelOf: Uint32Array.from(top),
     labelText: top.map((i) => {
       const it = model.items[i] as Item
+      // The cloud writes a name on one line, and cuts it itself.
+      if (deep)
+        return it.kind === 'page' ? it.title : it.loose ? T.graph.otherPages(it.prefix) : groupTitle(it)
       return shortName(
         it.kind === 'page' ? it.title : it.loose ? T.graph.otherPages(it.prefix) : groupName(it),
       )
@@ -878,6 +979,8 @@ function namesOf(model: Model): { labelOf: Uint32Array; labelText: string[] } {
 }
 
 function GraphCanvas({
+  deep,
+  onDepth,
   model,
   communities,
   nodes,
@@ -886,6 +989,7 @@ function GraphCanvas({
   focus,
   hood,
   bridges,
+  via,
   counts,
   focusSaid,
   selected,
@@ -894,6 +998,9 @@ function GraphCanvas({
   panel,
   refit,
 }: {
+  // In three dimensions (cloud.ts), or flat (render.ts). Never changes in the life of a canvas.
+  deep: boolean
+  onDepth: (d: '3d' | 'flat') => void
   model: Model
   communities: Communities
   // What is drawn: the filters' and the communities shown.
@@ -903,6 +1010,8 @@ function GraphCanvas({
   focus: number
   hood: Map<number, number> | null
   bridges: [number, number][] | null
+  // In focus: the neighbour each two-hop item is reached through.
+  via: Map<number, number> | null
   counts: Map<string, number> | undefined
   // What the live region says when focus changes ("" out of focus).
   focusSaid: string
@@ -920,7 +1029,9 @@ function GraphCanvas({
   const tipBox = useRef<HTMLDivElement>(null)
   const worker = useRef<Worker | null>(null)
   // Without OffscreenCanvas the page paints, with the same painter.
-  const local = useRef<{ renderer: Renderer; ctx: CanvasRenderingContext2D } | null>(null)
+  const local = useRef<{ renderer: Renderer; cloud: Cloud; ctx: CanvasRenderingContext2D } | null>(null)
+  // The cloud: where each item was drawn in the picture on screen, [x, y, radius, nearness, …].
+  const spots = useRef<Float32Array | null>(null)
   const layoutId = useRef(0)
   // Where each item is in the layout, as the worker last told it.
   const positions = useRef<Float32Array | null>(null)
@@ -957,8 +1068,14 @@ function GraphCanvas({
   const [tip, setTip] = useState(-1)
   const tipNow = useRef(-1)
   const view = useRef<View>({ scale: 1, tx: 0, ty: 0 })
-  // The look the person chose (plain or hologram): reading it here repaints when it changes.
-  const look = graphLook.value
+  // Whether the person lets the cloud turn, and whether the system asks for less motion (then nothing turns).
+  const spin = graphSpin.value
+  const [calm, setCalm] = useState(reducedMotion)
+  // Asked for the whole picture (Fit, or what is drawn changed), and the panels that lie over it.
+  const fitSeq = useRef(0)
+  const blocks = useRef<number[]>([])
+  // The keyboard is walking the cloud: it does not turn under it.
+  const keys = useRef(false)
   // Once the person pans, zooms or drags a page, the view stays theirs until what is drawn changes.
   const auto = useRef(true)
   const hover = useRef(-1)
@@ -986,8 +1103,15 @@ function GraphCanvas({
   const hubList = useMemo(() => hubs(model, nodes, HUBS), [model, nodes])
   // In focus, the rings: a copy the pointer may move pages in.
   const rings = useMemo(
-    () => (hood && focus >= 0 ? radial(model, hood, model.items.length) : null),
+    () => (!deep && hood && focus >= 0 ? radial(model, hood, model.items.length) : null),
     [model, hood, focus],
+  )
+  const around = useMemo(
+    () =>
+      deep && hood && focus >= 0
+        ? shells(model.items.length, hood, (i) => via?.get(i), radiusOf(model, communities.colour))
+        : null,
+    [model, hood, focus, via],
   )
   const hop = useMemo(() => {
     if (!hood) return null
@@ -996,13 +1120,47 @@ function GraphCanvas({
     return h
   }, [model, hood])
   const bridgePairs = useMemo(() => (bridges?.length ? new Uint32Array(bridges.flat()) : null), [bridges])
-  const latest = useRef({ nodes, edges, focus, selected, active, rings, hop, hubList, bridgePairs, panel })
-  latest.current = { nodes, edges, focus, selected, active, rings, hop, hubList, bridgePairs, panel }
-  const shownXY = () => latest.current.rings ?? positions.current
+  const latest = useRef({
+    nodes,
+    edges,
+    focus,
+    selected,
+    active,
+    rings,
+    hop,
+    hubList,
+    bridgePairs,
+    panel,
+    around,
+  })
+  latest.current = { nodes, edges, focus, selected, active, rings, hop, hubList, bridgePairs, panel, around }
+  // Where every item is, in the plane the arrow keys walk: the layout's, or, for the cloud, the picture on screen.
+  const shownXY = () => {
+    if (!deep) return latest.current.rings ?? positions.current
+    const at = spots.current
+    if (!at) return null
+    const xy = new Float32Array(at.length / 2)
+    for (let i = 0; i < xy.length / 2; i++) {
+      xy[2 * i] = at[4 * i] as number
+      xy[2 * i + 1] = at[4 * i + 1] as number
+    }
+    return xy
+  }
+  const known = () => (deep ? spots.current : (latest.current.rings ?? positions.current)) !== null
 
   const post = (m: ToWorker, transfer: Transferable[] = []) => {
     const l = local.current
-    if (l) {
+    if (l && deep) {
+      const now = performance.now()
+      if (m.type === 'scene') l.cloud.setScene(m.scene)
+      else if (m.type === 'state') {
+        l.renderer.state = m.state
+        l.cloud.setState(m.state, now)
+      } else if (m.type === 'motion') l.cloud.setMotion(m)
+      else if (m.type === 'touch') l.cloud.touch(m.held, now)
+      else if (m.type === 'camera') l.cloud.camera(m.order, now)
+      if (m.type !== 'layout') return paintHere()
+    } else if (l) {
       if (m.type === 'scene') l.renderer.setScene(m.scene)
       else if (m.type === 'state') {
         l.renderer.state = m.state
@@ -1014,6 +1172,10 @@ function GraphCanvas({
   }
   // Where an item is drawn on the canvas now, or null.
   const onScreen = (i: number): [number, number] | null => {
+    if (deep) {
+      const at = spots.current
+      return at && i >= 0 && at[4 * i + 2] ? [at[4 * i] as number, at[4 * i + 1] as number] : null
+    }
     const x = shownXY()
     if (!x || i < 0 || x.length <= 2 * i + 1) return null
     const v = view.current
@@ -1028,27 +1190,41 @@ function GraphCanvas({
       el.style.visibility = 'hidden'
       return
     }
-    const { w } = size.current
+    const w = size.current.w - (deep ? panelWidth(latest.current.panel) : 0)
     // Right of the item, or left of it near the right edge.
     const right = at[0] < w - 300
+    const away = 14 + (deep ? Math.max(0, (spots.current?.[4 * tipNow.current + 2] ?? 0) - 2) : 0)
     el.style.visibility = 'visible'
     el.style.transform = right
-      ? `translate(${Math.round(at[0] + 14)}px, ${Math.round(at[1] - 18)}px)`
-      : `translate(calc(${Math.round(at[0] - 14)}px - 100%), ${Math.round(at[1] - 18)}px)`
+      ? `translate(${Math.round(at[0] + away)}px, ${Math.round(at[1] - 18)}px)`
+      : `translate(calc(${Math.round(at[0] - away)}px - 100%), ${Math.round(at[1] - 18)}px)`
   }
   const showTip = (i: number) => {
     if (tipNow.current === i) return
     tipNow.current = i
     setTip(i)
+    // The cloud leaves out the name the page is showing.
+    if (deep) sendState()
   }
   useLayoutEffect(placeTip, [tip])
 
-  const drawn = (d: DrawnMessage) => {
+  const drawn = (d: DrawnMessage | CloudMessage) => {
     const c = canvas.current
     // A picture of an older layout (a group left a moment ago) says nothing about this one.
     if (d.id !== layoutId.current) return
     view.current = d.view
-    if (later.current.length && shownXY()) {
+    if (d.type === 'cloud') {
+      spots.current = d.at
+      setReady(true)
+      if (c && !marked.current.settled) c.dataset.frames = String(++frames.current)
+      if (c && probe) {
+        c.dataset.yaw = d.yaw.toFixed(4)
+        c.dataset.spinning = String(d.spinning)
+        c.dataset.pulses = String(d.pulses)
+        c.dataset.fps = String(d.fps ?? 0)
+      }
+    }
+    if (later.current.length && known()) {
       const jobs = later.current
       later.current = []
       for (const job of jobs) job()
@@ -1068,8 +1244,6 @@ function GraphCanvas({
       frameMs.current = frameMs.current ? 0.8 * frameMs.current + 0.2 * d.ms : d.ms
       c.dataset.frameMs = frameMs.current.toFixed(3)
     }
-    if (d.reticles !== undefined) c.dataset.reticles = String(d.reticles)
-    else if (c.hasAttribute('data-reticles')) delete c.dataset.reticles
     if (d.counts) {
       c.dataset.counts = `${d.counts.lit},${d.counts.dim},${d.counts.lines}`
       c.dataset.named = `${d.counts.named ?? 0}`
@@ -1097,6 +1271,7 @@ function GraphCanvas({
       c.dataset.settled = 'true'
     }
   }
+  const wake = useRef<ReturnType<typeof setTimeout>>()
   const paintHere = () => {
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
@@ -1107,6 +1282,16 @@ function GraphCanvas({
       if (!l || !c || !st) return
       c.width = Math.round(st.width * st.dpr)
       c.height = Math.round(st.height * st.dpr)
+      if (deep) {
+        const now = performance.now()
+        const d = l.cloud.paint(l.ctx, now)
+        if (d) drawn({ ...d, type: 'cloud', id: layoutId.current })
+        clearTimeout(wake.current)
+        const at = l.cloud.wakeAt()
+        if (l.cloud.animating(now)) paintHere()
+        else if (at !== null && at > now) wake.current = setTimeout(paintHere, at - now + 1)
+        return
+      }
       const d = l.renderer.paint(l.ctx)
       if (d)
         drawn({
@@ -1125,7 +1310,20 @@ function GraphCanvas({
       type: 'motion',
       reduced: reducedMotion(),
       seen: document.visibilityState !== 'hidden' && inSight.current,
+      spin: graphSpin.value,
     })
+  // The person is at the cloud: it stops turning, and starts again a few seconds after. Moves of the pointer say so a
+  // few times a second, not each time.
+  const told = useRef({ at: 0, held: false })
+  const touch = (always = false) => {
+    if (!deep) return
+    const held = fingers.current.size > 0 || hover.current >= 0 || keys.current
+    const now = performance.now()
+    if (!always && held === told.current.held && now - told.current.at < 250) return
+    told.current = { at: now, held }
+    post({ type: 'touch', held })
+  }
+  const order = (o: Order) => post({ type: 'camera', order: o })
   const sendState = () => {
     const s = latest.current
     seq.current += 1
@@ -1135,8 +1333,7 @@ function GraphCanvas({
       width: w,
       height: h,
       dpr: dpr.current,
-      palette: palette(graphLook.value),
-      look: graphLook.value,
+      palette: palette(deep),
       nodes: s.nodes,
       edges: s.edges,
       fit: s.nodes,
@@ -1151,9 +1348,13 @@ function GraphCanvas({
       bridges: s.bridgePairs,
       inset: inset.current,
       top: band.current.top,
-      right: Math.max(band.current.right, panelWidth(s.panel)),
+      // The cloud keeps clear of each panel by itself (`blocks`): only the inspector takes a side whole.
+      right: deep ? panelWidth(s.panel) : Math.max(band.current.right, panelWidth(s.panel)),
       bottom: band.current.bottom,
       left: band.current.left,
+      ...(deep
+        ? { shells: s.around, blocks: blocks.current, fitSeq: fitSeq.current, tip: tipNow.current }
+        : {}),
       seq: seq.current,
       probe,
     }
@@ -1167,8 +1368,17 @@ function GraphCanvas({
     worker.current = wk
     wk.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data
-      if (m.type === 'drawn') return drawn(m)
+      if (m.type === 'drawn' || m.type === 'cloud') return drawn(m)
       if (m.id !== layoutId.current) return
+      if (deep) {
+        if (m.ms !== undefined) c.dataset.layoutMs = String(Math.max(1, Math.round(m.ms)))
+        const l = local.current
+        if (l) {
+          l.cloud.setPositions(m.xy, performance.now())
+          paintHere()
+        }
+        return
+      }
       frames.current += 1
       c.dataset.frames = String(frames.current)
       positions.current = m.xy
@@ -1190,19 +1400,30 @@ function GraphCanvas({
       wk.postMessage({ type: 'canvas', canvas: off } satisfies ToWorker, [off])
     } else {
       const ctx = c.getContext('2d')
-      if (ctx) local.current = { renderer: new Renderer(), ctx }
+      const sheet = (w: number, h: number) =>
+        Object.assign(document.createElement('canvas'), { width: w, height: h })
+      if (ctx) {
+        const l = { renderer: new Renderer(), cloud: new Cloud(sheet), ctx }
+        local.current = l
+        // As in the worker: what the browser threw away is painted again.
+        l.cloud.onLost = () => paintHere()
+        c.addEventListener('contextrestored', () => (deep ? l.cloud.forget() : paintHere()))
+      }
     }
     motion()
     return () => {
       wk.terminate()
       cancelAnimationFrame(frame.current)
+      clearTimeout(wake.current)
     }
   }, [])
 
   // A new scene and layout for each new set of items.
+  const modelBefore = useRef<Model | null>(null)
   useEffect(() => {
     layoutId.current += 1
     positions.current = null
+    spots.current = null
     later.current = []
     settled.current = false
     frames.current = 0
@@ -1218,7 +1439,8 @@ function GraphCanvas({
       delete c.dataset.settled
       c.dataset.frames = '0'
     }
-    post({ type: 'scene', scene: sceneOf(model, communities.colour) })
+    post({ type: 'scene', scene: sceneOf(model, communities.colour, deep, modelBefore.current), deep })
+    modelBefore.current = model
     post({
       type: 'layout',
       id: layoutId.current,
@@ -1227,12 +1449,16 @@ function GraphCanvas({
       weights: model.weights.slice(),
       role,
       seed: SEED,
+      ...(deep
+        ? { cloud: { radius: radiusOf(model, communities.colour), cluster: communities.of.slice() } }
+        : {}),
     })
     sendState()
   }, [model])
   // The tab hidden or the canvas out of sight: nothing moves; seen again: it moves as before.
   useEffect(() => {
     const seen = () => {
+      setCalm(reducedMotion())
       motion()
       sendState()
     }
@@ -1288,6 +1514,35 @@ function GraphCanvas({
       const r = el.getBoundingClientRect()
       let top = 0
       let bottom = 0
+      if (deep) {
+        // The cloud is round: the panels at the corners take their corners, not a band of the picture. The strip along
+        // the top takes its band.
+        const strip = screen?.querySelector('.graph-strip')?.getBoundingClientRect()
+        const over: number[] = []
+        for (const x of [...controls, side]) {
+          const b = x?.getBoundingClientRect()
+          if (!b?.height || !b.width || x?.matches('.graph-strip')) continue
+          // The communities opened on a narrow screen lie over the picture for as long as they are open.
+          if (x === side && narrow() && b.height > 64) continue
+          over.push(
+            Math.round(b.left - r.left),
+            Math.round(b.top - r.top),
+            Math.round(b.width),
+            Math.round(b.height),
+          )
+        }
+        const now = {
+          top: strip ? Math.max(0, Math.ceil(strip.bottom - r.top)) : 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+        }
+        if (now.top === band.current.top && over.join() === blocks.current.join()) return
+        band.current = now
+        blocks.current = over
+        sendState()
+        return
+      }
       for (const x of controls) {
         const b = x?.getBoundingClientRect()
         if (!b?.height) continue
@@ -1369,7 +1624,7 @@ function GraphCanvas({
       const rect = c.getBoundingClientRect()
       inset.current = Math.max(0, Math.min(rect.height, rect.bottom - top))
       const at = onScreen(selected)
-      if (!auto.current && at) {
+      if (!deep && !auto.current && at) {
         const [sx, sy] = at
         const v = view.current
         const bottom = rect.height - inset.current
@@ -1386,11 +1641,27 @@ function GraphCanvas({
 
   useEffect(() => {
     auto.current = true
+    fitSeq.current += 1
   }, [refit])
   // Opening or folding the panel never moves a settled picture (D9): the view stays as it is drawn; Fit then
   // fits it in what the panel leaves.
   const panelOnce = useRef(panel)
+  // The cloud's camera goes to what is picked, and comes back when it is let go: only a panel opened on its own finds the
+  // picture where it was. Said before the browser lays the panel out: its new size sends a state of its own.
+  const pickedOnce = useRef(selected)
+  useLayoutEffect(() => {
+    if (!deep) return
+    const toggled = panelOnce.current !== panel
+    panelOnce.current = panel
+    const picking = selected >= 0 || pickedOnce.current >= 0
+    pickedOnce.current = selected
+    if (!toggled) return
+    if (!picking) auto.current = false
+    requestAnimationFrame(() => measureBands.current())
+    sendState()
+  }, [panel, selected])
   useEffect(() => {
+    if (deep) return
     const toggled = panelOnce.current !== panel
     panelOnce.current = panel
     if (toggled && settled.current) auto.current = false
@@ -1400,7 +1671,8 @@ function GraphCanvas({
     const moved = panel && bringIntoView(latest.current.selected, true)
     if (toggled || moved) sendState()
   }, [panel, selected])
-  useEffect(sendState, [nodes, edges, focus, selected, active, refit, rings, hop, bridgePairs, look])
+  useEffect(sendState, [nodes, edges, focus, selected, active, refit, rings, around, hop, bridgePairs])
+  useEffect(motion, [spin])
   // A hidden item is not named.
   useEffect(() => {
     if (tipNow.current >= 0 && !nodes[tipNow.current]) showTip(-1)
@@ -1422,6 +1694,8 @@ function GraphCanvas({
             community: communities.of[i],
             colour: communities.colour[i],
             shown: latest.current.nodes[i] === 1,
+            r: spots.current?.[4 * i + 2],
+            near3d: spots.current?.[4 * i + 3],
             near: linksOf(model, i).map((l) => l.index),
           }
         }),
@@ -1445,6 +1719,13 @@ function GraphCanvas({
   }, [])
 
   const zoom = (k: number, cx = size.current.w / 2, cy = size.current.h / 2) => {
+    if (deep) {
+      auto.current = false
+      touch(true)
+      order({ op: 'zoom', k, x: cx, y: cy })
+      sendState()
+      return
+    }
     const v = view.current
     const scale = Math.min(12, Math.max(0.02, v.scale * k))
     const real = scale / v.scale
@@ -1454,6 +1735,7 @@ function GraphCanvas({
   }
   const fitAll = () => {
     auto.current = true
+    fitSeq.current += 1
     sendState()
   }
   const toWorld = (sx: number, sy: number) => {
@@ -1483,6 +1765,10 @@ function GraphCanvas({
   // Keeps item i in the part of the canvas the panels and the controls leave (review A1, R2-4): when it sticks
   // out, the view moves by that much only. `always`: even while Fit is on.
   const bringIntoView = (i: number, always: boolean) => {
+    if (deep) {
+      order({ op: 'see', i })
+      return false
+    }
     const at = onScreen(i)
     if (!at || (!always && auto.current)) return false
     const { w, h } = size.current
@@ -1512,11 +1798,17 @@ function GraphCanvas({
     if (s.hubList.length) return s.hubList[0] as number
     const x = shownXY()
     if (!x) return -1
-    const [cx, cy] = toWorld(size.current.w / 2, size.current.h / 2)
+    const [cx, cy] = deep
+      ? [size.current.w / 2, size.current.h / 2]
+      : toWorld(size.current.w / 2, size.current.h / 2)
     return hit(x, s.nodes, cx, cy, Number.POSITIVE_INFINITY)
   }
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Shift') {
+      keys.current = true
+      touch(true)
+    }
     const x = shownXY()
     if (!x) {
       if (ARROWS[e.key] || e.key === 'Enter' || e.key === ' ' || e.key === 'Home') {
@@ -1580,15 +1872,120 @@ function GraphCanvas({
     return [e.clientX - rect.left, e.clientY - rect.top] as const
   }
   const itemAt = (sx: number, sy: number) => {
+    // In the picture on screen, the sphere under the pointer that is in front of the others.
+    if (deep) return spots.current ? pickAt(spots.current, sx, sy, coarse() ? 14 : 6) : -1
     const x = shownXY()
     if (!x) return -1
     const [wx, wy] = toWorld(sx, sy)
     return hit(x, latest.current.nodes, wx, wy, reach())
   }
+  // The cloud: one finger (or the button held) turns it, two fingers move and zoom it, and a press without a move picks
+  // what was under it when it came down: the cloud may have turned since.
+  const turn = useRef<{ x: number; y: number; vx: number; vy: number; at: number } | null>(null)
+  const cloudDown = (e: PointerEvent, fx: number, fy: number) => {
+    keys.current = false
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    if (fingers.current.size === 2) {
+      pinch.current = { ...twoFingers(), view: view.current }
+      if (drag.current) drag.current.moved = true
+    } else {
+      drag.current = { x: fx, y: fy, tx: 0, ty: 0, item: itemAt(fx, fy), dx: 0, dy: 0, moved: false }
+      turn.current = { x: fx, y: fy, vx: 0, vy: 0, at: performance.now() }
+    }
+    touch(true)
+  }
+  const cloudMove = (e: PointerEvent, fx: number, fy: number) => {
+    const p = pinch.current
+    if (p && fingers.current.size >= 2) {
+      const now = twoFingers()
+      auto.current = false
+      order({ op: 'pan', dx: now.x - p.x, dy: now.y - p.y })
+      order({ op: 'zoom', k: now.d / p.d, x: now.x, y: now.y })
+      pinch.current = { ...now, view: view.current }
+      sendState()
+      return
+    }
+    const d = drag.current
+    const t = turn.current
+    if (!d || !t) {
+      // Only passing over it.
+      const i = itemAt(fx, fy)
+      if (i !== hover.current) {
+        point(i)
+        sendState()
+      }
+      touch()
+      return
+    }
+    if (!d.moved && Math.hypot(fx - d.x, fy - d.y) < DRAG_FROM) return
+    if (!d.moved) {
+      d.moved = true
+      if (hover.current >= 0) point(-1)
+      if (canvas.current) canvas.current.dataset.turning = ''
+    }
+    const now = performance.now()
+    const dx = fx - t.x
+    const dy = fy - t.y
+    const dt = Math.max(1, now - t.at)
+    turn.current = {
+      x: fx,
+      y: fy,
+      vx: 0.6 * t.vx + (0.4 * 1000 * dx) / dt,
+      vy: 0.6 * t.vy + (0.4 * 1000 * dy) / dt,
+      at: now,
+    }
+    if (e.shiftKey) {
+      auto.current = false
+      order({ op: 'pan', dx, dy })
+    } else order({ op: 'turn', dx, dy })
+    sendState()
+  }
+  // `lost`: the browser took the pointer away; nothing was picked.
+  const cloudUp = (e: PointerEvent, lost = false) => {
+    fingers.current.delete(e.pointerId)
+    if (canvas.current) delete canvas.current.dataset.turning
+    if (pinch.current) {
+      if (fingers.current.size < 2) pinch.current = null
+      drag.current = null
+      touch(true)
+      return
+    }
+    const d = drag.current
+    const t = turn.current
+    drag.current = null
+    turn.current = null
+    if (d && !lost && !d.moved) {
+      const [sx, sy] = [d.x, d.y]
+      if (!known()) later.current.push(() => pick(itemAt(sx, sy)))
+      else pick(d.item)
+      // The node goes to the middle, named there: it is no longer the one under the pointer.
+      if (d.item >= 0) point(-1)
+    } else if (d?.moved && t && !lost && !e.shiftKey && performance.now() - t.at < 60)
+      order({ op: 'throw', vx: t.vx, vy: t.vy })
+    touch(true)
+  }
+  const pick = (i: number) => {
+    if (i < 0 || !latest.current.nodes[i]) return
+    setActive(i)
+    onSelect(i)
+  }
+  // The keyboard is on the canvas: the node it is on is named. The cloud names a node picked with the pointer itself.
+  const walking = () => document.activeElement === canvas.current && (!deep || keys.current)
+  // Item i is under the pointer (−1: none): its name shows, or the keyboard's.
+  const point = (i: number) => {
+    hover.current = i
+    const c = canvas.current
+    if (c) {
+      if (i >= 0) c.dataset.hover = ''
+      else delete c.dataset.hover
+    }
+    showTip(i >= 0 ? i : walking() ? activeNow.current : -1)
+  }
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || !canvas.current) return
     const [fx, fy] = onCanvas(e)
     fingers.current.set(e.pointerId, { x: fx, y: fy })
+    if (deep) return cloudDown(e, fx, fy)
     if (fingers.current.size === 2) {
       // A page held goes back to the layout: two fingers move the picture.
       if (drag.current && drag.current.item >= 0 && drag.current.moved) letGo()
@@ -1619,6 +2016,10 @@ function GraphCanvas({
     if (fingers.current.has(e.pointerId) && canvas.current) {
       const [fx, fy] = onCanvas(e)
       fingers.current.set(e.pointerId, { x: fx, y: fy })
+    }
+    if (deep) {
+      if (canvas.current) cloudMove(e, ...onCanvas(e))
+      return
     }
     const p = pinch.current
     if (p && fingers.current.size >= 2) {
@@ -1678,17 +2079,12 @@ function GraphCanvas({
     const [sx, sy] = onCanvas(e)
     const i = itemAt(sx, sy)
     if (i !== hover.current) {
-      hover.current = i
-      const c = canvas.current
-      if (c) {
-        if (i >= 0) c.dataset.hover = ''
-        else delete c.dataset.hover
-      }
-      showTip(i >= 0 ? i : document.activeElement === c ? activeNow.current : -1)
+      point(i)
       sendState()
     }
   }
   const onPointerUp = (e: PointerEvent) => {
+    if (deep) return cloudUp(e)
     fingers.current.delete(e.pointerId)
     if (pinch.current) {
       if (fingers.current.size < 2) pinch.current = null
@@ -1707,33 +2103,42 @@ function GraphCanvas({
       return
     }
     const [sx, sy] = onCanvas(e)
-    if (!shownXY()) later.current.push(() => pickAt(sx, sy))
-    else pickAt(sx, sy)
-  }
-  const pickAt = (sx: number, sy: number) => {
-    const i = itemAt(sx, sy)
-    if (i >= 0) {
-      setActive(i)
-      onSelect(i)
-    }
+    if (!known()) later.current.push(() => pick(itemAt(sx, sy)))
+    else pick(itemAt(sx, sy))
   }
   const tipItem = tip >= 0 ? model.items[tip] : undefined
+  const help = deep ? (coarse() ? g.cloudTouchHelp : g.cloudHelp) : coarse() ? g.touchHelp : g.canvasHelp
 
   return (
     <section class="graph-section" aria-label={g.graphView}>
       <div class="graph-stage">
-        <div class={`graph-box${look === 'holo' ? ' holo' : ''}`} ref={box} data-scroll-x>
+        <div class={`graph-box${deep ? ' deep' : ''}`} ref={box} data-scroll-x>
           <div class="graph-tools" ref={tools}>
-            <button
-              type="button"
-              class="tool"
-              onClick={() => setGraphLook(look === 'holo' ? 'plain' : 'holo')}
-              aria-label={g.holoLook}
-              aria-pressed={look === 'holo' ? 'true' : 'false'}
-              title={g.holoLook}
-            >
-              <Icon name="holo" />
-            </button>
+            <fieldset class="toggle graph-depth">
+              <legend class="sr-only">{g.depth}</legend>
+              {(['3d', 'flat'] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  class="button quiet"
+                  aria-pressed={graphDepth.value === d ? 'true' : 'false'}
+                  onClick={() => onDepth(d)}
+                >
+                  {d === '3d' ? g.depth3d : g.depthFlat}
+                </button>
+              ))}
+            </fieldset>
+            {deep && !calm ? (
+              <button
+                type="button"
+                class="tool"
+                onClick={() => setGraphSpin(!spin)}
+                aria-label={spin ? g.spinStop : g.spinStart}
+                title={spin ? g.spinStop : g.spinStart}
+              >
+                <Icon name={spin ? 'pause' : 'play'} />
+              </button>
+            ) : null}
             <button
               type="button"
               class="tool"
@@ -1786,7 +2191,7 @@ function GraphCanvas({
             ) : null}
           </div>
           <p id="graph-keys" class="graph-keys" hidden={!keysOpen}>
-            {coarse() ? g.touchHelp : g.canvasHelp}
+            {help}
           </p>
           {/* biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: "application" makes a screen reader hand the arrow keys to the canvas, which walks the graph with them */}
           <canvas
@@ -1799,7 +2204,10 @@ function GraphCanvas({
             aria-describedby="graph-help"
             data-items={shown}
             onKeyDown={onKey}
-            onFocus={() => {
+            onFocus={(e) => {
+              // Reached by the keyboard, not by a click.
+              keys.current = (e.currentTarget as HTMLElement).matches(':focus-visible')
+              touch(true)
               const begin = () => {
                 if (activeNow.current >= 0) {
                   if (hover.current < 0) showTip(activeNow.current)
@@ -1812,16 +2220,19 @@ function GraphCanvas({
                   if (hover.current < 0) showTip(i)
                 }
               }
-              if (shownXY() || latest.current.hubList.length) begin()
+              if (known() || latest.current.hubList.length) begin()
               else later.current.push(begin)
             }}
             onBlur={() => {
+              keys.current = false
+              touch(true)
               if (hover.current < 0) showTip(-1)
             }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={(e) => {
+              if (deep) return cloudUp(e, true)
               fingers.current.delete(e.pointerId)
               pinch.current = null
               letGo()
@@ -1833,9 +2244,10 @@ function GraphCanvas({
                 hover.current = -1
                 const c = canvas.current
                 if (c) delete c.dataset.hover
-                showTip(document.activeElement === c ? activeNow.current : -1)
+                showTip(walking() ? activeNow.current : -1)
                 sendState()
               }
+              touch(true)
             }}
           />
           {/* The name of the item under the pointer (or the keyboard), near it: the words the canvas leaves out.
@@ -1865,7 +2277,7 @@ function GraphCanvas({
         </div>
       </div>
       <p id="graph-help" class="sr-only">
-        {coarse() ? g.touchHelp : g.canvasHelp}
+        {help}
       </p>
       <p class="sr-only" aria-live="polite">
         {said}

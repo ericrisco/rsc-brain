@@ -4,10 +4,9 @@
 //   - Cora: curator, a person with a token (the start hook) and an app connection (her agent);
 //   - Cole: a contributor with a token;
 //   - Fab: a service (contributor) with two runs of two steps — r1 an ordinary job, r2 the compiler (work: compile).
-// 12 entries of 4 types (3 too long to fit any context), 3 pages (one written by an agent, citing E5, and left
-// unreviewed),
+// 12 entries of 4 types (3 too long to fit any context), 3 pages (one written by an agent, citing E5),
 // contexts that serve more than fits, declarations, a session closed without one, a session that closes itself, a
-// misleading item with its note, an entry about to expire and a change waiting for review. Every request is checked;
+// misleading item with its note, and an entry about to expire. Every request is checked;
 // a refused one throws. The figures it must give are in expected.json, counted by hand in README.md.
 //
 // The interface takes the World itself (accounts and keys are made by its helpers, then everything goes over HTTP):
@@ -239,7 +238,7 @@ export async function build(w: BuildWorld): Promise<Ids> {
   items.SumR2a = await step('r2', 1, 'S2a', '2026-11-12T10:00:00.000Z', ['E1'], ['E1'], 'ST2')
   items.SumR2b = await step('r2', 2, 'S2b', '2026-11-12T10:30:00.000Z', ['E2'], ['E2'])
 
-  // Week 3. Session D: Cole finds an entry, reads the unreviewed page and a reviewed one, rates the reviewed one
+  // Week 3. Session D: Cole finds an entry, reads the page of the agent and one of a person, rates the second
   // useful and declares the entry.
   to('2026-11-17T10:00:00.000Z')
   await open(cole.key, 'SD')

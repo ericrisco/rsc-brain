@@ -518,7 +518,7 @@ const opsOut = (p: FxProposal) =>
     index,
     op: x.op,
     status: x.status,
-    holdReason: x.status === 'pending' ? 'ask_first' : null,
+    holdReason: x.status === 'pending' ? 'protected' : null,
     staleCurrent: null,
     correctedBy: x.corrected ? ERIC.id : null,
     baseReviewedBy: null,

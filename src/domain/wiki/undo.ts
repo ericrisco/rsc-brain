@@ -1,10 +1,15 @@
 // Undo (spec learning-memory A2, R7; plan §2.5): a curator in the web, or a key with the permission to write to the wiki,
-// undoes a change of «Review later» whole or by parts. Each page goes back exactly as the change found it, through the
+// undoes a change of the wiki whole or by parts, from its log. Each page goes back exactly as the change found it, through the
 // one writer of pages (an internal «restore», kind 'undo'): a revision and a line in the log, so the log shows both the
 // change and its undo. A page the change created is retired and its address freed (CA-A3, M7).
 //   - By parts, dependencies hold: a part another part that stays needs is not undone alone (400 missing_dependencies).
 //   - A page written again since is a conflict (409 undo_conflict): a person resends with «overwrite» for those pages;
 //     what came after stays in the history (CA-A10).
+//     A key does not, over a page a person protected: a person does it (403 undo_needs_person; spec
+//     rsc-brain-trust-valid-keys, A2).
+//   - A key undoes nothing of a page a person's correction points at, changed since or not: the undo is refused whole (403
+//     undo_needs_person), as any other text of a key over a correction waits (A1). Nor when it would write the links of
+//     another page that has one: undoing a merge moves back the links it had moved. «overwrite» leaves them as they are.
 //   - A revision before that was purged cannot be put back: the undo is refused whole (409 undo_purged), never split.
 //   - An address another page took since is a conflict too, which «overwrite» does not force: it stays with that page.
 //   - Parts of the proposal still waiting that need an undone part are discarded with it ("discarded").
@@ -15,20 +20,20 @@ import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
-import { reviewsStandAgain } from './agent-reviews.ts'
 import { type ApplyItem, applyOps, type RestoreOp } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
   afterState,
   type ChangeView,
   changedSince,
-  mayDecideChange,
+  mayUndoChange,
   partsOf,
   recordChange,
   teach,
   UNDONE,
   viewOfChange,
 } from './changes.ts'
+import { guardedInUndo, type PartOfChange } from './corrected.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
 import { dependencies } from './review.ts'
 import { inTurn } from './turn.ts'
@@ -96,12 +101,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const c = { ...ctx, db }
     const answer = (s: Exclude<Stored, { alreadyUndone: true }>) => answerOf(db, s)
     // The conflict check and the restore see the same pages.
-    const {
-      row,
-      brain,
-      role,
-      purged: waited,
-    } = await inTurn(c, (lock) => mayDecideChange(c, id, lock, 'Undoing'))
+    const { row, brain, role, purged: waited } = await inTurn(c, (lock) => mayUndoChange(c, id, lock))
     const byKey = !personInWeb(c)
     let keep = async (_s: Stored) => {}
     if (input.requestKey !== undefined) {
@@ -252,6 +252,18 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         (await db.one<{ address: string }>('SELECT address FROM pages WHERE id = $1', [pageId]))?.address ??
           pageId,
       )
+    // For a key: the pages only a person undoes, and why: those corrected, and those protected that changed since.
+    const asked = new Map<number, PartOfChange>(
+      todo.map((p) => [p.part, { pageId: p.pageId, row: rows.get(p.part) as Row, changePages: partPages }]),
+    )
+    const { protectedPages, correctedPages, outside } = await guardedInUndo(c, brain.id, [...asked.values()])
+    const guarded: {
+      address: string
+      reason: 'protected' | 'correction'
+      changed: boolean
+      linksOnly?: true
+    }[] = []
+    let refused = false
     const conflicts: Diff[] = []
     const overwritten: OverwrittenKept[] = []
     const incoming = new Map<string, boolean>()
@@ -325,7 +337,21 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
       const address = now?.address ?? p.address
       const forced = overwrite.has(p.address) || overwrite.has(address)
       incoming.set(p.pageId, !forced)
+      // The other pages whose links it would write; none with «overwrite», which leaves them as they are.
+      for (const o of forced ? [] : (outside.get(asked.get(p.part) as PartOfChange) ?? [])) {
+        refused = true
+        if (!guarded.some((g) => g.linksOnly && g.address === o.address))
+          guarded.push({ address: o.address, reason: 'correction', changed: false, linksOnly: true })
+      }
+      if (correctedPages.has(p.pageId)) {
+        guarded.push({ address, reason: 'correction', changed: differs.length > 0 })
+        refused = true
+      }
       if (!differs.length) continue
+      if (protectedPages.has(p.pageId) && !correctedPages.has(p.pageId)) {
+        guarded.push({ address, reason: 'protected', changed: true })
+        if (forced) refused = true
+      }
       const later = await db.query<{ revision: number; author_id: string }>(
         'SELECT revision, author_id FROM page_revisions WHERE page_id = $1 AND revision > $2 ORDER BY revision',
         [p.pageId, p.revisionAfter],
@@ -349,6 +375,23 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         differs,
         links,
       })
+    }
+    const personDoes =
+      'Ask a curator of the brain to undo it in the web, from the log of the wiki, or leave the page as it is.'
+    if (refused) {
+      const err = new AppError(
+        403,
+        'undo_needs_person',
+        `${guarded
+          .map(
+            (g) =>
+              `A person ${g.reason === 'protected' ? 'protected' : 'corrected'} the page "${g.address}"${g.linksOnly ? ', whose links this undo would write' : g.changed ? ', which changed again after this change' : ''}.`,
+          )
+          .join(' ')} A key does not undo over it. Nothing was undone.`,
+        personDoes,
+      )
+      err.extra = { pages: guarded.map(({ address, reason }) => ({ address, reason })) }
+      throw err
     }
     if (conflicts.length || taken.length) {
       const said = (d: Diff) =>
@@ -376,7 +419,9 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
           .join(' '),
         taken.length
           ? 'An address another page took stays with it: move or retire that page first, by hand, then undo again.'
-          : 'Look at what came after. To undo a page anyway, send again with "overwrite": the addresses of those pages. Only each page\'s own text, status, addresses and links out go back; links into it from other pages stay as they are. What came after stays in the history.',
+          : guarded.length
+            ? `A person protected ${guarded.map((g) => `"${g.address}"`).join(', ')}: a key does not undo over that. ${personDoes}`
+            : 'Look at what came after. To undo a page anyway, send again with "overwrite": the addresses of those pages. Only each page\'s own text, status, addresses and links out go back; links into it from other pages stay as they are. What came after stays in the history.',
       )
       err.extra = { pages: conflicts, ...(taken.length ? { addresses: taken } : {}) }
       throw err
@@ -462,9 +507,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         applied.logId,
       ],
     )
-    // What stays of it waits again: an agent's review does not stand on what waits.
-    await reviewsStandAgain(db, id)
-    // The log line of the undo belongs to this change; a key's undo is itself a change to review (plan §2.4).
+    // The log line of the undo belongs to this change; a key's undo is itself a change, which can be undone (plan §2.4).
     if (byKey)
       await recordChange(db, c, {
         brainId: brain.id,

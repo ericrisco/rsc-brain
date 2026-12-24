@@ -69,18 +69,16 @@ async function redactStoredClients(db: Db): Promise<void> {
 }
 
 // Spec learning-memory «Paso desde la versión anterior» (CA-U3, plan §3.2): every brain that existed now applies
-// agents' changes at once. Each active curator gets a notice in the web that says so and where to go back to «Ask
-// first», and each brain an audit line. No mail: the migrator has no outbox (plan §9). A new installation has no
+// agents' changes at once. Each active curator gets a notice in the web that says so and how to make a page wait
+// (protecting it), and each brain an audit line. No mail: the migrator has no outbox (plan §9). A new installation has no
 // brains and notifies nobody. The text goes through redact() like everything stored (pack rule 1).
-export const wikiModeNotice = (name: string, slug: string) =>
+export const wikiModeNotice = (name: string) =>
   redact(
-    `The wiki of "${name}" now applies agents' changes at once, with undo. To ask first, open Settings › Memory: /b/${slug}/settings/memory`,
+    `The wiki of "${name}" now applies agents' changes at once, with undo. To make a page wait for a curator, protect it.`,
   ).text.slice(0, 500)
 
 async function noticeWikiMode(db: Db): Promise<void> {
-  const brains = await db.query<{ id: string; slug: string; name: string }>(
-    'SELECT id, slug, name FROM brains ORDER BY id',
-  )
+  const brains = await db.query<{ id: string; name: string }>('SELECT id, name FROM brains ORDER BY id')
   for (const b of brains) {
     await db.query(
       `INSERT INTO notices (account_id, at, kind, brain_id, text)
@@ -88,7 +86,7 @@ async function noticeWikiMode(db: Db): Promise<void> {
          FROM memberships m JOIN accounts a ON a.id = m.account_id
         WHERE m.brain_id = $1 AND m.role = 'curator' AND a.status = 'active'
         ORDER BY m.account_id`,
-      [b.id, wikiModeNotice(b.name, b.slug)],
+      [b.id, wikiModeNotice(b.name)],
     )
     await db.query(
       `INSERT INTO audit (at, actor_id, credential_id, action, brain_id, target, outcome, detail)

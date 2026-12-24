@@ -267,7 +267,7 @@ test.describe('R6: the small things', () => {
     const banner = page.getByRole('status').filter({ hasText: 'Brain is set up.' })
     await expect(banner).toBeVisible()
     const a = await banner.boundingBox()
-    const b = await page.locator('.state.next').boundingBox()
+    const b = await page.locator('.home-start').boundingBox()
     expect(a?.width).toBe(b?.width)
     expect(a?.x).toBe(b?.x)
   })

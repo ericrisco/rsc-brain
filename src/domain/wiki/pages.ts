@@ -3,13 +3,13 @@
 // never fall behind. Any member of the brain reads all of it.
 import { AppError, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, inBrain } from '../context.ts'
+import { type Ctx, inBrain, personInWeb } from '../context.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { agentNameSql, isReviewedByAgent, reviewedByAgentSql } from './agent-reviews.ts'
+import { mayWithChanges } from './changes.ts'
+import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
 import { isAddress, type LinkKind, type PageStatus, type PageType, type Source } from './model.ts'
-import { hasPermission } from './writers.ts'
 
 export const pageNotFound = (address: string) =>
   new AppError(
@@ -18,6 +18,10 @@ export const pageNotFound = (address: string) =>
     `There is no page at "${address}" in this brain.`,
     'Check the address in the map (GET /v1/brains/:slug/wiki/map), or propose the page.',
   )
+
+// Every page is seen as it is (spec rsc-brain-trust-valid-keys, D3). The answers still say so, always the same, for the
+// clients that read these two.
+export const SEEN = { unreviewed: false, reviewedByAgent: false } as const
 
 export type WikiPage = {
   id: string
@@ -35,10 +39,8 @@ export type WikiPage = {
   updatedAt: string
   // Only a person in the web or a key with the wiki write permission writes it (spec learning-memory A3).
   protected: boolean
-  // A change no person saw left it at this revision (spec learning-memory A1, CA-A9).
-  unreviewed: boolean
-  // No person saw it, and an agent a curator trusted reviewed it (spec rsc-brain-agent-review): never a person's review.
-  reviewedByAgent: boolean
+  unreviewed: false
+  reviewedByAgent: false
 }
 
 export const pageOf = (r: Row): WikiPage => ({
@@ -56,8 +58,7 @@ export const pageOf = (r: Row): WikiPage => ({
   createdAt: (r.created_at as Date).toISOString(),
   updatedAt: (r.updated_at as Date).toISOString(),
   protected: Boolean(r.protected),
-  unreviewed: r.reviewed_revision != null && Number(r.revision) > Number(r.reviewed_revision),
-  reviewedByAgent: isReviewedByAgent(r),
+  ...SEEN,
 })
 
 // The page an address leads to, through any address it ever had.
@@ -202,41 +203,6 @@ export type PageReading = {
   // Who saved the revision the page is at (an edit that meets a newer revision names them).
   lastChange: { revision: number; authorId: string; authorName: string; at: string } | null
   corrections: PageCorrection[]
-  // The latest change still awaiting review that touched it, for «Review it» (usability T1, B1); null otherwise.
-  reviewChange?: string | null
-  // The agent's review the page stands on while no person has seen it: what the agent is called, which key, whose, why
-  // (null once purged) and when; and the change it kept, for who may open «Review later». Null otherwise.
-  agentReview: {
-    agent: string
-    keyName: string
-    owner: { id: string; name: string }
-    reason: string | null
-    at: string
-    change: string | null
-  } | null
-}
-
-async function agentReviewOf(db: Db, row: Row, mayOpen: boolean): Promise<PageReading['agentReview']> {
-  if (!isReviewedByAgent(row)) return null
-  const owner = await db.one<{ name: string; agent: string }>(
-    `SELECT a.name, ${agentNameSql('a', '$2::text')} AS agent FROM accounts a WHERE a.id = $1`,
-    [row.agent_reviewed_by, row.agent_reviewed_key],
-  )
-  const change = mayOpen
-    ? await db.one<{ id: string }>(
-        `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
-          WHERE x.page_id = $1 AND x.revision_after = $2 AND c.agent_reviewed_at IS NOT NULL LIMIT 1`,
-        [row.id, row.agent_reviewed_revision],
-      )
-    : undefined
-  return {
-    agent: owner?.agent ?? '',
-    keyName: String(row.agent_reviewed_key),
-    owner: { id: String(row.agent_reviewed_by), name: owner?.name ?? '' },
-    reason: row.agent_reviewed_reason == null ? null : String(row.agent_reviewed_reason),
-    at: (row.agent_reviewed_at as Date).toISOString(),
-    change: change?.id ?? null,
-  }
 }
 
 async function lastChangeOf(db: Db, pageId: string, revision: number): Promise<PageReading['lastChange']> {
@@ -255,35 +221,17 @@ async function lastChangeOf(db: Db, pageId: string, revision: number): Promise<P
     : null
 }
 
-async function mayReview(ctx: Ctx, brain: { id: string }, role: string): Promise<boolean> {
-  if (role === 'curator') return true
-  return ctx.who.credential.kind !== 'web' && (await hasPermission(ctx.db, brain.id, ctx.who.credential))
-}
-
 export async function getPage(ctx: Ctx, slug: string, address: string): Promise<PageReading> {
-  const { brain, role } = await inBrain(ctx, { slug })
+  const { brain } = await inBrain(ctx, { slug })
   const row = await resolve(ctx.db, brain.id, address)
   if (!row) throw pageNotFound(address)
   const page = pageOf(row)
-  const mayOpen = page.unreviewed && (await mayReview(ctx, brain, role))
   const out: PageReading = {
     page,
     links: await linksOf(ctx.db, page),
     sources: await sourcesOf(ctx.db, page.id),
     lastChange: await lastChangeOf(ctx.db, page.id, page.revision),
     corrections: await correctionsOf(ctx, page),
-    // Only for who may open «Review later»: a curator, or a key a curator let write to the wiki (closing review R4).
-    reviewChange: mayOpen
-      ? ((
-          await ctx.db.one<{ id: string }>(
-            `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
-              WHERE x.page_id = $1 AND x.state = 'applied' AND c.state IN ('pending_review', 'partly_undone')
-              ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
-            [page.id],
-          )
-        )?.id ?? null)
-      : null,
-    agentReview: await agentReviewOf(ctx.db, row, mayOpen),
   }
   if (page.address !== address) out.redirectedFrom = address
   if (page.status === 'retired') out.notice = 'retired: this page is kept for its history only.'
@@ -424,9 +372,7 @@ export async function wikiMap(
   const { brain } = await inBrain(ctx, { slug })
   const s = await settingsOf(ctx.db, brain.id)
   const rows = await ctx.db.query(
-    `SELECT address, type, title, summary, tags, status,
-            coalesce(revision > reviewed_revision, false) AS unreviewed,
-            ${reviewedByAgentSql('pages')} AS by_agent FROM pages
+    `SELECT address, type, title, summary, tags, status FROM pages
       WHERE brain_id = $1 AND ($2 OR status = 'current')
       ORDER BY type, split_part(address, '/', 1), address, id`,
     [brain.id, Boolean(o.all)],
@@ -445,8 +391,6 @@ export async function wikiMap(
       summary: String(r.summary),
       tags: (r.tags as string[]) ?? [],
       status: r.status as PageStatus,
-      ...(r.unreviewed === true ? { unreviewed: true } : {}),
-      ...(r.by_agent === true ? { reviewedByAgent: true } : {}),
     })
   }
   return { intro: s.mapIntro, groups, count: rows.length }
@@ -462,7 +406,7 @@ export type MapArea = {
   title: string | null
   count: number
   types: PageType[]
-  unreviewed: number
+  unreviewed: 0 // for the clients that read it
   updatedAt: string
 }
 export type MapAreas = { intro: string; count: number; areas: MapArea[] }
@@ -485,8 +429,6 @@ export async function wikiAreas(
     `SELECT split_part(address, '/', 1) AS area, count(*)::int AS count,
             max(title) FILTER (WHERE position('/' in address) = 0) AS title,
             array_agg(DISTINCT type ORDER BY type) AS types,
-            (count(*) FILTER (WHERE revision > reviewed_revision AND NOT ${reviewedByAgentSql('pages')}))::int
-              AS unreviewed,
             max(updated_at) AS updated_at
        FROM pages WHERE brain_id = $1 GROUP BY 1 ORDER BY max(updated_at) DESC, 1`,
     [brain.id],
@@ -499,7 +441,7 @@ export async function wikiAreas(
       title: r.title == null ? null : String(r.title),
       count: Number(r.count),
       types: r.types as PageType[],
-      unreviewed: Number(r.unreviewed),
+      unreviewed: 0,
       updatedAt: (r.updated_at as Date).toISOString(),
     })),
   }
@@ -538,10 +480,48 @@ export type LogLine = {
   keyName: string | null
   // A maintenance pass (spec v0.6 «Limpieza diaria»).
   maintenance: boolean
+  // The change it wrote, or the one it undid, for who may read the changes; and whether whoever asks can undo it now: it
+  // is this line's own, something of it is still applied, and its text before was not purged. For a key, no page it still
+  // applies to is one a person's correction points at: that undo is refused (undo.ts).
+  change: string | null
+  undoable: boolean
 }
 
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
+
+// The changes of these lines that a key does not undo, because of a person's correction. None for a person in the web.
+async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
+  const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
+  if (ids.length === 0 || personInWeb(ctx)) return new Set()
+  const rows = await ctx.db.query(
+    // The links into its page are read only where the change moved some: a page can have thousands.
+    `SELECT change_id, page_id, created, addresses_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
+              CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after
+         FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
+    [ids],
+  )
+  // All the pages of a change, undone or not, read once for it and only when it moved links.
+  const moved = [...new Set(rows.filter((r) => r.links_in_after != null).map((r) => String(r.change_id)))]
+  const pagesOf = new Map<string, Set<string>>(moved.map((id) => [id, new Set()]))
+  if (moved.length > 0)
+    for (const r of await ctx.db.query(
+      'SELECT change_id, page_id FROM wiki_change_parts WHERE change_id = ANY($1)',
+      [moved],
+    ))
+      pagesOf.get(String(r.change_id))?.add(String(r.page_id))
+  const parts = rows.map((row) => ({
+    change: String(row.change_id),
+    pageId: String(row.page_id),
+    row,
+    changePages: pagesOf.get(String(row.change_id)) ?? new Set<string>(),
+  }))
+  const { correctedPages, outside } = await guardedInUndo(ctx, brainId, parts)
+  return new Set(
+    parts.filter((p) => correctedPages.has(p.pageId) || outside.get(p)?.length).map((p) => p.change),
+  )
+}
 
 // The log, newest first; by kind of change and by a page it touched, when asked.
 export async function wikiLog(
@@ -551,12 +531,17 @@ export async function wikiLog(
 ): Promise<PageOf<LogLine>> {
   if (o.kind !== undefined && !(LOG_KINDS as readonly string[]).includes(o.kind))
     throw invalid(`"kind" is one of: ${LOG_KINDS.join(', ')}.`, 'Fix "kind".')
-  const { brain } = await inBrain(ctx, { slug })
+  const { brain, role } = await inBrain(ctx, { slug })
+  const may = await mayWithChanges(ctx, brain, role)
   const c = decode(o.cursor)
   const limit = o.limit ?? PAGE.default
   const only = `($2::text IS NULL OR l.kind = $2) AND ($3::text IS NULL OR $3 = ANY(l.pages))`
   const rows = await ctx.db.query(
-    `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why
+    `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why,
+            EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.state = 'applied'
+                      LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before
+                     WHERE c.id = l.change_id AND c.log_id = l.id
+                       AND (x.created OR (b.page_id IS NOT NULL AND b.purged_at IS NULL))) AS undoable
        FROM wiki_log l LEFT JOIN accounts a ON a.id = l.actor_id LEFT JOIN proposals pr ON pr.id = l.proposal_id
       WHERE l.brain_id = $1 AND ${only}
         AND ($4::timestamptz IS NULL OR (l.at, l.id) < ($4, $5))
@@ -569,6 +554,7 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
   return {
     items: page.map((r) => ({
       id: String(r.id),
@@ -582,6 +568,8 @@ export async function wikiLog(
       pages: (r.pages as string[]) ?? [],
       keyName: r.key_name == null ? null : String(r.key_name),
       maintenance: Boolean(r.maintenance),
+      change: may.read && r.change_id != null ? String(r.change_id) : null,
+      undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
     })),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
@@ -600,12 +588,9 @@ export type WikiSettings = {
   approvalsSince: number
   // How long each type of entry lasts without use, in days (null: never), as in force (spec learning-memory B2).
   entryLifetimes: Lifetimes
-  // Agents' changes apply at once («auto») or wait for a curator («ask_first», v0.7.15) (spec learning-memory A4).
-  writeMode: WriteMode
+  // Always «auto», for the clients that read it: what an agent changes applies at once (spec rsc-brain-trust-valid-keys, D8).
+  writeMode: 'auto'
 }
-
-export const WRITE_MODES = ['auto', 'ask_first'] as const
-export type WriteMode = (typeof WRITE_MODES)[number]
 
 export const DEFAULT_GUIDE = `How to compile this brain's journal into its wiki.
 
@@ -632,7 +617,7 @@ export async function settingsOf(db: Db, brainId: string): Promise<WikiSettings>
     maintenanceEvery: r ? Number(r.maintenance_every) : 20,
     approvalsSince: r ? Number(r.approvals_since) : 0,
     entryLifetimes: lifetimesOf(r?.entry_lifetimes),
-    writeMode: r?.write_mode === 'ask_first' ? 'ask_first' : 'auto',
+    writeMode: 'auto',
   }
 }
 
@@ -645,10 +630,8 @@ export type PageListItem = {
   in: number
   out: number
   updatedAt: string
-  // A change no person saw left it at this revision (usability T1, B1).
-  unreviewed: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent: boolean
+  unreviewed: false
+  reviewedByAgent: false
 }
 
 // A row of the list for an agent: what says which page it is.
@@ -657,9 +640,6 @@ export type PageRow = Pick<PageListItem, 'address' | 'title' | 'type' | 'status'
 }
 export type PageListQuery = {
   q?: string
-  // Only the pages a change no person saw left as they are.
-  // `true`: no person has seen the page as it is; 'nobody': nor has an agent reviewed it.
-  unreviewed?: boolean | 'nobody'
   prefix?: string
   // Only the pages at the level of `prefix` with no deeper part, as the graph gathers them.
   loose?: boolean
@@ -723,8 +703,7 @@ export async function listPages(
       in: Number(r.in_n),
       out: Number(r.out_n),
       updatedAt: (r.updated_at as Date).toISOString(),
-      unreviewed: r.unreviewed === true,
-      reviewedByAgent: r.by_agent === true,
+      ...SEEN,
     }),
   )
   return { items, total, next: nextAfter(items.length) }
@@ -799,8 +778,6 @@ async function pageRows(
   if (o.type !== undefined) where.push(`p.type = ${p(o.type)}`)
   if (o.status !== undefined) where.push(`p.status = ANY(${p(o.status.split(','))}::text[])`)
   if (o.tag !== undefined) where.push(`${p(o.tag)} = ANY(p.tags)`)
-  if (o.unreviewed) where.push('p.revision > p.reviewed_revision')
-  if (o.unreviewed === 'nobody') where.push(`NOT ${reviewedByAgentSql('p')}`)
   if (o.linkKind !== undefined) {
     // A semi-join on the set of pages with such a link (a hash, not a scan of the links for every page).
     const k = p(o.linkKind)
@@ -844,8 +821,6 @@ async function pageRows(
         : 'WITH o AS (SELECT NULL::text AS id, 0 AS n WHERE false), i AS (SELECT * FROM o)'
     }
      SELECT p.id, p.address, p.title, p.type, p.status, p.tags, p.updated_at, p.summary,
-            coalesce(p.revision > p.reviewed_revision, false) AS unreviewed,
-            ${reviewedByAgentSql('p')} AS by_agent,
             coalesce(o.n, 0) AS out_n, coalesce(i.n, 0) AS in_n
        FROM pages p LEFT JOIN o ON o.id = p.id LEFT JOIN i ON i.id = p.id
       WHERE ${filtered}${keyset}

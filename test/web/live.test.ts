@@ -312,6 +312,17 @@ describe('the live module', () => {
     }
   })
 
+  it('opened again after «closed», the day comes whole: the list was cleared (spec activity-live)', () => {
+    const w = world()
+    const s = follow('growth', w.deps, { history: true })
+    w.last().onopen?.()
+    w.event()
+    w.closed('role_changed', 'Your role in this brain changed.')
+    s.retry()
+    assert.match(w.last().url, /lastEventId=0$/)
+    s.stop()
+  })
+
   it('«closed» for an internal error comes back by itself, keeping the list', () => {
     const w = world()
     const s = follow('growth', w.deps)

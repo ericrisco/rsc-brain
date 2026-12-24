@@ -1,6 +1,6 @@
 // The proposals inbox against the real server and PostgreSQL (plan T026–T028, PR21; local lane): an agent
-// proposes; a reader sees the inbox read-only with whom to ask (CA17); a curator at 375 px approves two of
-// three independent changes and returns the third with a comment, and the wiki has the two pages, not the
+// changes protected pages, so it waits; a reader sees the inbox read-only with whom to ask (CA17); a curator at 375 px approves two of
+// three independent changes and returns the third with a comment, and the wiki has the two, not the
 // third, the proposal is `partially_approved` and the comment is a correction in the journal (CA2); another
 // proposal returned with a comment at 375 px applies nothing (CA2b); while a curator looks at a proposal,
 // another curator approves it and the first sees «approved by … just now» (the live feed). Nothing is
@@ -61,12 +61,28 @@ async function person(browser: Browser, admin: Page, name: string, role: string)
   return ctx
 }
 
-async function askFirst(page: Page, slug: string): Promise<void> {
-  const r = await page.request.put(`/v1/brains/${slug}/wiki/settings`, {
+// What waits for a curator is a change to a protected page: the curator writes the pages in the web and protects them.
+async function protect(page: Page, slug: string, address: string): Promise<void> {
+  const r = await page.request.put(`/v1/brains/${slug}/protection/${encodeURIComponent(address)}`, {
     headers: WEB,
-    data: { writeMode: 'ask_first' },
+    data: { protected: true },
   })
   expect(r.status(), await r.text()).toBe(200)
+}
+async function plant(page: Page, address: string): Promise<void> {
+  const r = await page.request.post(`/v1/brains/${SLUG}/wiki/changes`, {
+    headers: WEB,
+    data: {
+      op: 'create',
+      address,
+      type: 'topic',
+      title: `Page ${address}`,
+      summary: 'As it was.',
+      body: 'Before.',
+    },
+  })
+  expect(r.status(), await r.text()).toBe(201)
+  await protect(page, SLUG, address)
 }
 
 let agent = ''
@@ -83,6 +99,15 @@ const create = (address: string) => ({
   sources: [{ entryId: entry }],
   reason: 'One learning.',
 })
+const AFTER = 'What the journal says about it.'
+const edit = (address: string) => ({
+  op: 'edit',
+  address,
+  baseRevision: 1,
+  body: AFTER,
+  sources: [{ entryId: entry }],
+  reason: 'One learning.',
+})
 
 test('a large review loads all changes and the curator approves them without a page error', async ({
   page,
@@ -94,8 +119,6 @@ test('a large review loads all changes and the curator approves them without a p
   expect(
     (await page.request.post('/v1/brains', { headers: WEB, data: { slug, name: 'Large reviews' } })).status(),
   ).toBe(201)
-  // The inbox is for brains that ask first (spec learning-memory A4); the default applies agents' changes at once.
-  await askFirst(page, slug)
   const token = await page.request.post('/v1/me/tokens', {
     headers: WEB,
     data: { name: 'large review agent', perm: 'write', brains: [slug], days: 30 },
@@ -117,15 +140,9 @@ test('a large review loads all changes and the curator approves them without a p
         sources: [{ url: 'https://example.test/evidence' }],
       })),
     )
-    const review = await (await page.request.get(`/v1/proposals/${id}/review`)).json()
-    expect(
-      (
-        await page.request.post(`/v1/proposals/${id}/approve`, {
-          headers: WEB,
-          data: { fingerprint: review.fingerprint },
-        })
-      ).status(),
-    ).toBe(200)
+    expect((await (await page.request.get(`/v1/proposals/${id}`)).json()).proposal.status).toBe('applied')
+    // Protected from here on: the next change to them waits.
+    for (let n = 0; n < 6; n++) await protect(page, slug, `large/${i + n}`)
   }
   const id = await proposeLarge(
     Array.from({ length: 24 }, (_, i) => ({
@@ -156,12 +173,12 @@ async function propose(request: APIRequestContext, title: string, ops: unknown[]
   return ((await r.json()) as { proposal: { id: string } }).proposal.id
 }
 
-async function pageStatus(request: APIRequestContext, address: string): Promise<number> {
-  return (
-    await request.get(`/v1/brains/${SLUG}/pages/${address}`, {
-      headers: { authorization: `Bearer ${agent}` },
-    })
-  ).status()
+async function bodyOf(request: APIRequestContext, address: string): Promise<string> {
+  const r = await request.get(`/v1/brains/${SLUG}/pages/${address}`, {
+    headers: { authorization: `Bearer ${agent}` },
+  })
+  expect(r.status()).toBe(200)
+  return ((await r.json()) as { page: { body: string } }).page.body
 }
 
 test('an agent proposes; CA17: a reader sees the inbox read-only, with whom to ask', async ({
@@ -176,7 +193,7 @@ test('an agent proposes; CA17: a reader sees the inbox read-only, with whom to a
       await page.request.post('/v1/brains', { headers: WEB, data: { slug: SLUG, name: 'Inbox e2e' } })
     ).status(),
   ).toBe(201)
-  await askFirst(page, SLUG)
+  for (const a of ['short', 'hooks', 'greeting', 'extra', 'live']) await plant(page, `intros/${a}`)
   const t = await page.request.post('/v1/me/tokens', {
     headers: WEB,
     data: { name: 'e2e inbox agent', perm: 'write', brains: [SLUG], days: 30 },
@@ -188,12 +205,12 @@ test('an agent proposes; CA17: a reader sees the inbox read-only, with whom to a
   })
   entry = ((await saved.json()) as { receipt: { entryId: string } }).receipt.entryId
   ids.three = await propose(request, 'Three pages about intros', [
-    create('intros/short'),
-    create('intros/hooks'),
-    create('intros/greeting'),
+    edit('intros/short'),
+    edit('intros/hooks'),
+    edit('intros/greeting'),
   ])
-  ids.back = await propose(request, 'One page too many', [create('intros/extra')])
-  ids.live = await propose(request, 'Decided by another curator', [create('intros/live')])
+  ids.back = await propose(request, 'One page too many', [edit('intros/extra')])
+  ids.live = await propose(request, 'Decided by another curator', [edit('intros/live')])
 
   const rita = await person(browser, page, 'Rita', 'reader')
   const r = await rita.newPage()
@@ -202,7 +219,7 @@ test('an agent proposes; CA17: a reader sees the inbox read-only, with whom to a
   await expect(r.getByRole('list', { name: 'Pending proposals' }).getByRole('listitem')).toHaveCount(3)
   await expect(r.getByText('ask a curator of Inbox e2e (Eric) for the curator role')).toBeVisible()
   await r.getByRole('link', { name: 'Three pages about intros' }).click()
-  await expect(r.getByRole('article', { name: /^Change 1:/ })).toContainText('New page intros/short')
+  await expect(r.getByRole('article', { name: /^Change 1:/ })).toContainText('intros/short')
   await expect(r.getByRole('button', { name: 'Approve all' })).toHaveCount(0)
   await expect(r.getByRole('checkbox')).toHaveCount(0)
   // The server refuses her the same.
@@ -242,9 +259,9 @@ test('CA2: at 375 px a curator approves two of three changes and returns the thi
   await expect(done.getByRole('link', { name: 'intros/short' })).toBeVisible()
   const width = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(width).toBeLessThanOrEqual(375)
-  expect(await pageStatus(request, 'intros/short')).toBe(200)
-  expect(await pageStatus(request, 'intros/hooks')).toBe(200)
-  expect(await pageStatus(request, 'intros/greeting')).toBe(404)
+  expect(await bodyOf(request, 'intros/short')).toBe(AFTER)
+  expect(await bodyOf(request, 'intros/hooks')).toBe(AFTER)
+  expect(await bodyOf(request, 'intros/greeting')).toBe('Before.')
   const p = (await (
     await request.get(`/v1/proposals/${ids.three}`, { headers: { authorization: `Bearer ${agent}` } })
   ).json()) as { proposal: { status: string; comment: string } }
@@ -272,7 +289,7 @@ test('CA2b: at 375 px a curator returns a proposal with a comment; nothing appli
   await page.getByLabel('Comment for the agent').fill('One page is enough.')
   await page.getByRole('button', { name: 'Return', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Returned with your comment' })).toBeVisible()
-  expect(await pageStatus(request, 'intros/extra')).toBe(404)
+  expect(await bodyOf(request, 'intros/extra')).toBe('Before.')
   const p = (await (
     await request.get(`/v1/proposals/${ids.back}`, { headers: { authorization: `Bearer ${agent}` } })
   ).json()) as { proposal: { status: string } }

@@ -39,10 +39,9 @@ const obj = (properties: Record<string, Schema>, optional: string[] = []): Schem
 })
 const NEXT = nul(s('The value to ask for the next page with; null on the last page.'))
 const DATE = s('When.', { format: 'date-time' })
-// Said beside every «unreviewed» (spec rsc-brain-agent-review).
-const BY_AGENT = b(
-  'No person has seen it, but a key a curator trusts reviewed it («Reviewed by an agent»). Never true for a page a person reviewed.',
-)
+// Every page is seen as it is (spec rsc-brain-trust-valid-keys): what these said is no more, and they stay for older clients.
+const UNREVIEWED = b('Always false: no page waits for a review. It stays for older clients.')
+const BY_AGENT = b('Always false. It stays for older clients.')
 // What a change would leave incoherent, and the pages around it (spec v0.6).
 const CHECKED = {
   coherence: list(
@@ -68,7 +67,7 @@ const CHECKED = {
         kind: s('The kind of link.'),
         direction: s('out: from that page; in: to it.'),
       }),
-      unreviewed: b('A change no person saw left it as it is (spec learning-memory A1).'),
+      unreviewed: UNREVIEWED,
       reviewedByAgent: BY_AGENT,
     }),
     'The pages linked to what the change touches (at most 20), to read for contradictions in meaning.',
@@ -103,10 +102,9 @@ const WIKI_SETTINGS = obj({
     description:
       'How long each type of entry lasts without use, in days, as in force in this brain: {"step": 7, …}; null: never. A date set by hand on an entry wins; pinned entries and entries cited by a current page do not lapse.',
   },
-  writeMode: s(
-    'When agents change the wiki: auto (they apply at once and a curator reviews them later) or ask_first (they wait for a curator).',
-    { enum: ['auto', 'ask_first'] },
-  ),
+  writeMode: s('Always auto: what an agent changes applies at once. It stays for older clients.', {
+    enum: ['auto'],
+  }),
   entryLifetimesDefault: {
     type: 'object',
     description:
@@ -218,7 +216,7 @@ const STATS = obj(
     uncompiled: n('Active entries no proposal has gathered yet.'),
     conflicts: n('Open contradictions between entries.'),
     pendingProposals: n('Proposals with parts waiting for a curator.'),
-    pendingReview: n('Changes agents made that no person reviewed yet («Review later»).'),
+    pendingReview: n('Always 0: no change waits for a review. It stays for older clients.'),
     lastActivityAt: nul(s('The last write, session or proposal.', { format: 'date-time' })),
   },
   ['pendingReview'],
@@ -460,7 +458,7 @@ const FACTORS = obj(
   {
     relevance: nul(n('How well it answers, from 0 to 1; null when nothing was asked.')),
     age: n('1, and half as much each time an entry of its type ages so many days.'),
-    confidence: n('By its type; a page, by whether a person has seen it as it is.'),
+    confidence: n('By its type; a page counts 1.5, and a stale one less.'),
     usefulness: n('From 0.5 to 2: 1 when new; more with use, less only when something says it is wrong.'),
     pinned: n('1.5 when a curator pinned it, 1 otherwise.'),
     capped_by: s('It is there for its link to this result, and is not worth more than it.'),
@@ -484,7 +482,7 @@ const HIT = obj(
     score: SCORE,
     factors: FACTORS,
     at: s('When it was written or changed.', { format: 'date-time' }),
-    unreviewed: b('A page: a change no person saw left it as it is («Review later»).'),
+    unreviewed: UNREVIEWED,
     reviewedByAgent: BY_AGENT,
   },
   ['address', 'score', 'factors', 'unreviewed', 'reviewedByAgent'],
@@ -528,7 +526,7 @@ export const EVENT = obj(
 // waits. «returned» as a status is always a curator returning it; the «returned» list of a proposal's answer is the
 // parts that came back to redo.
 const PROPOSAL_STATUS = s(
-  'pending (all of it waits for a person, or the brain asks first), applied (every part applied at once), partially_applied (some applied at once, some wait), stale (every part came back to redo on the current page), approved, partially_approved or returned (decided by a person or a key with the permission: returned is a curator returning it, not the "returned" list of an answer), withdrawn or superseded.',
+  'pending (all of it waits for a person), applied (every part applied at once), partially_applied (some applied at once, some wait), stale (every part came back to redo on the current page), approved, partially_approved or returned (decided by a person or a key with the permission: returned is a curator returning it, not the "returned" list of an answer), withdrawn or superseded.',
   { enum: [...PROPOSAL_STATUSES] },
 )
 const PROPOSAL = obj(
@@ -562,7 +560,7 @@ const PROPOSAL_NAMED = {
 const PROPOSAL_COUNTS = obj(
   Object.fromEntries(PROPOSAL_STATUSES.map((k) => [k, n(`Proposals ${k.replace('_', ' ')}.`)])),
 )
-// A change for review (spec learning-memory A2).
+// A change (spec learning-memory A2).
 const CHANGE = obj({
   id: s('chg_…'),
   at: DATE,
@@ -573,9 +571,9 @@ const CHANGE = obj({
   title: s('What it changed.'),
   parts: n('How many pages it touched.'),
   state: s(
-    'pending_review, kept (a person did), kept_by_agent (a key did, and no person yet), undone or partly_undone (a partly undone change still awaits review).',
+    'accepted (as every change is when it applies), undone or partly_undone; or, of before v0.16, kept (a person reviewed it) or kept_by_agent (a key did).',
   ),
-  decidedBy: nul(s('Who kept or undid it.')),
+  decidedBy: nul(s('Who undid it, or kept it before v0.16.')),
   decidedAt: nul(DATE),
   pages: list(
     obj({
@@ -631,9 +629,12 @@ const PROPOSAL_OP = obj(
     },
     status: OP_STATUS,
     holdReason: nul(
-      s('Why a pending part waits: protected, correction, ask_first or depends.', {
-        enum: ['protected', 'correction', 'ask_first', 'depends', null],
-      }),
+      s(
+        'Why a pending part waits: protected, correction or depends; ask_first only for one sent before v0.16.',
+        {
+          enum: ['protected', 'correction', 'ask_first', 'depends', null],
+        },
+      ),
     ),
     staleCurrent: nul(n('The revision of its page when it came back.')),
     correctedBy: nul(s('The curator who corrected it before approving.')),
@@ -700,7 +701,7 @@ const REVIEW = obj({
 const DECISION = obj({
   proposal: PROPOSAL_NAMED,
   ops: list(PROPOSAL_OP),
-  undo: nul(s('The change in «Review later» when a key applied it (chg_…); null in the web.')),
+  undo: nul(s('The change that undoes it when a key applied it (chg_…); null for a curator in the web.')),
   applied: list(
     obj(
       {
@@ -740,9 +741,7 @@ const WIKI_PAGE = obj(
     protected: b(
       "Protected by a curator: only a person in the web or a key with the wiki write permission writes it; other keys' changes to it wait for a person.",
     ),
-    unreviewed: b(
-      'A change no person saw left it at this revision; a person’s Keep in «Review later» or an edit by hand takes it off. It stays when only an agent reviewed it: see reviewedByAgent.',
-    ),
+    unreviewed: UNREVIEWED,
     reviewedByAgent: BY_AGENT,
   },
   ['protected', 'unreviewed', 'reviewedByAgent'],
@@ -797,19 +796,8 @@ const PAGE_READING = obj(
       }),
     ),
     corrections: list(PAGE_CORRECTION),
-    reviewChange: nul(s('The latest change awaiting review that touched it (chg_…), for «Review it».')),
-    agentReview: nul(
-      obj({
-        agent: s('What the agent is called: the service, or the name of a person’s key.'),
-        keyName: s('The key that reviewed it, by its name then.'),
-        owner: NAMED,
-        reason: nul(s('Why it kept it; null once purged.')),
-        at: DATE,
-        change: nul(s('The change it kept (chg_…), for who may open «Review later»; null otherwise.')),
-      }),
-    ),
   },
-  ['redirectedFrom', 'notice', 'reviewChange', 'agentReview'],
+  ['redirectedFrom', 'notice'],
 )
 const REVISION_SUMMARY = {
   revision: n('Its number.'),
@@ -882,8 +870,6 @@ const HAND: Record<string, Op> = {
       status:
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
       tag: 'Only pages with this tag.',
-      unreviewed:
-        '1: only the pages a change no person saw left as they are (those an agent reviewed too: see reviewedByAgent). nobody: only those no agent has reviewed either.',
       linkKind:
         'Only pages with a link of this kind, either way: mentions, related, depends-on, contradicts, supersedes, part-of or example-of.',
       sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',
@@ -901,7 +887,7 @@ const HAND: Record<string, Op> = {
           in: n('Pages linking to it.'),
           out: n('Pages it links to.'),
           updatedAt: s('When it last changed.', { format: 'date-time' }),
-          unreviewed: b('A change no person saw left it as it is («Review later»).'),
+          unreviewed: UNREVIEWED,
           reviewedByAgent: BY_AGENT,
         }),
       ),
@@ -967,11 +953,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/graph': {
     summary:
-      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500: the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
+      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500 (or the number in most): the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
     query: {
       prefix: 'Open this group: the pages whose address starts with it (one or more parts).',
       loose:
         '1 opens the pages gathered at this level (the group marked loose): pages with no deeper part of their own.',
+      most: 'How many groups or pages to send of what is too much to send whole: 1 to 1 000 (500 when left out), as many as fit in an answer.',
       q: 'Only pages with these words in the title or the address.',
       type: 'Only this page type.',
       status: 'Only these statuses, separated by commas.',
@@ -1050,7 +1037,7 @@ const HAND: Record<string, Op> = {
               title: nul(s('The title of the page at that address, when there is one.')),
               count: n('Its pages.'),
               types: list(PAGE_TYPE, 'The types it holds.'),
-              unreviewed: n('Its pages that no person and no agent has reviewed.'),
+              unreviewed: n('Always 0. It stays for older clients.'),
               updatedAt: s('When one of them last changed.'),
             }),
             'The last to change first.',
@@ -1063,20 +1050,13 @@ const HAND: Record<string, Op> = {
               type: PAGE_TYPE,
               area: s('First part of the address.'),
               pages: list(
-                obj(
-                  {
-                    address: s('Address.'),
-                    title: s('Title.'),
-                    summary: s('Summary.'),
-                    tags: list(s('Tag.')),
-                    status: PAGE_STATUS,
-                    unreviewed: b(
-                      'Only when true: a change no person saw left it as it is («Review later»).',
-                    ),
-                    reviewedByAgent: b('Only when true: and a key a curator trusts reviewed it.'),
-                  },
-                  ['unreviewed', 'reviewedByAgent'],
-                ),
+                obj({
+                  address: s('Address.'),
+                  title: s('Title.'),
+                  summary: s('Summary.'),
+                  tags: list(s('Tag.')),
+                  status: PAGE_STATUS,
+                }),
               ),
             }),
           ),
@@ -1169,7 +1149,7 @@ const HAND: Record<string, Op> = {
           actorId: s('Who.'),
           actorName: s('Their name.'),
           kind: s(
-            'proposal (approved), direct (by hand in the web), revert, purge, write (written directly by a key with the permission), undo (a change undone from Review later) or protect (a page protected or unprotected).',
+            'proposal (approved), direct (by hand in the web), revert, purge, write (written directly by a key with the permission), undo (a change undone) or protect (a page protected or unprotected).',
             { enum: ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] },
           ),
           proposalId: nul(s('The proposal it applied.')),
@@ -1178,6 +1158,14 @@ const HAND: Record<string, Op> = {
           pages: list(s('Address.')),
           keyName: nul(s('For a write: the key that wrote it, by its name then.')),
           maintenance: b('A maintenance pass: an approved maintenance proposal or a write marked as one.'),
+          change: nul(
+            s(
+              'The change it wrote, or the one it undid (chg_…). Null when there is none, and for who may not read the changes.',
+            ),
+          ),
+          undoable: b(
+            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge).',
+          ),
         }),
       ),
       next: NEXT,
@@ -1214,8 +1202,6 @@ const HAND: Record<string, Op> = {
             'sources',
             'lastChange',
             'corrections',
-            'reviewChange',
-            'agentReview',
             'history',
             'revision',
             'a',
@@ -1621,6 +1607,63 @@ const HAND: Record<string, Op> = {
     reply: obj({ signedOut: n('How many sessions ended.') }),
   },
   'GET /v1/brains': { summary: 'The brains this key can use.', reply: obj({ brains: list(BRAIN_ROLE) }) },
+  'GET /v1/home': {
+    summary:
+      'What the first screen draws: of each brain of this key, its largest areas, the links between them and its use in the last 7 days; and the latest changes in all of them. Only a curator gets what other keys did.',
+    query: { tz: 'The time zone of the days, e.g. Europe/Madrid (default: that of the installation).' },
+    reply: obj({
+      brains: list(
+        obj({
+          slug: s('The brain.'),
+          own: b('The use counts only what your own keys did: you are not a curator.'),
+          week: list(
+            obj({ at: s('The day (YYYY-MM-DD).'), uses: n('Reads, searches and contexts asked for.') }),
+            'The last 7 days, oldest first; today is the last one.',
+          ),
+          areas: list(
+            obj({
+              area: s('The first part of the address.'),
+              title: nul(s('The title of the page at that address.')),
+              count: n('Its pages.'),
+              current: n('Those that are current.'),
+              stale: n('Those that are stale; the rest are superseded.'),
+            }),
+            'The largest areas (at most 40). In a large wiki, these and the links may be up to five minutes old.',
+          ),
+          areasLeft: obj({ areas: n('Other areas.'), pages: n('Their pages.') }),
+          between: list(
+            obj({
+              a: n('An area, by its place in the list above.'),
+              b: n('Another, further down.'),
+              links: n('Links between their pages, either way.'),
+            }),
+            'Which of those areas are linked.',
+          ),
+        }),
+      ),
+      latest: list(
+        obj({
+          brain: s('The brain (slug).'),
+          at: s('When (the last time, of several).', { format: 'date-time' }),
+          kind: s('The kind of change, as the events of a brain name it.'),
+          who: nul(s('The account that did it; null when the installation did.')),
+          client: nul(s('What did it: web, an agent, an app or a program.')),
+          onBehalf: nul(s('Who an agent’s short key acted for.')),
+          label: nul(s('What it touched: a title or an address.')),
+          to: nul(
+            obj({
+              kind: s('entry, session, proposal or page.', {
+                enum: ['entry', 'session', 'proposal', 'page'],
+              }),
+              id: s('Its id; of a page, its address.'),
+            }),
+          ),
+          times: n('How many of the same came one after another (at most 50).'),
+        }),
+        'The latest changes, newest first (at most 5, of the last 30 days). Never searches or reads.',
+      ),
+    }),
+  },
   'POST /v1/brains': {
     summary:
       'Create a brain (with the right to create brains). A service account names its first curator; an email without an account gets an invitation, whose mail spends the service hourly quota (429 invite_quota: nothing is made). An open invitation for that email made by someone else: 409 invitation_pending_elsewhere before anything is written (no brain, no mail, no quota spent); an administrator of rsc-brain resends or withdraws it. One this service made gains the brain, its link kept.',
@@ -1761,6 +1804,81 @@ const HAND: Record<string, Op> = {
       read: list(
         obj({ address: s('Address.'), title: s('Title.'), type: PAGE_TYPE, reads: n('Times read.') }),
         'The most read pages (at most 8).',
+      ),
+    }),
+  },
+  'GET /v1/brains/{slug}/pulse': {
+    summary:
+      'What the Activity page draws: who did what, and where, by quarters of an hour, in the last 24 hours. Sums, not events (follow those at /events). Only a curator gets what others searched and read.',
+    query: {
+      since: 'Where it starts, an instant such as 2026-10-29T10:00:00Z (default: 24 hours before the end).',
+      until: 'Where it ends (default: the end of the running quarter of an hour). 25 hours at most.',
+      area: 'An area that must be there by itself, however little was done in it.',
+    },
+    reply: obj({
+      now: DATE,
+      since: s('Its start, on a quarter of an hour.', { format: 'date-time' }),
+      until: s('Its end, on a quarter of an hour.', { format: 'date-time' }),
+      own: b('The searches and reads are only your own: you are not a curator.'),
+      lastAt: nul(
+        s('The last of these things, however long ago; null when there never was one.', {
+          format: 'date-time',
+        }),
+      ),
+      recent: obj({
+        minutes: n('In the last this many minutes:'),
+        reads: n('Reads.'),
+        searches: n('Searches.'),
+        writes: n('Writes in the journal.'),
+        wiki: n('Changes to the wiki.'),
+      }),
+      who: list(
+        obj({
+          kind: s('who, or rest: the least busy, together.', { enum: ['who', 'rest'] }),
+          id: nul(s('Account id.')),
+          name: nul(s('Its name.')),
+          client: nul(s('The agent, app or key that did it, as it was kept then; "web" for this web.')),
+          service: b('A service account.'),
+          lastAt: s('The last thing in this stretch.', { format: 'date-time' }),
+          keys: n('How many are together here.'),
+        }),
+        'Who did it, the busiest first (at most 100, and the rest).',
+      ),
+      where: list(
+        obj({
+          kind: s(
+            'area: an area of the wiki. journal. several: several areas at once (a search, a copy, a wide change). gone: pages no longer there. rest: the least busy areas, together.',
+            { enum: ['area', 'journal', 'several', 'gone', 'rest'] },
+          ),
+          area: nul(s('The first part of the address.')),
+          title: nul(s('The title of the page at that address.')),
+          areas: n('How many areas it is.'),
+        }),
+        'Where, the busiest first (at most 40 areas, and the rest).',
+      ),
+      cells: list(
+        list({ type: ['integer', 'string'] }),
+        'One each: the quarter from "since", the position in "who", the position in "where", the kind (reads, searches, writes or wiki), how many times, and how many pages were read.',
+      ),
+    }),
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    summary:
+      'Every area of the wiki something was done in, the busiest first: to choose one the drawing of /pulse has no room for. Only a curator gets those of what others read.',
+    query: {
+      since: 'As in /pulse.',
+      until: 'As in /pulse.',
+      q: 'Only those whose title or address holds these words, whatever their accents and capitals.',
+    },
+    reply: obj({
+      total: n('How many there are.'),
+      items: list(
+        obj({
+          area: s('The first part of the address.'),
+          title: nul(s('The title of the page at that address.')),
+          times: n('How many things were done in it.'),
+        }),
+        'At most 100.',
       ),
     }),
   },
@@ -2089,12 +2207,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/memory/health': {
     summary:
-      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled, what lapses soon and what waits for review. Later figures are null, with the tranche they arrive in.',
+      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled and what lapses soon. Later figures are null, with the tranche they arrive in.',
     query: { weeks: 'The last this many ISO weeks, the current one included (1–52, 12 by default).' },
     reply: {
       type: 'object',
       description:
-        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview; candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
+        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview (always 0: it stays for older clients); candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
     },
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {
@@ -2349,15 +2467,13 @@ const HAND: Record<string, Op> = {
               type: s('Its type.'),
               title: s('Its title.'),
               address: s('A page: its address.'),
-              unreviewed: b('A page: a change no person saw left it as it is.'),
-              reviewedByAgent: BY_AGENT,
               why: s('Why it is here; priority: by rule, whatever it is worth.', {
                 enum: ['words', 'meaning', 'words+meaning', 'recent', 'link', 'priority'],
               }),
               score: SCORE,
               factors: FACTORS,
             },
-            ['address', 'unreviewed', 'reviewedByAgent', 'score', 'factors'],
+            ['address', 'score', 'factors'],
           ),
           'Each entry and page included, in the order of the text (added in F1-PR13; the map lines are not items).',
         ),
@@ -2391,43 +2507,29 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/changes': {
     summary:
-      '«Review later» (spec learning-memory A2): the changes to the wiki a person in the web did not make, oldest first, with who, which key, from which session or run and how many parts. For the curators of the brain and the keys with the permission to write to its wiki (403 otherwise).',
+      'The changes to the wiki a curator in the web did not make by hand, newest first, with who, which key, from which session or run and how many parts. They are in the wiki already: this is their history, to undo them. For the curators of the brain and the keys with the permission to write to its wiki (403 otherwise).',
     query: {
       state:
-        'pending_review (the default: awaiting review, partly undone changes included), kept (by a person), kept_by_agent (by a key, and by no person yet), undone, partly_undone, or all.',
+        'all (the default), accepted, undone or partly_undone; or, of before v0.16, kept (by a person) or kept_by_agent (by a key).',
       since: 'Only changes made from this date and time on (ISO 8601).',
       cursor: 'The next page.',
       limit: 'How many (1–200).',
     },
     reply: obj({
-      items: list(CHANGE, 'Oldest first.'),
+      items: list(CHANGE, 'Newest first.'),
       next: NEXT,
       total: n('How many in this state.'),
-      asOf: s('When the list was read: the "until" that keeps what it showed.'),
+      asOf: s('When the list was read.'),
     }),
-  },
-  'POST /v1/brains/{slug}/wiki/changes/keep': {
-    summary:
-      'Keep several changes of «Review later» at once (a curator in the web; a key gets 403 web_only and keeps them one by one): the ones in "ids", or everything still waiting that was made up to "until". Each ends as if it had been kept alone; what somebody decided meanwhile stays as it is and does not count. At most 500 in one request: "left" says how many of those up to "until" still wait.',
-    body: obj(
-      {
-        ids: list(s('Change.'), 'These changes (1–500).'),
-        until: s('Everything still waiting made up to this date and time (ISO 8601).'),
-        since: s('With "until": only what was made from this date and time on.'),
-      },
-      ['ids', 'until', 'since'],
-    ),
-    reply: obj({ kept: n('How many it kept.'), left: n('How many still wait, up to "until".') }),
   },
   'GET /v1/wiki/changes/{id}': {
     summary:
-      'A change for review and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, the difference of the body ("purged" when a revision was purged) and every other field that changed, before and after. A key that keeps it sends back its "fingerprint". A change longer than one answer comes in parts (changeChunk), its fingerprint at the end of the text.',
+      'A change and its parts, one per page it touched: the revisions before and after, whether it created the page, the parts it needs to stay, the difference of the body ("purged" when a revision was purged) and every other field that changed, before and after. A change longer than one answer comes in parts (changeChunk).',
     query: chunkQuery('change'),
     reply: {
       oneOf: [
         obj({
           change: CHANGE,
-          fingerprint: s('What was read: the change, its parts and the pages it touched, as they are now.'),
           parts: list(
             obj({
               part: n('Its number.'),
@@ -2477,27 +2579,17 @@ const HAND: Record<string, Op> = {
       ],
     },
   },
-  'POST /v1/wiki/changes/{id}/keep': {
-    summary:
-      'Keep a change. A curator in the web sends nothing: its pages count as reviewed by a person up to the revisions it left, over an agent’s review too, and keeping again changes nothing. A key with the permission to write to the wiki (403 web_only without it) sends the "fingerprint" of the change it read and a "reason": the change becomes kept_by_agent and its pages count as reviewed by an agent, never by a person. 403 own_change when the change was made or proposed by the account of the key, through any key, or puts back (an undo, a revert) a version that account wrote or one that still carries text of it no person has reviewed; 409 change_changed when the change or a page it touched is not as it was read, with what is there now in "current"; 409 already_kept; 409 already_undone for an undone change.',
-    body: obj(
-      {
-        fingerprint: s('Required from a key: the "fingerprint" of the change it read.'),
-        reason: s('Required from a key: why it keeps it (1–2000 characters).'),
-        requestKey: s('Any unique text: a retry with it returns the same answer.'),
-      },
-      ['fingerprint', 'reason', 'requestKey'],
-    ),
-    reply: obj({ change: CHANGE }),
-  },
   'POST /v1/wiki/changes/{id}/undo': {
     summary:
-      'Undo a change of «Review later» (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
+      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or would write the links of another page that has one (undoing a merge moves them back), or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
     body: obj(
       {
         parts: list(n('Part number.'), 'Undo only these parts.'),
         comment: s('Why; it becomes a correction for whoever made the change.'),
-        overwrite: list(s('Address.'), 'Pages written again since, to undo over.'),
+        overwrite: list(
+          s('Address.'),
+          'Pages written again since, to undo over. Not with a key when a person protected the page.',
+        ),
         requestKey: s('Any unique text: a retry with it returns the same answer.'),
       },
       ['parts', 'comment', 'overwrite', 'requestKey'],
@@ -2576,7 +2668,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/proposals': {
     summary:
-      'Send changes to the wiki (spec learning-memory A1). In a brain that applies automatically (the default) they apply at once, part by part, and enter «Review later»; parts on protected pages (without the wiki write permission), against a person’s correction, or in a brain set to ask first wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
+      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) or against a person’s correction wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2604,9 +2696,7 @@ const HAND: Record<string, Op> = {
         { enum: ['applied', 'held', 'returned'] },
       ),
       review: nul(
-        s('pending-review when what applied entered «Review later»; null otherwise.', {
-          enum: ['pending-review', null],
-        }),
+        s('Always null: what applied waits for nobody. It stays for older clients.', { enum: [null] }),
       ),
       pages: list(
         obj({
@@ -2617,15 +2707,13 @@ const HAND: Record<string, Op> = {
         'The pages that changed at once.',
       ),
       undo: nul(
-        s(
-          'The change in «Review later» that undoes it (chg_…); null when nothing applied or a person in the web sent it.',
-        ),
+        s('The change that undoes it (chg_…); null when nothing applied or a curator in the web sent it.'),
       ),
       held: list(
         obj({
           op: n('The operation.'),
           address: s('The page that makes it wait.'),
-          reason: s('protected, correction, ask_first or depends.', {
+          reason: s('protected, correction or depends; ask_first only for one sent before v0.16.', {
             enum: ['protected', 'correction', 'ask_first', 'depends'],
           }),
           detail: s('Why, in words.'),
@@ -2685,7 +2773,7 @@ const HAND: Record<string, Op> = {
           createdAt: s('When it was made.', { format: 'date-time' }),
           updatedAt: s('When it last changed.', { format: 'date-time' }),
           protected: b('Only a person or a key with the wiki write permission changes it.'),
-          unreviewed: b('A change no person saw left it as it is («Review later»).'),
+          unreviewed: UNREVIEWED,
           reviewedByAgent: BY_AGENT,
         }),
       ),
@@ -2695,7 +2783,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/write': {
     summary:
-      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; all apply or none. An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
+      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2710,9 +2798,23 @@ const HAND: Record<string, Op> = {
     ),
     reply: obj({
       ...CHECKED,
-      applied: b('Always true: it was written.'),
-      logId: s('Its line in the log of the wiki.'),
-      undo: nul(s('The change in «Review later» that undoes it (chg_…).')),
+      applied: b('Whether anything was written: false when all of it waits for a person (see "held").'),
+      logId: nul(s('Its line in the log of the wiki; null when nothing was written.')),
+      undo: nul(s('The change that undoes it (chg_…); null when nothing was written.')),
+      held: list(
+        obj({
+          op: n('The operation.'),
+          address: s('The page that makes it wait.'),
+          reason: s(
+            "correction (a person's correction points at the page) or depends (it needs an operation that waits).",
+            { enum: ['correction', 'depends'] },
+          ),
+          detail: s('Why, in words.'),
+        }),
+        'The operations that were not written and wait for a person; empty when everything was written.',
+      ),
+      proposalId: nul(s('The proposal that keeps what waits (prp_…); null when nothing waits.')),
+      message: nul(s('What waits and what to do, in words; null when nothing waits.')),
       revised: list(
         obj({ index: n('The operation.'), address: s('The page.'), revision: n('The revision it made.') }, [
           'index',
@@ -3186,8 +3288,8 @@ const HAND: Record<string, Op> = {
         staleDays: n('Days after which a page with new entries counts as stale (1–3650).'),
         longChars: n('Characters after which a page counts as long (1000–100000).'),
         maintenanceEvery: n('Kept for API v1 (1–1000); since v0.6 it decides nothing.'),
-        writeMode: s('auto or ask_first. Each change is an audit line (wiki.mode).', {
-          enum: ['auto', 'ask_first'],
+        writeMode: s('Only auto, which it always is; anything else is a 400. Leave it out.', {
+          enum: ['auto'],
         }),
         entryLifetimes: {
           type: 'object',

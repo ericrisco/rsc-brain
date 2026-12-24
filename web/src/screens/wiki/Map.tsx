@@ -14,7 +14,7 @@ import { SectionHead } from '../../ui/Section.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { BigMap } from './Areas.tsx'
-import { pageHref, ReviewTag, StatusTag, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
+import { pageHref, StatusTag, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
 import { mapResource } from './data.ts'
 import { newPageHref, newPageWay } from './NewPage.tsx'
 
@@ -43,12 +43,6 @@ function Group({ slug, group }: { slug: string; group: MapGroup }) {
                   <StatusTag status={p.status} />
                 </>
               ) : null}
-              {p.unreviewed ? (
-                <>
-                  {' '}
-                  <ReviewTag page={p} />
-                </>
-              ) : null}
             </p>
             <p class="meta mono">{p.address}</p>
             {p.summary ? <p class="summary">{p.summary}</p> : null}
@@ -73,7 +67,7 @@ export function WikiMap({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
   const r = mapResource(slug)
   useFresh(r)
-  const f = useFilters(['q', 'status', 'type', 'tag', 'unreviewed'] as const)
+  const f = useFilters(['q', 'status', 'type', 'tag'] as const)
   if (!brain) return gate
   const w = T.wiki
   const answer = r.data.value
@@ -150,20 +144,6 @@ export function WikiMap({ slug }: { slug: string }) {
                 ))}
               </select>
             </div>
-            {data.groups.some((g) => g.pages.some((p) => p.unreviewed && !p.reviewedByAgent)) ||
-            f.values.unreviewed ? (
-              <div class="pick map-unreviewed">
-                <input
-                  id="map-unreviewed"
-                  type="checkbox"
-                  checked={f.values.unreviewed === '1'}
-                  onChange={(e) =>
-                    f.set({ unreviewed: (e.currentTarget as HTMLInputElement).checked ? '1' : '' })
-                  }
-                />
-                <label for="map-unreviewed">{w.unreviewedOnly}</label>
-              </div>
-            ) : null}
             {/* No tag in this wiki: no tag filter (it could only offer «All tags»). */}
             {mapTags(data.groups).length ? (
               <div class="field">

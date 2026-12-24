@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import { importTree } from '../../src/ops/import/import.ts'
 import { treeFromZip } from '../../src/ops/import/tree.ts'
 import { download } from '../helpers/download.ts'
+import { keptBefore } from '../helpers/kept.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfSession } from '../helpers/principal.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -67,10 +68,8 @@ describe('a purge of a proposal leaves everybody else as they were', { skip: ski
       )
       return { ...p, undo }
     }
-    const keep = async (id: string, reason: string) => {
-      const { fingerprint } = good(await w.call(iris.key, 'GET', `/v1/wiki/changes/${id}`)).body
-      good(await w.call(iris.key, 'POST', `/v1/wiki/changes/${id}/keep`, { fingerprint, reason }))
-    }
+    const keep = (id: string, reason: string) =>
+      keptBefore(w, id, { id: iris.id, name: 'Iris', key: 'Iris' }, reason)
     const [a, b] = [await propose('one', 1, 'About it'), await propose('two', 1, 'About it too')]
     const [one, two] = [await undone(a, 'Not this one.'), await undone(b, 'Nor this one.')]
     await keep(one.undo, 'As it was before.')

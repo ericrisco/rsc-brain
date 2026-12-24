@@ -1,4 +1,4 @@
-// A change of «Review later» larger than one answer (spec rsc-brain-agent-review, CA4): it comes in parts of one same
+// A change of the wiki larger than one answer (spec rsc-brain-agent-review, CA4): it comes in parts of one same
 // version, as reviews and maps do, and the web reads it whole.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -8,7 +8,7 @@ import { ApiError, createClient } from '../../web/src/api/client.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
-describe('large changes of «Review later»', { skip: skipPg }, () => {
+describe('large changes of the wiki', { skip: skipPg }, () => {
   let w: World
   let session: string
   let key: string
@@ -55,7 +55,7 @@ describe('large changes of «Review later»', { skip: skipPg }, () => {
   })
   after(async () => w?.close())
 
-  it('the web reads every part and page of it, to the last line, with its fingerprint', async () => {
+  it('the web reads every part and page of it, to the last line', async () => {
     const id = await change(['a', 'b', 'c'])
     const urls: string[] = []
     const d = await client(urls).call<ChangeDetail>('change', { path: { id } })
@@ -68,17 +68,13 @@ describe('large changes of «Review later»', { skip: skipPg }, () => {
         ['c', true],
       ],
     )
-    assert.match(d.fingerprint, /^[a-f0-9]{64}$/)
     assert.equal(d.change.id, id)
   })
 
-  it('a page written between two parts stops the reading; it never joins two versions', async () => {
+  it('a part undone between two answers stops the reading; it never joins two versions', async () => {
     const id = await change(['d', 'e', 'f'])
     const write = async () => {
-      const r = await w.callWeb(session, 'PATCH', '/v1/brains/large/pages/d', {
-        body: 'New.',
-        baseRevision: 1,
-      })
+      const r = await w.callWeb(session, 'POST', `/v1/wiki/changes/${id}/undo`, { parts: [0] })
       assert.equal(r.status, 200, r.text)
     }
     await assert.rejects(

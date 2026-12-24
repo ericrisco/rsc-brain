@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
-import { openPool, type Pool } from '../../src/db/db.ts'
+import { type Db, openPool, type Pool } from '../../src/db/db.ts'
 import { limitSearchFeatures } from '../../src/db/extensions.ts'
 
 export const PG_URL = process.env.RSC_BRAIN_PG_URL
@@ -83,5 +83,24 @@ export async function freshDatabase(o: { max?: number } = {}): Promise<TestDb> {
         await a.end()
       }
     },
+  }
+}
+
+// Inside a transaction: whether someone comes to wait for what it holds (true, as soon as they do) before `coming` is over
+// (false). The locks are read as they are; pg_stat_activity would be as it was when this transaction first looked.
+export async function waitsFor(db: Db, coming: Promise<unknown>): Promise<boolean> {
+  let over = false
+  const done = () => {
+    over = true
+  }
+  void coming.then(done, done)
+  for (const end = Date.now() + 10_000; ; ) {
+    const n = await db.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
+    )
+    if (n?.n) return true
+    if (over) return false
+    if (Date.now() > end) throw new Error('it neither waits for this transaction nor ends')
+    await new Promise((r) => setTimeout(r, 10))
   }
 }

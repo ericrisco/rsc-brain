@@ -1,0 +1,864 @@
+/* The Activity page (spec activity-live): the line of now, the day in columns, who touches what, and the detail. A fourth
+   colour joins the three of the charts, a green that is told from each of them by who does not see red and green as well
+   as they are from one another (worst pair of the four: ΔE 9.0 light, 6.9 dark, 5.8 high contrast), and 3:1 on its
+   sheet. Never alone: the legend, the words under the pointer and the table say the same, and high contrast adds edges. */
+:root {
+  --viz-4: #3f6b1f;
+  --comet-core: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --viz-4: #5f7d22;
+  }
+}
+
+:root[data-theme="dark"] {
+  --viz-4: #5f7d22;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme]) {
+    --viz-4: #078345;
+  }
+}
+
+:root[data-theme="contrast"] {
+  --viz-4: #078345;
+}
+
+:is(.swatch, .key, .parts-bar span).viz-4 {
+  background: var(--viz-4);
+}
+
+.act-page {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Now. */
+.act-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  align-items: center;
+}
+
+.act-now-line {
+  display: flex;
+  flex: 1 1 340px;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font: 400 22px / 32px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-now-line strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.act-heart {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--control);
+  border-radius: 50%;
+}
+
+.act-now-line.on .act-heart {
+  background: var(--positive);
+}
+
+.act-wait {
+  width: 260px;
+  height: 20px;
+  background: var(--active);
+  border-radius: var(--radius-chip);
+}
+
+.act-top .live-state {
+  margin: 0;
+}
+
+.act-still {
+  margin: 0;
+}
+
+/* The kinds: the legend, and the way to see only one. */
+.act-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.act-kind,
+.act-chip {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 34px;
+  padding: 0 14px;
+  background: none;
+  color: var(--text);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-pill);
+  font: 400 var(--fs-body) / 1.2 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.act-kind strong {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.act-kind:hover,
+.act-chip:hover {
+  background: var(--raised);
+}
+
+.act-kind[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--text);
+}
+
+.act-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.act-chip {
+  background: var(--active);
+  overflow-wrap: anywhere;
+}
+
+.act-chip .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.act-chosen .read-more {
+  min-height: 34px;
+  margin: 0;
+}
+
+/* What a card is for is read whole, on a phone too. */
+:is(.act-day, .act-flow) .sec-about {
+  overflow: visible;
+  white-space: normal;
+}
+
+/* The day. */
+.act-timeline {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.act-timeline.dragging {
+  cursor: ew-resize;
+}
+
+.act-timeline .fill.viz-4,
+.act-drawing :is(.fill, .ink).viz-4 {
+  fill: var(--viz-4);
+}
+
+.act-timeline .act-now {
+  fill: var(--accent);
+  opacity: 0.14;
+}
+
+.act-timeline .act-now-word {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.act-timeline .act-off {
+  opacity: 0.26;
+}
+
+.act-frame {
+  fill: var(--accent);
+  fill-opacity: 0.09;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: grab;
+}
+
+.dragging .act-frame {
+  cursor: grabbing;
+}
+
+.act-grip {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  cursor: ew-resize;
+}
+
+/* Who touches what. */
+.act-stage {
+  min-width: 0;
+}
+
+.act-none {
+  display: grid;
+  gap: var(--space-4);
+  place-content: center;
+  justify-items: center;
+  min-height: 220px;
+  text-align: center;
+}
+
+.act-none p {
+  margin: 0;
+}
+
+.act-drawing {
+  position: relative;
+  display: grid;
+}
+
+.act-ends {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.act-ends li {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: grid;
+  align-items: center;
+}
+
+.act-end {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 10px;
+  background: none;
+  color: var(--text);
+  border: var(--line) solid transparent;
+  border-radius: var(--radius-card);
+  font: 400 var(--fs-body) / 20px var(--font-sans);
+  text-align: left;
+}
+
+button.act-end {
+  cursor: pointer;
+}
+
+button.act-end:hover {
+  background: var(--raised);
+}
+
+.act-end[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--text);
+}
+
+/* Stepping back is a paler ink that still reads (4.5:1), never a faded one. */
+:is(.act-end, .act-row).off {
+  color: var(--muted);
+}
+
+.act-end.off :is(.act-avatar, .icon) {
+  opacity: 0.5;
+}
+
+.act-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.act-name .name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.act-name .client {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.act-end .n,
+.act-pick .n,
+.act-row .n {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.at-where .act-end .n {
+  order: -1;
+  min-width: 3ch;
+  text-align: right;
+}
+
+.at-where .act-end .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.act-avatar {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--active);
+  color: var(--text);
+  border-radius: 50%;
+}
+
+.act-avatar.on::after,
+.act-on {
+  width: 11px;
+  height: 11px;
+  background: var(--positive);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+.act-avatar.on::after {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  content: "";
+}
+
+.act-river {
+  position: relative;
+  min-width: 0;
+}
+
+.act-river svg {
+  display: block;
+}
+
+.act-ribbon {
+  cursor: pointer;
+}
+
+.act-ribbon .ink {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.act-ribbon.on .ink {
+  opacity: 0.75;
+}
+
+.act-ribbon.back .ink {
+  opacity: 0.1;
+}
+
+/* Another one than what is chosen, looked at before going to it. */
+.act-ribbon.peek .ink {
+  opacity: 0.35;
+}
+
+.act-ribbon.off .ink {
+  opacity: 0.05;
+}
+
+/* A thin ribbon is still easy to point at. */
+.act-ribbon .hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 8;
+}
+
+.act-drawing :is(.fill, .ink).viz-1 {
+  fill: var(--viz-1);
+}
+
+.act-drawing :is(.fill, .ink).viz-2 {
+  fill: var(--viz-2);
+}
+
+.act-drawing :is(.fill, .ink).viz-3 {
+  fill: var(--viz-3);
+}
+
+.act-drawing .fill.off {
+  opacity: 0.2;
+}
+
+.act-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-sans);
+  pointer-events: none;
+}
+
+.act-tip {
+  max-width: 340px;
+  white-space: normal;
+}
+
+.act-tip p {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Everyone, or every area: found by name, and chosen. */
+.act-found {
+  max-height: min(52vh, 520px);
+  margin: 0 -10px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.act-pick {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: none;
+  color: var(--text);
+  border: 0;
+  border-radius: var(--radius-control);
+  font: 400 var(--fs-body) / 22px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.act-pick:hover {
+  background: var(--raised);
+}
+
+.act-pick .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The same, as bars, where there is no room for ribbons. */
+.act-narrow {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.act-bars h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font: 500 var(--fs-body) / var(--lh-body) var(--font-sans);
+}
+
+.act-bars ul {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+
+.act-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px var(--space-3);
+  align-items: baseline;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px;
+  background: none;
+  color: var(--text);
+  border: var(--line) solid transparent;
+  border-radius: var(--radius-control);
+  font: 400 var(--fs-body) / 22px var(--font-sans);
+  text-align: left;
+}
+
+button.act-row {
+  cursor: pointer;
+}
+
+.act-row[aria-pressed="true"] {
+  background: var(--active);
+  border-color: var(--text);
+}
+
+.act-row .act-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+}
+
+.act-on {
+  align-self: center;
+  border: 0;
+}
+
+.act-row .track {
+  grid-column: 1 / -1;
+  height: 8px;
+  background: var(--raised);
+  border-radius: 4px;
+}
+
+.act-row.off .track {
+  opacity: 0.5;
+}
+
+.act-row .parts-bar {
+  min-width: 3px;
+}
+
+/* The sessions: those at work and those quiet, side by side where there is room. */
+.act-sessions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--space-6);
+}
+
+.act-sessions > section,
+.act-sessions > section + section {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.act-sessions .section-title {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.act-sessions .count {
+  color: var(--muted);
+  font: 500 var(--fs-body) / inherit var(--font-sans);
+}
+
+.act-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.act-card {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.act-card.quiet {
+  background: none;
+}
+
+.act-card p {
+  margin: 0;
+}
+
+.act-card-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+  min-height: 24px;
+}
+
+.act-beat {
+  margin-left: auto;
+  fill: none;
+  stroke: var(--positive);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.act-beat .flat {
+  opacity: 0.35;
+}
+
+/* The detail. */
+.act-unsaid {
+  margin: var(--space-4) 0 0;
+}
+
+.act-feed .section-head {
+  margin: 0 0 var(--space-3);
+}
+
+.act-feed .filters {
+  margin: var(--space-4) 0;
+}
+
+.act-list {
+  margin-top: var(--space-4);
+}
+
+.act-list > .act-item {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 0 var(--space-4);
+  align-items: start;
+  padding: 14px 0;
+}
+
+.act-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--active);
+  color: var(--muted);
+  border-radius: 50%;
+}
+
+.act-icon.k-reads {
+  color: var(--viz-1);
+}
+
+.act-icon.k-searches {
+  color: var(--viz-2);
+}
+
+.act-icon.k-writes {
+  color: var(--viz-3);
+}
+
+.act-icon.k-wiki {
+  color: var(--viz-4);
+}
+
+.act-said {
+  min-width: 0;
+}
+
+.act-said p {
+  margin: 0;
+}
+
+.act-when {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+}
+
+.act-open {
+  min-height: 28px;
+  color: var(--muted);
+}
+
+.act-open:hover {
+  color: var(--text);
+}
+
+.act-each {
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 var(--space-4);
+  border-left: 2px solid var(--border);
+  list-style: none;
+}
+
+.act-each li {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.act-each .act-when {
+  flex: none;
+}
+
+@media (max-width: 559px) {
+  .act-now-line {
+    flex-basis: 100%;
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .act-top .live-state {
+    margin-right: auto;
+  }
+
+  .act-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The number under its word: neither is cut. */
+  .act-kind {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr);
+    gap: 0 var(--space-2);
+    min-height: 56px;
+    padding: 6px 12px;
+    border-radius: var(--radius-card);
+    line-height: 20px;
+  }
+
+  .act-kind strong {
+    grid-column: 2;
+  }
+
+  .act-list > .act-item {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 0 var(--space-3);
+  }
+
+  .act-when {
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .act-timeline .fill {
+    transition:
+      y 420ms ease-out,
+      height 420ms ease-out;
+  }
+
+  .act-timeline .act-off,
+  .act-timeline g,
+  .act-ribbon .ink,
+  .act-end,
+  .act-drawing .fill {
+    transition: opacity 180ms ease-out;
+  }
+
+  .act-timeline .act-now {
+    animation: act-breathe 2.4s ease-in-out infinite;
+  }
+
+  .act-now-line.on .act-heart::after {
+    position: absolute;
+    inset: 0;
+    background: var(--positive);
+    border-radius: 50%;
+    content: "";
+    animation: act-ring 1.8s ease-out infinite;
+  }
+
+  .act-avatar.on::after {
+    animation: act-breathe-strong 1.8s ease-in-out infinite;
+  }
+
+  .act-ribbons {
+    animation: act-flow-in 900ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  }
+
+  .act-beat .run {
+    stroke-dasharray: 26 100;
+    animation: act-ecg 1.8s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .act-beat .flat {
+    opacity: 1;
+  }
+
+  .act-beat .run {
+    display: none;
+  }
+}
+
+@keyframes act-breathe {
+  50% {
+    opacity: 0.32;
+  }
+}
+
+@keyframes act-breathe-strong {
+  50% {
+    transform: scale(0.72);
+  }
+}
+
+@keyframes act-ring {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+@keyframes act-flow-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes act-ecg {
+  from {
+    stroke-dashoffset: 26;
+  }
+
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* High contrast: each ribbon has its edge, and what steps back is still there. */
+:root[data-theme="contrast"] .act-ribbon .ink {
+  stroke: var(--text);
+  stroke-width: 0.75;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme]) .act-ribbon .ink {
+    stroke: var(--text);
+    stroke-width: 0.75;
+  }
+}
+
+@media (forced-colors: active) {
+  .act-timeline .fill,
+  .act-drawing .fill,
+  .act-ribbon .ink {
+    stroke: CanvasText;
+    stroke-width: 1;
+  }
+}

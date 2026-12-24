@@ -14,7 +14,6 @@ import { Dash } from '../ui/Dash.tsx'
 import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../ui/states.tsx'
-import { reviewHref } from './review/data.ts'
 import { HealthNav, useBrain } from './wiki/common.tsx'
 
 type Cut = { key: string; used: number; shown: number; rate: number | null }
@@ -53,7 +52,6 @@ export type MemoryHealth = {
     state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
-  awaitingReview: number
   candidates: null
   sleep: null
   availableFrom: { candidates: string; sleep: string }
@@ -344,12 +342,6 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               <span class="tile-label">{m.moved}</span>
               <span class="muted small">{m.movedOf(data.moved.entries, data.moved.pages)}</span>
             </span>
-          </li>
-          <li>
-            <a class="tile" href={reviewHref(slug)}>
-              <strong class="tile-n">{data.awaitingReview}</strong>
-              <span class="tile-label">{m.waiting(data.awaitingReview)}</span>
-            </a>
           </li>
         </ul>
       </section>

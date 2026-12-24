@@ -33,12 +33,13 @@ import { ProposalsInbox } from './screens/proposals/Inbox.tsx'
 import { ProposalScreen } from './screens/proposals/Proposal.tsx'
 import { Reset } from './screens/Reset.tsx'
 import { ChangeScreen } from './screens/review/Change.tsx'
-import { ReviewList } from './screens/review/ReviewLater.tsx'
+import { changeHref } from './screens/review/data.ts'
 import { BrainSettings } from './screens/Settings.tsx'
 import { Setup } from './screens/Setup.tsx'
 import { SignIn } from './screens/SignIn.tsx'
 import { VersionPage } from './screens/Version.tsx'
 import { Words } from './screens/Words.tsx'
+import { logHref } from './screens/wiki/common.tsx'
 import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
 import { WikiLog } from './screens/wiki/Log.tsx'
@@ -128,8 +129,13 @@ function ProposalPage({ slug, id }: { slug?: string; id?: string }) {
   return <ProposalScreen key={`${slug}/${id}`} slug={slug ?? ''} id={id ?? ''} />
 }
 
-function ReviewPage({ slug }: { slug?: string }) {
-  return <ReviewList key={slug} slug={slug ?? ''} />
+// The addresses of «Review later», gone in v0.16: the list is the log now, and a change is a line of it. They are in
+// emails, notes and bookmarks, so they go on leading somewhere, without staying behind «Back».
+function OldReviewPage({ slug, id }: { slug?: string; id?: string }) {
+  const { route } = useLocation()
+  const to = id ? changeHref(slug ?? '', id) : logHref(slug ?? '')
+  useEffect(() => route(to, true), [to])
+  return <Skeleton rows={4} />
 }
 function ChangePage({ slug, id }: { slug?: string; id?: string }) {
   return <ChangeScreen key={`${slug}/${id}`} slug={slug ?? ''} id={id ?? ''} />
@@ -231,12 +237,13 @@ function SignedIn() {
           <Route path="/b/:slug" component={BrainPage} />
           <Route path="/b/:slug/proposals" component={InboxPage} />
           <Route path="/b/:slug/proposals/:id" component={ProposalPage} />
-          <Route path="/b/:slug/review-later" component={ReviewPage} />
-          <Route path="/b/:slug/review-later/:id" component={ChangePage} />
+          <Route path="/b/:slug/review-later" component={OldReviewPage} />
+          <Route path="/b/:slug/review-later/:id" component={OldReviewPage} />
           <Route path="/b/:slug/wiki" component={MapPage} />
           <Route path="/b/:slug/wiki/new" component={NewWikiPage} />
           <Route path="/b/:slug/wiki/decisions" component={DecisionsPage} />
           <Route path="/b/:slug/wiki/log" component={LogPage} />
+          <Route path="/b/:slug/wiki/log/:id" component={ChangePage} />
           <Route path="/b/:slug/wiki/graph" component={GraphPage} />
           <Route path="/b/:slug/pages/:address+" component={PagePage} />
           <Route path="/b/:slug/journal" component={SessionsPage} />

@@ -11,14 +11,24 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
-import { vigentEntry } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
+import { correctedAddresses, guardedAmong } from './corrected.ts'
+import { writtenLabel } from './labels.ts'
 import { mentionsOf, type Op, type Problem, readOp, shareWords, titleWords, WIKI_LIMITS } from './model.ts'
-import { getPage, settingsOf, type WikiPage } from './pages.ts'
-import { classify, type Facts, type Held, type HoldReason, holdDetail, type Returned } from './parts.ts'
+import { getPage, type WikiPage } from './pages.ts'
+import {
+  type Classified,
+  classify,
+  type Facts,
+  givesAddress,
+  type Held,
+  type HoldReason,
+  holdDetail,
+  type Returned,
+} from './parts.ts'
 import { inTurn, markCompiled } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
 
@@ -321,6 +331,8 @@ export async function warningsOf(
   skip: Set<number> = new Set(),
 ): Promise<Warning[]> {
   const out: Warning[] = []
+  // A purged proposal keeps of each part what it did and where, and nothing to look at.
+  if (ops.some((o) => 'purged' in o)) return out
   const known = await knownAddresses(db, brainId, ops)
   const born = bornIn(ops)
   const titles = await db.query(
@@ -449,13 +461,12 @@ export function readPackage(ctx: Ctx, input: ProposalInput, what = 'A proposal')
   return { title, reason, collected, agent, ops, problems }
 }
 
-// The facts classify() needs (plan §2.1, §2.2), read under the wiki's lock: the brain's mode, whether this caller may
-// write protected pages, which pages the parts name (any address they had) and their revisions, which of those — and
-// of the pages linking into a page a merge takes in — are protected, and which a person's correction points at: a live
-// correction names the page in its refs ("page:<address>", by any address of the page) or is a source of the page.
+// The facts classify() needs (plan §2.1, §2.2), read under the wiki's lock: whether this caller may write
+// protected pages, which pages the parts name (any address they had) and their revisions, which of those — and
+// of the pages linking into a page a merge takes in — are protected, and which a person's correction points at
+// (corrected.ts).
 export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Facts> {
   const db = ctx.db
-  const s = await settingsOf(db, brainId)
   const known = await knownAddresses(db, brainId, ops)
   const current = new Map([...known].map(([a, k]) => [a, { pageId: k.pageId, revision: k.revision }]))
   const linksInto = new Map<string, { pageId: string; address: string }[]>()
@@ -479,25 +490,16 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
       ...[...linksInto.values()].flat().map((p) => p.pageId),
     ]),
   ]
-  const flags =
-    ids.length === 0
-      ? []
-      : await db.query<{ id: string; protected: boolean; corrected: boolean }>(
-          `SELECT p.id, p.protected,
-                  (EXISTS (SELECT 1 FROM page_addresses a JOIN entries e
-                              ON e.brain_id = a.brain_id AND e.refs @> ARRAY['page:' || a.address]
-                            WHERE a.page_id = p.id AND e.type = 'correction' AND ${vigentEntry('e', '$2::timestamptz')})
-                   OR EXISTS (SELECT 1 FROM page_sources ps JOIN entries e ON e.id = ps.entry_id
-                               WHERE ps.page_id = p.id AND e.type = 'correction' AND ${vigentEntry('e', '$2::timestamptz')}))
-                  AS corrected
-             FROM pages p WHERE p.id = ANY($1)`,
-          [ids, ctx.clock()],
-        )
+  const { protectedPages, correctedPages } = await guardedAmong(ctx, brainId, ids)
   return {
-    mode: s.writeMode,
     canWrite: personInWeb(ctx) || (await hasPermission(db, brainId, ctx.who.credential, true)),
-    protectedPages: new Set(flags.filter((f) => f.protected).map((f) => f.id)),
-    correctedPages: new Set(flags.filter((f) => f.corrected).map((f) => f.id)),
+    protectedPages,
+    correctedPages,
+    correctedAddresses: await correctedAddresses(
+      ctx,
+      brainId,
+      ops.flatMap((o) => givesAddress(o) ?? []),
+    ),
     current,
     linksInto,
   }
@@ -507,7 +509,8 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
 export type ReceiptPage = { page: string; revision: number; change: 'created' | 'updated' }
 export type Receipt = {
   status: 'applied' | 'held' | 'returned'
-  review: 'pending-review' | null
+  // Always null: what applied waits for nobody (spec rsc-brain-trust-valid-keys). For the clients that read it.
+  review: null
   pages: ReceiptPage[]
   undo: string | null
   held: Held[]
@@ -519,7 +522,6 @@ export type Receipt = {
 type Stored = {
   proposalId: string
   status: Receipt['status']
-  review: Receipt['review']
   pages: (ReceiptPage & { pageId: string })[]
   undo: string | null
   held: { op: number; address: string; reason: HoldReason }[]
@@ -539,6 +541,158 @@ export function pagesOf(revised: Revised[], before: PageBefore[]): (ReceiptPage 
     revision: r.revision,
     change: created.has(r.pageId) ? 'created' : 'updated',
   }))
+}
+
+// How the log says what a key wrote to the wiki directly.
+export const writtenBy = (key: string, pkg: { title: string; reason: string; ops: Op[] }) => ({
+  kind: 'write' as const,
+  summary: writtenLabel(key, pkg.title),
+  reason: pkg.reason || (pkg.ops.length === 1 ? (pkg.ops[0]?.reason ?? '') : ''),
+  keyName: key,
+})
+
+// Keeps a package that was classified as a proposal, applies its parts that wait for nobody and leaves the rest waiting,
+// in the caller's transaction and turn. A direct write of which something waits comes here too (write.ts).
+export async function keepPackage(
+  c: Ctx,
+  brainId: string,
+  pkg: { title: string; reason: string; agent: string | null; collected: string[]; ops: Op[] },
+  parts: Classified,
+  // `direct`: the name of the key that wrote it to the wiki directly, with its permission (write.ts).
+  o: { maintenance: boolean; replaces: string | null; direct?: string },
+): Promise<{
+  id: string
+  checked: Checked
+  pages: (ReceiptPage & { pageId: string })[]
+  undo: string | null
+  logId: string | null
+  revised: Revised[]
+}> {
+  const db = c.db
+  const { title, reason, agent, collected, ops: good } = pkg
+  const applying = parts.apply.length > 0
+  const waiting = parts.held.length > 0
+  const status: ProposalStatus =
+    applying && waiting ? 'partially_applied' : waiting ? 'pending' : applying ? 'applied' : 'stale'
+  const now = c.clock()
+  const id = newId('prp')
+  await db.query(
+    `INSERT INTO proposals (id, brain_id, title, reason, author_id, credential_id, agent, supersedes_id, collected, created_at,
+       maintenance, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      id,
+      brainId,
+      title,
+      reason,
+      c.who.accountId,
+      c.who.credential.id,
+      agent,
+      o.replaces,
+      collected,
+      now,
+      o.maintenance,
+      status,
+    ],
+  )
+  const heldAt = new Map(parts.held.map((h) => [h.op, h]))
+  const backAt = new Map(parts.returned.map((r) => [r.op, r]))
+  for (const [i, op] of good.entries()) {
+    const h = heldAt.get(i)
+    const b = backAt.get(i)
+    await db.query(
+      `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason, stale_current)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        id,
+        i,
+        JSON.stringify(op),
+        h ? 'pending' : b ? 'stale' : 'applied',
+        h?.reason ?? null,
+        b?.currentRevision ?? null,
+      ],
+    )
+  }
+  if (o.replaces !== null) {
+    await db.query("UPDATE proposals SET status = 'superseded', superseded_by = $2 WHERE id = $1", [
+      o.replaces,
+      id,
+    ])
+  }
+  await emit(db, c, { brainId: brainId, kind: 'proposal.submitted', targetId: id, label: title })
+  let checked: Checked
+  let pages: (ReceiptPage & { pageId: string })[] = []
+  let undo: string | null = null
+  let logId: string | null = null
+  let revised: Revised[] = []
+  if (applying) {
+    // The parts that apply go to the one writer of pages in one call; what it leaves incoherent, and the pages linked
+    // to it, come from the wiki as it now stands (spec v0.6 CA7, CA9).
+    // What a key wrote directly is said as that, also when part of it waits; the proposal is only what keeps that part.
+    const how =
+      o.direct === undefined
+        ? {
+            kind: 'proposal' as const,
+            summary: `Applied at once: ${title}`,
+            ...(personInWeb(c) ? {} : { keyName: await keyName(db, c) }),
+          }
+        : writtenBy(o.direct, { title, reason, ops: parts.apply.map((i) => good[i] as Op) })
+    const done = await checkChange(
+      c,
+      db,
+      brainId,
+      parts.apply.map((i) => good[i] as Op),
+      {
+        keep: true,
+        indices: parts.apply,
+        meta: {
+          ...how,
+          proposalId: id,
+          maintenance: o.maintenance,
+        },
+      },
+    )
+    checked = { coherence: done.coherence, neighbours: done.neighbours }
+    const applied = done.applied as NonNullable<typeof done.applied>
+    for (const i of parts.apply) {
+      // The operation's own page (a supersedes link also revises the page it supersedes, after).
+      const first = applied.revised.find((r) => r.index === i)
+      await db.query(
+        'UPDATE proposal_ops SET applied_page = $3, applied_revision = $4 WHERE proposal_id = $1 AND idx = $2',
+        [id, i, first?.pageId ?? null, first?.revision ?? null],
+      )
+    }
+    logId = applied.logId
+    revised = applied.revised
+    pages = pagesOf(applied.revised, applied.before)
+    // The change that undoes it, unless a curator in the web proposed it (plan §2.4).
+    undo = await recordChange(db, c, {
+      brainId: brainId,
+      logId: applied.logId,
+      proposalId: id,
+      before: applied.before,
+      revised: applied.revised,
+    })
+    // The entries the applied parts cite, and those collected without changes, are compiled, as on approval.
+    const cited = new Set<string>(collected)
+    for (const i of parts.apply) {
+      const op = good[i] as Op
+      if (op.op === 'create' || op.op === 'edit')
+        for (const x of op.sources ?? []) if ('entryId' in x) cited.add(x.entryId)
+    }
+    await markCompiled(db, brainId, cited)
+    // An applied proposal counts towards the next cleanup, as an approved one does. A direct write does not.
+    if (o.direct === undefined)
+      await db.query(
+        `INSERT INTO wiki_settings (brain_id, approvals_since) VALUES ($1, 1)
+         ON CONFLICT (brain_id) DO UPDATE SET approvals_since = wiki_settings.approvals_since + 1`,
+        [brainId],
+      )
+  } else {
+    // Nothing applied: what it would leave incoherent, on the wiki as it would be, as before (spec v0.6 CA7, CA9).
+    checked = await checkChange(c, db, brainId, good, { keep: false })
+  }
+  return { id, checked, pages, undo, logId, revised }
 }
 
 type Submitted = { proposal: Proposal; ops: ProposalOp[]; warnings: Warning[] } & Checked & Receipt
@@ -624,121 +778,15 @@ export async function submitProposal(ctx: Ctx, slug: string, input: ProposalInpu
     // The warnings of every part, on the wiki as it was when the proposal came (as before).
     const warnings = await warningsOf(db, brain.id, good)
     const parts = classify(good, await factsOf(c, brain.id, good))
-    const applying = parts.apply.length > 0
-    const waiting = parts.held.length > 0
-    const status: ProposalStatus =
-      applying && waiting ? 'partially_applied' : waiting ? 'pending' : applying ? 'applied' : 'stale'
     const now = ctx.clock()
-    const id = newId('prp')
-    await db.query(
-      `INSERT INTO proposals (id, brain_id, title, reason, author_id, credential_id, agent, supersedes_id, collected, created_at,
-         maintenance, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [
-        id,
-        brain.id,
-        title,
-        reason,
-        ctx.who.accountId,
-        ctx.who.credential.id,
-        agent,
-        replaced?.id ?? null,
-        collected,
-        now,
-        Boolean(input.maintenance),
-        status,
-      ],
-    )
-    const heldAt = new Map(parts.held.map((h) => [h.op, h]))
-    const backAt = new Map(parts.returned.map((r) => [r.op, r]))
-    for (const [i, op] of good.entries()) {
-      const h = heldAt.get(i)
-      const b = backAt.get(i)
-      await db.query(
-        `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason, stale_current)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          id,
-          i,
-          JSON.stringify(op),
-          h ? 'pending' : b ? 'stale' : 'applied',
-          h?.reason ?? null,
-          b?.currentRevision ?? null,
-        ],
-      )
-    }
-    if (replaced) {
-      await db.query("UPDATE proposals SET status = 'superseded', superseded_by = $2 WHERE id = $1", [
-        replaced.id,
-        id,
-      ])
-    }
-    await emit(db, c, { brainId: brain.id, kind: 'proposal.submitted', targetId: id, label: title })
-    let checked: Checked
-    let pages: (ReceiptPage & { pageId: string })[] = []
-    let undo: string | null = null
-    if (applying) {
-      // The parts that apply go to the one writer of pages in one call; what it leaves incoherent, and the pages linked
-      // to it, come from the wiki as it now stands (spec v0.6 CA7, CA9).
-      const keyed = personInWeb(c) ? {} : { keyName: await keyName(db, c) }
-      const done = await checkChange(
-        c,
-        db,
-        brain.id,
-        parts.apply.map((i) => good[i] as Op),
-        {
-          keep: true,
-          indices: parts.apply,
-          meta: {
-            kind: 'proposal',
-            proposalId: id,
-            summary: `Applied at once: ${title}`,
-            maintenance: Boolean(input.maintenance),
-            ...keyed,
-          },
-        },
-      )
-      checked = { coherence: done.coherence, neighbours: done.neighbours }
-      const applied = done.applied as NonNullable<typeof done.applied>
-      for (const i of parts.apply) {
-        // The operation's own page (a supersedes link also revises the page it supersedes, after).
-        const first = applied.revised.find((r) => r.index === i)
-        await db.query(
-          'UPDATE proposal_ops SET applied_page = $3, applied_revision = $4 WHERE proposal_id = $1 AND idx = $2',
-          [id, i, first?.pageId ?? null, first?.revision ?? null],
-        )
-      }
-      pages = pagesOf(applied.revised, applied.before)
-      // Into «Review later», unless a person in the web proposed it (plan §2.4).
-      undo = await recordChange(db, c, {
-        brainId: brain.id,
-        logId: applied.logId,
-        proposalId: id,
-        before: applied.before,
-        revised: applied.revised,
-      })
-      // The entries the applied parts cite, and those collected without changes, are compiled, as on approval.
-      const cited = new Set<string>(collected)
-      for (const i of parts.apply) {
-        const o = good[i] as Op
-        if (o.op === 'create' || o.op === 'edit')
-          for (const x of o.sources ?? []) if ('entryId' in x) cited.add(x.entryId)
-      }
-      await markCompiled(db, brain.id, cited)
-      // An applied proposal counts towards the next cleanup, as an approved one does.
-      await db.query(
-        `INSERT INTO wiki_settings (brain_id, approvals_since) VALUES ($1, 1)
-         ON CONFLICT (brain_id) DO UPDATE SET approvals_since = wiki_settings.approvals_since + 1`,
-        [brain.id],
-      )
-    } else {
-      // Nothing applied: what it would leave incoherent, on the wiki as it would be, as before (spec v0.6 CA7, CA9).
-      checked = await checkChange(c, db, brain.id, good, { keep: false })
-    }
+    const kept = await keepPackage(c, brain.id, { title, reason, agent, collected, ops: good }, parts, {
+      maintenance: Boolean(input.maintenance),
+      replaces: replaced ? String(replaced.id) : null,
+    })
+    const { id, checked, pages, undo } = kept
     const stored: Stored = {
       proposalId: id,
-      status: applying ? 'applied' : waiting ? 'held' : 'returned',
-      review: undo ? 'pending-review' : null,
+      status: parts.apply.length > 0 ? 'applied' : parts.held.length > 0 ? 'held' : 'returned',
       pages,
       undo,
       held: parts.held.map((h) => ({ op: h.op, address: h.address, reason: h.reason })),
@@ -801,7 +849,7 @@ async function receiptOf(
         ctx.clock(),
       ))),
     status: s.status,
-    review: s.review ?? null,
+    review: null,
     pages: s.pages.map(({ page, revision, change }) => ({ page, revision, change })),
     undo: s.undo ?? null,
     held: given.held ?? s.held.map((h) => ({ ...h, detail: holdDetail(h.reason, h.address) })),
@@ -811,7 +859,7 @@ async function receiptOf(
 
 // Curators who asked for it get a mail: which brain, who proposes, how many changes and a link that
 // needs signing in. Never the content (spec B4 «Avisos por email»).
-async function proposalNotice(
+export async function proposalNotice(
   ctx: Ctx,
   brain: { id: string; slug: string; name: string },
   id: string,

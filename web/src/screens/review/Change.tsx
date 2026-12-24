@@ -1,13 +1,11 @@
-// A change of «Review later», opened (spec learning-memory A2; spec web-decidir-brain-factory, B1a). Who: a curator, in
-// the web. Job: see what an agent did and keep it or undo it. Done when: it is decided, and the next one is a click away.
+// A change of the wiki, opened from its line in the log (spec learning-memory A2; spec rsc-brain-trust-valid-keys). Who: a
+// curator, in the web. Job: see what somebody did and, when it was wrong, undo it. Done when: it is seen, or undone.
 // A long change does not come as one long page: an index says every part with how much it changed and whether it was
-// looked at, the first parts are open and the rest wait folded, and the decision stays at the foot of the screen. j and k
-// go from part to part, v marks one as seen and d goes to the decision; no key keeps or undoes.
+// looked at, the first parts are open and the rest wait folded, and Undo stays at the foot of the screen. j and k go
+// from part to part, v marks one as seen and d goes to Undo; no key undoes.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
-import { api } from '../../api/index.ts'
-import { dropChosen } from '../../lib/chosen.ts'
+import { ago } from '../../lib/brains.ts'
 import { inSight } from '../../lib/invisible.ts'
 import {
   changeTitle,
@@ -23,23 +21,41 @@ import { me } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Icon } from '../../ui/icons.tsx'
-import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
+import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { entryHref } from '../journal/common.tsx'
-import { blockedNow, isCurator, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
-import {
-  type Change,
-  changeHref,
-  changeResource,
-  changesResource,
-  type Part,
-  reviewed,
-  reviewHref,
-  type UndoAnswer,
-} from './data.ts'
+import { blockedNow, isCurator, logHref, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
+import { type Change, changeResource, type Part, type UndoAnswer } from './data.ts'
 import { PartCard, partTitle, Size } from './PartCard.tsx'
-import { AgentReview, StateTag, UndoDialog, When, whoLine } from './ReviewLater.tsx'
+import { UndoDialog } from './Undo.tsx'
 
 const w = T.review
+
+// Who made it, with which key, from which run: «by Cole with Cole writer · run r_12». How many pages it touched is
+// said apart, by what happened to them.
+const whoLine = (c: Change) =>
+  [w.by(c.actor.name, c.keyName), c.ref ? w.run(c.ref.replace(/^run\s+/i, '')) : null]
+    .filter(Boolean)
+    .join(' · ')
+
+// When, relative, with the exact time for a hover and for machines (usability T1, M1).
+function When({ at }: { at: string }) {
+  return (
+    <time dateTime={at} title={T.dateTime(at)}>
+      {w.applied(ago(at) ?? T.date(at))}
+    </time>
+  )
+}
+
+// Which agent kept it, when, with whose key and why: history of when changes were reviewed (before v0.16).
+function KeptByAgent({ review }: { review: NonNullable<Change['agentReview']> }) {
+  return (
+    <p class="agent-review" data-agent-review="">
+      {w.byAgentOn(review.agent, T.dateTime(review.at))} {w.byAgentKey(review.keyName, review.account.name)}
+      {review.reason ? <> {w.byAgentWhy(inSight(review.reason))}</> : null}
+    </p>
+  )
+}
+
 const store = () => {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
@@ -96,7 +112,7 @@ function goTo(part: number) {
   el.closest('article')?.scrollIntoView({ block: 'start' })
 }
 
-// j and k go through the parts, v marks the one in focus, d goes to the decision (Enter takes it). Never while typing, and never what decides.
+// j and k go through the parts, v marks the one in focus, d goes to Undo (Enter opens it). Never while typing, and never what undoes.
 function usePartKeys(parts: Part[], seen: ReadonlySet<number>, mark: (part: number, on: boolean) => void) {
   const now = useRef({ parts, seen, mark })
   now.current = { parts, seen, mark }
@@ -209,15 +225,10 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   const { brain, gate } = useBrain(slug)
   const r = changeResource(slug, id)
   useFresh(r)
-  // The changes still awaiting review, for «Next change» (usability T1, M3).
-  const awaiting = changesResource(slug, 'pending_review')
-  useFresh(awaiting)
-  const [keeping, setKeeping] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [replaced, setReplaced] = useState<
     NonNullable<Extract<UndoAnswer, { undone: unknown }>['overwritten']>
   >([])
-  const [error, setError] = useState<ApiError | null>(null)
   const [undoing, setUndoing] = useState(false)
   const [at, setAt] = useState<number | null>(null)
   const status = useRef<HTMLParagraphElement>(null)
@@ -234,14 +245,14 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
     }
     return { added, removed }
   }, [d])
-  // After Keep or Undo, the keyboard goes to what happened (usability T1, M3).
+  // After an undo, the keyboard goes to what happened (usability T1, M3).
   useEffect(() => {
     if (said) status.current?.focus()
   }, [said])
   if (!brain) return gate
   const back = (
     <p class="back-link">
-      <a href={reviewHref(slug)}>{w.back}</a>
+      <a href={logHref(slug)}>{w.back}</a>
     </p>
   )
   if (!d) {
@@ -257,32 +268,10 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
     )
   }
   const { change, parts } = d
-  const nextId = awaiting.data.value?.items.find((c) => c.id !== id)?.id ?? null
-  const curator = isCurator(brain)
-  // What an agent kept is still a person's to keep or undo.
-  const byAgent = change.state === 'kept_by_agent'
-  const open = change.state === 'pending_review' || change.state === 'partly_undone' || byAgent
-  // Keeping takes nothing away: what was kept can be undone for as long as the change is here.
-  const undoable = open || change.state === 'kept'
+  // What was kept while changes were reviewed can be undone like any other.
+  const undoable = isCurator(brain) && change.state !== 'undone'
   const several = parts.length > 1
-  const unseen = parts.filter((p) => !view.seen.has(p.part)).length
   const pages = change.pages ?? parts.map((p) => ({ address: p.address, op: p.op }))
-  const keep = async () => {
-    if (keeping) return
-    setKeeping(true)
-    setError(null)
-    try {
-      const a = await api.call<{ change: Change }>('keepChange', { path: { id } })
-      r.data.value = { ...d, change: a.change }
-      reviewed(slug)
-      dropChosen(id)
-      setSaid(w.kept)
-    } catch (e) {
-      setError(e as ApiError)
-    } finally {
-      setKeeping(false)
-    }
-  }
   // Marked with its box, the part folds: the keyboard goes on to the next one if the box went out of sight with it.
   const markSeen = (part: number, on: boolean) => {
     view.mark(part, on)
@@ -301,7 +290,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
     <div class="change-screen">
       {back}
       <WikiHead title={changeTitle(change)}>
-        <StateTag state={change.state} />
+        {w.states[change.state] ? <span class="tag">{w.states[change.state]}</span> : null}
       </WikiHead>
       <p class="change-what">
         <strong>
@@ -314,11 +303,7 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           {whoLine(change)} · <When at={change.at} />
         </span>
       </p>
-      {change.agentReview ? (
-        <p class="agent-review" data-agent-review="">
-          <AgentReview review={change.agentReview} />
-        </p>
-      ) : null}
+      {change.agentReview ? <KeptByAgent review={change.agentReview} /> : null}
       {change.comment ? (
         <p class="note undone-why">
           {w.undoneWhy(inSight(change.comment))}
@@ -377,9 +362,8 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           {several ? <p class="keys-hint">{w.partKeys}</p> : null}
         </section>
       </div>
-      {(curator && undoable) || said || error ? (
-        <section class="decide-bar" aria-label={w.decideLabel}>
-          <FormAlert error={error} />
+      {undoable || said ? (
+        <section class="decide-bar" aria-label={w.undoTitle}>
           <p class="said ok" role="status" tabIndex={-1} ref={status}>
             {said}
             {replaced.map((x) => (
@@ -392,49 +376,22 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
             ))}
           </p>
           <div class="decide-bar-row">
-            {curator && open ? (
-              <>
-                <Button
-                  kind="primary"
-                  pending={keeping}
-                  pendingLabel={w.keeping}
-                  blocked={blockedNow(false)}
-                  onClick={() => void keep()}
-                >
-                  {w.keep}
-                </Button>
-                <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
-                  {w.undo}
-                </Button>
-                <p class="hint">
-                  {byAgent ? w.keepHintAgent : w.keepHint}
-                  {several && unseen ? <> {w.keepUnseen(unseen, parts.length)}</> : null}
-                </p>
-              </>
+            {undoable ? (
+              <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
+                {w.undo}
+              </Button>
             ) : null}
             {said ? (
-              nextId ? (
-                <a class="button primary" href={changeHref(slug, nextId)}>
-                  {w.next}
-                </a>
-              ) : (
-                <a class="button" href={reviewHref(slug)}>
-                  {w.toList}
-                </a>
-              )
-            ) : null}
-            {curator && undoable && !open ? (
-              <>
-                <Button onClick={() => setUndoing(true)} blocked={blockedNow(false)}>
-                  {w.undo}
-                </Button>
-                {said ? null : <p class="hint">{w.undoKept}</p>}
-              </>
-            ) : null}
+              <a class="button" href={logHref(slug)}>
+                {w.toLog}
+              </a>
+            ) : (
+              <p class="hint">{w.undoHint}</p>
+            )}
           </div>
         </section>
       ) : null}
-      {curator ? (
+      {undoable ? (
         <UndoDialog
           key={String(undoing)}
           open={undoing}
@@ -444,7 +401,6 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
           parts={parts}
           onDone={(a) => {
             setUndoing(false)
-            dropChosen(id)
             if ('alreadyUndone' in a) setSaid(w.alreadyUndone)
             else {
               setReplaced(a.overwritten ?? [])

@@ -81,6 +81,17 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
     assert.deepEqual(Object.keys(got).sort(), Object.keys(expected.health).sort())
   })
 
+  it('a page that a session of before v0.16 says nobody had seen counts as any other page', async () => {
+    const pages = await w.db.query(
+      "UPDATE session_items SET origin = 'page_unreviewed' WHERE origin = 'page_reviewed' RETURNING used",
+    )
+    assert.ok(pages.length > 0)
+    const r = await w.callWeb(await w.web(cora), 'GET', `/v1/brains/${SLUG}/memory/health?weeks=3`)
+    const usage = (x: Json) => x.usage as { byOrigin: Json[] }
+    assert.deepEqual(usage(r.body), usage(health))
+    assert.ok(usage(r.body).byOrigin.some((x) => x.key === 'page_reviewed'))
+  })
+
   it('the most used: by «for», each run of equal «for» as a set, ties by id in the product', () => {
     const got = (named(health) as { mostUsed: Json[] }).mostUsed
     // A page says its address, for the web (usability T2, U-1); not part of the hand count.

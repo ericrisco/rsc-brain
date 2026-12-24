@@ -88,7 +88,7 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
 
   it('an entry a waiting proposal cites, purged while somebody decides on that proposal', async () => {
     const cited = await entry()
-    good(await w.callWeb(bossWeb, 'PUT', '/v1/brains/ar/wiki/settings', { writeMode: 'ask_first' }))
+    w.allWait = true
     const p = await w.call(cole.key, 'POST', '/v1/brains/ar/proposals', {
       title: 'P',
       ops: [
@@ -104,6 +104,7 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
         },
       ],
     })
+    w.allWait = false
     good(p)
     let purging: Promise<Call> | undefined
     await w.db.tx(async (db) => {
@@ -148,7 +149,6 @@ describe('the brain first, then what is under it', { skip: skipPg, timeout: 60_0
     await waitsEmptyHanded(h, l, () =>
       w.call(cole.key, 'POST', '/v1/brains/ar/relations', { from: h, to: l, kind: 'contradicts' }),
     )
-    good(await w.callWeb(bossWeb, 'PUT', '/v1/brains/ar/wiki/settings', { writeMode: 'auto' }))
     const [high, low] = await pair()
     await waitsEmptyHanded(high, low, () =>
       w.call(cole.key, 'POST', '/v1/brains/ar/proposals', {

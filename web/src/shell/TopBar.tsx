@@ -13,9 +13,9 @@ function sectionOf(path: string, base: string): Crumb[] {
   const wiki: Crumb = { label: s.wiki, href: `${base}/wiki` }
   if (rest === '' || rest === '/') return [{ label: s.overview }]
   if (rest.startsWith('/proposals')) return [{ label: s.proposals, href: `${base}/proposals` }]
-  if (rest.startsWith('/review-later')) return [{ label: s.reviewLater, href: `${base}/review-later` }]
   if (rest === '/wiki/decisions') return [wiki, { label: s.decisions }]
-  if (rest === '/wiki/log') return [wiki, { label: s.log }]
+  // A change of the wiki is in the log it is opened from.
+  if (rest.startsWith('/wiki/log')) return [wiki, { label: s.log, href: `${base}/wiki/log` }]
   if (rest.startsWith('/wiki/graph')) return [wiki, { label: s.graph }]
   if (rest.startsWith('/wiki') || rest.startsWith('/pages/')) return [wiki]
   if (rest.startsWith('/journal')) return [{ label: s.journal, href: `${base}/journal` }]

@@ -13,7 +13,7 @@ import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { curatorNames, membersResource } from '../journal/data.ts'
 import { More, usePages } from '../journal/Lists.tsx'
-import { ReviewNav, useBrain, WikiHead } from '../wiki/common.tsx'
+import { useBrain, WikiHead } from '../wiki/common.tsx'
 import {
   type InboxItem,
   type InboxPage,
@@ -110,7 +110,6 @@ export function ProposalsInbox({ slug }: { slug: string }) {
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
-      <ReviewNav brain={brain} at="proposals" />
       <nav class="chips" aria-label={w.nav}>
         {STATUSES.filter((s) => s === 'pending' || s === status || counts?.[s]).map((s) => (
           <a key={s} href={inboxHref(slug, s)} aria-current={s === status ? 'page' : undefined}>

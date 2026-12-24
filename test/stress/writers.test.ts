@@ -174,29 +174,6 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
       make: async () => () =>
         web(coraWeb, 'POST', '/v1/brains/ar/wiki/changes', { ...create(fresh('h')), sources: [] }),
     },
-    'keep with a key': {
-      make: async () => {
-        const { change } = await proposed(fresh('k'))
-        return readAndSend(
-          () => w.call(key('hermes'), 'GET', `/v1/wiki/changes/${change}`),
-          (fingerprint) =>
-            post(key('hermes'), `/v1/wiki/changes/${change}/keep`, { fingerprint, reason: 'Right.' }),
-        )
-      },
-    },
-    'keep in the web': {
-      make: async () => {
-        const { change } = await proposed(fresh('k'))
-        return () => web(coraWeb, 'POST', `/v1/wiki/changes/${change}/keep`, {})
-      },
-    },
-    'keep, a contributor in the web': {
-      refused: true,
-      make: async () => {
-        const { change } = await proposed(fresh('k'))
-        return () => web(coleWeb, 'POST', `/v1/wiki/changes/${change}/keep`, {})
-      },
-    },
     'undo with a key': {
       make: async () => {
         const { change } = await proposed(fresh('u'))
@@ -471,7 +448,7 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
     search: { make: async () => () => w.call(key('rita'), 'GET', '/v1/search?q=text') },
     'delete a brain': {
       make: async () => {
-        // With a change in it that somebody keeps, one they undo, and a session they end, at the same time.
+        // With two changes in it that somebody undoes, and a session they end, at the same time.
         const slug = `gone-${fresh('x').slice(2)}`
         good(await post(key('cora'), '/v1/brains', { slug, purpose: 'Goes.' }))
         await w.member(slug, who.cole?.id as string, 'contributor')
@@ -488,7 +465,7 @@ describe('every kind of writer at once', { skip: skipPg, timeout: 240_000 }, () 
         )
         return together(
           () => web(bossWeb, 'DELETE', `/v1/brains/${slug}`, { confirm: slug }),
-          () => web(coraWeb, 'POST', `/v1/wiki/changes/${ids[0]}/keep`, {}),
+          () => web(coraWeb, 'POST', `/v1/wiki/changes/${ids[0]}/undo`, {}),
           () => web(coraWeb, 'POST', `/v1/wiki/changes/${ids[1]}/undo`, { comment: 'Wrong.' }),
           () => post(key('cole'), `/v1/sessions/${s}/end`),
         )

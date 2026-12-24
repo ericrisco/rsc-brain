@@ -480,7 +480,7 @@ describe('signing in', { skip: skipPg }, () => {
         // Until it waits for the account, with its code found right.
         for (let i = 0; ; i++) {
           const waits = await db.one(
-            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE accounts SET totp_last_step%'",
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'SELECT password_hash FROM accounts%FOR NO KEY UPDATE'",
           )
           if (waits) break
           assert.ok(i < 400, `${what} never got there`)

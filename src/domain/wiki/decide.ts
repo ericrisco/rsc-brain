@@ -271,7 +271,7 @@ function overlay(
   return out
 }
 
-// `undo`: the change in «Review later» when a key applied it (spec learning-memory A1); null in the web.
+// `undo`: the change that undoes it when a key applied it (spec learning-memory A1); null in the web.
 export type Decision = { proposal: Proposal; ops: ProposalOp[]; applied: Revised[]; undo: string | null }
 
 // The activity's label of a decision: its status, first (the web's live notice reads it), then the key, if one.
@@ -294,7 +294,7 @@ function notHeld(i: number, o: ProposalOp): never {
     'not_held',
     `Operation ${i} is ${o.status}: only the parts that wait for a person are decided.`,
     o.status === 'applied'
-      ? 'It is in «Review later»: keep it or undo it there.'
+      ? 'It is in the wiki already: to take it back, undo its change from the log of the wiki.'
       : 'Leave it out; its author redoes it on the current page.',
   )
 }
@@ -449,7 +449,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
       failure = e
       return null
     }
-    // A key's decision goes into «Review later»; a person's in the web is reviewed (spec learning-memory A1, H1).
+    // A key's decision is a change that can be undone; a curator's in the web is not (spec learning-memory A1, H1).
     const undo = written
       ? await recordChange(db, c, {
           brainId,

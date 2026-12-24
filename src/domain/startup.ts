@@ -20,9 +20,8 @@ import {
   withoutSecrets,
 } from './search.ts'
 import { searchWords } from './search-words.ts'
-import { pageOrigin, type Served, track, type Via } from './trail.ts'
+import { originOf, type Served, track, type Via } from './trail.ts'
 import { entryFactors, type Factors, short } from './value.ts'
-import { isReviewedByAgent } from './wiki/agent-reviews.ts'
 import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
 
@@ -61,10 +60,6 @@ export type ContextItem = {
   type: string
   title: string
   address?: string
-  // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
-  unreviewed?: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
   // Why it is there (spec learning-memory R5): by rule («priority»: a correction, the last summary, something pinned), and
   // then with nothing to weigh; or by what it is worth, and then what that is made of.
   why: Via
@@ -105,9 +100,7 @@ function block(r: Row, brainSlug: string): Item {
 
 function pageBlock(r: Row, brainSlug: string, via?: string): Item {
   const how = via ? ` via="${attr(via)}"` : ''
-  const unreviewed = r.reviewed_revision != null && Number(r.revision) > Number(r.reviewed_revision)
-  const byAgent = isReviewedByAgent(r)
-  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${byAgent ? ' reviewed=agent' : unreviewed ? ' reviewed=no' : ''}${how}>>>`
+  const head = `<<<page address=${r.address} type=${r.type} status=${r.status} brain=${brainSlug} updated=${(r.updated_at as Date).toISOString().slice(0, 10)}${how}>>>`
   const summary = String(r.summary) ? `\n${neutralize(String(r.summary))}` : ''
   const body = `${neutralize(String(r.title))}${summary}\n\n${neutralize(String(r.body))}`
   return {
@@ -119,8 +112,6 @@ function pageBlock(r: Row, brainSlug: string, via?: string): Item {
       type: String(r.type),
       title: String(r.title),
       address: String(r.address),
-      ...(unreviewed ? { unreviewed: true } : {}),
-      ...(byAgent ? { reviewedByAgent: true } : {}),
     },
   }
 }
@@ -297,7 +288,7 @@ export async function startContext(
       ? []
       : kind === 'page'
         ? ctx.db.query(
-            `SELECT p.id, p.address, p.type, p.title, p.status, p.updated_at, p.revision, p.reviewed_revision, p.agent_reviewed_revision, ${what}
+            `SELECT p.id, p.address, p.type, p.title, p.status, p.updated_at, ${what}
                FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) AND p.status IN ('current', 'stale')`,
             [brain.id, ids],
           )
@@ -531,7 +522,7 @@ export async function startContext(
         id: a.id,
         type: a.type,
         via: a.why,
-        origin: a.kind === 'page' ? pageOrigin(a.unreviewed) : 'entry',
+        origin: originOf(a.kind),
         shown,
       },
     ]

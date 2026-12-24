@@ -38,7 +38,8 @@ export const CONFIDENCE: Readonly<Record<EntryType, number>> = {
   attempt: 0.7,
   step: 0.5,
 }
-export const PAGE = { seen: 1.5, unseen: 1.2 }
+// Every page counts for the same: none waits to be seen (spec rsc-brain-trust-valid-keys, D7).
+export const PAGE = 1.5
 // A page said to be out of date goes after one in force that is as relevant (spec B3 «El orden»).
 export const STALE = 1.25
 export const PINNED = 1.5
@@ -80,11 +81,9 @@ export const entryFactors = (e: string, now: string) => {
     pinned: `(CASE WHEN ${e}.pinned THEN ${PINNED} ELSE 1 END)::double precision`,
   }
 }
-export const SEEN = (p: string) => `${p}.revision <= ${p}.reviewed_revision`
 export const pageFactors = (p: string) => ({
   age: '1::double precision',
-  confidence: `(CASE WHEN ${SEEN(p)} THEN ${PAGE.seen} ELSE ${PAGE.unseen} END
-                / CASE WHEN ${p}.status = 'stale' THEN ${STALE} ELSE 1 END)::double precision`,
+  confidence: `(${PAGE} / CASE WHEN ${p}.status = 'stale' THEN ${STALE} ELSE 1 END)::double precision`,
   usefulness: usefulSql(p),
   pinned: '1::double precision',
 })
@@ -97,10 +96,10 @@ export const VALUED = {
 }
 export type Most = { plain: number; valued: number | null } // null: there is none
 
-export const most = (table: 'pages' | 'entries', has: { valued: boolean; seen: boolean }): Most => {
-  const plain = table === 'entries' ? 1 : has.seen ? PAGE.seen : PAGE.unseen
+export const most = (table: 'pages' | 'entries', valued: boolean): Most => {
+  const plain = table === 'entries' ? 1 : PAGE
   const more = USEFUL.most * (table === 'entries' ? PINNED : 1)
-  return { plain, valued: has.valued ? plain * more : null }
+  return { plain, valued: valued ? plain * more : null }
 }
 
 // Three or four figures are enough to read it, and to multiply it again.

@@ -115,9 +115,6 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
   const seen = async (id: string) =>
     String((await w.callWeb(web, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint)
 
-  const read = async (id: string) =>
-    String((await w.callWeb(web, 'GET', `/v1/wiki/changes/${id}`)).body.fingerprint)
-
   const CASES: Record<string, Case> = {
     brain_list: { args: () => ({}), api: () => ['GET', '/v1/brains'] },
     brain_resolve: {
@@ -246,7 +243,7 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         delete r.warnings
       },
     },
-    // Spec learning-memory A2: «Review later» and undo, with Eric's key (it may write to the wiki of "par").
+    // Spec learning-memory A2: the changes and undo, with Eric's key (it may write to the wiki of "par").
     brain_changes: {
       args: () => ({ brain: 'par', state: 'undone' }),
       api: () => ['GET', '/v1/brains/par/wiki/changes?state=undone'],
@@ -257,15 +254,6 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       drop: (r) => {
         delete (r.change as Json | undefined)?.decidedAt
       },
-    },
-    // Spec rsc-brain-agent-review: a change of another account, kept with Eric's key.
-    brain_keep: {
-      args: async (s) => ({ id: t('keep', s), fingerprint: await read(t('keep', s)), reason: 'Read.' }),
-      api: async (s) => [
-        'POST',
-        `/v1/wiki/changes/${t('keep', s)}/keep`,
-        { fingerprint: await read(t('keep', s)), reason: 'Read.' },
-      ],
     },
     brain_check: {
       args: () => ({ brain: 'par', title: 'Check', ops: [opOn('checked/page')] }),
@@ -364,29 +352,18 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       assert.equal(r.status, 200, r.text)
     }
     readSession = await session()
-    const mode = (writeMode: string) => w.callWeb(web, 'PUT', '/v1/brains/par/wiki/settings', { writeMode })
-    assert.equal((await mode('ask_first')).status, 200)
+    w.allWait = true
     await twins('withdraw', (s) => proposal(s))
     await twins('review', (s) => proposal(s, 'Review', 'reviewed'))
     await twins('decide', (s) => proposal(s, 'Decide', 'decided'))
-    assert.equal((await mode('auto')).status, 200)
-    // Changes in «Review later» to undo, one per side (spec learning-memory A2).
+    w.allWait = false
+    // Changes to undo, one per side (spec learning-memory A2).
     await twins('undo', async (s) => {
       const r = await w.call(eric.key, 'POST', '/v1/brains/par/proposals', {
         title: `Undo ${s}side`,
         ops: [opOn(`undone/${s}side`)],
       })
       assert.equal(r.body.status, 'applied', r.text)
-      return String(r.body.undo)
-    })
-    // And to keep, made by another account (spec rsc-brain-agent-review).
-    const cole = await w.person('Cole')
-    await w.member('par', cole.id, 'contributor')
-    await twins('keep', async (s) => {
-      const r = await w.call(cole.key, 'POST', '/v1/brains/par/proposals', {
-        title: `Keep ${s}side`,
-        ops: [opOn(`kept/${s}side`)],
-      })
       return String(r.body.undo)
     })
   })

@@ -189,7 +189,7 @@ test.describe('a brain at work', () => {
       )
       expect(out).toEqual([])
       const waiting = page.locator('.kpis').first()
-      await expect(waiting.locator('.kpi')).toHaveCount(3)
+      await expect(waiting.locator('.kpi')).toHaveCount(2)
       await expect(waiting).toContainText('conflicts')
     })
 

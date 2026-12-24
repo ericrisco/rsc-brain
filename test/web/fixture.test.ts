@@ -140,6 +140,7 @@ describe('the fixture API', () => {
     const cookie = cookieOf(ok)
     assert.match(cookie, /^rscb_session=/)
     assert.equal((await call('GET', '/v1/me', { scenario: s.id, cookie })).status, 200)
+    assert.equal((await call('GET', '/v1/home', { scenario: s.id, cookie })).status, 200)
     const brains = await call('GET', '/v1/brains', { scenario: s.id, cookie })
     assert.ok((brains.body as { brains: unknown[] }).brains.length > 0)
     assert.equal((await call('GET', '/v1/brains/growth', { scenario: s.id, cookie })).status, 200)
@@ -346,6 +347,10 @@ describe('the fixture API', () => {
     assert.equal((growth.body as { todaySessions: unknown[] }).todaySessions.length, 3)
     const charts = await call('GET', '/v1/brains/growth/charts?days=30', { scenario: s.id, cookie })
     assert.equal((charts.body as { points: unknown[] }).points.length, 30)
+    const pulse = await call('GET', '/v1/brains/growth/pulse', { scenario: s.id, cookie })
+    assert.deepEqual((pulse.body as { cells: unknown[] }).cells, [])
+    const areas = await call('GET', '/v1/brains/growth/pulse/areas?q=x', { scenario: s.id, cookie })
+    assert.deepEqual(areas.body, { total: 0, items: [] })
     const made = await call('POST', '/v1/brains', {
       scenario: s.id,
       cookie,
@@ -1586,7 +1591,7 @@ describe('the fixture API', () => {
     assert.deepEqual([sys.update.mode, sys.update.requested], ['on', true])
   })
 
-  it('«Review later», the protect switch and the write mode (spec learning-memory A2, A4, B2) answer like the server', async () => {
+  it('the changes of the wiki, the protect switch and the settings (spec learning-memory A2, A4, B2) answer like the server', async () => {
     const s = fx.scenario('signed-in')
     const o = { scenario: s.id, cookie: s.cookie }
     type E = { error: { code: string; pages?: Array<{ address: string }> } }
@@ -1595,13 +1600,19 @@ describe('the fixture API', () => {
     const items = (list.body as { items: Array<{ id: string; parts: number }> }).items
     assert.deepEqual(
       items.map((c) => c.id),
-      ['chg_fx_numbers', 'chg_fx_intros'],
-      'oldest first, the pending ones',
+      ['chg_fx_intros', 'chg_fx_numbers', 'chg_fx_agent', 'chg_fx_kept'],
+      'all of them, newest first',
     )
-    const brains = (await call('GET', '/v1/brains', o)).body as {
-      brains: Array<{ slug: string; stats: { pendingReview?: number } }>
-    }
-    assert.equal(brains.brains.find((b) => b.slug === 'growth')?.stats.pendingReview, 2)
+    // The log says which change each line tells of, and whether this person can undo it (C5).
+    type Line = { change: string | null; undoable: boolean }
+    const logOf = async (as: object) =>
+      ((await call('GET', '/v1/brains/growth/wiki/log', as)).body as { items: Line[] }).items
+    const offered = async () => new Set((await logOf(o)).filter((l) => l.undoable).map((l) => l.change))
+    assert.ok((await offered()).has('chg_fx_numbers'))
+    assert.ok((await logOf(o)).some((l) => l.change === null && !l.undoable))
+    const member = fx.scenario('member')
+    const asMember = await logOf({ scenario: member.id, cookie: 'rscb_session=fx.acc_ana' })
+    assert.ok(asMember.length && asMember.every((l) => l.change === null && !l.undoable))
     const one = (await call('GET', '/v1/wiki/changes/chg_fx_intros', o)).body as {
       parts: Array<{ part: number; dependsOn: number[]; diff: string }>
     }
@@ -1610,7 +1621,7 @@ describe('the fixture API', () => {
     const page = (await call('GET', '/v1/brains/growth/pages/audience%2Fretention', o)).body as {
       page: { unreviewed: boolean; protected: boolean }
     }
-    assert.deepEqual([page.page.unreviewed, page.page.protected], [true, false])
+    assert.deepEqual([page.page.unreviewed, page.page.protected], [false, false])
     // Undo by parts: a part another part needs is not undone alone.
     const alone = await call('POST', '/v1/wiki/changes/chg_fx_intros/undo', { ...o, body: { parts: [0] } })
     assert.equal(code(alone), 'missing_dependencies')
@@ -1631,23 +1642,12 @@ describe('the fixture API', () => {
     assert.deepEqual((await call('POST', '/v1/wiki/changes/chg_fx_numbers/undo', { ...o, body: {} })).body, {
       alreadyUndone: true,
     })
+    assert.ok(!(await offered()).has('chg_fx_numbers'), 'undone: nothing left to undo')
     assert.equal(
-      code(await call('POST', '/v1/wiki/changes/chg_fx_numbers/keep', { ...o, body: {} })),
-      'already_undone',
-    )
-    const kept = await call('POST', '/v1/wiki/changes/chg_fx_intros/keep', { ...o, body: {} })
-    assert.equal((kept.body as { change: { state: string } }).change.state, 'kept')
-    assert.equal(
-      code(await call('POST', '/v1/wiki/changes/chg_fx_intros/keep', { ...o, body: {}, csrf: false })),
+      code(await call('POST', '/v1/wiki/changes/chg_fx_intros/undo', { ...o, body: {}, csrf: false })),
       'csrf',
     )
     assert.equal(code(await call('GET', '/v1/wiki/changes/chg_nowhere', o)), 'not_found')
-    // Several at once: what was decided does not count, and a key may not.
-    const many = await call('POST', '/v1/brains/growth/wiki/changes/keep', {
-      ...o,
-      body: { ids: ['chg_fx_intros', 'chg_fx_agent'] },
-    })
-    assert.deepEqual(many.body, { kept: 1, left: 0 })
     // The protect switch.
     const on = await call('PUT', '/v1/brains/growth/protection/audience%2Fintros', {
       ...o,
@@ -1663,25 +1663,24 @@ describe('the fixture API', () => {
       ),
       'invalid_request',
     )
-    // The write mode and the lifetimes by type, saved on the value they were read.
+    // The lifetimes by type, saved on the value they were read; and a mode there is no more to choose (C9).
     const read = (await call('GET', '/v1/brains/growth/wiki/settings', o)).body as {
       writeMode: string
       entryLifetimes: Record<string, number | null>
     }
     assert.equal(read.writeMode, 'auto')
-    const mode = await call('PUT', '/v1/brains/growth/wiki/settings', {
+    const saved = await call('PUT', '/v1/brains/growth/wiki/settings', {
       ...o,
       body: {
-        writeMode: 'ask_first',
         entryLifetimes: { note: 45 },
-        base: { writeMode: 'auto', entryLifetimes: read.entryLifetimes },
+        base: { entryLifetimes: read.entryLifetimes },
       },
     })
-    assert.equal(mode.status, 200)
-    const now = mode.body as { writeMode: string; entryLifetimes: Record<string, number | null> }
-    assert.deepEqual([now.writeMode, now.entryLifetimes.note], ['ask_first', 45])
+    assert.equal(saved.status, 200)
+    const now = saved.body as { writeMode: string; entryLifetimes: Record<string, number | null> }
+    assert.deepEqual([now.writeMode, now.entryLifetimes.note], ['auto', 45])
     assert.equal(
-      code(await call('PUT', '/v1/brains/growth/wiki/settings', { ...o, body: { writeMode: 'later' } })),
+      code(await call('PUT', '/v1/brains/growth/wiki/settings', { ...o, body: { writeMode: 'ask_first' } })),
       'invalid_request',
     )
     assert.equal(

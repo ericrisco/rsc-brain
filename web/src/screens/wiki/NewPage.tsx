@@ -1,7 +1,7 @@
 // «New page» (e2e findings F25, F42): a person makes a wiki page from the web, without an agent. Who: a curator or a
 // contributor of the brain; a reader is told who can. The same rules as every other change: a curator writes it
 // directly, as an edit by hand; a contributor's text goes to the journal as a note of theirs and the page is proposed
-// citing it, so it applies at once (a person in the web saw what they wrote) or, in a brain that asks first, waits in
+// citing it, so it applies at once; if the server says it waits (a person's correction is in the way), it waits in
 // Proposals for a curator. Done when: the new page is open with «Created», or the proposal says it waits.
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'

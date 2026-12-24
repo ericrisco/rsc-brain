@@ -1,6 +1,6 @@
 // Memory health (spec learning-memory E, plan §11.2.8): how much of what the brain shows its agents is used, cut by
 // type, way and origin; the weekly series; the sessions that did not say; what moved from neutral; the most used; what
-// misled with its note; what lapses soon; what waits for review; and the silence. Figures of later tranches (candidates,
+// misled with its note; what lapses soon; and the silence. Figures of later tranches (candidates,
 // the last Sleep) are null, with the tranche they arrive in. One function for the web and the API (CA-E2); curators only
 // (CA-E3). The evidence of one item (CA-C19): everything for a curator, only one's own facts and no counts for others.
 import { denied, invalid, notFound } from '../core/errors.ts'
@@ -8,7 +8,6 @@ import type { Row } from '../db/db.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
-import { AWAITING } from './wiki/agent-reviews.ts'
 
 export type Cut = { key: string; used: number; shown: number; rate: number | null }
 export type MemoryHealth = {
@@ -46,7 +45,7 @@ export type MemoryHealth = {
     state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
-  awaitingReview: number
+  awaitingReview: 0 // no change waits for a review; for the clients that read it
   candidates: null
   sleep: null
   availableFrom: { candidates: 'tranche 3'; sleep: 'tranche 4' }
@@ -95,7 +94,9 @@ export async function memoryHealth(
     origin: string
     used: boolean
   }>(
-    `SELECT ${closedWeek}::text AS week, i.item_type, i.via, i.origin, i.used
+    // Before v0.16 a page also said here whether a person had seen it.
+    `SELECT ${closedWeek}::text AS week, i.item_type, i.via, i.used,
+            CASE i.item_kind WHEN 'page' THEN 'page_reviewed' ELSE i.origin END AS origin
        FROM session_items i JOIN sessions s ON s.id = i.session_id
       WHERE i.brain_id = $1 AND s.work = 'task' AND s.declared AND ${closedWeek} BETWEEN $2::date AND $3::date`,
     p,
@@ -220,11 +221,6 @@ export async function memoryHealth(
       [brain.id, now],
     )
   ).map((r) => ({ id: String(r.id), title: String(r.title), type: String(r.type), lapsesAt: iso(r.lapses) }))
-  const waiting = await db.one<{ n: number }>(
-    'SELECT count(*)::int AS n FROM wiki_changes WHERE brain_id = $1 AND state = ANY($2)',
-    // As Review later lists them: not what an agent kept, and what is left of one undone in part.
-    [brain.id, AWAITING],
-  )
   const silence = await db.one<{ last: Date | null; alert: boolean }>(
     `SELECT (SELECT max(at) FROM evidence WHERE brain_id = $1) AS last,
             coalesce((SELECT silence_at > $2::timestamptz - interval '7 days' FROM memory_alerts WHERE brain_id = $1), false) AS alert`,
@@ -256,7 +252,7 @@ export async function memoryHealth(
     })),
     misleading,
     expiringSoon,
-    awaitingReview: waiting?.n ?? 0,
+    awaitingReview: 0,
     candidates: null,
     sleep: null,
     availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },

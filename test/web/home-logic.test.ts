@@ -58,6 +58,9 @@ describe('what waits for me', () => {
     })
     assert.deepEqual(toReview([b('a', 'contributor', 4)]), { count: 0, href: '/' })
     assert.deepEqual(toReview([]), { count: 0, href: '/' })
+    // What an agent changed is in the wiki already: it waits for nobody, whatever an older server says (C1).
+    const older = { ...b('a', 'curator', 0), stats: { pendingProposals: 0, pendingReview: 3442 } }
+    assert.deepEqual(toReview([older]), { count: 0, href: '/' })
     // An archived brain only reads: nothing waits for me there.
     assert.deepEqual(toReview([{ ...b('a', 'curator', 9), status: 'archived' }]), { count: 0, href: '/' })
   })

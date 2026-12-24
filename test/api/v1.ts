@@ -45,6 +45,8 @@ export const V1 = [
   'GET /v1/brains/{slug}/members',
   'GET /v1/brains/{slug}/memory/health',
   'GET /v1/brains/{slug}/charts',
+  'GET /v1/brains/{slug}/pulse',
+  'GET /v1/brains/{slug}/pulse/areas',
   'GET /v1/brains/{slug}/overview',
   'GET /v1/brains/{slug}/neighbours',
   'GET /v1/brains/{slug}/pages/{address}',
@@ -68,6 +70,7 @@ export const V1 = [
   'GET /v1/brains/{slug}/wiki/pages',
   'GET /v1/branding',
   'GET /v1/branding/logo',
+  'GET /v1/home',
   'GET /v1/connect',
   'GET /v1/entries/{id}',
   'GET /v1/entries/{id}/around',
@@ -167,8 +170,6 @@ export const V1 = [
   'PUT /v1/brains/{slug}/protection/{address}',
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
-  'POST /v1/brains/{slug}/wiki/changes/keep',
-  'POST /v1/wiki/changes/{id}/keep',
   'POST /v1/wiki/changes/{id}/undo',
   'PUT /v1/brains/{slug}/wiki/debates',
   'PUT /v1/brains/{slug}/wiki/settings',
@@ -270,14 +271,13 @@ export const ERROR_STATUS: Record<string, number> = {
   key_not_allowed: 403,
   // A request key used again for another request (rsc-factory reads it as "not written": plan T010).
   request_key_reused: 409,
-  // «Review later» and the protect switch (spec learning-memory A2, A4): an undo over pages written since; keeping
-  // an undone change; protecting with a key.
+  // The changes of the wiki and the protect switch (spec learning-memory A2, A4): an undo over pages written since;
+  // protecting with a key.
   undo_conflict: 409,
-  // A key keeping a change (spec rsc-brain-agent-review): its own account's; not as it was read; kept already.
-  own_change: 403,
+  // A key that would undo over a page a person protected or corrected (spec rsc-brain-trust-valid-keys, A2).
+  undo_needs_person: 403,
+  // A change that went on while its parts were being read, one answer after another.
   change_changed: 409,
-  already_kept: 409,
-  already_undone: 409,
   protect_web_only: 403,
   // An undo over a revision purged since; approving a part whose dependency was undone; deciding a part that does not
   // wait (review round 2, V4).

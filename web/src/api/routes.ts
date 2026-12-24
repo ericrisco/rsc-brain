@@ -18,10 +18,13 @@ export const ROUTE_TABLE = {
   inviteAccept: { route: 'POST /v1/invitations/accept', public: true },
   me: { route: 'GET /v1/me' },
   brains: { route: 'GET /v1/brains' },
+  home: { route: 'GET /v1/home' },
   createBrain: { route: 'POST /v1/brains' },
   brain: { route: 'GET /v1/brains/{slug}' },
   overview: { route: 'GET /v1/brains/{slug}/overview' },
   charts: { route: 'GET /v1/brains/{slug}/charts' },
+  pulse: { route: 'GET /v1/brains/{slug}/pulse' },
+  pulseAreas: { route: 'GET /v1/brains/{slug}/pulse/areas' },
   // Followed with EventSource (web/src/live/follow.ts), not through the client; listed so the table
   // still covers every operation the web reaches.
   events: { route: 'GET /v1/brains/{slug}/events' },
@@ -89,11 +92,8 @@ export const ROUTE_TABLE = {
   proposalReview: { route: 'GET /v1/proposals/{id}/review' },
   approveProposal: { route: 'POST /v1/proposals/{id}/approve' },
   returnProposal: { route: 'POST /v1/proposals/{id}/return' },
-  // «Review later» and protected pages (spec learning-memory A2, A3).
-  changes: { route: 'GET /v1/brains/{slug}/wiki/changes' },
+  // The changes of the wiki and protected pages (spec learning-memory A2, A3).
   change: { route: 'GET /v1/wiki/changes/{id}' },
-  keepChange: { route: 'POST /v1/wiki/changes/{id}/keep' },
-  keepChanges: { route: 'POST /v1/brains/{slug}/wiki/changes/keep' },
   undoChange: { route: 'POST /v1/wiki/changes/{id}/undo' },
   protectPage: { route: 'PUT /v1/brains/{slug}/protection/{address}' },
   // Health (PR23).

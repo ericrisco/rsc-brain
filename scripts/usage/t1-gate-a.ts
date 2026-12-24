@@ -1,10 +1,9 @@
 // The gate of block A (spec learning-memory; plan T011): over HTTP only, as clients would, twice — on a clean install of
 // this release, and on the data of v0.7.15 (e371e84) after this release migrated it. Each time:
-//   - a contributor's proposal applies at once and enters «Review later»; the curator undoes it in the web and the page
+//   - a contributor's proposal applies at once and is in the list of changes; the curator undoes it in the web and the page
 //     is exactly as before (title, summary, body, tags, status); a page the agent created is gone from its address;
 //   - negatives: a part on a protected page waits (protected); a part against a person's correction waits (correction);
-//     with the brain set to Ask first everything waits (ask_first), and setting it back applies again; a reader cannot
-//     propose (403).
+//     asking for «ask_first» is refused (400) and a change still applies at once; a reader cannot propose (403).
 // Ends with PASS or FAIL.
 //
 //   RSC_BRAIN_PG_URL=… node scripts/usage/t1-gate-a.ts [--no-build]
@@ -116,7 +115,7 @@ async function gate(base: string, p: People, label: string): Promise<void> {
     (b.items as Array<{ id: string }>).map((c) => c.id),
   )
   check(
-    'it waits in «Review later»',
+    'it is in the list of changes',
     (tray.body.items as Array<{ id: string }>).some((c) => c.id === r1.undo),
   )
   const un = await call(
@@ -179,40 +178,10 @@ async function gate(base: string, p: People, label: string): Promise<void> {
     'against a person’s correction: the part waits (correction)',
     c1.status === 'held' && c1.held[0]?.reason === 'correction',
   )
-  const settings = await call(curator, 'GET', '/v1/brains/demo/wiki/settings', undefined, (b) => b.writeMode)
-  await call(
-    curator,
-    'PUT',
-    '/v1/brains/demo/wiki/settings',
-    { writeMode: 'ask_first', base: { writeMode: settings.body.writeMode } },
-    (b) => b.writeMode,
-  )
+  const gone = await call(curator, 'PUT', '/v1/brains/demo/wiki/settings', { writeMode: 'ask_first' })
+  check('asking for «ask_first» is refused: every change applies at once', gone.status === 400)
   await plant('gate/free', 'Free.')
-  const a = await propose(contributor, 'Ask first', [
-    {
-      op: 'edit',
-      address: 'gate/free',
-      baseRevision: await revision('gate/free'),
-      body: 'Asked.',
-      reason: 'R.',
-    },
-  ])
-  const a1 = a.body as unknown as R1
-  check(
-    'Ask first: everything waits (ask_first), nothing applies',
-    a1.status === 'held' &&
-      a1.held[0]?.reason === 'ask_first' &&
-      a1.undo === null &&
-      (await read('gate/free')).page?.body === 'Free.',
-  )
-  await call(
-    curator,
-    'PUT',
-    '/v1/brains/demo/wiki/settings',
-    { writeMode: 'auto', base: { writeMode: 'ask_first' } },
-    (b) => b.writeMode,
-  )
-  const back2 = await propose(contributor, 'Back to auto', [
+  const a = await propose(contributor, 'Applies at once', [
     {
       op: 'edit',
       address: 'gate/free',
@@ -221,10 +190,7 @@ async function gate(base: string, p: People, label: string): Promise<void> {
       reason: 'R.',
     },
   ])
-  check(
-    'set back to apply automatically, it applies again',
-    (back2.body as unknown as R1).status === 'applied',
-  )
+  check('and a change still applies at once', (a.body as unknown as R1).status === 'applied')
   const r = await propose(reader, 'A reader tries', [
     {
       op: 'edit',
