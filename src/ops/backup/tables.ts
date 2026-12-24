@@ -103,7 +103,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'invitations',
     `id email token_hash grants is_admin can_create_brains invited_by created_at expires_at used_at revoked_at
-     account_id resent_at`,
+     account_id resent_at admin_by create_by left_out`,
   ),
   t('password_resets', 'token_hash account_id created_by created_at expires_at used_at', 'token_hash'),
   t('oauth_used_refresh', 'hash grant_id used_at', 'hash'),

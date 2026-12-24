@@ -292,9 +292,11 @@ export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
       accountId,
       `was ${before.role}${asCurator ? '' : ', by the administration'}`,
     )
-    if (before.role !== 'curator') return { withdrawn: 0, letters: [] }
+    // What stood on their being here falls: a curator's, or a service's, which only needs to be in the brain it made.
+    const withdrawn = await withdrawSent(c, accountId)
+    if (before.role !== 'curator') return { withdrawn, letters: [] }
     return {
-      withdrawn: await withdrawSent(c, accountId),
+      withdrawn,
       letters: await tellCurators(db, ctx.clock, {
         brainId,
         before: curators,

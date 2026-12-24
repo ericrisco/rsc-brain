@@ -13,7 +13,8 @@ import { serviceMainKey } from './access.ts'
 import { raiseMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { emailOf } from './guards.ts'
-import type { Grant, InvitationMail, Takeover } from './invitations.ts'
+import { openFor } from './invitation-gives.ts'
+import type { InvitationMail, Takeover } from './invitations.ts'
 import {
   brainLines,
   INVITATION_LOCK,
@@ -119,13 +120,12 @@ export async function serviceInvite(
       // No account: an invitation. One of this service, still open, that brings the person here with this role
       // or a higher one is left as it is; a lower one is raised (CA6b). Someone else's is taken over, whatever it
       // grants, so a link someone else holds never gains this brain (second pass).
-      const open = await db.one<{ grants: Grant[]; invited_by: string }>(
-        `SELECT grants, invited_by FROM invitations
-          WHERE email = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2`,
-        [p.email, ctx.clock()],
-      )
-      const had = open?.grants.find((g) => g.brainId === b.id)
-      if (open?.invited_by === ctx.who.accountId && had && rank(had.role) >= rank(p.role)) {
+      // What no longer stands counts as not there, and is given anew.
+      const open = await openFor(db, ctx.clock, p.email)
+      const own = open?.by === ctx.who.accountId
+      const had = open?.stands.grants.find((g) => g.brainId === b.id)
+      const enough = had !== undefined && rank(had.role) >= rank(p.role)
+      if (own && enough && had.by === ctx.who.accountId) {
         out.push({ email: p.email, role: p.role, status: 'already' })
         continue
       }
@@ -138,7 +138,8 @@ export async function serviceInvite(
       out.push({
         email: p.email,
         role: p.role,
-        status: had && rank(had.role) < rank(p.role) ? 'raised' : 'invited',
+        // There already on someone else's word: from now on, on this service's too.
+        status: had && !enough ? 'raised' : own && enough ? 'already' : 'invited',
         ...(stored.token
           ? {
               mail: {

@@ -120,7 +120,12 @@ export async function myNotices(ctx: Ctx) {
     `SELECT n.id, n.at, n.kind, n.text, n.read_at, b.slug,
             count(*) FILTER (WHERE n.read_at IS NULL) OVER ()::int AS unread
        FROM notices n LEFT JOIN brains b ON b.id = n.brain_id
-      WHERE n.account_id = $1 AND n.at > $2 ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
+      WHERE n.account_id = $1 AND n.at > $2
+        -- Whom a service brought is named by email: for who curates that brain now, not for who did.
+        AND (n.kind <> 'service.invited' OR EXISTS (
+              SELECT 1 FROM memberships m
+               WHERE m.brain_id = n.brain_id AND m.account_id = $1 AND m.role = 'curator'))
+      ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
     [ctx.who.accountId, new Date(now.getTime() - NOTICE_DAYS * 86_400_000)],
   )
   return {

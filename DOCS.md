@@ -506,9 +506,14 @@ ranking.
   curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
   told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
   coming back, what changed among the curators in the last 30 days.
-- An invitation gives what whoever sent it could still give when it is accepted: administrator rights, and each brain, only
-  while its sender could give them. Whoever comes in is told what was left out and whom to ask. The open invitations of
-  someone who stops curating a brain, administering or is deactivated are withdrawn, or keep only the rest.
+- Each thing an invitation gives (a brain at a role, administering, creating brains) stands on whoever gave it, and is given
+  only while they still could: an administrator, anything; a curator, the brains they curate; a service, the brains it made
+  and is in. It is checked when the link is opened and when it is accepted. What falls does not come back by inviting again
+  to something else, and whoever joins is told what was left out and whom to ask. The open invitations it touches are
+  trimmed (`invitation.trim` in the audit) or withdrawn (`invitation.revoke`).
+- The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:
+  they lose administering and creating brains, and keep each brain only if whoever holds the invitation could give it.
+  Give those rights in People once the person is in, or invite them again.
 - `PUT /v1/brains/{slug}/members/{account}` takes `was`, the role you saw: if it is another by now, `409 role_changed`.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
