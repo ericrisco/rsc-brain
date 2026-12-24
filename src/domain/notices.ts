@@ -1,6 +1,6 @@
 // Notices (spec B4): what a person sees in the web, and gets by mail when mail is set up. Today: an
-// administration added a service account to a brain they curate, the administration joined it, and a
-// token of theirs ends within a week.
+// administration added a service account to a brain they curate, the administration joined it or changed who
+// curates it, and a token of theirs ends within a week.
 import type { Clock } from '../core/clock.ts'
 import type { Db } from '../db/db.ts'
 import { type Letter, type MailKind, mailConfigured, type Outbox, send } from '../mail/mail.ts'
@@ -15,7 +15,15 @@ export async function notify(
   db: Db,
   clock: Clock,
   to: string[],
-  n: { kind: string; brainId: string | null; text: string; subject: string; mailKind?: MailKind },
+  n: {
+    kind: string
+    brainId: string | null
+    text: string
+    subject: string
+    mailKind?: MailKind
+    // Kept too for whoever is deactivated, to be found when they come back; no mail goes to them.
+    evenAway?: boolean
+  },
 ): Promise<Letter[]> {
   const now = clock()
   const letters: Letter[] = []
@@ -24,7 +32,7 @@ export async function notify(
       'SELECT email, status FROM accounts WHERE id = $1',
       [id],
     )
-    if (a?.status !== 'active') continue
+    if (!a || (a.status !== 'active' && !n.evenAway)) continue
     await db.query('INSERT INTO notices (account_id, at, kind, brain_id, text) VALUES ($1, $2, $3, $4, $5)', [
       id,
       now,
@@ -32,7 +40,7 @@ export async function notify(
       n.brainId,
       n.text.slice(0, 500),
     ])
-    if (a.email) {
+    if (a.email && a.status === 'active') {
       const base = (await installation(db)).publicUrl ?? ''
       letters.push({
         kind: n.mailKind ?? 'notice',
@@ -54,6 +62,43 @@ export async function curatorsOf(db: Db, brainId: string): Promise<string[]> {
     [brainId],
   )
   return rows.map((r) => String(r.account_id))
+}
+
+// Every curator of the brain, whoever is deactivated included: they still are when they come back.
+export async function allCuratorsOf(db: Db, brainId: string): Promise<string[]> {
+  const rows = await db.query(
+    "SELECT account_id FROM memberships WHERE brain_id = $1 AND role = 'curator' ORDER BY account_id",
+    [brainId],
+  )
+  return rows.map((r) => String(r.account_id))
+}
+
+// A change to who curates a brain is never silent. What the administration does is told to every curator, whoever it
+// touches included; what the curators do among themselves, only to those who are away, who find it on coming back.
+// `before`: who curated until now. Whoever did it is not told.
+export async function tellCurators(
+  db: Db,
+  clock: Clock,
+  o: {
+    brainId: string
+    before: string[]
+    by: string
+    everyone: boolean
+    subject: string
+    text: string
+    kind?: string
+  },
+): Promise<Letter[]> {
+  const ids = new Set([...o.before, ...(await allCuratorsOf(db, o.brainId))])
+  ids.delete(o.by)
+  const away = await db.query("SELECT id FROM accounts WHERE id = ANY($1) AND status <> 'active'", [[...ids]])
+  return notify(db, clock, o.everyone ? [...ids] : away.map((r) => String(r.id)), {
+    kind: o.kind ?? 'curators.changed',
+    brainId: o.brainId,
+    subject: o.subject,
+    text: o.text,
+    evenAway: true,
+  })
 }
 
 // What the web shows a person: tokens ending within a week (with the way to make another), then the

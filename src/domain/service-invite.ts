@@ -23,7 +23,7 @@ import {
   takeOver,
 } from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
-import { curatorsOf, notify } from './notices.ts'
+import { allCuratorsOf, notify } from './notices.ts'
 
 export const SERVICE_INVITE_MAX = 20
 const INVITE_ROLES = ['curator', 'reader'] as const
@@ -192,7 +192,8 @@ export async function serviceInvite(
     // Who came is known only now, with the invitations already saved.
     await afterwards(async () => {
       const letters = await ctx.db.tx(async (db) =>
-        notify(db, ctx.clock, await curatorsOf(db, made.brainId), {
+        notify(db, ctx.clock, await allCuratorsOf(db, made.brainId), {
+          evenAway: true,
           kind: 'service.invited',
           brainId: made.brainId,
           subject: `The service account "${ctx.who.name}" brought people into "${slug}"`,

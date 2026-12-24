@@ -223,6 +223,8 @@ type Scen = {
   keys: FxKey[]
   // Curators may invite new people to their brains (a setting of the installation).
   curatorsInvite?: boolean
+  // There is something to tell on the home.
+  told?: boolean
   // When each invitation last got a new link (one a minute).
   resent: Map<string, number>
 }
@@ -1459,6 +1461,32 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: { removed: t.id } }
     },
   },
+  'GET /v1/me/notices': {
+    run: ({ s, who }) => {
+      if (!who) return UNAUTHORIZED
+      const notices = s.told
+        ? [
+            {
+              id: '1',
+              at: '2026-10-29T09:00:00.000Z',
+              kind: 'curators.changed',
+              brain: 'growth',
+              text: 'The administration (Eric) made Bo curator of "growth".',
+              read: false,
+            },
+          ]
+        : []
+      return { status: 200, body: { expiringTokens: [], notices } }
+    },
+  },
+  'POST /v1/me/notices/read': {
+    run: ({ s, who }) => {
+      if (!who) return UNAUTHORIZED
+      const read = s.told ? 1 : 0
+      s.told = false
+      return { status: 200, body: { read } }
+    },
+  },
   'GET /v1/me/apps': {
     screen: 'apps',
     run: ({ s, who }) => {
@@ -1967,8 +1995,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const list = membersOf(c.s, slug)
       const id = (person?.id ?? service?.id) as string
       const had = list.find((x) => x.accountId === id)
-      const own = ownRole(c, slug, id, role)
-      if (own) return own
       if (had)
         return err(
           409,
@@ -1986,7 +2012,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       c.s.roleChanges.set(`${id}:${slug}`, role)
       return {
         status: 201,
-        body: { member: { accountId: id, name: (person?.name ?? service?.name) as string, role } },
+        body: {
+          member: {
+            accountId: id,
+            name: (person?.name ?? service?.name) as string,
+            role,
+            invitationsWithdrawn: 0,
+          },
+        },
       }
     },
   },
@@ -2012,8 +2045,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'There is no account with that id or email.',
           'Only people who already have an account can be added; the administration invites new ones.',
         )
-      const own = ownRole(c, slug, had.accountId, role)
-      if (own) return own
       if (had.kind === 'service' && role === 'curator')
         return err(
           400,
@@ -2027,9 +2058,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         list.filter((x) => x.role === 'curator').length === 1
       )
         return LAST_CURATOR(slug)
+      const invitationsWithdrawn =
+        had.role === 'curator' && role !== 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
       had.role = role
       c.s.roleChanges.set(`${had.accountId}:${slug}`, role)
-      return { status: 200, body: { member: { accountId: had.accountId, name: had.name, role } } }
+      return {
+        status: 200,
+        body: { member: { accountId: had.accountId, name: had.name, role, invitationsWithdrawn } },
+      }
     },
   },
   'DELETE /v1/brains/{slug}/members/{account}': {
@@ -2048,7 +2084,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return LAST_CURATOR(slug)
       list.splice(i, 1)
       c.s.roleChanges.set(`${had.accountId}:${slug}`, null)
-      return { status: 200, body: { removed: had.accountId } }
+      const invitationsWithdrawn = had.role === 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
+      return { status: 200, body: { removed: had.accountId, invitationsWithdrawn } }
     },
   },
   'GET /v1/brains/{slug}/repos': {
@@ -2233,7 +2270,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           }
         v.removed = true
       }
-      return { status: 200, body: { removed: true, keysRevoked, brainsWithoutCurator: orphan } }
+      return {
+        status: 200,
+        body: {
+          removed: true,
+          keysRevoked,
+          brainsWithoutCurator: orphan,
+          invitationsWithdrawn: a ? withdrawSent(s, a.id, null) : 0,
+        },
+      }
     },
   },
   'POST /v1/admin/accounts/{id}/restore': {
@@ -3295,6 +3340,8 @@ const PRIVATE = new Set([
   'PUT /v1/brains/{slug}/wiki/writers/{keyId}',
   'PUT /v1/brains/{slug}/wiki/debates',
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}',
+  'GET /v1/me/notices',
+  'POST /v1/me/notices/read',
   'GET /v1/me/apps',
   'DELETE /v1/me/apps/{id}',
   'PUT /v1/brains/{slug}/notify',
@@ -3687,21 +3734,19 @@ const appOf = (s: Scen, a: Account) => ({
   ended: false,
 })
 
-// An administrator who does not curate a brain never raises their own role in it while it has a curator.
-function ownRole(c: Ctx, slug: string, id: string, role: string): Answer | null {
-  if (id !== c.who?.id || role === 'reader') return null
-  const rank = (r: string | undefined) => ['reader', 'contributor', 'curator'].indexOf(r ?? '')
-  const list = membersOf(c.s, slug)
-  const mine = list.find((x) => x.accountId === id)?.role
-  if (mine === 'curator' || rank(role) <= rank(mine)) return null
-  const curator = list.find((x) => x.role === 'curator' && x.accountId !== id)
-  if (!curator) return null
-  return err(
-    403,
-    'forbidden',
-    `An administrator does not make themselves ${role} of "${slug}": it has curators.`,
-    `Ask a curator of the brain (${curator.name}), or join it as a reader.`,
-  )
+// The open invitations of whoever no longer curates this brain (or any, deactivated) are withdrawn; an administrator's stay.
+function withdrawSent(s: Scen, id: string, slug: string | null): number {
+  const a = s.accounts.find((x) => x.id === id)
+  if (!a || (slug && a.isAdmin)) return 0
+  let n = 0
+  for (const i of s.invitations) {
+    if (i.invitedBy !== a.name || i.status !== 'pending') continue
+    if (slug && !i.brains.some((b) => b.slug === slug)) continue
+    i.brains = slug ? i.brains.filter((b) => b.slug !== slug) : []
+    if (!i.brains.length) i.status = 'revoked'
+    n += 1
+  }
+  return n
 }
 
 // A company of `n` more people for the people manager, in six more brains, each person always the same.
@@ -4194,6 +4239,7 @@ export async function startFixture(
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
         if (b.curatorsInvite === true) s.curatorsInvite = true
+        if (b.told === true) s.told = true
         // Ana cures Growth and is in nothing else.
         if (b.curator === true) {
           s.roleChanges.set('acc_ana:growth', 'curator')

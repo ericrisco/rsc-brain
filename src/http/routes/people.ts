@@ -77,11 +77,13 @@ export const peopleRoutes: Route[] = [
   publicRoute('POST /v1/invitations/accept', async (r) => {
     fromWeb(r)
     const b = obj(r.body)
-    const s = await acceptInvitation(r.db, r.clock, r.conn, {
-      token: b.token,
-      name: b.name,
-      password: b.password,
-    })
+    const s = await acceptInvitation(
+      r.db,
+      r.clock,
+      r.conn,
+      { token: b.token, name: b.name, password: b.password },
+      r.mail,
+    )
     return {
       status: 201,
       body: { account: s.account, brains: s.brains },
@@ -119,8 +121,8 @@ export const peopleRoutes: Route[] = [
     },
   })),
   route('DELETE /v1/brains/:slug/members/:account', async (r) => {
-    await removeMember(ctxOf(r), r.params.slug as string, r.params.account as string)
-    return { body: { removed: r.params.account } }
+    const out = await removeMember(ctxOf(r), r.params.slug as string, r.params.account as string)
+    return { body: { removed: r.params.account, ...out } }
   }),
   route('PUT /v1/brains/:slug/notify', async (r) => {
     const on = bool(obj(r.body), 'notifyProposals')

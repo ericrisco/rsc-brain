@@ -27,8 +27,9 @@ import {
   MAX_RATE_LIMIT,
   MIN_RATE_LIMIT,
 } from './installation.ts'
+import { lockSentInvitations, withdrawSent } from './invitations.ts'
 import { type Minted, mintMainKey } from './keys.ts'
-import { curatorsOf, notify } from './notices.ts'
+import { allCuratorsOf, curatorsOf, notify, tellCurators } from './notices.ts'
 
 export const MAIN_KEYS_AT_ONCE = 2
 
@@ -196,8 +197,9 @@ export async function removeAccount(ctx: Ctx, id: string) {
   if (id === ctx.who.accountId) {
     throw invalid('You cannot remove your own account.', 'Ask another administrator.')
   }
-  return ctx.db.tx(async (db) => {
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
     await adminTurn(db)
+    await lockSentInvitations(db, id)
     // The brains it curates are locked like a member change locks them, so a curator leaving at the
     // same moment is seen, and a brain left without a curator is reported.
     await db.query(
@@ -212,7 +214,15 @@ export async function removeAccount(ctx: Ctx, id: string) {
       [id],
     )
     if (!a) throw notFound('account')
-    if (a.status === 'removed') return { removed: true, keysRevoked: 0, brainsWithoutCurator: [] }
+    if (a.status === 'removed') {
+      return {
+        removed: true,
+        keysRevoked: 0,
+        brainsWithoutCurator: [],
+        invitationsWithdrawn: 0,
+        letters: [] as Letter[],
+      }
+    }
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
@@ -230,15 +240,51 @@ export async function removeAccount(ctx: Ctx, id: string) {
       removed: true,
       keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
+      invitationsWithdrawn: await withdrawSent({ ...ctx, db }, id, null),
+      letters: await tellOfCurator(ctx, db, id, 'deactivated'),
     }
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
+}
+
+// Deactivating a curator, or bringing one back, changes who curates each of their brains: told to the other curators of
+// each, in one notice a person however many brains they share.
+async function tellOfCurator(
+  ctx: Ctx,
+  db: Db,
+  id: string,
+  did: 'deactivated' | 'reactivated',
+): Promise<Letter[]> {
+  const a = await db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [id])
+  const brains = await db.query<{ id: string; slug: string }>(
+    `SELECT b.id, b.slug FROM brains b JOIN memberships m ON m.brain_id = b.id
+      WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.slug`,
+    [id],
+  )
+  const shared = new Map<string, Array<{ id: string; slug: string }>>()
+  for (const b of brains)
+    for (const c of await allCuratorsOf(db, b.id))
+      if (c !== id && c !== ctx.who.accountId) shared.set(c, [...(shared.get(c) ?? []), b])
+  const letters: Letter[] = []
+  for (const [to, bs] of shared)
+    letters.push(
+      ...(await notify(db, ctx.clock, [to], {
+        kind: 'curators.changed',
+        brainId: bs.length === 1 ? String(bs[0]?.id) : null,
+        subject: 'A curator of a brain of yours changed',
+        text: `The administration (${ctx.who.name}) ${did} ${a?.name}, curator of ${bs.map((b) => b.slug).join(', ')}.`,
+        evenAway: true,
+      })),
+    )
+  return letters
 }
 
 // Reactivating gives the account back its memberships; its old keys stay revoked, also one that was being made while the
 // account was removed and that the removal could not see.
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
-  await ctx.db.tx(async (db) => {
+  const letters = await ctx.db.tx(async (db) => {
     const a = await db.one<Row>(
       "SELECT status FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
       [id],
@@ -247,7 +293,9 @@ export async function restoreAccount(ctx: Ctx, id: string) {
     if (a.status === 'removed') await endKeys(db, id, ctx.clock())
     await db.query("UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1", [id])
     await ok({ ...ctx, db }, 'account.restore', null, id)
+    return a.status === 'removed' ? tellOfCurator(ctx, db, id, 'reactivated') : []
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
   return { restored: true }
 }
 
@@ -294,9 +342,12 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   const { letters, ...out } = await ctx.db.tx(async (db) => {
     const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
     const letters = joined
-      ? await notify(db, ctx.clock, await curatorsOf(db, b.id), {
+      ? await tellCurators(db, ctx.clock, {
           kind: 'admin.joined',
           brainId: b.id,
+          before: [],
+          by: ctx.who.accountId,
+          everyone: true,
           subject: `The administration joined "${slug}"`,
           text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
         })

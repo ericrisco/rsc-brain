@@ -111,10 +111,14 @@ const WIKI_SETTINGS = obj({
       'The same, as rsc-brain sets it: step 7, attempt 14, summary and note 30, learning 60, the rest never.',
   },
 })
+const WITHDRAWN = n(
+  'Open invitations they had sent that stopped working, as they no longer curate the brain.',
+)
 const MEMBER_SET = obj({
   accountId: s('Account id.'),
   name: s('Name.'),
   role: s('reader, contributor or curator.'),
+  invitationsWithdrawn: WITHDRAWN,
 })
 
 const INSTALLATION_SETTINGS = obj({
@@ -3376,7 +3380,7 @@ const HAND: Record<string, Op> = {
   },
   'DELETE /v1/brains/{slug}/members/{account}': {
     summary: 'Remove a member (or leave). A brain always keeps a curator (last_curator).',
-    reply: obj({ removed: s('The account id.') }),
+    reply: obj({ removed: s('The account id.'), invitationsWithdrawn: WITHDRAWN }),
   },
   'GET /v1/brains/{slug}/repos': {
     summary: 'The repository addresses linked to a brain, as brain_resolve matches them.',
@@ -3435,6 +3439,7 @@ const HAND: Record<string, Op> = {
       removed: b('Done.'),
       keysRevoked: n('Keys revoked now.'),
       brainsWithoutCurator: list(s('A brain left without an active curator.')),
+      invitationsWithdrawn: WITHDRAWN,
     }),
   },
   'POST /v1/admin/accounts/{id}/restore': {

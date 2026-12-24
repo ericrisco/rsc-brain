@@ -18,7 +18,7 @@ import { emailOf, inWeb } from './guards.ts'
 import { type ConnFacts, installation, requireSecure } from './installation.ts'
 import { mintWebSession } from './keys.ts'
 import { decode, encode, limitOf } from './listing.ts'
-import { notify } from './notices.ts'
+import { notify, tellCurators } from './notices.ts'
 
 export const INVITE_HOURS = 72
 export const MAX_EMAILS = 50
@@ -674,6 +674,65 @@ export async function revokeInvitation(ctx: Ctx, id: string): Promise<void> {
   })
 }
 
+// What a curator sent does not outlive their being one: whoever holds the link would come in by the word of someone who
+// no longer has it. The emails' turns first, before the brain (as everyone takes them), then withdrawSent.
+export async function lockSentInvitations(db: Db, account: unknown): Promise<void> {
+  if (typeof account !== 'string') return
+  const rows = await db.query(
+    `SELECT DISTINCT i.email FROM invitations i JOIN accounts a ON a.id = i.invited_by
+      WHERE (a.id = $1 OR a.email = lower($1)) AND a.kind = 'person' AND i.used_at IS NULL AND i.revoked_at IS NULL
+      ORDER BY i.email`,
+    [account.trim()],
+  )
+  for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
+}
+
+// The open invitations this person sent: with `from`, only what they give of that brain (an invitation that gives others
+// too stays with those); without it, all, for whoever is deactivated. An active administrator invites without curating,
+// so theirs stay. Answers how many had a link that worked. `c` is inside the caller's transaction.
+export async function withdrawSent(
+  c: Ctx,
+  accountId: string,
+  from: { id: string; slug: string } | null,
+): Promise<number> {
+  const a = await c.db.one<{ kind: string; name: string; status: string; is_admin: boolean }>(
+    'SELECT kind, name, status, is_admin FROM accounts WHERE id = $1',
+    [accountId],
+  )
+  if (a?.kind !== 'person' || (from && a.is_admin && a.status === 'active')) return 0
+  const now = c.clock()
+  const rows = await c.db.query<Row>(
+    `SELECT id, email, grants, expires_at FROM invitations
+      WHERE invited_by = $1 AND used_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE`,
+    [accountId],
+  )
+  let n = 0
+  for (const r of rows) {
+    const grants = r.grants as Grant[]
+    const rest = from ? grants.filter((g) => g.brainId !== from.id) : []
+    if (from && rest.length === grants.length) continue
+    if (rest.length)
+      await c.db.query('UPDATE invitations SET grants = $2 WHERE id = $1', [r.id, JSON.stringify(rest)])
+    else await c.db.query('UPDATE invitations SET revoked_at = $2 WHERE id = $1', [r.id, now])
+    // A brain that waited for this person as its first curator no longer waits.
+    await c.db.query(
+      'UPDATE brains SET pending_curator_email = NULL WHERE pending_curator_email = $1 AND id = ANY($2)',
+      [r.email, from ? [from.id] : grants.map((g) => g.brainId)],
+    )
+    await ok(
+      c,
+      'invitation.revoke',
+      null,
+      String(r.email),
+      from
+        ? `${a.name}, who sent it, no longer curates "${from.slug}"`
+        : `${a.name}, who sent it, is no longer active`,
+    )
+    if ((r.expires_at as Date).getTime() > now.getTime()) n += 1
+  }
+  return n
+}
+
 const badInvitation = () =>
   new AppError(
     400,
@@ -711,6 +770,7 @@ export async function acceptInvitation(
   clock: Clock,
   conn: ConnFacts,
   input: { token: unknown; name: unknown; password: unknown },
+  outbox?: Outbox,
 ) {
   requireSecure(conn)
   if (typeof input.token !== 'string' || !input.token) throw badInvitation()
@@ -769,6 +829,23 @@ export async function acceptInvitation(
         detail: `${g.role}, by invitation`,
       })
     }
+    // A curator who comes in this way is told to those who were there, as one named by hand.
+    const letters: Letter[] = []
+    const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [r.invited_by])
+    for (const g of grants) {
+      const b = alive.get(g.brainId)
+      if (!b || g.role !== 'curator') continue
+      letters.push(
+        ...(await tellCurators(tx, clock, {
+          brainId: g.brainId,
+          before: [],
+          by: id,
+          everyone: true,
+          subject: `The curators of "${b.slug}" changed`,
+          text: `${name} joined "${b.slug}" as curator, invited by ${by?.name ?? 'rsc-brain'}.`,
+        })),
+      )
+    }
     await audit(tx, {
       at: now,
       actorId: id,
@@ -785,8 +862,9 @@ export async function acceptInvitation(
     })
     // Signed in with it: the link is spent, so the session cannot fail on its own.
     const s = await mintWebSession(tx, clock, { accountId: id })
-    return { id, email, isAdmin: Boolean(r.is_admin), brains, session: s.secret }
+    return { id, email, isAdmin: Boolean(r.is_admin), brains, session: s.secret, letters }
   })
+  await sendAll(db, clock, outbox, out.letters)
   return {
     session: out.session,
     account: { id: out.id, name, email: out.email, isAdmin: out.isAdmin },

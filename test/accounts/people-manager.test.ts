@@ -1,6 +1,7 @@
 // The people manager (spec rsc-brain-people-manager): what the server sends to each role, and who may change what.
 // The administration sees everyone in every brain; a curator only the people of the brains they curate, and nothing
-// that says another brain, or someone's place in it, exists; everyone else is refused. Nobody raises their own role.
+// that says another brain, or someone's place in it, exists; everyone else is refused. What the
+// administration does to the curators of a brain is told to them.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { skipPg } from '../helpers/pg.ts'
@@ -191,7 +192,7 @@ describe('the people manager', { skip: skipPg }, () => {
     })
   })
 
-  describe('nobody raises their own role', () => {
+  describe('nobody who does not manage a brain raises a role in it', () => {
     it('a contributor and a reader cannot, nor anyone else’s', async () => {
       for (const [n, target] of [
         ['rita', 'rita'],
@@ -200,27 +201,6 @@ describe('the people manager', { skip: skipPg }, () => {
         assert.equal((await setRole(n, 'yt', target, 'curator')).status, 403)
       }
       assert.deepEqual([await roleOf('yt', 'rita'), await roleOf('yt', 'bruno')], ['reader', 'contributor'])
-    })
-    it('an administrator reads a brain by joining it, and goes no further by their own hand while it has a curator', async () => {
-      const mine = `/v1/brains/yt/members`
-      for (const role of ['curator', 'contributor']) {
-        const add = await w.callWeb(String(web.eric), 'POST', mine, { account: id('eric'), role })
-        assert.deepEqual([add.status, add.body.error?.code], [403, 'forbidden'], role)
-        assert.match(String(add.body.error?.howToProceed), /Ana/)
-      }
-      const named = await w.callWeb(String(web.eric), 'POST', '/v1/admin/brains/yt/curator', {
-        account: await emailOf('eric'),
-      })
-      assert.equal(named.status, 403)
-      assert.equal(await roleOf('yt', 'eric'), null)
-      assert.equal((await w.callWeb(String(web.eric), 'POST', '/v1/admin/brains/yt/join')).status, 200)
-      assert.equal((await setRole('eric', 'yt', 'eric', 'curator')).status, 403)
-      assert.equal((await setRole('eric', 'yt', 'eric', 'contributor')).status, 403)
-      assert.equal(await roleOf('yt', 'eric'), 'reader')
-      // A curator gives it; and stepping down is always theirs.
-      assert.equal((await setRole('ana', 'yt', 'eric', 'contributor')).status, 200)
-      assert.equal((await setRole('eric', 'yt', 'eric', 'reader')).status, 200)
-      await w.callWeb(String(web.eric), 'DELETE', `/v1/brains/yt/members/${id('eric')}`)
     })
   })
 
