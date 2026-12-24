@@ -12,12 +12,23 @@ What is said deep in a long text is found.
   first 8 000 characters: what came later was not found by its meaning. Now it is cut where its headings or its paragraphs end,
   and each piece has its own. The text still takes one place among the results.
 - **What a result shows is the part that matches**, also far into a long page, by words too. Before, past the first 8 000
-  characters it showed how the page begins.
+  characters it showed how the page begins. Of a quoted phrase, the part that has it.
 - After the update the long texts there are get prepared again in the background, and their text is sent again to the provider you
   accepted, now whole. Meanwhile they are found as before. Nothing is sent if search by meaning is off.
+- What the provider refuses of a long text no longer keeps the rest of it out, and a text somebody keeps changing no longer
+  keeps the others waiting to be prepared.
 - A start context of the largest size is always whole. With many page titles full of quotes, what an agent's tool gave could be
   cut; and asking for more room could give less.
 - After a password or a key taken out of a text, the next word is no longer lost from a search by meaning.
+
+## v0.14.1
+
+- **The graph of a very large wiki is drawn again.** With more than 2 000 groups (a wiki of laws, with one group a law) it said
+  "too big" and drew nothing, and no filter helped. Now it draws the largest groups, says of how many, and the filters look in
+  all of them. Where the pages have nothing deeper to split them by, it draws the 500 with most links.
+- With many groups their boxes are smaller, so they do not cover each other, and every name that fits is written.
+- Under a filter, a group keeps its title.
+- API: `GET /v1/brains/{slug}/wiki/graph` answers `left`, how many groups or pages were left out (0 when it is whole).
 
 ## v0.14.0
 

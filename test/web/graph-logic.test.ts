@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 import { ROLE } from '../../web/src/graph/layout.ts'
 import {
   type Answer,
+  boxScale,
   fit,
   fitPad,
   focusView,
@@ -22,6 +23,7 @@ import {
   modelOf,
   NO_FILTERS,
   neighbourhood,
+  placeOf,
   RINGS,
   radial,
   roles,
@@ -44,6 +46,7 @@ const pages: Answer = {
   mode: 'pages',
   prefix: null,
   total: 4,
+  left: 0,
   nodes: [
     ['a/one', 'One', 'topic', 'current', ['q4']],
     ['a/two', 'Two', 'decision', 'superseded', []],
@@ -61,6 +64,7 @@ const groups: Answer = {
   mode: 'groups',
   prefix: null,
   total: 30,
+  left: 0,
   groups: [
     { prefix: 'a', count: 20, types: { topic: 15, decision: 5 } },
     { prefix: 'b', count: 10, types: { topic: 10 } },
@@ -72,6 +76,7 @@ const oneGroup: Answer = {
   mode: 'pages',
   prefix: 'a',
   total: 2,
+  left: 0,
   nodes: [
     ['a/one', 'One', 'topic', 'current', []],
     ['a/two', 'Two', 'topic', 'current', []],
@@ -121,6 +126,7 @@ describe('the graph model', () => {
       mode: 'groups',
       prefix: 'a',
       total: 5,
+      left: 0,
       nodes: [['a', 'A', 'overview', 'current', []]],
       across: [[0, 'a/x', 2]],
       groups: [
@@ -480,6 +486,7 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
     mode: 'groups',
     prefix: null,
     total: 9000,
+    left: 0,
     groups: [
       ...Array.from({ length: 300 }, (_, i) => ({
         prefix: `law-${i}`,
@@ -504,6 +511,44 @@ describe('a graph of hundreds of groups (spec web-decidir-brain-factory, B8)', (
   it('a graph with few groups, or of pages, is left as it is', () => {
     assert.equal(largestOf(groups), groups)
     assert.equal(largestOf(pages), pages)
+  })
+  it('the words find a title whatever its accents, as the server does', () => {
+    const m = modelOf({
+      ...pages,
+      nodes: [['a/x', 'Código d’inversió', 'topic', 'current', []]],
+      edges: [],
+      total: 1,
+    })
+    for (const q of ['codigo', 'CÓDIGO', "d'inversio"])
+      assert.deepEqual([...visibility(m, { ...NO_FILTERS, q }).nodes], [1], q)
+    assert.deepEqual([...visibility(m, { ...NO_FILTERS, q: 'other' }).nodes], [0])
+  })
+  it('the more groups drawn, the smaller their boxes; few keep their size, and beside pages they are small', () => {
+    const of = (n: number, byGroups = true) => boxScale({ group: new Uint8Array(n).fill(1), byGroups })
+    assert.deepEqual([of(0), of(5), of(20), of(5, false)], [1, 1, 1, 0.6])
+    assert.ok(of(61) < 0.6 && of(61) > of(200))
+    assert.equal(of(2000), 0.4)
+  })
+  it('a page that is not drawn is looked for where it is: its group, its group left out, the gathered pages', () => {
+    const at = (a: Partial<Answer>, address: string) =>
+      placeOf(modelOf({ ...many, groupEdges: [], ...a }), address)
+    assert.deepEqual(at({}, 'law-7/art-1'), { group: 'law-7', loose: false })
+    assert.deepEqual(at({}, 'readme'), { group: '', loose: true })
+    // One of the laws left out: never the gathered pages, though there are some.
+    assert.deepEqual(at({ left: 9 }, 'law-900/art-1/a'), { group: 'law-900', loose: false })
+    assert.deepEqual(at({ left: 9 }, 'law-900'), { group: 'law-900', loose: false })
+    const inBig = {
+      prefix: 'big',
+      left: 9,
+      groups: [{ prefix: 'big', count: 61, types: {}, loose: true as const }],
+    }
+    assert.deepEqual(at(inBig, 'big/x/y/z'), { group: 'big/x', loose: false })
+    assert.deepEqual(at(inBig, 'big'), { group: 'big', loose: true }, 'the page the group is named after')
+    // Pages with nothing deeper, sent in part: the page alone; and one that is drawn is here.
+    const flat = { mode: 'pages' as const, groups: [], nodes: pages.nodes, left: 5 }
+    assert.deepEqual(at(flat, 'another'), { group: 'another', loose: false })
+    assert.equal(at(flat, pages.nodes[0]?.[0] as string), null)
+    assert.equal(at({ ...flat, left: 0 }, 'another'), null)
   })
   it('a group goes by the title of its page, or by the last part of its address', () => {
     assert.equal(groupTitle({ prefix: 'law/boe-a-1978', title: 'The constitution' }), 'The constitution')
