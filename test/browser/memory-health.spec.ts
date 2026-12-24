@@ -35,16 +35,17 @@ test('a curator finds Memory use beside the health of the wiki and reads the key
   )
 })
 
-test('the overview shows a Memory use card to a curator', async ({ page, context, baseURL }) => {
+test('the overview says to a curator how much of the memory got used, beside its use', async ({
+  page,
+  context,
+  baseURL,
+}) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
-  const card = page.getByRole('region', { name: 'Memory use' })
-  await expect(card.getByText('36% of what agents were shown got used')).toBeVisible()
-  await expect(card.getByText('1 item misled agents')).toBeVisible()
-  await expect(card.getByRole('link', { name: 'Open Memory use' })).toHaveAttribute(
-    'href',
-    '/b/growth/memory',
-  )
+  const main = page.getByRole('main')
+  await expect(main.getByText('36% of what agents were shown got used')).toBeVisible()
+  await expect(main.getByText('1 item misled agents')).toBeVisible()
+  await expect(main.getByRole('link', { name: 'Memory use' })).toHaveAttribute('href', '/b/growth/memory')
 })
 
 test('what misled: who marked it, and links that open the correction, the editor and the forget dialog with the note', async ({
