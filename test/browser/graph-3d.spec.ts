@@ -591,3 +591,323 @@ test('in Spanish too', async ({ page, context, baseURL }) => {
     page.getByText('Se dibujan los 10 grupos más grandes de 2.352. Quedan fuera: 2.342.'),
   ).toBeVisible()
 })
+
+// What is painted, read from the pixels: a picture that says it drew something may have drawn it with no ink.
+type Spot = { x: number; y: number; r: number }
+// How much of a line there is along the best arc from one node to another: the quarter of its middle that differs least
+// from the ground at both its sides, from 0 to 255.
+const inkBetween = (page: Page, shot: Buffer, pairs: [Spot, Spot][]) =>
+  page.evaluate(
+    async ({ src, pairs }) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${src}`
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = img.width
+      c.height = img.height
+      const ctx = c.getContext('2d') as CanvasRenderingContext2D
+      ctx.drawImage(img, 0, 0)
+      const { data } = ctx.getImageData(0, 0, c.width, c.height)
+      const at = (x: number, y: number) => 4 * (Math.round(y) * c.width + Math.round(x))
+      const differ = (i: number, j: number) =>
+        Math.max(...[0, 1, 2].map((k) => Math.abs((data[i + k] as number) - (data[j + k] as number))))
+      return pairs.map(([a, b]) => {
+        const [dx, dy] = [b.x - a.x, b.y - a.y]
+        const l = Math.hypot(dx, dy)
+        const [nx, ny] = [-dy / l, dx / l]
+        let best = 0
+        for (let bend = -0.22 * l; bend <= 0.22 * l; bend += 1)
+          for (const along of [-0.2, -0.1, 0, 0.1, 0.2]) {
+            const cx = (a.x + b.x) / 2 + nx * bend + dx * along
+            const cy = (a.y + b.y) / 2 + ny * bend + dy * along
+            const ink: number[] = []
+            for (let t = 0.3; t <= 0.7; t += 0.02) {
+              const u = 1 - t
+              const x = u * u * a.x + 2 * u * t * cx + t * t * b.x
+              const y = u * u * a.y + 2 * u * t * cy + t * t * b.y
+              ink.push(
+                Math.min(
+                  differ(at(x, y), at(x + 5 * nx, y + 5 * ny)),
+                  differ(at(x, y), at(x - 5 * nx, y - 5 * ny)),
+                ),
+              )
+            }
+            ink.sort((p, q) => p - q)
+            best = Math.max(best, ink[Math.floor(ink.length / 4)] as number)
+          }
+        return best
+      })
+    },
+    { src: shot.toString('base64'), pairs },
+  )
+
+for (const mode of ['dark', 'light', 'contrast'] as const)
+  test(`at rest the links are seen: there is a line between two nodes that are linked, and none between two that are not, in ${mode}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.goto(`${GRAPH}?n=100`)
+    await settled(page)
+    await upToDate(page)
+    const all = await items(page)
+    // Pairs in front, far enough apart, with nothing over the middle of the way.
+    const clear = (a: Item, b: Item) => {
+      const l = Math.hypot(b.x - a.x, b.y - a.y)
+      if (!a.shown || !b.shown || l < 60 || l > 420 || a.near3d + b.near3d < 0.9) return false
+      return all.every((o) => {
+        if (o === a || o === b || !o.shown) return true
+        const t = ((o.x - a.x) * (b.x - a.x) + (o.y - a.y) * (b.y - a.y)) / (l * l)
+        const off = Math.abs((o.x - a.x) * (b.y - a.y) - (o.y - a.y) * (b.x - a.x)) / l
+        return t < 0.2 || t > 0.8 || off > o.r + 0.11 * l + 3
+      })
+    }
+    const pairs = { linked: [] as [Item, Item][], apart: [] as [Item, Item][] }
+    for (const [i, a] of all.entries())
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j] as Item
+        if (clear(a, b)) (a.near.includes(j) ? pairs.linked : pairs.apart).push([a, b])
+      }
+    const shot = await canvasOf(page).screenshot()
+    const [linked, apart] = [
+      await inkBetween(page, shot, pairs.linked),
+      await inkBetween(page, shot, pairs.apart),
+    ]
+    expect(linked.length).toBeGreaterThan(10)
+    const seen = linked.filter((v) => v >= 20).length
+    expect(seen / linked.length, linked.join(' ')).toBeGreaterThanOrEqual(0.8)
+    // Where nothing links them there is as a rule no line (another link may pass there).
+    const middle = apart.sort((a, b) => a - b)[Math.floor(apart.length / 2)] as number
+    expect(middle, apart.join(' ')).toBeLessThan(10)
+  })
+
+test.describe('what moves is seen', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  test('the lights on the links of the node picked are seen moving, on those links and nowhere else', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+    // Without the turn, the lights are all that moves once the camera is there.
+    await page.addInitScript(() => localStorage.setItem('rscb.graphSpin', 'off'))
+    await page.goto(`${GRAPH}?inspect=p%3Apricing%2Fpersona`)
+    await settled(page)
+    await expect(canvasOf(page)).toHaveAttribute('data-moving', 'false')
+    await expect.poll(async () => Number(await canvasOf(page).getAttribute('data-pulses'))).toBeGreaterThan(0)
+    // The names have come in.
+    await page.waitForTimeout(1500)
+    const all = await items(page)
+    const it = all.find((x) => x.key === 'p:pricing/persona') as Item
+    const ways = it.near.map((j) => all[j] as Item).filter((x) => x.shown)
+    const shots: string[] = []
+    for (let k = 0; k < 4; k++) {
+      shots.push((await canvasOf(page).screenshot()).toString('base64'))
+      await page.waitForTimeout(350)
+    }
+    const moved = await page.evaluate(
+      async ({ shots, it, ways }) => {
+        const pictures = await Promise.all(
+          shots.map(async (src) => {
+            const img = new Image()
+            img.src = `data:image/png;base64,${src}`
+            await img.decode()
+            const c = document.createElement('canvas')
+            c.width = img.width
+            c.height = img.height
+            const ctx = c.getContext('2d') as CanvasRenderingContext2D
+            ctx.drawImage(img, 0, 0)
+            return ctx.getImageData(0, 0, c.width, c.height)
+          }),
+        )
+        const [first, ...rest] = pictures as [ImageData, ...ImageData[]]
+        let on = 0
+        let off = 0
+        for (const p of rest)
+          for (let k = 0; k < first.data.length; k += 4) {
+            const d = Math.max(
+              ...[0, 1, 2].map((c) => Math.abs((p.data[k + c] as number) - (first.data[k + c] as number))),
+            )
+            if (d < 40) continue
+            const [x, y] = [(k / 4) % first.width, Math.floor(k / 4 / first.width)]
+            const near = ways.some((w) => {
+              const [dx, dy] = [w.x - it.x, w.y - it.y]
+              const l = Math.hypot(dx, dy)
+              const t = ((x - it.x) * dx + (y - it.y) * dy) / (l * l)
+              return t > -0.1 && t < 1.1 && Math.abs((x - it.x) * dy - (y - it.y) * dx) / l < 0.13 * l + 6
+            })
+            if (near) on++
+            else off++
+          }
+        return { on, off }
+      },
+      { shots, it, ways },
+    )
+    expect(moved.on, JSON.stringify(moved)).toBeGreaterThan(30)
+    expect(moved.off, JSON.stringify(moved)).toBe(0)
+  })
+
+  test('the wheel while the camera flies to many more nodes loses none of them', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'laws' })
+    await page.addInitScript(() => localStorage.setItem('rscb.graphSpin', 'off'))
+    await page.goto(`${GRAPH}?n=10`)
+    await settled(page)
+    const b = await boxOf(page)
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height - 40)
+    const number = page.getByRole('spinbutton', { name: 'Groups drawn' })
+    await number.fill('1000')
+    // The wheel turns in the very picture in which the thousand begin to open.
+    await canvasOf(page).evaluate((c) => {
+      const w = window as unknown as { __graph: { items(): Item[] }; __wheeled?: boolean }
+      const r = c.getBoundingClientRect()
+      const look = () => {
+        const open = (c as HTMLElement).dataset.moving === 'true'
+        if (!open || w.__graph.items().filter((x) => x.shown && x.r > 0).length < 100)
+          return requestAnimationFrame(look)
+        w.__wheeled = true
+        c.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: 30,
+            clientX: r.x + r.width / 2,
+            clientY: r.y + r.height / 2,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      }
+      requestAnimationFrame(look)
+    })
+    await number.press('Enter')
+    await expect(page).toHaveURL(/[?&]n=1000(&|$)/)
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __wheeled?: boolean }).__wheeled))
+      .toBe(true)
+    await expect(canvasOf(page)).toHaveAttribute('data-moving', 'false', { timeout: 15_000 })
+    const shown = (await items(page)).filter((x) => x.shown)
+    expect(shown.length).toBe(1000)
+    expect(shown.filter((x) => !(x.r > 0)).length, 'nodes with no place in the picture').toBe(0)
+  })
+})
+
+test('3D and Flat keep the keyboard on the button pressed', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+  await page.goto(GRAPH)
+  await settled(page)
+  const flat = page.getByRole('button', { name: 'Flat', exact: true })
+  const deep = page.getByRole('button', { name: '3D', exact: true })
+  await flat.focus()
+  await page.keyboard.press('Enter')
+  await expect(flat).toHaveAttribute('aria-pressed', 'true')
+  await expect(flat).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(deep).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(deep).toHaveAttribute('aria-pressed', 'true')
+  await settled(page)
+  await expect(deep).toBeFocused()
+  await flat.click()
+  await settled(page)
+  await expect(flat).toBeFocused()
+})
+
+for (const mode of ['light', 'dark'] as const)
+  test(`the dot of the small communities has the colour of their nodes, in the cloud and flat, in ${mode}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.goto(GRAPH)
+    await settled(page)
+    const dots = () =>
+      page.evaluate(() => {
+        const colour = (el: Element) => getComputedStyle(el).backgroundColor
+        const token = (name: string) => {
+          const el = document.body.appendChild(document.createElement('i'))
+          el.style.backgroundColor = `var(${name})`
+          const c = colour(el)
+          el.remove()
+          return c
+        }
+        const all = [...document.querySelectorAll('.com-dot-other, .com-dot-lone')]
+        return {
+          dots: all.map((el) => [el.classList.contains('com-dot-lone') ? 'lone' : 'other', colour(el)]),
+          quiet: token('--graph-quiet'),
+          other: token('--graph-node'),
+          lone: token('--graph-lone'),
+        }
+      })
+    const d = await dots()
+    expect(d.dots.length).toBeGreaterThan(0)
+    for (const [, c] of d.dots) expect(c).toBe(d.quiet)
+    await page.getByRole('button', { name: 'Flat', exact: true }).click()
+    await settled(page)
+    const f = await dots()
+    for (const [what, c] of f.dots) expect(c).toBe(what === 'lone' ? f.lone : f.other)
+  })
+
+test('C3: a number of the address that is not the one drawn: the nearest is drawn, and writing that one settles it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'laws' })
+  const said = page.getByText('Choose from 10 to 1,000. The nearest is drawn.')
+  const number = page.getByRole('spinbutton', { name: 'Groups drawn' })
+  for (const [raw, n] of [
+    ['-5', '10'],
+    ['12.5', '13'],
+    ['9999999999', '1000'],
+  ] as const) {
+    await page.goto(`${GRAPH}?n=${raw}`)
+    await settled(page)
+    await expect(number).toHaveValue(n)
+    await expect(said).toBeVisible()
+  }
+  await page.goto(`${GRAPH}?n=5000`)
+  await settled(page)
+  await expect(said).toBeVisible()
+  await number.fill('1000')
+  await number.press('Enter')
+  await expect(page).toHaveURL(/[?&]n=1000(&|$)/)
+  await expect(said).toHaveCount(0)
+  // Out of range again from there: the address takes the nearest, and it is said.
+  await page.goto(`${GRAPH}?n=5000`)
+  await settled(page)
+  await number.fill('2000')
+  await number.press('Enter')
+  await expect(page).toHaveURL(/[?&]n=1000(&|$)/)
+  await expect(said).toBeVisible()
+})
+
+test('a picture the browser has thrown away is painted again (painted by the page)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+  await page.addInitScript(() => {
+    delete (HTMLCanvasElement.prototype as { transferControlToOffscreen?: unknown })
+      .transferControlToOffscreen
+  })
+  await page.goto(GRAPH)
+  await settled(page)
+  await upToDate(page)
+  const whole = await canvasOf(page).screenshot()
+  // As the browser leaves it when it gives the canvas back: blank, and it says so.
+  await canvasOf(page).evaluate((c) => {
+    const canvas = c as HTMLCanvasElement
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    canvas.dispatchEvent(new Event('contextrestored'))
+  })
+  await expect.poll(async () => (await canvasOf(page).screenshot()).equals(whole)).toBe(true)
+})

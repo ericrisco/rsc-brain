@@ -5358,8 +5358,8 @@ input[type="file"]:focus-visible {
 }
 
 /* In the cloud the small communities and the pages without links share one quiet colour. */
-.graph-box.deep .com-dot,
-.graph-box.deep .com-dot-lone {
+.graph-screen.deep .com-dot,
+.graph-screen.deep .com-dot-lone {
   background: var(--graph-quiet);
 }
 

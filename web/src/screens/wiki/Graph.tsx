@@ -219,6 +219,11 @@ function GraphScreen({ slug }: { slug: string }) {
   const [landed] = useState(() => landing(document, '#graph-focus, #graph-place'))
   useEffect(() => () => landed.dispose(), [])
   const want = landed.want
+  // 3D or flat is another canvas, with tools of its own: the keyboard stays on the button pressed.
+  const setDepth = (d: '3d' | 'flat') => {
+    want('.graph-depth [aria-pressed="true"]')
+    setGraphDepth(d)
+  }
   // Where to go back to when focus is left: the row button that set it, or the page on the canvas.
   const focusFrom = useRef<{ address: string; row: boolean } | null>(null)
   const [startKey, setStartKey] = useState<string | null>(null)
@@ -821,6 +826,7 @@ function GraphScreen({ slug }: { slug: string }) {
       <GraphCanvas
         key={graphDepth.value}
         deep={graphDepth.value === '3d'}
+        onDepth={setDepth}
         model={model}
         communities={communities}
         nodes={drawn.nodes}
@@ -858,7 +864,7 @@ function GraphScreen({ slug }: { slug: string }) {
       </>
     )
   return (
-    <div class="graph-screen">
+    <div class={`graph-screen${graphDepth.value === '3d' ? ' deep' : ''}`}>
       {head}
       {layout}
     </div>
@@ -962,7 +968,7 @@ function namesOf(model: Model, deep: boolean): { labelOf: Uint32Array; labelText
     labelOf: Uint32Array.from(top),
     labelText: top.map((i) => {
       const it = model.items[i] as Item
-      // The cloud writes a name on two lines, and cuts it itself.
+      // The cloud writes a name on one line, and cuts it itself.
       if (deep)
         return it.kind === 'page' ? it.title : it.loose ? T.graph.otherPages(it.prefix) : groupTitle(it)
       return shortName(
@@ -974,6 +980,7 @@ function namesOf(model: Model, deep: boolean): { labelOf: Uint32Array; labelText
 
 function GraphCanvas({
   deep,
+  onDepth,
   model,
   communities,
   nodes,
@@ -993,6 +1000,7 @@ function GraphCanvas({
 }: {
   // In three dimensions (cloud.ts), or flat (render.ts). Never changes in the life of a canvas.
   deep: boolean
+  onDepth: (d: '3d' | 'flat') => void
   model: Model
   communities: Communities
   // What is drawn: the filters' and the communities shown.
@@ -1394,7 +1402,13 @@ function GraphCanvas({
       const ctx = c.getContext('2d')
       const sheet = (w: number, h: number) =>
         Object.assign(document.createElement('canvas'), { width: w, height: h })
-      if (ctx) local.current = { renderer: new Renderer(), cloud: new Cloud(sheet), ctx }
+      if (ctx) {
+        const l = { renderer: new Renderer(), cloud: new Cloud(sheet), ctx }
+        local.current = l
+        // As in the worker: what the browser threw away is painted again.
+        l.cloud.onLost = () => paintHere()
+        c.addEventListener('contextrestored', () => (deep ? l.cloud.forget() : paintHere()))
+      }
     }
     motion()
     return () => {
@@ -2108,7 +2122,7 @@ function GraphCanvas({
                   type="button"
                   class="button quiet"
                   aria-pressed={graphDepth.value === d ? 'true' : 'false'}
-                  onClick={() => setGraphDepth(d)}
+                  onClick={() => onDepth(d)}
                 >
                   {d === '3d' ? g.depth3d : g.depthFlat}
                 </button>
