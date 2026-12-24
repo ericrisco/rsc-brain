@@ -59,11 +59,12 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
   })
   after(async () => w?.close())
 
-  const timed = async (p: string) => {
+  const timed = async (p: string, first: () => Promise<unknown> = async () => {}) => {
     // The best of three: the machine of the tests runs other things too.
     let best = Number.POSITIVE_INFINITY
     let r = await w.call(key, 'GET', p)
     for (let i = 0; i < 3; i += 1) {
+      await first()
       const from = performance.now()
       r = await w.call(key, 'GET', p)
       best = Math.min(best, performance.now() - from)
@@ -90,9 +91,20 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
 
   it('and the overview and the start of a session, which look at it too', async (t) => {
     for (const p of ['/v1/brains/laws/overview', '/v1/brains/laws/context']) {
-      const r = await timed(p)
+      // Offered to every one of them: the look is what takes time.
+      const r = await timed(p, () => w.db.query('UPDATE wiki_cleanup SET offered_at = NULL'))
       t.diagnostic(`${p}: ${Math.round(r.ms)} ms`)
       assert.ok(r.ms < 2 * LIMIT_MS, `${p}: ${r.ms} ms`)
+      if (p.endsWith('/context')) assert.ok(r.body.cleanup)
     }
+    // An agent left it all for a person: the same is looked for again, and only something new is asked about.
+    const done = await w.call(key, 'POST', `${path}/done`, { note: 'Laws.' })
+    assert.ok((done.body.left as number) > 3000, done.text)
+    const r = await timed('/v1/brains/laws/context', () =>
+      w.db.query('UPDATE wiki_cleanup SET offered_at = NULL'),
+    )
+    t.diagnostic(`context, all of it left: ${Math.round(r.ms)} ms`)
+    assert.equal(r.body.cleanup, undefined)
+    assert.ok(r.ms < 2 * LIMIT_MS, `${r.ms} ms`)
   })
 })

@@ -8,9 +8,9 @@ import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
-import { CLEANUP_LIST_MAX } from '../domain/wiki/health.ts'
+import { CLEANUP_LIST_MAX, DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
-import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
+import { DATA_NOTE, HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
@@ -572,8 +572,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_health',
     title: 'Wiki health',
-    description:
-      'What needs care in the wiki, and what to do about it. "todo" goes in order of importance: each kind of problem with how many there are, how to fix it, with which tool, and whether it is safe without asking. The lists have the first 20 of each kind; "counts" says how many there are and "left" how many come after. "waits": true is for a person. "marked" is what somebody said is fine as it is.',
+    description: `What needs care in the wiki, and what to do about it. "todo" goes in order of importance: each kind of problem with how many there are, how to fix it, with which tool, and whether it is safe without asking. The lists have the first 20 of each kind; "counts" says how many there are and "left" how many come after. "waits": true is for a person. "marked" is what somebody said is fine as it is. ${DATA_NOTE}`,
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
@@ -593,7 +592,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_health_ok',
     title: 'Fine as it is',
     description:
-      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A contradiction with what a person said is refused (waits_for_person).',
+      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -624,6 +623,28 @@ export const TOOLS: Tool[] = [
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/ok`,
       body: { ok: true, ...pick(a, ['kind', 'items', 'ok', 'reason']) },
+    }),
+  },
+  // What an agent leaves for a person is not asked again until there is something new.
+  {
+    name: 'brain_health_done',
+    title: 'The rest is for a person',
+    description:
+      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new. Not after a batch: a change with "maintenance": true already counts for the day.',
+    inputSchema: obj(
+      {
+        brain: BRAIN,
+        session: SESSION,
+        note: str('What you leave and why, for the person who will read it.', { maxLength: DONE_NOTE_MAX }),
+      },
+      ['note'],
+    ),
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => ({
+      method: 'POST',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/done`,
+      body: pick(a, ['note']),
     }),
   },
   {

@@ -111,6 +111,12 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'brain_id kind page_id other_page to_address entry_id',
   ),
   t(
+    'wiki_health_ended',
+    `id brain_id kind page_id other_page to_address entry_id reason marked_by marked_at key_name why ended_by
+     ended_key ended_at`,
+  ),
+  t('wiki_cleanup', 'brain_id offered_at looked_at looked_by key_name may_mark note left_keys', 'brain_id'),
+  t(
     'invitations',
     `id email token_hash grants is_admin can_create_brains invited_by created_at expires_at used_at revoked_at
      account_id resent_at admin_by create_by left_out link_by`,

@@ -5,7 +5,7 @@ import { limitOf } from '../../domain/listing.ts'
 import { originOf, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
 import { GRAPH_MOST, wikiGraph } from '../../domain/wiki/graph.ts'
-import { HEALTH_LIMIT_MAX, wikiHealth } from '../../domain/wiki/health.ts'
+import { cleanupDone, HEALTH_LIMIT_MAX, wikiHealth } from '../../domain/wiki/health.ts'
 import { setFine } from '../../domain/wiki/health-ok.ts'
 import { HEALTH_KINDS } from '../../domain/wiki/health-todo.ts'
 import {
@@ -228,6 +228,10 @@ export const wikiRoutes: Route[] = [
       }),
     }
   }),
+  // An agent looked and left the rest for a person.
+  route('POST /v1/brains/:slug/wiki/health/done', async (r) => ({
+    body: await cleanupDone(ctxOf(r), r.params.slug as string, str(obj(r.body), 'note', { max: 4000 }) ?? ''),
+  })),
   route('GET /v1/brains/:slug/wiki/guide', async (r) => ({
     body: await getGuide(ctxOf(r), r.params.slug as string),
   })),

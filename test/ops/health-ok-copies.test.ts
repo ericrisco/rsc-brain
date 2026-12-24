@@ -67,7 +67,25 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
       })
       assert.equal(r.body.changed, count, r.text)
     }
+    // One taken off, which leaves its trace, and what an agent left for a person.
+    const items = [{ address: 'alone' }]
+    const path = '/v1/brains/out/wiki/health'
+    for (const body of [
+      { kind: 'orphans', ok: false, items },
+      { kind: 'orphans', ok: true, items, reason: 'Fine, says Quimeta (orphans).' },
+    ])
+      assert.equal((await w.callWeb(web, 'POST', `${path}/ok`, body)).body.changed, 1)
+    assert.equal((await w.call(key, 'POST', `${path}/done`, { note: 'Ask Quimeta.' })).status, 200)
   })
+  const ended = async (slug: string) =>
+    (
+      await w.db.query(
+        `SELECT t.kind, p.address, t.reason, t.why, t.marked_at, t.ended_at, a.name AS by, b.name AS ended_by
+           FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id JOIN brains x ON x.id = t.brain_id
+           JOIN accounts a ON a.id = t.marked_by LEFT JOIN accounts b ON b.id = t.ended_by WHERE x.slug = $1`,
+        [slug],
+      )
+    ).map((r) => ({ ...r }))
   after(async () => w.close())
 
   it('the faithful export takes them, and an import under new ids has them all, with their dates', async () => {
@@ -88,6 +106,8 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     const now = await health('in')
     assert.deepEqual(said(now), said(was))
     assert.deepEqual(now.counts, was.counts)
+    assert.equal((await ended('out')).length, 1)
+    assert.deepEqual(await ended('in'), await ended('out'))
     assert.equal(
       Object.values(now.counts).reduce((x, y) => x + y, 0),
       0,
@@ -107,7 +127,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
           keepKeys: false,
           clock: w.clock,
         })
-        for (const table of ['wiki_health_ok', 'wiki_debates']) {
+        for (const table of ['wiki_health_ok', 'wiki_debates', 'wiki_health_ended', 'wiki_cleanup']) {
           const rows = (db: typeof w.db) =>
             db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
           assert.ok((await rows(w.db)).length)
@@ -134,5 +154,8 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     const items = (await health('out')).marked.items
     assert.ok(items.length >= 9)
     for (const m of items) assert.match(m.reason, /^Fine, says \[purged\] \(/)
+    assert.match(String((await ended('out'))[0]?.reason), /^Fine, says \[purged\] \(/)
+    const left = await w.db.one('SELECT note FROM wiki_cleanup WHERE looked_at IS NOT NULL')
+    assert.equal(left?.note, 'Ask [purged].')
   })
 })

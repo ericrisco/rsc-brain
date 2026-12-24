@@ -173,6 +173,7 @@ export const V1 = [
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
   'POST /v1/wiki/changes/{id}/undo',
+  'POST /v1/brains/{slug}/wiki/health/done',
   'POST /v1/brains/{slug}/wiki/health/ok',
   'PUT /v1/brains/{slug}/wiki/debates',
   'PUT /v1/brains/{slug}/wiki/settings',

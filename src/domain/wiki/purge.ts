@@ -124,6 +124,22 @@ const TARGETS: Target[] = [
     json: [],
   },
   {
+    table: 'wiki_health_ended',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_cleanup',
+    scope: 'brain_id = $1',
+    key: ['brain_id'],
+    text: { note: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
     table: 'wiki_debates',
     scope: 'brain_id = $1',
     key: ['page_a', 'page_b'],

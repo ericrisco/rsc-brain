@@ -105,6 +105,13 @@ export const KINDS: readonly Kind[] = [
     people: ['marked_by'],
   },
   {
+    name: 'wiki_health_ended',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, why, ended_by,
+                 ended_key, ended_at
+            FROM wiki_health_ended WHERE brain_id = $1 AND ${kept('entry_id')} ORDER BY ended_at, id`,
+    people: ['marked_by', 'ended_by'],
+  },
+  {
     name: 'proposals',
     sql: `SELECT id, title, reason, author_id, agent, status, supersedes_id, superseded_by, collected, comment,
                  decided_by, decided_at, last_error, created_at, purged_by, purged_at, purged_reason

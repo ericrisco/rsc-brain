@@ -5,19 +5,33 @@
 // And the daily cleanup (spec v0.6 «Limpieza diaria», replacing the nudge every so many approvals): when no
 // maintenance pass was approved or written in the last 24 hours, none waits for approval and the health has
 // problems an agent may fix, a cleanup is suggested — to an agent at the start of its session, and on the health screen.
+import { createHash } from 'node:crypto'
 import { atLeast, can, type Role } from '../../auth/can.ts'
 import { actorOf } from '../../auth/principal.ts'
 import { invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Brain, type Ctx, inBrain } from '../context.ts'
-import { type Counts, HEALTH_KINDS, type HealthKind, TODO_NOTE, type Todo, todoOf } from './health-todo.ts'
+import { redact } from '../../privacy/redact.ts'
+import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
+import { purgedMeanwhile } from '../evidence.ts'
+import { sqlLiteral, vigentEntry } from '../lapse.ts'
+import {
+  type Counts,
+  DATA_NOTE,
+  HEALTH_KINDS,
+  type HealthKind,
+  TODO_NOTE,
+  type Todo,
+  todoOf,
+} from './health-todo.ts'
 import { shareWords, titleWords } from './model.ts'
 import { settingsOf, type WikiSettings } from './pages.ts'
-import { hasPermission } from './writers.ts'
+import { inTurn } from './turn.ts'
+import { hasPermission, keyName } from './writers.ts'
 
 // `area`: the title of the page the address hangs from (the law an article is of); null when there is none.
 type Ref = { address: string; title: string; area: string | null }
-// Only when true, and only for who may change the wiki: it is for a person (a protected page, or a change to it waits).
+// Only when true, and only for who may change the wiki: it is for a person (a page a person protected or corrected, or a
+// change to it waits).
 type Waits = { waits?: true }
 type Pair = {
   a: string
@@ -45,6 +59,9 @@ export type Mark = {
 }
 
 export type Marked = { count: number; counts: Counts; items: Mark[] }
+
+// An agent that went through it all and left the rest for a person.
+export type Looked = { at: string; by: string; keyName: string | null; note: string; left: number }
 
 export type LastCleanup = {
   at: string
@@ -87,6 +104,8 @@ export type Health = {
     lastAt: string | null
     last: LastCleanup | null
     pending: boolean
+    // For who writes in the brain; null when nobody has said so.
+    looked?: Looked | null
     approvalsSince: number
     every: number
   }
@@ -155,15 +174,22 @@ export const ORPHAN = `NOT EXISTS (SELECT 1 FROM page_links l WHERE l.from_page 
 export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.created_at > p.updated_at
         AND (e.topic = p.address OR e.content ~ ('(^|[^a-z0-9/-])' || p.address || '($|[^a-z0-9/-])'))`
 
-// The pages a change that waits for a person is about.
-const HELD = `held AS MATERIALIZED (
+// The pages a change that waits for a person is about, and those a person corrected (as proposals.ts factsOf sees them: a
+// change to one waits too).
+const aside = (now: Date) => `held AS MATERIALIZED (
   SELECT DISTINCT a.page_id FROM proposals pr
     JOIN proposal_ops o ON o.proposal_id = pr.id AND o.status = 'pending'
     CROSS JOIN LATERAL (VALUES (o.op ->> 'address'), (o.op ->> 'to'), (o.op ->> 'from')) x(address)
     JOIN page_addresses a ON a.brain_id = pr.brain_id AND a.address = x.address
-   WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied'))`
+   WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied')),
+  corrected AS MATERIALIZED (
+  SELECT a.page_id FROM entries e CROSS JOIN LATERAL unnest(e.refs) r(ref)
+    JOIN page_addresses a ON a.brain_id = $1 AND a.address = substr(r.ref, 6)
+   WHERE e.brain_id = $1 AND e.type = 'correction' AND r.ref LIKE 'page:%' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)}
+  UNION SELECT s.page_id FROM page_sources s JOIN entries e ON e.id = s.entry_id
+   WHERE e.brain_id = $1 AND e.type = 'correction' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)})`
 const held = (p: string) => `${p}.id IN (SELECT page_id FROM held)`
-const locked = (p: string) => `(${p}.protected OR ${held(p)})`
+const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${p}.id IN (SELECT page_id FROM corrected))`
 
 // The marks of one kind, as columns every list shares (`k`: null when the problem is not marked).
 const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason, m.key_name`
@@ -218,10 +244,10 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
 // Each kind of problem as a query: its rows, marked or not, with the page (address, title), the rest it is about (other,
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
 // What the checks go by in this brain, read once for all of them.
-type Facts = { longChars: number; said: Said[] }
+type Facts = { now: Date; longChars: number; said: Said[] }
 async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
-  return { longChars: s.longChars, said: await writtenAbout(ctx.db, brainId, cutoff) }
+  return { now: ctx.clock(), longChars: s.longChars, said: await writtenAbout(ctx.db, brainId, cutoff) }
 }
 
 type Found = { sql: string; with?: string; params: unknown[]; order: string }
@@ -295,9 +321,9 @@ const SIMILAR_MARKED = `SELECT p.id, p.address, p.title, q.id AS other_id, q.add
 const pairKey = (x: string, y: string) => (x < y ? `${x} ${y}` : `${y} ${x}`)
 
 // `only`: just among these pages, wherever they come in the wiki.
-async function similarTitles(db: Db, brainId: string, only?: string[]): Promise<Row[]> {
+async function similarTitles(db: Db, brainId: string, now: Date, only?: string[]): Promise<Row[]> {
   const titles = await db.query(
-    `WITH ${HELD} SELECT p.id, p.address, p.title, ${locked('p')} AS waits FROM pages p
+    `WITH ${aside(now)} SELECT p.id, p.address, p.title, ${locked('p')} AS waits FROM pages p
       WHERE p.brain_id = $1 AND ${LIVE} AND ($2::text[] IS NULL OR p.id = ANY($2)) ORDER BY p.address LIMIT ${SIMILAR_SCAN}`,
     [brainId, only ?? null],
   )
@@ -332,7 +358,8 @@ async function similarTitles(db: Db, brainId: string, only?: string[]): Promise<
 }
 
 // Every problem of a kind that is not marked, or every one that is, of the whole wiki or of these pages: for marking them.
-export type Case = { id: string; other: string | null; address: string }
+// `n`: how much of it there is, for the kinds that count it.
+export type Case = { id: string; other: string | null; address: string; waits?: boolean; n?: number }
 export async function casesOf(
   ctx: Ctx,
   brainId: string,
@@ -341,15 +368,18 @@ export async function casesOf(
 ): Promise<Case[]> {
   const s = await settingsOf(ctx.db, brainId)
   let rows: Row[]
-  if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, o.pages)
+  if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, ctx.clock(), o.pages)
   else {
-    const at = kind === 'stale' ? await factsFor(ctx, brainId, s) : { longChars: s.longChars, said: [] }
+    const at =
+      kind === 'stale'
+        ? await factsFor(ctx, brainId, s)
+        : { now: ctx.clock(), longChars: s.longChars, said: [] }
     const q: Found =
       kind === 'similarTitles'
         ? { sql: SIMILAR_MARKED, params: [], order: 'address, other' }
         : found[kind](at)
     rows = await ctx.db.query(
-      `WITH ${[HELD, q.with].filter(Boolean).join(', ')} SELECT * FROM (${q.sql}) x
+      `WITH ${[aside(ctx.clock()), q.with].filter(Boolean).join(', ')} SELECT * FROM (${q.sql}) x
         WHERE x.k IS ${o.marked ? 'NOT NULL' : 'NULL'} AND ($${q.params.length + 2}::text[] IS NULL OR x.id = ANY($${q.params.length + 2}))
         ORDER BY ${q.order}`,
       [brainId, ...q.params, o.pages ?? null],
@@ -358,6 +388,8 @@ export async function casesOf(
   return rows.map((r) => ({
     id: String(r.id),
     address: String(r.address),
+    waits: Boolean(r.waits),
+    n: Number(r.n ?? 0),
     other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
   }))
 }
@@ -371,7 +403,7 @@ type Looking = Facts & { person: boolean }
 // asks may change the wiki; what waits then goes last, after what can be fixed now.
 async function problems(db: Db, brainId: string, kind: HealthKind, o: Looking, want: Want): Promise<Slice> {
   if (kind === 'similarTitles') {
-    const all = await similarTitles(db, brainId)
+    const all = await similarTitles(db, brainId, o.now)
     if (o.person) all.sort((x, y) => Number(x.waits) - Number(y.waits))
     return {
       rows: all.slice(want.offset, want.offset + want.limit),
@@ -379,12 +411,13 @@ async function problems(db: Db, brainId: string, kind: HealthKind, o: Looking, w
       waiting: all.filter((r) => r.waits).length,
     }
   }
-  return look(db, brainId, found[kind](o), 'x.k IS NULL', o.person, want)
+  return look(db, brainId, o.now, found[kind](o), 'x.k IS NULL', o.person, want)
 }
 
 async function look(
   db: Db,
   brainId: string,
+  now: Date,
   q: Found,
   only: string,
   person: boolean,
@@ -392,7 +425,7 @@ async function look(
 ): Promise<Slice> {
   // One look: the rows wanted carry the counts of all of them, and so does a row of its own when none is wanted.
   const r = await db.query(
-    `WITH ${[HELD, q.with].filter(Boolean).join(', ')},
+    `WITH ${[aside(now), q.with].filter(Boolean).join(', ')},
           f AS MATERIALIZED (SELECT * FROM (${q.sql}) x WHERE ${only}),
           c AS (SELECT count(*)::int AS total, count(*) FILTER (WHERE waits)::int AS waiting FROM f)
      SELECT c.total, c.waiting, y.* FROM c LEFT JOIN LATERAL (
@@ -407,6 +440,7 @@ async function look(
   }
 }
 
+const AREA_MAX = 160
 // The title of the page each address hangs from: the one at its first part, as the map gathers them.
 async function areasOf(db: Db, brainId: string, rows: Row[]): Promise<(address: unknown) => string | null> {
   const top = (a: unknown) => (String(a ?? '').includes('/') ? String(a).split('/')[0] : undefined)
@@ -421,7 +455,11 @@ async function areasOf(db: Db, brainId: string, rows: Row[]): Promise<(address: 
         ).map((r) => [String(r.address), String(r.title)])
       : [],
   )
-  return (a) => title.get(top(a) ?? '') ?? null
+  // Enough to know it by: the title of a law takes lines.
+  return (a) => {
+    const t = title.get(top(a) ?? '')
+    return t === undefined ? null : t.length > AREA_MAX ? `${t.slice(0, AREA_MAX - 1).trimEnd()}…` : t
+  }
 }
 
 // What is marked as fine and would be a problem otherwise, the last marked first.
@@ -442,7 +480,7 @@ async function marked(db: Db, brainId: string, o: Facts, want: Want): Promise<Ma
     const q: Found =
       kind === 'similarTitles' ? { sql: SIMILAR_MARKED, params: [], order: '' } : found[kind](o)
     const rows = await db.query(
-      `WITH ${[HELD, q.with].filter(Boolean).join(', ')}
+      `WITH ${[aside(o.now), q.with].filter(Boolean).join(', ')}
        SELECT x.*, a.name AS by, count(*) OVER ()::int AS total FROM (${q.sql}) x LEFT JOIN accounts a ON a.id = x.by_id
         WHERE x.k IS NOT NULL ORDER BY x.at DESC, x.address, x.other LIMIT ${want.offset + want.limit}`,
       [brainId, ...q.params],
@@ -522,7 +560,15 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     left[k] = Math.max(0, x.count - w.offset - x.rows.length)
     if (x.waiting > 0) waiting[k] = x.waiting
   }
-  const debates = await look(db, brain.id, found.conflicts(o), 'x.k IS NOT NULL', false, want('conflicts'))
+  const debates = await look(
+    db,
+    brain.id,
+    o.now,
+    found.conflicts(o),
+    'x.k IS NOT NULL',
+    false,
+    want('conflicts'),
+  )
   const cleanup = await cleanups(db, brain.id)
   const waits = (r: Row): Waits => (person && r.waits ? { waits: true } : {})
   const area = await areasOf(db, brain.id, [...Object.values(rows).flat(), ...debates.rows])
@@ -537,7 +583,12 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   })
   const canDo = { ...counts }
   for (const [k, n] of Object.entries(waiting)) canDo[k as HealthKind] -= n
+  const mayMark = person && (await hasPermission(db, brain.id, ctx.who.credential))
+  const due = sum(canDo) > 0 && dueAt(cleanup, ctx.clock())
+  const looked = person ? await lookedAt(db, brain.id) : null
   const h: Health = {
+    // What to do goes first, apart from the words of the wiki.
+    ...(person ? { todoNote: TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
     orphans: rows.orphans.map((r) => ({ ...ref(r), ...waits(r) })),
     broken: rows.broken.map((r) => ({
       from: String(r.address),
@@ -565,30 +616,31 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     counts,
     left,
     longChars: s.longChars,
-    ...(person
-      ? {
-          todo: todoOf(canDo, await hasPermission(db, brain.id, ctx.who.credential)),
-          todoNote: TODO_NOTE,
-          waiting,
-        }
-      : {}),
     ...(atLeast(role, 'contributor') ? { marked: await marked(db, brain.id, o, want('marked')) } : {}),
     maintenance: {
-      suggested: sum(canDo) > 0 && dueAt(cleanup, ctx.clock()),
+      suggested: due && !(await leftAsItIs(ctx, brain.id, mayMark)),
       lastAt: cleanup.lastAt?.toISOString() ?? null,
       last: cleanup.last,
       pending: cleanup.pending,
+      ...(person ? { looked } : {}),
       approvalsSince: s.approvalsSince,
       every: s.maintenanceEvery,
     },
   }
-  return ask.limit === undefined && ask.maxChars !== undefined && JSON.stringify(h).length > ask.maxChars
-    ? firstOf(h, CLEANUP_LIST_MAX)
-    : h
+  return ask.maxChars === undefined ? h : fitted(h, ask.maxChars)
 }
 
-// The same report with the first of each list: when all of them do not fit in an answer.
-function firstOf(h: Health, max: number): Health {
+// The same report with the first of each list: as many as fit in the answer, or none.
+function fitted<H extends Omit<Health, 'maintenance'>>(h: H, maxChars: number): H {
+  let out = h
+  for (const max of [CLEANUP_LIST_MAX, 10, 5, 2, 0]) {
+    if (JSON.stringify(out).length <= maxChars) break
+    out = firstOf(h, max)
+  }
+  return out
+}
+
+function firstOf<H extends Omit<Health, 'maintenance'>>(h: H, max: number): H {
   const out = { ...h, left: { ...h.left } }
   for (const k of HEALTH_KINDS) {
     const list: unknown[] = h[k]
@@ -600,41 +652,146 @@ function firstOf(h: Health, max: number): Health {
   return out
 }
 
+async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
+  const r = await db.one(
+    `SELECT c.looked_at, c.key_name, c.note, cardinality(c.left_keys) AS n, a.name
+       FROM wiki_cleanup c JOIN accounts a ON a.id = c.looked_by WHERE c.brain_id = $1`,
+    [brainId],
+  )
+  return r
+    ? {
+        at: (r.looked_at as Date).toISOString(),
+        by: String(r.name),
+        keyName: r.key_name == null ? null : String(r.key_name),
+        note: String(r.note),
+        left: Number(r.n),
+      }
+    : null
+}
+
+// Every problem an agent can act on now, each as a digest. A stale page the journal says more about is another problem.
+async function canActOn(ctx: Ctx, brainId: string): Promise<string[]> {
+  const out: string[] = []
+  for (const kind of HEALTH_KINDS)
+    for (const x of await casesOf(ctx, brainId, kind, { marked: false }))
+      if (!x.waits) {
+        const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
+        out.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))
+      }
+  return out
+}
+
+// Whether an agent looked and left for a person all there is now. What one that could not mark left is still to be done by
+// one that can.
+async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean): Promise<boolean> {
+  const r = await ctx.db.one<{ may_mark: boolean; left_keys: string[] }>(
+    'SELECT may_mark, left_keys FROM wiki_cleanup WHERE brain_id = $1 AND looked_at IS NOT NULL',
+    [brainId],
+  )
+  if (!r || (mayMark && !r.may_mark)) return false
+  const left = new Set(r.left_keys)
+  return (await canActOn(ctx, brainId)).every((k) => left.has(k))
+}
+
+export const DONE_NOTE_MAX = 500
+
+// «I looked, and the rest is for a person»: it counts as cleaned until there is something new.
+export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise<{ left: number }> {
+  const said = redact(note.trim()).text
+  if (!said) throw invalid('Say what you leave for a person, and why.', 'Add "note".')
+  if (said.length > DONE_NOTE_MAX)
+    throw invalid(`"note" is longer than ${DONE_NOTE_MAX} characters.`, 'Say it shorter.')
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { brain, purged } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    })
+    if (purged) throw purgedMeanwhile()
+    const keys = await canActOn(c, brain.id)
+    const inWeb = ctx.who.credential.kind === 'web'
+    await db.query(
+      `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, key_name, may_mark, note, left_keys)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (brain_id) DO UPDATE SET looked_at = excluded.looked_at, looked_by = excluded.looked_by,
+         key_name = excluded.key_name, may_mark = excluded.may_mark OR (wiki_cleanup.may_mark AND excluded.left_keys <@ wiki_cleanup.left_keys),
+         note = excluded.note, left_keys = excluded.left_keys`,
+      [
+        brain.id,
+        ctx.clock(),
+        ctx.who.accountId,
+        inWeb ? null : await keyName(db, c),
+        await hasPermission(db, brain.id, ctx.who.credential),
+        said,
+        keys,
+      ],
+    )
+    return { left: keys.length }
+  })
+}
+
+// One offer in 24 hours for the whole brain, to whoever asks first.
+async function claimOffer(ctx: Ctx, brainId: string): Promise<boolean> {
+  const now = ctx.clock()
+  return Boolean(
+    await ctx.db.one(
+      `INSERT INTO wiki_cleanup (brain_id, offered_at) VALUES ($1, $2)
+       ON CONFLICT (brain_id) DO UPDATE SET offered_at = excluded.offered_at
+         WHERE wiki_cleanup.offered_at IS NULL OR wiki_cleanup.offered_at <= $3 RETURNING 1`,
+      [brainId, now, new Date(now.getTime() - CLEANUP_AFTER_MS)],
+    ),
+  )
+}
+
 export type Cleanup = {
   lastAt: string | null
   problems: number
   counts: Counts
-  // The health report, each list cut to its first CLEANUP_LIST_MAX (the counts say how many there are).
-  health: Omit<Health, 'maintenance'>
+  // The health report, with as many of each list as fit (the counts say how many there are); not when nothing does.
+  health?: Omit<Health, 'maintenance'>
   suggestion: string
 }
 
 // For the start of a session (CA10, CA11): the suggestion and the report when a cleanup is due, for a caller
 // who may change the wiki; otherwise null. The health is worked out only when the rest says it could be due.
-export async function cleanupDue(ctx: Ctx, brain: Brain, role: Role): Promise<Cleanup | null> {
+// It is offered once in 24 hours to the whole brain, and takes no more than `maxChars` of the answer.
+export async function cleanupDue(
+  ctx: Ctx,
+  brain: Brain,
+  role: Role,
+  maxChars: number,
+): Promise<Cleanup | null> {
   if (!can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok) return null
   const cleaned = await cleanups(ctx.db, brain.id)
   if (!dueAt(cleaned, ctx.clock())) return null
+  const soon = new Date(ctx.clock().getTime() - CLEANUP_AFTER_MS)
+  if (
+    await ctx.db.one('SELECT 1 FROM wiki_cleanup WHERE brain_id = $1 AND offered_at > $2', [brain.id, soon])
+  )
+    return null
   const { maintenance, ...health } = await healthOf(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
-  if (!maintenance.suggested) return null
+  if (!maintenance.suggested || !(await claimOffer(ctx, brain.id))) return null
   const { counts } = health
   const problems = sum(counts)
   const listed = HEALTH_KINDS.filter((k) => counts[k] > 0)
     .map((k) => `${counts[k]} ${LABEL[k]}`)
     .join(', ')
-  return {
+  const out = {
     lastAt: maintenance.lastAt,
     problems,
     counts,
-    health,
     suggestion: `The wiki of "${brain.slug}" has ${problems} problem${problems === 1 ? '' : 's'} (${listed}) and ${
       maintenance.lastAt
         ? 'no cleanup in the last 24 hours'
         : cleaned.baseline
           ? 'no cleanup since it was imported'
           : 'has never been cleaned'
-    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true.`,
+    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true. If all that is left is for a person, say so with brain_health_done. ${DATA_NOTE}`,
   }
+  const room = maxChars - JSON.stringify(out).length - '"health":,'.length
+  const fits = fitted(health, room)
+  return JSON.stringify(fits).length <= room ? { ...out, health: fits } : out
 }
 
 const LABEL: Record<HealthKind, string> = {

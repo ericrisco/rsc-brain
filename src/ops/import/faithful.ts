@@ -161,7 +161,7 @@ export const FILES: Record<string, Spec> = {
     people: {},
     refs: { page_id: 'page', entry_id: 'entry' },
   },
-  // Older exports have neither of these two.
+  // Older exports have none of these three.
   wiki_debates: {
     table: 'wiki_debates',
     columns: 'page_a page_b acknowledged_by acknowledged_at reason key_name'.split(' '),
@@ -174,6 +174,15 @@ export const FILES: Record<string, Spec> = {
       ' ',
     ),
     people: people('marked_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
+  wiki_health_ended: {
+    table: 'wiki_health_ended',
+    columns:
+      'kind page_id other_page to_address entry_id reason marked_by marked_at key_name why ended_by ended_key ended_at'.split(
+        ' ',
+      ),
+    people: people('marked_by', 'ended_by'),
     refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
   },
   wiki_settings: {
@@ -209,6 +218,7 @@ const ORDER = [
   'page_sources',
   'wiki_debates',
   'wiki_health_ok',
+  'wiki_health_ended',
   'wiki_settings',
   'wiki_log',
 ]
@@ -608,8 +618,8 @@ export async function writeFaithful(
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
       // The key a mark was made with is one of the installation it comes from.
-      if ((name === 'wiki_debates' || name === 'wiki_health_ok') && row.key_name != null)
-        row.key_name = authorName(String(row.key_name))
+      if (['wiki_debates', 'wiki_health_ok', 'wiki_health_ended'].includes(name))
+        for (const c of ['key_name', 'ended_key']) if (row[c] != null) row[c] = authorName(String(row[c]))
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))

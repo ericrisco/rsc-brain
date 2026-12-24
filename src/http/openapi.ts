@@ -2,6 +2,7 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
+import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
 import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
@@ -1098,7 +1099,7 @@ const HAND: Record<string, Op> = {
     reply: (() => {
       const waits = {
         waits: b(
-          'Only when true, for who may change the wiki: it is for a person (a protected page, or a change to it that waits).',
+          'Only when true, for who may change the wiki: it is for a person (a page a person protected or corrected, or a change to it that waits).',
         ),
       }
       const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits'])
@@ -1193,25 +1194,37 @@ const HAND: Record<string, Op> = {
               'The last marked first.',
             ),
           }),
-          maintenance: obj({
-            suggested: b(
-              'A cleanup is due: there are problems, none was approved or written in the last 24 hours, and none waits for approval.',
-            ),
-            lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-            last: nul(
-              obj({
-                at: s('When.', { format: 'date-time' }),
-                by: s('Who.'),
-                keyName: nul(s('The key it was written with, by its name then.')),
-                summary: s('What it was.'),
-                pages: list(s('Address.'), 'The first pages it changed.'),
-                pageCount: n('How many it changed.'),
-              }),
-            ),
-            pending: b('A maintenance proposal waits for approval.'),
-            approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
-            every: n('Kept for API v1; decides nothing since v0.6.'),
-          }),
+          maintenance: obj(
+            {
+              suggested: b(
+                'A cleanup is due: there are problems an agent may fix, none was approved or written in the last 24 hours, none waits for approval, and no agent looked and left them all for a person.',
+              ),
+              lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
+              last: nul(
+                obj({
+                  at: s('When.', { format: 'date-time' }),
+                  by: s('Who.'),
+                  keyName: nul(s('The key it was written with, by its name then.')),
+                  summary: s('What it was.'),
+                  pages: list(s('Address.'), 'The first pages it changed.'),
+                  pageCount: n('How many it changed.'),
+                }),
+              ),
+              pending: b('A maintenance proposal waits for approval.'),
+              looked: nul(
+                obj({
+                  at: s('When.', { format: 'date-time' }),
+                  by: s('Who.'),
+                  keyName: nul(s('The key; null for a person in the web.')),
+                  note: s('What was left for a person, and why.'),
+                  left: n('How many problems were left.'),
+                }),
+              ),
+              approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
+              every: n('Kept for API v1; decides nothing since v0.6.'),
+            },
+            ['looked'],
+          ),
         },
         // What a reader is not told.
         ['todo', 'todoNote', 'waiting', 'marked'],
@@ -1220,7 +1233,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/health/ok': {
     summary:
-      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or falls: the page grows a quarter more, one of two titles changes, or the journal says more about a stale page. "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a contradiction with what a person said.',
+      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or falls: the page grows a quarter more, one of two titles changes, or the journal says more about a stale page. "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a page a person protected or corrected, one a change waits on, and taking off what a person marked. Every mark that goes is kept with who marked it, who took it off and why.',
     body: obj(
       {
         kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),
@@ -1242,6 +1255,12 @@ const HAND: Record<string, Op> = {
       ['items', 'all', 'count', 'reason'],
     ),
     reply: obj({ kind: s('The kind.'), ok: b('Marked, or unmarked.'), changed: n('How many changed.') }),
+  },
+  'POST /v1/brains/{slug}/wiki/health/done': {
+    summary:
+      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there; what a key that may not mark left is still offered to one that may.',
+    body: obj({ note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`) }),
+    reply: obj({ left: n('How many problems an agent could act on were left.') }),
   },
   'GET /v1/brains/{slug}/wiki/log': {
     summary: 'One line per change applied to the wiki, newest first.',
@@ -2639,17 +2658,24 @@ const HAND: Record<string, Op> = {
         ),
         max: n('The size it was built for.'),
         taskCut: b('The task was longer than what is used of it.'),
-        cleanup: obj({
-          lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-          problems: n('How many problems the health has.'),
-          counts: {
-            type: 'object',
-            description:
-              'How many of each: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
+        cleanup: obj(
+          {
+            lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
+            problems: n('How many problems the health has.'),
+            counts: {
+              type: 'object',
+              description:
+                'How many of each: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
+            },
+            health: {
+              type: 'object',
+              description:
+                'The health report, with as many of each list as fit in a quarter of "max"; absent when none of it does.',
+            },
+            suggestion: s('What to do, in words.'),
           },
-          health: { type: 'object', description: 'The health report, each list cut to its first 20.' },
-          suggestion: s('What to do, in words.'),
-        }),
+          ['health'],
+        ),
       },
       ['taskCut', 'cleanup'],
     ),

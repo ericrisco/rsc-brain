@@ -31,6 +31,8 @@ const MAP_TITLE = 200
 // The part of the room the map has kept, and the part what is pinned may take without being about the task.
 const MAP_PART = 1 / 8
 const PINNED_PART = 1 / 4
+// And the most the report of a cleanup may take.
+const CLEANUP_PART = 1 / 4
 // Only the start of a longer task is used to look for what follows.
 export const TASK_CHARS = 2000
 // Below this relevance nothing is about the task, whatever it is worth. Set with half of the evaluation set
@@ -142,7 +144,10 @@ export async function startContext(
 ): Promise<StartContext> {
   const { brain, role } = await inBrain(ctx, { slug })
   const asked = o.max ?? CONTEXT.default
-  const max = Math.min(CONTEXT.max, Math.max(CONTEXT.min, asked))
+  const size = Math.min(CONTEXT.max, Math.max(CONTEXT.min, asked))
+  // The daily cleanup, when due: its report takes its part of the room, and the text what is left (N3 of its review).
+  const cleanup = await cleanupDue(ctx, brain, role, Math.floor(size * CLEANUP_PART))
+  const max = size - (cleanup ? JSON.stringify(cleanup).length : 0)
   // The secrets go before the cut: half of one is not seen as one.
   const said = withoutSecrets(o.task ?? '')
   const task = said.slice(0, TASK_CHARS)
@@ -384,9 +389,8 @@ export async function startContext(
     ? `\n\n## Purpose of the brain "${brain.slug}"\n<<<purpose brain=${brain.slug}>>>\n${neutralize(brain.purpose)}\n<<<end>>>`
     : ''
   // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
-  const cleanup = await cleanupDue(ctx, brain, role)
   const cleaning = cleanup
-    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup" (or brain_health).`
+    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup", and whole in brain_health.`
     : ''
   const cutNote = taskCut
     ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
@@ -414,7 +418,7 @@ export async function startContext(
   const mapTakes = mapLines.reduce((n, l) => n + l.length + 1, mapLines.length ? 100 : 0)
   // It goes in by whole lines, so one more is kept: with less it could end just below its part.
   const longest = mapLines.reduce((n, l) => Math.max(n, l.length + 1), 0)
-  const kept = Math.min(Math.floor(max * MAP_PART) + longest, mapTakes)
+  const kept = Math.min(Math.floor(size * MAP_PART) + longest, mapTakes)
   let keptReply = 0
   for (let i = 0, room = kept; i < mapLines.length && room > 0; i++) {
     const line = mapLines[i] as string
@@ -481,7 +485,7 @@ export async function startContext(
   const closing = (omitted: Record<string, number>): string => {
     const left = Object.entries(omitted)
     if (left.length === 0) return '\n\n## Left out\nNothing.'
-    return `\n\n## Left out\nDid not fit in ${max} characters:\n${left
+    return `\n\n## Left out\nDid not fit in ${size} characters:\n${left
       .map(([k, n]) => `- ${n} ${k === 'map' ? 'map lines' : k}`)
       .join(
         '\n',
@@ -552,8 +556,8 @@ export async function startContext(
     included,
     omitted,
     items,
-    max,
-    adjusted: max !== asked,
+    max: size,
+    adjusted: size !== asked,
     ...(taskCut ? { taskCut: true as const } : {}),
     ...(cleanup ? { cleanup } : {}),
   }

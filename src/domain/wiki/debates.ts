@@ -5,6 +5,7 @@
 import { invalid } from '../../core/errors.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
+import { unmark } from './health-ok.ts'
 import { webOnly } from './review.ts'
 import { inTurn } from './turn.ts'
 
@@ -53,12 +54,7 @@ export async function setDebate(
            ON CONFLICT DO NOTHING RETURNING page_a`,
           [...pair, ctx.who.accountId, ctx.clock()],
         )
-      : await db.one(
-          `DELETE FROM wiki_debates
-            WHERE brain_id = $1 AND page_a = least($2::text, $3::text) AND page_b = greatest($2::text, $3::text)
-            RETURNING page_a`,
-          pair,
-        )
+      : await unmark(c, brain.id, 'conflicts', [first.id], [second.id], 'unmarked', null)
     if (changed)
       await emit(db, c, {
         brainId: brain.id,

@@ -243,6 +243,10 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
         delete r.changed
       },
     },
+    brain_health_done: {
+      args: () => ({ brain: 'par', note: 'Two are long because they are long.' }),
+      api: () => ['POST', '/v1/brains/par/wiki/health/done', { note: 'Two are long because they are long.' }],
+    },
     brain_compile_pack: {
       args: () => ({ brain: 'par', maxChars: 8000 }),
       api: () => ['GET', '/v1/brains/par/wiki/compile?maxChars=8000'],
@@ -369,6 +373,11 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       )
       assert.equal(r.status, 200, r.text)
     }
+    // The cleanup is offered once a day, so only to the first of two that ask: it is spent before they are compared.
+    await w.db.query(
+      "INSERT INTO wiki_cleanup (brain_id, offered_at) SELECT id, $1 FROM brains WHERE slug = 'par'",
+      [w.clock()],
+    )
     readSession = await session()
     w.allWait = true
     await twins('withdraw', (s) => proposal(s))

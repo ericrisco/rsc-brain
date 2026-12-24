@@ -90,12 +90,14 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
           'Look at the list again, then do it with the number there is now.',
         )
     } else cases = await named(c, brain.id, kind, input)
-    if (input.ok && kind === 'conflicts' && !inWeb) await notAgainstAPerson(c, brain.id, cases)
+    const key = inWeb ? null : await keyName(db, c)
+    if (key !== null)
+      await (input.ok ? forAnAgent(c, brain.id, cases) : notAPersons(c, brain.id, kind, cases))
     const pages = cases.map((x) => x.id)
     const others = cases.map((x) => x.other)
     const changed = input.ok
-      ? await mark(c, brain.id, kind, pages, others, reason, inWeb ? null : await keyName(db, c))
-      : await unmark(c, brain.id, kind, pages, others)
+      ? await mark(c, brain.id, kind, pages, others, reason, key)
+      : await unmark(c, brain.id, kind, pages, others, 'unmarked', key)
     if (changed > 0) {
       const names = [...new Set(cases.map((x) => x.address))]
       const more = names.length > 3 ? `, +${names.length - 3}` : ''
@@ -151,29 +153,59 @@ async function named(c: Ctx, brainId: string, kind: HealthKind, input: OkInput):
   return [...wanted.keys()].map((k) => now.get(k)).filter((x): x is Case => x !== undefined)
 }
 
-// «Never alone»: a contradiction with what a person said, or with a page a curator protected, is a person's to judge.
-async function notAgainstAPerson(c: Ctx, brainId: string, cases: Case[]): Promise<void> {
+const waitsForPerson = (what: string, how: string) => new AppError(403, 'waits_for_person', what, how)
+
+// «Never alone»: any problem of a page a person protected or corrected, or that a change waits on, is a person's to judge.
+async function forAnAgent(c: Ctx, brainId: string, cases: Case[]): Promise<void> {
   if (cases.length === 0) return
-  const rows = await c.db.query('SELECT id, address FROM pages WHERE id = ANY($1)', [
-    cases.flatMap((x) => [x.id, String(x.other)]),
-  ])
+  const rows = await c.db.query(
+    'SELECT p.id, p.address FROM pages p JOIN unnest($2::text[]) x(id) ON x.id = p.id WHERE p.brain_id = $1',
+    [brainId, cases.flatMap((x) => [x.id, x.other ?? ''])],
+  )
   const address = new Map(rows.map((r) => [String(r.id), String(r.address)]))
   const f = await factsOf(
     c,
     brainId,
     [...address.values()].map((a) => ({ op: 'edit', address: a, reason: '' }) as const),
   )
-  const theirs = [...address].filter(([id]) => f.protectedPages.has(id) || f.correctedPages.has(id))
-  if (theirs.length)
-    throw new AppError(
-      403,
-      'waits_for_person',
-      `A person protected or corrected ${theirs.map(([, a]) => `"${a}"`).join(', ')}, so a person says whether the contradiction is fine. Nothing was marked.`,
+  const theirs = new Set([
+    ...[...address].filter(([id]) => f.protectedPages.has(id) || f.correctedPages.has(id)).map(([, a]) => a),
+    ...cases.filter((x) => x.waits).map((x) => x.address),
+  ])
+  if (theirs.size)
+    throw waitsForPerson(
+      `A person protected or corrected ${[...theirs].map((a) => `"${a}"`).join(', ')}, or a change to it waits, so a person says whether it is fine. Nothing was marked.`,
       'Leave it, and tell the person: a curator marks it in Health, in the web.',
     )
 }
 
 const PAIRED = "ARRAY['conflicts', 'similarTitles']"
+
+// The marks of both tables, the same way: `p` the page, `o` the rest.
+const MARKS = {
+  conflicts:
+    "(SELECT ctid, brain_id, 'conflicts' AS kind, page_a AS p, page_b AS o, key_name FROM wiki_debates)",
+  others:
+    '(SELECT ctid, brain_id, kind, page_id AS p, coalesce(other_page, to_address, entry_id) AS o, key_name FROM wiki_health_ok)',
+}
+// $1 the brain, $2 the kind, $3 the pages, $4 the rest.
+const marksOf = (kind: HealthKind) =>
+  `${kind === 'conflicts' ? MARKS.conflicts : MARKS.others} m JOIN unnest($3::text[], $4::text[]) x(p, o)
+      ON (m.p = x.p AND m.o IS NOT DISTINCT FROM x.o) OR ($2 = ANY(${PAIRED}) AND m.p = x.o AND m.o = x.p)
+   WHERE m.brain_id = $1 AND m.kind = $2`
+
+// A key takes off what a key marked. What a person decided, a person takes back.
+async function notAPersons(c: Ctx, brainId: string, kind: HealthKind, cases: Case[]): Promise<void> {
+  const theirs = await c.db.query(
+    `SELECT DISTINCT p.address FROM ${marksOf(kind).replace('WHERE', 'JOIN pages p ON p.id = m.p WHERE')} AND m.key_name IS NULL`,
+    [brainId, kind, cases.map((x) => x.id), cases.map((x) => x.other)],
+  )
+  if (theirs.length)
+    throw waitsForPerson(
+      `A person marked ${theirs.map((r) => `"${r.address}"`).join(', ')} as fine, so a person takes the mark off. Nothing was changed.`,
+      'Leave it, and tell the person why you think it is a problem: a curator takes the mark off in Health, in the web.',
+    )
+}
 
 async function mark(
   c: Ctx,
@@ -185,6 +217,8 @@ async function mark(
   key: string | null,
 ): Promise<number> {
   const by = [reason, c.who.accountId, c.clock(), key]
+  // One that no longer held (the journal said more) is made anew.
+  if (kind !== 'conflicts') await unmark(c, brainId, kind, pages, others, 'again', key)
   // The pair is kept smaller id first, as the database orders them (its collation, not the program's).
   const rows =
     kind === 'conflicts'
@@ -195,7 +229,6 @@ async function mark(
           [brainId, pages, others, ...by],
         )
       : await c.db.query(
-          // A mark that no longer held (the journal said more) is made anew.
           `INSERT INTO wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id, chars, reason, marked_by,
                                        marked_at, key_name)
            SELECT $1, $8, CASE WHEN $8 = 'similarTitles' THEN least(x.p, x.o) ELSE x.p END,
@@ -203,32 +236,38 @@ async function mark(
                   CASE WHEN $8 = 'broken' THEN x.o END, CASE WHEN $8 = 'unavailableSources' THEN x.o END,
                   length(p.body), $4, $5, $6, $7
              FROM unnest($2::text[], $3::text[]) x(p, o) JOIN pages p ON p.id = x.p
-           ON CONFLICT (brain_id, kind, page_id, other_page, to_address, entry_id) DO UPDATE
-             SET chars = excluded.chars, reason = excluded.reason, marked_by = excluded.marked_by,
-                 marked_at = excluded.marked_at, key_name = excluded.key_name
-           RETURNING 1`,
+           ON CONFLICT DO NOTHING RETURNING 1`,
           [brainId, pages, others, ...by, kind],
         )
   return rows.length
 }
 
-async function unmark(
+// Takes marks off, and keeps what they were and who did it (wiki_health_ended).
+export async function unmark(
   c: Ctx,
   brainId: string,
   kind: HealthKind,
   pages: string[],
   others: (string | null)[],
+  why: 'unmarked' | 'again',
+  key: string | null,
 ): Promise<number> {
-  const table =
+  const [table, was] =
     kind === 'conflicts'
-      ? "(SELECT ctid, brain_id, 'conflicts' AS kind, page_a AS p, page_b AS o FROM wiki_debates)"
-      : '(SELECT ctid, brain_id, kind, page_id AS p, coalesce(other_page, to_address, entry_id) AS o FROM wiki_health_ok)'
+      ? [
+          'wiki_debates',
+          "'conflicts', page_a, page_b, NULL, NULL, reason, acknowledged_by, acknowledged_at, key_name",
+        ]
+      : [
+          'wiki_health_ok',
+          'kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name',
+        ]
   const rows = await c.db.query(
-    `DELETE FROM ${kind === 'conflicts' ? 'wiki_debates' : 'wiki_health_ok'} WHERE ctid IN (
-       SELECT m.ctid FROM ${table} m JOIN unnest($3::text[], $4::text[]) x(p, o)
-           ON (m.p = x.p AND m.o IS NOT DISTINCT FROM x.o) OR ($2 = ANY(${PAIRED}) AND m.p = x.o AND m.o = x.p)
-        WHERE m.brain_id = $1 AND m.kind = $2) RETURNING 1`,
-    [brainId, kind, pages, others],
+    `WITH gone AS (DELETE FROM ${table} WHERE ctid IN (SELECT m.ctid FROM ${marksOf(kind)}) RETURNING *)
+     INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by,
+                                    marked_at, key_name, why, ended_by, ended_key, ended_at)
+     SELECT brain_id, ${was}, $5, $6, $7, $8 FROM gone RETURNING 1`,
+    [brainId, kind, pages, others, why, c.who.accountId, key, c.clock()],
   )
   return rows.length
 }

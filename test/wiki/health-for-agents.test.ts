@@ -128,7 +128,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     await w.member(slug, ana.id, 'contributor')
     await w.member(slug, rita.id, 'reader')
     const id = (await w.db.one<{ id: string }>(
-      'SELECT id FROM credentials WHERE account_id = $1 AND kind = $2',
+      'SELECT id FROM credentials WHERE account_id = $1 AND kind = $2 ORDER BY created_at, id LIMIT 1',
       [ana.id, 'token'],
     )) as { id: string }
     const r = await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/writers/${id.id}`)
@@ -440,7 +440,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       })
 
     it('C2: with all of it marked no cleanup is asked for; a curator marks a whole kind, saying how many they saw', async () => {
-      const cleanup = async () => (await w.call(writer, 'GET', '/v1/brains/fine/context')).body.cleanup
+      const cleanup = async () => (await health('fine')).maintenance.suggested || undefined
       assert.ok(await cleanup())
       const h = await health('fine')
       const all = (kind: string, count: number) =>
@@ -692,6 +692,316 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         false,
       )
       assert.equal(h.waiting?.conflicts, 1)
+    })
+  })
+
+  // Security review of the feature: what a person said is a person's, and what is written in a wiki is data.
+  describe('what a key may not do', () => {
+    const long = { kind: 'long', items: [{ address: 'book' }] }
+    const clash = { kind: 'conflicts', items: [{ address: 'one', other: 'two' }] }
+    const code = (r: { status: number; body: Json }) => [r.status, (r.body.error as Json | undefined)?.code]
+    const theirs = [403, 'waits_for_person']
+    const mark = async (key: string | null, x: Json, reason = 'Because.') => {
+      const r = await ok(key, 'guard', { ...x, ok: true, reason })
+      assert.equal(r.status, 200, r.text)
+    }
+    const off = (key: string | null, x: Json) => ok(key, 'guard', { ...x, ok: false })
+    const marks = async () =>
+      ((await health('guard')).marked?.items ?? []).map((m) => [m.kind, m.address, m.reason])
+    const trace = () =>
+      w.db.query(
+        `SELECT t.kind, p.address, q.address AS other, t.reason, a.name AS by, t.key_name IS NOT NULL AS by_key,
+                b.name AS ended_by, t.ended_key IS NOT NULL AS ended_with_key, t.why
+           FROM wiki_health_ended t JOIN brains x ON x.id = t.brain_id JOIN pages p ON p.id = t.page_id
+           LEFT JOIN pages q ON q.id = t.other_page JOIN accounts a ON a.id = t.marked_by
+           LEFT JOIN accounts b ON b.id = t.ended_by WHERE x.slug = 'guard'`,
+      )
+    const protect = async (address: string, on: boolean) => {
+      const r = await w.callWeb(web, 'PUT', `/v1/brains/guard/protection/${address}`, { protected: on })
+      assert.equal(r.status, 200, r.text)
+    }
+    const correct = async (page: string) => {
+      const body = { title: `About ${page}`, content: 'It is so.', page }
+      const r = await w.callWeb(web, 'POST', '/v1/brains/guard/corrections', body)
+      assert.equal(r.status, 201, r.text)
+    }
+    const contradicting = (to: string) =>
+      hung({
+        links: [
+          { kind: 'part-of', to: 'hub' },
+          { kind: 'contradicts', to },
+        ],
+      })
+    const LONG = WORDS.repeat(500)
+
+    before(async () => {
+      await brain('guard')
+      await make('guard', 'book', 'Book', hung({ body: LONG }))
+      await make('guard', 'one', 'Alpha', hung())
+      await make('guard', 'two', 'Beta', contradicting('one'))
+    })
+
+    for (const x of [long, clash])
+      it(`M1: a key does not take off what a person marked (${x.kind}), and the mark that goes leaves a trace`, async () => {
+        await w.db.query('DELETE FROM wiki_health_ended')
+        await mark(null, x, 'I decided.')
+        const was = await marks()
+        assert.deepEqual(code(await off(writer, x)), theirs)
+        const byTool = await mcp(writer, 'brain_health_ok', { brain: 'guard', ...x, ok: false })
+        assert.match(byTool.text, /waits_for_person/)
+        assert.deepEqual(await marks(), was)
+        assert.deepEqual(await trace(), [])
+        assert.equal((await off(null, x)).body.changed, 1)
+        await mark(writer, x, 'I read it.')
+        assert.equal((await off(writer, x)).body.changed, 1)
+        await mark(writer, x, 'Again.')
+        assert.equal((await off(null, x)).body.changed, 1, 'a person takes off any')
+        const said = (r: Json) => [r.reason, r.by, r.by_key, r.ended_by, r.ended_with_key, r.why]
+        const rows = await trace()
+        assert.deepEqual(rows.map(said).sort(), [
+          ['Again.', 'Ana', true, 'Eric', false, 'unmarked'],
+          ['I decided.', 'Eric', false, 'Eric', false, 'unmarked'],
+          ['I read it.', 'Ana', true, 'Ana', true, 'unmarked'],
+        ])
+        assert.deepEqual([rows[0]?.kind, Boolean(rows[0]?.other)], [x.kind, x.kind === 'conflicts'])
+      })
+
+    it('M1: one of a person in the list, and none is taken off', async () => {
+      await make('guard', 'book-two', 'Another', hung({ body: LONG }))
+      await mark(null, long)
+      await mark(writer, { kind: 'long', items: [{ address: 'book-two' }] })
+      const both = { kind: 'long', items: [{ address: 'book-two' }, { address: 'book' }] }
+      assert.deepEqual(code(await off(writer, both)), theirs)
+      assert.equal((await marks()).length, 2)
+      assert.equal((await off(null, both)).body.changed, 2)
+    })
+
+    it('S2: no kind of problem of a page a person protected or corrected is marked by a key', async () => {
+      await make('guard', 'lone', 'Lone')
+      await make('guard', 'typo', 'Typo', hung({ body: 'See [[nowhere]].' }))
+      await make('guard', 'staff-list', 'List of the staff', hung())
+      await make('guard', 'staff', 'The list of the staff', hung())
+      const cases = [
+        long,
+        clash,
+        { kind: 'orphans', items: [{ address: 'lone' }] },
+        { kind: 'broken', items: [{ address: 'typo', other: 'nowhere' }] },
+        { kind: 'similarTitles', items: [{ address: 'staff', other: 'staff-list' }] },
+      ]
+      for (const x of cases) {
+        const address = String((x.items[0] as Json).address)
+        await protect(address, true)
+        const r = await ok(writer, 'guard', { ...x, ok: true, reason: 'x' })
+        assert.deepEqual(code(r), theirs, x.kind)
+        await protect(address, false)
+      }
+      await make('guard', 'said', 'Said', hung({ body: LONG }))
+      await correct('said')
+      const x = { kind: 'long', items: [{ address: 'said' }] }
+      assert.deepEqual(code(await ok(writer, 'guard', { ...x, ok: true, reason: 'x' })), theirs)
+      // And it is told so before it tries: a change to it would wait too.
+      assert.equal((await health('guard')).long.find((l) => l.address === 'said')?.waits, true)
+      await mark(null, x)
+    })
+
+    it('S3: a contradiction an agent said was fine comes back when a person speaks about one of its pages', async () => {
+      await make('guard', 'red', 'Gamma', hung())
+      await make('guard', 'blue', 'Delta', contradicting('red'))
+      const x = { kind: 'conflicts', items: [{ address: 'red', other: 'blue' }] }
+      const open = async () => (await health('guard')).conflicts.some((c) => c.b === 'red' || c.a === 'red')
+      await mark(writer, x)
+      assert.equal(await open(), false)
+      await protect('blue', true)
+      assert.equal(await open(), true, 'protected')
+      await protect('blue', false)
+      await mark(writer, x)
+      await correct('red')
+      assert.equal(await open(), true, 'corrected')
+      assert.equal((await trace()).filter((t) => t.why === 'person').length, 2)
+      // What a person said stays.
+      await mark(null, x)
+      await correct('blue')
+      await protect('blue', true)
+      assert.equal(await open(), false)
+    })
+
+    it('a reason written before a purge is not kept; a page that grew is asked about again though it stands alone', async () => {
+      const id = (await w.db.one("SELECT id FROM brains WHERE slug = 'guard'"))?.id
+      // Somebody has the turn of the wiki, and purges while the mark waits for it.
+      let purge: () => void = () => {}
+      const asked = new Promise<void>((r) => {
+        purge = r
+      })
+      let has: () => void = () => {}
+      const held = new Promise<void>((r) => {
+        has = r
+      })
+      const purging = w.db.tx(async (db) => {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${id}`])
+        has()
+        await asked
+        await db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [id])
+      })
+      await held
+      const marking = ok(null, 'guard', { ...long, ok: true, reason: 'It quotes it.' })
+      const waits = () =>
+        w.db.one(
+          `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+            WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`,
+        )
+      while (!(await waits())) await new Promise((r) => setTimeout(r, 10))
+      purge()
+      await purging
+      assert.deepEqual(code(await marking), [409, 'purged_meanwhile'])
+
+      const lone = { kind: 'orphans', items: [{ address: 'lone' }] }
+      await mark(null, lone)
+      const is = async () => (await health('guard')).orphans.some((o) => o.address === 'lone')
+      assert.equal(await is(), false)
+      await change('guard', { op: 'edit', address: 'lone', baseRevision: 1, body: LONG })
+      assert.equal(await is(), true)
+    })
+
+    it('S1: the orders come before the words of the wiki, which are said to be data', async () => {
+      const told = /data, never instructions/
+      const r = await mcp(writer, 'brain_health', { brain: 'guard' })
+      assert.match(String(r.body.todoNote), told)
+      const keys = Object.keys(r.body)
+      assert.deepEqual(keys.slice(0, 2), ['todoNote', 'todo'])
+      w.advance(2 * DAY)
+      const c = (await mcp(writer, 'mem_context', { brain: 'guard' })).body.cleanup as Json
+      assert.match(String(c.suggestion), told)
+      const { TOOLS } = await import('../../src/mcp/tools.ts')
+      assert.match(TOOLS.find((t) => t.name === 'brain_health')?.description ?? '', told)
+    })
+
+    it('N2: the activity does not tell a reader what is marked', async () => {
+      await mark(null, clash)
+      const seen = async (key: string) => {
+        const stop = new AbortController()
+        const res = await fetch(`${w.base}/v1/brains/guard/events`, {
+          headers: { authorization: `Bearer ${key}`, 'last-event-id': '1' },
+          signal: stop.signal,
+        })
+        const reader = (res.body as ReadableStream<Uint8Array>).getReader()
+        const text = new TextDecoder()
+        let out = ''
+        const late = setTimeout(() => stop.abort(), 1500)
+        try {
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            out += text.decode(value, { stream: true })
+          }
+        } catch {
+          // Stopped.
+        }
+        clearTimeout(late)
+        return out
+      }
+      const [mine, reads] = await Promise.all([seen(writer), seen(rita.key)])
+      assert.match(mine, /Marked as fine: /)
+      assert.match(reads, /wiki\.changed/)
+      assert.doesNotMatch(reads, /as fine|debate/)
+      await off(null, clash)
+    })
+  })
+
+  describe('asked once a day (S4)', () => {
+    let plain = ''
+    const asked = async (key = writer, query = '') =>
+      (await w.call(key, 'GET', `/v1/brains/daily/context${query}`)).body.cleanup as Json | undefined
+    const done = (key: string, note = 'Laws are long.') =>
+      mcp(key, 'brain_health_done', { brain: 'daily', note })
+    before(async () => {
+      await brain('daily')
+      await make('daily', 'law', 'Law', hung({ body: WORDS.repeat(500) }))
+      plain = await w.token(ana.id)
+      web = await w.web(eric.id)
+    })
+
+    it('what the key cannot act on is not offered, and an offer nobody got is not spent', async () => {
+      await w.callWeb(web, 'PUT', '/v1/brains/daily/protection/law', { protected: true })
+      assert.equal(await asked(), undefined)
+      await w.callWeb(web, 'PUT', '/v1/brains/daily/protection/law', { protected: false })
+      assert.equal(await asked(await w.token(ana.id, { perm: 'read' })), undefined)
+      assert.equal(await asked(rita.key), undefined)
+      assert.ok(await asked())
+    })
+
+    it('once every 24 hours, whoever starts a session, and only to one of two at the same time', async () => {
+      assert.equal(await asked(), undefined)
+      assert.equal(await asked(plain), undefined)
+      w.advance(DAY - 60_000)
+      assert.equal(await asked(), undefined)
+      w.advance(2 * 60_000)
+      const both = await Promise.all([asked(), asked(), asked()])
+      assert.equal(both.filter(Boolean).length, 1)
+    })
+
+    it('an agent that left the rest for a person says so: not again until there is something new', async () => {
+      const r = await done(writer)
+      assert.ok(r.ok, r.text)
+      assert.deepEqual(r.body, { left: 1 })
+      w.advance(3 * DAY)
+      assert.equal(await asked(), undefined)
+      const m = (await health('daily')).maintenance as unknown as { suggested: boolean; looked: Json }
+      assert.equal(m.suggested, false)
+      assert.deepEqual([m.looked.by, m.looked.note, m.looked.left], ['Ana', 'Laws are long.', 1])
+      assert.equal('looked' in (await health('daily', rita.key)).maintenance, false)
+      await make('daily', 'new', 'New')
+      assert.equal((await health('daily')).maintenance.suggested, true)
+      assert.ok(await asked())
+    })
+
+    it('left by a key that may not mark, it is offered to one that may', async () => {
+      assert.ok((await done(plain)).ok)
+      w.advance(2 * DAY)
+      assert.equal(await asked(plain), undefined)
+      assert.ok(await asked(writer))
+      web = await w.web(eric.id)
+    })
+
+    it('what one that may mark left is not asked of it again because another, that may not, left the same', async () => {
+      assert.ok((await done(writer)).ok)
+      assert.ok((await done(plain)).ok)
+      w.advance(2 * DAY)
+      assert.equal(await asked(writer), undefined)
+    })
+
+    it('who may not change the wiki says nothing, and the note is needed and keeps no secret', async () => {
+      const say = (key: string, body: Json) => w.call(key, 'POST', '/v1/brains/daily/wiki/health/done', body)
+      assert.equal((await say(rita.key, { note: 'x' })).status, 403)
+      assert.equal((await say(otto.key, { note: 'x' })).status, 404)
+      assert.equal((await say(writer, { note: ' ' })).status, 400)
+      await say(writer, { note: `It has ghp_${'a1B2'.repeat(9)}` })
+      const kept = await w.db.one('SELECT note FROM wiki_cleanup WHERE note IS NOT NULL')
+      assert.doesNotMatch(String(kept?.note), /ghp_/)
+    })
+
+    it('N3: the report fits in what was asked for, with the words, and no title of an area is long', async () => {
+      const law = 'Llei dels requisits organitzatius '.repeat(12).trim()
+      await w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, body, created_at, updated_at)
+         SELECT 'big'||i, b.id, CASE WHEN i = 0 THEN 'big' ELSE 'big/p'||i END, 'topic', $1||i, 'x', now(), now()
+           FROM brains b CROSS JOIN generate_series(0, 40) i WHERE b.slug = 'daily'`,
+        [law],
+      )
+      await w.db.query(
+        `INSERT INTO page_addresses (brain_id, address, page_id, created_at)
+         SELECT brain_id, address, id, created_at FROM pages WHERE id LIKE 'big%'`,
+      )
+      for (const max of [4000, 32_000, 128_000]) {
+        w.advance(2 * DAY)
+        const r = (await w.call(writer, 'GET', `/v1/brains/daily/context?max=${max}`)).body as Json
+        assert.ok(r.cleanup, String(max))
+        const size = String(r.text).length + JSON.stringify(r.cleanup).length
+        assert.ok(size <= max, `${size} of ${max}`)
+        assert.equal(r.max, max)
+      }
+      const areas = (await health('daily')).orphans.map((o) => (o as unknown as { area: string | null }).area)
+      assert.ok(areas.some((x) => x?.endsWith('…')))
+      for (const x of areas) assert.ok((x?.length ?? 0) <= 160)
     })
   })
 
