@@ -254,6 +254,19 @@ describe('an administrator who stops being one while what they asked for waits',
     }
   }
 
+  // Until `many` of this database wait, for this transaction or for one that does.
+  const behind = async (db: Db, many: number) => {
+    for (const end = Date.now() + 10_000; ; ) {
+      const q = await db.one<{ n: number }>(
+        `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_get_activity(NULL) a ON a.pid = l.pid
+          WHERE NOT l.granted AND a.datid = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      )
+      if ((q?.n ?? 0) >= many) return
+      assert.ok(Date.now() < end, `${many} should be waiting, and ${q?.n} are`)
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+
   const LIMIT = ADMIN_TURN.waitMs
   const WIKI = TURN.waitMs
   const LONG = demotionWaitMs()
@@ -459,6 +472,36 @@ describe('an administrator who stops being one while what they asked for waits',
         })
         assert.ok(await w.db.one('SELECT 1 FROM brains WHERE slug = $1', [slug]))
       })
+    it('nor do two deletions, one behind the other at the email of an invitation: one limit for all each waits for', async () => {
+      const mallory = await person('Mallory', true)
+      const slug = await brain()
+      const r = await call(eric, 'POST', '/v1/invitations', {
+        emails: [`waiting-${++n}@example.com`],
+        brains: [{ slug, role: 'reader' }],
+      })
+      assert.equal(r.status, 201, r.text)
+      const was = await state(mallory)
+      const WORK = ADMIN_TURN.workMs
+      await wikiKept(slug, async (db) => {
+        // Room for one of its waits, not for two.
+        TURN.waitMs = 3_000
+        ADMIN_TURN.workMs = 1_500
+        try {
+          const del = () => call(mallory, 'DELETE', `/v1/brains/${slug}`, { confirm: slug })
+          const first = outside(del)
+          assert.ok(await waitsFor(db, first), 'at the wiki')
+          const second = outside(del)
+          await behind(db, 2)
+          const down = await outside(() => OUT.demoted(mallory))
+          assert.equal(down.status, 200, down.text)
+          for (const d of [await first, await second])
+            assert.deepEqual([d.status, d.body.error?.code], [503, 'busy'])
+        } finally {
+          ADMIN_TURN.workMs = WORK
+        }
+      })
+      assert.deepEqual(await state(mallory), was, 'and nothing is written')
+    })
     it('nor do more deletions and purges, sent all along, put it off; and none goes ahead after it', async () => {
       const mallory = await person('Mallory', true)
       const [slug, kept] = [await brain(), await page()]

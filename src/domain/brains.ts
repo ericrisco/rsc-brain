@@ -21,7 +21,7 @@ import {
   storeInvitation,
 } from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
-import { wikiTurn } from './wiki/turn.ts'
+import { oneLimit } from './wiki/turn.ts'
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -256,10 +256,14 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
     if (confirm !== slug) {
       throw invalid('To delete a brain, type its name to confirm.', `Send {"confirm": "${slug}"}.`)
     }
-    const endLinks = await lockInvitedTo(db, at.id)
+    // It has the turn of the administrators, and a demotion may be waiting for it: one limit for all it waits for.
+    const { wait, turn } = await oneLimit(db)
+    const endLinks = await lockInvitedTo(db, at.id, wait)
     // Whoever is writing its wiki ends first (turn.ts).
-    await wikiTurn(db, at.id)
-    const row = await db.one<{ id: string }>('SELECT id FROM brains WHERE id = $1 FOR UPDATE', [at.id])
+    await turn(at.id)
+    const row = await wait(() =>
+      db.one<{ id: string }>('SELECT id FROM brains WHERE id = $1 FOR UPDATE', [at.id]),
+    )
     if (!row) throw brainNotFound()
     // Short keys writing to this brain are revoked, not erased: a running agent learns its key was
     // revoked, and the audit keeps pointing at a key that exists.

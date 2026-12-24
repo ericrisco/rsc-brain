@@ -38,6 +38,7 @@ import {
 import { mintWebSession } from './keys.ts'
 import { decode, encode, limitOf } from './listing.ts'
 import { notify, tellCurators } from './notices.ts'
+import type { Wait } from './wiki/turn.ts'
 
 // A brain and a role in it, whoever gives it.
 type Place = { brainId: string; role: Role }
@@ -759,14 +760,14 @@ export async function withdrawSent(c: Ctx, accountId: string): Promise<number> {
 }
 
 // Deleting a brain takes from its service what let it have a link too. Before the brain: the turns of the emails invited to
-// it. The answer, once it is deleted, ends those links.
-export async function lockInvitedTo(db: Db, brainId: string): Promise<(c: Ctx) => Promise<void>> {
+// it, each asked through `wait` (wiki/turn.ts, oneLimit). The answer, once it is deleted, ends those links.
+export async function lockInvitedTo(db: Db, brainId: string, wait: Wait): Promise<(c: Ctx) => Promise<void>> {
   const rows = await db.query(
     `SELECT id, email FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL
         AND grants @> jsonb_build_array(jsonb_build_object('brainId', $1::text)) ORDER BY email`,
     [brainId],
   )
-  for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
+  for (const r of rows) await wait(() => db.query(INVITATION_LOCK, [r.email]))
   return async (c) => {
     const open = await c.db.query<Row>(
       'SELECT * FROM invitations WHERE id = ANY($1) AND used_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE',
