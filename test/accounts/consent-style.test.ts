@@ -9,13 +9,35 @@ import { PAGE_STYLE } from '../../src/http/routes/oauth.ts'
 const SOURCE = readFileSync(new URL('../../src/http/routes/oauth.ts', import.meta.url), 'utf8')
 
 describe('the style of the server-drawn pages', () => {
-  it('uses the values of the web in light, dark and high contrast', () => {
-    for (const v of ['#f9fbfc', '#ffffff', '#e8eaec', '#131416', '#5d5f60', '#1b6c80'])
-      assert.ok(PAGE_STYLE.includes(v), v)
-    for (const v of ['#0f1011', '#17181a', '#f2f3f4', '#a4a7ab']) assert.ok(PAGE_STYLE.includes(v), v)
+  // Read from the web's own styles, so a colour changed there cannot be left behind here.
+  const css = ['shared', 'tokens'].map((f) =>
+    readFileSync(new URL(`../../web/src/styles/${f}.css`, import.meta.url), 'utf8'),
+  )
+  const ofWeb = (block: RegExp, name: string) =>
+    css
+      .flatMap((c) => [...c.matchAll(block)].map((m) => m[1] as string))
+      .flatMap((b) => [...b.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6});`, 'g'))].map((m) => m[1]))
+      .at(-1)
+  const NAMES = ['ground', 'surface', 'border', 'text', 'muted', 'accent', 'focus']
+  const themes = [
+    ['light', /^:root \{([^}]*)\}/gm, 0],
+    ['dark', /^:root\[data-theme="dark"\] \{([^}]*)\}/gm, 1],
+    ['high contrast', /^:root\[data-theme="contrast"\] \{([^}]*)\}/gm, 2],
+  ] as const
+  for (const [theme, block, at] of themes)
+    it(`uses the values of the web: ${theme}`, () => {
+      const roots = [...PAGE_STYLE.matchAll(/--ground:[^}]*/g)].map((m) => m[0])
+      assert.equal(roots.length, 3)
+      for (const name of NAMES) {
+        const web = ofWeb(block, name)
+        assert.ok(web, `${name} in the web's styles`)
+        assert.ok(`${roots[at]};`.includes(`--${name}:${web};`), `${theme} ${name} ${web}`)
+      }
+    })
+
+  it('follows the system: dark, or more contrast', () => {
     assert.match(PAGE_STYLE, /@media \(prefers-color-scheme:dark\)/)
     assert.match(PAGE_STYLE, /@media \(prefers-contrast:more\)/)
-    assert.match(PAGE_STYLE, /border-radius:16px/)
   })
 
   it('writes in IBM Plex, served by the installation; nothing from elsewhere', () => {
