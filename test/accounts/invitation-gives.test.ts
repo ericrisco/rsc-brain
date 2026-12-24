@@ -853,6 +853,32 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     )
     assert.doesNotMatch(String(line?.detail), new RegExp(hidden))
   })
+  it('nor does one that gives nothing any more, when somebody else invites its person', async () => {
+    const [cy, vera, owner, eric] = [
+      await t.person('Cy'),
+      await t.person('Vera'),
+      await t.person('Owner'),
+      await t.person('Eric', { isAdmin: true }),
+    ]
+    for (const [by, told] of [
+      [vera, false],
+      [eric, true],
+    ] as const) {
+      const [a, hidden, c] = [await t.brain(owner), await t.brain(owner), await t.brain(owner)]
+      for (const b of [a, hidden]) await w.member(b, cy.id, 'curator')
+      await w.member(c, vera.id, 'curator')
+      const email = `${t.next('dead')}@example.com`
+      await t.invite(cy, email, { brains: [a, hidden].map((slug) => ({ slug, role: 'reader' })) })
+      await w.db.query('DELETE FROM memberships WHERE account_id = $1 AND brain_id = $2', [
+        cy.id,
+        await t.brainId(hidden),
+      ])
+      await w.db.query('DELETE FROM brains WHERE slug = $1', [a])
+      const r = await t.accept(await t.invite(by, email, { brains: [{ slug: c, role: 'reader' }] }))
+      assert.equal(r.status, 201, r.text)
+      assert.equal(r.text.includes(hidden), told, r.text)
+    }
+  })
   it('one that stays with an administrator keeps all that fell, curated by them or not', async () => {
     const [eric, bad, max, owner] = [
       await t.person('Eric', { isAdmin: true }),

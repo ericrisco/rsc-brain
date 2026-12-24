@@ -159,8 +159,10 @@ export async function storeInvitation(
   const raise = o.as === 'service'
   let on: Gives = NOTHING
   if (unused && stands && expired && o.as !== 'curator') on = await carried(db, o.email, stands)
-  // One that gives nothing any more is in nobody's way: it is closed, and what fell from it is still told.
-  else if (stands && !expired && !stands.valid) on = { ...NOTHING, leftOut: stands.leftOut }
+  // One that gives nothing any more is in nobody's way: it is closed, and what fell from it is still told, as far as whoever
+  // invites now may know of it.
+  else if (stands && !expired && !stands.valid)
+    on = { ...NOTHING, leftOut: await knownTo(db, o.by, stands.leftOut) }
   else if (unused && stands) {
     if (o.as === 'curator') {
       throw conflict(
