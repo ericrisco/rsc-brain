@@ -114,7 +114,7 @@ export const ROWS: Row[] = [
     path: '/b/growth/wiki/log',
     route: '/b/:slug/wiki/log',
     key: 'log',
-    ready: (p) => p.getByRole('list', { name: 'Changes' }),
+    ready: (p) => p.getByRole('list', { name: /^Changes, / }).first(),
     empty: true,
     filtered: { path: '/b/growth/wiki/log?page=zzzz/nothing' },
     much: true,

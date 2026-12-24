@@ -175,15 +175,16 @@ function answerOf(text: string): unknown {
 }
 
 // The answers that come in parts when they are longer than one answer.
-const IN_PARTS: Partial<Record<OpName, 'map' | 'review' | 'change'>> = {
+const IN_PARTS: Partial<Record<OpName, 'map' | 'review' | 'change' | 'page'>> = {
   wikiMap: 'map',
   proposalReview: 'review',
   change: 'change',
+  page: 'page',
 }
 
 // Render only after every part of the same snapshot has arrived.
 async function wholeReply(
-  kind: 'map' | 'review' | 'change',
+  kind: 'map' | 'review' | 'change' | 'page',
   first: unknown,
   next: (offset: number, snapshot: string) => Promise<unknown>,
 ): Promise<unknown> {
@@ -233,9 +234,11 @@ async function wholeReply(
     } else if (kind === 'change') {
       if (!result?.change || !Array.isArray(result.parts) || typeof result.fingerprint !== 'string')
         throw bad()
+    } else if (kind === 'page') {
+      if (!result?.page || !Array.isArray(result.links?.in) || !Array.isArray(result.history)) throw bad()
     } else if (
       typeof result?.intro !== 'string' ||
-      !Array.isArray(result.groups) ||
+      !(Array.isArray(result.groups) || Array.isArray(result.areas)) ||
       !Number.isSafeInteger(result.count)
     )
       throw bad()
@@ -369,13 +372,21 @@ export function createClient(o: {
       if (res.status >= 200 && res.status < 300) {
         const value = answerOf(text)
         const kind = IN_PARTS[op]
-        return (
-          kind && c.query?.offset === undefined
-            ? await wholeReply(kind, value, (offset, snapshot) =>
-                client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
-              )
-            : value
-        ) as T
+        if (!kind || c.query?.offset !== undefined) return value as T
+        // Where agents write all the time, something may change between two parts of what is only read: it starts again,
+        // twice at most. What a person is about to decide on stops instead, and says it changed.
+        const tries = kind === 'map' || kind === 'page' ? 2 : 0
+        let first = value
+        for (let again = 0; ; again += 1) {
+          try {
+            return (await wholeReply(kind, first, (offset, snapshot) =>
+              client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
+            )) as T
+          } catch (e) {
+            if (again === tries || !(e instanceof ApiError) || e.code !== `${kind}_changed`) throw e
+            first = await client.call(op, { ...c, query: { ...c.query, offset: 0 } })
+          }
+        }
       }
       const err = refused(errorOf(res.status, text))
       if (res.status === 401 && !('public' in def) && !c.quiet) o.onSignedOut(signInPath(o.here()))

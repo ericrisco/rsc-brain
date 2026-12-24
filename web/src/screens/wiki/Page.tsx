@@ -7,7 +7,7 @@
 // rule 7). The body is markdown rendered with raw HTML off (lib/markdown.ts): the one place the web
 // writes HTML it did not build itself.
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
@@ -100,6 +100,43 @@ function LinkItem({ slug, l, label }: { slug: string; l: LinkView; label?: strin
   )
 }
 
+// A law has hundreds of articles that link to it: the first few, and the rest when asked.
+const LINKS_SHOWN = 8
+function FoldedLinks({ slug, items }: { slug: string; items: LinkView[] }) {
+  const [all, setAll] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  // Folded again, the button is far up the page: whoever pressed it goes with it.
+  const folded = useRef(false)
+  useLayoutEffect(() => {
+    if (folded.current) button.current?.scrollIntoView({ block: 'nearest' })
+    folded.current = false
+  }, [all])
+  const shown = all ? items : items.slice(0, LINKS_SHOWN)
+  return (
+    <>
+      <ul class="plain">
+        {shown.map((l) => (
+          <LinkItem key={`${l.kind}:${l.address}`} slug={slug} l={l} />
+        ))}
+      </ul>
+      {items.length > LINKS_SHOWN ? (
+        <button
+          type="button"
+          class="button quiet"
+          aria-expanded={all ? 'true' : 'false'}
+          ref={button}
+          onClick={() => {
+            folded.current = all
+            setAll(!all)
+          }}
+        >
+          {all ? T.wiki.showFewer : T.wiki.showAll(items.length)}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
 function LinkGroups({
   slug,
   title,
@@ -127,11 +164,7 @@ function LinkGroups({
         groupLinks(withoutRedundantMentions(links)).map((g) => (
           <div key={g.kind} class="link-kind">
             <h4>{names[g.kind] ?? g.kind}</h4>
-            <ul class="plain">
-              {g.items.map((l) => (
-                <LinkItem key={`${l.kind}:${l.address}`} slug={slug} l={l} />
-              ))}
-            </ul>
+            <FoldedLinks slug={slug} items={g.items} />
           </div>
         ))
       )}
