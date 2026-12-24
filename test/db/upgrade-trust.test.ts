@@ -1,6 +1,6 @@
 // Spec rsc-brain-trust-valid-keys, C4 and C9: migration 0049 on what v0.14 left (test/helpers/v014.ts). After it nothing
 // waits for a review; what a person had seen of each page is no longer kept, and no page is written again; who kept or undid each change, when and why stays. A brain that asked first
-// applies at once, and what waited there still waits. And a large one: 80 000 pages and 5 000 changes, in seconds.
+// applies at once, and what waited there still waits. And a large one: 20 000 pages as long as real ones and 5 000 changes, in seconds.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Db } from '../../src/db/db.ts'
@@ -256,14 +256,16 @@ describe('a brain that asked first, after the update (C9)', { skip: skipPg }, ()
 })
 
 describe('the update to v0.16 of a large installation', { skip: skipPg }, () => {
-  it('80 000 pages and 5 000 changes, in seconds, and no page is written again', async (c) => {
+  it('20 000 pages of 3 000 characters and 5 000 changes, in seconds, and no page is written again', async (c) => {
     const t = await freshDatabase()
     try {
       await migrateTo014(t.db)
       await t.db.query(
         `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, reviewed_revision, created_at, updated_at)
          SELECT 'pg_' || i, 'brn_old000000', 'a' || i % 40 || '/p-' || i, 'topic', 'Page ' || i, '',
-                'It says word' || i % 977 || ' and word' || i % 1009 || '.', 2, 0, $1, $1 FROM generate_series(1, 80000) i`,
+                -- As long as a page is: with a line for each, writing them again took no time to speak of.
+                (SELECT string_agg('word' || (i * 7919 + k * 104729) % 20011, ' ') FROM generate_series(1, 330) k),
+                2, 0, $1, $1 FROM generate_series(1, 20000) i`,
         [AT],
       )
       await t.db.query(
@@ -289,9 +291,9 @@ describe('the update to v0.16 of a large installation', { skip: skipPg }, () => 
       const start = performance.now()
       await migrate(t.db)
       const took = Math.round(performance.now() - start)
-      c.diagnostic(`migrated 80 000 pages and 5 000 changes in ${took} ms`)
+      c.diagnostic(`migrated 20 000 pages of 3 000 characters and 5 000 changes in ${took} ms`)
       // Seconds on a machine with nothing else to do; other programs may make it wait.
-      assert.ok(took < 10_000, `${took} ms`)
+      assert.ok(took < 5_000, `${took} ms`)
       const left = await t.db.one(
         "SELECT count(*)::int AS changes FROM wiki_changes WHERE state <> 'accepted'",
       )

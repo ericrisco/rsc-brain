@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
+import type { Db } from '../../src/db/db.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { keptBefore } from '../helpers/kept.ts'
-import { outside, skipPg } from '../helpers/pg.ts'
+import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
@@ -22,6 +23,21 @@ type Change = {
   decidedBy: string | null
   decidedAt: string | null
   agentReview: AgentReview | null
+}
+
+// Inside a transaction: waits until two others stand behind it, the second one maybe only behind the first.
+async function bothWait(db: Db): Promise<void> {
+  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) {
+    const r = await db.one(
+      `WITH RECURSIVE waits AS MATERIALIZED (
+           SELECT pid, pg_blocking_pids(pid) AS behind FROM (SELECT DISTINCT pid FROM pg_locks WHERE NOT granted) x),
+         line AS (SELECT pid FROM waits WHERE pg_backend_pid() = ANY(behind)
+                  UNION SELECT w.pid FROM waits w JOIN line l ON l.pid = ANY(w.behind))
+       SELECT count(*)::int AS n FROM line`,
+    )
+    if (Number(r?.n) >= 2) return
+  }
+  throw new Error('the two do not wait for this transaction')
 }
 
 describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
@@ -211,8 +227,8 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
       // What saving the settings does, with the purge arriving halfway.
       await w.db.tx(async (db) => {
         const brain = await db.one("SELECT id FROM brains WHERE slug = 'ar' FOR SHARE")
-        purging = purge()
-        await new Promise((r) => setTimeout(r, 400))
+        purging = outside(purge)
+        assert.equal(await waitsFor(db, purging), true)
         await db.query("UPDATE wiki_settings SET usage_note = 'Short.' WHERE brain_id = $1", [brain?.id])
       })
       assert.equal((await purging)?.status, 200)
@@ -258,10 +274,10 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
     })
 
     // The turn of the wiki, held while `during` runs.
-    const holding = async (during: () => Promise<void>) => {
+    const holding = async (during: (db: Db) => Promise<void>) => {
       await w.db.tx(async (db) => {
         await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
-        await outside(during)
+        await outside(() => during(db))
       })
     }
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -270,14 +286,9 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
       const a = fresh()
       await byCora(a)
       let protecting: Promise<Call> | undefined
-      let ended = false
-      await holding(async () => {
+      await holding(async (db) => {
         protecting = w.callWeb(coraWeb, 'PUT', `/v1/brains/ar/protection/${a}`, { protected: true })
-        void protecting.then(() => {
-          ended = true
-        })
-        await pause(300)
-        assert.equal(ended, false)
+        assert.equal(await waitsFor(db, protecting), true)
       })
       assert.equal((await protecting)?.status, 200)
     })
@@ -325,13 +336,15 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
       // The turn of its request key, held here, stops the undo once it has its permission.
       await w.db.tx(async (db) => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${k.id}:${sha}`])
-        const undone = w.call(k.secret, 'POST', `/v1/wiki/changes/${id}/undo`, { requestKey: 'held' })
+        const undone = outside(() =>
+          w.call(k.secret, 'POST', `/v1/wiki/changes/${id}/undo`, { requestKey: 'held' }),
+        )
         void undone.then(() => order.push('undone'))
-        await new Promise((r) => setTimeout(r, 300))
-        const revoked = w.callWeb(coraWeb, 'DELETE', `/v1/brains/ar/wiki/writers/${k.id}`)
+        assert.equal(await waitsFor(db, undone), true)
+        const revoked = outside(() => w.callWeb(coraWeb, 'DELETE', `/v1/brains/ar/wiki/writers/${k.id}`))
         void revoked.then(() => order.push('revoked'))
         both = Promise.all([undone, revoked])
-        await new Promise((r) => setTimeout(r, 300))
+        await bothWait(db)
         assert.deepEqual(order, [], 'neither ends before the other’s turn')
       })
       const [undone, revoked] = (await both) as [Call, Call]
@@ -464,9 +477,9 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
         await w.db.tx(async (db) => {
           await wikiTurn(db, String((await db.one("SELECT id FROM brains WHERE slug = 'ar'"))?.id))
           const p = outside<Promise<unknown>>(purging)
-          await new Promise((r) => setTimeout(r, 300))
+          assert.equal(await waitsFor(db, p), true)
           both = Promise.all([p, outside(() => undoing(change, body))])
-          await new Promise((r) => setTimeout(r, 300))
+          await bothWait(db)
         })
         const [, r] = (await both) as [unknown, Call]
         await refused(r, 409, 'change_changed', change)

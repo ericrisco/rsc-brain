@@ -261,15 +261,18 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       const r = await w.db.one('SELECT body, revision FROM pages WHERE address = $1', [a])
       return r && [r.body, r.revision]
     }
-    const corrected = async () => {
-      const a = fresh()
-      await propose(cole.key, [create(a, { body: 'Price is 10.' })])
+    const correctIt = async (page: string) => {
       const c = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', {
         title: 'Not 10',
         content: 'The price is 20.',
-        page: a,
+        page,
       })
       assert.equal(c.status, 201, c.text)
+    }
+    const corrected = async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a, { body: 'Price is 10.' })])
+      await correctIt(a)
       return a
     }
     const waiting = async () => (await stats()).stats.pendingProposals
@@ -409,10 +412,15 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       assert.equal(await count(), before + 1)
     })
 
-    it('every other operation on it waits: a revert, a merge that takes it in, a page that contradicts it', async () => {
-      const [a, b] = [await corrected(), fresh()]
+    it('every other operation on it waits: a revert, a link taken off, a merge that takes it in, a page that contradicts it', async () => {
+      const [a, b] = [fresh(), fresh()]
       await propose(cole.key, [create(b)])
+      await propose(cole.key, [create(a, { body: 'Price is 9.', links: [{ kind: 'related', to: b }] })])
+      await propose(cole.key, [edit(a, 1, 'Price is 10.')])
+      await correctIt(a)
       for (const op of [
+        { op: 'revert', address: a, toRevision: 1 },
+        { op: 'unlink', address: a, to: b, kind: 'related' },
         { op: 'status', address: a, status: 'retired' },
         { op: 'merge', address: b, from: a, body: 'Both.' },
         { op: 'link', address: b, to: a, kind: 'contradicts' },
@@ -421,7 +429,7 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
         const r = await write([{ reason: 'R.', ...op }])
         assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'], String(op.op))
       }
-      assert.deepEqual(await row(a), ['Price is 10.', 1])
+      assert.deepEqual(await row(a), ['Price is 10.', 2])
     })
 
     it('by MCP too', async () => {
@@ -445,11 +453,71 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       assert.deepEqual(await row(free), [`Text of ${free} on wombatoid.`, 1])
     })
 
-    it('the curators who asked for it get the mail of what waits', async () => {
+    it('a retry of one kept before v0.16, whose receipt says nothing of what waits, gets the same answer', async () => {
+      const free = fresh()
+      const send = () => write([create(free)], { requestKey: `older-${free}` })
+      const one = await send()
+      assert.deepEqual([one.held, one.proposalId], [[], null])
+      const older = await w.db.query(
+        `UPDATE request_keys SET receipt = receipt - 'held' - 'proposalId' WHERE receipt ->> 'logId' = $1 RETURNING receipt`,
+        [one.logId],
+      )
+      assert.equal(older.length, 1)
+      assert.deepEqual(await send(), one)
+    })
+
+    it('a cleanup of which something waits is still a cleanup', async () => {
+      const send = async (extra: Json) => {
+        const [a, free] = [await corrected(), fresh()]
+        const r = await write([create(free), edit(a, 1, 'Price is 10!')], extra)
+        const line = await w.db.one('SELECT maintenance FROM wiki_log WHERE id = $1', [r.logId])
+        const kept = await w.db.one('SELECT maintenance FROM proposals WHERE id = $1', [r.proposalId])
+        return [line?.maintenance, kept?.maintenance]
+      }
+      assert.deepEqual(await send({ maintenance: true }), [true, true])
+      assert.deepEqual(await send({}), [false, false])
+    })
+
+    it('a correction that expired, or that another took the place of, holds nothing more; one of an earlier address does', async () => {
+      const about = (a: string) => [[`page:${a}`]]
+      for (const [name, ends] of [
+        ['expired', `UPDATE entries SET expires_at = created_at WHERE refs @> $1`],
+        [
+          'superseded',
+          `UPDATE entries SET superseded_by = (SELECT id FROM entries WHERE type = 'learning' LIMIT 1) WHERE refs @> $1`,
+        ],
+      ] as const) {
+        const a = await corrected()
+        const undo = String(
+          (await w.db.one('SELECT change_id AS id FROM wiki_log WHERE pages @> $1', [[a]]))?.id,
+        )
+        assert.equal((await write([edit(a, 1, 'Two.')])).held.length, 1, name)
+        await w.db.query(ends, about(a))
+        const state = await w.db.one('SELECT state FROM entries WHERE refs @> $1', about(a))
+        assert.equal(state?.state, 'active', name)
+        const r = await write([edit(a, 1, 'Two.')])
+        assert.deepEqual([r.applied, r.held], [true, []], name)
+        const undone = await w.call(writer, 'POST', `/v1/wiki/changes/${undo}/undo`, { overwrite: [a] })
+        assert.equal(undone.status, 200, `${name}: ${undone.text}`)
+      }
+      const [a, b] = [await corrected(), fresh()]
+      const moved = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
+        op: 'move',
+        address: a,
+        to: b,
+        reason: 'R.',
+      })
+      assert.ok(moved.status < 300, moved.text)
+      const r = await write([edit(b, 2, 'Two.')])
+      assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'])
+    })
+
+    it('the curators who asked for it get the mail of what waits, and of nothing else of the write', async () => {
       const a = await corrected()
       await w.setUpMail()
       await w.db.query('UPDATE memberships SET notify_proposals = true WHERE account_id = $1', [cora.id])
-      await write([edit(a, 1, 'Price is 10, sure.')])
+      const r = await write([create(fresh()), edit(a, 1, 'Price is 10, sure.')])
+      assert.deepEqual([r.revised.length, r.held.length], [1, 1])
       const m = await w.mailTo('cora1@example.com', /New proposal/)
       assert.match(m.text, /1 change to the wiki/)
       await w.db.query('UPDATE memberships SET notify_proposals = false WHERE account_id = $1', [cora.id])
@@ -514,6 +582,42 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
         assert.equal(person.status, 200, person.text)
         assert.equal(await body(a), 'One.')
       })
+
+    for (const [name, guard] of [
+      ['protected', protect],
+      ['corrected', correct],
+    ] as const)
+      it(`${name}, once a person moved it: naming it by the address it had is refused too`, async () => {
+        const { a, undo } = await over()
+        const to = `${a}-b`
+        const by = (op: Json) => w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', op)
+        assert.ok((await by({ op: 'move', address: a, to, reason: 'R.' })).status < 300)
+        assert.ok((await by(edit(to, 4, 'By Cora, there.'))).status < 300)
+        assert.ok((await guard(to)).status < 300)
+        for (const overwrite of [[a], [to]]) {
+          const r = await undoIt(undo, { overwrite })
+          assert.deepEqual([r.status, r.body.error?.code], [403, 'undo_needs_person'], r.text)
+          assert.ok(r.body.error?.message.includes(`"${to}"`), r.text)
+        }
+        assert.equal(await body(to), 'By Cora, there.')
+      })
+
+    it('protected, and only a link into it changed since: a key is refused there too', async () => {
+      const [a, from] = [fresh(), fresh()]
+      await propose(cole.key, [create(a, { body: 'One.' }), create(from)])
+      const undo = String((await propose(cole.key, [edit(a, 1, 'Two.')])).undo)
+      await propose(cole.key, [{ op: 'link', address: from, to: a, kind: 'related', reason: 'R.' }])
+      await protect(a)
+      const r = await undoIt(undo, { overwrite: [a] })
+      assert.deepEqual([r.status, r.body.error?.code], [403, 'undo_needs_person'], r.text)
+      const plain = await undoIt(undo, {})
+      assert.deepEqual([plain.status, plain.body.error?.code], [409, 'undo_conflict'], plain.text)
+      assert.deepEqual(
+        (plain.body.error as unknown as { pages: Array<{ differs: string[] }> }).pages.map((p) => p.differs),
+        [['links_in']],
+      )
+      assert.equal(await body(a), 'Two.')
+    })
 
     it('one page of several is enough: nothing of the change is undone', async () => {
       const [a, b] = [fresh(), fresh()]
@@ -967,6 +1071,8 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       const { undo } = await propose(cole.key, [create(fresh())])
       assert.ok((await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/archive', {})).status < 300)
       assert.equal((await line(undo, () => w.callWeb(coraWeb, 'GET', path)))?.undoable, false)
+      const toKey = (await w.call(writer, 'GET', path)).body.items as Line[]
+      assert.ok(toKey.length > 0 && toKey.every((l) => l.undoable === false))
       // Nor by a key with the permission, however it asks.
       const r = await w.call(writer, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
       assert.equal(r.status, 403, r.text)
