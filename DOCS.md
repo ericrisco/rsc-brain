@@ -382,8 +382,11 @@ mean**, in the menu of your account, says what each word is, in one screen.
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, or against a person's
   correction. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody.
-- **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
-  curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
+  pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
+  contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to
+  fix it** copies the instruction for your agent. What is no problem (a law that is long because it is long) a
+  curator marks **Fine as it is**, with the reason; it stops counting and agents are not asked about it again.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
@@ -671,6 +674,20 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
 
+### Letting an agent care for the wiki
+
+Ask your agent to «care for the wiki». It also does it by itself: when a wiki has problems and nobody has cleaned it
+for 24 hours, `mem_context` brings a cleanup. The server fixes nothing on its own.
+
+- `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
+  with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
+  `offset` go on in one. Items with `waits: true` (a protected page, a change that waits) are for a person.
+- Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo.
+- `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
+  `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark falls by itself when a long
+  page grows a quarter more, or when one of two alike titles changes. An agent cannot settle a contradiction with what
+  a person protected or corrected: it gets `403 waits_for_person`.
+
 ### Keeping a copy of the wiki
 
 A program that keeps the wiki somewhere else (a folder, a site) asks for what changed instead of reading it all:
@@ -744,7 +761,7 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 31 tools. A key sees only the ones it may use:
+- 32 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
@@ -752,12 +769,12 @@ works, never save secrets, close with a summary.
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
     `mem_session_end`, `brain_propose`, `brain_withdraw`.
   - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
-  - `brain_write`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
-    the wiki.
+  - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
+    curator let write to the wiki.
 
   So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  31 only with the wiki write permission.
+  32 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
