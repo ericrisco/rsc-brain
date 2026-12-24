@@ -1,0 +1,595 @@
+/* The health of a wiki (spec rsc-brain-health-for-agents, «Cómo tiene que verse»): a summary with the one main action, a
+   card a kind of problem with one open at a time, and in it compact rows whose figures line up. Under 1700 px the open
+   card holds its rows; from there on the kinds are a column and the rows of the open one are beside it. */
+.health {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ── The summary ─────────────────────────────────────────────────────── */
+.hs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 40px;
+  margin-bottom: var(--gap);
+}
+
+.hs-what {
+  display: grid;
+  flex: 1 1 420px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hs-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  font: 500 var(--fs-section) / var(--lh-title) var(--font-sans);
+}
+
+.hs-found strong {
+  font: 600 40px / 48px var(--font-sans);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-found.ok {
+  align-items: center;
+  font-weight: 600;
+  font-size: var(--fs-title);
+}
+
+.hs-found.ok .icon {
+  color: var(--positive);
+}
+
+.hs-last,
+.hs-tell {
+  max-width: 100ch;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.hs-do {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.hs-do .copy {
+  justify-content: flex-end;
+}
+
+.hs-do .copy .meta {
+  order: -1;
+}
+
+.hs-do .copy .copy-manual {
+  order: 1;
+}
+
+.hs-do .button {
+  min-height: 44px;
+  padding: 0 18px;
+}
+
+.hs-tell {
+  flex: 0 1 44ch;
+}
+
+/* ── The kinds ───────────────────────────────────────────────────────── */
+.hk-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.hk {
+  min-width: 0;
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+/* The whole head of a card opens it: the button's own area is stretched over it. */
+.hk-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px auto auto minmax(0, 1fr) 18px;
+  align-items: center;
+  column-gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  scroll-margin-top: 16px;
+}
+
+.hk-head > .icon {
+  color: var(--muted);
+}
+
+.hk-head h2 {
+  font: 600 var(--fs-body) / var(--lh-body) var(--font-sans);
+}
+
+.hk-head button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.hk-head button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.hk-head button:focus-visible {
+  outline: none;
+}
+
+.hk-head button:focus-visible::after {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-card);
+}
+
+.hk-head:hover {
+  background: var(--raised);
+}
+
+.hk-n {
+  padding: 0 8px;
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  border: var(--line) solid var(--pill-line);
+  border-radius: var(--radius-pill);
+  font: 500 var(--fs-small) / 22px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.hk-head p {
+  color: var(--muted);
+}
+
+.hk-arrow {
+  transition: transform var(--t) var(--ease);
+}
+
+.hk.open .hk-arrow {
+  transform: rotate(180deg);
+}
+
+.hk.open .hk-head {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.hk-body {
+  min-width: 0;
+  border-top: var(--line) solid var(--rule);
+}
+
+.hk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 32px;
+  padding: 16px;
+}
+
+.hk-bar p {
+  flex: 1 1 360px;
+  max-width: 80ch;
+}
+
+.hk-bar .actions {
+  gap: 8px;
+}
+
+.hk-none {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 16px;
+  color: var(--muted);
+}
+
+.hk-none .icon {
+  flex: none;
+  margin: 3px 1px;
+  color: var(--positive);
+}
+
+.hk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 16px;
+  padding: 16px;
+  border-top: var(--line) solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── The rows ────────────────────────────────────────────────────────── */
+.hp-list > li {
+  border-top: var(--line) solid var(--rule);
+}
+
+.hp {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 32px;
+  padding: 10px 16px;
+  overflow: clip;
+}
+
+.hp:hover,
+.hp:focus-within {
+  background: var(--raised);
+}
+
+.hp-main,
+.hp-page {
+  display: grid;
+  min-width: 0;
+}
+
+.hp-main {
+  gap: 4px;
+}
+
+.hp-page {
+  justify-items: start;
+}
+
+.hp-title,
+.hp-under {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hp-title {
+  color: var(--text);
+  font-weight: 500;
+  line-height: 26px;
+  text-decoration-color: transparent;
+}
+
+.hp-title:hover {
+  text-decoration-color: currentColor;
+}
+
+.hp-under {
+  color: var(--muted);
+}
+
+.hp-under a {
+  color: inherit;
+}
+
+/* Why it is fine is read whole. */
+.hp-why {
+  max-width: 110ch;
+  overflow-wrap: anywhere;
+}
+
+/* What only one of two titles says: a tint and a line under it, so it is not colour alone. */
+.hp mark {
+  padding: 1px 2px;
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  border-radius: 3px;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warning) 70%, transparent);
+}
+
+.hp-length {
+  display: grid;
+  gap: 6px;
+  width: 200px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-bar {
+  position: relative;
+  height: 4px;
+  background: var(--active);
+  border-radius: 2px;
+}
+
+.hp-bar > span,
+.hp-bar > b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+
+.hp-bar > span {
+  left: 0;
+  background: var(--control);
+}
+
+.hp-bar > b {
+  background: var(--warning);
+}
+
+.hp-bar > i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+/* What can be done with a row shows over the end of its title, beside its figure, when the pointer or the keyboard is
+   on it: the figure stays in sight. */
+.hp-acts {
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: flex;
+  align-self: stretch;
+  justify-self: end;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 48px;
+  background: linear-gradient(to right, transparent, var(--raised) 40px);
+  opacity: 0;
+}
+
+.hp-main {
+  grid-area: 1 / 1;
+}
+
+.hp:hover .hp-acts,
+.hp:focus-within .hp-acts {
+  opacity: 1;
+}
+
+.hp-acts .button.quiet:hover {
+  background: var(--active);
+}
+
+/* «Copied.» takes its room only when it is said. */
+.hp-acts .copy,
+.hk-bar .copy {
+  gap: 0;
+}
+
+.hp-acts .copy .meta:not(:empty),
+.hk-bar .copy .meta:not(:empty) {
+  margin-inline: 8px;
+}
+
+/* The instruction to copy by hand needs its room. */
+.hp:has(.copy-manual) .hp-acts {
+  grid-area: 2 / 1 / 3 / -1;
+  justify-self: stretch;
+  padding: 0;
+}
+
+/* ── What was just done, and undoing it ──────────────────────────────── */
+.health-said {
+  display: none;
+}
+
+.health-said.on {
+  position: fixed;
+  z-index: 20;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 8px 6px 18px;
+  background: var(--surface);
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-float);
+  transform: translateX(-50%);
+}
+
+.health-said span {
+  margin-inline-end: 12px;
+}
+
+.fine-form {
+  display: grid;
+  gap: 16px;
+}
+
+.fine-pages {
+  display: grid;
+  gap: 8px;
+}
+
+.fine-pages li {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+/* ── Wide: the kinds in a column, the open one beside it ─────────────── */
+@media (min-width: 1700px) {
+  .hk-list {
+    grid-template-columns: minmax(380px, 1fr) minmax(0, 3.4fr);
+    grid-template-rows: repeat(var(--kinds), auto) 1fr;
+    gap: 12px var(--gap);
+    align-items: start;
+  }
+
+  .hk {
+    display: contents;
+  }
+
+  .hk-head,
+  .hk-none {
+    grid-column: 1;
+  }
+
+  .hk-head {
+    grid-template-columns: 20px minmax(0, 1fr) auto 18px;
+    row-gap: 2px;
+    border: var(--line) solid var(--border);
+  }
+
+  .hk.open .hk-head {
+    background: var(--active);
+    border-color: var(--control-strong);
+    border-radius: var(--radius-card);
+  }
+
+  .hk-head p {
+    grid-area: 2 / 2 / 3 / 4;
+  }
+
+  .hk-arrow {
+    grid-area: 1 / 4 / 3 / 5;
+    transform: rotate(-90deg);
+  }
+
+  .hk.open .hk-n {
+    background: var(--surface);
+  }
+
+  .hk.open .hk-arrow {
+    color: var(--text);
+    transform: rotate(-90deg);
+  }
+
+  .hk-body {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    background: var(--surface);
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-card);
+  }
+
+  .hp,
+  .hk-bar,
+  .hk-foot {
+    padding-inline: 20px;
+  }
+
+  .hp-length {
+    width: 280px;
+  }
+}
+
+/* ── Phones and touch: what can be done with a row is always there ───── */
+@media (max-width: 767px) {
+  .hs,
+  .hs-do {
+    display: grid;
+    justify-items: stretch;
+  }
+
+  .hs-do .button {
+    width: 100%;
+  }
+
+  .hs-do .copy .meta {
+    order: 1;
+  }
+
+  .hk-head {
+    grid-template-columns: 20px minmax(0, 1fr) auto 18px;
+    row-gap: 2px;
+  }
+
+  .hk-head p {
+    grid-area: 2 / 2 / 3 / 5;
+  }
+
+  .hk-bar .actions {
+    width: 100%;
+  }
+
+  /* The title and the figure take a line each; what can be done, the ones that fit in the next. */
+  .hp {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-block: 12px 8px;
+  }
+
+  .hp-main,
+  .hp-length {
+    flex: 1 0 100%;
+  }
+
+  .hp-length {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .hp-compare {
+    margin: 4px 0;
+  }
+
+  /* What tells two titles apart comes in the first lines (lib/health.ts cuts a long stretch before it). */
+  .hp-title:has(mark),
+  .hp-under:has(mark) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 767px), (hover: none) {
+  .hp .hp-acts,
+  .hp:has(.copy-manual) .hp-acts {
+    grid-area: auto / 1 / auto / -1;
+    flex-wrap: wrap;
+    justify-self: start;
+    order: 3;
+    margin-inline-start: -8px;
+    padding: 0;
+    background: none;
+    opacity: 1;
+  }
+}
+
+/* On a phone each goes in the line as it fits, not all of them together. */
+@media (max-width: 767px) {
+  .hp .hp-acts,
+  .hp:has(.copy-manual) .hp-acts {
+    display: contents;
+  }
+
+  .hp .copy:has(.copy-manual) {
+    flex: 1 0 100%;
+  }
+
+  .hp:not(:has(.hp-compare)) .hp-acts > :first-child {
+    margin-inline-start: -8px;
+  }
+
+  .hp .hp-compare {
+    order: 1;
+  }
+
+  .hp-acts > * {
+    order: 2;
+  }
+}

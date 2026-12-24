@@ -266,18 +266,23 @@ test('a curator marks a contradiction as a known debate; it leaves the problems 
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/b/growth/health')
+  await page.goto('/b/growth/health#health-conflicts')
   const conflicts = page.getByRole('region', { name: 'Conflicts' })
   await expect(conflicts.getByRole('listitem')).toHaveCount(2)
-  await expect(page.getByText('13 things to fix')).toBeVisible()
-  await conflicts.getByRole('button', { name: 'Mark as a known debate' }).first().click()
+  await expect(page.getByText('13 things to look at')).toBeVisible()
+  await conflicts.getByRole('button', { name: 'Fine as it is: Writing intros' }).click()
+  await page
+    .getByRole('dialog', { name: 'Fine as it is' })
+    .getByRole('button', { name: 'Mark as fine' })
+    .click()
   await expect(conflicts.getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByText('12 things to fix')).toBeVisible()
-  const debates = page.getByRole('region', { name: 'Known debates' })
-  await expect(debates.getByRole('listitem')).toHaveCount(1)
-  await debates.getByRole('button', { name: 'Treat as a contradiction again' }).click()
-  await expect(conflicts.getByRole('listitem')).toHaveCount(2)
-  await expect(page.getByRole('region', { name: 'Known debates' })).toHaveCount(0)
+  await expect(page.getByText('12 things to look at')).toBeVisible()
+  const fine = page.getByRole('region', { name: 'Fine as they are' })
+  await fine.getByRole('button', { name: 'Fine as they are' }).click()
+  await expect(fine.getByRole('listitem')).toContainText('They disagree on purpose.')
+  await fine.getByRole('button', { name: /^Take the mark off: Writing intros/ }).click()
+  await expect(page.getByText('13 things to look at')).toBeVisible()
+  await expect(fine).toHaveCount(0)
 })
 
 async function fillSetup(page: Page) {

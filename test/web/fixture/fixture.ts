@@ -29,6 +29,7 @@ import {
 import { chartsOf } from './charts.ts'
 import { exportZip } from './export.ts'
 import * as G from './graph.ts'
+import { type FineMarks, fineKey, healthOf, markFine } from './health.ts'
 import { homeData } from './home.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
@@ -212,8 +213,8 @@ type Scen = {
   // The profile (PR24): personal tokens and connected apps by account, email notices by "account:brain",
   // and a second factor being set up.
   tokens: FxToken[]
-  // The contradictions a curator marked as a known debate, as "slug|a|b".
-  debates: Set<string>
+  // What is marked as fine in the health of the wiki, the known debates among it (health.ts).
+  fine: FineMarks
   apps: FxApp[]
   notify: Map<string, boolean>
   totpPending: Set<string>
@@ -586,7 +587,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     journals: new Map(),
     endedApps: new Set<string>(),
     inboxes: new Map(),
-    debates: new Set<string>(),
+    fine: new Map(),
     tokens: [
       {
         account: 'acc_eric',
@@ -1466,10 +1467,41 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask a curator of the brain.',
         )
       const b = (body ?? {}) as { a?: string; b?: string; known?: boolean }
-      const key = `${params.slug}|${b.a}|${b.b}`
-      if (b.known) s.debates.add(key)
-      else s.debates.delete(key)
+      const key = fineKey('conflicts', String(b.a), b.b)
+      if (b.known) s.fine.set(key, { by: who.name, at: NOW(), reason: '' })
+      else s.fine.delete(key)
       return { status: 200, body: { a: b.a, b: b.b, known: Boolean(b.known) } }
+    },
+  },
+  'POST /v1/brains/{slug}/wiki/health/ok': {
+    run: ({ s, who, params, body, web }) => {
+      if (!who) return UNAUTHORIZED
+      if (!web) return CSRF
+      if (brainsOf(s, who).find((b) => b.slug === params.slug)?.role !== 'curator')
+        return err(
+          403,
+          'forbidden',
+          'This needs the curator role in the brain.',
+          'Ask a curator of the brain.',
+        )
+      const done = markFine(
+        String(params.slug),
+        s.states.get('health'),
+        s.fine,
+        { by: who.name, at: NOW(), reason: '' },
+        body,
+      )
+      if ('reason' in done)
+        return err(400, 'invalid_request', 'Say why it is fine as it is.', 'Add "reason".')
+      if ('conflict' in done)
+        return err(
+          409,
+          'health_changed',
+          `There are ${done.conflict} of them now, not ${(body as { count?: number }).count}. Nothing was changed.`,
+          'Look at the list again, then do it with the number there is now.',
+        )
+      const b = body as { kind: string; ok: boolean }
+      return { status: 200, body: { kind: b.kind, ok: b.ok, changed: done.changed } }
     },
   },
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}': {
@@ -2910,7 +2942,16 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) => {
       const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
       if (!b) return NO_BRAIN
-      return { status: 200, body: healthOf(b.slug, c.s.states.get('health'), c.s.debates) }
+      return {
+        status: 200,
+        body: healthOf(
+          b.slug,
+          c.s.states.get('health'),
+          c.s.fine,
+          { role: b.role, archived: b.status === 'archived' },
+          c.query,
+        ),
+      }
     },
   },
   // Memory health (spec learning-memory E): curators only; the figures of the API's shape, made from the journal.
@@ -3129,86 +3170,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
 }
 
-// The health of a wiki (B2): the first brain (and Support, where Ana reads) has something in each common
-// section; "much-data" a long list. Every page comes with its title.
-function healthOf(slug: string, st: State | undefined, debates: ReadonlySet<string> = new Set()) {
-  const none = {
-    debates: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    orphans: [] as Array<{ address: string; title: string }>,
-    broken: [] as Array<{ from: string; fromTitle: string; to: string }>,
-    conflicts: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    stale: [] as Array<{ address: string; title: string; updatedAt: string; newEntries: number }>,
-    unavailableSources: [] as Array<{
-      address: string
-      title: string
-      entryId: string
-      state: 'forgotten' | 'purged'
-    }>,
-    long: [] as Array<{ address: string; title: string; chars: number }>,
-    similarTitles: [] as Array<{ a: string; aTitle: string; b: string; bTitle: string }>,
-    maintenance: {
-      suggested: false,
-      lastAt: '2026-10-28T18:00:00.000Z',
-      pending: false,
-      approvalsSince: 3,
-      every: 20,
-    },
-  }
-  if (st === 'empty' || (slug !== 'growth' && slug !== 'support')) return none
-  const h = {
-    ...none,
-    broken: [
-      { from: 'audience/retention', fromTitle: 'Retention', to: 'drafts/hooks-that-work' },
-      { from: 'audience/intros', fromTitle: 'Writing intros', to: 'audience/hook-length' },
-      { from: 'product/pricing', fromTitle: 'Pricing', to: 'product/plans' },
-    ],
-    conflicts: [
-      { a: 'audience/intros', aTitle: 'Writing intros', b: 'audience/old-intros', bTitle: 'Old intros' },
-      { a: 'audience/retention', aTitle: 'Retention', b: 'product/pricing', bTitle: 'Pricing' },
-    ],
-    orphans: [
-      { address: 'misc/naming', title: 'Naming videos' },
-      { address: 'misc/thumbnails', title: 'Thumbnails' },
-      { address: 'misc/shorts', title: 'Shorts' },
-      { address: 'misc/music', title: 'Music' },
-    ],
-    stale: [
-      {
-        address: 'audience/retention',
-        title: 'Retention',
-        updatedAt: '2026-06-01T10:00:00.000Z',
-        newEntries: 4,
-      },
-    ],
-    similarTitles: [
-      { a: 'audience/intros', aTitle: 'Writing intros', b: 'audience/old-intros', bTitle: 'Old intros' },
-      // A templated wiki: long titles almost the same, which wrap on a phone (axe target-size at 375 px).
-      {
-        a: 'reports/weekly-retention-report-for-the-onboarding-funnel-2026-w43',
-        aTitle: 'Weekly retention report for the onboarding funnel, week 43 of 2026',
-        b: 'reports/weekly-retention-report-for-the-onboarding-funnel-2026-w44',
-        bTitle: 'Weekly retention report for the onboarding funnel, week 44 of 2026',
-      },
-      {
-        a: 'reports/monthly-retention-report-for-the-support-channel-2026-10',
-        aTitle: 'Monthly retention report for the support channel, October 2026',
-        b: 'reports/monthly-retention-report-for-the-support-channel-2026-09',
-        bTitle: 'Monthly retention report for the support channel, September 2026',
-      },
-    ],
-    maintenance: { suggested: true, lastAt: null, pending: false, approvalsSince: 21, every: 20 },
-  }
-  const known = (x: { a: string; b: string }) => debates.has(`${slug}|${x.a}|${x.b}`)
-  h.debates = h.conflicts.filter(known)
-  h.conflicts = h.conflicts.filter((x) => !known(x))
-  if (st === 'much-data')
-    h.orphans = Array.from({ length: 60 }, (_, i) => ({
-      address: `misc/page-${String(i + 1).padStart(2, '0')}`,
-      title: `Page ${i + 1}`,
-    }))
-  return h
-}
-
 // Memory health of a fixture brain (spec learning-memory E): figures counted for its journal, in the API's shape.
 function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number) {
   const DAY = 86_400_000
@@ -3381,6 +3342,7 @@ const PRIVATE = new Set([
   'DELETE /v1/me/tokens/{id}',
   'PUT /v1/brains/{slug}/wiki/writers/{keyId}',
   'PUT /v1/brains/{slug}/wiki/debates',
+  'POST /v1/brains/{slug}/wiki/health/ok',
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}',
   'GET /v1/me/notices',
   'POST /v1/me/notices/read',

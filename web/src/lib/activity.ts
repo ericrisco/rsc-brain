@@ -103,6 +103,8 @@ function wikiChange(label: string | null): { did: string; what: string | null } 
   if (by) return { did: d.applied, what: by.title }
   const debate = /^(Marked|Unmarked) debate: (.+)$/.exec(label)
   if (debate) return { did: debate[1] === 'Marked' ? d.debate : d.undebate, what: debate[2] ?? null }
+  const fine = /^(Marked|Unmarked) as fine: (.+)$/.exec(label)
+  if (fine) return { did: fine[1] === 'Marked' ? d.fine : d.unfine, what: fine[2] ?? null }
   // An applied proposal: its summary is the proposal's title, after the server's own words for how it went in.
   return {
     did: d.applied,
