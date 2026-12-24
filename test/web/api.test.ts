@@ -382,6 +382,30 @@ describe('resources', () => {
     assert.deepEqual(now(), [7, undefined, false, false])
   })
 
+  it('a first load whose last request fails: an older good answer is shown, unless access was lost', async () => {
+    const tick = () => new Promise((go) => setImmediate(go))
+    for (const [status, code, shown] of [
+      [503, 'busy', true],
+      [500, 'internal', true],
+      [0, 'offline', true],
+      [401, 'unauthorized', false],
+      [403, 'forbidden', false],
+      [404, 'not_found', false],
+    ] as const) {
+      resetResources()
+      const asks: Array<{ go: (n: number) => void; fail: (e: Error) => void }> = []
+      const r = resource('first', () => new Promise<number>((go, fail) => asks.push({ go, fail })))
+      const last = r.reload()
+      asks[1]?.fail(new ApiError(status, code, 'No.', 'Try again.'))
+      await last
+      assert.deepEqual([r.data.value, r.error.value?.code, r.loading.value], [undefined, code, false], code)
+      asks[0]?.go(1)
+      await tick()
+      assert.deepEqual([r.data.value, r.error.value?.code], shown ? [1, undefined] : [undefined, code], code)
+      assert.equal(r.loading.value, false)
+    }
+  })
+
   it('keep the last data on error, and say so', async () => {
     resetResources()
     let fail = false

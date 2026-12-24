@@ -35,6 +35,9 @@ const asApiError = (e: unknown) =>
     ? e
     : new ApiError(0, 'internal', 'Something went wrong in the web.', 'Reload the page and try again.')
 
+// After one of these nothing asked before is shown: it may be of when there was access.
+const NO_ACCESS = new Set([401, 403, 404])
+
 export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> {
   const found = cache.get(key)
   if (found) return found as Resource<T>
@@ -69,8 +72,10 @@ export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> 
         },
         (e: unknown) => {
           if (mine !== asked) return inFlight
-          came = mine
-          r.error.value = asApiError(e)
+          const err = asApiError(e)
+          // With nothing on screen, one that was asked before and is still to come is better than a failure that passes.
+          if (r.data.value !== undefined || NO_ACCESS.has(err.status)) came = mine
+          r.error.value = err
           r.loading.value = false
         },
       )
