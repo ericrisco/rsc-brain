@@ -13,6 +13,8 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
 - **A key that writes to the wiki directly waits too when it goes against a person's correction.** Before, `brain_write`
   wrote over it without a word. Now that part waits for a person, the answer says why, and the rest is written. Such a key
   still writes to protected pages, and decides what waits.
+- **A page a person corrected does not come back by itself.** If it was taken away, a new page at its address, or one moved
+  there, waits for a person.
 - **A key no longer undoes a page a person corrected**, nor writes over later changes to a protected page. A curator does it
   in the web.
 - **Pages no longer say «Unreviewed» or «Reviewed by an agent»**, and the wiki, the graph and the search lose those filters

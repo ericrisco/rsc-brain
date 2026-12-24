@@ -15,13 +15,14 @@ import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
-import { guardedAmong } from './corrected.ts'
+import { correctedAddresses, guardedAmong } from './corrected.ts'
 import { mentionsOf, type Op, type Problem, readOp, shareWords, titleWords, WIKI_LIMITS } from './model.ts'
 import { getPage, type WikiPage } from './pages.ts'
 import {
   type Classified,
   classify,
   type Facts,
+  givesAddress,
   type Held,
   type HoldReason,
   holdDetail,
@@ -491,6 +492,11 @@ export async function factsOf(ctx: Ctx, brainId: string, ops: Op[]): Promise<Fac
     canWrite: personInWeb(ctx) || (await hasPermission(db, brainId, ctx.who.credential, true)),
     protectedPages,
     correctedPages,
+    correctedAddresses: await correctedAddresses(
+      ctx,
+      brainId,
+      ops.flatMap((o) => givesAddress(o) ?? []),
+    ),
     current,
     linksInto,
   }

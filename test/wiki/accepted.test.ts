@@ -564,6 +564,99 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
     })
   })
 
+  describe('A1: an address a person corrected waits, also when no page has it', () => {
+    // A page an agent made, a person corrected, and a person took away by undoing its creation: its address is free.
+    const gone = async () => {
+      const a = fresh()
+      const { undo } = await propose(cole.key, [create(a, { body: 'One.' })])
+      const c = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', {
+        title: 'No',
+        content: 'One is wrong.',
+        page: a,
+      })
+      assert.equal(c.status, 201, c.text)
+      const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
+      assert.equal(r.status, 200, r.text)
+      assert.equal((await w.call(cora.key, 'GET', `/v1/brains/ok/pages/${a}`)).status, 404)
+      return { a, correction: (c.body.receipt as { entryId: string }).entryId }
+    }
+    const heldOf = (r: Json) =>
+      (r.held as Array<{ op: number; address: string; reason: string }>).map((h) => [
+        h.op,
+        h.address,
+        h.reason,
+      ])
+    const write = (ops: Json[]) =>
+      w.call(writer, 'POST', '/v1/brains/ok/wiki/write', { title: 'Written', ops }).then((r) => {
+        assert.equal(r.status, 201, r.text)
+        return r.body
+      })
+
+    it('made again: held, by proposal and by direct write; a person approves it', async () => {
+      const { a } = await gone()
+      const was = (await stats()).stats.pendingProposals
+      const r = await propose(cole.key, [create(a, { body: 'One.' })])
+      assert.equal(r.status, 'held')
+      assert.deepEqual(heldOf(r), [[0, a, 'correction']])
+      assert.deepEqual(heldOf(await write([create(a, { body: 'One.' })])), [[0, a, 'correction']])
+      assert.equal((await w.call(cora.key, 'GET', `/v1/brains/ok/pages/${a}`)).status, 404)
+      assert.equal((await stats()).stats.pendingProposals, was + 2)
+      const id = (r.proposal as { id: string }).id
+      const { fingerprint } = (await w.callWeb(coraWeb, 'GET', `/v1/proposals/${id}/review`)).body
+      const ok = await w.callWeb(coraWeb, 'POST', `/v1/proposals/${id}/approve`, { fingerprint })
+      assert.equal(ok.status, 200, ok.text)
+      assert.equal((await w.call(cora.key, 'GET', `/v1/brains/ok/pages/${a}`)).status, 200)
+    })
+
+    it('a page moved there: held; and what needs a part that waits, waits with it', async () => {
+      const [{ a }, b, other] = [await gone(), fresh(), fresh()]
+      await propose(cole.key, [create(b, { body: 'One.' })])
+      const move = { op: 'move', address: b, to: a, reason: 'R.' }
+      assert.deepEqual(heldOf(await propose(cole.key, [move])), [[0, a, 'correction']])
+      assert.deepEqual(heldOf(await write([move])), [[0, a, 'correction']])
+      const r = await propose(cole.key, [
+        create(a, { body: 'One.' }),
+        create(other, { links: [{ kind: 'related', to: a }] }),
+      ])
+      assert.deepEqual(heldOf(r), [
+        [0, a, 'correction'],
+        [1, other, 'depends'],
+      ])
+    })
+
+    it('a curator by hand writes there; so does anyone once the correction is forgotten', async () => {
+      const [one, two] = [await gone(), await gone()]
+      const { op, address, type, title, summary, body } = create(one.a)
+      const by = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
+        ...{ op, address, type, title, summary, body },
+      })
+      assert.ok(by.status < 300, by.text)
+      const f = await w.callWeb(coraWeb, 'POST', `/v1/entries/${two.correction}/forget`, { reason: 'Old.' })
+      assert.ok(f.status < 300, f.text)
+      assert.equal((await propose(cole.key, [create(two.a)])).status, 'applied')
+    })
+
+    it('of a page that moved, the correction goes with it: its old address is still its own, and an address nobody corrected applies', async () => {
+      const [a, b] = [fresh(), fresh()]
+      await propose(cole.key, [create(a)])
+      await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', { title: 'No', content: 'No.', page: a })
+      const m = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
+        op: 'move',
+        address: a,
+        to: b,
+      })
+      assert.ok(m.status < 300, m.text)
+      assert.deepEqual(heldOf(await propose(cole.key, [edit(b, 2, 'As before.')])), [[0, b, 'correction']])
+      const again = await w.call(cole.key, 'POST', '/v1/brains/ok/proposals', {
+        title: 'Again',
+        ops: [create(a)],
+      })
+      assert.equal(again.status, 400, again.text)
+      assert.match(again.text, /is reserved/)
+      assert.equal((await propose(cole.key, [create(fresh())])).status, 'applied')
+    })
+  })
+
   describe('D8: no wiki makes every change wait', () => {
     const path = '/v1/brains/ok/wiki/settings'
     it('the setting reads «auto»; asking for the old one is refused, and says what to do instead', async () => {
