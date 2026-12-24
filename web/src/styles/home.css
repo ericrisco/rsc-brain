@@ -197,7 +197,7 @@
   color: inherit;
 }
 
-.waits {
+.brain .waits {
   position: absolute;
   top: var(--space-4);
   left: var(--space-4);
@@ -590,7 +590,7 @@
   }
 
   /* Over a small portrait what waits would hide it. */
-  .waits {
+  .brain .waits {
     position: static;
     padding: var(--space-3) var(--space-3) 0;
   }
