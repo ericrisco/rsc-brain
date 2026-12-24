@@ -149,31 +149,37 @@ export function WikiLog({ slug }: { slug: string }) {
       ) : (
         <>
           {byDay(lines).map(([day, some]) => (
-            <section key={day} class="log-day">
+            <section key={day} class="card pad log-day">
               <h2 class="sec-title">{day}</h2>
-              <ul class="list compact log" aria-label={`${w.changesList}, ${day}`}>
+              <ul class="log" aria-label={`${w.changesList}, ${day}`}>
                 {some.map((l) => (
                   <li key={l.id}>
-                    <p class="list-title">
-                      {(l.kind === 'write' && writtenTitle(l.summary)) || localizeMessage(l.summary)}
-                      {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
-                    </p>
-                    {l.reason ? <p class="why">{w.why(l.reason)}</p> : null}
-                    <p class="meta">
-                      <time dateTime={l.at}>{T.time(l.at)}</time> ·{' '}
-                      {l.kind === 'write' && l.keyName ? w.byKey(l.actorName, l.keyName) : w.by(l.actorName)}
-                      {l.pages.length ? ' · ' : null}
-                      {l.pages.length > PAGES_NAMED
-                        ? w.pages(l.pages.length)
-                        : l.pages.map((p, i) => (
-                            <span key={p}>
-                              {i ? ', ' : null}
-                              <a class="mono" href={pageHref(slug, p)}>
-                                {p}
-                              </a>
-                            </span>
-                          ))}
-                    </p>
+                    <time class="log-time" dateTime={l.at}>
+                      {T.time(l.at)}
+                    </time>
+                    <div>
+                      <p class="list-title">
+                        {(l.kind === 'write' && writtenTitle(l.summary)) || localizeMessage(l.summary)}
+                        {l.maintenance ? <span class="tag">{w.cleanup}</span> : null}
+                      </p>
+                      {l.reason ? <p class="why">{w.why(l.reason)}</p> : null}
+                      <p class="meta">
+                        {l.kind === 'write' && l.keyName
+                          ? w.byKey(l.actorName, l.keyName)
+                          : w.by(l.actorName)}
+                        {l.pages.length ? ' · ' : null}
+                        {l.pages.length > PAGES_NAMED
+                          ? w.pages(l.pages.length)
+                          : l.pages.map((p, i) => (
+                              <span key={p}>
+                                {i ? ', ' : null}
+                                <a class="mono" href={pageHref(slug, p)}>
+                                  {p}
+                                </a>
+                              </span>
+                            ))}
+                      </p>
+                    </div>
                   </li>
                 ))}
               </ul>
