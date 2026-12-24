@@ -163,6 +163,16 @@ describe('an administrator who stops being one while what they asked for waits',
     },
     'invites an administrator': async (by) => () =>
       call(by, 'POST', '/v1/invitations', { emails: [`friend-${++n}@example.com`], isAdmin: true }),
+    // As its curator they could give the place, but curators do not invite in this installation.
+    'invites to a brain they curate': async (by) => {
+      const b = await brain()
+      await w.member(b, by.id, 'curator')
+      return () =>
+        call(by, 'POST', '/v1/invitations', {
+          emails: [`friend-${++n}@example.com`],
+          brains: [{ slug: b, role: 'reader' }],
+        })
+    },
     'sends an invitation again': async (by) => {
       const id = await invited()
       return () => call(by, 'POST', `/v1/invitations/${id}/resend`)
@@ -310,7 +320,7 @@ describe('an administrator who stops being one while what they asked for waits',
         // An invitation, or a brain, that is not theirs to manage does not exist for them, as for any curator.
         const none = how === 'demoted' && NOT_THEIRS.has(what)
         assert.equal(r?.status, none ? 404 : 403, r?.text)
-        if (!none && what !== 'invites an administrator')
+        if (!none && !what.startsWith('invites'))
           assert.equal(r?.body.error?.message, 'Only the administration of this installation does this.')
         assert.deepEqual(await state(mallory), was)
       })
