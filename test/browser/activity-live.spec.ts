@@ -103,6 +103,42 @@ test('a light runs along the ribbon of what has just happened, and goes out', as
   await expect.poll(() => lights(page), { timeout: 4_000 }).toBe(0)
 })
 
+test.describe('on a dense screen', () => {
+  test.use({ deviceScaleFactor: 2 })
+
+  test('after the browser loses what was painted, the lights run at their scale again', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    await s.day('growth', 'much')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto(A)
+    await live(page)
+    await expect(page.locator('.act-ribbon').first()).toBeVisible()
+    const scale = () =>
+      page.locator('.act-sky').evaluate((c) => {
+        const m = (c as HTMLCanvasElement).getContext('2d')?.getTransform()
+        return [m?.a, m?.d]
+      })
+    const run = async () => {
+      await s.emit('growth', 'read', { target: { id: 'pg_1', label: 'pricing/plans' } })
+      await expect.poll(() => lights(page), { timeout: 2_000, intervals: [50] }).toBeGreaterThan(20)
+      expect(await scale()).toEqual([2, 2])
+      await expect.poll(() => lights(page), { timeout: 4_000 }).toBe(0)
+    }
+    await run()
+    // As the browser gives the canvas back: blank, with nothing of what was set on it.
+    await page.locator('.act-sky').evaluate((c) => {
+      ;(c as HTMLCanvasElement).getContext('2d')?.reset()
+      c.dispatchEvent(new Event('contextrestored'))
+    })
+    expect(await scale()).toEqual([1, 1])
+    await run()
+  })
+})
+
 test('with reduced motion there is no light and nothing beats; the numbers change all the same', async ({
   page,
   context,

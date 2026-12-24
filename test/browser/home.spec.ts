@@ -140,6 +140,28 @@ test.describe('the cards', () => {
     await expect(find).toHaveValue('')
   })
 
+  test('they are looked for by name from nine on, not with eight', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
+    let n = 8
+    await page.route('**/v1/brains', async (route) => {
+      const r = await route.fetch()
+      const { brains } = (await r.json()) as { brains: { status: string }[] }
+      await route.fulfill({
+        response: r,
+        json: { brains: brains.filter((b) => b.status !== 'archived').slice(0, n) },
+      })
+    })
+    const cards = page.getByRole('list', { name: 'Your brains' }).getByRole('heading')
+    const find = page.getByRole('searchbox', { name: 'Find a brain by its name' })
+    await page.goto('/')
+    await expect(cards).toHaveCount(8)
+    await expect(find).toHaveCount(0)
+    n = 9
+    await page.reload()
+    await expect(cards).toHaveCount(9)
+    await expect(find).toBeVisible()
+  })
+
   test('the latest says who did what, where and when', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/')

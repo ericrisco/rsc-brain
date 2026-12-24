@@ -887,30 +887,53 @@ test('C3: a number of the address that is not the one drawn: the nearest is draw
   await expect(said).toBeVisible()
 })
 
-test('a picture the browser has thrown away is painted again (painted by the page)', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-  await page.addInitScript(() => {
-    delete (HTMLCanvasElement.prototype as { transferControlToOffscreen?: unknown })
-      .transferControlToOffscreen
-  })
-  await page.goto(GRAPH)
-  await settled(page)
-  await upToDate(page)
-  const whole = await canvasOf(page).screenshot()
-  // As the browser leaves it when it gives the canvas back: blank, and it says so.
-  await canvasOf(page).evaluate((c) => {
-    const canvas = c as HTMLCanvasElement
-    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    canvas.dispatchEvent(new Event('contextrestored'))
-  })
-  await expect.poll(async () => (await canvasOf(page).screenshot()).equals(whole)).toBe(true)
-})
+for (const depth of ['3d', 'flat'])
+  for (const by of ['worker', 'page'])
+    test(`a picture the browser has thrown away is painted again (${depth}, painted by the ${by})`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
+      await page.addInitScript((d) => localStorage.setItem('rscb.graphDepth', d), depth)
+      if (by === 'page')
+        await page.addInitScript(() => {
+          delete (HTMLCanvasElement.prototype as { transferControlToOffscreen?: unknown })
+            .transferControlToOffscreen
+        })
+      // What the worker paints on is only its own: it is kept at hand as it arrives, with the sheets it makes.
+      else
+        await page.route(/\/assets\/worker-[^/]*\.js$/, async (route) => {
+          const r = await route.fetch()
+          const keep = `{
+            const Sheet = OffscreenCanvas
+            const sheets = []
+            self.OffscreenCanvas = class extends Sheet {
+              constructor(w, h) { super(w, h); sheets.push(this) }
+            }
+            let canvas
+            addEventListener('message', (e) => { if (e.data.type === 'canvas') canvas = e.data.canvas })
+            self.lose = () => {
+              for (const c of [canvas, ...sheets]) c.getContext('2d').reset()
+              canvas.dispatchEvent(new Event('contextrestored'))
+            }
+          };`
+          await route.fulfill({ response: r, body: keep + (await r.text()) })
+        })
+      await page.goto(GRAPH)
+      await settled(page)
+      await upToDate(page)
+      const whole = await canvasOf(page).screenshot()
+      // As the browser leaves it when it gives the canvas back: blank, and it says so.
+      if (by === 'worker')
+        await page.workers()[0]?.evaluate(() => (self as unknown as { lose(): void }).lose())
+      else
+        await canvasOf(page).evaluate((c) => {
+          ;(c as HTMLCanvasElement).getContext('2d')?.reset()
+          c.dispatchEvent(new Event('contextrestored'))
+        })
+      await expect.poll(async () => (await canvasOf(page).screenshot()).equals(whole)).toBe(true)
+    })
 
 for (const locale of ['en', 'es'])
   test(`the name of the number keeps its words whole beside an open inspector in a small window (${locale})`, async ({

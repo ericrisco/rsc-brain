@@ -136,6 +136,24 @@ describe('the part drawn', () => {
       ['a/s1', 'a/s2'],
     )
   })
+  it('by groups under a filter: those with most pages that match, not the largest', () => {
+    const two: Answer = {
+      ...base,
+      mode: 'groups',
+      total: 1000,
+      groups: [
+        { prefix: 'big', count: 900, types: { topic: 899, source: 1 } },
+        { prefix: 'match', count: 100, types: { source: 100 } },
+      ],
+    }
+    const drawn = (count?: (g: Answer['groups'][number]) => number) =>
+      partOf(two, 1, undefined, count).groups.map((g) => g.prefix)
+    assert.deepEqual(drawn(), ['big'])
+    assert.deepEqual(
+      drawn((g) => g.types.source ?? 0),
+      ['match'],
+    )
+  })
   it('all of it when there is no more than asked for: the same answer, untouched', () => {
     assert.equal(partOf(star, 12), star)
     assert.equal(partOf(many, 300), many)

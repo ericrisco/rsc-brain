@@ -261,6 +261,27 @@ describe('what turns, and when (C1, C2)', () => {
     assert.equal(s.paint().d.pulses, 0)
     assert.equal(s.cloud.animating(0), false)
   })
+  it('less motion asked for in the middle of a flight: the camera is at its end at once', () => {
+    const c = open({ spin: false })
+    c.run(1200)
+    const from = c.paint().d
+    c.cloud.setState(state({ selected: 3, seq: 2 }), c.at())
+    const half = c.run(100).d
+    assert.equal(half.moving, true)
+    c.cloud.setMotion({ reduced: true, seen: true, spin: false })
+    const end = c.paint().d
+    assert.equal(end.moving, false)
+    assert.equal(c.cloud.animating(c.at()), false)
+    // Where the same flight ends when nothing stops it.
+    const whole = open({ spin: false })
+    whole.run(1200)
+    whole.cloud.setState(state({ selected: 3, seq: 2 }), whole.at())
+    const there = whole.run(3000).d
+    const x = (d: typeof end) => d.at[4 * 3] as number
+    assert.ok(Math.abs(x(end) - x(there)) < 0.5, `${x(end)} against ${x(there)}`)
+    assert.ok(Math.abs(x(from) - x(there)) > 5, 'it had somewhere to go')
+    assert.deepEqual(c.run(500).d.at, end.at)
+  })
   it('the person stops it: it stays stopped', () => {
     const c = open({ spin: false })
     c.run(1200)
