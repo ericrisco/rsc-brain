@@ -29,10 +29,8 @@ test('a curator finds Memory use beside the health of the wiki and reads the key
     '/b/growth/journal',
   )
   await expect(figures.getByText('Have evidence')).toBeVisible()
-  await expect(figures.getByRole('link', { name: /Change waiting for review/ })).toHaveAttribute(
-    'href',
-    '/b/growth/review-later',
-  )
+  // An applied change waits for nobody.
+  await expect(figures.getByText(/waiting for review/)).toHaveCount(0)
 })
 
 test('the overview says to a curator how much of the memory got used, beside its use', async ({

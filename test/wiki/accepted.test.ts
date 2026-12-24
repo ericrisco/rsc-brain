@@ -1,0 +1,638 @@
+// Spec rsc-brain-trust-valid-keys: what comes in with a valid key is accepted on arrival (C1, C2). Nothing says it waits
+// for anybody, on any channel; what does wait (a protected page, against a correction) still does, and is the only thing
+// that counts (C3). No brain asks first any more (D8, C9). Undoing lives in the log of the wiki, for whoever may undo (C5).
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { MODERN } from '../../src/mcp/server.ts'
+import { skipPg } from '../helpers/pg.ts'
+import { type World, world } from '../helpers/world.ts'
+
+type Json = Record<string, unknown>
+type Line = { summary: string; change: string | null; undoable: boolean; pages: string[]; kind: string }
+type Change = { id: string; state: string; title: string }
+
+describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
+  let w: World
+  let cora: { id: string; key: string }
+  let cole: { id: string; key: string }
+  let rita: { id: string; key: string }
+  let factory: { id: string; key: string }
+  let coraWeb: string
+  let coleWeb: string
+  let writer: string
+  let source: string
+  let n = 0
+
+  const fresh = () => `p/${++n}`
+  const create = (address: string, extra: Json = {}) => ({
+    op: 'create',
+    address,
+    type: 'topic',
+    title: `Page ${address}`,
+    summary: `About ${address}.`,
+    body: `Text of ${address} on wombatoid.`,
+    sources: [{ entryId: source }],
+    reason: 'From the journal.',
+    ...extra,
+  })
+  const edit = (address: string, baseRevision: number, body: string) => ({
+    op: 'edit',
+    address,
+    baseRevision,
+    body,
+    reason: 'Better.',
+  })
+  const get = async (path: string, key = cora.key) => {
+    const r = await w.call(key, 'GET', path)
+    assert.equal(r.status, 200, r.text)
+    return r.body
+  }
+  const propose = async (key: string, ops: Json[], title = 'A change') => {
+    w.advance(1000)
+    const r = await w.call(key, 'POST', '/v1/brains/ok/proposals', { title, ops })
+    assert.equal(r.status, 201, r.text)
+    return r.body
+  }
+  const mcp = async (key: string, name: string, args: Json) => {
+    const res = await fetch(`${w.base}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${key}`,
+        'content-type': 'application/json',
+        'mcp-protocol-version': MODERN,
+        'mcp-method': 'tools/call',
+        'mcp-name': name,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args, _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN } },
+      }),
+    })
+    const body = (await res.json()) as { result: { isError: boolean; content: Array<{ text: string }> } }
+    const text = body.result.content[0]?.text ?? ''
+    assert.equal(body.result.isError, false, text)
+    return JSON.parse(text) as Json
+  }
+  const stats = async () =>
+    (await get('/v1/brains/ok')).brain as { stats: { pendingReview: number; pendingProposals: number } }
+  // The change is accepted, nobody decided on it, and no channel marks its page.
+  const accepted = async (id: unknown, address: string) => {
+    assert.match(String(id), /^chg_[0-9a-f]{12}$/)
+    const { change } = (await get(`/v1/wiki/changes/${id}`)) as { change: Change & { decidedBy: unknown } }
+    assert.deepEqual([change.state, change.decidedBy], ['accepted', null])
+    const row = await w.db.one('SELECT revision, reviewed_revision FROM pages WHERE address = $1', [address])
+    assert.equal(row?.reviewed_revision, row?.revision, `${address}: seen at its revision`)
+    const said: Array<[string, unknown]> = []
+    const at = (items: unknown) => (items as Json[]).find((x) => x.address === address)
+    const reading = await get(`/v1/brains/ok/pages/${address}`)
+    said.push(['page', reading.page])
+    said.push(['list', at((await get(`/v1/brains/ok/wiki/pages?prefix=${address}`)).items)])
+    said.push(['search', at((await get('/v1/search?q=wombatoid&brains=ok&in=pages&limit=50')).items)])
+    const map = (await get('/v1/brains/ok/wiki/map')).groups as Array<{ pages: Json[] }>
+    said.push(['map', at(map.flatMap((g) => g.pages))])
+    const copy = await w.call(cora.key, 'POST', '/v1/brains/ok/wiki/read', { addresses: [address] })
+    said.push(['copy', at(copy.body.pages)])
+    for (const [where, x] of said) {
+      assert.ok(x, `${where}: ${address} is there`)
+      const { unreviewed, reviewedByAgent } = x as Json
+      assert.ok(!unreviewed && !reviewedByAgent, `${where}: ${JSON.stringify(x)}`)
+    }
+    const context = await get('/v1/brains/ok/context?task=wombatoid&max=128000')
+    assert.ok(String(context.text).includes(`address=${address} `), 'in the context')
+    assert.doesNotMatch(String(context.text), /reviewed=/)
+    assert.equal((await stats()).stats.pendingReview, 0)
+  }
+
+  before(async () => {
+    w = await world()
+    cora = await w.person('Cora')
+    cole = await w.person('Cole')
+    rita = await w.person('Rita')
+    factory = await w.service('Factory')
+    await w.call(cora.key, 'POST', '/v1/brains', { slug: 'ok', purpose: 'Trust.' })
+    await w.member('ok', cole.id, 'contributor')
+    await w.member('ok', rita.id, 'reader')
+    await w.member('ok', factory.id, 'contributor')
+    coraWeb = await w.web(cora.id)
+    coleWeb = await w.web(cole.id)
+    const t = await w.callWeb(coleWeb, 'POST', '/v1/me/tokens', {
+      name: 'Cole writer',
+      perm: 'write',
+      brains: ['ok'],
+      days: 30,
+    })
+    const token = t.body.token as { id: string; secret: string }
+    writer = token.secret
+    assert.equal((await w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/wiki/writers/${token.id}`)).status, 200)
+    const e = await w.call(cole.key, 'POST', '/v1/brains/ok/entries', {
+      type: 'learning',
+      title: 'Wombatoid',
+      content: 'Wombatoid facts.',
+    })
+    source = (e.body.receipt as { entryId: string }).entryId
+  })
+  after(async () => w.close())
+
+  describe('C1: by the API and by MCP', () => {
+    it('a proposal by the API is accepted, and its receipt says nothing waits', async () => {
+      const a = fresh()
+      const r = await propose(cole.key, [create(a)])
+      assert.deepEqual([r.status, r.review], ['applied', null])
+      await accepted(r.undo, a)
+      // And written again, by the same key.
+      const again = await propose(cole.key, [edit(a, 1, 'Again on wombatoid.')])
+      await accepted(again.undo, a)
+    })
+
+    it('and by MCP', async () => {
+      const a = fresh()
+      const r = await mcp(cole.key, 'brain_propose', { brain: 'ok', title: 'By MCP', ops: [create(a)] })
+      assert.equal(r.review, null)
+      await accepted(r.undo, a)
+      const read = await mcp(cole.key, 'brain_page', { brain: 'ok', address: a })
+      assert.deepEqual([(read.page as Json).unreviewed, (read.page as Json).reviewedByAgent], [false, false])
+    })
+  })
+
+  describe('C2: every other way in', () => {
+    it('a job of Factory, with the short key of its service', async () => {
+      const k = await w.call(factory.key, 'POST', '/v1/keys/short', {
+        writeBrain: 'ok',
+        ref: 'run_1',
+        agent: 'compiler',
+        onBehalf: cole.id,
+        ttlMinutes: 30,
+      })
+      const short = String((k.body.key as Json | undefined)?.secret ?? k.body.secret)
+      const a = fresh()
+      await accepted((await propose(short, [create(a)])).undo, a)
+    })
+
+    it('a direct write, by a key with the permission', async () => {
+      const a = fresh()
+      const r = await w.call(writer, 'POST', '/v1/brains/ok/wiki/write', { title: 'W', ops: [create(a)] })
+      assert.equal(r.status, 201, r.text)
+      await accepted(r.body.undo, a)
+    })
+
+    it('a contributor in the web', async () => {
+      const a = fresh()
+      const r = await w.callWeb(coleWeb, 'POST', '/v1/brains/ok/proposals', {
+        title: 'By hand',
+        ops: [create(a)],
+      })
+      assert.equal(r.status, 201, r.text)
+      await accepted(r.body.undo, a)
+    })
+
+    it('what a key undoes, whole or in part: the change it undid waits for nobody either', async () => {
+      const [a, b] = [fresh(), fresh()]
+      const r = await propose(cole.key, [create(a), create(b)], 'Two pages')
+      const undone = await w.call(writer, 'POST', `/v1/wiki/changes/${r.undo}/undo`, { parts: [1] })
+      assert.equal(undone.status, 200, undone.text)
+      assert.equal((undone.body.change as Change).state, 'partly_undone')
+      const all = (await get('/v1/brains/ok/wiki/changes?limit=200')).items as Change[]
+      assert.equal(all.find((c) => c.title.startsWith('Partly undone: '))?.state, 'accepted')
+      assert.equal((await stats()).stats.pendingReview, 0)
+      const page = (await get(`/v1/brains/ok/pages/${a}`)).page as Json
+      assert.equal(page.unreviewed, false)
+    })
+  })
+
+  describe('C3: what waits still waits, and is all that counts', () => {
+    const held = async (ops: Json[], reason: string, address: string) => {
+      const was = (await stats()).stats.pendingProposals
+      const before = await w.db.one('SELECT revision FROM pages WHERE address = $1', [address])
+      const r = await propose(cole.key, ops)
+      assert.equal(r.status, 'held')
+      assert.equal((r.held as Array<{ reason: string }>)[0]?.reason, reason)
+      assert.deepEqual([r.undo, r.review], [null, null])
+      const now = (await stats()).stats
+      assert.deepEqual([now.pendingProposals, now.pendingReview], [was + 1, 0])
+      assert.deepEqual(
+        await w.db.one('SELECT revision FROM pages WHERE address = $1', [address]),
+        before,
+        'nothing was written',
+      )
+      return String((r.proposal as { id: string }).id)
+    }
+
+    it('a protected page; and what a key with the permission decides on it is accepted (C2)', async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a)])
+      await w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/protection/${a}`, { protected: true })
+      const id = await held([edit(a, 1, 'By an agent, on wombatoid.')], 'protected', a)
+      const { fingerprint } = await get(`/v1/proposals/${id}/review`, writer)
+      const ok = await w.call(writer, 'POST', `/v1/proposals/${id}/approve`, { fingerprint })
+      assert.equal(ok.status, 200, ok.text)
+      await accepted(ok.body.undo, a)
+    })
+
+    it('against the correction of a person', async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a)])
+      const c = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', {
+        title: 'Not so',
+        content: 'It is the other way round.',
+        page: a,
+      })
+      assert.equal(c.status, 201, c.text)
+      await held([edit(a, 1, 'As before.')], 'correction', a)
+    })
+  })
+
+  describe('A1: a direct write by a key waits too when it goes against a correction', () => {
+    type Written = {
+      applied: boolean
+      logId: string | null
+      undo: string | null
+      proposalId: string | null
+      message: string | null
+      revised: Array<{ index: number; address: string; revision: number }>
+      held: Array<{ op: number; address: string; reason: string; detail: string }>
+    }
+    const write = async (ops: Json[], extra: Json = {}) => {
+      w.advance(1000)
+      const r = await w.call(writer, 'POST', '/v1/brains/ok/wiki/write', { title: 'Written', ops, ...extra })
+      assert.equal(r.status, 201, r.text)
+      return r.body as unknown as Written
+    }
+    const row = async (a: string) => {
+      const r = await w.db.one('SELECT body, revision FROM pages WHERE address = $1', [a])
+      return r && [r.body, r.revision]
+    }
+    const corrected = async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a, { body: 'Price is 10.' })])
+      const c = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', {
+        title: 'Not 10',
+        content: 'The price is 20.',
+        page: a,
+      })
+      assert.equal(c.status, 201, c.text)
+      return a
+    }
+    const waiting = async () => (await stats()).stats.pendingProposals
+
+    it('nothing is written; the answer says it waits, why and where, and it counts in «To review»', async () => {
+      const a = await corrected()
+      const was = await waiting()
+      const lines = await w.db.one('SELECT count(*)::int AS n FROM wiki_log')
+      const r = await write([edit(a, 1, 'Price is 10, sure.')])
+      assert.deepEqual([r.applied, r.logId, r.undo, r.revised], [false, null, null, []])
+      assert.deepEqual(r.held, [
+        {
+          op: 0,
+          address: a,
+          reason: 'correction',
+          detail: `A person's correction points at the page "${a}": a person decides this part.`,
+        },
+      ])
+      assert.match(String(r.proposalId), /^prp_[0-9a-f]{12}$/)
+      assert.match(String(r.message), /^Nothing was written: 1 operation waits for a person/)
+      assert.ok(String(r.message).includes(String(r.proposalId)))
+      assert.deepEqual(await row(a), ['Price is 10.', 1])
+      assert.deepEqual(await w.db.one('SELECT count(*)::int AS n FROM wiki_log'), lines)
+      assert.equal(await waiting(), was + 1)
+      // The curator decides it, as any other that waits.
+      const { fingerprint } = (await w.callWeb(coraWeb, 'GET', `/v1/proposals/${r.proposalId}/review`)).body
+      const ok = await w.callWeb(coraWeb, 'POST', `/v1/proposals/${r.proposalId}/approve`, { fingerprint })
+      assert.equal(ok.status, 200, ok.text)
+      assert.deepEqual(await row(a), ['Price is 10, sure.', 2])
+      assert.equal(await waiting(), was)
+    })
+
+    it('the rest applies at once, but what needs a part that waits', async () => {
+      const [a, free, also] = [await corrected(), fresh(), fresh()]
+      const r = await write([
+        create(free),
+        edit(a, 1, 'Price is 10, sure.'),
+        create(also),
+        { op: 'link', address: a, to: also, kind: 'related', reason: 'R.' },
+      ])
+      assert.equal(r.applied, true)
+      assert.deepEqual(
+        r.revised.map((x) => [x.index, x.address, x.revision]),
+        [
+          [0, free, 1],
+          [2, also, 1],
+        ],
+      )
+      assert.deepEqual(
+        r.held.map((h) => [h.op, h.address, h.reason]),
+        [
+          [1, a, 'correction'],
+          [3, a, 'correction'],
+        ],
+      )
+      assert.match(String(r.message), /^2 operations wait for a person/)
+      assert.deepEqual(await row(a), ['Price is 10.', 1])
+      await accepted(r.undo, free)
+      const line = await w.db.one('SELECT key_name, proposal_id FROM wiki_log WHERE id = $1', [r.logId])
+      assert.deepEqual({ ...line }, { key_name: 'Cole writer', proposal_id: r.proposalId })
+    })
+
+    it('every other operation on it waits: a revert, a merge that takes it in, a page that contradicts it', async () => {
+      const [a, b] = [await corrected(), fresh()]
+      await propose(cole.key, [create(b)])
+      for (const op of [
+        { op: 'status', address: a, status: 'retired' },
+        { op: 'merge', address: b, from: a, body: 'Both.' },
+        { op: 'link', address: b, to: a, kind: 'contradicts' },
+        create(fresh(), { links: [{ kind: 'supersedes', to: a }] }),
+      ] as Json[]) {
+        const r = await write([{ reason: 'R.', ...op }])
+        assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'], String(op.op))
+      }
+      assert.deepEqual(await row(a), ['Price is 10.', 1])
+    })
+
+    it('by MCP too', async () => {
+      const a = await corrected()
+      const r = (await mcp(writer, 'brain_write', {
+        brain: 'ok',
+        title: 'By MCP',
+        ops: [edit(a, 1, 'Price is 10, sure.')],
+      })) as unknown as Written
+      assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'])
+      assert.deepEqual(await row(a), ['Price is 10.', 1])
+    })
+
+    it('a retry gets the same answer and waits once', async () => {
+      const [a, free] = [await corrected(), fresh()]
+      const was = await waiting()
+      const send = () => write([create(free), edit(a, 1, 'Price is 10.!')], { requestKey: `held-${a}` })
+      const one = await send()
+      assert.deepEqual(await send(), one)
+      assert.equal(await waiting(), was + 1)
+      assert.deepEqual(await row(free), [`Text of ${free} on wombatoid.`, 1])
+    })
+
+    it('the curators who asked for it get the mail of what waits', async () => {
+      const a = await corrected()
+      await w.setUpMail()
+      await w.db.query('UPDATE memberships SET notify_proposals = true WHERE account_id = $1', [cora.id])
+      await write([edit(a, 1, 'Price is 10, sure.')])
+      const m = await w.mailTo('cora1@example.com', /New proposal/)
+      assert.match(m.text, /1 change to the wiki/)
+      await w.db.query('UPDATE memberships SET notify_proposals = false WHERE account_id = $1', [cora.id])
+    })
+
+    it('a protected page is written by the key as before (A3), and so is a page nobody corrected', async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a)])
+      await w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/protection/${a}`, { protected: true })
+      const r = await write([edit(a, 1, 'By a trusted key, on wombatoid.')])
+      assert.deepEqual([r.applied, r.held, r.proposalId, r.message], [true, [], null, null])
+      assert.deepEqual(await row(a), ['By a trusted key, on wombatoid.', 2])
+    })
+
+    it('a person in the web keeps writing directly', async () => {
+      const a = await corrected()
+      const r = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', edit(a, 1, 'Price is 20.'))
+      assert.ok(r.status < 300, r.text)
+      assert.deepEqual(await row(a), ['Price is 20.', 2])
+    })
+  })
+
+  describe('A2: a key does not undo over a page a person protected or corrected', () => {
+    // A change of an agent, and what a person wrote on the page after it.
+    const over = async () => {
+      const a = fresh()
+      await propose(cole.key, [create(a, { body: 'One.' })])
+      const { undo } = await propose(cole.key, [edit(a, 1, 'Two.')])
+      const by = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', edit(a, 2, 'By Cora.'))
+      assert.ok(by.status < 300, by.text)
+      return { a, undo: String(undo) }
+    }
+    const correct = (page: string) =>
+      w.callWeb(coraWeb, 'POST', '/v1/brains/ok/corrections', { title: 'No', content: 'One is wrong.', page })
+    const protect = (page: string) =>
+      w.callWeb(coraWeb, 'PUT', `/v1/brains/ok/protection/${page}`, { protected: true })
+    const undoIt = (id: string, body: Json, key = writer) =>
+      w.call(key, 'POST', `/v1/wiki/changes/${id}/undo`, body)
+    const body = async (a: string) => (await w.db.one('SELECT body FROM pages WHERE address = $1', [a]))?.body
+
+    for (const [name, guard] of [
+      ['protected', protect],
+      ['corrected', correct],
+    ] as const)
+      it(`${name}: refused, and it says a person must do it; a person does`, async () => {
+        const { a, undo } = await over()
+        assert.ok((await guard(a)).status < 300)
+        const r = await undoIt(undo, { overwrite: [a] })
+        assert.equal(r.status, 403, r.text)
+        assert.equal(r.body.error?.code, 'undo_needs_person')
+        assert.ok(r.body.error?.message.includes(`"${a}"`), r.text)
+        assert.match(String(r.body.error?.message), new RegExp(`${name}.*Nothing was undone\\.$`))
+        assert.match(String(r.body.error?.howToProceed), /curator.*in the web/)
+        assert.equal(await body(a), 'By Cora.')
+        // Without «overwrite» it is the conflict it was, which does not send the key to try it.
+        const plain = await undoIt(undo, {})
+        assert.equal(plain.body.error?.code, 'undo_conflict')
+        assert.doesNotMatch(String(plain.body.error?.howToProceed), /send again with "overwrite"/)
+        assert.match(String(plain.body.error?.howToProceed), /curator.*in the web/)
+        const person = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, { overwrite: [a] })
+        assert.equal(person.status, 200, person.text)
+        assert.equal(await body(a), 'One.')
+      })
+
+    it('one page of several is enough: nothing of the change is undone', async () => {
+      const [a, b] = [fresh(), fresh()]
+      await propose(cole.key, [create(a, { body: 'One.' }), create(b, { body: 'One.' })])
+      const { undo } = await propose(cole.key, [edit(a, 1, 'Two.'), edit(b, 1, 'Two.')])
+      await propose(cole.key, [edit(a, 2, 'Three.'), edit(b, 2, 'Three.')])
+      await correct(b)
+      const r = await undoIt(String(undo), { overwrite: [a, b] })
+      assert.equal(r.status, 403, r.text)
+      assert.deepEqual([await body(a), await body(b)], ['Three.', 'Three.'])
+      // The part on the page nobody corrected can go alone.
+      assert.equal((await undoIt(String(undo), { parts: [0], overwrite: [a] })).status, 200)
+      assert.equal(await body(a), 'One.')
+    })
+
+    it('a page nobody protected nor corrected is still written over; and so is an exact undo on one that is', async () => {
+      const { a, undo } = await over()
+      assert.equal((await undoIt(undo, { overwrite: [a] })).status, 200)
+      assert.equal(await body(a), 'One.')
+      const c = fresh()
+      await propose(cole.key, [create(c, { body: 'One.' })])
+      const last = await propose(cole.key, [edit(c, 1, 'Two.')])
+      await protect(c)
+      assert.equal((await undoIt(String(last.undo), { overwrite: [c] })).status, 200)
+      assert.equal(await body(c), 'One.')
+    })
+  })
+
+  describe('D8: no wiki makes every change wait', () => {
+    const path = '/v1/brains/ok/wiki/settings'
+    it('the setting reads «auto»; asking for the old one is refused, and says what to do instead', async () => {
+      assert.equal((await get(path)).writeMode, 'auto')
+      const r = await w.callWeb(coraWeb, 'PUT', path, { writeMode: 'ask_first' })
+      assert.equal(r.status, 400, r.text)
+      assert.match(String(r.body.error?.message), /applies at once/)
+      assert.match(String(r.body.error?.howToProceed), /protect the page/)
+      assert.equal((await get(path)).writeMode, 'auto')
+      // What an older client sends back as it read it does no harm.
+      const same = await w.callWeb(coraWeb, 'PUT', path, { writeMode: 'auto', staleDays: 80 })
+      assert.deepEqual([same.status, same.body.writeMode, same.body.staleDays], [200, 'auto', 80])
+    })
+
+    it('a brain whose settings still said so would apply at once all the same', async () => {
+      await w.db.query("UPDATE wiki_settings SET write_mode = 'ask_first'")
+      const a = fresh()
+      await accepted((await propose(cole.key, [create(a)])).undo, a)
+      await w.db.query("UPDATE wiki_settings SET write_mode = 'auto'")
+    })
+  })
+
+  describe('D6: the changes are still there to read, the newest first', () => {
+    it('all of them unless a state is asked for; no state says a change waits', async () => {
+      const all = (await get('/v1/brains/ok/wiki/changes?limit=200')).items as Array<Change & { at: string }>
+      assert.ok(all.length > 5)
+      assert.deepEqual(
+        all.map((c) => c.at),
+        all
+          .map((c) => c.at)
+          .toSorted()
+          .toReversed(),
+      )
+      assert.deepEqual([...new Set(all.map((c) => c.state))].sort(), ['accepted', 'partly_undone', 'undone'])
+      const some = (await get('/v1/brains/ok/wiki/changes?limit=200&state=accepted')).items as Change[]
+      assert.ok(some.length > 0 && some.every((c) => c.state === 'accepted'))
+      const old = await w.call(cora.key, 'GET', '/v1/brains/ok/wiki/changes?state=pending_review')
+      assert.equal(old.status, 400, old.text)
+      // By parts, the second follows the first.
+      const one = await get('/v1/brains/ok/wiki/changes?limit=3')
+      const two = await get(
+        `/v1/brains/ok/wiki/changes?limit=3&cursor=${encodeURIComponent(String(one.next))}`,
+      )
+      assert.deepEqual(
+        [...(one.items as Change[]), ...(two.items as Change[])].map((c) => c.id),
+        all.slice(0, 6).map((c) => c.id),
+      )
+    })
+  })
+
+  describe('C5: undoing from the log', () => {
+    const line = async (id: unknown, call: () => Promise<{ status: number; body: Json; text: string }>) => {
+      const r = await call()
+      assert.equal(r.status, 200, r.text)
+      return (r.body.items as Line[]).find((l) => l.change === id)
+    }
+    const path = '/v1/brains/ok/wiki/log?limit=200'
+
+    it('a line says its change, and whether whoever asks can undo it', async () => {
+      const a = fresh()
+      const { undo } = await propose(cole.key, [create(a)], 'Undoable')
+      for (const [who, call] of [
+        ['a curator in the web', () => w.callWeb(coraWeb, 'GET', path)],
+        ['a key with the permission', () => w.call(writer, 'GET', path)],
+      ] as const)
+        assert.equal((await line(undo, call))?.undoable, true, who)
+      // The key of a curator reads the change, and undoes nothing (as before).
+      assert.equal((await line(undo, () => w.call(cora.key, 'GET', path)))?.undoable, false)
+      for (const [who, call] of [
+        ['a contributor in the web', () => w.callWeb(coleWeb, 'GET', path)],
+        ['a key without the permission', () => w.call(cole.key, 'GET', path)],
+        ['a reader', () => w.call(rita.key, 'GET', path)],
+      ] as const) {
+        const r = await call()
+        const items = r.body.items as Line[]
+        assert.ok(
+          items.some((l) => l.pages.includes(a)),
+          who,
+        )
+        assert.ok(
+          items.every((l) => l.change === null && l.undoable === false),
+          who,
+        )
+      }
+    })
+
+    it('undone from there, the page is as it was; its line and that of the undo offer nothing more', async () => {
+      const a = fresh()
+      await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
+        op: 'create',
+        address: a,
+        type: 'topic',
+        title: 'T',
+        summary: 'S.',
+        body: 'As it was.',
+      })
+      const { undo } = await propose(cole.key, [edit(a, 1, 'By an agent.')], 'To undo')
+      w.advance(1000)
+      const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
+      assert.equal(r.status, 200, r.text)
+      const row = await w.db.one('SELECT body, revision, reviewed_revision FROM pages WHERE address = $1', [
+        a,
+      ])
+      assert.deepEqual({ ...row }, { body: 'As it was.', revision: 3, reviewed_revision: 3 })
+      const items = (await w.callWeb(coraWeb, 'GET', path)).body.items as Line[]
+      const of = items.filter((l) => l.pages.includes(a))
+      assert.deepEqual(
+        of.map((l) => [l.kind, l.change, l.undoable]),
+        [
+          ['undo', undo, false],
+          ['proposal', undo, false],
+          ['direct', null, false],
+        ],
+      )
+    })
+
+    it('one undone in part can be undone for the rest; one whose text before was purged cannot', async () => {
+      const [a, b] = [fresh(), fresh()]
+      const { undo } = await propose(cole.key, [create(a), create(b)], 'Two')
+      w.advance(1000)
+      await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, { parts: [0] })
+      const items = (await w.callWeb(coraWeb, 'GET', path)).body.items as Line[]
+      assert.deepEqual(
+        items.filter((l) => l.change === undo).map((l) => [l.kind, l.undoable]),
+        [
+          ['undo', false],
+          ['proposal', true],
+        ],
+      )
+      const c = fresh()
+      await propose(cole.key, [create(c, { body: 'It names Freedonix.' })])
+      const later = await propose(cole.key, [edit(c, 1, 'It names nobody.')])
+      const boss = await w.web((await w.person('Berta', { isAdmin: true })).id)
+      const p = await w.callWeb(boss, 'POST', '/v1/brains/ok/wiki/purge', {
+        address: c,
+        revision: 1,
+        text: ['Freedonix'],
+        reason: 'Personal data.',
+      })
+      assert.equal(p.status, 200, p.text)
+      assert.equal((await line(later.undo, () => w.callWeb(coraWeb, 'GET', path)))?.undoable, false)
+    })
+
+    it('nothing is undone in an archived brain', async () => {
+      const { undo } = await propose(cole.key, [create(fresh())])
+      assert.ok((await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/archive', {})).status < 300)
+      assert.equal((await line(undo, () => w.callWeb(coraWeb, 'GET', path)))?.undoable, false)
+      // Nor by a key with the permission, however it asks.
+      const r = await w.call(writer, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
+      assert.equal(r.status, 403, r.text)
+      assert.match(String(r.body.error?.message), /archived/)
+      assert.ok((await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/unarchive', {})).status < 300)
+      assert.equal(((await get(`/v1/wiki/changes/${undo}`)).change as Change).state, 'accepted')
+    })
+  })
+
+  it('D4: keeping a change is no more, by the web, the API or MCP; nor the filter of unreviewed pages', async () => {
+    const { undo } = await propose(cole.key, [create(fresh())])
+    for (const p of [`/v1/wiki/changes/${undo}/keep`, '/v1/brains/ok/wiki/changes/keep'])
+      assert.equal((await w.callWeb(coraWeb, 'POST', p, {})).status, 404, p)
+    const { TOOLS } = await import('../../src/mcp/tools.ts')
+    assert.ok(!TOOLS.some((t) => t.name === 'brain_keep'))
+    // Asked for, the filter is refused: it does not answer with every page (A4).
+    for (const v of ['1', 'nobody', '0', '']) {
+      const r = await w.call(cora.key, 'GET', `/v1/brains/ok/wiki/pages?unreviewed=${v}`)
+      assert.equal(r.status, 400, r.text)
+      assert.match(String(r.body.error?.message), /"unreviewed"/)
+    }
+  })
+})

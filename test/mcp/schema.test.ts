@@ -45,7 +45,7 @@ describe('validateArgs', () => {
     )
   })
 
-  it('brain_proposals accepts and describes the Review later filters', () => {
+  it('brain_proposals accepts and describes the states of a proposal', () => {
     const proposals = tool('brain_proposals')
     for (const status of ['applied', 'partially_applied', 'stale']) {
       assert.deepEqual(validateArgs(proposals.inputSchema, { status }), [])

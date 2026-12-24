@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
-const CHANGE = '/b/growth/review-later'
+const CHANGE = '/b/growth/wiki/log'
 const part = (page: Page) => page.locator('[data-part="0"]')
 const field = (page: Page, name: string) => part(page).locator(`[data-field="${name}"]`)
 async function audit(page: Page, where: string) {

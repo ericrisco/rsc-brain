@@ -127,7 +127,8 @@ describe('the order by value (D1, D3)', { skip: skipPg, timeout: 600_000 }, () =
     const usefulness = f >= a ? Math.min(2, (2 * f) / (f + a)) : wrong ? Math.max(0.5, (2 * f) / (f + e)) : 1
     const type = typeOf(i)
     return kind === 'page'
-      ? { age: 1, confidence: i % 3 === 0 ? 1.2 : 1.5, usefulness, pinned: 1 }
+      ? // Whether somebody had looked at the page as it is moves nothing (spec rsc-brain-trust-valid-keys, D7).
+        { age: 1, confidence: 1.5, usefulness, pinned: 1 }
       : {
           age: HALF[type] ? 0.5 ** (daysOf(i) / HALF[type]) : 1,
           confidence: TRUST[type] ?? 1,

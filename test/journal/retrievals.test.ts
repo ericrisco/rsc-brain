@@ -169,7 +169,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
     )
   })
 
-  it('a read by id or address is «direct»; a page an agent changed is «page_unreviewed» when served', async () => {
+  it('a read by id or address is «direct»; a page is «page_reviewed», also one an agent has just changed', async () => {
     await w.call(con.key, 'GET', `/v1/entries/${ids.small1}`)
     assert.deepEqual(
       (await itemsOf((await lastTrail()).id)).map((x) => [name(x.item_id), x.via, x.origin, x.shown]),
@@ -191,7 +191,7 @@ describe('the register of retrievals (spec learning-memory C1)', { skip: skipPg 
     await w.call(con.key, 'GET', '/v1/brains/rt/pages/base')
     assert.deepEqual(
       (await itemsOf((await lastTrail()).id)).map((x) => [name(x.item_id), x.via, x.origin, x.item_type]),
-      [['base', 'direct', 'page_unreviewed', 'topic']],
+      [['base', 'direct', 'page_reviewed', 'topic']],
     )
   })
 

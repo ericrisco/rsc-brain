@@ -15,10 +15,6 @@ export type DataPage = {
   tags: string[]
   summary: string
   updatedAt: string
-  // A change no person saw left it as it is (usability T1, B1).
-  unreviewed?: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
 }
 // `to` may name no page (a mention of an address that does not exist): it counts as a link out, never drawn.
 export type DataLink = { from: string; to: string; kind: string }
@@ -220,9 +216,6 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const prefix = q.get('prefix')
   const tag = q.get('tag')
   const loose = q.get('loose')
-  const unreviewed = q.get('unreviewed')
-  if (unreviewed !== null && unreviewed !== '1' && unreviewed !== 'nobody')
-    return invalid('"unreviewed" is "1", "nobody" or left out.', 'Send one of the two.')
   if (loose !== null && loose !== '1')
     return invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
   // Addresses with a page that is not retired under them: not loose.
@@ -247,9 +240,7 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
         (!tag || p.tags.includes(tag)) &&
         (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) &&
         (!loose || isLoose(p.address)) &&
-        (!linkKind || kinded.has(p.address)) &&
-        (!unreviewed || p.unreviewed === true) &&
-        (unreviewed !== 'nobody' || !p.reviewedByAgent),
+        (!linkKind || kinded.has(p.address)),
     )
     .map((p) => ({
       address: p.address,
@@ -260,8 +251,9 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
       in: into.get(p.address)?.size ?? 0,
       out: out.get(p.address)?.size ?? 0,
       updatedAt: p.updatedAt,
-      unreviewed: p.unreviewed ?? false,
-      reviewedByAgent: p.reviewedByAgent ?? false,
+      // Kept for older clients: always false.
+      unreviewed: false,
+      reviewedByAgent: false,
     }))
   const desc = sort.startsWith('-')
   const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0)

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { withoutStarts } from '../../src/domain/wiki/cuts.ts'
+import { keptBefore } from '../helpers/kept.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -159,10 +160,8 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
       .body as {
       undo: string
     }
-  const keep = async (id: string) => {
-    const { fingerprint } = good(await w.call(iris.key, 'GET', `/v1/wiki/changes/${id}`)).body
-    good(await w.call(iris.key, 'POST', `/v1/wiki/changes/${id}/keep`, { fingerprint, reason: 'Right.' }))
-  }
+  // What a key kept before v0.16 is history, and a purge reaches it.
+  const keep = (id: string) => keptBefore(w, id, { id: iris.id, name: 'Iris', key: 'main' }, 'Right.')
   const purge = (slug: string, address: string, text: string[], revisions = [1]) =>
     w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/purge`, { address, revisions, text, reason: 'Private.' })
 
@@ -579,13 +578,9 @@ describe('a purge, the names cut from what goes, and everybody else', { skip: sk
       good(await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'No.' }))
     const approved = async (slug: string, address: string) => {
       w.advance(200_000)
-      const of = '(SELECT id FROM brains WHERE slug = $1)'
-      await w.db.query(
-        `INSERT INTO wiki_settings (brain_id, write_mode) VALUES (${of}, 'ask_first')
-           ON CONFLICT (brain_id) DO UPDATE SET write_mode = 'ask_first'`,
-        [slug],
-      )
+      w.allWait = true
       const { proposal } = await propose(slug, theirs, [pageOp(address, theirs)])
+      w.allWait = false
       const { fingerprint } = good(await w.callWeb(web, 'GET', `/v1/proposals/${proposal.id}/review`)).body
       good(await w.callWeb(web, 'POST', `/v1/proposals/${proposal.id}/approve`, { fingerprint }))
       w.advance(200_000)

@@ -41,7 +41,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
   const linkOp = (to: string) => ({ op: 'link', address: 'hooks', kind: 'related', to, reason: 'Tidy.' })
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     eric = await w.person('Eric')
     ana = await w.person('Ana')
     rita = await w.person('Rita')
@@ -124,7 +124,12 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.equal(c.cleanup.lastAt, (await health()).lastAt)
   })
 
-  it('CA11: a direct write marked as maintenance is a cleanup too', async () => {
+  it('CA11: a direct write marked as maintenance is a cleanup too', async (t) => {
+    // No correction points at what it writes.
+    w.allWait = false
+    t.after(() => {
+      w.allWait = true
+    })
     const r = await w.call(writer, 'POST', '/v1/brains/yt/wiki/write', {
       title: 'Link the endings',
       maintenance: true,

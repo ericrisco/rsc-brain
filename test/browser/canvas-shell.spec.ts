@@ -252,7 +252,7 @@ test('at 1920×1080 the overview shows what waits and its figures in a row each,
     expect(l.x + l.width).toBeLessThan(r.x)
   }
   const tiles = page.getByRole('region', { name: 'In numbers' }).getByRole('listitem')
-  await expect(tiles).toHaveCount(8)
+  await expect(tiles).toHaveCount(7)
   await expect(tiles.first()).toContainText('proposals waiting for approval')
   const tops = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
   expect(new Set(tops.slice(0, 3)).size, 'one row of what waits').toBe(1)

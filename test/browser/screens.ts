@@ -248,24 +248,12 @@ export const ROWS: Row[] = [
     much: { na: 'a proposal is drawn whole: its changes are what the curator approves' },
   },
   {
-    name: 'review later',
-    path: '/b/growth/review-later',
-    route: '/b/:slug/review-later',
-    key: 'review-later',
-    ready: named('Retention: the October numbers'),
-    empty: true,
-    filtered: { na: 'the states are tabs, each with its own empty words (tested as empty)' },
-    much: {
-      na: 'paged by cursor with «Show more» like the proposals; the fixture holds three changes, not a long tray',
-    },
-  },
-  {
-    name: 'change to review',
-    path: '/b/growth/review-later/chg_fx_intros',
-    route: '/b/:slug/review-later/:id',
-    key: 'review-change',
+    name: 'change of the wiki',
+    path: '/b/growth/wiki/log/chg_fx_intros',
+    route: '/b/:slug/wiki/log/:id',
+    key: 'change',
     ready: heading('Who writes the intros, and the retention page that links her'),
-    write: button('Keep'),
+    write: button('Undo…'),
     empty: { na: DETAIL },
     filtered: { na: NO_FILTERS },
     much: { na: 'a change is drawn whole: one part per page it touched' },
@@ -332,7 +320,7 @@ export const ROWS: Row[] = [
     path: '/b/growth/settings/memory',
     route: '/b/:slug/settings/memory',
     key: 'settings',
-    ready: heading('When agents change the wiki'),
+    ready: heading('How long entries last without use'),
     write: button('Save'),
     empty: { na: READ_ONLY_FORM },
     filtered: { na: NO_FILTERS },
@@ -593,6 +581,9 @@ export const REDIRECTS = new Set([
   '/b/:slug/settings',
   // Who is in the brain is its own section now.
   '/b/:slug/settings/members',
+  // Where «Review later» was: log-undo.spec.ts follows them.
+  '/b/:slug/review-later',
+  '/b/:slug/review-later/:id',
 ])
 
 export const isNa = (x: unknown): x is Na => typeof x === 'object' && x !== null && 'na' in x

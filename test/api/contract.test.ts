@@ -650,6 +650,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['revised', 'page'],
     'revised[]': ['pageId', 'address', 'revision'],
   },
+  // A direct write of which a part waits (spec rsc-brain-trust-valid-keys, A1): the fields it had, and what waits.
+  'POST /v1/brains/{slug}/wiki/write': {
+    '': ['applied', 'logId', 'undo', 'revised', 'coherence', 'neighbours', 'held', 'proposalId', 'message'],
+    'revised[]': ['address', 'revision'],
+    'held[]': ['op', 'address', 'reason', 'detail'],
+  },
 }
 
 type Json = Record<string, unknown>
@@ -708,7 +714,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
   let doc: Json
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     fresh = await world({ fresh: true })
     eric = await w.person('Eric')
   })
@@ -1339,6 +1345,19 @@ describe('the v1 contract', { skip: skipPg }, () => {
     return out
   }
 
+  // A token of a curator that may write to the wiki of a brain.
+  async function wikiKey(web: string, slug: string): Promise<string> {
+    const r = await w.callWeb(web, 'POST', '/v1/me/tokens', {
+      name: 'Writer',
+      perm: 'write',
+      brains: [slug],
+      wikiWrite: [slug],
+      days: 30,
+    })
+    assert.ok(r.status < 300, r.text)
+    return (r.body.token as { secret: string }).secret
+  }
+
   // The wiki as the web reads and edits it (PR19): two pages, a link, an edit by hand.
   async function wiki(entryId: string): Promise<Record<string, Json>> {
     const out: Record<string, Json> = {}
@@ -1368,6 +1387,28 @@ describe('the v1 contract', { skip: skipPg }, () => {
       page: 'growth/intros',
     })
     assert.equal(corrected.status, 201, corrected.text)
+    // Only the correction above makes a part of it wait.
+    const waits = w.allWait
+    w.allWait = false
+    const written = await w.call(await wikiKey(web, 'contract'), 'POST', '/v1/brains/contract/wiki/write', {
+      title: 'Longer intros',
+      ops: [
+        { op: 'edit', address: 'growth/intros', baseRevision: 2, body: 'Make them long.', reason: 'x' },
+        {
+          op: 'create',
+          address: 'growth/outros',
+          type: 'topic',
+          title: 'Outros',
+          summary: 'The end.',
+          body: 'See [[growth/retention]].',
+          sources: [{ entryId }],
+          reason: 'From the journal.',
+        },
+      ],
+    })
+    w.allWait = waits
+    assert.equal(written.status, 201, written.text)
+    out['POST /v1/brains/{slug}/wiki/write'] = written.body
     // A page of another group that mentions intros: the graph of one group names the groups it links with.
     const other = await w.callWeb(web, 'POST', '/v1/brains/contract/wiki/changes', {
       op: 'create',
@@ -1665,9 +1706,18 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'proposal_changed',
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${old}/approve`, { fingerprint: fpOld }),
     )
+    // It waits, and the page is written meanwhile.
+    const at = Number(
+      (await w.db.one("SELECT revision FROM pages WHERE address = 'conflict/page'"))?.revision,
+    )
     const behind = await propose([
-      { op: 'edit', address: 'conflict/page', baseRevision: 1, body: 'Four.', reason: 'Old base.' },
+      { op: 'edit', address: 'conflict/page', baseRevision: at, body: 'Four.', reason: 'Old base.' },
     ])
+    const meanwhile = await w.callWeb(ericWeb, 'PATCH', '/v1/brains/contract/pages/conflict/page', {
+      baseRevision: at,
+      body: 'Written meanwhile.',
+    })
+    assert.equal(meanwhile.status, 200, meanwhile.text)
     await add(
       'stale_base',
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${behind}/approve`, { fingerprint: await seen(behind) }),
@@ -1823,9 +1873,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'request_key_reused',
       w.call(eric.key, 'POST', '/v1/brains/contract/entries', { ...keyed, content: 'Another.' }),
     )
-    // «Review later» (spec learning-memory A2, A4), in a brain that applies agents' changes at once.
+    // Undoing (spec learning-memory A2), in a brain where what an agent changes applies at once.
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract-undo', purpose: 'Undo refusals.' })
-    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/wiki/settings', { writeMode: 'auto' })
+    w.allWait = false
     const undoEntry = String(
       (
         (
@@ -1842,31 +1892,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ops: [{ ...page('undo/one'), sources: [{ entryId: undoEntry }] }],
     })
     const chg = String(applied.body.undo)
-    // A key that keeps a change (spec rsc-brain-agent-review): another account's with the permission, and Eric's own.
-    const reviewer = await w.service('Contract reviewer')
-    await w.member('contract-undo', reviewer.id, 'contributor')
-    const main = await w.db.one('SELECT id FROM credentials WHERE account_id = $1', [reviewer.id])
-    const own = (
-      await w.callWeb(ericWeb, 'POST', '/v1/me/tokens', {
-        name: 'Keeps',
-        perm: 'write',
-        brains: ['contract-undo'],
-        days: 30,
-      })
-    ).body.token as { id: string; secret: string }
-    for (const id of [main?.id, own.id]) {
-      const r = await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-undo/wiki/writers/${id}`)
-      assert.equal(r.status, 200, r.text)
-    }
-    const kept = { fingerprint: 'not what was read', reason: 'Contract.' }
-    await add('own_change', w.call(own.secret, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
-    await add('change_changed', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${chg}/keep`, kept))
-    const extra = await w.call(eric.key, 'POST', '/v1/brains/contract-undo/proposals', {
-      title: 'To keep',
-      ops: [{ ...page('undo/kept'), sources: [{ entryId: undoEntry }] }],
-    })
-    await w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`)
-    await add('already_kept', w.call(reviewer.key, 'POST', `/v1/wiki/changes/${extra.body.undo}/keep`, kept))
+    await add('change_changed', w.call(eric.key, 'GET', `/v1/wiki/changes/${chg}?offset=1&snapshot=older`))
     await w.callWeb(ericWeb, 'PATCH', '/v1/brains/contract-undo/pages/undo/one', {
       baseRevision: 1,
       body: 'By hand.',
@@ -1876,8 +1902,15 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'protect_web_only',
       w.call(eric.key, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: true }),
     )
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: true })
+    await add(
+      'undo_needs_person',
+      w.call(await wikiKey(ericWeb, 'contract-undo'), 'POST', `/v1/wiki/changes/${chg}/undo`, {
+        overwrite: ['undo/one'],
+      }),
+    )
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-undo/protection/undo/one', { protected: false })
     await w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${chg}/undo`, { overwrite: ['undo/one'] })
-    await add('already_undone', w.callWeb(ericWeb, 'POST', `/v1/wiki/changes/${chg}/keep`))
     // A revision the undo would go back to, purged since.
     await w.callWeb(ericWeb, 'POST', '/v1/brains/contract-undo/wiki/changes', {
       op: 'create',

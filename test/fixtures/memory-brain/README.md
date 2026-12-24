@@ -23,7 +23,7 @@ counts of every item, and the number of lines of the evidence register.
   - `via`: the way of the first time the item was shown among those retrievals (`priority` for corrections, pinned
     and recent summaries of a context; `recent` for the recent entries of a context; `words` for a search by words;
     `direct` for a read by id or address).
-  - `origin`: `entry`, `page_reviewed` or `page_unreviewed` as it was when served.
+  - `origin`: `entry` or `page_reviewed` (every page: a change is accepted when it applies).
   - `used`: declared used in this session (close or save), or rated useful in it.
 - **Usage rate.** Σ `used` ÷ Σ rows of `session_items` of the declared sessions closed in the window; `null` when
   there are no rows. Each cut (`byType`, `byVia`, `byOrigin`) is the same sum grouped by that column, ordered by key.
@@ -37,7 +37,7 @@ counts of every item, and the number of lines of the evidence register.
 - **Misleading.** The `misleading` lines of the window: the item, its note, when, and the links to correct, edit or
   forget it in the web.
 - **Expiring soon.** Active entries, not lapsed, whose expiry falls in the next 7 days (`now` < lapsesAt ≤ `now` + 7 d).
-- **Awaiting review.** Changes of the wiki in `pending_review`.
+- **Awaiting review.** Always 0, kept for older clients.
 - **Candidates, Sleep.** `null`, arriving in tranches 3 and 4.
 - **Silence.** `lastFactAt`: the time of the newest line of the register; `alert`: whether a silence notice is active.
 
@@ -51,7 +51,7 @@ E3, E9 and E12 (about 7 000 characters each) never fit — they are served and n
 | --- | --- | --- |
 | Thu 10-29 10:00–10:11 | Cora writes E1…E12 (decision E1–E3, fact E4–E6, learning E7–E9, note E10–E12; E6 expires by hand on 11-24) and ends the session without summary | S0 (week 0, outside the window) |
 | Thu 10-29 10:30 | Cora, in the web, creates P1 and P2 (type `guide`): reviewed | — |
-| Thu 10-29 10:40 | Cole proposes P3 (`guide`, cites E5); it applies at once, unreviewed; its change waits for review | — |
+| Thu 10-29 10:40 | Cole proposes P3 (`guide`, cites E5); it applies at once | — |
 | Tue 11-03 10:00 | Cole opens SA and asks for the context in it | SA |
 | Tue 11-03 10:30 | Cole closes SA: summary SumA, `used` E1, E4, E7 | SA |
 | Thu 11-05 09:00 | Cora's token asks for the context, with no session open | — |
@@ -84,7 +84,7 @@ E3, E9 and E12 (about 7 000 characters each) never fit — they are served and n
 - **S1b** (Fab, run r1, declared, week 11-09). Read E7 (`direct`) — **1 row**, used E7 — **1**. The step record ST1
   is not shown to it (nothing served it).
 - **S2a, S2b** (run r2, `compile`): not counted at all — no rows, not declared, not undeclared, no evidence.
-- **SD** (Cole, declared, week 11-16). E4 (`words`, fact, `entry`), P3 (`direct`, guide, `page_unreviewed`), P1
+- **SD** (Cole, declared, week 11-16). E4 (`words`, fact, `entry`), P3 (`direct`, guide, `page_reviewed`), P1
   (`direct`, guide, `page_reviewed`) — **3 rows**. Used: E4 (declared) and P1 (rated useful) — **2**.
 - **SE** (Cora, week 11-16): closed by itself — **undeclared**.
 
@@ -96,7 +96,7 @@ E3, E9 and E12 (about 7 000 characters each) never fit — they are served and n
   E10, E11; SB E10 used, E11) · summary 0/1 (SB SumA). Sums 9/25.
 - By way: recent 5/18 (SA 9 rows, 3 used; SB 9 rows, 2 used) · priority 0/1 (SB SumA) · direct 3/5 (S1a 2, 1 used;
   S1b 1, 1 used; SD P3 and P1, 1 used) · words 1/1 (SD E4). Sums 9/25.
-- By origin: entry 8/23 · page_reviewed 1/1 (P1) · page_unreviewed 0/1 (P3). Sums 9/25.
+- By origin: entry 8/23 · page_reviewed 1/2 (P1 used, P3). Sums 9/25.
 
 ### Sessions
 
@@ -157,7 +157,7 @@ Counts (for / against / against of error):
 - **Expiring soon** (from 11-20 12:00 to 11-27 12:00): E6, by hand on 2026-11-24T00:00:00.000Z. Not E10 (renewed
   by its use on 11-05: lapses on 12-05), not E11 nor E12 (notes of 10-29: 11-28, after the 7 days), not ST1 nor ST2
   (steps of 11-11 and 11-12: lapsed on 11-18 and 11-19), not the summaries (30 days from 11-03 at the earliest).
-- **Awaiting review:** P3's change — **1**.
+- **Awaiting review:** always **0**.
 - **Silence:** the newest line is SD's close, 2026-11-17T10:40:00.000Z; no notice (`alert: false`).
 - **Candidates, Sleep:** `null`, `availableFrom` tranche 3 and tranche 4.
 

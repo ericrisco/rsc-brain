@@ -57,10 +57,10 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
     )
   const pages = (slug: string, rows: Row[]) =>
     w.db.query(
-      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at, ev_for, ev_used, revision, reviewed_revision)
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, status, created_at, updated_at, ev_for, ev_used)
        SELECT 'pg_' || b.slug || '_' || x.id, b.id, 'p/' || x.id, 'topic', x.title, '', x.text, coalesce(x.status, 'current'), d.at, d.at,
-              1 + coalesce(x.used, 0) * 0.5, coalesce(x.used, 0), 1, CASE WHEN x.seen THEN 1 ELSE 0 END
-         FROM brains b, jsonb_to_recordset($2::jsonb) AS x(id text, title text, text text, status text, used int, seen boolean, days numeric),
+              1 + coalesce(x.used, 0) * 0.5, coalesce(x.used, 0)
+         FROM brains b, jsonb_to_recordset($2::jsonb) AS x(id text, title text, text text, status text, used int, days numeric),
               LATERAL (SELECT $1::timestamptz - make_interval(secs => coalesce(x.days, 0) * 86400) AS at) d WHERE b.slug = $3`,
       [w.now, JSON.stringify(rows), slug],
     )
@@ -126,20 +126,20 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
       await first('brains=fact&in=entries&q=rhodium%20zinc', 'ent_fact_best')
     })
 
-    it('a page a person has seen; a much used one of the second brain', async () => {
-      await brain('seen')
-      await pages('seen', [
+    it('a page used a little; a much used one of the second brain', async () => {
+      await brain('some')
+      await pages('some', [
         ...many(5, 'a', rare),
         ...many(7, 'b', zinc),
-        { id: 'best', title: zinc, text: 'x', seen: true },
+        { id: 'best', title: zinc, text: 'x', used: 2 },
         ...many(900, 'o', 'Other'),
       ])
-      await first('brains=seen&in=pages&q=rhodium%20zinc', 'pg_seen_best')
+      await first('brains=some&in=pages&q=rhodium%20zinc', 'pg_some_best')
       await brain('one')
       await brain('two')
       await pages('one', [...many(5, 'a', 'Rhodium'), ...many(15, 'b', 'Zinc'), ...many(500, 'o', 'Other')])
       await pages('two', [
-        { id: 'best', title: 'Zinc', text: 'x', used: 60, seen: true },
+        { id: 'best', title: 'Zinc', text: 'x', used: 60 },
         ...many(15, 'b', 'Zinc'),
         ...many(400, 'o', 'Other'),
       ])
@@ -150,9 +150,10 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
     it('a much used stale page, and one that is close in meaning, are said to be left out', async () => {
       await brain('out')
       await pages('out', [
-        ...many(5, 'a', rare),
+        // Rarer than zinc, so read first; not so much that a stale page cannot be worth more.
+        ...many(12, 'a', rare),
         ...many(28, 'b', 'Zinc'),
-        { id: 'best', title: zinc, text: 'x', used: 60, seen: true, status: 'stale' },
+        { id: 'best', title: zinc, text: 'x', used: 60, status: 'stale' },
         ...many(900, 'o', 'Other'),
       ])
       const on = await w.callWeb(await w.web(ada.id), 'PUT', '/v1/admin/meaning', {
@@ -336,7 +337,7 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
         )
         // Under it, it is worth what it is worth.
         assert.equal(low.factors.capped_by, undefined, where)
-        assert.ok(Math.abs(low.score - src.factors.relevance * 0.96) < 0.001, `${where}: ${low.score}`)
+        assert.ok(Math.abs(low.score - src.factors.relevance * 1.2) < 0.001, `${where}: ${low.score}`)
       }
       assert.deepEqual(c.items.map(bare), ['src', 'base', 'low'])
     })

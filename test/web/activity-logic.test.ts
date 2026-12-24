@@ -91,7 +91,8 @@ describe('activity in words', () => {
             assert.ok(label.length < 180, label)
             return describeEvent(ev('wiki.changed', { target: { id: 'x', label: label.slice(0, 200) } }))
           }
-          const kept = said(byKeyLabel('Kept', { owner, key }, title))
+          // What a key kept before v0.16 is still in the activity.
+          const kept = said(byKeyLabel('Approved', { owner, key }, title).replace('Approved', 'Kept'))
           assert.equal(kept.did, 'reviewed as an agent, and kept:')
           const m = /^(.*) \(with the key (.*)\)$/s.exec(String(kept.what))
           assert.equal(m?.[1], title, `${owner} / ${key}`)

@@ -77,7 +77,7 @@ describe('loading a large wiki map (#55)', { skip: skipPg }, () => {
       const law = areas.find((a) => a.area === 'law1')
       assert.deepEqual([law?.title, law?.count, law?.types], ['Law or article 1', 30, ['source', 'topic']])
       assert.equal(areas.find((a) => a.area === 'area1')?.title, null)
-      assert.ok(Number(law?.unreviewed) > 0 && Number(law?.unreviewed) < 30)
+      assert.equal(law?.unreviewed, 0, 'kept for older clients: nothing waits for a look any more')
       const at = areas.map((a) => String(a.updatedAt))
       assert.deepEqual(at, [...at].sort().reverse(), 'the last to change first')
       // Whoever does not ask by areas (an agent, an older web) gets every page, as always.
