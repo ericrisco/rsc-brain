@@ -1050,8 +1050,9 @@ pre.command .word {
   font-size: var(--fs-small);
 }
 
-/* Narrow: the scene is a band on top and the form follows it on the first screen. */
-@media (max-width: 899px) {
+/* Narrow: the scene is a band on top and the form follows it on the first screen. A phone on its side is not this:
+   it is short, and the scene stays beside the form (below). */
+@media (max-width: 599px), (max-width: 899px) and (min-height: 500px) {
   .door {
     --door-band: clamp(132px, 30vh, 300px);
     grid-template-columns: minmax(0, 1fr);
@@ -1112,6 +1113,60 @@ pre.command .word {
 
   .door-card .form {
     gap: 16px;
+  }
+}
+
+/* Short (a phone on its side, a zoomed window): the form comes first. Less air, and the scene beside it. */
+@media (max-height: 499px) {
+  .door main {
+    padding: 56px 24px 24px;
+  }
+
+  .door-bar {
+    padding-top: 8px;
+  }
+
+  .door-words {
+    display: none;
+  }
+
+  .door-pause {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .door-card {
+    gap: 16px;
+  }
+
+  .door-card .title {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+  }
+
+  .door-card .title + .lead {
+    margin-top: 0;
+  }
+
+  .door-card .form {
+    gap: 12px;
+  }
+}
+
+@media (max-height: 499px) and (max-width: 899px) {
+  .door {
+    --door-panel: 380px;
+  }
+}
+
+/* Short and narrow: no room for both. */
+@media (max-height: 499px) and (max-width: 599px) {
+  .door {
+    --door-band: 0px;
+  }
+
+  .door-stage {
+    display: none;
   }
 }
 
