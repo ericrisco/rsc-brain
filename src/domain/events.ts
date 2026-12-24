@@ -99,7 +99,14 @@ export type EventRow = {
 // B3): a curator gets everything; anyone else gets every change and proposal, and only their own
 // searches and reads (a service: what any of its keys did; an agent's short key: what it did itself,
 // since one service runs agents for several people).
-export type Viewer = { curator: boolean; accountId: string; credentialId: string; short: boolean }
+export type Viewer = {
+  curator: boolean
+  // Who may only read is not told what is marked as fine in the health, as the health does not tell them.
+  reader?: boolean
+  accountId: string
+  credentialId: string
+  short: boolean
+}
 
 export function visibleTo(v: Viewer, e: Pick<EventRow, 'kind' | 'accountId' | 'credentialId'>): boolean {
   if (v.curator || !(LOOKS as readonly string[]).includes(e.kind)) return true
@@ -111,10 +118,12 @@ export function visibleTo(v: Viewer, e: Pick<EventRow, 'kind' | 'accountId' | 'c
 // Forgetting and recovering an entry are labelled with what happened, not with its title: they say so to all.
 const ACTIONS = new Set(['forgotten', 'recovered'])
 export function labelFor(
-  v: Pick<Viewer, 'curator'>,
+  v: Pick<Viewer, 'curator' | 'reader'>,
   e: Pick<EventRow, 'label' | 'targetState'> & { kind?: string },
 ): string | null {
   if (e.kind === 'entry.changed' && e.label !== null && ACTIONS.has(e.label)) return e.label
+  if (v.reader && e.kind === 'wiki.changed' && /^(Marked|Unmarked) (as fine|debate): /.test(e.label ?? ''))
+    return null
   if (e.targetState === 'purged' || (e.targetState === 'forgotten' && !v.curator)) return null
   return e.label
 }
