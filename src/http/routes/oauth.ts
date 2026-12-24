@@ -89,6 +89,7 @@ input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;p
 button{flex:1 1 auto;min-height:48px;padding:0 16px;border-radius:6px;border:1px solid var(--control);font:inherit;font-weight:500;cursor:pointer;background:var(--surface);color:inherit}
 button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:var(--focus-w,2px) solid var(--focus);outline-offset:2px}
 a{color:inherit;text-underline-offset:3px}strong,b{font-weight:600}.error{color:var(--negative);font-weight:500}.error::before{content:"! ";font-weight:600}
+@media (max-width:899px) and (max-height:760px){body{grid-template-rows:auto minmax(0,1fr)}.stage svg{display:none}.stage .name{position:static;padding:8px 20px}main{padding:12px 20px}h1{font-size:20px;line-height:26px}.warn{margin-top:8px}}
 @media (forced-colors:active){button,input{border-color:CanvasText}input[type=checkbox]:checked,input[type=radio]:checked{background:Highlight;border-color:Highlight}input[type=checkbox]:checked::after{border-color:HighlightText}input[type=radio]:checked{box-shadow:inset 0 0 0 3px Canvas}}`
 
 // The installation's name on these pages (they are drawn without the web's script, so the server says it). Read

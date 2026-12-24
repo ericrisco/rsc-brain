@@ -92,7 +92,7 @@ const clipboard = (p: Page) => p.evaluate(() => navigator.clipboard.readText())
 
 // What Claude Code does with the standard sign-in, as the standard asks: it registers, opens the person's
 // browser at the consent page, takes the code back on this computer, and exchanges it with its proof.
-async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: string) {
+async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: string, name = 'Claude Code') {
   const codes: string[] = []
   const back = createServer((req, res) => {
     const code = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('code')
@@ -107,7 +107,7 @@ async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: st
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      client_name: 'Claude Code',
+      client_name: name,
       redirect_uris: [redirect],
       token_endpoint_auth_method: 'none',
     }),
@@ -130,6 +130,7 @@ async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: st
   )
   return {
     consent,
+    close: () => back.close(),
     async exchange(): Promise<string> {
       await expect.poll(() => codes.length).toBe(1)
       const t = await fetch(`${base}/oauth/token`, {
@@ -202,6 +203,23 @@ test('CA1, standard route: from the invitation email to a connected Claude Code,
   // The consent page starts from the brain of her invitation, with read and write: one click.
   await expect(agent.consent.getByRole('checkbox', { name: /CA1/ })).toBeChecked()
   await expect(agent.consent.getByRole('radio', { name: /Read and write/ })).toBeChecked()
+  // An app chooses its own name. However long, the drawing never pushes out of sight that nobody checked it, nor
+  // where the answer goes.
+  const long = await claudeCodeSignsIn(ctx, base, 'W'.repeat(120))
+  for (const [width, height] of [
+    [720, 450],
+    [844, 390],
+    [667, 375],
+    [320, 640],
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    await long.consent.setViewportSize({ width, height })
+    const warn = (await long.consent.locator('.warn').boundingBox()) ?? { y: 1e4, height: 0 }
+    expect(warn.y + warn.height, `the warning at ${width}x${height}`).toBeLessThanOrEqual(height)
+  }
+  await long.consent.close()
+  long.close()
   await act('click «Approve»', () => agent.consent.getByRole('button', { name: 'Approve' }).click())
   const key = await agent.exchange()
   // The exchange alone is not the agent reaching rsc-brain.
