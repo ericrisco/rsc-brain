@@ -306,11 +306,11 @@ export const ROWS: Row[] = [
     },
   },
   {
-    name: 'settings · members',
-    path: '/b/growth/settings',
-    route: '/b/:slug/settings',
+    name: 'members',
+    path: '/b/growth/members',
+    route: '/b/:slug/members',
     key: 'members',
-    ready: heading('Members'),
+    ready: heading('Who is here'),
     write: button('Add member'),
     empty: { na: 'a brain always has a curator, who is the one looking' },
     filtered: { na: NO_FILTERS },
@@ -586,6 +586,13 @@ export const ROWS: Row[] = [
 ]
 
 // Routes that are not screens of their own: they lead somewhere else.
-export const REDIRECTS = new Set(['/admin', '/profile/tokens'])
+export const REDIRECTS = new Set([
+  '/admin',
+  '/profile/tokens',
+  // The first tab of the settings, by its short address.
+  '/b/:slug/settings',
+  // Who is in the brain is its own section now.
+  '/b/:slug/settings/members',
+])
 
 export const isNa = (x: unknown): x is Na => typeof x === 'object' && x !== null && 'na' in x

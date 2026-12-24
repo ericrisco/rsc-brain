@@ -117,6 +117,32 @@ export function lifetimeOf(v: string): number | null | undefined {
   return n >= 1 && n <= 3650 ? n : undefined
 }
 
+// What lasts least first and «never» last, equal ones in the order given: how the types are listed on opening.
+export function lifetimeOrder(
+  types: readonly string[],
+  days: Record<string, number | null | undefined>,
+): string[] {
+  const at = (t: string) => days[t] ?? Number.POSITIVE_INFINITY
+  return [...types].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)))
+}
+
+// How much of its bar a lifetime fills, from 0 to 1: a logarithmic scale, so a week, a month and a year are told
+// apart. Never fills it whole; the longest number stops short of it, so the two do not read alike.
+export function lifetimeShare(days: number | null | undefined): number {
+  if (days === null) return 1
+  return days === undefined ? 0 : (0.92 * Math.log(days + 1)) / Math.log(3651)
+}
+
+// The days a type goes back to when «never» is switched off: the last ones there were in the box, or the saved ones,
+// or the default, or a year when there was never a number.
+export function lifetimeBack(
+  last: string | undefined,
+  saved: number | null | undefined,
+  standard: number | null | undefined,
+): string {
+  return last ?? String(saved ?? standard ?? 365)
+}
+
 export type SettingsBody = Record<string, unknown> & { base: Record<string, unknown> }
 
 // What a save of one part sends (per-field compare-and-set): in "base", what every field the part shows

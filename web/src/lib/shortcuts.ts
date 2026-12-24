@@ -11,6 +11,7 @@ export type Shortcut = {
     | 'go-decisions'
     | 'go-log'
     | 'go-journal'
+    | 'go-members'
     | 'go-people'
     | 'go-proposals'
     | 'edit'
@@ -91,6 +92,13 @@ export const SHORTCUTS: Shortcut[] = [
     inBrain: true,
   },
   {
+    id: 'go-members',
+    keys: ['g', 'm'],
+    label: 'Go to the members of this brain',
+    control: '"Members" in the side bar',
+    inBrain: true,
+  },
+  {
     id: 'go-proposals',
     keys: ['g', 'r'],
     label: 'Go to the proposals to review in this brain',
@@ -151,6 +159,7 @@ const GO: Record<string, Shortcut['id']> = {
   d: 'go-decisions',
   l: 'go-log',
   j: 'go-journal',
+  m: 'go-members',
   p: 'go-people',
   r: 'go-proposals',
 }

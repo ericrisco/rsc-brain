@@ -212,6 +212,7 @@ const english = {
     health: 'Health',
     memory: 'Memory use',
     activity: 'Activity',
+    members: 'Members',
     pending: 'pending',
     people: 'People',
     settings: 'Settings',
@@ -926,7 +927,8 @@ const english = {
   // A brain's settings (B6 «Settings de un cerebro», PR25a).
   settings: {
     title: 'Settings',
-    lead: (brain: string) => `How ${brain} works: who is in it, what agents find it by and read first.`,
+    lead: (brain: string) =>
+      `How ${brain} works: how agents find it, what they read first and how long its memory lasts.`,
     cannot: (brain: string) => `Only curators of ${brain} change its settings.`,
     cannotHow: (brain: string, curators: string) =>
       `Ask ${curators ? `a curator of ${brain} (${curators})` : `a curator of ${brain}`} for the curator role.`,
@@ -937,9 +939,15 @@ const english = {
     changedHow: 'Their version is below. What you typed is kept: check it and save again to replace theirs.',
     theirs: 'Their version',
     archivedNote: 'This brain is archived, so its settings are read-only. Unarchive it to change them.',
-    members: 'Members',
+    membersHere: 'Who is here',
     membersLead:
       'People and service accounts in this brain. Readers read; contributors also write and propose; curators also approve and manage.',
+    // At most three names, and how many more there are: never a part passed off as all.
+    membersCannot: (brain: string, curators: string[]) => {
+      const more = curators.length - 3
+      const named = `${curators.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `Only curators of ${brain}${named ? ` (${named})` : ''} can change who is here.`
+    },
     roleOf: (name: string) => `Role of ${name}`,
     service: 'service account',
     you: 'you',
@@ -958,7 +966,6 @@ const english = {
     editGuide: 'Edit the guide',
     tabsLabel: 'Parts of the settings',
     tabs: {
-      members: 'Members',
       agents: 'Agents',
       memory: 'Memory',
       health: 'Health thresholds',
@@ -977,7 +984,7 @@ const english = {
     removed: (name: string, brain: string) => `${name} is no longer in ${brain}.`,
     demoteSelfTitle: 'Give up the curator role?',
     demoteSelfLead: (brain: string, role: string) =>
-      `You become a ${role} of ${brain} and can no longer change its settings or approve proposals.`,
+      `You become a ${role} of ${brain} and can no longer change its settings or its members, or approve proposals.`,
     demoteSelfConfirm: 'Give it up',
     add: 'Add a member',
     addLead:
@@ -1045,10 +1052,18 @@ const english = {
     lifetimesLead:
       'After this many days an entry leaves search and the context agents get. It is not deleted: search can still ask for it. A pinned entry, or one a current page cites, stays.',
     lifetimeType: (type: string) => `Days for ${type}`,
+    lifetimeUnit: (n: number) => (n === 1 ? 'day' : 'days'),
     lifetimeNever: 'never',
-    lifetimeDefault: (d: number | null) => (d === null ? 'default: never' : `default: ${d}`),
-    lifetimeHint: 'Whole days from 1 to 3650, or leave empty for never.',
+    lifetimeExpires: 'Never expires',
+    lifetimeNeverOf: (type: string) => `Never expires: ${type}`,
+    lifetimeDefault: (d: number | null) => (d === null ? 'Default: never' : `Default: ${d}`),
+    lifetimeBackTo: (d: number | null) => (d === null ? 'Back to never' : `Back to ${d}`),
     lifetimeProblem: 'Write whole days from 1 to 3650, or leave it empty for never.',
+    lifetimesSame: 'No changes to save.',
+    lifetimesTheirs: 'Someone else saved these same values: there is nothing left to save.',
+    unsaved: 'Not saved',
+    discard: 'Discard',
+    discarded: 'Changes discarded.',
     entryTypes: {
       decision: 'decisions',
       learning: 'learnings',
@@ -1059,6 +1074,29 @@ const english = {
       step: 'steps',
       summary: 'summaries',
       note: 'notes',
+    } as Record<string, string>,
+    entryTypeNames: {
+      decision: 'Decisions',
+      learning: 'Learnings',
+      attempt: 'Attempts',
+      correction: 'Corrections',
+      preference: 'Preferences',
+      fact: 'Facts',
+      step: 'Steps',
+      summary: 'Summaries',
+      note: 'Notes',
+    } as Record<string, string>,
+    // What each type is, in a few words.
+    entryTypeSays: {
+      decision: 'What was decided, and why',
+      learning: 'What helps next time',
+      attempt: 'What was tried, and how it went',
+      correction: 'What a person put right',
+      preference: 'How someone likes things done',
+      fact: 'What is known for certain',
+      step: 'What an agent does as it goes',
+      summary: 'How a session ended',
+      note: 'Anything else worth keeping',
     } as Record<string, string>,
     health: 'Health thresholds',
     healthLead:
@@ -1203,8 +1241,12 @@ const english = {
     deactivateKeeps: (name: string) =>
       `What ${name} wrote stays, under their name. You can reactivate them later; their old keys stay revoked.`,
     deactivated_: (name: string) => `${name} is deactivated.`,
-    orphans: (slugs: string[]) =>
-      `${slugs.join(', ')} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: name one in ${slugs.length === 1 ? 'its' : 'their'} settings.`,
+    // At most three names, and how many more there are.
+    orphans: (slugs: string[]) => {
+      const more = slugs.length - 3
+      const named = `${slugs.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `${named} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: reactivating this account brings ${slugs.length === 1 ? 'its' : 'their'} curator back.`
+    },
     deactivateServiceLead: (name: string) =>
       `${name}'s main keys stop working now, and so do the short keys they made: the program using them stops.`,
     deactivateServiceKeeps: (name: string) =>
@@ -1250,7 +1292,7 @@ const english = {
     nameHint: 'What the program is, such as "Nightly import".',
     serviceBrains: 'Brains it joins',
     serviceBrainsHint:
-      'As contributor (writes) or reader. You can change this later in each brain’s settings.',
+      'As contributor (writes) or reader. A curator of each brain can change this later, in its Members section.',
     serviceRole: (brain: string) => `Role in ${brain}`,
     create: 'Create service account',
     creating: 'Creating…',

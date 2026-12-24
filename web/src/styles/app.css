@@ -4447,9 +4447,244 @@ dialog.search-dialog {
   gap: 12px;
 }
 
-/* The lifetimes by type (spec learning-memory B2): nine short day fields, two or three to a row. */
-.thresholds.lifetimes {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+/* How long entries last, by type (spec rsc-brain-members-and-days): a list whose columns line up from row to row,
+   in 16px, no wider than the eye follows. The block has its own width to answer to (a side bar and a label column
+   take theirs), so it asks its container and not the window: narrow, a row is what it is above and its days below. */
+.life-list {
+  container: life / inline-size;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* On a very wide window the panel stops where the eye still follows a row; the members' panels too. */
+.part-body:has(> form > .life-list),
+.members .part-body {
+  max-width: 1160px;
+}
+
+/* In a panel of their own, the first and the last row need no rule: the panel has its edge. */
+.members .list {
+  border-top: 0;
+}
+
+.members .add-member .field input {
+  max-width: none;
+}
+
+.members .list > li:is(:first-child, :last-child) {
+  min-height: 0;
+}
+
+.members .list > li:first-child {
+  padding-top: 0;
+}
+
+.members .list > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.life {
+  display: grid;
+  grid-template-columns: 24px 116px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: var(--line) solid var(--rule);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+.life:first-child {
+  border-top: 0;
+}
+
+.life-sign {
+  grid-area: 1 / 1;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  height: var(--lh-body);
+  color: var(--muted);
+}
+
+.life-what {
+  grid-area: 1 / 2 / auto / -1;
+  min-width: 0;
+}
+
+.life-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  font-weight: 600;
+}
+
+.life-says {
+  color: var(--muted);
+}
+
+.life-bar {
+  grid-area: 3 / 2 / auto / -1;
+  height: 6px;
+  background: var(--active);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.life-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width var(--t) var(--ease);
+}
+
+.life-value {
+  grid-area: 2 / 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.life-value input {
+  flex: none;
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.life-value.forever .life-unit {
+  visibility: hidden;
+}
+
+.life-never {
+  grid-area: 2 / 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.life-default {
+  grid-area: 4 / 2 / auto / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--muted);
+}
+
+.life-default .linkish {
+  min-height: 24px;
+  color: var(--text);
+}
+
+.life > .problem {
+  grid-area: 5 / 2 / auto / -1;
+  font-size: var(--fs-body);
+}
+
+/* The days sit on the line of the name, and the line under them is kept for the default: nothing moves while
+   someone writes. */
+@container life (min-width: 740px) {
+  .life {
+    grid-template-rows: var(--control-height) minmax(28px, auto);
+    grid-template-columns: 24px minmax(0, 250px) minmax(0, 1fr) 116px 148px;
+    gap: 0 16px;
+    padding: 10px 0 6px;
+  }
+
+  .life:first-child {
+    padding-top: 0;
+  }
+
+  .life-sign {
+    margin-top: 6px;
+  }
+
+  .life-what {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    padding-top: 6px;
+  }
+
+  .life-bar {
+    grid-area: 1 / 3;
+  }
+
+  .life-value {
+    grid-area: 1 / 4;
+  }
+
+  .life-never {
+    grid-area: 1 / 5;
+  }
+
+  .life-default {
+    grid-area: 2 / 3 / auto / -1;
+    align-self: end;
+  }
+
+  .life > .problem {
+    grid-area: 3 / 3 / auto / -1;
+  }
+}
+
+/* A switch: a checkbox drawn as one. On, the knob is at the right on the ink; off, at the left on an outline. */
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  background: var(--surface);
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--control-strong);
+  border-radius: 50%;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch:checked::before {
+  background: var(--surface);
+  transform: translateX(16px);
+}
+
+@media (forced-colors: active) {
+  .life-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .life-bar > span,
+  .switch::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .switch:checked {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
 }
 
 .member-actions select {
@@ -5325,7 +5560,7 @@ input[type="file"]:focus-visible {
   border: var(--line) solid var(--control-strong);
 }
 
-:root[data-theme="dark"] input[type="checkbox"] {
+:root[data-theme="dark"] input[type="checkbox"]:not(.switch) {
   border-radius: 4px;
 }
 
@@ -5338,7 +5573,7 @@ input[type="file"]:focus-visible {
   border-color: var(--accent);
 }
 
-:root[data-theme="dark"] input[type="checkbox"]:checked {
+:root[data-theme="dark"] input[type="checkbox"]:not(.switch):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f1011' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: center;
   background-repeat: no-repeat;
@@ -5365,7 +5600,7 @@ input[type="file"]:focus-visible {
     border: var(--line) solid var(--control-strong);
   }
 
-  :root:not([data-theme]) input[type="checkbox"] {
+  :root:not([data-theme]) input[type="checkbox"]:not(.switch) {
     border-radius: 4px;
   }
 
@@ -5378,7 +5613,7 @@ input[type="file"]:focus-visible {
     border-color: var(--accent);
   }
 
-  :root:not([data-theme]) input[type="checkbox"]:checked {
+  :root:not([data-theme]) input[type="checkbox"]:not(.switch):checked {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f1011' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-position: center;
     background-repeat: no-repeat;
