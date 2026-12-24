@@ -417,6 +417,28 @@ describe('what is painted', () => {
     const still = open({ spin: false })
     assert.equal(still.run(1500).d.pulses, 0)
   })
+  it('the name of the node picked leaves the nodes it links with in sight: it lies over a paled one before', () => {
+    const linked = (i: number) =>
+      edges.flatMap((a, k) => (k % 2 ? [] : a === i ? [edges[k + 1]] : edges[k + 1] === i ? [a] : []))
+    let hidden = 0
+    for (let i = 0; i < 30; i++) {
+      const c = open({ reduced: true, state: { selected: i } })
+      for (let k = 0; k < 12; k++) {
+        const { d } = c.paint()
+        const n = d.names?.find((x) => x.i === i)
+        assert.ok(n, `the name of ${i}`)
+        for (const j of linked(i) as number[]) {
+          const [x, y, r] = [d.at[4 * j], d.at[4 * j + 1], d.at[4 * j + 2]] as [number, number, number]
+          if (!r || j === i) continue
+          const dx = x - Math.min(n.x + n.w, Math.max(n.x, x))
+          const dy = y - Math.min(n.y + n.h, Math.max(n.y, y))
+          if (Math.hypot(dx, dy) < r) hidden++
+        }
+        c.cloud.camera({ op: 'turn', dx: 95, dy: 0 }, 0)
+      }
+    }
+    assert.equal(hidden, 0)
+  })
   it('the name of the node picked is there wherever it is', () => {
     const { d } = open({ reduced: true, state: { selected: 22 } }).paint()
     assert.ok(d.names?.some((x) => x.i === 22))

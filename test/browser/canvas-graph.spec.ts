@@ -276,9 +276,10 @@ test('CA9: picked and under the keyboard differ by shape, not by colour alone', 
       k.height = img.height
       const x = k.getContext('2d') as CanvasRenderingContext2D
       x.drawImage(img, 0, 0)
-      const ground = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()
+      // The ring's own colour: around a node of the cloud there is its light or its shadow too.
+      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
       const sw = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D
-      sw.fillStyle = ground
+      sw.fillStyle = accent
       sw.fillRect(0, 0, 1, 1)
       const g = sw.getImageData(0, 0, 1, 1).data
       let on = 0
@@ -291,8 +292,8 @@ test('CA9: picked and under the keyboard differ by shape, not by colour alone', 
         if (
           Math.abs((d[0] ?? 0) - (g[0] ?? 0)) +
             Math.abs((d[1] ?? 0) - (g[1] ?? 0)) +
-            Math.abs((d[2] ?? 0) - (g[2] ?? 0)) >
-          60
+            Math.abs((d[2] ?? 0) - (g[2] ?? 0)) <
+          90
         )
           on += 1
       }

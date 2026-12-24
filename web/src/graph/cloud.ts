@@ -1288,7 +1288,8 @@ export class Cloud {
           const dx = jx - Math.min(right, Math.max(left, jx))
           const dy = jy - Math.min(bottom, Math.max(top, jy))
           if (dx * dx + dy * dy < (rj + 1) * (rj + 1)) {
-            n += 1
+            // The name of the node picked must go somewhere: over a paled node before one it links with.
+            n += on >= 0 && about[j] ? 20 : 1
             if (!pinned) return n
           }
         }

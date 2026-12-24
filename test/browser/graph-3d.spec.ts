@@ -496,7 +496,14 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
         x.shown &&
         x.near3d > 0.7 &&
         !old.has(x.key) &&
-        all.every((o) => o === x || !o.shown || Math.hypot(o.x - x.x, o.y - x.y) > o.r + x.r),
+        // Nothing nearer over the point that is read.
+        all.every(
+          (o) =>
+            o === x ||
+            !o.shown ||
+            o.near3d < x.near3d ||
+            Math.hypot(o.x - x.x, o.y - (x.y + x.r * 0.4)) > o.r + 2,
+        ),
     )
     expect(front.length).toBeGreaterThan(10)
     const shot = (await canvasOf(page).screenshot()).toString('base64')

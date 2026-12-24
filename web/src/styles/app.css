@@ -5356,6 +5356,13 @@ input[type="file"]:focus-visible {
 .com-dot-lone {
   background: var(--graph-lone);
 }
+
+/* In the cloud the small communities and the pages without links share one quiet colour. */
+.graph-box.deep .com-dot,
+.graph-box.deep .com-dot-lone {
+  background: var(--graph-quiet);
+}
+
 .com-name {
   overflow: hidden;
   text-overflow: ellipsis;

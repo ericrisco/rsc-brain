@@ -216,21 +216,15 @@ function paintSphere(
     body.addColorStop(1, css(seen(scaled(colour, 0.68))))
     disc(body)
   } else {
-    // Glass: clear at the top where the light enters, full colour in the middle, and the light gathered at the bottom.
+    // Glass: clear at the top where the light enters, its colour full and deeper below, and a thin light at the bottom.
     const body = ctx.createLinearGradient(x - r * 0.4, y - r, x + r * 0.4, y + r)
-    body.addColorStop(0, css(seen(mix(colour, WHITE, 0.3))))
-    body.addColorStop(0.42, css(seen(colour)))
-    body.addColorStop(1, css(seen(mix(colour, WHITE, 0.16))))
+    body.addColorStop(0, css(seen(mix(colour, WHITE, 0.22))))
+    body.addColorStop(0.36, css(seen(colour)))
+    body.addColorStop(0.74, css(seen(scaled(colour, 0.86))))
+    body.addColorStop(1, css(seen(colour)))
     disc(body)
-    const caught = ctx.createRadialGradient(
-      x + r * 0.22,
-      y + r * 0.62,
-      0,
-      x + r * 0.22,
-      y + r * 0.62,
-      r * 0.85,
-    )
-    caught.addColorStop(0, css(WHITE, 0.3 * s))
+    const caught = ctx.createRadialGradient(x + r * 0.2, y + r * 0.98, 0, x + r * 0.2, y + r * 0.98, r * 0.6)
+    caught.addColorStop(0, css(WHITE, 0.42 * s))
     caught.addColorStop(1, css(WHITE, 0))
     disc(caught)
     const lens = ctx.createRadialGradient(x - r * 0.2, y - r * 0.52, 0, x - r * 0.2, y - r * 0.52, r * 0.62)
