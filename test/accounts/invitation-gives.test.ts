@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { hashSecret } from '../../src/auth/secrets.ts'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; key: string; web: string }
@@ -374,8 +374,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     await w.db.tx(async (db) => {
       await db.query('UPDATE accounts SET is_admin = false WHERE id = $1', [bad.id])
       coming = t.accept(token)
-      const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
-      assert.equal(early, 'waits')
+      assert.ok(await waitsFor(db, coming))
     })
     assert.equal((await coming)?.status, 400)
     assert.equal((await t.look(token)).status, 400, 'nor is it shown')
@@ -524,8 +523,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
           way === 'resend'
             ? w.callWeb(bad.web, 'POST', `/v1/invitations/${id}/resend`)
             : w.callWeb(bad.web, 'POST', '/v1/invitations', { emails: [email], isAdmin: true })
-        const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
-        assert.equal(early, 'waits', way)
+        assert.ok(await waitsFor(db, coming), way)
       })
       const r = await coming
       assert.equal(r?.status, 403, `${way} ${r?.text}`)
@@ -545,8 +543,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
         emails: ['leaving@example.com'],
         brains: [{ slug, role: 'reader' }],
       })
-      const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
-      assert.equal(early, 'waits')
+      assert.ok(await waitsFor(db, coming))
     })
     assert.equal((await coming)?.status, 403)
     assert.equal(await listed('leaving@example.com'), undefined)
@@ -943,6 +940,8 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
       await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [bot.id])
       both = tokens.map((k) => t.accept(k))
       for (let i = 0; ; i++) {
+        // Within a transaction the view stays as it was first read.
+        await db.query('SELECT pg_stat_clear_snapshot()')
         const q = await db.one<{ n: number }>(
           `SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted
               AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`,

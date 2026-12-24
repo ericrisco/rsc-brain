@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test'
 import { MIGRATIONS_DIR, migrate, migrationFiles, STEPS } from '../../src/db/migrate.ts'
-import { freshDatabase, outside, skipPg } from '../helpers/pg.ts'
+import { freshDatabase, outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; web: string }
@@ -198,8 +198,7 @@ describe('what administrators are told', { skip: skipPg }, () => {
       await w.db.tx(async (db) => {
         await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
         saving = outside(() => setMail(mallory, 'turns.example'))
-        const early = await Promise.race([saving, new Promise((r) => setTimeout(() => r('waits'), 700))])
-        assert.equal(early, 'waits')
+        assert.ok(await waitsFor(db, saving))
         await db.query('UPDATE accounts SET is_admin = true WHERE id = $1', [vic.id])
       })
       await saving

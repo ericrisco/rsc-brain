@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { lockResets, newReset } from '../../src/domain/login.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; key: string; web: string }
@@ -100,10 +100,7 @@ describe('a link for a new password stands on whoever made it', { skip: skipPg }
     await w.db.tx(async (db) => {
       await db.query('UPDATE accounts SET is_admin = false WHERE id = $1', [bad.id])
       coming = go()
-      assert.equal(
-        await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))]),
-        'waits',
-      )
+      assert.ok(await waitsFor(db, coming))
     })
     return coming
   }
@@ -129,7 +126,7 @@ describe('a link for a new password stands on whoever made it', { skip: skipPg }
     await w.db.tx(async (db) => {
       await lockResets(db, ana.id)
       coming = w.callWeb(eric.web, 'POST', `/v1/admin/accounts/${ana.id}/reset-link`).then((r) => r.status)
-      await new Promise((r) => setTimeout(r, 900))
+      assert.ok(await waitsFor(db, coming))
       await db.query("UPDATE accounts SET password_hash = 'x' WHERE id = $1", [ana.id])
     })
     assert.equal(await coming, 201)

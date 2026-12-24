@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { type Managed, ROLES, rowsOf, whyNot } from '../../web/src/lib/people.ts'
-import { skipPg } from '../helpers/pg.ts'
+import { skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; key: string; web: string }
@@ -342,8 +342,7 @@ describe('the curators are told', { skip: skipPg }, () => {
       await w.db.tx(async (db) => {
         await db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [max.id])
         coming = accept(token)
-        const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
-        assert.equal(early, 'waits')
+        assert.ok(await waitsFor(db, coming))
       })
       assert.equal((await coming)?.status, 400)
     })
@@ -356,8 +355,7 @@ describe('the curators are told', { skip: skipPg }, () => {
         await db.query('SELECT 1 FROM brains WHERE slug = $1 FOR UPDATE', [slug])
         await db.query('DELETE FROM memberships WHERE account_id = $1', [vera.id])
         coming = accept(token)
-        const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
-        assert.equal(early, 'waits')
+        assert.ok(await waitsFor(db, coming))
       })
       assert.equal((await coming)?.status, 400)
     })
@@ -548,10 +546,8 @@ describe('the curators are told', { skip: skipPg }, () => {
           "SELECT pg_advisory_xact_lock(hashtext('rsc-brain invitation ' || 'turn@example.com'))",
         )
         for (const go of [put(zoe, slug, vera, 'reader'), out(zoe, slug, vera)]) {
-          const r = (await Promise.race([go, new Promise((r) => setTimeout(() => r('waits'), 900))])) as {
-            status: number
-          }
-          assert.equal(r.status, 404)
+          assert.equal(await waitsFor(db, go), false)
+          assert.equal((await go).status, 404)
         }
       })
     })
@@ -587,8 +583,7 @@ describe('the curators are told', { skip: skipPg }, () => {
         await db.query('SELECT id FROM brains WHERE slug = $1 FOR UPDATE', [slug])
         await db.query("UPDATE memberships SET role = 'reader' WHERE account_id = $1", [ana.id])
         second = leave ? out(vera, slug, vera) : put(eric, slug, vera, 'reader')
-        const early = await Promise.race([second, new Promise((r) => setTimeout(() => r('waits'), 600))])
-        assert.equal(early, 'waits')
+        assert.ok(await waitsFor(db, second))
       })
       const r = await second
       assert.deepEqual([r?.status, r?.body.error?.code], [409, 'last_curator'])
