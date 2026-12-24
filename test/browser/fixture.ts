@@ -66,6 +66,7 @@ export async function scenario(
     curatorsInvite?: boolean
     // This many more people, in nine brains (the people manager).
     crew?: number
+    told?: boolean
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -82,6 +83,7 @@ export async function scenario(
       ...(o.curator ? { curator: true } : {}),
       ...(o.curatorsInvite ? { curatorsInvite: true } : {}),
       ...(o.crew ? { crew: o.crew } : {}),
+      ...(o.told ? { told: true } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }

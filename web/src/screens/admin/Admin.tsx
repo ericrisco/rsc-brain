@@ -274,7 +274,7 @@ function NewService({ onMade }: { onMade: (s: Shown) => void }) {
         <span class="hint">{A.serviceBrainsHint}</span>
         {!brains ? <Skeleton rows={1} /> : null}
         {brains?.map((b) => {
-          const on = b.slug in chosen
+          const on = Object.hasOwn(chosen, b.slug)
           const id = `svc-pick-${b.slug}`
           return (
             <div class="pick" key={b.slug}>

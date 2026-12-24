@@ -947,13 +947,24 @@ const english = {
     why: {
       onlyCurator: 'The only curator: name another one first.',
       service: 'A service account is never a curator.',
-      own: 'A curator of this brain can raise your role; you cannot do it yourself.',
     },
     nowRoleIn: (name: string, role: string, brain: string) => `${name} is now ${role} in ${brain}.`,
     undo: 'Undo',
     undone: (name: string, role: string, brain: string) => `${name} is ${role} in ${brain} again.`,
     // Leaving a brain, or only reading it, takes this from their agents for good (migration 0029).
     undoneTrust: 'An agent that could change its wiki without asking needs that permission again.',
+    // An administrator who adds themselves to a brain, or gives themselves more in it.
+    curatorsTold: 'Its curators will be told, and it is recorded.',
+    raiseSelfTitle: (role: string, brain: string) => `Make yourself ${role} of ${brain}?`,
+    raiseSelfGo: (role: string) => `Make me ${role}`,
+    // Whoever stops curating takes the invitations they sent with them.
+    invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
+    invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
+    invitesGo: 'The open invitations they sent are withdrawn.',
+    invitesGone: (n: number) =>
+      n === 1
+        ? '1 open invitation they had sent was withdrawn.'
+        : `${fmt(n)} open invitations they had sent were withdrawn.`,
     addToBrain: 'Add to a brain',
     addNow: (n: number) => (n > 1 ? `Add to ${fmt(n)} brains` : 'Add to the brain'),
     addedTo: (name: string, brains: string) => `${name} is now in ${brains}.`,
@@ -1052,6 +1063,11 @@ const english = {
     doneTitle: 'Ready',
     doneSent: (emails: string) => `Invited by email: ${emails}.`,
     doneAdded: (emails: string) => `Added to the brains: ${emails}.`,
+    doneKept: (email: string, role: string, brain: string) =>
+      `${email} is already ${role} in ${brain}: their role was not changed.`,
+    doneIn: (email: string, brain: string) => `${email} was already in ${brain}: their role was not changed.`,
+    doneNoRights: (emails: string) => `${emails} already had an account: no rights were given.`,
+    doneInstead: 'To change a role or give rights, pick the person in the list.',
     doneLinks: (n: number) =>
       n > 1 ? `Give each person their link (${fmt(n)}).` : 'Give this person their link.',
     doneOnce: 'The links are shown only now. If one is lost, make another from the list.',
@@ -1065,6 +1081,13 @@ const english = {
     localOnlyHow: 'How to move to a server',
     // From the members of a brain.
     manageHere: 'See and manage them in People',
+  },
+
+  // What the server told this person and they have not read (its words come from it).
+  told: {
+    title: 'Who is in your brains changed',
+    read: 'Got it',
+    more: (n: number) => `and ${plural(n, 'earlier change')}`,
   },
 
   // A brain's settings (B6 «Settings de un cerebro», PR25a).

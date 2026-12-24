@@ -171,6 +171,9 @@ export function found(rows: readonly Row[], f: Filters): Row[] {
   })
 }
 
+// What is searched, as the address keeps it: someone's email stays out of the history and of a link that is shared.
+export const forAddress = (q: string): string => (q.includes('@') ? '' : q)
+
 // How many there are in each state, among those the other filters find.
 export function counts(
   rows: readonly Row[],
@@ -193,25 +196,12 @@ export function withoutCurator(d: Managed): ManagedBrain[] {
 }
 
 // Why a role cannot be given to this row in this brain, or null when it can (the rules are the server's).
-export type WhyNot = 'only-curator' | 'service' | 'own'
-export function whyNot(d: Managed, r: Row, slug: string, role: string): WhyNot | null {
+export type WhyNot = 'only-curator' | 'service'
+export function whyNot(r: Row, slug: string, role: string): WhyNot | null {
   const now = r.brains.find((b) => b.slug === slug)
   if (now?.role === role) return null
   if (now?.only) return 'only-curator'
   if (r.kind === 'service' && role === 'curator') return 'service'
-  // Nobody raises their own role: the administration joins a brain as a reader and gets more from one of its curators,
-  // while it has one.
-  const mine = d.brains.find((b) => b.slug === slug)?.yourRole
-  const rank = (x: string | undefined) => ROLES.indexOf(x as Role)
-  if (r.you && mine !== 'curator' && role !== 'reader' && rank(role) > rank(now?.role)) {
-    const others = d.people.some(
-      (p) =>
-        p.id !== r.id &&
-        p.status === 'active' &&
-        p.brains.some((b) => b.slug === slug && b.role === 'curator'),
-    )
-    if (others) return 'own'
-  }
   return null
 }
 

@@ -8,7 +8,7 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { rightsChanged } from '../../lib/flags.ts'
-import { type Managed, type Row, whyNot } from '../../lib/people.ts'
+import { type Managed, ROLES, type Role, type Row, whyNot } from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -108,6 +108,12 @@ function Switch({
       </button>
     </div>
   )
+}
+
+// How many invitations went with a change of role or a removal, as the server answers it.
+const withdrawnBy = (out: unknown): number => {
+  const o = out as { invitationsWithdrawn?: number; member?: { invitationsWithdrawn?: number } } | undefined
+  return o?.invitationsWithdrawn ?? o?.member?.invitationsWithdrawn ?? 0
 }
 
 type Act = (
@@ -281,6 +287,7 @@ function Agents({
 type Asking =
   | { what: 'leave'; slug: string; name: string }
   | { what: 'demote'; slug: string; name: string; role: string }
+  | { what: 'raise'; slug: string; name: string; role: string }
   | { what: 'admin'; to: boolean }
   | { what: 'deactivate' }
 
@@ -318,9 +325,12 @@ export function PersonPanel({
   const service = row.kind === 'service'
   const active = row.state === 'active'
   const others = active ? managed.brains.filter((b) => !row.brains.some((x) => x.slug === b.slug)) : []
+  const left = Object.fromEntries(
+    Object.entries(adding ?? {}).filter(([slug]) => others.some((b) => b.slug === slug)),
+  )
   const reason = (slug: string) => (role: string) => {
-    const why = whyNot(managed, row, slug, role)
-    return why === null ? null : why === 'only-curator' ? P.why.onlyCurator : P.why[why]
+    const why = whyNot(row, slug, role)
+    return why === null ? null : why === 'only-curator' ? P.why.onlyCurator : P.why.service
   }
 
   // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
@@ -331,7 +341,8 @@ export function PersonPanel({
     said.say(null)
     setUndoing(null)
     try {
-      await run()
+      const gone = withdrawnBy(await run())
+      if (gone) done = `${done} ${P.invitesGone(gone)}`
       await changed(row.you)
       if (peopleResource().data.value?.people.every((p) => p.id !== row.id)) {
         onGone(done, row.you ? null : (o.undo ?? null))
@@ -361,8 +372,10 @@ export function PersonPanel({
       { undo: undoOf(slug, role) },
     )
   const pick = (slug: string, name: string, role: string) => {
-    if (row.you && row.brains.find((b) => b.slug === slug)?.role === 'curator')
-      setAsking({ what: 'demote', slug, name, role })
+    const now = row.brains.find((b) => b.slug === slug)?.role
+    if (row.you && now === 'curator') setAsking({ what: 'demote', slug, name, role })
+    else if (row.you && ROLES.indexOf(role as Role) > ROLES.indexOf(now as Role))
+      setAsking({ what: 'raise', slug, name, role })
     else void setRole(slug, name, role)
   }
   const patch = async (body: Record<string, boolean>, done: string) => {
@@ -370,7 +383,8 @@ export function PersonPanel({
     rightsChanged({ ok, self: row.you, body })
   }
   const add = async () => {
-    const chosen = Object.entries(adding ?? {})
+    // Those already done when an earlier try stopped half way are not sent again.
+    const chosen = Object.entries(left)
     if (!chosen.length) return
     const names = chosen.map(([slug]) => managed.brains.find((b) => b.slug === slug)?.name ?? slug)
     const ok = await act(
@@ -432,7 +446,7 @@ export function PersonPanel({
       </div>
       <div class="done">
         <Said text={said.said} id="people-said" focus={said.focus} />
-        {undoing && said.said && canUndo(undoing, managed, row) ? (
+        {undoing && said.said && canUndo(undoing, row) ? (
           <UndoButton
             key={`${undoing.slug}:${undoing.now}`}
             by="people-said"
@@ -493,16 +507,17 @@ export function PersonPanel({
           </div>
         ) : (
           <div class="adding">
-            <BrainPicker brains={others} chosen={adding} onChange={setAdding} service={service} />
+            <BrainPicker brains={others} chosen={left} onChange={setAdding} service={service} />
+            {row.you ? <p class="meta">{P.curatorsTold}</p> : null}
             <div class="actions">
               <Button
                 kind="primary"
                 pending={busy === 'add'}
                 pendingLabel={S.adding}
-                blocked={Object.keys(adding).length ? off : P.need.brain}
+                blocked={Object.keys(left).length ? off : P.need.brain}
                 onClick={() => void add()}
               >
-                {P.addNow(Object.keys(adding).length)}
+                {P.addNow(Object.keys(left).length)}
               </Button>
               <Button kind="quiet" onClick={() => setAdding(null)}>
                 {P.cancel}
@@ -613,7 +628,13 @@ export function PersonPanel({
           const slugs = out.brainsWithoutCurator
           setUndoing(null)
           said.say(
-            slugs.length ? `${A.deactivated_(row.name)} ${A.orphans(slugs)}` : A.deactivated_(row.name),
+            [
+              A.deactivated_(row.name),
+              slugs.length ? A.orphans(slugs) : '',
+              out.invitationsWithdrawn ? P.invitesGone(out.invitationsWithdrawn) : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
             true,
           )
         }}
@@ -651,17 +672,28 @@ function Ask({
             lead: S.removeLead(row.name, what.name),
             go: S.removeFrom(row.name, what.name),
           }
-      : what.what === 'demote'
+      : what.what === 'raise'
         ? {
-            title: S.demoteSelfTitle,
-            lead: S.demoteSelfLead(what.name, what.role),
-            go: S.demoteSelfConfirm,
+            title: P.raiseSelfTitle(P.roles[what.role] ?? what.role, what.name),
+            lead: P.curatorsTold,
+            go: P.raiseSelfGo(P.roles[what.role] ?? what.role),
           }
-        : what.to
-          ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
-          : row.you
-            ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
-            : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
+        : what.what === 'demote'
+          ? {
+              title: S.demoteSelfTitle,
+              lead: S.demoteSelfLead(what.name, what.role),
+              go: S.demoteSelfConfirm,
+            }
+          : what.to
+            ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
+            : row.you
+              ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
+              : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
+  // An administrator invites without curating: theirs stay.
+  const endsCurating =
+    !row.rights?.isAdmin &&
+    (what?.what === 'demote' ||
+      (what?.what === 'leave' && row.brains.some((b) => b.slug === what.slug && b.role === 'curator')))
   const go = () => {
     onClose()
     if (!what) return
@@ -672,15 +704,16 @@ function Ask({
         S.removed(row.name, what.name),
         { focus: true, undo: undoOf(what.slug, null) },
       )
-    else if (what.what === 'demote') void setRole(what.slug, what.name, what.role)
+    else if (what.what === 'demote' || what.what === 'raise') void setRole(what.slug, what.name, what.role)
     else void patch({ isAdmin: what.to }, what.to ? A.nowAdmin(row.name) : A.noLongerAdmin(row.name))
   }
   return (
     <Dialog open={what !== null} title={texts.title} onClose={onClose}>
       <p>{texts.lead}</p>
+      {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}
       <div class="actions">
         <Button
-          kind={what?.what === 'admin' && what.to ? 'primary' : 'danger'}
+          kind={what?.what === 'raise' || (what?.what === 'admin' && what.to) ? 'primary' : 'danger'}
           blocked={blocked()}
           onClick={go}
         >

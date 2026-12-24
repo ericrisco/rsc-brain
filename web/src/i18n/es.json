@@ -2219,8 +2219,14 @@
     "Contributor": "Colaborador",
     "Curator": "Curador",
     "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
-    "A curator of this brain can raise your role; you cannot do it yourself.": "Un curador de este cerebro puede subirte el rol; tú no puedes hacerlo.",
     "contrib.": "colab.",
+    "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
+    "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
+    "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
+    "The open invitations they sent are withdrawn.": "Se retiran las invitaciones que envió y nadie ha usado.",
+    "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
+    "Who is in your brains changed": "Ha cambiado quién está en tus cerebros",
+    "Got it": "Entendido",
     "An agent that could change its wiki without asking needs that permission again.": "Si uno de sus agentes podía cambiar el wiki sin preguntar, hay que volver a darle ese permiso.",
     "Add to a brain": "Añadir a un cerebro",
     "Find a brain": "Buscar un cerebro",
@@ -3100,6 +3106,77 @@
         {
           "from": "⟦a0⟧ is ⟦a1⟧ in ⟦a2⟧ again.",
           "to": "⟦a0⟧ vuelve a tener el rol de ⟦a1⟧ en ⟦a2⟧."
+        }
+      ]
+    },
+    "people.raiseSelfTitle": {
+      "args": ["role", "brain"],
+      "entries": [
+        {
+          "from": "Make yourself ⟦a0⟧ of ⟦a1⟧?",
+          "to": "¿Darte el rol de ⟦a0⟧ en ⟦a1⟧?"
+        }
+      ]
+    },
+    "people.raiseSelfGo": {
+      "args": ["role"],
+      "entries": [
+        {
+          "from": "Make me ⟦a0⟧",
+          "to": "Darme el rol de ⟦a0⟧"
+        }
+      ]
+    },
+    "people.invitesGone": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 open invitation they had sent was withdrawn.",
+          "to": "Se ha retirado 1 invitación que había enviado."
+        },
+        {
+          "from": "⟦a0⟧ open invitations they had sent were withdrawn.",
+          "to": "Se han retirado ⟦a0⟧ invitaciones que había enviado."
+        }
+      ]
+    },
+    "people.doneKept": {
+      "args": ["email", "role", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is already ⟦a1⟧ in ⟦a2⟧: their role was not changed.",
+          "to": "⟦a0⟧ ya tiene el rol de ⟦a1⟧ en ⟦a2⟧: no se le ha cambiado."
+        }
+      ]
+    },
+    "people.doneIn": {
+      "args": ["email", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ was already in ⟦a1⟧: their role was not changed.",
+          "to": "⟦a0⟧ ya estaba en ⟦a1⟧: no se le ha cambiado el rol."
+        }
+      ]
+    },
+    "people.doneNoRights": {
+      "args": ["emails"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ already had an account: no rights were given.",
+          "to": "⟦a0⟧: ya tenía cuenta, así que no se le han dado permisos."
+        }
+      ]
+    },
+    "told.more": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "and ⟦a0⟧ earlier change",
+          "to": "y ⟦a0⟧ cambio anterior"
+        },
+        {
+          "from": "and ⟦a0⟧ earlier changes",
+          "to": "y ⟦a0⟧ cambios anteriores"
         }
       ]
     },
@@ -7053,6 +7130,78 @@
     "$ui": {
       "args": [],
       "entries": [
+        {
+          "from": "The administration (⟦a0⟧) made ⟦a1⟧ curator of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha nombrado a ⟦a1⟧ para curar «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) changed ⟦a1⟧ from curator to reader of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha pasado a ⟦a1⟧ de curador a lector en «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) changed ⟦a1⟧ from curator to contributor of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha pasado a ⟦a1⟧ de curador a colaborador en «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) took ⟦a1⟧, a curator, out of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha sacado de «⟦a2⟧» a ⟦a1⟧, que lo curaba."
+        },
+        {
+          "from": "⟦a0⟧ made ⟦a1⟧ curator of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha nombrado a ⟦a1⟧ para curar «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ changed ⟦a1⟧ from curator to reader of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha pasado a ⟦a1⟧ de curador a lector en «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ changed ⟦a1⟧ from curator to contributor of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha pasado a ⟦a1⟧ de curador a colaborador en «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ took ⟦a1⟧, a curator, out of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha sacado de «⟦a2⟧» a ⟦a1⟧, que lo curaba."
+        },
+        {
+          "from": "The administration (⟦a0⟧) made itself curator of \"⟦a1⟧\".",
+          "to": "La administración (⟦a0⟧) se ha dado el rol de curador en «⟦a1⟧»."
+        },
+        {
+          "from": "⟦a0⟧ gave up being curator of \"⟦a1⟧\".",
+          "to": "⟦a0⟧ ha dejado de curar «⟦a1⟧»."
+        },
+        {
+          "from": "⟦a0⟧, a curator, left \"⟦a1⟧\".",
+          "to": "⟦a0⟧, que curaba «⟦a1⟧», ha salido de él."
+        },
+        {
+          "from": "⟦a0⟧ joined \"⟦a1⟧\" as curator, invited by ⟦a2⟧.",
+          "to": "⟦a0⟧ ha entrado en «⟦a1⟧» como curador, por invitación de ⟦a2⟧."
+        },
+        {
+          "from": "The administration (⟦a0⟧) deactivated ⟦a1⟧, curator of ⟦a2⟧.",
+          "to": "La administración (⟦a0⟧) ha desactivado la cuenta de ⟦a1⟧, que cura ⟦a2⟧."
+        },
+        {
+          "from": "The administration (⟦a0⟧) reactivated ⟦a1⟧, curator of ⟦a2⟧.",
+          "to": "La administración (⟦a0⟧) ha reactivado la cuenta de ⟦a1⟧, que cura ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as a reader.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como lector."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as reader.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como lector."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as contributor.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como colaborador."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as curator.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como curador."
+        },
         {
           "from": "The update from ⟦a0⟧ to ⟦a1⟧ failed. rsc-brain went back to ⟦a0⟧ with the data as it was just before the update: nothing written was lost, and sessions and keys still work.",
           "to": "Falló la actualización de ⟦a0⟧ a ⟦a1⟧. rsc-brain volvió a ⟦a0⟧ con los datos tal como estaban antes de actualizar: no se perdió nada y las sesiones y claves siguen funcionando."

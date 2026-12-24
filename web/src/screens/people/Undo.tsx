@@ -2,7 +2,7 @@
 // one, which passes the same checks on the server and is one more line of the audit.
 import { useEffect, useRef } from 'preact/hooks'
 import { api } from '../../api/index.ts'
-import { type Managed, type Row, whyNot } from '../../lib/people.ts'
+import { type Row, whyNot } from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { blocked } from '../admin/parts.tsx'
@@ -14,11 +14,11 @@ const SECONDS = 10
 export type Undo = { id: string; who: string; slug: string; brain: string; was: string; now: string | null }
 
 // Offered while it can be done: they are as that change left them, and the server would take the opposite one. One's own
-// role is never offered: nobody raises it.
-export function canUndo(u: Undo, managed: Managed, row: Row | undefined): boolean {
+// is never offered: giving oneself a role is asked first.
+export function canUndo(u: Undo, row: Row | undefined): boolean {
   if (!row) return u.now === null
   const now = row.brains.find((b) => b.slug === u.slug)?.role ?? null
-  return !row.you && row.state === 'active' && now === u.now && whyNot(managed, row, u.slug, u.was) === null
+  return !row.you && row.state === 'active' && now === u.now && whyNot(row, u.slug, u.was) === null
 }
 
 export const undo = (u: Undo) =>

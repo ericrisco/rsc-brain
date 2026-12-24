@@ -390,7 +390,8 @@ mean**, in the menu of your account, says what each word is, in one screen.
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
 - **People** is everyone you may manage, in one list. An administrator sees the whole installation; a curator, only the people
   of the brains they curate, and only those brains. Pick a person to see what they and their agents reach, change a role
-  or add them to a brain; an administrator also sets their rights, gives a link for a new password and deactivates.
+  or add them to a brain; an administrator also sets their rights, gives a link for a new password, revokes one of
+  their agents and deactivates. A change of role and a removal can be undone for some seconds.
   Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
   entries last, import and export, and archive.
@@ -501,9 +502,12 @@ ranking.
 
 - The administration invites people by email to brains, each with a role: curator, contributor or
   reader. The link works once, for 72 hours. Without mail, the administration copies it from the web.
-- `GET /v1/people` (a web session) is what the People page reads. Nobody raises their own role: an administrator joins a
-  brain as a reader, and only one of its curators gives them more. Where no active curator is left, an administrator
-  names one, themselves included.
+- `GET /v1/people` (a web session) is what the People page reads. An administrator may name a
+  curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
+  told: on their home until they read it, and by mail when it is set up. A curator who was deactivated finds, on coming
+  back, what changed among the curators meanwhile.
+- Whoever stops curating a brain, or is deactivated, takes with them the open invitations they sent for it: their links stop
+  giving that brain. Those of an administrator stay while they are one.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without

@@ -22,6 +22,7 @@ import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { Newborn } from '../ui/Portrait.tsx'
 import { viewState } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { Told } from '../ui/Told.tsx'
 import { Brains, Greeting } from './home/Brains.tsx'
 
 export type Stats = {
@@ -271,6 +272,7 @@ export function Home() {
           <span>{T.home.welcome(joined)}</span>
         </p>
       ) : null}
+      {who ? <Told /> : null}
       {state === 'loading' ? <Skeleton rows={3} /> : null}
       {state === 'error' || state === 'offline' || state === 'forbidden' ? (
         r.error.value ? (

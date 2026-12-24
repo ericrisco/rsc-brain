@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   counts,
+  forAddress,
   found,
   type Invitation,
   initials,
@@ -129,16 +130,20 @@ describe('finding someone', () => {
 
 describe('what is offered', () => {
   it('not another role for the only curator, nor curator for a service', () => {
-    assert.equal(whyNot(DATA, row('ines'), 'growth', 'reader'), 'only-curator')
-    assert.equal(whyNot(DATA, row('ines'), 'growth', 'curator'), null)
-    assert.equal(whyNot(DATA, row('bot'), 'support', 'curator'), 'service')
-    assert.equal(whyNot(DATA, row('bot'), 'support', 'reader'), null)
+    assert.equal(whyNot(row('ines'), 'growth', 'reader'), 'only-curator')
+    assert.equal(whyNot(row('ines'), 'growth', 'curator'), null)
+    assert.equal(whyNot(row('bot'), 'support', 'curator'), 'service')
+    assert.equal(whyNot(row('bot'), 'support', 'reader'), null)
   })
-  it('an administrator does not raise themselves while there is a curator; where none is active, they may', () => {
-    assert.equal(whyNot(DATA, row('eric'), 'growth', 'curator'), 'own')
-    assert.equal(whyNot(DATA, row('eric'), 'growth', 'contributor'), 'own')
-    assert.equal(whyNot(DATA, row('eric'), 'support', 'curator'), null)
-    assert.equal(whyNot(DATA, row('ines'), 'support', 'curator'), null)
+  it('an administrator may name themselves, where there is a curator too: the curators are told by the server', () => {
+    assert.equal(whyNot(row('eric'), 'growth', 'curator'), null)
+    assert.equal(whyNot(row('eric'), 'support', 'curator'), null)
+    assert.equal(whyNot(row('ines'), 'support', 'curator'), null)
+  })
+  it('what is searched stays out of the address when it is an email', () => {
+    assert.equal(forAddress('ines gil'), 'ines gil')
+    assert.equal(forAddress('ines@example.test'), '')
+    assert.equal(forAddress('ines@'), '')
   })
   it('the brains in use without an active curator are the administration’s to know', () => {
     assert.deepEqual(

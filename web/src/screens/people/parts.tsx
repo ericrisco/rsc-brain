@@ -136,7 +136,9 @@ export function BrainPicker({
   const id = useId()
   const [q, setQ] = useState('')
   const find = q.trim().toLowerCase()
-  const shown = brains.filter((b) => b.slug in chosen || !find || b.name.toLowerCase().includes(find))
+  const shown = brains.filter(
+    (b) => Object.hasOwn(chosen, b.slug) || !find || b.name.toLowerCase().includes(find),
+  )
   return (
     <div class="brain-picker">
       {brains.length > MANY ? (
@@ -150,7 +152,7 @@ export function BrainPicker({
       ) : null}
       <ul>
         {shown.map((b) => {
-          const on = b.slug in chosen
+          const on = Object.hasOwn(chosen, b.slug)
           return (
             <li key={b.slug} data-on={on ? '' : undefined}>
               <label class="check">

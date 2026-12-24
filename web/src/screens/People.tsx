@@ -8,11 +8,13 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
+import { forget } from '../api/resource.ts'
 import { ago } from '../lib/brains.ts'
 import { takeLeftAdmin } from '../lib/flags.ts'
 import {
   counts,
   type Filters,
+  forAddress,
   found,
   type InBrain,
   type Managed,
@@ -172,17 +174,18 @@ function Toolbar({
   set,
   rows,
   managed,
+  find,
+  setFind,
 }: {
   at: Asked
   set: (c: Partial<Asked>) => void
   rows: Row[]
   managed: Managed
+  find: string
+  setFind: (q: string) => void
 }) {
-  const n = counts(rows, at)
+  const n = counts(rows, { ...at, q: find })
   const admin = managed.scope === 'installation'
-  // What is typed is found at once and written in the address too, so coming back finds it again.
-  const [text, setText] = useState(at.q)
-  useEffect(() => setText(at.q), [at.q])
   return (
     <div class="people-tools">
       <div class="people-find">
@@ -192,11 +195,11 @@ function Toolbar({
           id="people-find"
           aria-label={P.find}
           placeholder={P.find}
-          value={text}
+          value={find}
           autocomplete="off"
           onInput={(e) => {
-            setText(e.currentTarget.value)
-            set({ q: e.currentTarget.value })
+            setFind(e.currentTarget.value)
+            set({ q: forAddress(e.currentTarget.value) })
           }}
         />
       </div>
@@ -293,9 +296,16 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
   const services = all.filter((r) => r.kind === 'service').length
   const waiting = all.length - people - services
   const alone = all.length === 1
-  const filters: Filters = { q: at.q, brain: at.brain, role: at.role, state: at.state }
+  // What is typed is found at once and written in the address too, so coming back finds it again; an email is not
+  // written there, and one that comes in it is taken out.
+  const [find, setFind] = useState(at.q)
+  useEffect(() => {
+    if (at.q !== forAddress(at.q)) set({ q: '' })
+    else if (at.q !== forAddress(find)) setFind(at.q)
+  }, [at.q])
+  const filters: Filters = { q: find, brain: at.brain, role: at.role, state: at.state }
   const rows = ordered(found(all, filters), order)
-  const filtered = Boolean(at.q || at.brain || at.role || at.state)
+  const filtered = Boolean(find || at.brain || at.role || at.state)
   const asked = JSON.stringify(filters)
   const [shown, setShown] = useState(PAGE)
   useEffect(() => setShown(PAGE), [asked])
@@ -376,7 +386,6 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
           {undoing &&
           canUndo(
             undoing,
-            managed,
             all.find((r) => r.id === undoing.id),
           ) ? (
             <UndoButton
@@ -402,7 +411,9 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
             </span>
           </p>
         ))}
-        {alone ? null : <Toolbar at={at} set={set} rows={all} managed={managed} />}
+        {alone ? null : (
+          <Toolbar at={at} set={set} rows={all} managed={managed} find={find} setFind={setFind} />
+        )}
         {inv.error.value ? (
           <ErrorState error={inv.error.value} onRetry={() => void inv.reload()} focus={false} />
         ) : null}
@@ -411,6 +422,7 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
             <p>{T.states.filteredEmpty}</p>
             <Button
               onClick={() => {
+                setFind('')
                 set({ q: '', brain: '', role: '', state: '' })
                 document.getElementById('people-find')?.focus()
               }}
@@ -523,6 +535,12 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
 function Loaded({ who }: { who: Me }) {
   const r = peopleResource()
   useFresh(r)
+  // No longer theirs to see: what was read before goes too, and it is said.
+  const refused = r.error.value?.status === 403
+  useEffect(() => {
+    if (refused) forget('people:')
+  }, [refused])
+  if (refused) return <Refused />
   if (r.data.value) return <Manager who={who} managed={r.data.value} />
   return (
     <>

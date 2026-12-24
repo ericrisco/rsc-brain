@@ -1145,3 +1145,12 @@ dialog.side:modal {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* On the home: what the server told whoever curates. */
+.told {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}

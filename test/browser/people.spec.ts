@@ -364,6 +364,183 @@ test.describe('undoing', () => {
   })
 })
 
+test.describe('an administrator and the curators of a brain', () => {
+  test('adding themselves, or rising, says first that its curators are told and that it is recorded', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 30 })
+    await page.goto('/people')
+    const side = await open(page, 'Eric')
+    await side.getByRole('button', { name: 'Leave Research' }).click()
+    await page
+      .getByRole('dialog', { name: 'Leave Research' })
+      .getByRole('button', { name: /^Leave/ })
+      .click()
+    await side.getByRole('button', { name: 'Add to a brain' }).click()
+    await expect(side).toContainText('Its curators will be told, and it is recorded.')
+    await side.getByRole('checkbox', { name: 'Research' }).check()
+    await side
+      .getByRole('group', { name: 'Role in Research' })
+      .getByRole('button', { name: 'Reader' })
+      .click()
+    await side.getByRole('button', { name: 'Add to the brain' }).click()
+    await role(page, 'Eric', 'Research', 'Curator').click()
+    const ask = page.getByRole('dialog', { name: 'Make yourself curator of Research?' })
+    await expect(ask).toContainText('Its curators will be told, and it is recorded.')
+    await ask.getByRole('button', { name: 'Make me curator' }).click()
+    await expect(role(page, 'Eric', 'Research', 'Curator')).toHaveAttribute('aria-pressed', 'true')
+    // Adding someone else says nothing of the kind.
+    const ana = await open(page, 'Ana')
+    await ana.getByRole('button', { name: 'Add to a brain' }).click()
+    await expect(ana).not.toContainText('will be told')
+  })
+
+  test('who stops being a curator: their open invitations are withdrawn, said before and after', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    await role(page, 'Ana', 'Growth', 'Curator').click()
+    await expect(status(page, 'Ana is now curator in Growth.')).toBeVisible()
+    await page.route('**/v1/brains/growth/members/*', async (r) => {
+      const res = await r.fetch()
+      await r.fulfill({ response: res, json: { ...(await res.json()), invitationsWithdrawn: 2 } })
+    })
+    await side.getByRole('button', { name: 'Remove Ana from Growth' }).click()
+    const ask = page.getByRole('dialog', { name: 'Remove Ana from Growth' })
+    await expect(ask).toContainText('The open invitations they sent for this brain are withdrawn.')
+    await ask.getByRole('button', { name: 'Remove Ana from Growth' }).click()
+    await expect(status(page, '2 open invitations they had sent were withdrawn.')).toBeFocused()
+    await side.getByRole('button', { name: 'Deactivate Ana' }).click()
+    await expect(page.getByRole('dialog', { name: 'Deactivate Ana?' })).toContainText(
+      'The open invitations they sent are withdrawn.',
+    )
+  })
+})
+
+test.describe('when something is refused or half done', () => {
+  test('no longer allowed: the list is emptied and it is said', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await open(page, 'Ana')
+    await page.route('**/v1/people', (r) =>
+      r.fulfill({
+        status: 403,
+        json: { error: { code: 'forbidden', message: 'Only the administration.', howToProceed: 'Ask.' } },
+      }),
+    )
+    await role(page, 'Ana', 'Growth', 'Reader').click()
+    await expect(page.locator('[data-state="forbidden"]')).toContainText('managed by the administration')
+    await expect(page.locator('main')).not.toContainText('ana@example.test')
+  })
+
+  test('added to one brain and not to the other: pressing again does the one that is left', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
+    let fail = true
+    await page.route('**/v1/brains/research/members', (r) =>
+      fail
+        ? r.fulfill({
+            status: 500,
+            json: { error: { code: 'internal', message: 'It broke.', howToProceed: 'Try again.' } },
+          })
+        : r.continue(),
+    )
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    await side.getByRole('button', { name: 'Add to a brain' }).click()
+    await side.getByRole('checkbox', { name: 'Product' }).check()
+    await side.getByRole('checkbox', { name: 'Research' }).check()
+    await side.getByRole('button', { name: 'Add to 2 brains' }).click()
+    await expect(side.getByRole('alert')).toContainText('It broke.')
+    await expect(role(page, 'Ana', 'Product', 'Contributor')).toHaveAttribute('aria-pressed', 'true')
+    fail = false
+    await side.getByRole('button', { name: 'Add to the brain' }).click()
+    await expect(status(page, 'Ana is now in Research.')).toBeFocused()
+  })
+
+  test('someone already in the brain with another role, and rights: said that nothing was changed', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
+    const sent: string[] = []
+    page.on('request', (r) => {
+      if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname)
+    })
+    await page.goto('/people?invite=1')
+    await page.getByLabel('Emails').fill('ana@example.test,')
+    await page.getByRole('checkbox', { name: 'Growth' }).check()
+    await page.getByRole('group', { name: 'Role in Growth' }).getByRole('button', { name: 'Curator' }).click()
+    await page.getByText('More options').click()
+    await page.getByRole('checkbox', { name: /Can create brains/ }).check()
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    const done = page.getByRole('dialog', { name: 'Ready' })
+    await expect(done).toContainText(
+      'ana@example.test is already contributor in Growth: their role was not changed.',
+    )
+    await expect(done).toContainText('ana@example.test already had an account: no rights were given.')
+    await expect(done).not.toContainText('Added to the brains')
+    expect(sent).toEqual([])
+  })
+
+  test('an email searched is found and never written in the address', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await page.getByLabel('Find by name or email').pressSequentially('ana@example.test')
+    await expect(page.locator('.people-table tbody tr')).toHaveCount(1)
+    await expect(page.getByLabel('Find by name or email')).toHaveValue('ana@example.test')
+    expect(page.url()).not.toContain('ana')
+    await open(page, 'Ana')
+    expect(page.url()).not.toMatch(/example|%40|@/)
+    await expect(page.locator('.people-table tbody tr')).toHaveCount(1)
+  })
+
+  test('a brain called constructor is not ticked by itself', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.route('**/v1/people', async (r) => {
+      const res = await r.fetch()
+      const body = await res.json()
+      body.brains.push({ slug: 'constructor', name: 'Constructor', status: 'active', yourRole: null })
+      await r.fulfill({ response: res, json: body })
+    })
+    await page.goto('/people?invite=1')
+    await expect(page.getByRole('checkbox', { name: 'Constructor' })).not.toBeChecked()
+  })
+})
+
+test('what a curator was told waits on the home until it is read, in both languages', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
+  await page.goto('/')
+  const told = page.getByRole('region', { name: 'Who is in your brains changed' })
+  await expect(told).toContainText('The administration (Eric) made Bo curator of "growth".')
+  await page.evaluate(() => localStorage.setItem('rscb.locale', 'es'))
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Ha cambiado quién está en tus cerebros' })).toContainText(
+    'La administración (Eric) ha nombrado a Bo para curar «growth».',
+  )
+  await page.evaluate(() => localStorage.setItem('rscb.locale', 'en'))
+  await page.reload()
+  await told.getByRole('button', { name: 'Got it' }).click()
+  await expect(told).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(told).toHaveCount(0)
+})
+
 test.describe('cutting off one agent', () => {
   test('a connected app and a key of a person are revoked after asking', async ({
     page,

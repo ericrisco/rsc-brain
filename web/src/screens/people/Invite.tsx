@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { emailsOf, type Managed } from '../../lib/people.ts'
-import { branding, online } from '../../session.ts'
+import { branding, me, online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -28,7 +28,14 @@ export const emptyDraft = (brain?: string): Draft => ({
   isAdmin: false,
   canCreate: false,
 })
-export type Made = { links: string[]; sent: string[]; added: string[] }
+// `kept`: who was in a brain already, whose role was left as it was; `noRights`: who had an account, so got no rights.
+export type Made = {
+  links: string[]
+  sent: string[]
+  added: string[]
+  kept: Array<{ email: string; brain: string; role: string | null }>
+  noRights: string[]
+}
 
 const isEmail = (v: string) => emailsOf(v).emails.length === 1
 
@@ -158,6 +165,7 @@ export function InvitePanel({
   onClose: () => void
 }) {
   const admin = managed.scope === 'installation'
+  const meId = me().data.value?.account.id
   const mail = branding().data.value?.canSendMail !== false
   const [problem, setProblem] = useState<string | null>(null)
   const [brainProblem, setBrainProblem] = useState<string | null>(null)
@@ -174,18 +182,31 @@ export function InvitePanel({
   const fresh = draft.emails.length - known.size
   const title = canInvite ? P.invite : P.addSomeone
 
+  // What an earlier try that stopped half way had added, so the next one does not take it for someone already there.
+  const done = useRef(new Set<string>())
   const addAll = async (emails: string[], grants: Array<[string, string]>) => {
+    const kept: Made['kept'] = []
     for (const email of emails) {
-      const already = new Set(accounts.get(email)?.brains.map((b) => b.slug))
+      const already = new Map(accounts.get(email)?.brains.map((b) => [b.slug, b.role]))
       for (const [slug, role] of grants) {
-        if (already.has(slug)) continue
+        const at = `${email} ${slug}`
+        if (done.current.has(at)) continue
+        const brain = managed.brains.find((b) => b.slug === slug)?.name ?? slug
+        const has = already.get(slug)
+        if (has) {
+          kept.push({ email, brain, role: has })
+          continue
+        }
         try {
           await api.call('addMember', { path: { slug }, body: { account: email, role } })
+          done.current.add(at)
         } catch (e) {
           if ((e as ApiError).code !== 'already_member') throw e
+          kept.push({ email, brain, role: null })
         }
       }
     }
+    return { kept, added: emails.filter((e) => grants.some(([slug]) => done.current.has(`${e} ${slug}`))) }
   }
   const submit = async (e: Event) => {
     e.preventDefault()
@@ -252,15 +273,17 @@ export function InvitePanel({
       }
       const byHand = out.filter((i) => !i.mailed)
       links.put(byHand.map((i) => linkOf(i, mail)))
-      const done: Made = {
-        links: byHand.map((i) => i.id),
-        sent: out.filter((i) => i.mailed).map((i) => i.email),
+      const now: Made = {
+        links: [...(made?.links ?? []), ...byHand.map((i) => i.id)],
+        sent: [...(made?.sent ?? []), ...out.filter((i) => i.mailed).map((i) => i.email)],
         added: [],
+        kept: [],
+        noRights: admin && (draft.isAdmin || draft.canCreate) ? [...here] : [],
       }
       // The links are safe before anything else can fail.
-      if (out.length) setMade(done)
-      await addAll([...here], grants)
-      setMade({ ...done, added: [...here] })
+      if (out.length) setMade(now)
+      setMade({ ...now, ...(await addAll([...here], grants)) })
+      done.current = new Set()
       setDraft(emptyDraft())
       setTold([])
     } catch (err) {
@@ -313,6 +336,13 @@ export function InvitePanel({
         <div role="status" class="made">
           {made.sent.length ? <p>{P.doneSent(made.sent.join(', '))}</p> : null}
           {made.added.length ? <p>{P.doneAdded(made.added.join(', '))}</p> : null}
+          {made.kept.map((k) => (
+            <p key={`${k.email} ${k.brain}`}>
+              {k.role ? P.doneKept(k.email, P.roles[k.role] ?? k.role, k.brain) : P.doneIn(k.email, k.brain)}
+            </p>
+          ))}
+          {made.noRights.length ? <p>{P.doneNoRights(made.noRights.join(', '))}</p> : null}
+          {made.kept.length || made.noRights.length ? <p class="meta">{P.doneInstead}</p> : null}
           {mine.length ? <p>{P.doneLinks(mine.length)}</p> : null}
         </div>
         {mine.length > 1 ? (
@@ -367,6 +397,9 @@ export function InvitePanel({
             setProblem(null)
           }}
         />
+        {admin && draft.emails.some((e) => accounts.get(e)?.id === meId) ? (
+          <p class="note-known">{P.curatorsTold}</p>
+        ) : null}
         {known.size ? <p class="note-known">{P.hasAccount([...known].join(', '))}</p> : null}
         <fieldset class="invite-brains" aria-describedby={brainProblem ? 'brains-problem' : undefined}>
           <legend>

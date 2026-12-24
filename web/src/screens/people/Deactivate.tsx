@@ -11,6 +11,8 @@ import { FormAlert } from '../../ui/states.tsx'
 
 const A = T.admin
 
+type Deactivated = { brainsWithoutCurator: string[]; invitationsWithdrawn?: number }
+
 export function DeactivateDialog({
   a,
   onClose,
@@ -18,7 +20,7 @@ export function DeactivateDialog({
 }: {
   a: { id: string; name: string; kind?: string } | null
   onClose: () => void
-  onDone: (out: { brainsWithoutCurator: string[] }) => void
+  onDone: (out: Deactivated) => void
 }) {
   const service = a?.kind === 'service'
   const [pending, setPending] = useState(false)
@@ -30,6 +32,7 @@ export function DeactivateDialog({
         <>
           <p>{service ? A.deactivateServiceLead(a.name) : A.deactivateLead(a.name)}</p>
           <p>{service ? A.deactivateServiceKeeps(a.name) : A.deactivateKeeps(a.name)}</p>
+          {service ? null : <p>{T.people.invitesGo}</p>}
           <FormAlert error={error} />
           <div class="actions">
             <Button
@@ -42,7 +45,7 @@ export function DeactivateDialog({
                 setError(null)
                 try {
                   onDone(
-                    await api.call<{ brainsWithoutCurator: string[] }>('removeAccount', {
+                    await api.call<Deactivated>('removeAccount', {
                       path: { id: a.id },
                     }),
                   )

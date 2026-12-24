@@ -38,6 +38,8 @@ export const ROUTE_TABLE = {
   people: { route: 'GET /v1/people' },
   accountApps: { route: 'GET /v1/admin/accounts/{id}/apps' },
   revokeAccountApp: { route: 'DELETE /v1/admin/apps/{id}' },
+  notices: { route: 'GET /v1/me/notices' },
+  noticesRead: { route: 'POST /v1/me/notices/read' },
   accounts: { route: 'GET /v1/admin/accounts' },
   authors: { route: 'GET /v1/admin/authors' },
   resetLink: { route: 'POST /v1/admin/accounts/{id}/reset-link' },

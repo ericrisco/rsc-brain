@@ -41,7 +41,10 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
   curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan
   ella y sus agentes, cambiarle el rol o añadirla a un cerebro; quien administra también cambia sus permisos, le da un
-  enlace para una contraseña nueva y la desactiva. Las invitaciones esperan en la misma lista.
+  enlace para una contraseña nueva, revoca uno de sus agentes y la desactiva. Las invitaciones esperan en la misma lista.
+  Un cambio de rol y una salida de un cerebro se pueden deshacer durante unos segundos. Si la administración nombra, cambia
+  o quita a un curador, todos los curadores de ese cerebro reciben un aviso en su inicio (y por correo, si está puesto).
+  Quien deja de curar un cerebro, o se desactiva, pierde las invitaciones sin usar que había enviado para él.
 
 Las horas se muestran en la zona horaria de tu navegador, en todas las pantallas.
 
