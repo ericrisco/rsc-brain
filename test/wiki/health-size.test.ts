@@ -55,6 +55,23 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
          FROM entries e CROSS JOIN generate_series(1, 1500) i WHERE e.id = $1`,
       [s.entryId],
     )
+    // Every page with its history, which is where a correction looks for the page that was at its address then.
+    await w.db.query(
+      `INSERT INTO page_revisions (page_id, revision, address, type, title, summary, body, tags, status, kind, author_id,
+                                   credential_id, created_at)
+       SELECT p.id, 1, p.address, p.type, p.title, p.summary, p.body, '{}', p.status, 'direct', e.author_id, e.credential_id,
+              p.created_at
+         FROM pages p JOIN entries e ON e.id = $1`,
+      [s.entryId],
+    )
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash, state, refs,
+                            created_at, updated_at)
+       SELECT 'ent_said'||i, e.brain_id, e.session_id, 'correction', 'Said '||i, 'It is so.', e.author_id, e.credential_id,
+              'said'||i, 'active', ARRAY['page:l'||(i * 40)], e.created_at, e.created_at
+         FROM entries e CROSS JOIN generate_series(1, 30) i WHERE e.id = $1`,
+      [s.entryId],
+    )
     await w.db.query('ANALYZE')
   })
   after(async () => w?.close())

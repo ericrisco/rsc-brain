@@ -249,12 +249,13 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
 // What the checks go by in this brain, read once for all of them.
 type Facts = { corrected: string[]; longChars: number; said: Said[] }
-async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings): Promise<Facts> {
+// `journal`: with what it has said since, for the stale pages.
+async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
   return {
     corrected: await correctedPages(ctx.db, brainId, ctx.clock()),
     longChars: s.longChars,
-    said: await writtenAbout(ctx.db, brainId, cutoff),
+    said: journal ? await writtenAbout(ctx.db, brainId, cutoff) : [],
   }
 }
 
@@ -373,15 +374,14 @@ export async function casesOf(
   ctx: Ctx,
   brainId: string,
   kind: HealthKind,
-  o: { marked: boolean; pages?: string[] },
+  // `facts`: read already, for who asks for one kind after another.
+  o: { marked: boolean; pages?: string[]; facts?: Facts },
 ): Promise<Case[]> {
-  const s = await settingsOf(ctx.db, brainId)
+  const at = o.facts ?? (await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId), kind === 'stale'))
   let rows: Row[]
-  const corrected = kind === 'stale' ? [] : await correctedPages(ctx.db, brainId, ctx.clock())
-  if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, corrected, o.pages)
+  if (kind === 'similarTitles' && !o.marked)
+    rows = await similarTitles(ctx.db, brainId, at.corrected, o.pages)
   else {
-    const at =
-      kind === 'stale' ? await factsFor(ctx, brainId, s) : { corrected, longChars: s.longChars, said: [] }
     const q: Found =
       kind === 'similarTitles'
         ? { sql: SIMILAR_MARKED, params: [], order: 'address, other' }
@@ -719,8 +719,9 @@ async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
 async function canActOn(ctx: Ctx, brainId: string): Promise<{ keys: string[]; safe: boolean }> {
   const keys: string[] = []
   let safe = false
+  const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
   for (const kind of HEALTH_KINDS)
-    for (const x of await casesOf(ctx, brainId, kind, { marked: false }))
+    for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
       if (!x.waits) {
         const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
         keys.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))

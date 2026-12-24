@@ -21,7 +21,7 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   take off what a person marked. A change of an agent that would take off your mark on a contradiction waits in
   «To review», and the rest of it goes in.
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
-- The health of a wiki of 78 000 pages is ready in under a second.
+- The health of a wiki of 78 000 pages is ready in about a second.
 - **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that starts work
   in each brain with problems may be asked to clean it.
 - API and MCP:
