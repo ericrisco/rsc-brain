@@ -141,7 +141,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
     }
   })
 
-  it('a proposal an older version purged and left waiting in part waits no more (A7)', async () => {
+  it('a proposal an older version purged and left waiting in part waits no more; one not purged still waits (A7)', async () => {
     const old = await freshDatabase()
     try {
       await migrateTo014(old.db, '0049')
@@ -158,6 +158,16 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
            FROM (VALUES ('prp_partially_applied', 0, 'applied'), ('prp_partially_applied', 1, 'pending'),
                         ('prp_withdrawn', 0, 'pending')) v(p, i, s)`,
       )
+      await old.db.query(
+        `INSERT INTO proposals (id, brain_id, title, author_id, credential_id, created_at, status)
+         VALUES ('prp_not_purged', 'brn_old000000', 'Half', 'acc_hermes000', 'crd_gone', $1, 'partially_applied')`,
+        [AT],
+      )
+      await old.db.query(
+        `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason) VALUES
+           ('prp_not_purged', 0, '{"op": "create", "address": "y"}', 'applied', NULL),
+           ('prp_not_purged', 1, '{"op": "edit", "address": "person"}', 'pending', 'protected')`,
+      )
       await migrate(old.db)
       const now = await old.db.query(
         `SELECT p.id, p.status, string_agg(o.status, ' ' ORDER BY o.idx) AS parts
@@ -167,6 +177,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
         now.map((p) => [p.id, p.status, p.parts]),
         [
           ['prp_0a0b0c0d0e0f', 'pending', 'pending'],
+          ['prp_not_purged', 'partially_applied', 'applied pending'],
           ['prp_partially_applied', 'applied', 'applied undone'],
           ['prp_withdrawn', 'withdrawn', 'undone'],
         ],

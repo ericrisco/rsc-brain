@@ -634,6 +634,18 @@ export async function writeFaithful(
     const [col, v] = Object.entries(l.sets)[0] as [string, unknown]
     await fits(l.table, () => db.query(`UPDATE ${l.table} SET ${col} = $2 WHERE id = $1`, [l.key.id, v]))
   }
+  // An export of before v0.16 may bring a proposal purged when it had applied only in part, whose emptied parts wait: they are
+  // discarded, as the update does with those that were here (migration 0049; spec rsc-brain-trust-valid-keys, A7).
+  await db.query(
+    `UPDATE proposal_ops o SET status = 'undone'
+       FROM proposals p WHERE p.id = o.proposal_id AND p.brain_id = $1 AND p.purged_at IS NOT NULL AND o.status = 'pending'`,
+    [brainId],
+  )
+  await db.query(
+    `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+      WHERE brain_id = $1 AND purged_at IS NOT NULL AND status IN ('pending', 'partially_applied')`,
+    [brainId],
+  )
   const count = async (sql: string) => Number((await db.one(sql, [brainId]))?.n ?? 0)
   const addresses = (
     await db.query('SELECT address FROM pages WHERE brain_id = $1 ORDER BY address', [brainId])

@@ -204,6 +204,118 @@ describe('an export of before v0.16, imported', { skip: skipPg }, () => {
     assert.equal((await read('/wiki/settings')).staleDays, 77, 'its other settings come')
   })
 
+  describe('of what waits in part', () => {
+    let cole: { key: string }
+    let writer: string
+    const coraWeb = async () =>
+      a.web(String((await a.db.one("SELECT id FROM accounts WHERE name = 'Cora'"))?.id))
+    // A brain with a page a person protected and another they corrected, and a key that writes there directly.
+    const brain = async (slug: string) => {
+      const curator = await coraWeb()
+      const at = `/v1/brains/${slug}`
+      const make = await a.callWeb(curator, 'POST', '/v1/brains', { slug, purpose: 'Leaves.' })
+      assert.ok(make.status < 300, make.text)
+      const who = await a.person(`Cole-${slug}`)
+      cole = who
+      await a.member(slug, who.id, 'contributor')
+      const t = await a.callWeb(await a.web(who.id), 'POST', '/v1/me/tokens', {
+        name: 'Writer',
+        perm: 'write',
+        brains: [slug],
+        days: 30,
+      })
+      const token = t.body.token as { id: string; secret: string }
+      writer = token.secret
+      assert.equal((await a.callWeb(curator, 'PUT', `${at}/wiki/writers/${token.id}`)).status, 200)
+      const made = await a.call(cole.key, 'POST', `${at}/proposals`, {
+        title: 'Pages',
+        ops: [create('kept'), create('priced')],
+      })
+      assert.equal(made.body.status, 'applied', made.text)
+      const p = await a.callWeb(curator, 'PUT', `${at}/protection/kept`, { protected: true })
+      assert.equal(p.status, 200, p.text)
+      const c = await a.callWeb(curator, 'POST', `${at}/corrections`, {
+        title: 'No',
+        content: 'The price is 20.',
+        page: 'priced',
+      })
+      assert.equal(c.status, 201, c.text)
+      return at
+    }
+    const create = (address: string) => ({
+      op: 'create',
+      address,
+      type: 'topic',
+      title: address,
+      summary: 'S.',
+      body: 'B.',
+      sources: [{ url: 'https://example.com/a' }],
+      reason: 'Freedonix asked.',
+    })
+    const edit = (address: string) => ({ op: 'edit', address, baseRevision: 1, body: 'C.', reason: 'R.' })
+    const faithful = async (slug: string) => {
+      const d = await download(a, { session: await coraWeb() }, `/v1/brains/${slug}/export?format=faithful`)
+      assert.equal(d.status, 200)
+      return treeFromZip(d.bytes)
+    }
+    const partsIn = async (slug: string) =>
+      (
+        await b.db.query(
+          `SELECT p.title, p.status, string_agg(o.status, ' ' ORDER BY o.idx) AS parts
+             FROM proposals p JOIN proposal_ops o ON o.proposal_id = p.id JOIN brains x ON x.id = p.brain_id
+            WHERE x.slug = $1 GROUP BY p.id ORDER BY p.title COLLATE "C", p.status`,
+          [slug],
+        )
+      ).map((r) => [r.title, r.status, r.parts])
+
+    it('a proposal purged before v0.16 waits no more; one nobody purged still waits (A7)', async () => {
+      const at = await brain('halves')
+      const send = async (title: string, ops: Json[]) => {
+        const r = await a.call(cole.key, 'POST', `${at}/proposals`, { title, ops })
+        assert.equal(r.status, 201, r.text)
+        return String((r.body.proposal as Json).id)
+      }
+      const half = await send('Purged half', [create('one'), edit('kept')])
+      const whole = await send('Purged whole', [edit('kept')])
+      await send('Waits', [create('two'), edit('kept')])
+      // As a version before v0.16 left them when it purged them.
+      await a.db.query("UPDATE proposals SET title = '[purged]', purged_at = $2 WHERE id = ANY($1)", [
+        [half, whole],
+        a.clock(),
+      ])
+      const read = await importInto('halves', await faithful('halves'))
+      assert.deepEqual(await partsIn('halves'), [
+        ['Pages', 'applied', 'applied applied'],
+        ['Waits', 'partially_applied', 'applied pending'],
+        ['[purged]', 'applied', 'applied undone'],
+        ['[purged]', 'withdrawn', 'undone'],
+      ])
+      const { stats } = (await read('')).brain as { stats: { pendingProposals: number } }
+      assert.equal(stats.pendingProposals, 1)
+    })
+
+    it('purging the proposal of a direct write that waited in part takes away why it wrote each page', async () => {
+      const at = await brain('direct')
+      const r = await a.call(writer, 'POST', `${at}/wiki/write`, {
+        title: 'Prices',
+        ops: [create('free'), edit('priced')],
+      })
+      assert.deepEqual([r.body.applied, (r.body.held as Json[]).length], [true, 1], r.text)
+      await importInto('direct', await faithful('direct'))
+      const why = () =>
+        b.db.one(
+          `SELECT r.kind, r.reason, r.proposal_id AS id FROM page_revisions r JOIN pages p ON p.id = r.page_id
+             JOIN brains x ON x.id = p.brain_id WHERE x.slug = 'direct' AND p.address = 'free'`,
+        )
+      const was = await why()
+      assert.deepEqual([was?.kind, was?.reason], ['write', 'Freedonix asked.'])
+      const boss = await b.web((await b.person('Berta', { isAdmin: true })).id)
+      const purged = await b.callWeb(boss, 'POST', `/v1/proposals/${was?.id}/purge`, { reason: 'A name.' })
+      assert.equal(purged.status, 200, purged.text)
+      assert.equal((await why())?.reason, null)
+    })
+  })
+
   it('a readable one whose pages say who reviewed them, also on a date no database keeps', async () => {
     const files = new Map<string, string | Buffer>(filesOf(await get('readable')))
     const said = {
