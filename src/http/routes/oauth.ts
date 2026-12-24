@@ -69,7 +69,7 @@ const FONTS = [
 const LIGHT =
   '--ground:#f9fbfc;--surface:#ffffff;--raised:#f4f6f8;--border:#e8eaec;--rule:#f0f1f2;--control:#878a8e;--text:#131416;--muted:#5d5f60;--focus:#1b6c80;--accent:#1b6c80;--warm:#d08a0f;--negative:#c4242a;--warn-bg:#fffbeb;--warn-ink:#92400e;--primary:#131416;--primary-ink:#ffffff;--focus-w:2px'
 const DARK =
-  '--ground:#0a0b0c;--surface:#1a1b1d;--raised:#1e2022;--border:#45474b;--rule:#202224;--control:#6b6f75;--text:#f2f3f4;--muted:#b4b7bb;--focus:#5fb3c7;--accent:#5fb3c7;--warm:#f0a030;--negative:#f0787c;--warn-bg:#36260f;--warn-ink:#f3cd94;--primary:#f2f3f4;--primary-ink:#131416'
+  '--ground:#0a0b0c;--surface:#1a1b1d;--raised:#1e2022;--border:#45474b;--rule:#202224;--control:#868a90;--text:#f2f3f4;--muted:#b4b7bb;--focus:#5fb3c7;--accent:#5fb3c7;--warm:#f0a030;--negative:#f0787c;--warn-bg:#36260f;--warn-ink:#f3cd94;--primary:#f2f3f4;--primary-ink:#131416'
 const CONTRAST =
   '--ground:#ffffff;--surface:#ffffff;--raised:#f2f2f2;--border:#595959;--rule:#767676;--control:#595959;--text:#000000;--muted:#3d3d3d;--focus:#000000;--accent:#0b4f60;--warm:#8c2f00;--negative:#a3161b;--warn-bg:#fff6dd;--warn-ink:#4d2203;--primary:#000000;--primary-ink:#ffffff;--focus-w:3px'
 export const PAGE_STYLE = `${FONTS.map(([family, weight, file]) => `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${file}.woff2") format("woff2")}`).join('\n')}
@@ -89,7 +89,7 @@ input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;p
 button{flex:1 1 auto;min-height:48px;padding:0 16px;border-radius:6px;border:1px solid var(--control);font:inherit;font-weight:500;cursor:pointer;background:var(--surface);color:inherit}
 button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:var(--focus-w,2px) solid var(--focus);outline-offset:2px}
 a{color:inherit;text-underline-offset:3px}strong,b{font-weight:600}.error{color:var(--negative);font-weight:500}.error::before{content:"! ";font-weight:600}
-@media (max-width:899px) and (max-height:760px){body{grid-template-rows:auto minmax(0,1fr)}.stage svg{display:none}.stage .name{position:static;padding:8px 20px}main{padding:12px 20px}h1{font-size:20px;line-height:26px}.warn{margin-top:8px}}
+@media (max-width:899px) and (max-height:760px),(max-width:359px) and (max-height:860px),(max-height:560px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.stage{position:relative;height:auto;border-right:0}.stage svg,.stage .words{display:none}.stage .name{position:static;padding:8px 20px}main{align-content:start;padding:12px 20px}h1{font-size:20px;line-height:26px}.warn{margin-top:8px}}
 @media (forced-colors:active){button,input{border-color:CanvasText}input[type=checkbox]:checked,input[type=radio]:checked{background:Highlight;border-color:Highlight}input[type=checkbox]:checked::after{border-color:HighlightText}input[type=radio]:checked{box-shadow:inset 0 0 0 3px Canvas}}`
 
 // The installation's name on these pages (they are drawn without the web's script, so the server says it). Read

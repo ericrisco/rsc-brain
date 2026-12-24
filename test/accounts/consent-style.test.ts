@@ -18,7 +18,21 @@ describe('the style of the server-drawn pages', () => {
       .flatMap((c) => [...c.matchAll(block)].map((m) => m[1] as string))
       .flatMap((b) => [...b.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6});`, 'g'))].map((m) => m[1]))
       .at(-1)
-  const NAMES = ['ground', 'surface', 'border', 'text', 'muted', 'accent', 'focus']
+  // Every value that carries words or draws a control, here and in the web (where some have another name). `warm` is
+  // only of the drawing, and the light one is its own.
+  const NAMES: [here: string, web: string][] = [
+    ...['ground', 'surface', 'border', 'text', 'muted', 'accent', 'focus'].map((n): [string, string] => [
+      n,
+      n,
+    ]),
+    ['negative', 'negative'],
+    ['primary', 'primary'],
+    ['primary-ink', 'primary-ink'],
+    ['control', 'control-strong'],
+    ['warn-bg', 'pill-warning-bg'],
+    ['warn-ink', 'pill-warning-ink'],
+  ]
+  const WARM = ['#d08a0f', '#f0a030', '#8c2f00']
   const themes = [
     ['light', /^:root \{([^}]*)\}/gm, 0],
     ['dark', /^:root\[data-theme="dark"\] \{([^}]*)\}/gm, 1],
@@ -28,11 +42,67 @@ describe('the style of the server-drawn pages', () => {
     it(`uses the values of the web: ${theme}`, () => {
       const roots = [...PAGE_STYLE.matchAll(/--ground:[^}]*/g)].map((m) => m[0])
       assert.equal(roots.length, 3)
-      for (const name of NAMES) {
-        const web = ofWeb(block, name)
+      for (const [name, there] of NAMES) {
+        const web = ofWeb(block, there)
         assert.ok(web, `${name} in the web's styles`)
         assert.ok(`${roots[at]};`.includes(`--${name}:${web};`), `${theme} ${name} ${web}`)
       }
+      assert.ok(`${roots[at]};`.includes(`--warm:${WARM[at]};`), `${theme} warm ${WARM[at]}`)
+    })
+
+  // What each rule of the page really paints with, not what it should: the ink and the ground it names.
+  const rule = (selector: string) => {
+    const all = [...PAGE_STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) =>
+      (m[1] as string).split(',').some((s) => s.trim() === selector),
+    )
+    assert.ok(all.length, `a rule for ${selector}`)
+    const said = (what: RegExp) => all.map((m) => what.exec(m[2] as string)?.[1]).findLast(Boolean)
+    return {
+      ink: said(/(?:^|;)color:var\(--([\w-]+)\)/),
+      on: said(/(?:^|;)background:var\(--([\w-]+)\)/),
+      edge: said(/(?:^|;)border(?:-color)?:(?:1px solid )?var\(--([\w-]+)\)/),
+    }
+  }
+  const luminance = (v: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(v.slice(i, i + 2), 16) / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }) as [number, number, number]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
+    return (hi + 0.05) / (lo + 0.05)
+  }
+  for (const [theme, , at] of themes)
+    it(`its words read on their ground, and its controls show: ${theme}`, () => {
+      const root = [...PAGE_STYLE.matchAll(/--ground:[^}]*/g)].map((m) => m[0])[at] as string
+      const value = (name: string | undefined, what: string) => {
+        const v = new RegExp(`(?:^|;)--${name}:(#[0-9a-f]{6})(?:;|$)`).exec(root)?.[1]
+        assert.ok(name && v, `${what} is a value of the page (${name})`)
+        return v
+      }
+      const words = theme === 'high contrast' ? 7 : 4.5
+      const reads = (what: string, ink: string | undefined, on: string | undefined, least = words) => {
+        const c = contrast(value(ink, `${what}: its ink`), value(on, `${what}: its ground`))
+        assert.ok(c >= least, `${theme}, ${what}: ${ink} on ${on} is ${c.toFixed(2)}, less than ${least}`)
+      }
+      const body = rule('body')
+      // The name and the sentence lie on the stage, whose ground is a tint of this one.
+      reads('the words of the scene', body.ink, 'ground')
+      reads('the words', body.ink, body.on)
+      reads('the quiet words', rule('.muted').ink, body.on)
+      reads('an error', rule('.error').ink, body.on)
+      reads('the warning', rule('.warn').ink, rule('.warn').on)
+      const [plain, main] = [rule('button'), rule('button.primary')]
+      reads('Approve', main.ink, main.on)
+      reads('Approve against the page', main.on, body.on, 3)
+      // Deny takes the ink of the page.
+      reads('Deny', body.ink, plain.on)
+      reads('the edge of Deny', plain.edge, body.on, 3)
+      reads('the edge of a field', rule('input[type=email]').edge, body.on, 3)
+      reads('the edge of a box to tick', rule('input[type=checkbox]').edge, body.on, 3)
+      reads('the ring of the keyboard', 'focus', body.on, 3)
     })
 
   it('follows the system: dark, or more contrast', () => {
