@@ -164,6 +164,17 @@ function stillOut(all: LeftOut[], g: Omit<Gives, 'leftOut'>): LeftOut[] {
   return [...new Map(all.filter((x) => !given.has(keyOf(x))).map((x) => [keyOf(x), x])).values()]
 }
 
+// Of what fell, what this account may know of: an administrator, all; anyone else, no brain they do not curate, so that
+// nobody learns from an invitation that one exists.
+export async function knownTo(db: Db, accountId: string, left: LeftOut[]): Promise<LeftOut[]> {
+  const a = await db.one<Row>("SELECT is_admin FROM accounts WHERE id = $1 AND kind = 'person'", [accountId])
+  if (a?.is_admin) return left
+  const out: LeftOut[] = []
+  for (const x of left)
+    if (!('brainId' in x) || atLeast(await memberRole(db, x.brainId, accountId), 'curator')) out.push(x)
+  return out
+}
+
 // What stands, and what someone gives now. As a service gives it (`raise`), a role there never lowers: theirs goes over or
 // under what others gave, by its height. As an administrator gives it, theirs is the one that counts: what others gave stays
 // under it, no higher than it, so a role lowered on purpose does not come back when they go.

@@ -762,6 +762,140 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     assert.deepEqual(await see(), [[], 0])
   })
 
+  it('what someone had not read in the month before they left waits for them too, however long they are away', async () => {
+    const DAY = 86_400_000
+    const [ana, owner, bot] = [await t.person('Ana'), await t.person('Owner'), await t.service('Bot13')]
+    const [slug, own] = [await t.brain(owner), await t.brain(bot, owner.id)]
+    for (const b of [slug, own]) await w.member(b, ana.id, 'curator')
+    const see = async () => {
+      const b = (await w.callWeb(await w.web(ana.id), 'GET', '/v1/me/notices')).body
+      return [(b.notices as Array<{ text: string }>).map((n) => n.text), b.unread]
+    }
+    const name = async (who: string) => {
+      const p = await t.person(who)
+      boss.web = await w.web(boss.id)
+      await w.callWeb(boss.web, 'POST', `/v1/brains/${slug}/members`, { account: p.id, role: 'curator' })
+    }
+    const made = (who: string) => `The administration (Boss) made ${who} curator of "${slug}".`
+    await name('Early')
+    w.advance(5 * DAY)
+    await name('Read')
+    await w.callWeb(await w.web(ana.id), 'POST', '/v1/me/notices/read', {
+      ids: (
+        (await w.callWeb(await w.web(ana.id), 'GET', '/v1/me/notices')).body.notices as Array<{
+          id: string
+          text: string
+        }>
+      )
+        .filter((n) => n.text === made('Read'))
+        .map((n) => n.id),
+    })
+    await name('Late')
+    await t.byService(bot, own, 'brought13@example.com', 'reader')
+    w.advance(26 * DAY)
+    boss.web = await w.web(boss.id)
+    await deactivate(ana)
+    // Whom a service brings while they are away has its own month, and no more.
+    w.advance(3_600_000)
+    await t.byService(bot, own, 'away13@example.com', 'reader')
+    w.advance(40 * DAY)
+    boss.web = await w.web(boss.id)
+    await restore(ana)
+    // Early came 31 days before they left, and had its month; Read was read.
+    const waits = [
+      [
+        `The service account "Bot13" brought into "${own}": brought13@example.com (reader, invited).`,
+        made('Late'),
+      ],
+      2,
+    ]
+    assert.deepEqual(await see(), waits)
+    w.advance(29 * DAY)
+    assert.deepEqual(await see(), waits)
+    w.advance(2 * DAY)
+    assert.deepEqual(await see(), [[], 0])
+    boss.web = await w.web(boss.id)
+  })
+  it('an invitation that passes to a curator does not tell them of a brain they do not curate', async () => {
+    const [vera, bad, max, owner] = [
+      await t.person('Vera'),
+      await t.person('Bad', { isAdmin: true }),
+      await t.person('Max', { isAdmin: true }),
+      await t.person('Owner'),
+    ]
+    const [hers, also, hidden] = [await t.brain(owner), await t.brain(owner), await t.brain(owner)]
+    for (const b of [hers, also]) await w.member(b, vera.id, 'curator')
+    const email = 'hidden@example.com'
+    await t.invite(vera, email, { brains: [{ slug: hers, role: 'reader' }] })
+    const id = String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+    const out13 = async () =>
+      ((await w.db.one('SELECT left_out FROM invitations WHERE id = $1', [id]))?.left_out as unknown[]) ?? []
+    await t.invite(max, email, {
+      isAdmin: true,
+      brains: [
+        { slug: also, role: 'reader' },
+        { slug: hidden, role: 'reader' },
+      ],
+    })
+    await t.invite(bad, email, {})
+    await rights(max, { isAdmin: false })
+    // Held by an administrator, all that fell is there, for whoever joins.
+    assert.equal((await out13()).length, 3)
+    await rights(bad, { isAdmin: false })
+    assert.deepEqual(await out13(), [{ brainId: await t.brainId(also), role: 'reader' }, { right: 'admin' }])
+    const token = await resend(vera, id)
+    const r = await t.accept(token)
+    assert.equal(r.status, 201, r.text)
+    assert.doesNotMatch(r.text, new RegExp(hidden))
+    assert.deepEqual((r.body.notGiven as { brains: string[] }).brains, [also])
+    const line = await w.db.one(
+      "SELECT detail FROM audit WHERE action = 'invitation.accept' AND target = $1",
+      [email],
+    )
+    assert.doesNotMatch(String(line?.detail), new RegExp(hidden))
+  })
+  it('one that stays with an administrator keeps all that fell, curated by them or not', async () => {
+    const [eric, bad, max, owner] = [
+      await t.person('Eric', { isAdmin: true }),
+      await t.person('Bad', { isAdmin: true }),
+      await t.person('Max', { isAdmin: true }),
+      await t.person('Owner'),
+    ]
+    const [kept, lost] = [await t.brain(owner), await t.brain(owner)]
+    const email = 'kept-all@example.com'
+    await t.invite(max, email, { brains: [{ slug: lost, role: 'reader' }] })
+    await t.invite(eric, email, { brains: [{ slug: kept, role: 'reader' }] })
+    const id = String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+    await resend(bad, id)
+    await rights(max, { isAdmin: false })
+    await rights(bad, { isAdmin: false })
+    const r = await t.accept(await resend(eric, id))
+    assert.deepEqual((r.body.notGiven as { brains: string[] }).brains, [lost])
+  })
+  it('nor of one that falls once it is theirs: a curator who sends it again hands out only what they may know', async () => {
+    const [vera, bad, max, owner] = [
+      await t.person('Vera'),
+      await t.person('Bad', { isAdmin: true }),
+      await t.person('Max', { isAdmin: true }),
+      await t.person('Owner'),
+    ]
+    const [hers, hidden] = [await t.brain(owner), await t.brain(owner)]
+    await w.member(hers, vera.id, 'curator')
+    await w.member(hidden, max.id, 'curator')
+    const email = 'later@example.com'
+    await t.invite(vera, email, { brains: [{ slug: hers, role: 'reader' }] })
+    const id = String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+    await t.invite(max, email, { brains: [{ slug: hidden, role: 'reader' }] })
+    await t.invite(bad, email, {})
+    await rights(max, { isAdmin: false })
+    await rights(bad, { isAdmin: false })
+    // It is Vera's, who may not send it: Max gives a brain she does not curate. Then he no longer does.
+    await out(max, hidden)
+    const r = await t.accept(await resend(vera, id))
+    assert.equal(r.status, 201, r.text)
+    assert.equal(r.body.notGiven, null, r.text)
+  })
+
   // ── What the reviewers reproduced ──────────────────────────────────────
   it('1. a new invitation does not bring back what a service that left the brain had given', async () => {
     const bot = await t.service('Bot')

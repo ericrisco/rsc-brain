@@ -24,6 +24,7 @@ import {
   giversOf,
   givesValues,
   inWords,
+  knownTo,
   NOTHING,
   type Offer,
   PART_OF,
@@ -643,7 +644,7 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
         'Invite the email again if it still needs access.',
       )
     }
-    await saveGives(db, id, stands)
+    await saveGives(db, id, { ...stands, leftOut: await knownTo(db, ctx.who.accountId, stands.leftOut) })
     await newLink(db, id, {
       token,
       expiresAt,
@@ -782,8 +783,9 @@ async function endLink(c: Ctx, r: Row, stands: Standing): Promise<void> {
     }
   const ended = hashSecret(newSecret())
   await c.db.query(
-    'UPDATE invitations SET token_hash = $2, link_by = NULL, invited_by = $3, resent_at = NULL WHERE id = $1',
-    [r.id, ended, held],
+    `UPDATE invitations SET token_hash = $2, link_by = NULL, invited_by = $3, resent_at = NULL, left_out = $4
+      WHERE id = $1`,
+    [r.id, ended, held, JSON.stringify(await knownTo(c.db, String(held), stands.leftOut))],
   )
   // Out of time already, nothing stops working today.
   if ((r.expires_at as Date).getTime() <= c.clock().getTime()) return
