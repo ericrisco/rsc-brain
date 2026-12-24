@@ -739,7 +739,7 @@ export async function setMail(
   // Sealed before the transaction: a missing installation secret refuses before anything is read.
   const typed = typeof input.password === 'string' && input.password !== '' ? input.password : null
   const sealed = typed ? sealPassword(ctx.mail?.secret, typed) : null
-  return ctx.db.tx(async (db) => {
+  const { view, tell } = await ctx.db.tx(async (db) => {
     // Saves of the mail settings take turns, so two on the same base cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const before = await mailSettings(db)
@@ -774,23 +774,91 @@ export async function setMail(
       from: { name: fromName, address: fromAddress },
     }
     const same = before !== null && keep && JSON.stringify(mailBase(s, version)) === JSON.stringify(was)
-    if (same) return { ...(await mailView(db)), ...(base ? { unchanged: true as const } : {}) }
+    if (same) return { view: { ...(await mailView(db)), ...(base ? { unchanged: true as const } : {}) } }
     await storeMail(db, s)
     if (!keep)
       await db.query('UPDATE installation SET mail_password_version = $1 WHERE id = 1', [version + 1])
     const pw = keep ? '' : sealed ? '; password set' : '; password removed'
     await ok({ ...ctx, db }, 'settings.mail', null, 'mail', `${host}:${port} from ${fromAddress}${pw}`)
-    return mailView(db)
+    return { tell: await tellOfMail(ctx, db, before, host), view: await mailView(db) }
   })
+  tell?.()
+  return view
+}
+
+// Whoever runs the mail server reads every link for a new password, so a change of it is told to the other administrators:
+// on their home, with the change; and once it is saved, by the server there was, which whoever changed it may not run. The
+// answer waits for no mail. No account nor password of the server is named.
+async function tellOfMail(ctx: Ctx, db: Db, before: MailSettings | null, host: string | null) {
+  const others = await db.query<{ id: string }>(
+    "SELECT id FROM accounts WHERE is_admin AND kind = 'person' AND status = 'active' AND id <> $1 ORDER BY id",
+    [ctx.who.accountId],
+  )
+  const when = `${ctx.clock().toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  // A long name is told by its end: that is whose it is.
+  const to = host && (host.length > 100 ? `…${host.slice(-100)}` : host)
+  const letters = await notify(
+    db,
+    ctx.clock,
+    others.map((a) => a.id),
+    {
+      kind: 'mail.changed',
+      brainId: null,
+      subject: 'The outgoing mail of rsc-brain changed',
+      text: `${ctx.who.name} ${
+        to
+          ? `changed the outgoing mail on ${when}: it now goes through ${to}. Whoever runs that server can read every link for a new password.`
+          : `removed the outgoing mail on ${when}: nothing is sent until it is set up again.`
+      } If you did not expect it, look at the mail settings of the administration.`,
+    },
+  )
+  return () => {
+    if (before) void sendAll(ctx.db, ctx.clock, ctx.mail, letters, before).catch(() => {})
+  }
 }
 
 export async function deleteMail(ctx: Ctx) {
   adminOnly(ctx)
-  return ctx.db.tx(async (db) => {
+  const { view, tell } = await ctx.db.tx(async (db) => {
+    await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
+    const before = await mailSettings(db)
+    if (!before) return { view: await mailView(db) }
     await storeMail(db, null)
     await ok({ ...ctx, db }, 'settings.mail', null, 'mail', 'removed')
-    return mailView(db)
+    return { tell: await tellOfMail(ctx, db, before, null), view: await mailView(db) }
   })
+  tell?.()
+  return view
+}
+
+// What another administrator should look at when this person stops being one: whether they were the last to change the
+// outgoing mail, and the services that work with a key they made (whoever makes a key sees it). Nothing is changed.
+export async function toCheck(ctx: Ctx, id: string) {
+  adminOnly(ctx)
+  if (!(await ctx.db.one("SELECT 1 FROM accounts WHERE id = $1 AND kind <> 'author'", [id])))
+    throw notFound('account')
+  const last = await ctx.db.one<{ actor_id: string | null; at: Date }>(
+    "SELECT actor_id, at FROM audit WHERE action = 'settings.mail' AND outcome = 'ok' ORDER BY id DESC LIMIT 1",
+  )
+  const services = await ctx.db.query<{ id: string; name: string }>(
+    `SELECT s.id, s.name FROM accounts s
+      WHERE s.kind = 'service' AND s.status = 'active' AND EXISTS (
+        SELECT 1 FROM credentials c JOIN audit a ON a.actor_id = $1 AND a.outcome = 'ok' AND (
+                 (a.action = 'key.main.create' AND a.target = c.id)
+                 -- rsc-factory connected again with their password: it ended the keys there were and made one.
+              OR (a.action = 'installation.companion.reconnect' AND a.target = c.account_id
+                  AND c.created_at BETWEEN a.at - interval '5 seconds' AND a.at + interval '5 seconds'))
+         WHERE c.account_id = s.id AND c.kind = 'main' AND c.revoked_at IS NULL)
+      ORDER BY lower(s.name), s.id`,
+    [id],
+  )
+  return {
+    mail:
+      last?.actor_id === id
+        ? { at: last.at.toISOString(), host: (await mailSettings(ctx.db))?.host ?? null }
+        : null,
+    services: services.map((s) => ({ id: s.id, name: s.name })),
+  }
 }
 
 // A test mail to the administrator who asks, to check the settings.

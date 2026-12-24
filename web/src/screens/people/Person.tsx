@@ -21,6 +21,7 @@ import { agentsResource, changed, peopleResource } from './data.ts'
 import { LinkBox, type Links } from './links.tsx'
 import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
 import { Side } from './Side.tsx'
+import { ToCheck } from './ToCheck.tsx'
 import { canUndo, type Undo, UndoButton, undo, undoneText } from './Undo.tsx'
 
 const P = T.people
@@ -717,6 +718,7 @@ function Ask({
     <Dialog open={what !== null} title={texts.title} onClose={onClose}>
       <p>{texts.lead}</p>
       {what?.what === 'admin' && !what.to ? <p>{row.you ? P.invitesLessSelf : P.invitesLess}</p> : null}
+      {what?.what === 'admin' && !what.to && !row.you ? <ToCheck id={row.id} /> : null}
       {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}
       <div class="actions">
         <Button

@@ -195,6 +195,7 @@ function Confirm({ token, spent, askNew }: { token: string; spent: () => void; a
       <>
         <StepTitle>{T.reset.doneTitle}</StepTitle>
         <p class="lead">{T.reset.doneLead}</p>
+        <p>{T.reset.doneKeys}</p>
         <div class="actions">
           <a class="button primary" href="/sign-in">
             {T.reset.goSignIn}

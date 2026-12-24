@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button.tsx'
 import { Dialog } from '../../ui/Dialog.tsx'
 import { writeBlocked } from '../../ui/state.ts'
 import { FormAlert } from '../../ui/states.tsx'
+import { ToCheck } from './ToCheck.tsx'
 
 const A = T.admin
 
@@ -33,6 +34,7 @@ export function DeactivateDialog({
           <p>{service ? A.deactivateServiceLead(a.name) : A.deactivateLead(a.name)}</p>
           <p>{service ? A.deactivateServiceKeeps(a.name) : A.deactivateKeeps(a.name)}</p>
           {service ? null : <p>{T.people.invitesGo}</p>}
+          {service ? null : <ToCheck id={a.id} />}
           <FormAlert error={error} />
           <div class="actions">
             <Button

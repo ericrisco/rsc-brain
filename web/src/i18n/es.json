@@ -2221,6 +2221,12 @@
     "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
     "contrib.": "colab.",
     "Whoever sent this invitation can no longer give what it offers.": "Quien envió esta invitación ya no puede dar lo que ofrece.",
+    "Your agents go on working: the tokens and the connected apps of your account did not stop. If somebody else may have had your password, revoke them in your profile once you are in, under Tokens and Connected apps.": "Tus agentes siguen funcionando: los tokens y las aplicaciones conectadas de tu cuenta no se han parado. Si alguien más pudo tener tu contraseña, revócalos en tu perfil cuando entres, en Tokens y en Aplicaciones conectadas.",
+    "Looking at what they set up…": "Mirando lo que configuró…",
+    "What they set up could not be looked at. Check the outgoing mail and the keys of the service accounts yourself.": "No se ha podido mirar lo que configuró. Comprueba tú el correo de salida y las claves de las cuentas de servicio.",
+    "Look at the mail settings": "Mira los ajustes del correo",
+    "They made a key these services work with, and may have kept a copy. The keys go on working until they are revoked:": "Creó una clave con la que funcionan estos servicios y puede que guardase una copia. Las claves siguen funcionando hasta que se revoquen:",
+    "Look at the service accounts": "Mira las cuentas de servicio",
     "To send again": "Hay que reenviarla",
     "Its link no longer works: whoever had it may no longer have it.": "Su enlace ya no funciona: quien lo tenía ya no puede tenerlo.",
     "You may no longer invite people to this.": "Ya no puedes invitar a personas a esto.",
@@ -3263,6 +3269,24 @@
         {
           "from": "Invited by ⟦a0⟧ ⟦a1⟧",
           "to": "Invitación de ⟦a0⟧, ⟦a1⟧"
+        }
+      ]
+    },
+    "people.checkMail": {
+      "args": ["when", "host"],
+      "entries": [
+        {
+          "from": "They were the last to change the outgoing mail, on ⟦a0⟧. It goes through ⟦a1⟧, and whoever runs that server can read every link for a new password.",
+          "to": "Fue la última persona que cambió el correo de salida, el ⟦a0⟧. Pasa por ⟦a1⟧, y quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva."
+        }
+      ]
+    },
+    "people.checkMailOff": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "They were the last to change the outgoing mail, on ⟦a0⟧: they removed it.",
+          "to": "Fue la última persona que cambió el correo de salida, el ⟦a0⟧: lo quitó."
         }
       ]
     },
@@ -7193,6 +7217,14 @@
         {
           "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Ask an administrator to send the invitation again.",
           "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Pide a un administrador que reenvíe la invitación."
+        },
+        {
+          "from": "⟦a0⟧ changed the outgoing mail on ⟦a1⟧: it now goes through ⟦a2⟧. Whoever runs that server can read every link for a new password. If you did not expect it, look at the mail settings of the administration.",
+          "to": "⟦a0⟧ cambió el correo de salida el ⟦a1⟧: ahora pasa por ⟦a2⟧. Quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva. Si no lo esperabas, mira los ajustes del correo en Administración."
+        },
+        {
+          "from": "⟦a0⟧ removed the outgoing mail on ⟦a1⟧: nothing is sent until it is set up again. If you did not expect it, look at the mail settings of the administration.",
+          "to": "⟦a0⟧ quitó el correo de salida el ⟦a1⟧: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración."
         },
         {
           "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",

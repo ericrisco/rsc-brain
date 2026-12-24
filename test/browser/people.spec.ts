@@ -265,6 +265,81 @@ test.describe('one person', () => {
   })
 })
 
+test.describe('what an administrator who goes had set up', () => {
+  const MAIL = { at: '2026-12-20T10:00:00.000Z', host: 'smtp.somewhere-with-a-long-name.example.test' }
+  const SERVICES = [
+    { id: 'acc_f', name: 'Factory' },
+    { id: 'acc_n', name: 'Nightly' },
+  ]
+  const told = (page: Page, body: object | null) =>
+    page.route('**/v1/admin/accounts/*/to-check', (r) =>
+      body ? r.fulfill({ json: body }) : r.fulfill({ status: 500, json: { error: { code: 'internal' } } }),
+    )
+  test('deactivating them says so, with where to look, in both languages', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await told(page, { mail: MAIL, services: SERVICES })
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    await side.getByRole('button', { name: 'Deactivate Ana' }).click()
+    const ask = page.getByRole('dialog', { name: 'Deactivate Ana?' })
+    await expect(ask).toContainText('They were the last to change the outgoing mail, on')
+    await expect(ask).toContainText(`It goes through ${MAIL.host}, and whoever runs that server can read`)
+    await expect(ask.getByRole('link', { name: 'Look at the mail settings' })).toHaveAttribute(
+      'href',
+      '/admin/email',
+    )
+    await expect(ask).toContainText('They made a key these services work with')
+    await expect(ask.getByRole('listitem')).toHaveText(['Factory', 'Nightly'])
+    await expect(ask.getByRole('link', { name: 'Look at the service accounts' })).toHaveAttribute(
+      'href',
+      '/admin/services',
+    )
+    expect(await ask.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0)
+    expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([])
+    await page.evaluate(() => localStorage.setItem('rscb.locale', 'es'))
+    await page.goto('/people?who=acc_ana')
+    await page.getByRole('button', { name: 'Desactivar Ana' }).click()
+    const es = page.getByRole('dialog', { name: /Desactivar Ana/ })
+    await expect(es).toContainText('Fue la última persona que cambió el correo de salida')
+    await expect(es).toContainText('Creó una clave con la que funcionan estos servicios')
+    await expect(es).not.toContainText(/They |Look at/)
+  })
+  test('taking their rights away says it too; the mail removed, nothing at all, or not known', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await told(page, { mail: { ...MAIL, host: null }, services: [] })
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    const admin = side.getByRole('switch', { name: 'Administrator' })
+    await admin.click()
+    const make = page.getByRole('dialog', { name: 'Make Ana an administrator?' })
+    await expect(make).not.toContainText('outgoing mail')
+    await make.getByRole('button', { name: 'Make administrator' }).click()
+    await expect(status(page, 'Ana is now an administrator.')).toBeVisible()
+    await admin.click()
+    const take = page.getByRole('dialog', { name: "Remove Ana's administrator rights?" })
+    await expect(take).toContainText(/on .+: they removed it\./)
+    await expect(take).not.toContainText('They made a key')
+    await take.getByRole('button', { name: 'Cancel' }).click()
+    await page.unroute('**/v1/admin/accounts/*/to-check')
+    await admin.click()
+    await expect(take).toContainText('keeps their brains')
+    await expect(take).not.toContainText(/Looking at|outgoing mail/)
+    await take.getByRole('button', { name: 'Cancel' }).click()
+    await told(page, null)
+    await admin.click()
+    await expect(take).toContainText('What they set up could not be looked at.')
+  })
+})
+
 test.describe('undoing', () => {
   const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true })
 

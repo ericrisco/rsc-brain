@@ -21,6 +21,7 @@ export const V1 = [
   'GET /v1/admin/accounts',
   'GET /v1/admin/accounts/{id}/apps',
   'GET /v1/admin/accounts/{id}/keys',
+  'GET /v1/admin/accounts/{id}/to-check',
   'GET /v1/admin/audit',
   'GET /v1/admin/authors',
   'GET /v1/admin/audit/export',

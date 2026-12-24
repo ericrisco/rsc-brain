@@ -18,6 +18,7 @@ import {
   restoreAccount,
   setMail,
   testMail,
+  toCheck,
   updateAccount,
   updateSettings,
 } from '../../domain/admin.ts'
@@ -221,6 +222,9 @@ export const peopleRoutes: Route[] = [
       },
     }
   }),
+  route('GET /v1/admin/accounts/:id/to-check', async (r) => ({
+    body: await toCheck(ctxOf(r), r.params.id as string),
+  })),
   route('GET /v1/admin/accounts/:id/apps', async (r) => ({
     body: { apps: await adminApps(ctxOf(r), r.params.id as string) },
   })),

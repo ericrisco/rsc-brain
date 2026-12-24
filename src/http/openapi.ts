@@ -3462,6 +3462,19 @@ const HAND: Record<string, Op> = {
     summary: 'Reactivate an account; its old keys stay revoked (administration).',
     reply: obj({ restored: b('Done.') }),
   },
+  'GET /v1/admin/accounts/{id}/to-check': {
+    summary:
+      'What to look at when someone stops being an administrator: whether they were the last to change the outgoing mail, and the services that work with a key they made (administration).',
+    reply: obj({
+      mail: nul(
+        obj({
+          at: s('When they changed it.', { format: 'date-time' }),
+          host: nul(s('The mail server there is now; null: none.')),
+        }),
+      ),
+      services: list(obj({ id: s('The service account.'), name: s('Its name.') })),
+    }),
+  },
   'GET /v1/admin/accounts/{id}/keys': {
     summary: 'The tokens and main keys of an account, never their secret (administration).',
     reply: obj({

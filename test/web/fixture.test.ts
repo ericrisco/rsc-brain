@@ -417,6 +417,10 @@ describe('the fixture API', () => {
       (await call('GET', '/v1/admin/accounts/acc_ana/apps', { scenario: s.id, cookie })).status,
       200,
     )
+    assert.equal(
+      (await call('GET', '/v1/admin/accounts/acc_ana/to-check', { scenario: s.id, cookie })).status,
+      200,
+    )
     const link = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', {
       scenario: s.id,
       cookie,

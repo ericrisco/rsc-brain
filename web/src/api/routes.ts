@@ -123,6 +123,7 @@ export const ROUTE_TABLE = {
   removeAccount: { route: 'POST /v1/admin/accounts/{id}/remove' },
   anonymiseAuthor: { route: 'POST /v1/admin/authors/{id}/anonymise' },
   restoreAccount: { route: 'POST /v1/admin/accounts/{id}/restore' },
+  toCheck: { route: 'GET /v1/admin/accounts/{id}/to-check' },
   accountKeys: { route: 'GET /v1/admin/accounts/{id}/keys' },
   createService: { route: 'POST /v1/admin/services' },
   newMainKey: { route: 'POST /v1/admin/services/{id}/keys' },

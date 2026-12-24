@@ -18,6 +18,18 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
   assert.equal(confirmProblem('', 'Home'), 'Escribe el nombre de esta instalación: Home')
   assert.equal(T.proposals.byline(null, 'Search'), 'Search')
   assert.equal(localizeMessage('constructor'), 'constructor')
+  assert.equal(
+    localizeMessage(
+      'Eric changed the outgoing mail on 2026-12-24 10:00 UTC: it now goes through smtp.example.com. Whoever runs that server can read every link for a new password. If you did not expect it, look at the mail settings of the administration.',
+    ),
+    'Eric cambió el correo de salida el 2026-12-24 10:00 UTC: ahora pasa por smtp.example.com. Quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva. Si no lo esperabas, mira los ajustes del correo en Administración.',
+  )
+  assert.equal(
+    localizeMessage(
+      'Eric removed the outgoing mail on 2026-12-24 10:00 UTC: nothing is sent until it is set up again. If you did not expect it, look at the mail settings of the administration.',
+    ),
+    'Eric quitó el correo de salida el 2026-12-24 10:00 UTC: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración.',
+  )
   for (const [en, es] of [
     ['Send the invitation again from People.', 'Reenvía la invitación desde Personas.'],
     [

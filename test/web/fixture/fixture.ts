@@ -3361,6 +3361,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/items/{id}/evidence',
   'GET /v1/people',
   'GET /v1/admin/accounts/{id}/apps',
+  'GET /v1/admin/accounts/{id}/to-check',
   'DELETE /v1/admin/apps/{id}',
   'GET /v1/invitations',
   'POST /v1/invitations',

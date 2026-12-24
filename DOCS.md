@@ -506,7 +506,7 @@ ranking.
   curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
   told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
   coming back, who curates, which administrators joined and which service accounts were added meanwhile: those notices have
-  their 30 days from the day they came back.
+  their 30 days from the day they came back, and so does what they had not read of their last 30 days here.
 - Each thing an invitation gives (a brain at a role, administering, creating brains) stands on whoever gave it, and is given
   only while they still could: an administrator, anything; a curator, the brains they curate; a service, the brains it made
   and is in. It is checked when the link is opened and when it is accepted. What falls does not come back by inviting again
@@ -517,6 +517,10 @@ ranking.
   it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
   at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
   /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
+- A change of the outgoing mail is told to every other active administrator: on their home, and by the mail server there was
+  before, if there was one. Whoever runs that server can read every link for a new password. Before an administrator is
+  demoted or deactivated, the web says whether they were the last to change it, and names the services that work with a key
+  they made (`GET /v1/admin/accounts/{id}/to-check`). Nothing of it is changed or revoked by itself.
 - A link for a new password that an administrator makes for someone else ends in the same way with whoever made it: one who is
   demoted or deactivated leaves none that works.
 - The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:

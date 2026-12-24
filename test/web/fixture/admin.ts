@@ -648,6 +648,10 @@ const admin =
   }
 
 export const ADMIN_OPS: Record<string, Op> = {
+  // Nobody has anything to check here: the browser tests say who does.
+  'GET /v1/admin/accounts/{id}/to-check': {
+    run: admin(() => ({ status: 200, body: { mail: null, services: [] } })),
+  },
   'GET /v1/admin/authors': {
     screen: 'people',
     run: admin(({ s }) => ({ status: 200, body: { authors: fxOf(s).authors } })),

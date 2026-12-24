@@ -167,6 +167,11 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'PUT /v1/brains/{slug}/wiki/settings': {
     '': ['guide', 'customGuide', 'usageNote', 'meaningExcluded'],
   },
+  'GET /v1/admin/accounts/{id}/to-check': {
+    '': ['mail', 'services'],
+    mail: ['at', 'host'],
+    'services[]': ['id', 'name'],
+  },
   'GET /v1/admin/accounts/{id}/keys': {
     'keys[]': ['id', 'kind', 'name', 'last4', 'createdAt', 'lastUsedAt', 'status'],
   },
@@ -1339,6 +1344,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       fromAddress: 'brain@example.com',
       password: 'contract-pass',
     })
+    out['GET /v1/admin/accounts/{id}/to-check'] = (
+      await w.callWeb(web, 'GET', `/v1/admin/accounts/${admin.id}/to-check`)
+    ).body
     out['GET /v1/admin/mail'] = (await w.callWeb(web, 'GET', '/v1/admin/mail')).body
     out['GET /v1/admin/meaning'] = (await w.callWeb(web, 'GET', '/v1/admin/meaning')).body
     out['GET /v1/admin/system'] = (await w.callWeb(web, 'GET', '/v1/admin/system')).body

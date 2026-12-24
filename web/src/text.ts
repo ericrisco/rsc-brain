@@ -417,6 +417,8 @@ const english = {
     confirming: 'Saving…',
     doneTitle: 'Your password is changed',
     doneLead: 'Sign in with the new password.',
+    doneKeys:
+      'Your agents go on working: the tokens and the connected apps of your account did not stop. If somebody else may have had your password, revoke them in your profile once you are in, under Tokens and Connected apps.',
     goSignIn: 'Sign in',
     noMail: "This installation can't send email. Ask your administrator for a reset link.",
     noMailHow: 'An administrator makes a link that works once, for 1 hour, and gives it to you.',
@@ -967,6 +969,18 @@ const english = {
     // Whoever stops curating takes the invitations they sent with them.
     invitesLess: 'The open invitations they sent keep only what they can still give.',
     invitesLessSelf: 'The open invitations you sent keep only what you can still give.',
+    // What they set up as an administrator that outlives them.
+    checking: 'Looking at what they set up…',
+    checkFailed:
+      'What they set up could not be looked at. Check the outgoing mail and the keys of the service accounts yourself.',
+    checkMail: (when: string, host: string) =>
+      `They were the last to change the outgoing mail, on ${when}. It goes through ${host}, and whoever runs that server can read every link for a new password.`,
+    checkMailOff: (when: string) =>
+      `They were the last to change the outgoing mail, on ${when}: they removed it.`,
+    checkMailGo: 'Look at the mail settings',
+    checkKeys:
+      'They made a key these services work with, and may have kept a copy. The keys go on working until they are revoked:',
+    checkKeysGo: 'Look at the service accounts',
     invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
     invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
     invitesGo: 'The open invitations they sent are withdrawn.',
