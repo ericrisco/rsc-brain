@@ -560,6 +560,14 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await bad({ kind: 'long', items: [{ address: 'handbook' }], reason: 'x' })
     })
 
+    it('each problem says what it hangs from: the title of the page at the first part of its address', async () => {
+      await make('fine', 'code', 'The code of commerce', hung())
+      await make('fine', 'code/art-1', 'Article 1', { body: 'x' })
+      const h = (await health('fine')) as unknown as { orphans: { address: string; area: string | null }[] }
+      const area = (a: string) => h.orphans.find((x) => x.address === a)?.area
+      assert.deepEqual([area('code/art-1'), area('alone')], ['The code of commerce', null])
+    })
+
     it('a secret in the reason is not kept', async () => {
       const secret = `ghp_${'a1B2'.repeat(9)}`
       const items = [{ address: 'law-a', other: 'law-b' }]

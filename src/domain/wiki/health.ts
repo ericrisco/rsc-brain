@@ -15,18 +15,28 @@ import { shareWords, titleWords } from './model.ts'
 import { settingsOf, type WikiSettings } from './pages.ts'
 import { hasPermission } from './writers.ts'
 
-type Ref = { address: string; title: string }
+// `area`: the title of the page the address hangs from (the law an article is of); null when there is none.
+type Ref = { address: string; title: string; area: string | null }
 // Only when true, and only for who may change the wiki: it is for a person (a protected page, or a change to it waits).
 type Waits = { waits?: true }
-type Pair = { a: string; aTitle: string; b: string; bTitle: string }
+type Pair = {
+  a: string
+  aTitle: string
+  aArea: string | null
+  b: string
+  bTitle: string
+  bArea: string | null
+}
 
 export type Mark = {
   kind: HealthKind
   address: string
   title: string
+  area: string | null
   // The rest of what the problem is about: the other page of a pair, the address of a broken link, or the entry.
   other: string | null
   otherTitle: string | null
+  otherArea: string | null
   by: string
   // The key it was marked with; null for a person in the web.
   keyName: string | null
@@ -46,14 +56,12 @@ export type LastCleanup = {
 
 export type Health = {
   orphans: (Ref & Waits)[]
-  broken: ({ from: string; fromTitle: string; to: string } & Waits)[]
+  broken: ({ from: string; fromTitle: string; area: string | null; to: string } & Waits)[]
   conflicts: (Pair & Waits)[]
   // Contradictions a curator marked as a known debate: not problems, listed so they can be seen and unmarked.
   debates: Pair[]
   stale: (Ref & { updatedAt: string; newEntries: number } & Waits)[]
-  unavailableSources: ({
-    address: string
-    title: string
+  unavailableSources: (Ref & {
     entryId: string
     state: 'forgotten' | 'purged'
   } & Waits)[]
@@ -397,6 +405,23 @@ async function look(
   }
 }
 
+// The title of the page each address hangs from: the one at its first part, as the map gathers them.
+async function areasOf(db: Db, brainId: string, rows: Row[]): Promise<(address: unknown) => string | null> {
+  const top = (a: unknown) => (String(a ?? '').includes('/') ? String(a).split('/')[0] : undefined)
+  const tops = new Set(rows.flatMap((r) => [top(r.address), top(r.other)]).filter((x) => x !== undefined))
+  const title = new Map(
+    tops.size
+      ? (
+          await db.query('SELECT address, title FROM pages WHERE brain_id = $1 AND address = ANY($2)', [
+            brainId,
+            [...tops],
+          ])
+        ).map((r) => [String(r.address), String(r.title)])
+      : [],
+  )
+  return (a) => title.get(top(a) ?? '') ?? null
+}
+
 // What is marked as fine and would be a problem otherwise, the last marked first.
 async function marked(
   db: Db,
@@ -413,7 +438,7 @@ async function marked(
       )
     ).map((r) => String(r.kind)),
   )
-  const items: Mark[] = []
+  const items: Omit<Mark, 'area' | 'otherArea'>[] = []
   let count = 0
   for (const kind of HEALTH_KINDS) {
     if (!has.has(kind)) continue
@@ -440,7 +465,16 @@ async function marked(
       })
   }
   items.sort((x, y) => y.at.localeCompare(x.at))
-  return { count, items: items.slice(want.offset, want.offset + want.limit) }
+  const page = items.slice(want.offset, want.offset + want.limit)
+  const area = await areasOf(db, brainId, page)
+  return {
+    count,
+    items: page.map((x) => ({
+      ...x,
+      area: area(x.address),
+      otherArea: x.otherTitle === null ? null : area(x.other),
+    })),
+  }
 }
 
 // `limit`: the first of each list, with how many are left; without it all of them, or as many as fit (`maxChars`).
@@ -493,12 +527,15 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const debates = await look(db, brain.id, found.conflicts(o), 'x.k IS NOT NULL', false, want('conflicts'))
   const cleanup = await cleanups(db, brain.id)
   const waits = (r: Row): Waits => (person && r.waits ? { waits: true } : {})
-  const ref = (r: Row) => ({ address: String(r.address), title: String(r.title) })
+  const area = await areasOf(db, brain.id, [...Object.values(rows).flat(), ...debates.rows])
+  const ref = (r: Row) => ({ address: String(r.address), title: String(r.title), area: area(r.address) })
   const pairOf = (r: Row): Pair => ({
     a: String(r.address),
     aTitle: String(r.title),
+    aArea: area(r.address),
     b: String(r.other),
     bTitle: String(r.other_title),
+    bArea: area(r.other),
   })
   const canDo = { ...counts }
   for (const [k, n] of Object.entries(waiting)) canDo[k as HealthKind] -= n
@@ -507,6 +544,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     broken: rows.broken.map((r) => ({
       from: String(r.address),
       fromTitle: String(r.title),
+      area: area(r.address),
       to: String(r.other),
       ...waits(r),
     })),

@@ -1102,12 +1102,19 @@ const HAND: Record<string, Op> = {
         ),
       }
       const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits'])
-      const ref = item({ address: s('The page.'), title: s('Its title.') })
+      const area = nul(
+        s(
+          'The title of the page its address hangs from (the law an article is of); null when there is none.',
+        ),
+      )
+      const ref = item({ address: s('The page.'), title: s('Its title.'), area })
       const two = {
         a: s('One page.'),
         aTitle: s('Its title.'),
+        aArea: area,
         b: s('The other.'),
         bTitle: s('Its title.'),
+        bArea: area,
       }
       const pair = item(two)
       const counts = (about: string) => obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n(about)])))
@@ -1119,6 +1126,7 @@ const HAND: Record<string, Op> = {
             item({
               from: s('The page with the link.'),
               fromTitle: s('Its title.'),
+              area,
               to: s('The address it links to.'),
             }),
           ),
@@ -1128,6 +1136,7 @@ const HAND: Record<string, Op> = {
             item({
               address: s('The page.'),
               title: s('Its title.'),
+              area,
               updatedAt: s('When it last changed.', { format: 'date-time' }),
               newEntries: n('Entries about it written since.'),
             }),
@@ -1136,11 +1145,14 @@ const HAND: Record<string, Op> = {
             item({
               address: s('The page.'),
               title: s('Its title.'),
+              area,
               entryId: s('The source entry.'),
               state: s('forgotten or purged.', { enum: ['forgotten', 'purged'] }),
             }),
           ),
-          long: list(item({ address: s('The page.'), title: s('Its title.'), chars: n('Its length.') })),
+          long: list(
+            item({ address: s('The page.'), title: s('Its title.'), area, chars: n('Its length.') }),
+          ),
           similarTitles: list(pair),
           counts: counts('How many there are.'),
           left: counts('How many come after those listed.'),
@@ -1168,8 +1180,10 @@ const HAND: Record<string, Op> = {
                 kind,
                 address: s('The page.'),
                 title: s('Its title.'),
+                area,
                 other: nul(s('The other page, the address a broken link leads to, or the source entry.')),
                 otherTitle: nul(s('The title of the other page.')),
+                otherArea: area,
                 by: s('Who marked it.'),
                 keyName: nul(s('The key it was marked with; null for a person in the web.')),
                 at: s('When.', { format: 'date-time' }),
