@@ -4,6 +4,22 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.17.0
+
+- **People is a manager**: everyone you may manage in one list, in which brains and with which role, and the panel of each
+  person to change it. A curator sees only the people of the brains they curate. Inviting happens there too, and open
+  invitations wait in the same list.
+- **Every change to who curates a brain is told** to its curators, on their home for 30 days, and by mail when it is set up. A
+  curator who was deactivated has those 30 days from the day they come back.
+- **An invitation gives only what whoever gave it could still give** when it is accepted, and its link lasts only while whoever
+  was handed it may have it. If they are demoted or deactivated, the link stops working, the invitation stays, and People says
+  it has to be sent again.
+- **After this update, open invitations to be an administrator, or to create brains, lose that right**: nothing recorded who had
+  given it. They still open the brains they name, when whoever sent them can still give those. Give the right again: invite the
+  same email again from People, or change it once the person is in.
+- API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be
+  sent again.
+
 ## v0.16.0
 
 What an agent writes with a valid key is accepted. Nobody has to look at it, and nothing asks you to.

@@ -45,7 +45,8 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   Un cambio de rol y una salida de un cerebro se pueden deshacer durante unos segundos. Si la administración nombra, cambia
   o quita a un curador, todos los curadores de ese cerebro reciben un aviso en su inicio, durante 30 días (y por correo, si está puesto).
   Una invitación da, al aceptarla, solo lo que quien la envió aún puede dar; a quien entra se le dice qué ha faltado y a
-  quién pedírselo.
+  quién pedírselo. Si quien tenía el enlace deja de poder tenerlo, el enlace deja de funcionar y la invitación se queda:
+  la lista dice que hay que reenviarla y quien la dio recibe un aviso.
 
 Las horas se muestran en la zona horaria de tu navegador, en todas las pantallas.
 

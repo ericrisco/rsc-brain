@@ -505,12 +505,18 @@ ranking.
 - `GET /v1/people` (a web session) is what the People page reads. An administrator may name a
   curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
   told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
-  coming back, what changed among the curators in the last 30 days.
+  coming back, who curates, which administrators joined and which service accounts were added meanwhile: those notices have
+  their 30 days from the day they came back.
 - Each thing an invitation gives (a brain at a role, administering, creating brains) stands on whoever gave it, and is given
   only while they still could: an administrator, anything; a curator, the brains they curate; a service, the brains it made
   and is in. It is checked when the link is opened and when it is accepted. What falls does not come back by inviting again
   to something else, and whoever joins is told what was left out and whom to ask. The open invitations it touches are
-  trimmed (`invitation.trim` in the audit) or withdrawn (`invitation.revoke`).
+  trimmed (`invitation.trim` in the audit) or withdrawn (`invitation.revoke`). When a service raises a role someone else
+  gave, theirs stays underneath: if the service goes, the role goes back to it.
+- The link of an invitation belongs to whoever was handed it last, by inviting, sending it again or taking it over; each time
+  it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
+  at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
+  /v1/invitations`), and whoever gave what is in it is told.
 - The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:
   they lose administering and creating brains, and keep each brain only if whoever holds the invitation could give it.
   Give those rights in People once the person is in, or invite them again.
