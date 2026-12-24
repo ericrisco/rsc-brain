@@ -422,6 +422,93 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     assert.equal((await ask(ana.key)).lastAt, '2026-10-20T08:00:00.000Z')
   })
 
+  it('C2: a short key is told the last time of its own looks only, not of another key of its service', async () => {
+    const factory = await w.service('Factory')
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'agents' })
+    await w.member('agents', factory.id, 'contributor')
+    const keys = String((await w.db.one("SELECT id FROM brains WHERE slug = 'agents'"))?.id)
+    const made = async (agent: string) => {
+      const r = await w.call(factory.key, 'POST', '/v1/keys/short', {
+        writeBrain: 'agents',
+        agent,
+        ref: `last ${agent}`,
+        ttlMinutes: 60,
+      })
+      assert.equal(r.status, 201, r.text)
+      return r.body.key as { id: string; secret: string }
+    }
+    const a = await made('a')
+    const b = await made('b')
+    await w.db.query('DELETE FROM events WHERE brain_id = $1', [keys])
+    await look({ in: keys, who: factory.id, credential: a.id, at: at('10:01:00') })
+    const last = async (who: string) => {
+      const r = await w.call(who, 'GET', '/v1/brains/agents/pulse')
+      assert.equal(r.status, 200, r.text)
+      return (r.body as unknown as Pulse).lastAt
+    }
+    assert.equal(await last(a.secret), at('10:01:00.000'))
+    assert.equal(await last(b.secret), null)
+  })
+
+  it('past 100 doers, the least busy are added up in one without a name, and nobody takes what they did', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'crowd' })
+    const crowd = String((await w.db.one("SELECT id FROM brains WHERE slug = 'crowd'"))?.id)
+    await w.db.query('DELETE FROM events WHERE brain_id = $1', [crowd])
+    // 103 programs of one person: the first three did one thing each, the others two.
+    await w.db.query(
+      `INSERT INTO events (brain_id, at, kind, account_id, credential_id, client)
+       SELECT $1, $2::timestamptz + i * interval '1 second', 'search', $3, 'codex1', 'program-' || i
+         FROM generate_series(1, 103) i, generate_series(1, CASE WHEN i <= 3 THEN 1 ELSE 2 END)`,
+      [crowd, at('09:00:00'), eric.id],
+    )
+    const p = (await w.call(eric.key, 'GET', '/v1/brains/crowd/pulse')).body as unknown as Pulse
+    assert.equal(p.who.length, 101)
+    assert.deepEqual(p.who[100], {
+      kind: 'rest',
+      id: null,
+      name: null,
+      client: null,
+      service: false,
+      lastAt: at('09:00:03.000'),
+      keys: 3,
+    })
+    const did = p.who.map((_, i) => p.cells.filter((c) => c[1] === i).reduce((n, c) => n + c[4], 0))
+    assert.deepEqual(did, [...Array(100).fill(2), 3])
+    assert.equal(
+      p.who.some((d) => ['program-1', 'program-2', 'program-3'].includes(String(d.client))),
+      false,
+    )
+  })
+
+  it('the title of a retired page is not said, in the drawing or in the list of areas', async () => {
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+       VALUES ('old', $1, 'attic', 'topic', 'Better not said', 'retired', now(), now())`,
+      [brain],
+    )
+    await look({ who: eric.id, credential: 'codex1', at: at('05:00:00'), ids: ['old'] })
+    const q = `?since=${at('05:00:00')}&until=${at('05:15:00')}`
+    assert.deepEqual((await get(eric.key, q)).where, [{ kind: 'area', area: 'attic', title: null, areas: 1 }])
+    assert.deepEqual((await w.call(eric.key, 'GET', `/v1/brains/pulse/pulse/areas${q}`)).body, {
+      total: 1,
+      items: [{ area: 'attic', title: null, times: 1 }],
+    })
+    await w.db.query("DELETE FROM events WHERE target_id = 'old'")
+  })
+
+  it('an entry changed, or saved again, is a write too', async () => {
+    await w.db.query(
+      `INSERT INTO events (brain_id, at, kind, account_id, credential_id, target_id, label, client) VALUES
+         ($1, $2, 'entry.changed', $3, 'codex1', 'ent_again', 'x', 'codex'),
+         ($1, $2, 'entry.repeated', $3, 'codex1', 'ent_again', 'x', 'codex')`,
+      [brain, at('04:00:00'), eric.id],
+    )
+    assert.deepEqual(flows(await get(eric.key, `?since=${at('04:00:00')}&until=${at('04:15:00')}`)), {
+      'Eric (codex) > journal: writes': 2,
+    })
+    await w.db.query("DELETE FROM events WHERE target_id = 'ent_again'")
+  })
+
   // Each page is found by its key, so how many there are costs nothing here: 78,000 were measured apart (spec, C6).
   it('C6: with 23,000 looks in the day it answers in under a second, and counts them all', async () => {
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'huge' })

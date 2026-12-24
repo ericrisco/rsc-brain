@@ -164,6 +164,18 @@ describe('the latest, with a clock that goes on', { skip: skipPg }, () => {
     )
   })
 
+  it('two programs of one person are two lines', async () => {
+    for (const [i, client] of ['Codex', 'Codex', 'Claude Code'].entries())
+      await event('law', 'entry.saved', 10 - i, { client })
+    assert.deepEqual(
+      (await latest()).map((l) => [l.who, l.client, l.times]),
+      [
+        ['Eric', 'Claude Code', 1],
+        ['Eric', 'Codex', 2],
+      ],
+    )
+  })
+
   it('an agent that writes hundreds of times hides nothing else of that morning', async () => {
     await event('crm', 'entry.saved', 27 * 86_400, { label: 'A month ago' })
     for (const [i, label] of ['One', 'Two', 'Three', 'Four'].entries())

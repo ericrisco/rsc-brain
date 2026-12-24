@@ -141,6 +141,26 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
     assert.equal((await w.call(eric.key, 'GET', '/v1/home?tz=Moon/Sea')).status, 400)
   })
 
+  it('each use falls on its own day when the clocks changed that week, from the first hour of the oldest', async () => {
+    // In Madrid the clocks went back on the 25th: two hours ahead before it, one after.
+    await track('crm', eric.id, '2026-10-22T21:59:59Z')
+    await track('crm', eric.id, '2026-10-22T22:00:00Z')
+    await track('crm', eric.id, '2026-10-23T22:30:00Z')
+    assert.deepEqual(
+      of(await get(eric.key, '?tz=Europe/Madrid'), 'crm').week.map((d) => [d.at, d.uses]),
+      [
+        ['2026-10-23', 1],
+        ['2026-10-24', 1],
+        ['2026-10-25', 0],
+        ['2026-10-26', 0],
+        ['2026-10-27', 0],
+        ['2026-10-28', 0],
+        ['2026-10-29', 0],
+      ],
+    )
+    await w.db.query('DELETE FROM trail WHERE brain_id = $1', [ids.crm])
+  })
+
   it('a contributor gets only their own use, and no brain they are not in', async () => {
     const h = await get(ana.key)
     assert.deepEqual(
@@ -306,6 +326,50 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
       const { latest } = await get(eric.key)
       assert.equal(latest.length, 5)
       assert.deepEqual([latest[0]?.label, latest[0]?.times], [`E${LATEST_RUN + 5}`, LATEST_RUN])
+    })
+  })
+
+  it('two brains with the same addresses keep their own titles and links', async () => {
+    const dee = await w.person('Dee')
+    for (const slug of ['one', 'two']) {
+      assert.equal((await w.call(dee.key, 'POST', '/v1/brains', { slug })).status, 201)
+      const id = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
+      await w.db.query(
+        `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+           SELECT $2 || '-' || a, $1, a, 'topic', a || ' of ' || $2, 'current', now(), now()
+             FROM unnest('{plans,people,money}'::text[]) a`,
+        [id, slug],
+      )
+      await w.db.query(
+        `INSERT INTO page_addresses (brain_id, address, page_id, created_at)
+           SELECT brain_id, address, id, now() FROM pages WHERE brain_id = $1`,
+        [id],
+      )
+    }
+    // In the first, plans leads to people, by its address and by its page; in the second, money does.
+    await w.db.query(
+      `INSERT INTO page_links (brain_id, from_page, to_page, to_address, kind)
+         SELECT p.brain_id, p.id, x.page, x.address, x.kind
+           FROM (VALUES ('one-plans', 'one-people', NULL, 'related'), ('one-plans', NULL, 'people', 'mentions'),
+                        ('two-money', NULL, 'people', 'mentions')) AS x(id, page, address, kind)
+                JOIN pages p ON p.id = x.id`,
+    )
+    // Asked for together, as they are drawn in one go.
+    const h = await get(dee.key)
+    const seen = (slug: string) => {
+      const { areas, between } = of(h, slug)
+      return {
+        areas: areas.map((a) => [a.area, a.title, a.count]),
+        between: between.map((l) => [areas[l.a]?.area, areas[l.b]?.area, l.links]),
+      }
+    }
+    assert.deepEqual(seen('one'), {
+      areas: ['money', 'people', 'plans'].map((a) => [a, `${a} of one`, 1]),
+      between: [['people', 'plans', 2]],
+    })
+    assert.deepEqual(seen('two'), {
+      areas: ['money', 'people', 'plans'].map((a) => [a, `${a} of two`, 1]),
+      between: [['money', 'people', 1]],
     })
   })
 
