@@ -218,7 +218,15 @@ test.describe('the cards', () => {
     await page.goto('/')
     await expect(first).toHaveAttribute('data-painted', '')
     const before = await picture()
-    await page.evaluate(() => (window as unknown as { lose(): void }).lose())
+    const lose = () => page.evaluate(() => (window as unknown as { lose(): void }).lose())
+    await lose()
+    await expect.poll(async () => (await picture()) === before).toBe(true)
+    // Lost on another page of the web, they are there on the way back.
+    await page.getByRole('list', { name: 'Your brains' }).getByRole('link').first().click()
+    await expect(page.locator('.sky canvas')).toHaveCount(0)
+    await lose()
+    await page.goBack()
+    await expect(first).toHaveAttribute('data-painted', '')
     await expect.poll(async () => (await picture()) === before).toBe(true)
   })
 

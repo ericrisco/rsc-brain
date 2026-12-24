@@ -411,6 +411,8 @@ export async function adminResetLink(
   if (!a) throw notFound('account')
   const now = ctx.clock()
   return ctx.db.tx(async (db) => {
+    // The turn of its links before the account, as whoever changes their own password takes them.
+    await lockResets(db, accountId)
     // Still an administrator, and until this is saved: whoever takes it from them then finds the link and ends it.
     await db.query('SELECT 1 FROM accounts WHERE id = ANY($1) ORDER BY id FOR SHARE', [
       [accountId, ctx.who.accountId],

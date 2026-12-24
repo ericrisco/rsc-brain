@@ -2,7 +2,7 @@
 // it: it ends with their being an administrator, and is good only while they are one.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { newReset } from '../../src/domain/login.ts'
+import { lockResets, newReset } from '../../src/domain/login.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -121,5 +121,17 @@ describe('a link for a new password stands on whoever made it', { skip: skipPg }
     assert.equal(await meanwhile(bad, made), 403)
     assert.equal(await open(bad), 0)
     assert.equal(await look(before), 200, 'the one there was goes on')
+  })
+  it('made while the person changes their own password: it waits for them, and neither is turned away', async () => {
+    const ana = await person('Ana')
+    let coming: Promise<number> | undefined
+    // As changePassword does it: the turn of the links, then the account.
+    await w.db.tx(async (db) => {
+      await lockResets(db, ana.id)
+      coming = w.callWeb(eric.web, 'POST', `/v1/admin/accounts/${ana.id}/reset-link`).then((r) => r.status)
+      await new Promise((r) => setTimeout(r, 900))
+      await db.query("UPDATE accounts SET password_hash = 'x' WHERE id = $1", [ana.id])
+    })
+    assert.equal(await coming, 201)
   })
 })

@@ -13,6 +13,8 @@ forward.
 - **Activity is a live panel.** The last 24 hours as bars by kind of use, where you can pick a stretch; who touches what, as
   streams from each person or agent to each area; and the sessions in progress. Every chart has its table.
 - All of it stands still for those who ask their system for less motion, and works with the keyboard.
+- **Security:** a link for a new password that an administrator makes for someone else ends when that administrator is
+  demoted or deactivated. Before, it went on working for its hour.
 - No migration.
 
 ## v0.14.6

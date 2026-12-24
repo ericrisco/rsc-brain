@@ -141,6 +141,8 @@ export class Sky {
 
   stop(): void {
     painters.delete(this)
+    // With none on the page nobody would hear that the sheets were lost: the next portraits make their own.
+    if (!painters.size) lights = null
     this.canvas.removeEventListener('contextrestored', this.restored)
     this.watch.disconnect()
     this.size.disconnect()
