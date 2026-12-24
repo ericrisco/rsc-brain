@@ -68,7 +68,8 @@ export function Timeline({
   // The day is the running one: its last quarter is now.
   live: boolean
   // While it is dragged, and when it is let go.
-  show: (s: Stretch) => void
+  // `undefined`: it was let go of half way, and what was chosen before stands.
+  show: (s: Stretch | undefined) => void
   choose: (s: Stretch) => void
   chooseKind: (kind: string) => void
 }) {
@@ -161,11 +162,15 @@ export function Timeline({
     }
   }
   const cancel = () => {
-    if (drag.current?.moved) show(drag.current.was)
+    if (drag.current?.moved) show(undefined)
     drag.current = null
     setDragging(false)
   }
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && drag.current) {
+      e.preventDefault()
+      return cancel()
+    }
     const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
     const to = go
       ? Math.max(0, Math.min(n - 1, (at ?? (go < 0 ? n : -1)) + go))
@@ -286,7 +291,7 @@ export function Timeline({
             ) : null}
             {named.map((q, i) =>
               fits.has(i) && (!live || x(n) - x(q) > 64) ? (
-                <text key={q} class="tick" x={Math.max(x(q), left + 16)} y={height - 5} text-anchor="middle">
+                <text key={q} class="tick" x={x(q)} y={height - 5} text-anchor="middle">
                   {clock(startOf(q))}
                 </text>
               ) : null,

@@ -3063,6 +3063,10 @@ const english = {
       letGo: (what: string) => `Stop showing only ${what}`,
       everything: 'Show everything',
       noMatch: 'Nothing matches this choice in this day.',
+      unsaid: (n: number) =>
+        n === 1
+          ? 'The drawing counts 1 more here: its line does not say the area.'
+          : `The drawing counts ${fmt(n)} more here: their lines do not say the area.`,
       old: (hhmm: string) => `It could not be refreshed: this is how it was at ${hhmm}.`,
       listIsNow: 'The list goes back 24 hours. The journal and the changes of the wiki keep the rest.',
     },

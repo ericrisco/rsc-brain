@@ -196,6 +196,75 @@ test('C4: dragging over the day chooses a stretch; it moves, and Escape or its b
   await expect(items).toHaveCount(2)
 })
 
+test('C4: Escape while dragging lets go: nothing is chosen, however the pointer goes on', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  await s.day('growth', 'little')
+  await page.goto(A)
+  await live(page)
+  await expect(kind(page, /^Reads/)).toHaveText(/2$/)
+  const box = await page.locator('.act-timeline').boundingBox()
+  if (!box) throw new Error('no timeline')
+  await page.locator('.act-timeline').focus()
+  await page.mouse.move(box.x + 100, box.y + 60)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 200, box.y + 60, { steps: 5 })
+  await expect(page.locator('.act-chosen')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.act-chosen')).toHaveCount(0)
+  await page.mouse.move(box.x + 300, box.y + 60, { steps: 5 })
+  await page.mouse.up()
+  await expect(page.locator('.act-chosen')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/activity$/)
+})
+
+test('the ends keep their places while the day goes on, and sort themselves at the next choice', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  const read = (o: Parameters<typeof s.emit>[2] = {}) =>
+    s.emit('growth', 'read', { target: { id: 'pg_1', label: 'pricing/plans' }, ...o })
+  await read({ at: ago(50) })
+  await read({ at: ago(49) })
+  await read({ at: ago(48), who: ANA, client: 'codex' })
+  await page.goto(A)
+  await live(page)
+  const names = page.locator('.at-who .act-end .name')
+  await expect(names).toHaveText(['Eric', 'Ana'])
+  for (let i = 0; i < 3; i++) await read({ who: ANA, client: 'codex' })
+  await expect(who(page, /^Ana Codex 4/)).toBeVisible()
+  await expect(names).toHaveText(['Eric', 'Ana'])
+  await kind(page, /^Reads/).click()
+  await expect(names).toHaveText(['Ana', 'Eric'])
+})
+
+test('the list says it when the drawing counts more in an area than its lines can say', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  await s.emit('growth', 'search', { at: ago(50), query: 'plans' })
+  // A change by a proposal says what it was about, not where.
+  await s.emit('growth', 'wiki.changed', { at: ago(49), target: { id: 'prp_1', label: 'New prices' } })
+  await page.goto(A)
+  await live(page)
+  await expect(feed(page).getByRole('listitem')).toHaveCount(2)
+  const note = page.getByText('The drawing counts 1 more here: its line does not say the area.')
+  await expect(note).toHaveCount(0)
+  await where(page, /^Several areas at once 2/).click()
+  await expect(feed(page).getByRole('listitem')).toHaveCount(1)
+  await expect(note).toBeVisible()
+  // With no line at all, too.
+  await kind(page, /^Changes to the wiki/).click()
+  await expect(note).toBeVisible()
+})
+
 test('C5: a program that copies the wiki is one line that says how many pages, and opens', async ({
   page,
   context,

@@ -6338,6 +6338,19 @@
         }
       ]
     },
+    "activity.pulse.unsaid": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The drawing counts ⟦a0⟧ more here: its line does not say the area.",
+          "to": "El dibujo cuenta ⟦a0⟧ más aquí: su línea no dice el área."
+        },
+        {
+          "from": "The drawing counts ⟦a0⟧ more here: their lines do not say the area.",
+          "to": "El dibujo cuenta ⟦a0⟧ más aquí: sus líneas no dicen el área."
+        }
+      ]
+    },
     "activity.pulse.old": {
       "args": ["hhmm"],
       "entries": [

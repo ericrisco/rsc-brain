@@ -4,11 +4,13 @@
 // still, with pause. Who sees what follows pack rule 7, decided by the server (the sums, the stream and its replay);
 // the screen only says the rule. What is chosen is in the address, so a link shows the same.
 import { useMemo, useState } from 'preact/hooks'
-import { hideForgotten, waitingLabel } from '../lib/activity.ts'
+import { filterEvents, hideForgotten, waitingLabel } from '../lib/activity.ts'
 import {
   type Cut,
+  countsBy,
   cutOf,
   instantOf,
+  isPulseKind,
   type Pulse as PulseData,
   QUARTER_MS,
   quietFor,
@@ -211,6 +213,17 @@ function Live({
     from: v && cut && cut.from !== null ? v.since + cut.from * QUARTER_MS : null,
     to: v && cut && cut.to !== null ? v.since + cut.to * QUARTER_MS : null,
   }
+  // A page that is gone, or a change by a proposal, is in an area for the drawing and in none for its line in the list.
+  const unsaid = useMemo(() => {
+    if (!v || !cut?.area || ref || all.length >= KEEP_HERE) return 0
+    const n = countsBy(v, cut)
+    const drawn = isPulseKind(cut.kind)
+      ? n[cut.kind]
+      : cut.kind
+        ? 0
+        : n.reads + n.searches + n.writes + n.wiki
+    return Math.max(0, drawn - filterEvents(all, filters).length)
+  }, [v, cut, all, ref])
   const waits = waitingLabel(waiting, filters, s.overflow.value, KEEP_HERE)
   // The badge says what the page does: paused wins over a live stream (it still listens, the page holds).
   const badge = paused && state === 'live' ? 'paused' : state
@@ -311,6 +324,7 @@ function Live({
             setDragged(undefined)
             f.clear()
           }}
+          unsaid={unsaid}
           keep={KEEP_HERE}
         />
       )}

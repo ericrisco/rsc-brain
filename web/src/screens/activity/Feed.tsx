@@ -164,6 +164,7 @@ export function Feed({
   filtered,
   set,
   clear,
+  unsaid,
   keep,
 }: {
   slug: string
@@ -176,6 +177,8 @@ export function Feed({
   filtered: boolean
   set: (k: 'client' | 'kind' | 'ref', v: string) => void
   clear: () => void
+  // How many more the drawing counts in the area chosen, whose line in the list does not say where it was.
+  unsaid: number
   keep: number
 }) {
   const a = T.activity
@@ -269,6 +272,7 @@ export function Feed({
           ) : null}
         </>
       )}
+      {unsaid > 0 ? <p class="muted act-unsaid">{a.pulse.unsaid(unsaid)}</p> : null}
     </section>
   )
 }

@@ -92,15 +92,17 @@ export function Flow({
   const { box, width } = useWidth<HTMLDivElement>()
   const narrow = width > 0 && width < NARROW
   // The ends keep their places while the day goes on; a choice, or a new end, sorts them again.
-  const order = useRef<{ cut: Cut; keys: string[] }>({ cut, keys: [] })
+  // What was chosen, by its values: each answer of the server makes a new cut that says the same.
+  const choice = JSON.stringify(cut)
+  const order = useRef<{ choice: string; keys: string[] }>({ choice, keys: [] })
   const f = useMemo(() => {
     const out = fold(v, ribbonsOf(v, cut), {
       who: narrow ? 6 : 7,
       where: narrow ? 8 : 9,
       keep: [cut.who, cut.area],
-      order: order.current.cut === cut ? order.current.keys : [],
+      order: order.current.choice === choice ? order.current.keys : [],
     })
-    order.current = { cut, keys: [...out.who, ...out.where].map((n) => n.key) }
+    order.current = { choice, keys: [...out.who, ...out.where].map((n) => n.key) }
     return out
   }, [v, cut, narrow])
   const at = new Set(live ? working(v, v.now, recent).map((d) => d.key) : [])
@@ -234,10 +236,13 @@ function Drawing({
   const wide = width - left - right
   const d = useMemo(() => layout(f, { height, slot: SLOT, gap: GAP }), [f, height])
 
-  // What is chosen is lit, and so is what is looked at; the rest steps back.
+  // What is chosen is lit, and so is what is looked at; the rest steps back, but shows itself when looked at.
+  const some = Boolean(cut.who || cut.area)
   const chosen = (r: Ribbon) => (!cut.who || r.who === cut.who) && (!cut.area || r.where === cut.area)
   const looked = (r: Ribbon) =>
     !look || ('ribbon' in look ? r.key === look.ribbon : r[look.side] === look.key)
+  const ribbonLook = (r: Ribbon) =>
+    !looked(r) ? ' back' : chosen(r) ? (look || some ? ' on' : '') : look ? ' peek' : ' off'
   const end = (side: Side, key: string) =>
     f.ribbons.filter(
       (r) =>
@@ -376,7 +381,7 @@ function Drawing({
                 // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut of the pointer; its two ends are the buttons
                 <g
                   key={r.key}
-                  class={`act-ribbon${chosen(r) ? '' : ' off'}${looked(r) ? (look ? ' on' : '') : ' back'}`}
+                  class={`act-ribbon${ribbonLook(r)}`}
                   onPointerMove={(e) => overRibbon(r, e)}
                   onPointerLeave={away}
                   onClick={() =>
