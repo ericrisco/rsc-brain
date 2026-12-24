@@ -30,6 +30,8 @@ const SLOW_FOR_LAST = 45
 // How much shorter a picture must take for a step to have helped, and how much longer than the cap is slow again.
 const HELPED = 0.85
 const OVER_CAP = 1.4
+// Browsers hold themselves at 30 pictures a second (33 ms), never at far fewer: slower than this is the machine.
+const CAP_MOST = 45
 const FRAMES = 36
 const SETTLE = 8
 // A picture that takes this long is a machine that cannot (at the simplest, which waits on purpose, longer), and
@@ -84,6 +86,7 @@ export class Pace {
       // One step may not show (a screen shows at its own beat); two that change nothing are a cap.
       if (this.tier - trial.from < 2 && this.tier < end) return this.#go(this.tier + 1)
       this.#trial = null
+      if (mean > CAP_MOST) return this.#go(this.tier + 1)
       this.#limit = trial.mean * OVER_CAP
       return this.#go(trial.from)
     }

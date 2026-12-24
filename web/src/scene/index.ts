@@ -23,6 +23,9 @@ const STILL_AT = 9.4
 // A window being dragged wider asks for one painting at the end, not for one at each step.
 const REST = 150
 
+// A worker that has not answered by now never will.
+const PATIENCE = 30_000
+
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never
 
 // The worker, asked one thing at a time or several: each answer finds its question.
@@ -30,8 +33,12 @@ function helper() {
   const worker = new Worker(new URL('./prepare.ts', import.meta.url), { type: 'module' })
   const waiting = new Map<number, { yes: (v: Brain | Painting) => void; no: (e: Error) => void }>()
   let next = 0
-  const fail = (e: Error) => {
-    for (const w of waiting.values()) w.no(e)
+  let over: Error | null = null
+  const end = (why: string) => {
+    if (over) return
+    over = new Error(why)
+    worker.terminate()
+    for (const w of waiting.values()) w.no(over)
     waiting.clear()
   }
   worker.onmessage = ({ data }: MessageEvent<Answer>) => {
@@ -42,30 +49,37 @@ function helper() {
   }
   worker.onerror = (e) => {
     e.preventDefault()
-    fail(new Error('the worker of the brain did not start'))
+    end('the worker of the brain did not start')
   }
   return {
     ask<T extends Brain | Painting>(q: Without<Ask, 'id'>, move: Transferable[] = []): Promise<T> {
       const id = next++
-      return new Promise<T>((yes, no) => {
+      const answered = new Promise<T>((yes, no) => {
+        if (over) return no(over)
         waiting.set(id, { yes: yes as (v: Brain | Painting) => void, no })
         worker.postMessage({ ...q, id }, move)
       })
+      const late = setTimeout(() => end('the worker of the brain does not answer'), PATIENCE)
+      return answered.finally(() => clearTimeout(late))
     },
-    end() {
-      worker.terminate()
-      fail(new Error('the scene is closed'))
-    },
+    end: () => end('the scene is closed'),
   }
 }
 
 // `stopped`: it cannot move here (the machine is too slow, or its graphics went away), and from now on it is a
-// still picture.
-export async function openScene(host: HTMLElement, moving: boolean, stopped: () => void): Promise<Scene> {
-  const answer = await fetch(folds)
+// still picture. `left`: the person went elsewhere, maybe before it was ready.
+export async function openScene(
+  host: HTMLElement,
+  moving: boolean,
+  stopped: () => void,
+  left: AbortSignal,
+): Promise<Scene> {
+  const answer = await fetch(folds, { signal: left })
   if (!answer.ok) throw new Error('the brain did not load')
   const bytes = await answer.arrayBuffer()
+  left.throwIfAborted()
   const work = helper()
+  left.addEventListener('abort', work.end, { once: true })
   try {
     const brain = await work.ask<Brain>({ ask: 'brain', bytes }, [bytes])
     return await show(host, moving, stopped, brain, work)
@@ -140,7 +154,12 @@ async function show(
     }
     // The last picture stays when a new one cannot be made.
     const stop = watch(() => void paint().catch(() => {}), REST)
-    await paint()
+    try {
+      await paint()
+    } catch (e) {
+      stop()
+      throw e
+    }
     return () => {
       gone = true
       stop()
@@ -226,7 +245,7 @@ async function show(
   }
   function tick(now: number): void {
     frame = 0
-    if (closed || dead || !on || document.hidden) return
+    if (closed || dead || !on || document.hidden || !placed()) return
     frame = requestAnimationFrame(tick)
     const tier = TIERS[pace.tier] as (typeof TIERS)[number]
     if (now - drawn < tier.every) return
@@ -250,8 +269,9 @@ async function show(
     pointer.on += (want.on - pointer.on) * ease
     paint()
   }
+  const placed = () => host.clientWidth > 0 && host.clientHeight > 0
   function run(): void {
-    if (!frame && on && !closed && !dead && !document.hidden) {
+    if (placed() && !frame && on && !closed && !dead && !document.hidden) {
       last = performance.now()
       frame = requestAnimationFrame(tick)
     }
@@ -281,19 +301,24 @@ async function show(
     if (frame) cancelAnimationFrame(frame)
     frame = 0
     unlisten()
+    // At once: a canvas without its graphics is a white hole. The plain ground shows until the picture is ready.
+    canvas.remove()
     stopped()
     plain().then(
       (remove) => {
         removeStill = remove
         if (closed) remove()
-        canvas.remove()
       },
       // Not even that: the plain ground stays.
-      () => canvas.remove(),
+      () => {},
     )
   }
+  // A window made too short takes its place away, and it rests; with its place back, it goes on.
+  const place = new ResizeObserver(() => run())
+  place.observe(host)
   const unlisten = () => {
     stop()
+    place.disconnect()
     removeEventListener('pointermove', moved)
     document.documentElement.removeEventListener('pointerleave', away)
     document.removeEventListener('visibilitychange', shown)

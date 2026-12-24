@@ -16,6 +16,8 @@ const kind = signal<Scene['kind'] | null>(null)
 let place: HTMLDivElement | null = null
 let scene: Scene | null = null
 let asked = false
+// Ends what is under way when the person leaves.
+let left = new AbortController()
 let leaving: ReturnType<typeof setTimeout> | undefined
 const GRACE = 400
 
@@ -34,16 +36,29 @@ function enter(host: HTMLElement): void {
   if (asked) return
   asked = true
   const mine = place
-  idle(() => void open(mine))
+  // A window too short and narrow gives it no place (styles/app.css): nothing is loaded until it does.
+  const look = new ResizeObserver(() => {
+    if (mine.clientWidth < 1 || mine.clientHeight < 1) return
+    look.disconnect()
+    idle(() => void open(mine))
+  })
+  look.observe(mine)
+  left.signal.addEventListener('abort', () => look.disconnect())
 }
 
 async function open(mine: HTMLDivElement): Promise<void> {
   if (place !== mine) return
+  const { signal: gone } = left
   try {
     const { openScene } = await import('../scene/index.ts')
-    const opened = await openScene(mine, moves(paused.value, lessMotion.value), () => {
-      kind.value = 'still'
-    })
+    const opened = await openScene(
+      mine,
+      moves(paused.value, lessMotion.value),
+      () => {
+        kind.value = 'still'
+      },
+      gone,
+    )
     // The person left meanwhile.
     if (place !== mine) return opened.close()
     scene = opened
@@ -57,6 +72,8 @@ async function open(mine: HTMLDivElement): Promise<void> {
 function leave(): void {
   clearTimeout(leaving)
   leaving = setTimeout(() => {
+    left.abort()
+    left = new AbortController()
     scene?.close()
     place?.remove()
     scene = null
