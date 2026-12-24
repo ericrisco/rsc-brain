@@ -379,8 +379,8 @@ mean**, in the menu of your account, says what each word is, in one screen.
   agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
-- **To review** holds the proposals, which are what waits for a person: changes to a protected page, or against a person's
-  correction. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
+- **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
+  correction, or that would take off what a person marked as a known debate. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody.
 - **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
   pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
@@ -548,8 +548,9 @@ ranking.
 ## Changes, undo and protected pages
 
 What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
-Two things wait for a person: a change to a protected page and a change against a person's correction (and the parts that
-need one that waits). A key with the wiki write permission writes to protected pages; against a correction, it waits too.
+Three things wait for a person: a change to a protected page, a change against a person's correction, and one that would
+take off what a person marked as a known debate (and the parts that need one that waits). A key with the wiki write
+permission writes to protected pages; the other two wait too.
 A correction goes with its page when it moves. If the page is taken away, a new page at that address, or one moved to it,
 waits as well.
 Each proposal answers with a receipt: `applied` (something applied, with `undo`, the change that undoes it), `held`
@@ -657,8 +658,8 @@ Nothing ranks by these counts yet; they are gathered for the next releases.
 
 ## Writing to the wiki directly
 
-Without the permission, an agent proposes and its changes apply at once, but those on a protected page or against a
-person's correction wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
+Without the permission, an agent proposes and its changes apply at once, but those on a protected page, against a
+person's correction, or that would take off a mark of a person, wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
 when making it or later. The permission is per key and per brain, only a curator of that brain gives it (in
 the web, never with a key), and any curator takes it back; it counts from the next request.
 
@@ -667,7 +668,7 @@ the web, never with a key), and any curator takes it back; it counts from the ne
   They apply at once, on protected pages too, each page with a new revision and the change with a line in the log that
   says which key wrote it. It is undone like any other change. Repeating a write with the same `requestKey` writes nothing
   twice.
-- What goes against a person's correction is not written: it waits for a person, with what needs it, and the rest applies.
+- What goes against a person's correction, or would take off what a person marked as a known debate, is not written: it waits for a person, with what needs it, and the rest applies.
   The answer says it: `held` (each operation that waits, the page and why), `proposalId` (the proposal that keeps them,
   which counts in «To review») and `message`. When all of it waits, `applied` is `false`. Do not send it again: a curator
   decides it in the web, or a key with the permission (`brain_decide`).
@@ -684,7 +685,8 @@ for the keys that may mark what is fine and once for the others, so something ne
   with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
   `offset` go on in one. Items with `waits: true` (a page a
   person protected or corrected, or a change that waits) are for a person.
-- Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo.
+- Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
+  in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark falls by itself when a long
   page grows a quarter more, or when one of two alike titles changes. A key gets `403 waits_for_person` for a
@@ -738,7 +740,7 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 ### The daily cleanup
 
 A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
-last 24 hours, none waits for approval and its health has problems, an agent that starts work in the brain
+last 24 hours, no cleanup waits whole for a person and its health has problems, an agent that starts work in the brain
 (`mem_context`) is asked to clean it, with the health report. The Health screen says when the last cleanup
 was.
 

@@ -2876,7 +2876,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/proposals': {
     summary:
-      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) or against a person’s correction wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
+      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) against a person’s correction, or that would take off what a person marked as a known debate, wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2982,7 +2982,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/write': {
     summary:
-      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
+      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction, or would take off what a person marked as a known debate, waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {

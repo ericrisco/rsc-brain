@@ -4,6 +4,34 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.19.0
+
+Your wiki stays healthy, and an agent can do the work. Ask one to «care for the wiki».
+
+- **Health is a new page.** At the top, how many things need a look, who can fix them (an agent alone, an agent that reads the
+  pages first, or you), and when the wiki was last cleaned, by whom. Below, one kind of problem at a time, the most
+  important first, ten at a time. Two titles almost the same are shown one over the other, with what differs marked.
+- **An agent knows what to do about each problem.** The health it reads says how to fix each kind, with which tool, and what
+  is safe without asking. Once a day, when a wiki has problems and nobody cleaned it, the agent that starts work there is
+  asked to. Every fix is one change in the log of the wiki, with undo.
+- **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
+  agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
+  quarter more, or when one of two alike titles changes. What was marked, and the last marks that went, show in Health.
+- **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
+  take off what a person marked. A change of an agent that would take off your mark on a contradiction waits in
+  «To review», and the rest of it goes in.
+- **What an agent could not settle, it leaves to you**, with a note at the top of Health.
+- The health of a wiki of 78 000 pages is ready in under a second.
+- **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that starts work
+  in each brain with problems may be asked to clean it.
+- API and MCP:
+  - `brain_health` and `GET /v1/brains/{slug}/wiki/health` answer more, and take nothing away: `counts` and `left` for each
+    kind, `todo` (what to do, in order), `waiting`, `marked`, `ended`, `longChars` and, in `maintenance`, `last` and `looked`.
+    `limit`, `kind` and `offset` go through a list in parts.
+  - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
+    `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
+  - `held` may give a new reason, `marked`: the part would take off what a person marked as a known debate.
+
 ## v0.18.0
 
 - **People is a manager**: everyone you may manage in one list, in which brains and with which role, and the panel of each

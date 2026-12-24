@@ -669,7 +669,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_propose',
     title: 'Propose wiki changes',
     description:
-      'Sends changes to the wiki. They apply at once, with undo; parts on protected pages or against a person\'s correction wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo", the change that undoes it), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
+      'Sends changes to the wiki. They apply at once, with undo; parts on protected pages, against a person\'s correction or that take off a mark of a person wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo", the change that undoes it), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -786,7 +786,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_write',
     title: 'Write to the wiki',
     description:
-      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. What goes against a person\'s correction is not written: it waits for a person ("held", with why, and "proposalId"), and the rest applies. Returns the revisions made; "applied": false when all of it waits.',
+      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. What goes against a person\'s correction, or takes off a mark of a person, is not written: it waits for a person ("held", with why, and "proposalId"), and the rest applies. Returns the revisions made; "applied": false when all of it waits.',
     inputSchema: obj(
       {
         brain: BRAIN,
