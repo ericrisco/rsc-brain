@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
+import type { Principal } from '../../src/auth/principal.ts'
 import { VERSION } from '../../src/core/version.ts'
-import type { Db } from '../../src/db/db.ts'
+import { CONNECTION_WAIT_MS, type Db } from '../../src/db/db.ts'
+import { ADMIN_TURN, adminTurn, asAdmin, rightsNow } from '../../src/domain/admin-turn.ts'
 import { mintMainKey } from '../../src/domain/keys.ts'
 import { outside, skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -251,7 +253,10 @@ describe('an administrator who stops being one while what they asked for waits',
     }
   }
 
+  const LIMIT = ADMIN_TURN.waitMs
   before(async () => {
+    // Here the order is what counts, however busy the machine is; the limit has its own tests.
+    ADMIN_TURN.waitMs = 15_000
     dir = await mkdtemp(join(tmpdir(), 'rscb-turn-'))
     marks = await mkdtemp(join(tmpdir(), 'rscb-marks-'))
     w = await world({
@@ -275,6 +280,7 @@ describe('an administrator who stops being one while what they asked for waits',
     own = await person('Owner')
   })
   after(async () => {
+    ADMIN_TURN.waitMs = LIMIT
     await w.close()
     await rm(dir, { recursive: true, force: true })
     await rm(marks, { recursive: true, force: true })
@@ -364,6 +370,77 @@ describe('an administrator who stops being one while what they asked for waits',
     assert.deepEqual([(await ended)?.status, (await asked)?.status], [200, 200])
     const said = await w.db.query('SELECT text FROM notices WHERE account_id = $1', [other.id])
     assert.doesNotMatch(JSON.stringify(said), /administration/)
+  })
+  describe('the turn is not waited for without end', () => {
+    // Far under the 20 s someone waits for a free connection, and nobody waits past it.
+    it('five seconds, a quarter of what a connection is waited for', () => {
+      assert.deepEqual([LIMIT, CONNECTION_WAIT_MS], [5_000, 20_000])
+    })
+    // One of each way of taking it.
+    for (const what of ['makes somebody an administrator', 'deletes a brain', 'invites an administrator'])
+      it(`${what}, while somebody keeps it: busy, and nothing is done`, async () => {
+        const mallory = await person('Mallory', true)
+        const go = await (ACTIONS[what] as Make)(mallory)
+        const was = await state(mallory)
+        ADMIN_TURN.waitMs = 200
+        try {
+          await w.db.tx(async (db) => {
+            await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+            const r = await Promise.race([
+              outside(go),
+              new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+            ])
+            assert.deepEqual([r?.status, r?.body.error?.code], [503, 'busy'], 'it is answered')
+          })
+        } finally {
+          ADMIN_TURN.waitMs = 15_000
+        }
+        assert.deepEqual(await state(mallory), was)
+        const again = await go()
+        assert.ok(again.status < 300, again.text)
+      })
+    it('a demotion behind a deletion that waits for the wiki is answered', async () => {
+      const mallory = await person('Mallory', true)
+      const slug = await brain()
+      const id = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
+      let deleting: Promise<Reply> | undefined
+      try {
+        await w.db.tx(async (db) => {
+          await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${id}`])
+          deleting = outside(() => call(mallory, 'DELETE', `/v1/brains/${slug}`, { confirm: slug }))
+          await waiting(db, 1)
+          ADMIN_TURN.waitMs = 200
+          const r = await Promise.race([
+            outside(() => OUT.demoted(mallory)),
+            new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+          ])
+          assert.deepEqual([r?.status, r?.body.error?.code], [503, 'busy'], 'it is answered')
+        })
+      } finally {
+        ADMIN_TURN.waitMs = 15_000
+      }
+      assert.equal((await deleting)?.status, 200)
+      assert.equal((await OUT.demoted(mallory)).status, 200, 'and then it is done')
+    })
+    it('the limit is of the turn: what comes after in the transaction has the one it had', async () => {
+      const mallory = await person('Mallory', true)
+      const who = { accountId: mallory.id, kind: 'person', isAdmin: true } as Principal
+      const limit = async (db: Db) =>
+        (await db.one<{ v: string }>("SELECT current_setting('lock_timeout') AS v"))?.v
+      for (const take of [
+        (db: Db) => adminTurn(db, who),
+        (db: Db) => adminTurn(db, null),
+        (db: Db) => asAdmin(db, who),
+        (db: Db) => rightsNow(db, who),
+      ])
+        await w.db.tx(async (db) => {
+          await take(db)
+          assert.equal(await limit(db), '0')
+          await db.query("SELECT set_config('lock_timeout', '7s', true)")
+          await take(db)
+          assert.equal(await limit(db), '7s')
+        })
+    })
   })
   it('what came first is done, and the demotion waits for it', async () => {
     const mallory = await person('Mallory', true)
