@@ -37,5 +37,7 @@ export function allWaits<D extends Pool>(db: D, on: () => boolean): D {
     }
     return { ...d, query, tx: (fn: (x: Db) => Promise<unknown>) => d.tx((x) => fn(over(x))) } as X
   }
-  return over(db)
+  // The same object, not a copy: what a test sets on its database (limitSearchFeatures) is kept by the object it is set on,
+  // and a copy made the server search with extensions the test had turned off.
+  return Object.assign(db, over({ ...db }))
 }
