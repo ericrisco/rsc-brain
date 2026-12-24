@@ -978,6 +978,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
               {note}
             </p>
             <div class={`decide-actions${chose ? ' chose' : ''}`}>
+              {b.all || b.some || b.back ? <span class="desk-action-help">{T.desk.actionHelp}</span> : null}
               {chose ? null : approveAll}
               {several ? (
                 <p class="decide-row">

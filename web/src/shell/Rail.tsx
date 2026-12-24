@@ -7,7 +7,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
-import { CHOICES, choice, chooseMode } from '../lib/mode.ts'
+import { brainTone, waiting as pendingCount, pins } from '../lib/directory.ts'
+import { CHOICES, choice, chooseMode, extraContrast } from '../lib/mode.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
 import { brainsResource, type Stats } from '../screens/Home.tsx'
 import type { Me } from '../session.ts'
@@ -141,15 +142,30 @@ function RailLink({ item }: { item: Item }) {
 // Outside a brain (Administration, People, all brains) the phone's menu, which is given `me`, has no sections
 // to hold, so it holds the places a person goes from there. The rail on a wide screen has them elsewhere.
 export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
-  const { path } = useLocation()
+  const { path, query } = useLocation()
+  const inDesk = path === '/review' || query.desk === '1'
   // How much waits in this brain, beside its section (from the brains and their numbers).
   const card = brain ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug) : undefined
+  const directory = brainsResource().data.value?.brains ?? []
+  const total = directory.reduce((n, b) => n + pendingCount(b), 0)
+  const saved = pins.value
   const home: Item = { href: '/', label: T.shell.allBrains, icon: 'home', here: path === '/' }
   return (
     <nav class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
       <ul>
         <li>
           <RailLink item={home} />
+        </li>
+        <li>
+          <RailLink
+            item={{
+              href: '/review',
+              label: T.desk.title,
+              icon: 'review',
+              here: inDesk,
+              count: total,
+            }}
+          />
         </li>
         {!brain && me?.account.canInvite ? (
           <li>
@@ -171,6 +187,30 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
           </li>
         ) : null}
       </ul>
+      {(!brain || inDesk) && me && saved.account === me.account.id
+        ? (['stars', 'recent'] as const).map((k) => {
+            const entries = saved[k]
+              .filter((s) => k === 'stars' || !saved.stars.includes(s))
+              .map((s) => directory.find((b) => b.slug === s))
+              .filter((b) => !!b)
+              .slice(0, 4)
+            return entries.length ? (
+              <ul key={k} class="rail-group shortcuts" aria-label={T.desk[k]}>
+                <li class="meta">{T.desk[k]}</li>
+                {entries.map((b) => (
+                  <li key={b.slug}>
+                    <a class="rail-item" href={`/b/${encodeURIComponent(b.slug)}`}>
+                      <span class="brain-mark" data-brain-tone={brainTone(b.slug)} aria-hidden="true">
+                        {b.name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span class="rail-label">{b.name}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null
+          })
+        : null}
       {brain ? (
         <ul class="rail-group">
           {itemsOf(brain, path, card?.stats, card?.status).map((i) => (
@@ -320,7 +360,9 @@ function AccountMenu({ me }: { me: Me }) {
                 <button
                   key={c}
                   type="button"
-                  aria-pressed={choice.value === c ? 'true' : 'false'}
+                  aria-pressed={
+                    (c === 'contrast' ? extraContrast.value : choice.value === c) ? 'true' : 'false'
+                  }
                   onClick={() => chooseMode(c)}
                 >
                   {T.shell.modes[c]}
@@ -464,7 +506,7 @@ export function Rail({
       <div class="rail-tools">
         <button
           type="button"
-          class="rail-item searchbox"
+          class="rail-item searchbox only-narrow cape-rail-search"
           onClick={() => (searchOpen.value = true)}
           aria-keyshortcuts="Meta+K Control+K"
         >

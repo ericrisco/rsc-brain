@@ -36,7 +36,7 @@ export function readChoice(store: Store | null = browserStore()): Choice {
   }
 }
 
-// What the system asks for: more contrast first (one version, on white), then dark, else light.
+// Contrast determines the palette; the base choice determines its polarity.
 export function systemMode(media: Media | null = browserMedia()): Mode {
   if (media?.('(prefers-contrast: more)').matches) return 'contrast'
   if (media?.('(prefers-color-scheme: dark)').matches) return 'dark'
@@ -49,12 +49,18 @@ export const resolve = (c: Choice, media: Media | null = browserMedia()): Mode =
 export const choice = signal<Choice>('system')
 export const mode = signal<Mode>('light')
 
+export const extraContrast = signal(false)
 function show(c: Choice): void {
   choice.value = c
-  mode.value = resolve(c)
+  mode.value = extraContrast.value ? 'contrast' : resolve(c)
   const root = document.documentElement
   root.dataset.theme = mode.value
   root.dataset.modeChoice = c
+  root.toggleAttribute(
+    'data-dark-contrast',
+    mode.value === 'contrast' &&
+      (c === 'dark' || (c === 'system' && browserMedia()?.('(prefers-color-scheme: dark)').matches === true)),
+  )
 }
 
 let listening = false
@@ -70,15 +76,24 @@ function follow(): void {
 
 // At start: the stored choice (boot/mode.js already painted it).
 export function startMode(): void {
-  show(readChoice())
+  const stored = readChoice()
+  try {
+    extraContrast.value = stored === 'contrast' || browserStore()?.getItem('rscb.contrast') === 'more'
+  } catch {
+    extraContrast.value = stored === 'contrast'
+  }
+  show(stored === 'contrast' ? 'light' : stored)
   follow()
 }
 
 // The person's choice: shown at once, without a reload, and remembered.
 export function chooseMode(c: Choice, store: Store | null = browserStore()): void {
-  show(c)
+  if (c === 'contrast') extraContrast.value = !extraContrast.value
+  const base = c === 'contrast' ? choice.value : c
+  show(base)
   try {
-    store?.setItem(MODE_KEY, c)
+    store?.setItem(MODE_KEY, base)
+    store?.setItem('rscb.contrast', extraContrast.value ? 'more' : 'normal')
   } catch {
     // A blocked storage only means the choice is not remembered.
   }

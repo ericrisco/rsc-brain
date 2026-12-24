@@ -78,8 +78,8 @@ async function hues(page: Page, accentHue: number) {
   )
 }
 
-// The accent's hue (192° for #1b6c80 and its lighter and darker kin).
-const ACCENT_HUE = 192
+// Cape green ranges from 155° to 169° across appearances.
+const ACCENT_HUE = 162
 
 for (const mode of ['light', 'dark', 'contrast'] as const)
   test(`CA14 in ${mode}: flat ground without dots, coloured communities, the pick and its links in the accent`, async ({

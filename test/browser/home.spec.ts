@@ -299,6 +299,7 @@ test('the heading counts the brains listed; the figure counts the active ones an
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.goto('/')
   await expect(page.getByText('3 brains', { exact: true })).toBeVisible()
+  await page.locator('.directory-totals > summary').click()
   const tile = page.getByRole('region', { name: 'Across your brains' }).getByRole('listitem').first()
   await expect(tile).toContainText('Active brains')
   await expect(tile).toContainText('2')

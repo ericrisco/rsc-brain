@@ -6,19 +6,22 @@ import type { Page } from '@playwright/test'
 export const LIGHT = {
   ground: 'rgb(249, 251, 252)',
   surface: 'rgb(255, 255, 255)',
-  raised: 'rgb(244, 246, 248)',
-  active: 'rgb(235, 237, 238)',
-  border: 'rgb(232, 234, 236)',
-  rule: 'rgb(240, 241, 242)',
-  text: 'rgb(19, 20, 22)',
-  muted: 'rgb(93, 95, 96)',
-  accent: 'rgb(27, 108, 128)',
+  rail: 'rgb(243, 246, 245)',
+  primary: 'rgb(9, 103, 86)',
+  selected: 'rgb(217, 239, 230)',
+  raised: 'rgb(245, 248, 247)',
+  active: 'rgb(231, 243, 238)',
+  border: 'rgb(220, 229, 225)',
+  rule: 'rgb(229, 236, 233)',
+  text: 'rgb(24, 41, 40)',
+  muted: 'rgb(82, 99, 94)',
+  accent: 'rgb(9, 103, 86)',
   positive: 'rgb(30, 123, 79)',
   negative: 'rgb(196, 36, 42)',
   warning: 'rgb(146, 64, 14)',
   pills: {
-    positive: ['rgb(220, 250, 229)', 'rgb(4, 37, 14)'],
-    negative: ['rgb(255, 237, 234)', 'rgb(131, 28, 30)'],
+    positive: ['rgb(230, 246, 237)', 'rgb(22, 86, 64)'],
+    negative: ['rgb(255, 242, 239)', 'rgb(129, 53, 47)'],
     warning: ['rgb(255, 251, 235)', 'rgb(146, 64, 14)'],
     neutral: ['rgb(235, 237, 238)', 'rgb(53, 55, 54)'],
   },
@@ -30,10 +33,10 @@ export const DARK = {
   surface: 'rgb(26, 27, 29)',
   text: 'rgb(242, 243, 244)',
   muted: 'rgb(180, 183, 187)',
-  accent: 'rgb(95, 179, 199)',
+  accent: 'rgb(141, 226, 191)',
 } as const
 
-export const SANS = /^"?IBM Plex Sans"?(,|$)/
+export const SANS = /^"?Helvetica Neue"?(,|$)/
 export const MONO = /^"?IBM Plex Mono"?(,|$)/
 
 // What may be written in the monospaced face (spec «La letra»): addresses, ids, keys, commands, code, the
@@ -150,6 +153,7 @@ export async function frame(page: Page) {
         left: r.left,
         border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
         borderColor: cs.borderTopColor,
+        edgeColor: cs.borderRightColor,
         radius: cs.borderTopLeftRadius,
         shadow: cs.boxShadow,
         borderRight: cs.borderRightWidth,
