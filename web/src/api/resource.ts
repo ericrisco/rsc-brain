@@ -39,29 +39,37 @@ export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> 
   const found = cache.get(key)
   if (found) return found as Resource<T>
   let inFlight: Promise<void> = Promise.resolve()
+  // The number of the last one asked for, and of the newest that has come.
   let asked = 0
+  let came = 0
   const r: Resource<T> = {
     key,
     data: signal<T | undefined>(undefined),
     error: signal<ApiError | undefined>(undefined),
     loading: signal(false),
     stale: signal(false),
-    // Asked again while a load is on its way, only the last one counts: the one before may hold what was there before a
-    // change, and may come later. Whoever waits for it waits for the last.
+    // Asked again while a load is on its way, each answer is shown as it comes, unless a newer one came before: one that is
+    // asked for faster than it answers goes on moving. What was asked before the last may hold what there was before a
+    // change, so it is still loading, and stale, until the last ends; and an error counts only from the last. Whoever waits
+    // for any of them waits for the last.
     reload() {
       r.loading.value = true
       asked += 1
       const mine = asked
       inFlight = loader().then(
         (d) => {
+          if (mine > came) {
+            came = mine
+            r.data.value = d
+            r.error.value = undefined
+          }
           if (mine !== asked) return inFlight
-          r.data.value = d
-          r.error.value = undefined
           r.stale.value = false
           r.loading.value = false
         },
         (e: unknown) => {
           if (mine !== asked) return inFlight
+          came = mine
           r.error.value = asApiError(e)
           r.loading.value = false
         },
