@@ -223,8 +223,10 @@ type Scen = {
   keys: FxKey[]
   // Curators may invite new people to their brains (a setting of the installation).
   curatorsInvite?: boolean
-  // There is something to tell on the home.
-  told?: boolean
+  // What there is to tell on the home: the ids not read yet.
+  told?: string[]
+  // The invitation's sender can no longer give all of it.
+  less?: boolean
   // When each invitation last got a new link (one a minute).
   resent: Map<string, number>
 }
@@ -981,6 +983,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             { slug: 'growth', name: 'Growth', role: 'contributor' },
             { slug: 'support', name: 'Support', role: 'reader' },
           ],
+          notGiven: s.less
+            ? { brains: ['Research'], isAdmin: true, canCreateBrains: false, ask: ['Eric'] }
+            : null,
         },
         headers: { 'set-cookie': sessionCookie(a) },
       }
@@ -1464,27 +1469,24 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'GET /v1/me/notices': {
     run: ({ s, who }) => {
       if (!who) return UNAUTHORIZED
-      const notices = s.told
-        ? [
-            {
-              id: '1',
-              at: '2026-10-29T09:00:00.000Z',
-              kind: 'curators.changed',
-              brain: 'growth',
-              text: 'The administration (Eric) made Bo curator of "growth".',
-              read: false,
-            },
-          ]
-        : []
-      return { status: 200, body: { expiringTokens: [], notices } }
+      const notices = TOLD.map(([kind, text], i) => ({
+        id: String(i + 1),
+        at: '2026-10-29T09:00:00.000Z',
+        kind,
+        brain: 'growth',
+        text,
+        read: !(s.told ?? []).includes(String(i + 1)),
+      }))
+      return { status: 200, body: { expiringTokens: [], notices: s.told ? notices : [] } }
     },
   },
   'POST /v1/me/notices/read': {
-    run: ({ s, who }) => {
+    run: ({ s, who, body }) => {
       if (!who) return UNAUTHORIZED
-      const read = s.told ? 1 : 0
-      s.told = false
-      return { status: 200, body: { read } }
+      const ids = Array.isArray(body.ids) ? body.ids : null
+      const had = s.told ?? []
+      if (s.told) s.told = ids ? had.filter((x) => !ids.includes(x)) : []
+      return { status: 200, body: { read: had.length - (s.told ?? []).length } }
     },
   },
   'GET /v1/me/apps': {
@@ -2038,6 +2040,17 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         )
       const list = membersOf(c.s, slug)
       const had = list.find((x) => x.accountId === c.params.account)
+      if (c.body.was !== undefined && c.body.was !== had?.role) {
+        const name = c.s.accounts.find((x) => x.id === c.params.account)?.name ?? 'Someone'
+        return err(
+          409,
+          'role_changed',
+          had
+            ? `The role of ${name} in "${slug}" changed meanwhile: now ${had.role}.`
+            : `${name} is no longer in "${slug}".`,
+          'Look at the list again, then decide.',
+        )
+      }
       if (!had)
         return err(
           400,
@@ -2207,7 +2220,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         if (typeof body.canCreateBrains === 'boolean') v.canCreate = body.canCreateBrains
         return {
           status: 200,
-          body: { account: { id: v.id, isAdmin: false, canCreateBrains: v.canCreate, canInvite: false } },
+          body: {
+            account: {
+              id: v.id,
+              isAdmin: false,
+              canCreateBrains: v.canCreate,
+              canInvite: false,
+              invitationsWithdrawn: 0,
+            },
+          },
         }
       }
       const p = a as Account
@@ -2223,6 +2244,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             isAdmin: p.isAdmin,
             canCreateBrains: p.isAdmin || Boolean(p.canCreate),
             canInvite: false,
+            invitationsWithdrawn: 0,
           },
         },
       }
@@ -3734,6 +3756,23 @@ const appOf = (s: Scen, a: Account) => ({
   ended: false,
 })
 
+// One of each kind of notice, in the server's words.
+const TOLD: Array<[string, string]> = [
+  ['curators.changed', 'The administration (Eric) made Bo curator of "growth".'],
+  ['admin.joined', 'Eric (administration) joined "growth" as a reader.'],
+  ['service.added', 'The administration (Eric) added the service account "Bot" to "growth" as reader.'],
+  ['service.invited', 'The service account "Bot" brought into "growth": cy@example.test (curator).'],
+  [
+    'invitation.taken_over',
+    'The service account "Bot" took over your invitation of cy@example.test: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.',
+  ],
+  [
+    'memory_silence',
+    'Sessions in "growth" kept closing for 7 days, and none said what it used or what misled it, so the brain cannot learn what helps. Check that your agents close with the lists: /b/growth/memory',
+  ],
+  ['curators.changed', 'Ana, a curator, left "growth".'],
+]
+
 // The open invitations of whoever no longer curates this brain (or any, deactivated) are withdrawn; an administrator's stay.
 function withdrawSent(s: Scen, id: string, slug: string | null): number {
   const a = s.accounts.find((x) => x.id === id)
@@ -4239,7 +4278,8 @@ export async function startFixture(
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
         if (b.curatorsInvite === true) s.curatorsInvite = true
-        if (b.told === true) s.told = true
+        if (b.told === true) s.told = TOLD.map((_, i) => String(i + 1))
+        if (b.less === true) s.less = true
         // Ana cures Growth and is in nothing else.
         if (b.curator === true) {
           s.roleChanges.set('acc_ana:growth', 'curator')

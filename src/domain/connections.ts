@@ -705,7 +705,8 @@ export async function revokeApp(ctx: Ctx, id: string) {
   inWeb(ctx, 'Revoking a connected app')
   const admin = ctx.who.isAdmin && ctx.who.kind === 'person'
   const g = await ctx.db.one<Row>(
-    'SELECT account_id FROM oauth_grants WHERE id = $1 AND revoked_at IS NULL',
+    `SELECT g.account_id, a.name FROM oauth_grants g JOIN accounts a ON a.id = g.account_id
+      WHERE g.id = $1 AND g.revoked_at IS NULL`,
     [id],
   )
   if (!g || !(admin || g.account_id === ctx.who.accountId)) throw notFound('connected app')
@@ -716,7 +717,7 @@ export async function revokeApp(ctx: Ctx, id: string) {
       'connection.revoke',
       null,
       id,
-      g.account_id === ctx.who.accountId ? 'by its person' : 'by the administration',
+      `of ${g.name} (${g.account_id}), by ${g.account_id === ctx.who.accountId ? 'its person' : 'the administration'}`,
     )
   })
 }

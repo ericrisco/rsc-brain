@@ -29,7 +29,7 @@ import {
 } from './installation.ts'
 import { lockSentInvitations, withdrawSent } from './invitations.ts'
 import { type Minted, mintMainKey } from './keys.ts'
-import { allCuratorsOf, curatorsOf, notify, tellCurators } from './notices.ts'
+import { allCuratorsOf, notify } from './notices.ts'
 
 export const MAIN_KEYS_AT_ONCE = 2
 
@@ -133,6 +133,7 @@ export async function updateAccount(
   }
   return ctx.db.tx(async (db) => {
     await adminTurn(db)
+    if (input.isAdmin === false || input.canInvite === false) await lockSentInvitations(db, id)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
     if (!a) throw notFound('account')
     if (a.kind === 'service' && input.isAdmin === true) {
@@ -165,7 +166,9 @@ export async function updateAccount(
       id,
       `admin ${next.isAdmin}, create brains ${next.canCreateBrains}, invite ${next.canInvite}`,
     )
-    return { id, ...next }
+    // What they sent as an administrator, or as a service that could invite, does not outlive it.
+    const less = (a.is_admin && !next.isAdmin) || (a.can_invite && !next.canInvite)
+    return { id, ...next, invitationsWithdrawn: less ? await withdrawSent({ ...ctx, db }, id) : 0 }
   })
 }
 
@@ -240,7 +243,7 @@ export async function removeAccount(ctx: Ctx, id: string) {
       removed: true,
       keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
-      invitationsWithdrawn: await withdrawSent({ ...ctx, db }, id, null),
+      invitationsWithdrawn: await withdrawSent({ ...ctx, db }, id),
       letters: await tellOfCurator(ctx, db, id, 'deactivated'),
     }
   })
@@ -339,23 +342,10 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   adminOnly(ctx)
   const b = await ctx.db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
   if (!b) throw brainNotFound()
-  const { letters, ...out } = await ctx.db.tx(async (db) => {
+  return ctx.db.tx(async (db) => {
     const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
-    const letters = joined
-      ? await tellCurators(db, ctx.clock, {
-          kind: 'admin.joined',
-          brainId: b.id,
-          before: [],
-          by: ctx.who.accountId,
-          everyone: true,
-          subject: `The administration joined "${slug}"`,
-          text: `${ctx.who.name} (administration) joined "${slug}" as a reader.`,
-        })
-      : []
-    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role, letters }
+    return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role }
   })
-  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
-  return out
 }
 
 // The settings of the installation, as the administration reads and saves them: each field compared on
@@ -524,8 +514,9 @@ export async function createService(
     const letters: Letter[] = []
     for (const a of added) {
       letters.push(
-        ...(await notify(db, ctx.clock, await curatorsOf(db, a.brainId), {
+        ...(await notify(db, ctx.clock, await allCuratorsOf(db, a.brainId), {
           kind: 'service.added',
+          evenAway: true,
           brainId: a.brainId,
           subject: `A service account joined "${a.slug}"`,
           text: `The administration (${ctx.who.name}) added the service account "${name.trim()}" to "${a.slug}" as ${a.role}.`,

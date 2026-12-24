@@ -24,7 +24,8 @@ export const INVITE_HOURS = 72
 export const MAX_EMAILS = 50
 export const RESEND_EVERY_MS = 60_000
 
-export type Grant = { brainId: string; role: Role }
+// `by`: who gave it, when it is not who holds the invitation now (a service took it over).
+export type Grant = { brainId: string; role: Role; by?: string }
 
 export type Invited = {
   id: string
@@ -108,7 +109,8 @@ export function raiseGrants(base: Grant[], add: Grant[]): Grant[] {
   for (const g of add) {
     const i = grants.findIndex((x) => x.brainId === g.brainId)
     if (i < 0) grants.push(g)
-    else if (rank(g.role) > rank((grants[i] as Grant).role)) grants[i] = g
+    // The same role too: it stands from now on who adds it, not only on who gave it before.
+    else if (rank(g.role) >= rank((grants[i] as Grant).role)) grants[i] = g
   }
   return grants
 }
@@ -154,7 +156,7 @@ export async function storeInvitation(
     for (const g of o.grants) {
       const i = grants.findIndex((x) => x.brainId === g.brainId)
       if (i < 0) grants.push(g)
-      else if (o.as !== 'service' || rank(g.role) > rank((grants[i] as Grant).role)) grants[i] = g
+      else if (o.as !== 'service' || rank(g.role) >= rank((grants[i] as Grant).role)) grants[i] = g
     }
     return grants
   }
@@ -262,7 +264,12 @@ const takenOver = (
       [
         t.id,
         hashSecret(t.token),
-        JSON.stringify(raiseGrants(now.grants, t.add)),
+        JSON.stringify(
+          raiseGrants(
+            now.grants.map((g) => ({ by: now.invited_by, ...g })),
+            t.add,
+          ),
+        ),
         t.expiresAt,
         ctx.who.accountId,
       ],
@@ -674,63 +681,134 @@ export async function revokeInvitation(ctx: Ctx, id: string): Promise<void> {
   })
 }
 
-// What a curator sent does not outlive their being one: whoever holds the link would come in by the word of someone who
-// no longer has it. The emails' turns first, before the brain (as everyone takes them), then withdrawSent.
+// What an invitation gives is given on the word of whoever sent it, so it is asked again when it is opened and when it is
+// accepted: only what they could still give today. An administrator, anything; a curator, their brains (whether curators may
+// invite now is about new ones); a service that may invite, the brains it made and is in. A grant that came with an invitation a service took over
+// stands on who gave it before; so do the rights, which a service never gives.
+type StillGives = { grants: Grant[]; isAdmin: boolean; canCreateBrains: boolean; valid: boolean }
+async function stillGives(db: Db, r: Row): Promise<StillGives> {
+  const sender = String(r.invited_by)
+  const people = new Map<string, Row | undefined>()
+  const who = async (id: string) => {
+    if (!people.has(id))
+      people.set(
+        id,
+        await db.one<Row>(
+          "SELECT kind, is_admin, can_invite FROM accounts WHERE id = $1 AND status = 'active'",
+          [id],
+        ),
+      )
+    return people.get(id)
+  }
+  const administers = async (id: string) => {
+    const a = await who(id)
+    return a?.kind === 'person' && Boolean(a.is_admin)
+  }
+  const gives = async (g: Grant) => {
+    const id = g.by ?? sender
+    const a = await who(id)
+    if (!a) return false
+    if (await administers(id)) return true
+    const role = await memberRole(db, g.brainId, id)
+    if (a.kind === 'person') return atLeast(role, 'curator')
+    return (
+      Boolean(a.can_invite) &&
+      role !== null &&
+      Boolean(await db.one('SELECT 1 FROM brains WHERE id = $1 AND created_by = $2', [g.brainId, id]))
+    )
+  }
+  const grants: Grant[] = []
+  for (const g of r.grants as Grant[]) if (await gives(g)) grants.push(g)
+  let rights = false
+  if (r.is_admin || r.can_create_brains) {
+    const from = [sender]
+    if ((await who(sender))?.kind === 'service') {
+      const before = await db.query<{ detail: string }>(
+        `SELECT detail FROM audit WHERE action = 'invitation.taken_over' AND target = $1 AND at >= $2`,
+        [r.email, r.created_at],
+      )
+      from.push(...before.map((x) => String(x.detail).replace(/^from /, '')))
+    }
+    for (const id of from) rights ||= await administers(id)
+  }
+  const isAdmin = rights && Boolean(r.is_admin)
+  const canCreateBrains = rights && Boolean(r.can_create_brains)
+  // An administrator may invite to the installation alone; anyone else, only to something they give.
+  const valid = grants.length > 0 || isAdmin || canCreateBrains || (await administers(sender))
+  return { grants, isAdmin, canCreateBrains, valid }
+}
+
+// Before their sender loses what they stood on: the turns of the emails of what they sent, before the brain (as everyone
+// takes them). Then, once it is lost, withdrawSent.
 export async function lockSentInvitations(db: Db, account: unknown): Promise<void> {
   if (typeof account !== 'string') return
   const rows = await db.query(
     `SELECT DISTINCT i.email FROM invitations i JOIN accounts a ON a.id = i.invited_by
-      WHERE (a.id = $1 OR a.email = lower($1)) AND a.kind = 'person' AND i.used_at IS NULL AND i.revoked_at IS NULL
-      ORDER BY i.email`,
+      WHERE (a.id = $1 OR a.email = lower($1)) AND i.used_at IS NULL AND i.revoked_at IS NULL ORDER BY i.email`,
     [account.trim()],
   )
   for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
 }
 
-// The open invitations this person sent: with `from`, only what they give of that brain (an invitation that gives others
-// too stays with those); without it, all, for whoever is deactivated. An active administrator invites without curating,
-// so theirs stay. Answers how many had a link that worked. `c` is inside the caller's transaction.
-export async function withdrawSent(
-  c: Ctx,
-  accountId: string,
-  from: { id: string; slug: string } | null,
-): Promise<number> {
-  const a = await c.db.one<{ kind: string; name: string; status: string; is_admin: boolean }>(
-    'SELECT kind, name, status, is_admin FROM accounts WHERE id = $1',
-    [accountId],
-  )
-  if (a?.kind !== 'person' || (from && a.is_admin && a.status === 'active')) return 0
+// The open invitations this person sent are left with what they can still give, or withdrawn when that is nothing. What
+// closes the door is the check when one is accepted; this keeps the list of open ones true. Answers how many that still
+// worked changed. `c` is inside the caller's transaction, after the change.
+export async function withdrawSent(c: Ctx, accountId: string): Promise<number> {
   const now = c.clock()
   const rows = await c.db.query<Row>(
-    `SELECT id, email, grants, expires_at FROM invitations
-      WHERE invited_by = $1 AND used_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE`,
+    `SELECT i.*, a.name AS by_name FROM invitations i JOIN accounts a ON a.id = i.invited_by
+      WHERE i.invited_by = $1 AND i.used_at IS NULL AND i.revoked_at IS NULL ORDER BY i.id FOR UPDATE OF i`,
     [accountId],
   )
   let n = 0
   for (const r of rows) {
-    const grants = r.grants as Grant[]
-    const rest = from ? grants.filter((g) => g.brainId !== from.id) : []
-    if (from && rest.length === grants.length) continue
-    if (rest.length)
-      await c.db.query('UPDATE invitations SET grants = $2 WHERE id = $1', [r.id, JSON.stringify(rest)])
+    const left = await stillGives(c.db, r)
+    const lost = await missing(c.db, r, left)
+    if (left.valid && !lost) continue
+    if (left.valid)
+      await c.db.query(
+        'UPDATE invitations SET grants = $2, is_admin = $3, can_create_brains = $4 WHERE id = $1',
+        [r.id, JSON.stringify(left.grants), left.isAdmin, left.canCreateBrains],
+      )
     else await c.db.query('UPDATE invitations SET revoked_at = $2 WHERE id = $1', [r.id, now])
-    // A brain that waited for this person as its first curator no longer waits.
-    await c.db.query(
-      'UPDATE brains SET pending_curator_email = NULL WHERE pending_curator_email = $1 AND id = ANY($2)',
-      [r.email, from ? [from.id] : grants.map((g) => g.brainId)],
-    )
+    await noLongerWaits(c.db, String(r.email), r.grants as Grant[], left.valid ? left.grants : [])
     await ok(
       c,
       'invitation.revoke',
       null,
       String(r.email),
-      from
-        ? `${a.name}, who sent it, no longer curates "${from.slug}"`
-        : `${a.name}, who sent it, is no longer active`,
+      `${r.by_name}, who sent it, can no longer give ${lost?.words || 'it'}`,
     )
     if ((r.expires_at as Date).getTime() > now.getTime()) n += 1
   }
   return n
+}
+
+// A brain that waited for this person as its first curator no longer waits, when it is not given to them.
+const noLongerWaits = (db: Db, email: string, all: Grant[], kept: Grant[]) =>
+  db.query(
+    'UPDATE brains SET pending_curator_email = NULL WHERE pending_curator_email = $1 AND id = ANY($2)',
+    [email, all.map((g) => g.brainId).filter((id) => !kept.some((g) => g.brainId === id))],
+  )
+
+// What of an invitation is not given, or null when nothing is missing (a brain deleted meanwhile is not missed).
+async function missing(db: Db, r: Row, left: StillGives) {
+  const gone = (r.grants as Grant[]).filter((g) => !left.grants.some((x) => x.brainId === g.brainId))
+  const names = await brainNames(db, gone)
+  const brains = gone.filter((g) => names.has(g.brainId))
+  const isAdmin = Boolean(r.is_admin) && !left.isAdmin
+  const canCreateBrains = Boolean(r.can_create_brains) && !left.canCreateBrains
+  if (!brains.length && !isAdmin && !canCreateBrains) return null
+  return {
+    brains: brains.map((g) => names.get(g.brainId)?.name ?? ''),
+    isAdmin,
+    canCreateBrains,
+    words: [
+      ...(isAdmin ? ['administrator'] : []),
+      ...(canCreateBrains ? ['creating brains'] : []),
+      ...brains.map((g) => `${g.role} of ${names.get(g.brainId)?.slug}`),
+    ].join(', '),
+  }
 }
 
 const badInvitation = () =>
@@ -749,7 +827,8 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
     [hashSecret(token), clock()],
   )
   if (!r) throw badInvitation()
-  const grants = r.grants as Grant[]
+  const { grants, isAdmin, valid } = await stillGives(db, r)
+  if (!valid) throw badInvitation()
   const names = await brainNames(db, grants)
   return {
     email: String(r.email),
@@ -758,7 +837,7 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
       const b = names.get(g.brainId)
       return b ? [{ slug: b.slug, name: b.name, role: g.role }] : []
     }),
-    isAdmin: Boolean(r.is_admin),
+    isAdmin,
     expiresAt: (r.expires_at as Date).toISOString(),
   }
 }
@@ -788,21 +867,38 @@ export async function acceptInvitation(
     ])
     if (!peek) throw badInvitation()
     await tx.query(INVITATION_LOCK, [peek.email])
+    // Then what it stands on, held until this is saved: the brains (whoever changes who curates one takes it) and the
+    // accounts of who gives it. In the order of whoever takes something from its sender: brains, account, invitation.
+    const on = await tx.one<{ invited_by: string; grants: Grant[] }>(
+      'SELECT invited_by, grants FROM invitations WHERE token_hash = $1',
+      [hashSecret(input.token as string)],
+    )
+    if (!on) throw badInvitation()
+    await tx.query('SELECT id FROM brains WHERE id = ANY($1) ORDER BY id FOR SHARE', [
+      on.grants.map((g) => g.brainId),
+    ])
+    await tx.query('SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR SHARE', [
+      [on.invited_by, ...on.grants.flatMap((g) => g.by ?? [])],
+    ])
     const r = await tx.one<Row>(
       'SELECT * FROM invitations WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2 FOR UPDATE',
       [hashSecret(input.token as string), now],
     )
     if (!r) throw badInvitation()
+    const left = await stillGives(tx, r)
+    if (!left.valid) throw badInvitation()
+    const lost = await missing(tx, r, left)
     const email = String(r.email)
     const id = await createAccount(tx, clock, {
       kind: 'person',
       name,
       email,
-      isAdmin: Boolean(r.is_admin),
-      canCreateBrains: Boolean(r.can_create_brains),
+      isAdmin: left.isAdmin,
+      canCreateBrains: left.canCreateBrains,
     })
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
-    const grants = r.grants as Grant[]
+    const grants = left.grants
+    await noLongerWaits(tx, email, r.grants as Grant[], grants)
     const alive = await brainNames(tx, grants)
     // In the order of the ids, as whoever takes several brains.
     for (const g of [...grants].sort((a, b) => (a.brainId < b.brainId ? -1 : 1))) {
@@ -831,10 +927,12 @@ export async function acceptInvitation(
     }
     // A curator who comes in this way is told to those who were there, as one named by hand.
     const letters: Letter[] = []
-    const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [r.invited_by])
     for (const g of grants) {
       const b = alive.get(g.brainId)
       if (!b || g.role !== 'curator') continue
+      const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [
+        g.by ?? r.invited_by,
+      ])
       letters.push(
         ...(await tellCurators(tx, clock, {
           brainId: g.brainId,
@@ -853,7 +951,7 @@ export async function acceptInvitation(
       action: 'invitation.accept',
       target: email,
       outcome: 'ok',
-      detail: `from ${conn.ip}`,
+      detail: `from ${conn.ip}${lost ? `; not given: ${lost.words}` : ''}`,
     })
     // What the person joined, for the welcome of the web.
     const brains = grants.flatMap((g) => {
@@ -862,12 +960,27 @@ export async function acceptInvitation(
     })
     // Signed in with it: the link is spent, so the session cannot fail on its own.
     const s = await mintWebSession(tx, clock, { accountId: id })
-    return { id, email, isAdmin: Boolean(r.is_admin), brains, session: s.secret, letters }
+    // Who to ask for what its sender could no longer give.
+    const admins = lost
+      ? await tx.query(
+          "SELECT name FROM accounts WHERE is_admin AND status = 'active' AND id <> $1 ORDER BY lower(name) LIMIT 3",
+          [id],
+        )
+      : []
+    const notGiven = lost && {
+      brains: lost.brains,
+      isAdmin: lost.isAdmin,
+      canCreateBrains: lost.canCreateBrains,
+      ask: admins.map((a) => String(a.name)),
+    }
+    return { id, email, isAdmin: left.isAdmin, brains, notGiven, session: s.secret, letters }
   })
-  await sendAll(db, clock, outbox, out.letters)
+  // Whoever comes in does not wait for the mails to the curators, nor learns whether they went.
+  void afterwards(() => sendAll(db, clock, outbox, out.letters))
   return {
     session: out.session,
     account: { id: out.id, name, email: out.email, isAdmin: out.isAdmin },
     brains: out.brains,
+    notGiven: out.notGiven,
   }
 }

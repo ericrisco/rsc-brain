@@ -11,7 +11,7 @@ import { addMember } from './brains.ts'
 import { type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
 import { lockSentInvitations, withdrawSent } from './invitations.ts'
-import { allCuratorsOf, curatorsOf, notify, tellCurators } from './notices.ts'
+import { allCuratorsOf, notify, tellCurators } from './notices.ts'
 
 export type Member = {
   accountId: string
@@ -65,9 +65,19 @@ export async function listMembers(ctx: Ctx, slug: string) {
 
 // Who manages the members of this brain: its curators, and the administration (which does not need to
 // be a member to manage who is in it; reading it does need that).
-async function manager(ctx: Ctx, db: Db, slug: string): Promise<{ brainId: string; asCurator: boolean }> {
+// `lock`: takes the brain, so the changes to its members go one after another; without it, only the refusal, before
+// anything else is taken.
+async function manager(
+  ctx: Ctx,
+  db: Db,
+  slug: string,
+  lock = true,
+): Promise<{ brainId: string; asCurator: boolean }> {
   inWeb(ctx, 'Changing who is in a brain')
-  const b = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1 FOR UPDATE', [slug])
+  const b = await db.one<{ id: string }>(
+    `SELECT id FROM brains WHERE slug = $1${lock ? ' FOR UPDATE' : ''}`,
+    [slug],
+  )
   if (!b) throw brainNotFound()
   const role = await memberRole(db, b.id, ctx.who.accountId)
   const admin = ctx.who.isAdmin && ctx.who.kind === 'person'
@@ -121,20 +131,27 @@ async function accountOf(db: Db, ref: unknown) {
 }
 
 // `adding`: the add form (POST): someone already in the brain is refused, so adding never changes a role
-// (yours included); roles change through the role route (PUT).
+// (yours included); roles change through the role route (PUT). `was`: the role whoever asks saw; if it is another by now,
+// or they are out, nothing is done, so a page left open never undoes someone else's change nor adds anyone back.
 export async function setMember(
   ctx: Ctx,
   slug: string,
-  input: { account: unknown; role: unknown },
+  input: { account: unknown; role: unknown; was?: unknown },
   adding = false,
 ) {
   if (!ROLES.includes(input.role as Role)) {
     throw invalid('"role" is curator, contributor or reader.', 'Choose one of the three.')
   }
+  if (input.was !== undefined && !ROLES.includes(input.was as Role)) {
+    throw invalid('"was" is curator, contributor or reader.', 'Send the role you saw, or leave it out.')
+  }
   const role = input.role as Role
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    if (role !== 'curator') await lockSentInvitations(db, input.account)
+    if (role !== 'curator') {
+      await manager(c, db, slug, false)
+      await lockSentInvitations(db, input.account)
+    }
     const { brainId, asCurator } = await manager(c, db, slug)
     const a = await accountOf(db, input.account)
     if (a.kind === 'service' && role === 'curator') {
@@ -149,6 +166,15 @@ export async function setMember(
         'already_member',
         `${a.name} is already a ${before.role} of "${slug}" — change their role in the list.`,
         `Change the role with PUT /v1/brains/${slug}/members/${a.id}.`,
+      )
+    }
+    if (input.was !== undefined && input.was !== before?.role) {
+      throw conflict(
+        'role_changed',
+        before
+          ? `The role of ${a.name} in "${slug}" changed meanwhile: now ${before.role}.`
+          : `${a.name} is no longer in "${slug}".`,
+        'Look at the list again, then decide.',
       )
     }
     if (before?.role === 'curator' && role !== 'curator') await lastCuratorCheck(db, brainId, a.id, slug)
@@ -166,10 +192,7 @@ export async function setMember(
       `${before?.role ?? 'none'} -> ${role}${asCurator ? '' : ', by the administration'}`,
     )
     const letters: Letter[] = []
-    const withdrawn =
-      before?.role === 'curator' && role !== 'curator'
-        ? await withdrawSent(c, a.id, { id: brainId, slug })
-        : 0
+    const withdrawn = before?.role === 'curator' && role !== 'curator' ? await withdrawSent(c, a.id) : 0
     const self = a.id === ctx.who.accountId
     // The administration making itself a member is told as its joining, below.
     const joins = self && !asCurator && !before
@@ -193,11 +216,25 @@ export async function setMember(
         })),
       )
     }
+    // Nor does it raise itself in silence, short of curator either.
+    if (self && before?.role === 'reader' && role === 'contributor' && byAdministration(ctx)) {
+      letters.push(
+        ...(await tellCurators(db, ctx.clock, {
+          brainId,
+          before: curators,
+          by: ctx.who.accountId,
+          everyone: true,
+          subject: `The administration has more rights in "${slug}"`,
+          text: `The administration (${ctx.who.name}) made itself contributor of "${slug}".`,
+        })),
+      )
+    }
     // The administration adding a service account to a brain is told to its curators.
     if (a.kind === 'service' && !asCurator && !before) {
       letters.push(
-        ...(await notify(db, ctx.clock, await curatorsOf(db, brainId), {
+        ...(await notify(db, ctx.clock, await allCuratorsOf(db, brainId), {
           kind: 'service.added',
+          evenAway: true,
           brainId,
           subject: `A service account joined "${slug}"`,
           text: `The administration (${ctx.who.name}) added the service account "${a.name}" to "${slug}" as ${role}.`,
@@ -227,13 +264,14 @@ export async function setMember(
 export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
   const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    await lockSentInvitations(db, accountId)
     const self = accountId === ctx.who.accountId
+    if (self) inWeb(ctx, 'Leaving a brain')
+    else await manager(c, db, slug, false)
+    await lockSentInvitations(db, accountId)
     let brainId: string
     let asCurator = true
     if (self) {
       // Anyone can leave a brain.
-      inWeb(ctx, 'Leaving a brain')
       const b = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1 FOR UPDATE', [slug])
       if (!b) throw brainNotFound()
       brainId = b.id
@@ -256,7 +294,7 @@ export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
     )
     if (before.role !== 'curator') return { withdrawn: 0, letters: [] }
     return {
-      withdrawn: await withdrawSent(c, accountId, { id: brainId, slug }),
+      withdrawn: await withdrawSent(c, accountId),
       letters: await tellCurators(db, ctx.clock, {
         brainId,
         before: curators,

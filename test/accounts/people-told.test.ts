@@ -228,6 +228,310 @@ describe('the curators are told', { skip: skipPg }, () => {
     })
   })
 
+  describe('an invitation gives what whoever sent it could still give', () => {
+    const link = async (by: Who, email: string, o: Record<string, unknown>) => {
+      const r = await w.callWeb(by.web, 'POST', '/v1/invitations', { emails: [email], ...o })
+      assert.equal(r.status, 201, r.text)
+      return String((r.body.invitations as Array<{ link: string }>)[0]?.link).split('token=')[1] as string
+    }
+    const accept = (token: string, name = 'Nou') =>
+      w.raw('POST', '/v1/invitations/accept', {
+        headers: { 'x-requested-with': 'rsc-brain-web', origin: 'http://localhost' },
+        body: { token, name, password: 'a long enough password' },
+      })
+    const look = (token: string) => w.raw('POST', '/v1/invitations/look', { body: { token } })
+    const rights = (of: Who, isAdmin: boolean) =>
+      w.callWeb(eric.web, 'PATCH', `/v1/admin/accounts/${of.id}`, { isAdmin })
+    // As one that was being made while its sender lost it: the withdrawal did not see it.
+    const reopen = (email: string, o: { admin?: boolean; grants?: unknown } = {}) =>
+      w.db.query(
+        `UPDATE invitations SET revoked_at = NULL, is_admin = is_admin OR $2, grants = coalesce($3::jsonb, grants) WHERE email = $1`,
+        [email, o.admin === true, o.grants ? JSON.stringify(o.grants) : null],
+      )
+    const grantsOf = async (email: string) =>
+      (await w.db.one<{ grants: unknown }>('SELECT grants FROM invitations WHERE email = $1', [email]))
+        ?.grants
+    before(async () => {
+      await w.db.query('UPDATE installation SET curators_invite = true')
+    })
+
+    it('losing administrator rights withdraws what only an administrator could send, and keeps the rest', async () => {
+      const max = await person('Max')
+      await rights(max, true)
+      const slug = await brain(max)
+      const other = await brain(await person('Ana'))
+      const whole = await link(max, 'whole@example.com', { isAdmin: true })
+      const part = await link(max, 'part@example.com', {
+        isAdmin: true,
+        canCreateBrains: true,
+        brains: [
+          { slug, role: 'reader' },
+          { slug: other, role: 'curator' },
+        ],
+      })
+      const r = await rights(max, false)
+      assert.equal((r.body.account as { invitationsWithdrawn: number }).invitationsWithdrawn, 2, r.text)
+      assert.equal((await accept(whole)).status, 400)
+      const seen = (await look(part)).body.invitation as { brains: Array<{ slug: string }>; isAdmin: boolean }
+      assert.deepEqual([seen.brains.map((b) => b.slug), seen.isAdmin], [[slug], false])
+      const row = await w.db.one(
+        "SELECT is_admin, can_create_brains FROM invitations WHERE email = 'part@example.com'",
+      )
+      assert.deepEqual([row?.is_admin, row?.can_create_brains], [false, false])
+    })
+    it('accepted, it gives only that, and says what it did not give and whom to ask', async () => {
+      const max = await person('Max')
+      await rights(max, true)
+      const [mine, other] = [await brain(max), await brain(await person('Ana'))]
+      const token = await link(max, 'less@example.com', {
+        isAdmin: true,
+        brains: [
+          { slug: mine, role: 'curator' },
+          { slug: other, role: 'curator' },
+        ],
+      })
+      const grants = await grantsOf('less@example.com')
+      await rights(max, false)
+      await reopen('less@example.com', { admin: true, grants })
+      const r = await accept(token)
+      assert.equal(r.status, 201, r.text)
+      assert.deepEqual(
+        (r.body.brains as Array<{ slug: string }>).map((b) => b.slug),
+        [mine],
+      )
+      assert.deepEqual(r.body.notGiven, {
+        brains: [other],
+        isAdmin: true,
+        canCreateBrains: false,
+        ask: ['Eric'],
+      })
+      const a = await w.db.one("SELECT id, is_admin FROM accounts WHERE email = 'less@example.com'")
+      assert.equal(a?.is_admin, false)
+      assert.equal((await w.db.query('SELECT 1 FROM memberships WHERE account_id = $1', [a?.id])).length, 1)
+      const line = await w.db.one(
+        "SELECT detail FROM audit WHERE action = 'invitation.accept' AND target = 'less@example.com'",
+      )
+      assert.match(String(line?.detail), /not given: administrator, curator of/)
+    })
+    it('all it gives still stands: nothing is said to be missing', async () => {
+      const slug = await brain(await person('Ana'))
+      const r = await accept(
+        await link(eric, 'all@example.com', { isAdmin: true, brains: [{ slug, role: 'curator' }] }),
+      )
+      assert.equal(r.body.notGiven, null)
+      assert.equal((r.body.account as { isAdmin: boolean }).isAdmin, true)
+      await w.db.query("UPDATE accounts SET is_admin = false WHERE email = 'all@example.com'")
+    })
+    it('a curator lowered to contributor gives nothing more there; with nothing left the link is not valid', async () => {
+      const [ana, vera] = [await person('Ana'), await person('Vera')]
+      const slug = await brain(ana, vera)
+      const token = await link(vera, 'none@example.com', { brains: [{ slug, role: 'reader' }] })
+      const grants = await grantsOf('none@example.com')
+      await put(ana, slug, vera, 'contributor')
+      await reopen('none@example.com', { grants })
+      assert.equal((await look(token)).status, 400)
+      const r = await accept(token)
+      assert.deepEqual([r.status, r.body.error?.code], [400, 'invitation_invalid'])
+      assert.equal(await w.db.one("SELECT 1 FROM accounts WHERE email = 'none@example.com'"), undefined)
+    })
+    it('accepted while its sender is being deactivated: it waits, and is refused', async () => {
+      const max = await person('Max')
+      await rights(max, true)
+      const token = await link(max, 'flight@example.com', { isAdmin: true })
+      let coming: Promise<{ status: number }> | undefined
+      await w.db.tx(async (db) => {
+        await db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [max.id])
+        coming = accept(token)
+        const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
+        assert.equal(early, 'waits')
+      })
+      assert.equal((await coming)?.status, 400)
+    })
+    it('accepted while its sender is losing the brain: it waits, and is refused', async () => {
+      const [ana, vera] = [await person('Ana'), await person('Vera')]
+      const slug = await brain(ana, vera)
+      const token = await link(vera, 'losing@example.com', { brains: [{ slug, role: 'reader' }] })
+      let coming: Promise<{ status: number }> | undefined
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM brains WHERE slug = $1 FOR UPDATE', [slug])
+        await db.query('DELETE FROM memberships WHERE account_id = $1', [vera.id])
+        coming = accept(token)
+        const early = await Promise.race([coming, new Promise((r) => setTimeout(() => r('waits'), 900))])
+        assert.equal(early, 'waits')
+      })
+      assert.equal((await coming)?.status, 400)
+    })
+    it('one a service took over keeps what the administrator before gave, while they are one', async () => {
+      for (const still of [true, false]) {
+        const max = await person('Max')
+        await rights(max, true)
+        const other = await brain(await person('Ana'))
+        const email = `taken-${still}@example.com`
+        await link(max, email, { isAdmin: true, brains: [{ slug: other, role: 'curator' }] })
+        const bot = await w.service('Inviter', { canInvite: true })
+        const host = `host-${still}`
+        await w.call(bot.key, 'POST', '/v1/brains', { slug: host, firstCurator: max.id })
+        await w.setUpMail()
+        const r = await w.call(bot.key, 'POST', `/v1/brains/${host}/invitations`, {
+          people: [{ email, role: 'reader' }],
+        })
+        assert.ok(r.status < 300, r.text)
+        const token = String(/token=(\S+)/.exec((await w.mailTo(email)).text)?.[1])
+        if (!still) await rights(max, false)
+        const done = await accept(token)
+        assert.equal(done.status, 201, done.text)
+        assert.deepEqual(
+          (done.body.brains as Array<{ slug: string }>).map((b) => b.slug).sort(),
+          still ? [host, other].sort() : [host],
+        )
+        assert.equal((done.body.account as { isAdmin: boolean }).isAdmin, still)
+        await w.db.query('UPDATE accounts SET is_admin = false WHERE email = $1', [email])
+      }
+    })
+    it('accepting does not wait for the mail to the curators', async () => {
+      await w.setUpMail()
+      const ana = await person('Ana')
+      const slug = await brain(ana)
+      const token = await link(eric, 'quick@example.com', { brains: [{ slug, role: 'curator' }] })
+      let go = () => {}
+      const held = new Promise<void>((r) => {
+        go = r
+      })
+      w.beforeMail = () => held
+      const first = await Promise.race([
+        accept(token),
+        new Promise((r) => setTimeout(() => r('waits'), 4000)),
+      ])
+      w.beforeMail = undefined
+      go()
+      assert.notEqual(first, 'waits')
+      const to = String((await w.db.one('SELECT email FROM accounts WHERE id = $1', [ana.id]))?.email)
+      assert.match((await w.mailTo(to, /curators/)).text, /joined ".*" as curator, invited by Eric/)
+    })
+  })
+
+  describe('a change decided on what is no longer so', () => {
+    it('the role the screen saw is not the one there is: refused, and nothing changes', async () => {
+      const [ana, bo] = [await person('Ana'), await person('Bo')]
+      const slug = await brain(ana)
+      await w.member(slug, bo.id, 'contributor')
+      const at = `/v1/brains/${slug}/members/${bo.id}`
+      const late = await w.callWeb(eric.web, 'PUT', at, { role: 'curator', was: 'reader' })
+      assert.deepEqual([late.status, late.body.error?.code], [409, 'role_changed'])
+      assert.equal(
+        late.body.error?.message,
+        `The role of Bo in "${slug}" changed meanwhile: now contributor.`,
+      )
+      assert.equal((await w.callWeb(eric.web, 'PUT', at, { role: 'reader', was: 'contributor' })).status, 200)
+      await out(ana, slug, bo)
+      const back = await w.callWeb(eric.web, 'PUT', at, { role: 'contributor', was: 'reader' })
+      assert.deepEqual([back.status, back.body.error?.code], [409, 'role_changed'])
+      assert.equal(back.body.error?.message, `Bo is no longer in "${slug}".`)
+      const there = await w.db.one(
+        'SELECT 1 FROM memberships m JOIN brains b ON b.id = m.brain_id WHERE b.slug = $1 AND m.account_id = $2',
+        [slug, bo.id],
+      )
+      assert.equal(there, undefined)
+      assert.equal((await w.callWeb(eric.web, 'PUT', at, { role: 'reader', was: 'boss' })).status, 400)
+    })
+  })
+
+  describe('what the screen promises, and who was away', () => {
+    it('an administrator raising themselves to contributor is told; lowering themselves is not', async () => {
+      const ana = await person('Ana')
+      const slug = await brain(ana)
+      await w.callWeb(eric.web, 'POST', `/v1/admin/brains/${slug}/join`)
+      await put(eric, slug, eric, 'contributor')
+      await put(eric, slug, eric, 'reader')
+      assert.deepEqual((await told(ana, slug)).slice(1), [
+        `The administration (Eric) made itself contributor of "${slug}".`,
+      ])
+    })
+    it('a service account added, and an administrator who joined to purge, reach whoever was away', async () => {
+      const [ana, vera] = [await person('Ana'), await person('Vera')]
+      const slug = await brain(ana, vera)
+      const e = await w.call(ana.key, 'POST', `/v1/brains/${slug}/entries`, {
+        type: 'learning',
+        title: 'To purge',
+        content: 'Something that should not be here.',
+      })
+      await off(vera)
+      await w.callWeb(eric.web, 'POST', '/v1/admin/services', {
+        name: 'One',
+        brains: [{ slug, role: 'reader' }],
+      })
+      const two = await w.service('Two')
+      await w.callWeb(eric.web, 'POST', `/v1/brains/${slug}/members`, { account: two.id, role: 'reader' })
+      const entry = String((e.body.receipt as { entryId: string }).entryId)
+      const purge = await w.callWeb(eric.web, 'POST', `/v1/entries/${entry}/purge`, { reason: 'Private' })
+      assert.equal(purge.status, 200, purge.text)
+      for (const c of [ana, vera])
+        assert.deepEqual(
+          (await told(c, slug)).filter((t) => !/activated/.test(t)),
+          [
+            `The administration (Eric) added the service account "One" to "${slug}" as reader.`,
+            `The administration (Eric) added the service account "Two" to "${slug}" as reader.`,
+            `Eric (administration) joined "${slug}" as a reader.`,
+          ],
+        )
+    })
+    it('the notice of a deactivation names only the brains its reader curates', async () => {
+      const [ana, vera] = [await person('Ana'), await person('Vera')]
+      const [shared, hers] = [await brain(ana, vera), await brain(vera)]
+      await off(vera)
+      const all = await w.db.query('SELECT text FROM notices WHERE account_id = $1', [ana.id])
+      assert.deepEqual(
+        all.map((r) => r.text),
+        [`The administration (Eric) deactivated Vera, curator of ${shared}.`],
+      )
+      assert.ok(!all.some((r) => String(r.text).includes(hers)))
+    })
+    it('marking some notices as read leaves the others, and never someone else’s', async () => {
+      const [ana, vera, bo] = [await person('Ana'), await person('Vera'), await person('Bo')]
+      const slug = await brain(ana, vera)
+      await add(eric, slug, bo, 'curator')
+      await put(eric, slug, bo, 'reader')
+      const list = async (of: Who) =>
+        (await w.callWeb(of.web, 'GET', '/v1/me/notices')).body.notices as Array<{
+          id: string
+          read: boolean
+        }>
+      const [mine, theirs] = [await list(ana), await list(vera)]
+      const r = await w.callWeb(ana.web, 'POST', '/v1/me/notices/read', { ids: [mine[0]?.id, theirs[0]?.id] })
+      assert.deepEqual([r.status, r.body.read], [200, 1])
+      // What is unread comes first, so it is never out of reach behind what was read.
+      assert.deepEqual(
+        (await list(ana)).map((n) => [n.id, n.read]),
+        [
+          [mine[1]?.id, false],
+          [mine[0]?.id, true],
+        ],
+      )
+      assert.ok((await list(vera)).every((n) => !n.read))
+      assert.equal((await w.callWeb(ana.web, 'POST', '/v1/me/notices/read', { ids: ['x'] })).status, 400)
+      assert.equal((await w.callWeb(ana.web, 'POST', '/v1/me/notices/read')).body.read, 1)
+    })
+    it('who may not change the members does not take the turns of the invitations either', async () => {
+      const [ana, vera, zoe] = [await person('Ana'), await person('Vera'), await person('Zoe')]
+      const slug = await brain(ana, vera)
+      await w.callWeb(vera.web, 'POST', '/v1/invitations', {
+        emails: ['turn@example.com'],
+        brains: [{ slug, role: 'reader' }],
+      })
+      await w.db.tx(async (db) => {
+        await db.query(
+          "SELECT pg_advisory_xact_lock(hashtext('rsc-brain invitation ' || 'turn@example.com'))",
+        )
+        for (const go of [put(zoe, slug, vera, 'reader'), out(zoe, slug, vera)]) {
+          const r = (await Promise.race([go, new Promise((r) => setTimeout(() => r('waits'), 900))])) as {
+            status: number
+          }
+          assert.equal(r.status, 404)
+        }
+      })
+    })
+  })
+
   describe('what is listed', () => {
     it('the authors of imported text are nobody to manage', async () => {
       await w.db.query(

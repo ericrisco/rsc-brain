@@ -2,6 +2,7 @@
 // administration added a service account to a brain they curate, the administration joined it or changed who
 // curates it, and a token of theirs ends within a week.
 import type { Clock } from '../core/clock.ts'
+import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { type Letter, type MailKind, mailConfigured, type Outbox, send } from '../mail/mail.ts'
 import type { Ctx } from './context.ts'
@@ -102,7 +103,7 @@ export async function tellCurators(
 }
 
 // What the web shows a person: tokens ending within a week (with the way to make another), then the
-// latest notices.
+// latest notices, those not read yet before the others.
 export async function myNotices(ctx: Ctx) {
   const now = ctx.clock()
   const soon = new Date(now.getTime() + EXPIRY_NOTICE_DAYS * 86_400_000)
@@ -114,7 +115,7 @@ export async function myNotices(ctx: Ctx) {
   )
   const rows = await ctx.db.query(
     `SELECT n.id, n.at, n.kind, n.text, n.read_at, b.slug FROM notices n LEFT JOIN brains b ON b.id = n.brain_id
-      WHERE n.account_id = $1 ORDER BY n.at DESC, n.id DESC LIMIT 50`,
+      WHERE n.account_id = $1 ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
     [ctx.who.accountId],
   )
   return {
@@ -137,10 +138,24 @@ export async function myNotices(ctx: Ctx) {
   }
 }
 
-export async function markNoticesRead(ctx: Ctx): Promise<number> {
+// `ids`: only these of theirs (what a screen showed); without it, all.
+export async function markNoticesRead(ctx: Ctx, ids?: unknown): Promise<number> {
+  if (
+    ids !== undefined &&
+    !(
+      Array.isArray(ids) &&
+      ids.length <= 50 &&
+      ids.every((x) => typeof x === 'string' && /^\d{1,18}$/.test(x))
+    )
+  )
+    throw invalid(
+      '"ids" is a list of at most 50 notice ids.',
+      'Send the ids of GET /v1/me/notices, or none for all.',
+    )
   const r = await ctx.db.query(
-    'UPDATE notices SET read_at = $2 WHERE account_id = $1 AND read_at IS NULL RETURNING id',
-    [ctx.who.accountId, ctx.clock()],
+    `UPDATE notices SET read_at = $2
+      WHERE account_id = $1 AND read_at IS NULL AND ($3::bigint[] IS NULL OR id = ANY($3)) RETURNING id`,
+    [ctx.who.accountId, ctx.clock(), ids ?? null],
   )
   return r.length
 }

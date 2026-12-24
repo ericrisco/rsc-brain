@@ -304,10 +304,11 @@ describe('the people manager', { skip: skipPg }, () => {
       assert.equal((await w.callWeb(String(web.eric), 'DELETE', '/v1/admin/apps/app_zoe')).status, 200)
       assert.ok(!(await live('credentials', token)) && !(await live('oauth_grants', 'app_zoe')))
       const lines = await w.db.query(
-        "SELECT action FROM audit WHERE actor_id = $1 AND target IN ($2, 'app_zoe') ORDER BY id",
+        "SELECT action, detail FROM audit WHERE actor_id = $1 AND target IN ($2, 'app_zoe') ORDER BY id",
         [id('eric'), token],
       )
       assert.deepEqual(lines.map((l) => l.action).sort(), ['connection.revoke', 'key.revoke'])
+      for (const l of lines) assert.equal(l.detail, `of Zoe (${id('zoe')}), by the administration`)
     })
   })
 

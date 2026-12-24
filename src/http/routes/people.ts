@@ -86,7 +86,7 @@ export const peopleRoutes: Route[] = [
     )
     return {
       status: 201,
-      body: { account: s.account, brains: s.brains },
+      body: { account: s.account, brains: s.brains, notGiven: s.notGiven },
       headers: { 'set-cookie': cookie(s.session, r.conn) },
     }
   }),
@@ -117,6 +117,7 @@ export const peopleRoutes: Route[] = [
       member: await setMember(ctxOf(r), r.params.slug as string, {
         account: r.params.account,
         role: obj(r.body).role,
+        was: obj(r.body).was,
       }),
     },
   })),
@@ -161,7 +162,9 @@ export const peopleRoutes: Route[] = [
     return { body: { revoked: r.params.id } }
   }),
   route('GET /v1/me/notices', async (r) => ({ body: await myNotices(ctxOf(r)) })),
-  route('POST /v1/me/notices/read', async (r) => ({ body: { read: await markNoticesRead(ctxOf(r)) } })),
+  route('POST /v1/me/notices/read', async (r) => ({
+    body: { read: await markNoticesRead(ctxOf(r), obj(r.body ?? {}).ids) },
+  })),
 
   // The administration.
   route('GET /v1/admin/accounts', async (r) => ({ body: { accounts: await listAccounts(ctxOf(r)) } })),

@@ -1383,6 +1383,14 @@ const HAND: Record<string, Op> = {
         obj({ slug: s('Slug.'), name: s('Name.'), role: s('reader, contributor or curator.') }),
         'The brains you joined, with your role in each.',
       ),
+      notGiven: nul(
+        obj({
+          brains: list(s('The name of a brain you did not join.')),
+          isAdmin: b('Administering the installation was not given.'),
+          canCreateBrains: b('Creating brains was not given.'),
+          ask: list(s('The name of an administrator to ask.')),
+        }),
+      ),
     }),
   },
   'GET /v1/health': {
@@ -3375,7 +3383,13 @@ const HAND: Record<string, Op> = {
   },
   'PUT /v1/brains/{slug}/members/{account}': {
     summary: 'Change the role of a member. A brain always keeps a curator (last_curator).',
-    body: obj({ role: s('reader, contributor or curator.') }),
+    body: obj(
+      {
+        role: s('reader, contributor or curator.'),
+        was: s('The role you saw them with. If it is another by now, or they are out: 409 role_changed.'),
+      },
+      ['was'],
+    ),
     reply: obj({ member: MEMBER_SET }),
   },
   'DELETE /v1/brains/{slug}/members/{account}': {
@@ -3426,6 +3440,7 @@ const HAND: Record<string, Op> = {
     reply: obj({
       account: obj({
         id: s('Account id.'),
+        invitationsWithdrawn: WITHDRAWN,
         isAdmin: b('An administrator.'),
         canCreateBrains: b('May create brains.'),
         canInvite: b('May name a first curator by email.'),
