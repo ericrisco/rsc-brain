@@ -12,7 +12,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { type Brain, type Ctx, inBrain } from '../context.ts'
 import { type Counts, HEALTH_KINDS, type HealthKind, TODO_NOTE, type Todo, todoOf } from './health-todo.ts'
 import { shareWords, titleWords } from './model.ts'
-import { settingsOf } from './pages.ts'
+import { settingsOf, type WikiSettings } from './pages.ts'
 import { hasPermission } from './writers.ts'
 
 type Ref = { address: string; title: string }
@@ -160,13 +160,62 @@ const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason,
 const marks = (kind: HealthKind, on: string) =>
   `LEFT JOIN wiki_health_ok m ON m.brain_id = $1 AND m.kind = '${kind}' AND ${on}`
 
+// The old pages the journal has written about since they changed, with how many entries and the last one: the same as
+// WRITTEN_ABOUT_SINCE, read the other way round. An address is a run of its own letters between others, so the runs of
+// each entry are looked up among the pages, once, instead of every page in every entry. The texts are cut here: a regular
+// expression in the database takes a thousandth of a second an entry, and a brain has thousands.
+type Said = { id: string; n: number; last: string }
+const ENTRIES_AT_ONCE = 1000
+async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said[]> {
+  const out = new Map<string, Said & { us: number }>()
+  let after = ''
+  for (;;) {
+    // Moments in millionths of a second, as the database keeps them.
+    const entries = await db.query(
+      `SELECT e.id, e.topic, e.content, e.created_at::text AS at, (extract(epoch FROM e.created_at) * 1000000)::bigint AS us
+         FROM entries e
+        WHERE e.brain_id = $1 AND e.state = 'active' AND e.id > $3
+          AND e.created_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
+        ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
+      [brainId, cutoff, after],
+    )
+    const named = new Map<string, Row[]>()
+    for (const e of entries)
+      for (const word of new Set([e.topic, ...String(e.content).split(/[^a-z0-9/-]+/)] as string[])) {
+        const list = named.get(word)
+        if (list) list.push(e)
+        else if (word) named.set(word, [e])
+      }
+    const pages = named.size
+      ? await db.query(
+          `SELECT p.id, p.address, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS us FROM pages p
+            WHERE p.brain_id = $1 AND ${LIVE} AND p.updated_at < $2 AND p.address = ANY($3)`,
+          [brainId, cutoff, [...named.keys()]],
+        )
+      : []
+    for (const p of pages)
+      for (const e of named.get(String(p.address)) ?? []) {
+        const us = Number(e.us)
+        if (us <= Number(p.us)) continue
+        const x = out.get(String(p.id)) ?? { id: String(p.id), n: 0, last: '', us: 0 }
+        out.set(x.id, { ...x, n: x.n + 1, ...(us > x.us ? { us, last: String(e.at) } : {}) })
+      }
+    if (entries.length < ENTRIES_AT_ONCE) return [...out.values()]
+    after = String(entries.at(-1)?.id)
+  }
+}
+
 // Each kind of problem as a query: its rows, marked or not, with the page (address, title), the rest it is about (other,
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
+// What the checks go by in this brain, read once for all of them.
+type Facts = { longChars: number; said: Said[] }
+async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings): Promise<Facts> {
+  const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
+  return { longChars: s.longChars, said: await writtenAbout(ctx.db, brainId, cutoff) }
+}
+
 type Found = { sql: string; with?: string; params: unknown[]; order: string }
-const found: Record<
-  Exclude<HealthKind, 'similarTitles'>,
-  (o: { longChars: number; cutoff: Date }) => Found
-> = {
+const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> = {
   broken: () => ({
     sql: `SELECT p.id, p.address, p.title, l.to_address AS other, NULL AS other_title, 0 AS n, ${locked('p')} AS waits, ${MARK}
             FROM page_links l JOIN pages p ON p.id = l.from_page
@@ -197,23 +246,13 @@ const found: Record<
     params: [],
     order: 'address',
   }),
-  // Untouched for `staleDays`, and the journal has written about it since: WRITTEN_ABOUT_SINCE, read the other way
-  // round. An address is a run of its own letters between others, so the runs of each entry are looked up among the
-  // pages, once, instead of every page in every entry. A mark holds until the journal says something more.
-  stale: ({ cutoff }) => ({
-    with: `old AS MATERIALIZED (SELECT id, address, title, updated_at, protected FROM pages p
-                                 WHERE brain_id = $1 AND ${LIVE} AND updated_at < $2),
-           said AS MATERIALIZED (
-             SELECT e.id, e.created_at, w.word FROM entries e CROSS JOIN LATERAL (
-                      SELECT e.topic AS word UNION SELECT regexp_split_to_table(e.content, '[^a-z0-9/-]+')) w
-              WHERE e.brain_id = $1 AND e.state = 'active' AND w.word <> ''
-                AND e.created_at > (SELECT min(updated_at) FROM old)),
-           since AS (SELECT p.id, count(*)::int AS n, max(s.created_at) AS last
-                       FROM old p JOIN said s ON s.word = p.address AND s.created_at > p.updated_at GROUP BY p.id)`,
+  // Untouched for `staleDays`, and the journal has written about it since. A mark holds until it says something more.
+  stale: ({ said }) => ({
+    with: 'since AS (SELECT * FROM unnest($2::text[], $3::int[], $4::timestamptz[]) s(id, n, last))',
     sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${locked('p')} AS waits, p.updated_at, ${MARK}
-            FROM since s JOIN old p ON p.id = s.id
+            FROM since s JOIN pages p ON p.id = s.id
             ${marks('stale', 'm.page_id = p.id AND m.marked_at >= s.last')}`,
-    params: [cutoff],
+    params: [said.map((x) => x.id), said.map((x) => x.n), said.map((x) => x.last)],
     order: 'address',
   }),
   unavailableSources: () => ({
@@ -291,10 +330,10 @@ export async function casesOf(
   o: { marked: boolean; pages?: string[] },
 ): Promise<Case[]> {
   const s = await settingsOf(ctx.db, brainId)
-  const at = { longChars: s.longChars, cutoff: cutoffOf(ctx, s.staleDays) }
   let rows: Row[]
   if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, o.pages)
   else {
+    const at = kind === 'stale' ? await factsFor(ctx, brainId, s) : { longChars: s.longChars, said: [] }
     const q: Found =
       kind === 'similarTitles'
         ? { sql: SIMILAR_MARKED, params: [], order: 'address, other' }
@@ -316,7 +355,7 @@ export async function casesOf(
 type Slice = { rows: Row[]; count: number; waiting: number }
 type Want = { limit: number; offset: number }
 
-type Looking = { longChars: number; cutoff: Date; person: boolean }
+type Looking = Facts & { person: boolean }
 
 // The problems of one kind: the rows wanted, how many there are and how many of those wait for a person. `person`: who
 // asks may change the wiki; what waits then goes last, after what can be fixed now.
@@ -362,7 +401,7 @@ async function look(
 async function marked(
   db: Db,
   brainId: string,
-  o: { longChars: number; cutoff: Date },
+  o: Facts,
   want: Want,
 ): Promise<{ count: number; items: Mark[] }> {
   const has = new Set(
@@ -422,21 +461,19 @@ export async function wikiHealth(ctx: Ctx, slug: string, ask: HealthAsk = {}): P
 // How many problems of each kind there are, and nothing else (the overview of the brain).
 export async function healthCounts(ctx: Ctx, brainId: string): Promise<Counts> {
   const s = await settingsOf(ctx.db, brainId)
-  const o = { longChars: s.longChars, cutoff: cutoffOf(ctx, s.staleDays), person: false }
+  const o = { ...(await factsFor(ctx, brainId, s)), person: false }
   const counts = none()
   for (const k of HEALTH_KINDS)
     counts[k] = (await problems(ctx.db, brainId, k, o, { limit: 0, offset: 0 })).count
   return counts
 }
 
-const cutoffOf = (ctx: Ctx, staleDays: number) => new Date(ctx.clock().getTime() - staleDays * 86_400_000)
-
 async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Promise<Health> {
   const db = ctx.db
   const s = await settingsOf(db, brain.id)
   // Who may change the wiki is told what to do about it. A reader is told nothing they were not told before.
   const person = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
-  const o = { longChars: s.longChars, cutoff: cutoffOf(ctx, s.staleDays), person }
+  const o = { ...(await factsFor(ctx, brain.id, s)), person }
   const want = (kind: HealthKind | 'marked'): Want =>
     ask.kind !== undefined && ask.kind !== kind
       ? { limit: 0, offset: 0 }

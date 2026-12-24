@@ -1,0 +1,98 @@
+// Spec rsc-brain-health-for-agents, C5: with the 77,786 pages of a country's laws — long bodies, titles almost the same,
+// links that lead nowhere, a journal that goes on about them — the health answers in under 2 seconds and in one answer.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { MAX_REPLY_CHARS } from '../../src/http/bounds.ts'
+import { skipPg } from '../helpers/pg.ts'
+import { type World, world } from '../helpers/world.ts'
+
+type Json = Record<string, unknown>
+const PAGES = 77_786
+const LIMIT_MS = 2000
+
+describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
+  let w: World
+  let key: string
+  const path = '/v1/brains/laws/wiki/health'
+
+  before(async () => {
+    w = await world()
+    const eric = await w.person('Eric')
+    key = eric.key
+    await w.call(key, 'POST', '/v1/brains', { slug: 'laws', purpose: 'Laws.' })
+    // The words a search looks in are worked out for each page as it is written, which takes minutes here and has nothing
+    // to do with the health.
+    for (const r of await w.db.query(
+      "SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_name IN ('pages', 'entries') AND is_generated = 'ALWAYS'",
+    ))
+      await w.db.query(`ALTER TABLE ${r.t} ALTER COLUMN ${r.c} DROP EXPRESSION`)
+    // A law every 40 pages and its articles, each linked to its law; one in 40 of the articles hangs from nothing.
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, body, created_at, updated_at)
+       SELECT 'l'||i, b.id, CASE WHEN i % 40 = 0 THEN 'l'||i ELSE 'l'||(i / 40 * 40)||'/art-'||(i % 40) END, 'topic',
+              'Article '||(i % 40)||'. Modificació de la Llei '||(i / 40)||'/2013, del 9 de maig, sobre els requisits organitzatius de les entitats del sistema financer',
+              CASE WHEN i % 350 = 0 THEN repeat('El text de la llei. ', 1100) ELSE 'El text de la llei.' END,
+              $1::timestamptz - interval '200 days', $1::timestamptz - interval '200 days'
+         FROM brains b CROSS JOIN generate_series(40, $2::int + 39) i WHERE b.slug = 'laws'`,
+      [w.clock(), PAGES],
+    )
+    await w.db.query(`INSERT INTO page_addresses (brain_id, address, page_id, created_at)
+      SELECT brain_id, address, id, created_at FROM pages`)
+    await w.db.query(`INSERT INTO page_links (brain_id, from_page, kind, to_page)
+      SELECT brain_id, id, 'part-of', 'l'||(substr(id, 2)::int / 40 * 40) FROM pages
+       WHERE substr(id, 2)::int % 40 NOT IN (0, 7)`)
+    await w.db.query(`INSERT INTO page_links (brain_id, from_page, kind, to_address)
+      SELECT brain_id, id, 'mentions', 'nowhere/'||id FROM pages WHERE substr(id, 2)::int % 500 = 0`)
+    const s = (
+      await w.call(key, 'POST', '/v1/brains/laws/entries', { type: 'note', title: 'n', content: 'x' })
+    ).body.receipt as { entryId: string }
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash, state,
+                            created_at, updated_at)
+       SELECT 'ent_'||lpad(i::text, 12, '0'), e.brain_id, e.session_id, 'note', 'Note '||i,
+              repeat('Sobre l’article i la seva reforma. ', 40)||' Vegeu l'||(i * 40)||'/art-3.', e.author_id, e.credential_id,
+              'h'||i, 'active', e.created_at, e.created_at
+         FROM entries e CROSS JOIN generate_series(1, 1500) i WHERE e.id = $1`,
+      [s.entryId],
+    )
+    await w.db.query('ANALYZE')
+  })
+  after(async () => w?.close())
+
+  const timed = async (p: string) => {
+    // The best of three: the machine of the tests runs other things too.
+    let best = Number.POSITIVE_INFINITY
+    let r = await w.call(key, 'GET', p)
+    for (let i = 0; i < 3; i += 1) {
+      const from = performance.now()
+      r = await w.call(key, 'GET', p)
+      best = Math.min(best, performance.now() - from)
+    }
+    assert.equal(r.status, 200, r.text.slice(0, 300))
+    return { ms: best, body: r.body as Json, chars: r.text.length }
+  }
+
+  it('answers an agent, the web and whoever asks for everything, in time and in one answer', async (t) => {
+    for (const q of ['?limit=20', '?limit=10', '', '?kind=orphans&offset=1000&limit=50']) {
+      const r = await timed(path + q)
+      t.diagnostic(`${q || 'no limit'}: ${Math.round(r.ms)} ms, ${r.chars} characters`)
+      const c = r.body.counts as Record<string, number>
+      assert.ok(r.chars <= MAX_REPLY_CHARS, `${q}: ${r.chars}`)
+      assert.equal(r.body.cut, undefined)
+      assert.ok(
+        c.orphans && c.orphans > 1500 && c.long && c.long > 200 && c.broken && c.broken > 100,
+        JSON.stringify(c),
+      )
+      assert.ok(c.stale && c.stale > 1400 && c.similarTitles && c.similarTitles >= 200, JSON.stringify(c))
+      assert.ok(r.ms < LIMIT_MS, `${q}: ${r.ms} ms`)
+    }
+  })
+
+  it('and the overview and the start of a session, which look at it too', async (t) => {
+    for (const p of ['/v1/brains/laws/overview', '/v1/brains/laws/context']) {
+      const r = await timed(p)
+      t.diagnostic(`${p}: ${Math.round(r.ms)} ms`)
+      assert.ok(r.ms < 2 * LIMIT_MS, `${p}: ${r.ms} ms`)
+    }
+  })
+})
