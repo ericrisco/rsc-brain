@@ -55,12 +55,13 @@ export function AmountControl({
       return
     }
     // Said twice (Enter, and then leaving the box): what was explained stays explained.
-    if (asked === slid && slid === n) return
+    if (asked === slid && slid === n && !wrong) return
     const next = Math.min(max, Math.max(min, Math.round(asked)))
     setFixed(next !== asked)
     setTyped(String(next))
     setSlid(next)
-    if (next !== n) onSet(next)
+    // The address may hold another number than the one drawn (`wrong`): it takes this one.
+    if (next !== n || wrong) onSet(next)
   }
   const name = byGroups ? g.amountGroups : g.amountPages
   return (

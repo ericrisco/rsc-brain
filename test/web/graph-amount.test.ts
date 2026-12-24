@@ -41,8 +41,20 @@ describe('the number asked for', () => {
     assert.deepEqual(amountOf('3', { total: 2352, usual: 60 }), { n: 10, min: 10, max: 1000, wrong: true })
     assert.deepEqual(amountOf('500', { total: 282, usual: 282 }), { n: 282, min: 10, max: 282, wrong: true })
   })
+  it('any number gives the nearest there is, and it is said', () => {
+    for (const [raw, n] of [
+      ['-5', 10],
+      ['0', 10],
+      ['12.5', 13],
+      ['99.2', 99],
+      ['1000.4', 1000],
+      ['9999999999', 1000],
+      ['9'.repeat(400), 1000],
+    ] as const)
+      assert.deepEqual(amountOf(raw, { total: 2352, usual: 60 }), { n, min: 10, max: 1000, wrong: true }, raw)
+  })
   it('what is no number counts as none, and is said', () => {
-    for (const raw of ['many', '1e2', '-20', '12.5']) {
+    for (const raw of ['many', '1e2', '12,5', '-', ' ']) {
       const a = amountOf(raw, { total: 2352, usual: 60 })
       assert.equal(a.n, 60, raw)
       assert.equal(a.wrong, true, raw)

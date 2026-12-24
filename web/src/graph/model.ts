@@ -78,14 +78,14 @@ export const AMOUNT = { min: 10, max: 1000 } as const
 
 export type Amount = { n: number; min: number; max: number; wrong: boolean }
 
-// How many nodes to draw: what the address asks for (`raw`), brought into the range (`wrong` says it was not in it), or
-// else the usual number. `total`: how many there are. Fewer than the least: all of them.
+// How many nodes to draw: the nearest there is to the number the address asks for (`raw`; `wrong` says it was another),
+// or, when it asks for none, the usual number. `total`: how many there are. Fewer than the least: all of them.
 export function amountOf(raw: string, o: { total: number; usual: number }): Amount {
   const max = Math.min(AMOUNT.max, o.total)
   const min = Math.min(AMOUNT.min, o.total)
   const inside = (n: number) => Math.min(max, Math.max(min, n))
-  const asked = /^\d{1,9}$/.test(raw) ? Number(raw) : null
-  const n = inside(asked ?? o.usual)
+  const asked = /^[+-]?\d+(\.\d+)?$/.test(raw.trim()) ? Number(raw) : null
+  const n = inside(Math.round(asked ?? o.usual))
   return { n, min, max, wrong: raw !== '' && n !== asked }
 }
 
