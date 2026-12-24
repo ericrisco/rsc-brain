@@ -70,24 +70,29 @@ export function lumpyData(): GraphData {
 // The law of a country (spec rsc-brain-graph-3d, C3): 2 352 laws, each with its articles, and each citing one or two
 // earlier ones. Drawn by groups, of which only a part is sent.
 export const LAWS = 2352
-export function lawsData(): GraphData {
+// `guides`: with one guide in each of the largest laws and four in laws of five pages, so with only the guides the largest
+// are others.
+export function lawsData(laws = LAWS, guides = false): GraphData {
   const at = new Date(Date.UTC(2026, 9, 1)).toISOString()
   const pages: DataPage[] = []
   const links: DataLink[] = []
-  for (let i = 0; i < LAWS; i++) {
+  for (let i = 0; i < laws; i++) {
     const law = `law-${i + 1}`
-    const page = (address: string, title: string) =>
+    const arts = 1 + ((i * 37) % 11)
+    const some = !guides ? 0 : arts === 11 ? 1 : arts === 4 ? 4 : 0
+    const page = (address: string, title: string, type = 'topic') =>
       pages.push({
         address,
         title,
-        type: 'topic',
+        type,
         status: 'current',
         tags: [],
         summary: title,
         updatedAt: at,
       })
     page(law, `Law ${i + 1} on matter ${1 + (i % 40)}`)
-    for (let k = 1; k <= 1 + ((i * 37) % 11); k++) page(`${law}/art-${k}`, `Article ${k} of law ${i + 1}`)
+    for (let k = 1; k <= arts; k++)
+      page(`${law}/art-${k}`, `Article ${k} of law ${i + 1}`, k <= some ? 'guide' : 'topic')
     if (i > 0) links.push({ from: law, to: `law-${1 + Math.floor(i / 4)}`, kind: 'related' })
     if (i % 5 === 4) links.push({ from: `${law}/art-1`, to: `law-${i - 3}`, kind: 'mentions' })
   }

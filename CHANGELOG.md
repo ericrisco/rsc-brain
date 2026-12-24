@@ -15,6 +15,7 @@ forward.
 - All of it stands still for those who ask their system for less motion, and works with the keyboard.
 - **Security:** a link for a new password that an administrator makes for someone else ends when that administrator is
   demoted or deactivated. Before, it went on working for its hour.
+- **Security:** a sign-in that was checking the old password while a new one was being saved no longer opens a session.
 - No migration.
 
 ## v0.14.6

@@ -440,6 +440,22 @@ test.describe('C3: how many nodes are drawn, in a wiki of 2 352 groups', () => {
     await drawn(page, 1000)
   })
 
+  test('with a filter, the largest are those with most pages that match it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 'few-laws' })
+    await page.goto(`${GRAPH}?type=guide&n=10`)
+    await settled(page)
+    await drawn(page, 10)
+    // Four guides in a law of five pages, against one in a law of twelve.
+    for (const x of (await items(page)).filter((i) => i.shown)) {
+      const law = Number(/^g:law-(\d+)$/.exec(x.key)?.[1])
+      expect(1 + (((law - 1) * 37) % 11), `${x.key} has four guides`).toBe(4)
+    }
+  })
+
   test('a group opens with its own number, and a small wiki draws all it has, or the most linked', async ({
     page,
     context,
@@ -925,9 +941,11 @@ for (const depth of ['3d', 'flat'])
       await upToDate(page)
       const whole = await canvasOf(page).screenshot()
       // As the browser leaves it when it gives the canvas back: blank, and it says so.
-      if (by === 'worker')
-        await page.workers()[0]?.evaluate(() => (self as unknown as { lose(): void }).lose())
-      else
+      if (by === 'worker') {
+        const [worker] = page.workers()
+        if (!worker) throw new Error('no worker paints the graph')
+        await worker.evaluate(() => (self as unknown as { lose(): void }).lose())
+      } else
         await canvasOf(page).evaluate((c) => {
           ;(c as HTMLCanvasElement).getContext('2d')?.reset()
           c.dispatchEvent(new Event('contextrestored'))

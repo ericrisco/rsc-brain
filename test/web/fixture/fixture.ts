@@ -462,7 +462,7 @@ const WIKI = generate({ pages: 300, seed: 48291 })
 const BIG = generate({ pages: 2000, seed: 48291 })
 // The seeded wikis of the graph (plan §4: the same data the real server is seeded with), made when first used.
 // The seeded wikis: 300 or 5 000 pages, or a lumpy one (pages at every level beside the groups).
-type Seeded = 300 | 5000 | 'lumpy' | 'small' | 'loose' | 'laws'
+type Seeded = 300 | 5000 | 'lumpy' | 'small' | 'loose' | 'laws' | 'few-laws'
 const SEEDED = new Map<Seeded, G.GraphData>()
 function seededWiki(pages: Seeded): G.GraphData {
   let d = SEEDED.get(pages)
@@ -474,9 +474,11 @@ function seededWiki(pages: Seeded): G.GraphData {
           ? G.smallData()
           : pages === 'laws'
             ? G.lawsData()
-            : pages === 'loose'
-              ? G.merge(G.seededData(WIKI), G.looseData(12))
-              : G.seededData(pages === 300 ? WIKI : generate({ pages, seed: 48291 }))
+            : pages === 'few-laws'
+              ? G.lawsData(300, true)
+              : pages === 'loose'
+                ? G.merge(G.seededData(WIKI), G.looseData(12))
+                : G.seededData(pages === 300 ? WIKI : generate({ pages, seed: 48291 }))
     SEEDED.set(pages, d)
   }
   return d
@@ -4005,7 +4007,8 @@ export async function startFixture(
           b.seeded === 'lumpy' ||
           b.seeded === 'small' ||
           b.seeded === 'loose' ||
-          b.seeded === 'laws'
+          b.seeded === 'laws' ||
+          b.seeded === 'few-laws'
         )
           s.seeded = b.seeded
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
