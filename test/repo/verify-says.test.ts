@@ -7,7 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it } from 'node:test'
 
-function verify(o: { note?: string; database?: boolean } = {}): { status: number | null; last: string[] } {
+function verify(o: { note?: string; database?: boolean; install?: boolean } = {}): {
+  status: number | null
+  last: string[]
+} {
   const dir = mkdtempSync(join(tmpdir(), 'rscb-verify-'))
   try {
     for (const d of ['scripts', 'test/deploy', 'test-results', 'bin'])
@@ -37,6 +40,7 @@ function verify(o: { note?: string; database?: boolean } = {}): { status: number
         ...env,
         PATH: `${join(dir, 'bin')}:/usr/bin:/bin`,
         RSC_BRAIN_PG_URL: 'postgres://nobody@127.0.0.1:1/none',
+        RSC_BRAIN_INSTALL_TESTS: o.install === false ? '' : '1',
       },
     })
     return { status: r.status, last: r.stdout.trim().split('\n').slice(-3) }
@@ -63,4 +67,10 @@ it('says so too when the database does not answer', () => {
   const r = verify({ database: false })
   assert.equal(r.status, 0)
   assert.match(r.last.at(-1) as string, /NOT RUN: the end-to-end tests/)
+})
+
+it('says so too when the installation in containers was not asked for', () => {
+  const r = verify({ install: false })
+  assert.equal(r.status, 0)
+  assert.match(r.last.at(-1) as string, /NOT RUN: the installation in real containers/)
 })

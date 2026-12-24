@@ -19,6 +19,7 @@ npx --no-install tsc --noEmit -p tsconfig.browser.json
 echo "▸ build (server and web)"; npm run --silent build >/dev/null
 if [ -n "${RSC_BRAIN_PG_URL:-}" ]; then echo "▸ test (with PostgreSQL)"; else echo "▸ test (no PostgreSQL: those tests are skipped)"; fi
 if [ -z "${RSC_BRAIN_PG_URL:-}" ]; then not_run+=("the tests that need PostgreSQL: there is none here"); fi
+if [ "${RSC_BRAIN_INSTALL_TESTS:-}" != 1 ]; then not_run+=("the installation in real containers (npm run test:install)"); fi
 node --test --test-reporter=dot 'test/**/*.test.ts'
 if [ -n "${CI:-}" ]; then
   echo "▸ audit";   npm audit --omit=dev --audit-level=high

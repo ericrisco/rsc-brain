@@ -215,7 +215,14 @@ test('CA1, standard route: from the invitation email to a connected Claude Code,
     [844, 390],
     [667, 375],
     [320, 640],
+    [320, 761],
     [390, 844],
+    // A large phone on its side, and a short window of a desktop.
+    [932, 370],
+    [932, 430],
+    [1024, 460],
+    [1280, 400],
+    [932, 561],
     [1440, 900],
   ] as const) {
     await long.consent.setViewportSize({ width, height })
