@@ -1,4 +1,4 @@
-// The look of the web (spec web redesign): a tinted frame in an L (the rail and the top bar), the work on a
+// The look of the web (spec web redesign): a tinted rail and white top bar, the work on a
 // white sheet; one sans face and the monospaced one for what is code; sentence case; colour on data, states
 // and the one main action. Each check here failed against v0.7.1 and passes now (the verification keeps both
 // runs). Measured in the light mode, the browser asking for light, at 1440×900 unless said.
@@ -19,7 +19,7 @@ async function open(page: Page, path: string, ready: (p: Page) => ReturnType<Pag
 
 test.describe('the frame and the sheet (CA2, CA34)', () => {
   for (const row of SIGNED_IN)
-    test(`${row.name}: rail and top bar on one tinted ground; the sheet white, 1px, 16px corners, 8px in`, async ({
+    test(`${row.name}: tinted rail, white toolbar and edge-to-edge workspace`, async ({
       page,
       context,
       baseURL,
@@ -27,21 +27,21 @@ test.describe('the frame and the sheet (CA2, CA34)', () => {
       await scenario(context, baseURL as string, 'signed-in')
       await open(page, row.path, row.ready)
       const f = await frame(page)
-      expect(f.rail?.bg).toBe(LIGHT.ground)
-      expect(f.top?.bg).toBe(LIGHT.ground)
+      expect(f.rail?.bg).toBe(LIGHT.rail)
+      expect(f.top?.bg).toBe(LIGHT.surface)
       expect(f.top?.height).toBe(48)
-      // No rule between the rail and the top bar, nor under the top bar; no shadow on either.
-      expect(f.rail?.borderRight).toBe('0px')
-      expect(f.top?.borderBottom).toBe('0px')
+      // Separate the navigation and toolbar from the work without shadows.
+      expect(f.rail?.borderRight).toBe('1px')
+      expect(f.top?.borderBottom).toBe('1px')
       expect(f.top?.borderLeft).toBe('0px')
       expect(f.rail?.shadow).toBe('none')
       expect(f.sheet?.bg).toBe(LIGHT.surface)
-      expect(f.sheet?.border).toEqual(['1px', '1px', '1px', '1px'])
-      expect(f.sheet?.borderColor).toBe(LIGHT.border)
-      expect(f.sheet?.radius).toBe('16px')
+      expect(f.sheet?.border).toEqual(['0px', '0px', '0px', '0px'])
+      expect(f.rail?.edgeColor).toBe(LIGHT.border)
+      expect(f.sheet?.radius).toBe('0px')
       expect(f.sheet?.shadow).toBe('none')
-      expect(Math.round(f.sheet?.right ?? -1)).toBe(8)
-      expect(Math.round(f.sheet?.bottom ?? -1)).toBe(8)
+      expect(Math.round(f.sheet?.right ?? -1)).toBe(0)
+      expect(Math.round(f.sheet?.bottom ?? -1)).toBe(0)
       // The sheet butts against the rail and the top bar.
       expect(Math.round(f.sheet?.top ?? -1)).toBe(48)
       expect(Math.round(f.sheet?.left ?? -1)).toBe(Math.round(f.rail?.width ?? 0))
@@ -159,7 +159,7 @@ test.describe('type, case and colour on every screen (CA3, CA6, CA9, Annex C 14)
 
 test.describe('no numbered panels, one main action, a neutral rail (CA11, CA12, CA13, Annex C 10)', () => {
   for (const row of SIGNED_IN)
-    test(`${row.name}: no panel number, coloured corner or family; at most one main action, near black`, async ({
+    test(`${row.name}: no panel number, coloured corner or family; at most one main action, deep green`, async ({
       page,
       context,
       baseURL,
@@ -180,13 +180,14 @@ test.describe('no numbered panels, one main action, a neutral rail (CA11, CA12, 
           .map((b) => getComputedStyle(b).backgroundColor),
       )
       expect(primaries.length).toBeLessThanOrEqual(1)
-      for (const bg of primaries) expect(bg).toBe(LIGHT.text)
-      // An icon never sits in a tinted square.
+      for (const bg of primaries) expect(bg).toBe(LIGHT.primary)
+      // Only an active navigation row or primary action may carry a tinted background.
       const tinted = await page.evaluate(
         () =>
           [...document.querySelectorAll('svg.icon')]
             .map((s) => s.parentElement as Element)
             .filter((p) => {
+              if (p.matches('.rail-item[aria-current],.button.primary')) return false
               const c = getComputedStyle(p).backgroundColor
               const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(c)
               if (!m || m[4] === '0') return false
@@ -197,7 +198,7 @@ test.describe('no numbered panels, one main action, a neutral rail (CA11, CA12, 
       expect(tinted).toBe(0)
     })
 
-  test('the current section is the grey pill with aria-current; no accent bar, no accent icon', async ({
+  test('the current section is the selected pill with aria-current; no accent bar, no accent icon', async ({
     page,
     context,
     baseURL,
@@ -210,7 +211,7 @@ test.describe('no numbered panels, one main action, a neutral rail (CA11, CA12, 
       bar: getComputedStyle(el, '::before').content,
       icon: getComputedStyle(el.querySelector('svg') as Element).color,
     }))
-    expect(s.bg).toBe(LIGHT.active)
+    expect(s.bg).toBe(LIGHT.selected)
     expect(s.bar).toBe('none')
     expect(s.icon).not.toBe(LIGHT.accent)
   })
@@ -274,16 +275,16 @@ test.describe('the values (CA33)', () => {
     expect(v.text).toBe(LIGHT.text)
     expect(v.size).toBe('16px')
     expect(v.muted).toBe(LIGHT.muted)
-    expect(v.small).toBe('14px')
-    expect(v.h1).toEqual(['24px', '600'])
-    expect(v.h2).toEqual(['18px', '600', 'none'])
-    expect(v.fig).toEqual(['32px', '600', LIGHT.text, 'tabular-nums'])
-    expect(v.card).toEqual([LIGHT.border, '8px'])
+    expect(v.small).toBe('12px')
+    expect(v.h1).toEqual(['30px', '600'])
+    expect(v.h2).toEqual(['16px', '600', 'none'])
+    expect(v.fig).toEqual(['28px', '400', LIGHT.text, 'tabular-nums'])
+    expect(v.card).toEqual([LIGHT.border, '12px'])
     expect(v.pad).toBe('24px')
     expect(v.gap).toBe('24px')
   })
 
-  test('proposals: tabs underlined 2px, rows on a rule, controls 36px with 6px corners', async ({
+  test('proposals: tabs underlined 2px, rows on a rule, toolbar search 32px with 8px corners', async ({
     page,
     context,
     baseURL,
@@ -293,7 +294,7 @@ test.describe('the values (CA33)', () => {
     const v = await page.evaluate(() => {
       const cur = document.querySelector('main nav.tabs a[aria-current]') as Element
       const row = document.querySelector('main ul.list > li') as Element
-      const btn = document.querySelector('.rail .searchbox, main .button, main select') as Element
+      const btn = document.querySelector('main .button, main select, .topbar-search') as Element
       return {
         tab: [getComputedStyle(cur).borderBottomWidth, getComputedStyle(cur).borderBottomColor],
         rule: getComputedStyle(row).borderBottomColor,
@@ -301,10 +302,10 @@ test.describe('the values (CA33)', () => {
         btn: [btn.getBoundingClientRect().height, getComputedStyle(btn).borderTopLeftRadius],
       }
     })
-    expect(v.tab).toEqual(['2px', LIGHT.text])
+    expect(v.tab).toEqual(['2px', LIGHT.accent])
     expect(v.rule).toBe(LIGHT.rule)
     expect(v.rowH).toBeGreaterThanOrEqual(48)
-    expect(v.btn).toEqual([36, '6px'])
+    expect(v.btn).toEqual([32, '8px'])
   })
 
   test('the four pills: their pale ground and their ink, with a sign and a word', async ({
@@ -373,8 +374,8 @@ test.describe('the values (CA33)', () => {
         surface: getComputedStyle(document.querySelector('main#main') as Element).backgroundColor,
       }
     })
-    expect(v.btnH).toBe(36)
-    expect(v.field[1]).toBe('6px')
+    expect(v.btnH).toBe(40)
+    expect(v.field[1]).toBe('8px')
     expect(v.surface).toBe(LIGHT.surface)
     // A field is recognised by its edge: it reads at 3:1 on the sheet (WCAG 1.4.11; spec P13).
     expect(contrast(v.fieldBorder, LIGHT.surface)).toBeGreaterThanOrEqual(3)

@@ -35,6 +35,7 @@ export function whereOf(path: string, brain: BrainNav | null): Crumb[] {
     const base = `/b/${encodeURIComponent(brain.slug)}`
     return [{ label: brain.name, href: base }, ...sectionOf(path, base)]
   }
+  if (path === '/review') return [{ label: T.desk.title }]
   if (path === '/') return [{ label: s.allBrains }]
   if (path === '/people') return [{ label: s.people }]
   if (path.startsWith('/admin')) return [{ label: s.admin }]

@@ -72,7 +72,11 @@ test('CA10: the picker changes the mode without a reload; it stays; System follo
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   await pick(page, 'High contrast')
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('contrast')
+  await expect(page.locator('html')).toHaveAttribute('data-dark-contrast', '')
   await pick(page, 'System')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'contrast')
+  await expect(page.locator('html')).not.toHaveAttribute('data-dark-contrast', '')
+  await pick(page, 'High contrast')
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
@@ -146,7 +150,7 @@ for (const [name, path, ready] of [
     expect(shapes[2]).toEqual(shapes[0])
   })
 
-test('CA10c: dark — the sheet a step lighter than the frame, no blue tint, the main button light', async ({
+test('CA10c: dark — the sheet a step darker than the rail, no blue tint, the main button light', async ({
   page,
   context,
   baseURL,
@@ -165,9 +169,9 @@ test('CA10c: dark — the sheet a step lighter than the frame, no blue tint, the
       .map((el) => getComputedStyle(el).backgroundColor)
       .filter((c) => c !== 'rgba(0, 0, 0, 0)'),
   }))
-  expect(v.frame).toBe(DARK.ground)
-  expect(v.sheet).toBe(DARK.surface)
-  expect(luminance(v.sheet)).toBeGreaterThan(luminance(v.frame))
+  expect(v.frame).toBe(DARK.surface)
+  expect(v.sheet).toBe(DARK.ground)
+  expect(luminance(v.sheet)).toBeLessThan(luminance(v.frame))
   expect(v.sheetShadow).toBe('none')
   // A neutral dark: blue never more than a hair above red on a ground darker than mid grey.
   for (const g of new Set(v.grounds)) {

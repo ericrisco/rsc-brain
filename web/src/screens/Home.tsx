@@ -10,6 +10,7 @@ import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { ago, homeTotals } from '../lib/brains.ts'
+import { brainTone, waiting as countPending, matches, pins, toggleStar } from '../lib/directory.ts'
 import { firstPersonAlone } from '../lib/people.ts'
 import { formatNumber } from '../locale.ts'
 import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
@@ -189,13 +190,20 @@ function Card({ b }: { b: BrainRow }) {
   return (
     <li class={b.status === 'archived' ? 'card archived' : 'card'}>
       <div class="card-head">
-        <a class="name" href={`/b/${encodeURIComponent(b.slug)}`}>
-          {b.name}
-        </a>
-        <span class="tag">{T.invite.role[b.role] ?? b.role}</span>
+        <span aria-hidden="true" class="brain-mark" data-brain-tone={brainTone(b.slug)}>
+          {b.name.slice(0, 2).toUpperCase()}
+        </span>
+        <div class="brain-identity">
+          <a class="name" href={`/b/${encodeURIComponent(b.slug)}`}>
+            {b.name}
+          </a>
+          <p class="purpose">{b.purpose || <span class="muted">{T.brain.noPurpose}</span>}</p>
+        </div>
+      </div>
+      <div class="directory-role">
+        <span>{T.invite.role[b.role] ?? b.role}</span>
         {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
       </div>
-      <p class="purpose">{b.purpose || <span class="muted">{T.brain.noPurpose}</span>}</p>
       <p class="meta card-size">{T.home.size(b.stats.pages, b.stats.entries)}</p>
       {/* «Nothing to review» only when nothing is, in either queue. */}
       <p class={waiting && b.role === 'curator' ? 'review' : 'meta'} hidden={!waiting && changes > 0}>
@@ -217,7 +225,26 @@ function Card({ b }: { b: BrainRow }) {
           </a>
         </p>
       ) : null}
-      <p class="meta">{when ? T.home.lastActivity(when) : T.home.noActivity}</p>
+      <p class="meta last-active">{when ? T.home.lastActivity(when) : T.home.noActivity}</p>
+      <button
+        type="button"
+        class="star-brain"
+        aria-label={`${T.desk.star}: ${b.name}`}
+        aria-pressed={pins.value.stars.includes(b.slug)}
+        onClick={() => toggleStar(b.slug)}
+      >
+        <svg
+          aria-hidden="true"
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width="1.8"
+          fill="none"
+        >
+          <path d="M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" />
+        </svg>
+      </button>
     </li>
   )
 }
@@ -226,11 +253,12 @@ function Card({ b }: { b: BrainRow }) {
 function Totals({ brains }: { brains: BrainRow[] }) {
   const h = T.home
   const t = homeTotals(brains)
+  const allWaiting = brains.reduce((n, b) => n + countPending(b), 0)
   const items: Array<readonly [string, number, (string | undefined)?]> = [
     [h.totalBrains, t.brains],
     [h.totalPages, t.pages],
     [h.totalEntries, t.entries],
-    [h.totalToReview, t.review.count, t.review.count ? t.review.href : undefined],
+    [h.totalToReview, allWaiting, allWaiting ? '/review' : undefined],
   ]
   return (
     <section aria-label={h.totals} class="home-tiles card pad">
@@ -256,6 +284,100 @@ function Totals({ brains }: { brains: BrainRow[] }) {
   )
 }
 
+function Directory({ brains }: { brains: BrainRow[] }) {
+  const w = T.desk
+  const [term, search] = useState(''),
+    [role, choose] = useState(''),
+    [sort, order] = useState('order'),
+    [tab, select] = useState('all')
+  const list = brains.filter(
+    (b) => (!role || role === b.role) && matches([b.name, b.slug, b.purpose].join(' '), term),
+  )
+  const groups = {
+    all: list,
+    pending: list.filter(countPending),
+    stars: list.filter((b) => pins.value.stars.includes(b.slug)),
+    archived: list.filter((b) => b.status === 'archived'),
+  }
+  const rows = groups[tab as keyof typeof groups]
+  if (sort === 'pending') rows.sort((a, b) => countPending(b) - countPending(a))
+  if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name))
+  if (sort === 'activity')
+    rows.sort((a, b) => (b.stats.lastActivityAt ?? '').localeCompare(a.stats.lastActivityAt ?? ''))
+  return (
+    <section class="directory" aria-label={T.home.title}>
+      <div class="directory-tools">
+        <input
+          class="input"
+          type="search"
+          aria-label={w.find}
+          placeholder={w.find}
+          value={term}
+          onInput={(e) => search(e.currentTarget.value)}
+        />
+        <select
+          class="input"
+          value={role}
+          aria-label={w.role}
+          onChange={(e) => choose(e.currentTarget.value)}
+        >
+          <option value="">{w.role}</option>
+          {[...new Set(brains.map((b) => b.role))].map((r) => (
+            <option key={r} value={r}>
+              {T.invite.role[r] ?? r}
+            </option>
+          ))}
+        </select>
+        <select class="input" aria-label={w.sort} value={sort} onChange={(e) => order(e.currentTarget.value)}>
+          {(['order', 'name', 'activity', 'pending'] as const).map((k) => (
+            <option value={k} key={k}>
+              {w[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div class="desk-tabs">
+        {(['all', 'pending', 'stars', 'archived'] as const).map((k) => (
+          <button type="button" aria-pressed={tab === k} key={k} onClick={() => select(k)}>
+            {w[k]} · {groups[k].length}
+          </button>
+        ))}
+      </div>
+      {rows.length ? (
+        <>
+          <div class="directory-columns" aria-hidden="true">
+            <span>{w.name}</span>
+            <span>{T.home.role}</span>
+            <span>{T.home.totalPages}</span>
+            <span>{w.pending}</span>
+            <span>{w.activity}</span>
+            <span />
+          </div>
+          <ul class="cards">
+            {rows.map((b) => (
+              <Card key={b.slug} b={b} />
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p role="status">
+          {w.none}{' '}
+          <button
+            class="linkish"
+            type="button"
+            onClick={() => {
+              search('')
+              choose('')
+              select('all')
+            }}
+          >
+            {w.reset}
+          </button>
+        </p>
+      )}
+    </section>
+  )
+}
 export function Home() {
   const r = brainsResource()
   const who = me().data.value
@@ -325,14 +447,11 @@ export function Home() {
       {state === 'ready' && data ? (
         <>
           {who?.account.isAdmin ? <InvitePanel /> : null}
-          <Totals brains={data.brains} />
-          <section aria-label={T.home.title}>
-            <ul class="cards">
-              {data.brains.map((b, _k) => (
-                <Card key={b.slug} b={b} />
-              ))}
-            </ul>
-          </section>
+          <details class="directory-totals">
+            <summary>{T.home.totalsTitle}</summary>
+            <Totals brains={data.brains} />
+          </details>
+          <Directory brains={data.brains} />
         </>
       ) : null}
     </>

@@ -80,6 +80,9 @@ function BrainPage({ slug }: { slug?: string }) {
 
 // Each screen of a brain is drawn again from scratch when its brain or page changes (its state belongs
 // to the one it shows).
+function QueueIndex() {
+  return null
+}
 function MapPage({ slug }: { slug?: string }) {
   return <WikiMap key={slug} slug={slug ?? ''} />
 }
@@ -228,6 +231,7 @@ function SignedIn() {
       ) : (
         <Router>
           <Route path="/" component={Home} />
+          <Route path="/review" component={QueueIndex} />
           <Route path="/b/:slug" component={BrainPage} />
           <Route path="/b/:slug/proposals" component={InboxPage} />
           <Route path="/b/:slug/proposals/:id" component={ProposalPage} />

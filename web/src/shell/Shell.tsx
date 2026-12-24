@@ -2,13 +2,15 @@
 // screen on a white sheet in all the width they leave. On a phone the frame goes: the rail is a bar across the
 // top, the sections of a brain fold into a menu, and the sheet is the screen.
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import { visit } from '../lib/directory.ts'
 import { isCanvasRoute } from '../lib/nav.ts'
 import { arrived } from '../lib/place.ts'
 import { rail } from '../lib/rail.ts'
 import { tabsMore, tabsStart } from '../lib/tabs.ts'
 import { brainsResource } from '../screens/Home.tsx'
+import { ReviewDesk } from '../screens/ReviewDesk.tsx'
 import type { Me } from '../session.ts'
 import { T } from '../text.ts'
 import { Dialog } from '../ui/Dialog.tsx'
@@ -56,8 +58,33 @@ export function Shell({
   // list is a page like any other.
   const canvas = isCanvasRoute(path) && query.view !== 'list'
   useFreshBrains()
+  const desk =
+    path === '/review' || (query.desk === '1' && /^\/b\/[^/]+\/(proposals|review-later)\/[^/]+$/.test(path))
+  useEffect(() => visit(me.account.id, brain?.slug), [me.account.id, brain?.slug])
   useEffect(() => setMenu(false), [path])
   useEffect(() => arrived(path), [path, query])
+  // Keep the shell, scroll container, focus and routed components intact. Only the
+  // newly shown work surface settles in; query filters must not replay it on typing.
+  const previousView = useRef(`${path}|${desk}`)
+  const viewMotion = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    const view = `${path}|${desk}`
+    if (view === previousView.current) return
+    previousView.current = view
+    viewMotion.current?.cancel()
+    const page = document.querySelector<HTMLElement>('#main .page')
+    if (
+      !page ||
+      typeof page.animate !== 'function' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    viewMotion.current = page.animate([{ opacity: 0.55 }, { opacity: 1 }], {
+      duration: 360,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+    })
+    return () => viewMotion.current?.cancel()
+  }, [path, desk])
   // On a phone the tabs slide sideways: the current one is brought into view when a row appears, and a tab row
   // with more to the right says so (data-more) until it is scrolled to its end.
   useEffect(() => {
@@ -127,7 +154,12 @@ export function Shell({
     return () => mo.disconnect()
   }, [path])
   return (
-    <div class="frame" data-rail={rail.value} data-mode={canvas ? 'canvas' : undefined}>
+    <div
+      class="frame"
+      data-rail={rail.value}
+      data-mode={canvas ? 'canvas' : undefined}
+      data-layout-view={desk ? 'desk' : path === '/' ? 'directory' : undefined}
+    >
       <a class="skip" href="#main">
         {T.skip}
       </a>
@@ -137,7 +169,17 @@ export function Shell({
         <OfflineStrip />
         <MaintenanceStrip />
         <main id="main" class="content" tabIndex={-1}>
-          <div class="page">{children}</div>
+          {desk ? (
+            <div class="workspace">
+              <ReviewDesk />
+              <div class="page desk-page">
+                {path === '/review' ? <h2 class="section-title">{T.desk.prompt}</h2> : null}
+                {children}
+              </div>
+            </div>
+          ) : (
+            <div class="page">{children}</div>
+          )}
         </main>
       </div>
       <Dialog

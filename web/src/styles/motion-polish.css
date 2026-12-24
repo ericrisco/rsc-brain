@@ -1,0 +1,247 @@
+/* Motion is feedback, never a wait: the selected review settles in place,
+   controls answer the user's hand, and the list remains easy to scan. */
+:root {
+  --motion-settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ui: 300ms;
+  --motion-structure: 420ms;
+}
+
+/* The taller Cape rail can overflow even in a normal-height window. Scroll only
+   its navigation, keeping the account and help reachable. The extra right-hand
+   room keeps folded-rail tooltips outside the scroll clip. */
+@media (min-width: 768px) {
+  .frame .rail-head,
+  .frame .rail-tools,
+  .frame .rail-foot {
+    flex: none;
+  }
+  .frame .rail .rail-nav {
+    --nav-out: 300px;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0 calc(-1 * var(--nav-out)) 0 -14px;
+    padding-right: var(--nav-out);
+    padding-left: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+  .frame .rail .rail-nav > * {
+    pointer-events: auto;
+  }
+  .frame .rail .rail-nav::-webkit-scrollbar {
+    display: none;
+  }
+  /* Persistent destinations and account controls form their own zone. */
+  .frame .rail-foot {
+    margin-top: 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+  }
+  /* The wider Cape padding leaves less room around folded icons. Keep the
+     existing tooltip entirely outside the rail, with a continuous hover bridge. */
+  .frame[data-rail="folded"]
+    .rail:not([data-tips="off"])
+    .rail-item:not([aria-expanded="true"]):hover
+    > .rail-label,
+  .frame[data-rail="folded"]
+    .rail:not([data-tips="off"])
+    .rail-item:not([aria-expanded="true"]):focus-visible
+    > .rail-label {
+    left: calc(100% + 18px);
+  }
+  .frame[data-rail="folded"] .rail .rail-item:hover > .rail-label::before {
+    width: 20px;
+  }
+}
+
+/* The full row remains a link; the hover is an inset rounded surface rather
+   than an opaque square behind the text and table rules. */
+.directory .cards > li {
+  isolation: isolate;
+  border-radius: 0;
+}
+.directory .cards > li::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px -10px;
+  border-radius: 12px;
+  background: var(--raised);
+  opacity: 0;
+  transform: scaleX(0.99);
+  transform-origin: left center;
+  pointer-events: none;
+  transition:
+    opacity 180ms var(--motion-settle),
+    transform 180ms var(--motion-settle);
+}
+.directory .cards > li:hover {
+  background: transparent;
+  border-bottom-color: var(--border);
+}
+.directory .cards > li:hover::before,
+.directory .cards > li:focus-within::before {
+  opacity: 1;
+  transform: scaleX(1);
+  transition-duration: var(--motion-ui);
+}
+.directory .cards > li:focus-within {
+  outline: none;
+}
+.directory .cards > li:focus-within::before {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Continuity across the navigation, queue and selection controls. */
+.frame,
+.frame .rail {
+  transition-duration: var(--motion-structure);
+  transition-timing-function: var(--motion-settle);
+}
+.frame .rail-item,
+.queue-rows a,
+.desk-tabs button,
+.page .button,
+.star-brain,
+.topbar-search {
+  transition-property: background-color, color, border-color, box-shadow;
+  transition-duration: var(--motion-ui);
+  transition-timing-function: var(--motion-settle);
+}
+.star-brain svg {
+  transform-origin: center;
+  transition:
+    transform var(--motion-ui) var(--motion-settle),
+    fill var(--motion-ui) var(--motion-settle),
+    color var(--motion-ui) var(--motion-settle);
+}
+.star-brain:active svg {
+  transform: scale(0.82);
+}
+.queue-rows a {
+  transition-property: background-color, color, box-shadow;
+}
+
+/* Overlays arrive from their anchor without delaying the underlying task. */
+@media (prefers-reduced-motion: no-preference) {
+  .rail .popover {
+    transform-origin: left bottom;
+    animation: rail-pop-in 320ms var(--motion-settle) both;
+  }
+  dialog[open] {
+    animation: dialog-arrive 360ms var(--motion-settle) both;
+  }
+  .directory-totals[open] > .home-tiles {
+    animation: figures-reveal 340ms var(--motion-settle) both;
+  }
+  /* The navigation stays in place while its icon answers the pointer; the
+     selected section receives a short, distinct acknowledgement. */
+  .rail-item > .icon,
+  .page .button > .icon,
+  .queue-rows strong {
+    transition: transform 260ms var(--motion-settle);
+  }
+  .rail-item:hover > .icon,
+  .rail-item:focus-visible > .icon,
+  .page .button:hover > .icon,
+  .queue-rows a:hover strong {
+    transform: translateX(3px);
+  }
+  .rail-item:active > .icon,
+  .page .button:active > .icon {
+    transform: scale(0.86);
+  }
+  .rail-item[aria-current] > .icon {
+    animation: section-selected 380ms var(--motion-settle);
+  }
+  .tabs a,
+  .desk-tabs button,
+  .input,
+  .switcher-menu a,
+  .switcher-menu button,
+  .account-menu > a,
+  .account-menu > button {
+    transition:
+      color 220ms var(--motion-settle),
+      background-color 220ms var(--motion-settle),
+      border-color 220ms var(--motion-settle),
+      box-shadow 220ms var(--motion-settle);
+  }
+  .filter-box[open] > :not(summary),
+  .graph-filters[open] > :not(summary) {
+    animation: figures-reveal 320ms var(--motion-settle) both;
+  }
+  @keyframes section-selected {
+    0% {
+      transform: translateX(-4px);
+      opacity: 0.6;
+    }
+    100% {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+  @keyframes rail-pop-in {
+    from {
+      opacity: 0;
+      transform: translateX(-6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+  }
+  @keyframes dialog-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes figures-reveal {
+    from {
+      opacity: 0;
+      clip-path: inset(0 0 12% 0);
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame,
+  .frame .rail,
+  .frame .rail-item,
+  .queue-rows a,
+  .desk-tabs button,
+  .page .button,
+  .star-brain,
+  .star-brain svg,
+  .topbar-search,
+  .directory .cards > li::before {
+    transition-duration: 0.01ms;
+    animation: none;
+  }
+  .directory .cards > li::before,
+  .directory .cards > li:hover::before,
+  .directory .cards > li:focus-within::before,
+  .star-brain:active svg {
+    transition-duration: 0.01ms;
+    transform: none;
+  }
+}
+@media (forced-colors: active) {
+  .directory .cards > li:hover,
+  .directory .cards > li:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
