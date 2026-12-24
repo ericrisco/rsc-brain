@@ -1241,8 +1241,12 @@ const english = {
     deactivateKeeps: (name: string) =>
       `What ${name} wrote stays, under their name. You can reactivate them later; their old keys stay revoked.`,
     deactivated_: (name: string) => `${name} is deactivated.`,
-    orphans: (slugs: string[]) =>
-      `${slugs.join(', ')} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: reactivating this account brings ${slugs.length === 1 ? 'its' : 'their'} curator back.`,
+    // At most three names, and how many more there are.
+    orphans: (slugs: string[]) => {
+      const more = slugs.length - 3
+      const named = `${slugs.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `${named} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: reactivating this account brings ${slugs.length === 1 ? 'its' : 'their'} curator back.`
+    },
     deactivateServiceLead: (name: string) =>
       `${name}'s main keys stop working now, and so do the short keys they made: the program using them stops.`,
     deactivateServiceKeeps: (name: string) =>

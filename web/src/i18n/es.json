@@ -3558,8 +3558,8 @@
           "to": "⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         },
         {
-          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧, ⟦a0_3⟧ have no active curator now: reactivating this account brings their curator back.",
-          "to": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧, ⟦a0_3⟧ se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
+          "from": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ and ⟦a0_3⟧ more have no active curator now: reactivating this account brings their curator back.",
+          "to": "⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ y ⟦a0_3⟧ más se han quedado sin curador activo: reactivar esta cuenta se lo devuelve."
         }
       ]
     },

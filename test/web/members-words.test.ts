@@ -8,7 +8,7 @@ import { T } from '../../web/src/text.ts'
 afterEach(() => setLocale('en'))
 
 test('a brain left without a curator: only what the administration can do in the web is offered', () => {
-  for (const slugs of [['a'], ['a', 'b'], ['a', 'b', 'c'], ['a', 'b', 'c', 'd']]) {
+  for (const slugs of [['a'], ['a', 'b'], ['a', 'b', 'c']]) {
     setLocale('en')
     const en = T.admin.orphans(slugs)
     assert.doesNotMatch(en, /Members|settings/)
@@ -18,6 +18,26 @@ test('a brain left without a curator: only what the administration can do in the
     assert.doesNotMatch(es, /Miembros|ajustes|curator/)
     assert.match(es, /sin curador activo.*reactivar esta cuenta/)
     for (const s of slugs) assert.match(es, new RegExp(`\\b${s}\\b`))
+  }
+})
+
+test('however many brains or curators there are, the sentence is whole and in Spanish', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `b${i + 1}`)
+  for (const n of [4, 5, 12]) {
+    setLocale('en')
+    assert.equal(
+      T.admin.orphans(many(n)),
+      `b1, b2, b3 and ${n - 3} more have no active curator now: reactivating this account brings their curator back.`,
+    )
+    setLocale('es')
+    assert.equal(
+      T.admin.orphans(many(n)),
+      `b1, b2, b3 y ${n - 3} más se han quedado sin curador activo: reactivar esta cuenta se lo devuelve.`,
+    )
+    assert.equal(
+      T.settings.membersCannot('Growth', many(n)),
+      `Solo los curadores de Growth (b1, b2, b3 y ${n - 3} más) pueden cambiar quién está.`,
+    )
   }
 })
 
