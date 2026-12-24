@@ -677,7 +677,8 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 ### Letting an agent care for the wiki
 
 Ask your agent to «care for the wiki». It also does it by itself: when a wiki has problems and nobody has cleaned it
-for 24 hours, `mem_context` offers a cleanup, once in 24 hours for the whole brain. The server fixes nothing on its own.
+for 24 hours, `mem_context` looks whether to offer a cleanup, once in 24 hours
+for the keys that may mark what is fine and once for the others, so something new may be offered up to a day late. The server fixes nothing on its own.
 
 - `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
   with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
@@ -688,9 +689,11 @@ for 24 hours, `mem_context` offers a cleanup, once in 24 hours for the whole bra
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark falls by itself when a long
   page grows a quarter more, or when one of two alike titles changes. A key gets `403 waits_for_person` for a
   page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
-  comes back when a person protects or corrects one of its pages. Every mark that goes is kept, with who and why.
+  does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
+  protected later. A change of an agent that would take off what a person marked waits for a person. The last marks
+  that went show in **Health**, with who and why; the last 500 are kept.
 - `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. No cleanup is
-  offered again until there is something new.
+  offered again until there is something new, or for 30 days: 7 if something safe to fix was left.
 
 ### Keeping a copy of the wiki
 
