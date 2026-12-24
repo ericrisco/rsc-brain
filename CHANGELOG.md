@@ -4,6 +4,16 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.14.6
+
+- **A new way in.** The form is at the right, and at the left a living brain in three dimensions: areas light up, and their
+  sparks run along its fibres to light others. The same frame serves signing in, the first account, invitations, a new
+  password and the pages where a person connects an agent.
+- The form works before the brain arrives and never moves because of it. What is written in the password has no effect on it.
+- It can be stopped, and the browser remembers it. It stays still for those who ask their system for less motion, and where
+  there is no graphics card. On a phone it is a band above the form.
+- The brain is only downloaded on these pages, from the installation itself.
+
 ## v0.14.5
 
 - The overview: the words of a figure no longer run out of its card, and what waits for you has its own row above the figures.
