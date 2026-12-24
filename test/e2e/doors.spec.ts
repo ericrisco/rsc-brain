@@ -95,7 +95,7 @@ test('signing out ends the session; signing in again works', async ({ page }) =>
   await page.getByLabel('Password').fill('a long passphrase for marta')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('link', { name: 'Growth' }).click()
-  await expect(page.getByRole('heading', { name: 'Growth' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Account/ }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/sign-in$/)

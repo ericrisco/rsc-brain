@@ -1,7 +1,6 @@
 // A brain's settings (spec B6 «Settings de un cerebro», plan T046; PR25a and its fixes), against the
-// fixture API: four tabs (Members, Agents, Health, Archive); who is in the brain and with which role (the
-// last curator stays, and the screen says why; a role is saved with its own button); the repositories
-// agents find it by; the compile guide (folded until opened) and the usage note; meaning search; the health
+// fixture API: its tabs (Agents first; who is in the brain is its own section: members.spec.ts); the
+// repositories agents find it by; the compile guide (folded until opened) and the usage note; meaning search; the health
 // thresholds; archiving and, for the administration, deleting. Each part saves only what it changed, on the
 // value it read: another curator's change in another part is never erased, and one in the same field is
 // shown with what was typed kept. Only curators reach it.
@@ -22,11 +21,9 @@ async function audit(page: Page, where: string) {
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const tab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Parts of the settings' }).getByRole('link', { name })
-const member = (page: Page, name: string) =>
-  region(page, 'Members').getByRole('listitem').filter({ hasText: name })
 
 test.describe('settings of a brain', () => {
-  test('a curator reaches them from the brain; four tabs, each with its parts, each passing the audit', async ({
+  test('a curator reaches them from the brain; its tabs, each with its parts, each passing the audit', async ({
     page,
     context,
     baseURL,
@@ -39,9 +36,10 @@ test.describe('settings of a brain', () => {
       .click()
     await expect(page).toHaveURL(/\/b\/growth\/settings$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
-    await expect(tab(page, 'Members')).toHaveAttribute('aria-current', 'page')
+    // It opens on the first tab; who is in the brain is not one of them any more.
+    await expect(tab(page, 'Agents')).toHaveAttribute('aria-current', 'page')
+    await expect(tab(page, 'Members')).toHaveCount(0)
     const parts: Record<string, string[]> = {
-      Members: ['Members'],
       Agents: ['Repositories', 'Usage note', 'Compile guide', 'Meaning search'],
       Memory: ['When agents change the wiki', 'How long entries last without use'],
       'Health thresholds': ['Health thresholds'],
@@ -72,160 +70,6 @@ test.describe('settings of a brain', () => {
     await page.reload()
     await expect(region(page, 'Health thresholds').getByLabel('Stale after (days)')).toBeVisible()
     await audit(page, 'settings light')
-  })
-
-  test('the only curator cannot be demoted or removed, and the select says why', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    const eric = member(page, 'Eric')
-    await expect(eric).toContainText('Only curator')
-    const select = eric.getByRole('combobox')
-    // Off but still reachable, so its reason is heard: moving through it changes nothing.
-    await expect(select).toHaveAttribute('aria-disabled', 'true')
-    await expect(select).toHaveAccessibleDescription(/A brain always keeps a curator/)
-    await select.focus()
-    await expect(select).toBeFocused()
-    await page.keyboard.press('ArrowDown')
-    await expect(select).toHaveValue('curator')
-    await expect(eric.getByRole('button', { name: /Save role/ })).toHaveCount(0)
-    await expect(eric.getByRole('button', { name: /Remove/ })).toHaveCount(0)
-  })
-
-  test('a role is saved with its own button (moving through the list saves nothing), then the list is read again', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    const ana = member(page, 'Ana')
-    const select = ana.getByLabel('Role of Ana')
-    const writes: string[] = []
-    page.on('request', (r) => {
-      if (r.method() !== 'GET' && r.url().includes('/members')) writes.push(r.method())
-    })
-    await select.focus()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowUp')
-    await expect(page.getByRole('status').filter({ hasText: 'Ana is now' })).toHaveCount(0)
-    expect(writes).toEqual([])
-    await select.selectOption('reader')
-    await ana.getByRole('button', { name: 'Save role of Ana' }).click()
-    const said = page.getByRole('status').filter({ hasText: 'Ana is now a reader.' })
-    await expect(said).toBeFocused()
-    await expect(ana.getByRole('button', { name: 'Save role of Ana' })).toHaveCount(0)
-    await expect(select).toHaveValue('reader')
-    // One write: the button's; choosing in the list sent nothing.
-    expect(writes).toHaveLength(1)
-  })
-
-  test('giving up one’s own curator role asks first, then the page says why it closes', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    await member(page, 'Ana').getByLabel('Role of Ana').selectOption('curator')
-    await member(page, 'Ana').getByRole('button', { name: 'Save role of Ana' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Ana is now a curator.' })).toBeVisible()
-    await member(page, 'Eric').getByLabel('Role of Eric').selectOption('contributor')
-    await member(page, 'Eric').getByRole('button', { name: 'Save role of Eric' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Give up the curator role?' })
-    await expect(dialog).toContainText('can no longer change its settings')
-    await dialog.getByRole('button', { name: 'Give it up' }).click()
-    await expect(page.locator('[data-state="forbidden"]')).toContainText(
-      'Only curators of Growth change its settings',
-    )
-  })
-
-  // The root cause of the B7 flake (F1-PR13): the row copied its saved role into the choice in an effect that
-  // runs after paint. A role picked before that first effect (Playwright's selectOption does not wait for
-  // stability, and a loaded machine delays effects) was put back, so «Save role of Ana» never appeared and
-  // the next click waited until its timeout. Here the role is picked the moment the row is in the page.
-  test('a role picked the moment the row appears is kept', async ({ page, context, baseURL }) => {
-    await page.addInitScript(() => {
-      const watch = new MutationObserver(() => {
-        const s = document.querySelector<HTMLSelectElement>('select[aria-label="Role of Ana"]')
-        if (!s) return
-        watch.disconnect()
-        s.value = 'curator'
-        s.dispatchEvent(new Event('change', { bubbles: true }))
-      })
-      document.addEventListener('DOMContentLoaded', () =>
-        watch.observe(document.body, { childList: true, subtree: true }),
-      )
-    })
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    const ana = member(page, 'Ana')
-    await expect(ana.getByRole('button', { name: 'Save role of Ana' })).toBeVisible()
-    await expect(ana.getByLabel('Role of Ana', { exact: true })).toHaveValue('curator')
-    await ana.getByRole('button', { name: 'Save role of Ana' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Ana is now a curator.' })).toBeVisible()
-  })
-
-  test('leaving a brain speaks to you, by your row', async ({ page, context, baseURL }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    await member(page, 'Ana').getByLabel('Role of Ana').selectOption('curator')
-    await member(page, 'Ana').getByRole('button', { name: 'Save role of Ana' }).click()
-    // Leaving needs another curator: the role is saved (and said) before Eric asks to leave. Without this wait, a
-    // slow save left the leave button refusing, and the test hung until its timeout (B7 debt, fixed in PR35).
-    await expect(page.getByRole('status').filter({ hasText: 'Ana is now a curator.' })).toBeVisible()
-    const eric = member(page, 'Eric')
-    await eric.getByRole('button', { name: 'Leave Growth' }).click()
-    await expect(eric).toContainText('You will no longer be able to open Growth.')
-    await expect(eric.getByRole('button', { name: 'Leave Growth now' })).toBeFocused()
-  })
-
-  test('remove: the confirmation is by the row with the keyboard on it', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    const ana = member(page, 'Ana')
-    await ana.getByRole('button', { name: 'Remove Ana' }).click()
-    const yes = ana.getByRole('button', { name: 'Remove Ana from Growth' })
-    await expect(yes).toBeFocused()
-    await yes.click()
-    await expect(page.getByRole('status').filter({ hasText: 'Ana is no longer in Growth.' })).toBeFocused()
-    await expect(member(page, 'Ana')).toHaveCount(0)
-  })
-
-  test('add: an unknown email is said; someone already in the brain is not changed, and the keyboard goes to their role', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/b/growth/settings')
-    const members = region(page, 'Members')
-    await members.getByLabel('Email or account id').fill('nobody@example.test')
-    await members.getByRole('button', { name: 'Add member' }).click()
-    await expect(members.getByRole('alert')).toContainText('There is no account with that id or email')
-    await expect(members.getByLabel('Email or account id')).toHaveValue('nobody@example.test')
-    await members.getByLabel('Email or account id').fill('ana@example.test')
-    await members.getByLabel('Role for the new member').selectOption('curator')
-    await expect(members).toContainText('Service accounts join as contributor or reader')
-    await members.getByRole('button', { name: 'Add member' }).click()
-    await expect(members).toContainText('Ana is already a contributor — change their role in the list.')
-    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toBeFocused()
-    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('contributor')
-    // Removed, then added again by the form.
-    await member(page, 'Ana').getByRole('button', { name: 'Remove Ana' }).click()
-    await member(page, 'Ana').getByRole('button', { name: 'Remove Ana from Growth' }).click()
-    await members.getByLabel('Email or account id').fill('ana@example.test')
-    await members.getByLabel('Role for the new member').selectOption('contributor')
-    await members.getByRole('button', { name: 'Add member' }).click()
-    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('contributor')
-    await expect(members.getByLabel('Email or account id')).toHaveValue('')
   })
 
   test('a repository: what it matches before linking, linked, then unlinked', async ({
@@ -526,11 +370,15 @@ test.describe('settings of a brain', () => {
     ).toHaveAttribute('aria-disabled', 'true')
     await expect(region(page, 'Compile guide')).toContainText('archived')
     // Members still change on an archived brain.
-    await tab(page, 'Members').click()
-    await member(page, 'Ana').getByLabel('Role of Ana').selectOption('reader')
-    await member(page, 'Ana').getByRole('button', { name: 'Save role of Ana' }).click()
+    await page
+      .getByRole('navigation', { name: 'Sections of this brain' })
+      .getByRole('link', { name: 'Members' })
+      .click()
+    const ana = region(page, 'Who is here').getByRole('listitem').filter({ hasText: 'Ana' })
+    await ana.getByLabel('Role of Ana').selectOption('reader')
+    await ana.getByRole('button', { name: 'Save role of Ana' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Ana is now a reader.' })).toBeVisible()
-    await tab(page, 'Archive').click()
+    await page.goto('/b/growth/settings/archive')
     await region(page, 'Archive').getByRole('button', { name: 'Unarchive this brain' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Growth is active again.' })).toBeVisible()
   })

@@ -29,6 +29,7 @@ export function pageLocale(headers: Record<string, string | string[] | undefined
 }
 
 type Words = {
+  doorWords: string
   cannotConnectTitle: string
   cannotConnect: string
   nothingShared: string
@@ -76,6 +77,7 @@ type Words = {
 }
 
 const en: Words = {
+  doorWords: 'Everything your team and your agents know, in one brain.',
   cannotConnectTitle: 'Cannot connect',
   cannotConnect: 'This app cannot connect',
   nothingShared: "Nothing was shared. Close this page and check the app's settings.",
@@ -123,6 +125,7 @@ const en: Words = {
 }
 
 const es: Words = {
+  doorWords: 'Todo lo que saben tu equipo y tus agentes, en un solo cerebro.',
   cannotConnectTitle: 'No se puede conectar',
   cannotConnect: 'Esta aplicación no se puede conectar',
   nothingShared: 'No se ha compartido nada. Cierra esta página y revisa la configuración de la aplicación.',

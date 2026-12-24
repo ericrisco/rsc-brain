@@ -5,7 +5,7 @@
 // answers like one that does not exist, and says who to ask (constitution Brain P4, general P6).
 
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
@@ -21,10 +21,9 @@ import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
 import type { BrainRow, Stats } from './Home.tsx'
-import { conflictsHref, sessionHref, sessionsHref } from './journal/common.tsx'
-import { memoryResource, percent } from './MemoryHealth.tsx'
+import { sessionHref } from './journal/common.tsx'
+import { Board, Range, useRange } from './overview/Board.tsx'
 import { inboxHref, proposalHref } from './proposals/data.ts'
-import { reviewHref } from './review/data.ts'
 
 export type BrainOne = BrainRow & { description: string }
 
@@ -148,113 +147,41 @@ function FirstSteps({
   )
 }
 
-// Memory use at a glance, for curators (usability T2, U-7): the rate of the last 4 weeks and what misled agents.
-function MemoryCard({ slug }: { slug: string }) {
-  const m = T.memory
-  const r = memoryResource(slug, 4)
-  const d = r.data.value
-  const open = d ? d.misleading.filter((x) => x.state === 'open').length : 0
-  return (
-    <section class="card pad" aria-labelledby="memory-card-title">
-      <SectionHead id="memory-card-title" title={m.overview} />
-      {!d ? (
-        r.error.value ? null : (
-          <Skeleton rows={1} />
-        )
-      ) : (
-        <>
-          <p>{d.usage.rate === null ? m.overviewNone : m.overviewRate(percent(d.usage.rate) as string)}</p>
-          {open ? <p class="meta">{m.overviewMisled(open)}</p> : null}
-          <p>
-            <a href={`/b/${encodeURIComponent(slug)}/memory`}>{m.open}</a>
-          </p>
-        </>
-      )}
-    </section>
-  )
-}
-
-// Each number that names work to do leads to it: what is not in the wiki yet to the sessions that hold
-// it, the conflicts to Conflicts, what waits for review to the proposals inbox.
-function Numbers({ slug, stats, curator }: { slug: string; stats: Stats; curator: boolean }) {
-  const o = T.overview
-  // [number, words, where it leads, the line that says what it is]
-  const items: Array<readonly [string, string, string?, string?]> = [
-    o.pages(stats.pages),
-    o.entries(stats.entries),
-    [...o.uncompiled(stats.uncompiled), `${sessionsHref(slug)}?uncompiled=1`],
-    [...o.conflicts(stats.conflicts), conflictsHref(slug)],
-    [...o.pending(stats.pendingProposals), inboxHref(slug), o.pendingHint],
-    // What agents changed and nobody looked at yet, for those who review it (usability T1, M1).
-    ...(curator && stats.pendingReview
-      ? [[...o.awaitingReview(stats.pendingReview), reviewHref(slug), o.awaitingReviewHint] as const]
-      : []),
-  ]
-  return (
-    <section class="card pad" aria-labelledby="numbers-title">
-      <SectionHead id="numbers-title" title={o.numbers} about={o.numbersAbout} />
-      <ul class="tiles">
-        {items.map(([n, label, href, hint]) => (
-          <li key={label}>
-            {href ? (
-              <a class="tile" href={href}>
-                <strong class="tile-n">{n}</strong> <span class="tile-label">{label}</span>
-                {hint ? <span class="tile-hint">{hint}</span> : null}
-              </a>
-            ) : (
-              <span class="tile">
-                <strong class="tile-n">{n}</strong> <span class="tile-label">{label}</span>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 function Today({ slug, sessions }: { slug: string; sessions: Session[] }) {
   const o = T.overview
   return (
-    <section class="card pad" aria-labelledby="today-title">
+    <section class="card pad w8" aria-labelledby="today-title">
       <SectionHead
         id="today-title"
         title={o.today}
         about={o.todayAbout}
         meta={o.sessionsMeta(sessions.length)}
       />
-      {sessions.length === 0 ? (
-        <div class="quiet-empty">
-          <p>{o.noToday}</p>
-          <p class="muted">{o.noTodayHow}</p>
-        </div>
-      ) : (
-        <ul class="list">
-          {sessions.map((s) => (
-            <li key={s.id}>
-              <p class="list-title">
-                <a href={sessionHref(slug, s.id)}>{sessionWhat(s).title}</a>
-              </p>
-              <p class="meta">
-                {[sessionWhat(s).as, clientLabel(s.client), s.who, o.entriesIn(s.entries)]
-                  .filter(Boolean)
-                  .join(' · ')}
-                {' · '}
-                <span class={s.status === 'open' && !s.day ? 'live' : undefined}>
-                  {statusWord(s, o.status)}
-                </span>
-                {s.ref ? (
-                  <>
-                    {' · '}
-                    <span class="mono">{s.ref}</span>
-                  </>
-                ) : null}
-              </p>
-              {s.summary ? <p class="summary">{s.summary}</p> : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul class="list">
+        {sessions.map((s) => (
+          <li key={s.id}>
+            <p class="list-title">
+              <a href={sessionHref(slug, s.id)}>{sessionWhat(s).title}</a>
+            </p>
+            <p class="meta">
+              {[sessionWhat(s).as, clientLabel(s.client), s.who, o.entriesIn(s.entries)]
+                .filter(Boolean)
+                .join(' · ')}
+              {' · '}
+              <span class={s.status === 'open' && !s.day ? 'live' : undefined}>
+                {statusWord(s, o.status)}
+              </span>
+              {s.ref ? (
+                <>
+                  {' · '}
+                  <span class="mono">{s.ref}</span>
+                </>
+              ) : null}
+            </p>
+            {s.summary ? <p class="summary">{s.summary}</p> : null}
+          </li>
+        ))}
+      </ul>
       {todayCapped(sessions.length) ? (
         <p class="meta">
           {o.todayCapped(sessions.length)}{' '}
@@ -268,69 +195,31 @@ function Today({ slug, sessions }: { slug: string; sessions: Session[] }) {
 function Waiting({ slug, pending, total }: { slug: string; pending: Pending[]; total: number }) {
   const o = T.overview
   return (
-    <section class="card pad" aria-labelledby="waiting-title">
+    <section class="card pad w4" aria-labelledby="waiting-title">
       <SectionHead
         id="waiting-title"
         title={o.waitingTitle}
         about={o.waitingAbout}
         meta={o.waitingMeta(total)}
       />
-      {pending.length === 0 ? (
-        <p class="quiet-empty">{o.noneWaiting}</p>
-      ) : (
-        <>
-          <ul class="list">
-            {pending.map((p) => (
-              <li key={p.id}>
-                <p class="list-title">
-                  <a href={proposalHref(slug, p.id)}>{p.title}</a>{' '}
-                  {p.old ? <span class="tag warn">{o.old}</span> : null}
-                </p>
-                <p class="meta">
-                  {[o.ops(p.opCount), p.agent ? o.by(p.agent) : null].filter(Boolean).join(' · ')}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <p class="muted small">
-            {o.decideLater} <a href={inboxHref(slug)}>{o.allProposals}</a>
-          </p>
-        </>
-      )}
-    </section>
-  )
-}
-
-const HEALTH_ORDER = [
-  'broken',
-  'conflicts',
-  'orphans',
-  'stale',
-  'unavailableSources',
-  'long',
-  'similarTitles',
-]
-
-function Health({ health }: { health: Record<string, number> }) {
-  const o = T.overview
-  const found = HEALTH_ORDER.filter((k) => (health[k] ?? 0) > 0)
-  return (
-    <section class="card pad" aria-labelledby="health-title">
-      <SectionHead
-        id="health-title"
-        title={o.healthTitle}
-        about={o.healthAbout}
-        meta={o.healthMeta(found.length)}
-      />
-      {found.length === 0 ? (
-        <p class="quiet-empty">{o.healthy}</p>
-      ) : (
-        <ul class="list compact">
-          {found.map((k) => (
-            <li key={k}>{o.health[k]?.(health[k] ?? 0)}</li>
+      <>
+        <ul class="list">
+          {pending.map((p) => (
+            <li key={p.id}>
+              <p class="list-title">
+                <a href={proposalHref(slug, p.id)}>{p.title}</a>{' '}
+                {p.old ? <span class="tag warn">{o.old}</span> : null}
+              </p>
+              <p class="meta">
+                {[o.ops(p.opCount), p.agent ? o.by(p.agent) : null].filter(Boolean).join(' · ')}
+              </p>
+            </li>
           ))}
         </ul>
-      )}
+        <p class="muted small">
+          {o.decideLater} <a href={inboxHref(slug)}>{o.allProposals}</a>
+        </p>
+      </>
     </section>
   )
 }
@@ -362,6 +251,34 @@ function useWaitForAgent(ov: { reload(): Promise<unknown> }, waiting: boolean, e
   }, [ov, waiting, every])
 }
 
+// What the brain is for: two lines, and the rest when asked (some say how to use a whole library).
+const PURPOSE_LONG = 200
+function Purpose({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > PURPOSE_LONG
+  if (!text)
+    return (
+      <p class="lead purpose">
+        <span class="muted">{T.brain.noPurpose}</span>
+      </p>
+    )
+  return (
+    <div class="overview-purpose" data-folded={long && !open ? '' : undefined}>
+      <p class="lead purpose">{text}</p>
+      {long ? (
+        <button
+          type="button"
+          class="read-more"
+          aria-expanded={open ? 'true' : 'false'}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? T.overview.less : T.overview.more}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 export function Brain({ slug }: { slug: string }) {
   const r = brainResource(slug)
   const ov = overviewResource(slug)
@@ -370,6 +287,7 @@ export function Brain({ slug }: { slug: string }) {
   // while the person was away); the live feed starts only once an overview says from where.
   useFresh(ov)
   const cursor = ov.data.value?.cursor
+  const { days, choose } = useRange()
   useLive(
     b && cursor !== undefined ? slug : null,
     cursor,
@@ -399,12 +317,15 @@ export function Brain({ slug }: { slug: string }) {
   const unconnected = o !== undefined && !fresh && !o.firstSteps.agentConnected
   return (
     <>
-      <div class="title-row start">
-        <h1 class="title">{b.name}</h1>
-        <span class="tag">{T.invite.role[b.role] ?? b.role}</span>
-        {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
+      <div class="overview-head">
+        <div class="title-row start">
+          <h1 class="title">{b.name}</h1>
+          <span class="tag">{T.invite.role[b.role] ?? b.role}</span>
+          {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
+        </div>
+        {holds || (o && !fresh) ? <Range days={days} choose={choose} /> : null}
       </div>
-      <p class="lead purpose">{b.purpose || <span class="muted">{T.brain.noPurpose}</span>}</p>
+      <Purpose text={b.purpose} />
       {!o ? (
         ov.error.value ? (
           <ErrorState error={ov.error.value} onRetry={() => void ov.reload()} />
@@ -419,15 +340,24 @@ export function Brain({ slug }: { slug: string }) {
               {T.overview.noAgentYet} <a href={connectHref(b.slug)}>{T.connect.open}</a>
             </p>
           ) : null}
-          <Numbers slug={slug} stats={o.stats} curator={b.role === 'curator'} />
-          <div class="overview-grid">
-            <Today slug={slug} sessions={o.todaySessions} />
-            <div class="overview-side">
-              <Waiting slug={slug} pending={o.pending} total={o.stats.pendingProposals} />
-              <Health health={o.health} />
-              {b.role === 'curator' ? <MemoryCard slug={slug} /> : null}
+          {holds || !fresh ? (
+            <Board
+              slug={slug}
+              days={days}
+              cursor={cursor}
+              curator={b.role === 'curator'}
+              stats={o.stats}
+              health={o.health}
+            />
+          ) : null}
+          {o.todaySessions.length || o.stats.pendingProposals ? (
+            <div class="board">
+              {o.todaySessions.length ? <Today slug={slug} sessions={o.todaySessions} /> : null}
+              {o.stats.pendingProposals ? (
+                <Waiting slug={slug} pending={o.pending} total={o.stats.pendingProposals} />
+              ) : null}
             </div>
-          </div>
+          ) : null}
         </div>
       )}
     </>

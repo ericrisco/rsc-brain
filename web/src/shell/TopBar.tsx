@@ -22,6 +22,7 @@ function sectionOf(path: string, base: string): Crumb[] {
   if (rest.startsWith('/activity')) return [{ label: s.activity }]
   if (rest.startsWith('/health')) return [{ label: s.health }]
   if (rest.startsWith('/memory')) return [{ label: s.health, href: `${base}/health` }, { label: s.memory }]
+  if (rest === '/members') return [{ label: s.members }]
   if (rest.startsWith('/settings')) return [{ label: s.settings }]
   return []
 }

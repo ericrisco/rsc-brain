@@ -797,23 +797,45 @@ pre.command .word {
 
 /* ── Sign-in, first run, invitation, reset ─────────────────────────────── */
 
-/* A door: the bar with the installation's name on the frame's ground, the form on a white sheet centred. */
+/* A door: the living brain at the left, from edge to edge, and the form at the right in a panel that stops growing
+   (what is left over belongs to the scene). The bar lies over both: the name on the scene, the language on the panel.
+   Nothing here depends on the scene being there: its place has its size and its ground from the first frame. */
 .door {
+  --door-panel: clamp(420px, 40vw, 600px);
+  position: relative;
   min-height: 100vh;
   display: grid;
-  grid-template-rows: var(--topbar-height) 1fr auto;
-  background: var(--ground);
+  grid-template-columns: minmax(0, 1fr) var(--door-panel);
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--surface);
 }
 
 .door-bar {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
   display: flex;
   align-items: center;
-  height: var(--topbar-height);
-  padding: 0 var(--space-4);
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 24px 0 32px;
+  pointer-events: none;
+}
+
+.door-bar > * {
+  pointer-events: auto;
 }
 
 .door-bar .brand {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  min-height: var(--touch);
+  font-size: var(--fs-section);
+}
+
+.door-bar .brand img,
+.door-bar .brand svg {
+  width: 32px;
+  height: 32px;
 }
 
 .language-picker {
@@ -825,8 +847,6 @@ pre.command .word {
 
 .door .language-picker--door {
   flex: none;
-  align-self: center;
-  margin-right: 16px;
 }
 
 .language-picker--door .language-picker-options {
@@ -835,42 +855,161 @@ pre.command .word {
 }
 
 .language-picker--door button {
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 0 12px;
   background: transparent;
   color: var(--muted);
-  border: 1px solid var(--rule);
+  border: 1px solid transparent;
   border-radius: var(--r-control);
   font: inherit;
   font-size: var(--fs-small);
   cursor: pointer;
 }
 
+.language-picker--door button:hover {
+  color: var(--text);
+}
+
 .language-picker--door button[aria-pressed="true"] {
   color: var(--text);
-  border-color: var(--accent);
+  background: var(--active);
+  border-color: var(--border);
 }
 
 .door main {
+  grid-area: 1 / 2;
   display: grid;
   align-content: center;
   justify-items: center;
-  padding: clamp(24px, 8vh, 88px) 16px 48px;
+  gap: 24px;
+  padding: 96px 32px 32px;
 }
 
 .door-card {
   width: 100%;
-  max-width: 440px;
+  max-width: 400px;
   display: grid;
-  gap: 20px;
-  padding: 32px;
-  background: var(--surface);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-sheet);
+  gap: 24px;
 }
 
 .door-card.wide {
-  max-width: 600px;
+  max-width: 480px;
+}
+
+.door-card .title {
+  font-size: 30px;
+  line-height: 38px;
+  letter-spacing: -0.01em;
+}
+
+.door-card .title + .lead {
+  margin-top: 8px;
+}
+
+.door-card .form {
+  gap: 20px;
+}
+
+.door-card input:not([type="checkbox"], [type="radio"]) {
+  height: 48px;
+  font-size: var(--fs-body);
+}
+
+.door-card .form .actions {
+  gap: 16px;
+  margin-top: 4px;
+}
+
+/* The one main action takes the width of the form; what goes with it is under it. */
+.door-card .form .actions .button.primary {
+  flex: 1 1 100%;
+  min-height: 48px;
+  font-size: var(--fs-body);
+}
+
+.door-stage {
+  grid-area: 1 / 1 / 3 / 2;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--ground);
+}
+
+/* The ground the scene is drawn on, by itself while it loads or when it never does: a flat tint (the light is only ever inside the canvas). */
+.door-scene,
+.door-place,
+.door-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.door-scene {
+  background: color-mix(in srgb, var(--accent) 7%, var(--ground));
+}
+
+.door-canvas {
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .door-canvas {
+    animation: door-appear 1.1s var(--ease);
+  }
+}
+
+@keyframes door-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.door-words {
+  position: absolute;
+  left: 32px;
+  bottom: 32px;
+  max-width: 22ch;
+  color: var(--text);
+  font: 500 24px / 32px var(--font-sans);
+  text-wrap: balance;
+}
+
+.door-pause {
+  position: absolute;
+  right: 24px;
+  bottom: 28px;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--muted);
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.door-pause:hover {
+  color: var(--text);
+}
+
+/* In high contrast nothing is told apart by its tone alone. */
+:root[data-theme="contrast"] .door-stage {
+  border-right: var(--line) solid var(--border);
+}
+
+/* Before it is known whether there is a session: the panel alone, in the middle. */
+.door.quiet {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.door.quiet main,
+.door.quiet footer {
+  grid-column: 1;
 }
 
 .door-card hr {
@@ -901,6 +1040,7 @@ pre.command .word {
 }
 
 .door footer {
+  grid-area: 2 / 2;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -908,6 +1048,126 @@ pre.command .word {
   padding: 16px;
   color: var(--muted);
   font-size: var(--fs-small);
+}
+
+/* Narrow: the scene is a band on top and the form follows it on the first screen. A phone on its side is not this:
+   it is short, and the scene stays beside the form (below). */
+@media (max-width: 599px), (max-width: 899px) and (min-height: 500px) {
+  .door {
+    --door-band: clamp(132px, 30vh, 300px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--door-band) minmax(0, 1fr) auto;
+  }
+
+  .door-stage {
+    grid-area: 1 / 1;
+    position: relative;
+    height: auto;
+  }
+
+  :root[data-theme="contrast"] .door-stage {
+    border-right: 0;
+    border-bottom: var(--line) solid var(--border);
+  }
+
+  .door main {
+    grid-area: 2 / 1;
+    align-content: start;
+    padding: 24px 20px;
+  }
+
+  .door footer {
+    grid-area: 3 / 1;
+  }
+
+  .door.quiet main {
+    grid-area: 1 / 1 / 3 / 2;
+    align-content: center;
+  }
+
+  .door-bar {
+    padding: 8px 12px 0 16px;
+  }
+
+  .door-words {
+    display: none;
+  }
+
+  .door-pause {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .door-card {
+    gap: 20px;
+  }
+
+  .door-card .title {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+  }
+
+  .door-card .title + .lead {
+    margin-top: 4px;
+  }
+
+  .door-card .form {
+    gap: 16px;
+  }
+}
+
+/* Short (a phone on its side, a zoomed window): the form comes first. Less air, and the scene beside it. */
+@media (max-height: 499px) {
+  .door main {
+    padding: 56px 24px 24px;
+  }
+
+  .door-bar {
+    padding-top: 8px;
+  }
+
+  .door-words {
+    display: none;
+  }
+
+  .door-pause {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .door-card {
+    gap: 16px;
+  }
+
+  .door-card .title {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+  }
+
+  .door-card .title + .lead {
+    margin-top: 0;
+  }
+
+  .door-card .form {
+    gap: 12px;
+  }
+}
+
+@media (max-height: 499px) and (max-width: 899px) {
+  .door {
+    --door-panel: 380px;
+  }
+}
+
+/* Short and narrow: no room for both. */
+@media (max-height: 499px) and (max-width: 599px) {
+  .door {
+    --door-band: 0px;
+  }
+
+  .door-stage {
+    display: none;
+  }
 }
 
 /* ── Dialogs (native): opaque, on the one floating shadow ──────────────── */
@@ -1022,10 +1282,6 @@ dialog::backdrop {
     display: inline-flex;
   }
 
-  .door .language-picker--door {
-    margin-right: 8px;
-  }
-
   .rows li {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -1050,10 +1306,6 @@ dialog::backdrop {
 
   .button {
     min-height: var(--touch);
-  }
-
-  .door-card {
-    padding: 22px 18px;
   }
 
   .facts {
@@ -1083,8 +1335,7 @@ dialog::backdrop {
   }
 
   .door .language-picker--door button {
-    min-height: 30px;
-    padding-inline: 6px;
+    padding-inline: 8px;
   }
 }
 
@@ -4447,9 +4698,244 @@ dialog.search-dialog {
   gap: 12px;
 }
 
-/* The lifetimes by type (spec learning-memory B2): nine short day fields, two or three to a row. */
-.thresholds.lifetimes {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+/* How long entries last, by type (spec rsc-brain-members-and-days): a list whose columns line up from row to row,
+   in 16px, no wider than the eye follows. The block has its own width to answer to (a side bar and a label column
+   take theirs), so it asks its container and not the window: narrow, a row is what it is above and its days below. */
+.life-list {
+  container: life / inline-size;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* On a very wide window the panel stops where the eye still follows a row; the members' panels too. */
+.part-body:has(> form > .life-list),
+.members .part-body {
+  max-width: 1160px;
+}
+
+/* In a panel of their own, the first and the last row need no rule: the panel has its edge. */
+.members .list {
+  border-top: 0;
+}
+
+.members .add-member .field input {
+  max-width: none;
+}
+
+.members .list > li:is(:first-child, :last-child) {
+  min-height: 0;
+}
+
+.members .list > li:first-child {
+  padding-top: 0;
+}
+
+.members .list > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.life {
+  display: grid;
+  grid-template-columns: 24px 116px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: var(--line) solid var(--rule);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+.life:first-child {
+  border-top: 0;
+}
+
+.life-sign {
+  grid-area: 1 / 1;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  height: var(--lh-body);
+  color: var(--muted);
+}
+
+.life-what {
+  grid-area: 1 / 2 / auto / -1;
+  min-width: 0;
+}
+
+.life-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  font-weight: 600;
+}
+
+.life-says {
+  color: var(--muted);
+}
+
+.life-bar {
+  grid-area: 3 / 2 / auto / -1;
+  height: 6px;
+  background: var(--active);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.life-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width var(--t) var(--ease);
+}
+
+.life-value {
+  grid-area: 2 / 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.life-value input {
+  flex: none;
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.life-value.forever .life-unit {
+  visibility: hidden;
+}
+
+.life-never {
+  grid-area: 2 / 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.life-default {
+  grid-area: 4 / 2 / auto / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--muted);
+}
+
+.life-default .linkish {
+  min-height: 24px;
+  color: var(--text);
+}
+
+.life > .problem {
+  grid-area: 5 / 2 / auto / -1;
+  font-size: var(--fs-body);
+}
+
+/* The days sit on the line of the name, and the line under them is kept for the default: nothing moves while
+   someone writes. */
+@container life (min-width: 740px) {
+  .life {
+    grid-template-rows: var(--control-height) minmax(28px, auto);
+    grid-template-columns: 24px minmax(0, 250px) minmax(0, 1fr) 116px 148px;
+    gap: 0 16px;
+    padding: 10px 0 6px;
+  }
+
+  .life:first-child {
+    padding-top: 0;
+  }
+
+  .life-sign {
+    margin-top: 6px;
+  }
+
+  .life-what {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    padding-top: 6px;
+  }
+
+  .life-bar {
+    grid-area: 1 / 3;
+  }
+
+  .life-value {
+    grid-area: 1 / 4;
+  }
+
+  .life-never {
+    grid-area: 1 / 5;
+  }
+
+  .life-default {
+    grid-area: 2 / 3 / auto / -1;
+    align-self: end;
+  }
+
+  .life > .problem {
+    grid-area: 3 / 3 / auto / -1;
+  }
+}
+
+/* A switch: a checkbox drawn as one. On, the knob is at the right on the ink; off, at the left on an outline. */
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  background: var(--surface);
+  border: var(--line) solid var(--control-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--control-strong);
+  border-radius: 50%;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch:checked::before {
+  background: var(--surface);
+  transform: translateX(16px);
+}
+
+@media (forced-colors: active) {
+  .life-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .life-bar > span,
+  .switch::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .switch:checked {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
 }
 
 .member-actions select {
@@ -5325,7 +5811,7 @@ input[type="file"]:focus-visible {
   border: var(--line) solid var(--control-strong);
 }
 
-:root[data-theme="dark"] input[type="checkbox"] {
+:root[data-theme="dark"] input[type="checkbox"]:not(.switch) {
   border-radius: 4px;
 }
 
@@ -5338,7 +5824,7 @@ input[type="file"]:focus-visible {
   border-color: var(--accent);
 }
 
-:root[data-theme="dark"] input[type="checkbox"]:checked {
+:root[data-theme="dark"] input[type="checkbox"]:not(.switch):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f1011' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: center;
   background-repeat: no-repeat;
@@ -5365,7 +5851,7 @@ input[type="file"]:focus-visible {
     border: var(--line) solid var(--control-strong);
   }
 
-  :root:not([data-theme]) input[type="checkbox"] {
+  :root:not([data-theme]) input[type="checkbox"]:not(.switch) {
     border-radius: 4px;
   }
 
@@ -5378,7 +5864,7 @@ input[type="file"]:focus-visible {
     border-color: var(--accent);
   }
 
-  :root:not([data-theme]) input[type="checkbox"]:checked {
+  :root:not([data-theme]) input[type="checkbox"]:not(.switch):checked {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%230f1011' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-position: center;
     background-repeat: no-repeat;

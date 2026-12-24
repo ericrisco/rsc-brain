@@ -6,6 +6,9 @@ import { repoKey as serverRepoKey } from '../../src/domain/repos.ts'
 import {
   type AdminAccount,
   fieldDrafts,
+  lifetimeBack,
+  lifetimeOrder,
+  lifetimeShare,
   memberRows,
   peopleRows,
   refsLabel,
@@ -242,5 +245,37 @@ describe('«you removed your own administrator rights»: set only by a change th
     assert.equal(takeLeftAdmin(), true)
     assert.equal(takeLeftAdmin(), false)
     assert.equal(leftAdmin.value, false)
+  })
+})
+
+describe('how long entries last (the days of each type)', () => {
+  const types = ['step', 'note', 'fact', 'decision']
+
+  it('goes from what lasts least to what lasts forever; equal ones keep their place', () => {
+    assert.deepEqual(lifetimeOrder(types, { step: 7, note: 30, fact: null, decision: null }), types)
+    assert.deepEqual(lifetimeOrder(types, { step: null, note: 30, fact: 5, decision: 30 }), [
+      'fact',
+      'note',
+      'decision',
+      'step',
+    ])
+    assert.deepEqual(types, ['step', 'note', 'fact', 'decision'], 'the list given is not changed')
+  })
+
+  it('draws each on a logarithmic scale: never is whole, the longest number is not, one day still shows', () => {
+    assert.equal(lifetimeShare(null), 1)
+    const at = [1, 7, 30, 365, 3650].map((d) => lifetimeShare(d))
+    assert.ok((at[0] as number) > 0.05)
+    assert.ok((at.at(-1) as number) < 0.95)
+    for (let i = 1; i < at.length; i++) assert.ok((at[i] as number) - (at[i - 1] as number) > 0.1)
+    // What is typed and is not a number of days draws nothing.
+    assert.equal(lifetimeShare(undefined), 0)
+  })
+
+  it('leaving «never» brings back the last number there was, or the saved, or the default, or a year', () => {
+    assert.equal(lifetimeBack('45', 30, 7), '45')
+    assert.equal(lifetimeBack(undefined, 30, 7), '30')
+    assert.equal(lifetimeBack(undefined, null, 7), '7')
+    assert.equal(lifetimeBack(undefined, null, null), '365')
   })
 })

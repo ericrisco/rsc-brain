@@ -212,6 +212,7 @@ const english = {
     health: 'Health',
     memory: 'Memory use',
     activity: 'Activity',
+    members: 'Members',
     pending: 'pending',
     people: 'People',
     settings: 'Settings',
@@ -266,6 +267,14 @@ const english = {
     writeOffline: 'You are offline: this cannot be sent until the connection is back.',
     writePending: 'Sending is in progress.',
     keptTyped: 'What you typed is kept.',
+  },
+
+  // The left side of the screens before a session.
+  door: {
+    about: 'About this place',
+    words: 'Everything your team and your agents know, in one brain.',
+    pause: 'Stop the animation',
+    play: 'Play the animation',
   },
 
   signIn: {
@@ -702,7 +711,6 @@ const english = {
     step3Closed: 'An import goes only into an empty brain, and this one has content already.',
     copyAsk: 'Copy the request',
     numbers: 'In numbers',
-    numbersAbout: 'this brain at a glance',
     todayAbout: 'what agents did',
     noAgentYet: 'No agent is connected to this brain yet.',
     sessionsMeta: (n: number) => plural(n, 'session'),
@@ -710,8 +718,6 @@ const english = {
     waitingMeta: (n: number) => `${fmt(n)} waiting`,
     healthAbout: 'what the wiki needs',
     healthMeta: (n: number) => (n ? `${plural(n, 'thing', 'things')} to look at` : 'healthy'),
-    pages: (n: number) => [fmt(n), n === 1 ? 'page' : 'pages'] as const,
-    entries: (n: number) => [fmt(n), n === 1 ? 'entry' : 'entries'] as const,
     // Entries no agent has compiled yet; «not in the wiki yet» is how Proposals says what awaits approval.
     uncompiled: (n: number) => [fmt(n), 'entries not compiled yet'] as const,
     conflicts: (n: number) => [fmt(n), n === 1 ? 'conflict' : 'conflicts'] as const,
@@ -724,8 +730,6 @@ const english = {
       [fmt(n), n === 1 ? 'change to review later' : 'changes to review later'] as const,
     awaitingReviewHint: 'Already in the wiki: a curator keeps or undoes them.',
     today: "Today's sessions",
-    noToday: 'No sessions today.',
-    noTodayHow: 'Sessions appear here as soon as an agent works in this brain.',
     todayCapped: (n: number) => `The ${n} most recent of today.`,
     allSessions: 'All sessions in the journal',
     entriesIn: (n: number) => plural(n, 'entry', 'entries'),
@@ -736,7 +740,6 @@ const english = {
     stillOpen: 'Still open: the summary comes when it closes.',
     noSummary: 'Closed without a summary.',
     waitingTitle: 'Proposals waiting for approval',
-    noneWaiting: 'No proposal waits for approval.',
     ops: (n: number) => plural(n, 'change'),
     old: 'old',
     by: (agent: string) => `from ${agent}`,
@@ -744,6 +747,83 @@ const english = {
     allProposals: 'Open the proposals',
     healthTitle: 'Health',
     healthy: 'Nothing to fix.',
+    // The charts (spec overview-charts).
+    range: 'Period',
+    ranges: { 1: '24 hours', 7: '7 days', 30: '30 days', 90: '90 days' } as Record<number, string>,
+    inRange: {
+      1: 'in the last 24 hours',
+      7: 'in the last 7 days',
+      30: 'in the last 30 days',
+      90: 'in the last 90 days',
+    } as Record<number, string>,
+    more: 'Read more',
+    less: 'Read less',
+    // The words under a figure of the first row.
+    tile: {
+      pages: (n: number) => (n === 1 ? 'page' : 'pages'),
+      uses: (n: number) => (n === 1 ? 'query' : 'queries'),
+      ownUses: (n: number) => (n === 1 ? 'query of yours' : 'queries of yours'),
+      changes: (n: number) => (n === 1 ? 'change to the wiki' : 'changes to the wiki'),
+      links: (n: number) => (n === 1 ? 'link between pages' : 'links between pages'),
+      entries: (n: number) => (n === 1 ? 'journal entry' : 'journal entries'),
+    },
+    added: (n: string) => `+${n}`,
+    perPage: (n: string) => `${n} a page`,
+    versus: (n: string) => `${n} vs the period before`,
+    same: 'as before',
+    useTitle: 'Use',
+    useAbout: 'what agents and people asked this brain',
+    useOwn: 'only what your own keys asked',
+    reads: 'Reads',
+    searches: 'Searches',
+    contexts: 'Contexts',
+    noUse: 'Nobody asked this brain anything in this period.',
+    noUseHow: 'When an agent searches or reads, it shows here.',
+    useSays: (n: number, when: string) => `${plural(n, 'query', 'queries')} ${when}.`,
+    noOwnUse: 'Your own keys asked this brain nothing in this period.',
+    noOwnRead: 'Your own keys read no page in this period.',
+    keysTitle: 'Who uses it',
+    keysAbout: 'each agent or app, with its queries',
+    otherKeys: (n: number) => plural(n, 'other', 'others'),
+    webName: 'This web',
+    someKey: 'A key without a name',
+    keyCol: 'Agent or app',
+    ownerCol: 'Whose',
+    mapTitle: 'Map of the wiki',
+    mapAbout: (n: number) => (n === 1 ? '1 area' : `${fmt(n)} areas`),
+    mapHow:
+      'Each rectangle is an area: the bigger, the more pages; the brighter, the more of them up to date.',
+    mapRest: (areas: number, pages: number) =>
+      `The largest are drawn. ${plural(areas, 'smaller area')} more, with ${plural(pages, 'page')}.`,
+    mapFrom: '0% up to date',
+    mapTo: '100%',
+    mapWords: (pages: number, part: string) => `${plural(pages, 'page')}, ${part} up to date`,
+    areaCol: 'Area',
+    pagesCol: 'Pages',
+    currentCol: 'Up to date',
+    stateTitle: 'State of the pages',
+    current: 'Up to date',
+    stale: 'Out of date',
+    superseded: 'Superseded pages',
+    typeCol: 'Type',
+    types: {
+      topic: 'Topics',
+      entity: 'Entities',
+      decision: 'Decisions',
+      guide: 'Guides',
+      agent: 'Agents',
+      source: 'Sources',
+      overview: 'Overviews',
+    } as Record<string, string>,
+    readTitle: 'Most read',
+    readAbout: 'the pages asked for most',
+    noRead: 'No page was read in this period.',
+    pageCol: 'Page',
+    timesCol: 'Reads',
+    growthTitle: 'Growth of the wiki',
+    growthSays: (n: number) => `The wiki has ${plural(n, 'page')}.`,
+    dayCol: 'When',
+    openMemory: 'Memory use',
     health: {
       broken: (n: number) => plural(n, 'broken link'),
       orphans: (n: number) => plural(n, 'orphan page'),
@@ -755,6 +835,13 @@ const english = {
       long: (n: number) => plural(n, 'page past the length limit', 'pages past the length limit'),
       similarTitles: (n: number) => (n === 1 ? '1 pair of similar titles' : `${n} pairs of similar titles`),
     } as Record<string, (n: number) => string>,
+  },
+
+  charts: {
+    table: 'As a table',
+    asTable: (title: string) => `${title}: as a table`,
+    tableOf: (title: string) => `Table of ${title}`,
+    arrows: 'The arrow keys read it point by point.',
   },
 
   people: {
@@ -848,7 +935,8 @@ const english = {
   // A brain's settings (B6 «Settings de un cerebro», PR25a).
   settings: {
     title: 'Settings',
-    lead: (brain: string) => `How ${brain} works: who is in it, what agents find it by and read first.`,
+    lead: (brain: string) =>
+      `How ${brain} works: how agents find it, what they read first and how long its memory lasts.`,
     cannot: (brain: string) => `Only curators of ${brain} change its settings.`,
     cannotHow: (brain: string, curators: string) =>
       `Ask ${curators ? `a curator of ${brain} (${curators})` : `a curator of ${brain}`} for the curator role.`,
@@ -859,9 +947,15 @@ const english = {
     changedHow: 'Their version is below. What you typed is kept: check it and save again to replace theirs.',
     theirs: 'Their version',
     archivedNote: 'This brain is archived, so its settings are read-only. Unarchive it to change them.',
-    members: 'Members',
+    membersHere: 'Who is here',
     membersLead:
       'People and service accounts in this brain. Readers read; contributors also write and propose; curators also approve and manage.',
+    // At most three names, and how many more there are: never a part passed off as all.
+    membersCannot: (brain: string, curators: string[]) => {
+      const more = curators.length - 3
+      const named = `${curators.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `Only curators of ${brain}${named ? ` (${named})` : ''} can change who is here.`
+    },
     roleOf: (name: string) => `Role of ${name}`,
     service: 'service account',
     you: 'you',
@@ -880,7 +974,6 @@ const english = {
     editGuide: 'Edit the guide',
     tabsLabel: 'Parts of the settings',
     tabs: {
-      members: 'Members',
       agents: 'Agents',
       memory: 'Memory',
       health: 'Health thresholds',
@@ -899,7 +992,7 @@ const english = {
     removed: (name: string, brain: string) => `${name} is no longer in ${brain}.`,
     demoteSelfTitle: 'Give up the curator role?',
     demoteSelfLead: (brain: string, role: string) =>
-      `You become a ${role} of ${brain} and can no longer change its settings or approve proposals.`,
+      `You become a ${role} of ${brain} and can no longer change its settings or its members, or approve proposals.`,
     demoteSelfConfirm: 'Give it up',
     add: 'Add a member',
     addLead:
@@ -967,10 +1060,18 @@ const english = {
     lifetimesLead:
       'After this many days an entry leaves search and the context agents get. It is not deleted: search can still ask for it. A pinned entry, or one a current page cites, stays.',
     lifetimeType: (type: string) => `Days for ${type}`,
+    lifetimeUnit: (n: number) => (n === 1 ? 'day' : 'days'),
     lifetimeNever: 'never',
-    lifetimeDefault: (d: number | null) => (d === null ? 'default: never' : `default: ${d}`),
-    lifetimeHint: 'Whole days from 1 to 3650, or leave empty for never.',
+    lifetimeExpires: 'Never expires',
+    lifetimeNeverOf: (type: string) => `Never expires: ${type}`,
+    lifetimeDefault: (d: number | null) => (d === null ? 'Default: never' : `Default: ${d}`),
+    lifetimeBackTo: (d: number | null) => (d === null ? 'Back to never' : `Back to ${d}`),
     lifetimeProblem: 'Write whole days from 1 to 3650, or leave it empty for never.',
+    lifetimesSame: 'No changes to save.',
+    lifetimesTheirs: 'Someone else saved these same values: there is nothing left to save.',
+    unsaved: 'Not saved',
+    discard: 'Discard',
+    discarded: 'Changes discarded.',
     entryTypes: {
       decision: 'decisions',
       learning: 'learnings',
@@ -981,6 +1082,29 @@ const english = {
       step: 'steps',
       summary: 'summaries',
       note: 'notes',
+    } as Record<string, string>,
+    entryTypeNames: {
+      decision: 'Decisions',
+      learning: 'Learnings',
+      attempt: 'Attempts',
+      correction: 'Corrections',
+      preference: 'Preferences',
+      fact: 'Facts',
+      step: 'Steps',
+      summary: 'Summaries',
+      note: 'Notes',
+    } as Record<string, string>,
+    // What each type is, in a few words.
+    entryTypeSays: {
+      decision: 'What was decided, and why',
+      learning: 'What helps next time',
+      attempt: 'What was tried, and how it went',
+      correction: 'What a person put right',
+      preference: 'How someone likes things done',
+      fact: 'What is known for certain',
+      step: 'What an agent does as it goes',
+      summary: 'How a session ended',
+      note: 'Anything else worth keeping',
     } as Record<string, string>,
     health: 'Health thresholds',
     healthLead:
@@ -1125,8 +1249,12 @@ const english = {
     deactivateKeeps: (name: string) =>
       `What ${name} wrote stays, under their name. You can reactivate them later; their old keys stay revoked.`,
     deactivated_: (name: string) => `${name} is deactivated.`,
-    orphans: (slugs: string[]) =>
-      `${slugs.join(', ')} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: name one in ${slugs.length === 1 ? 'its' : 'their'} settings.`,
+    // At most three names, and how many more there are.
+    orphans: (slugs: string[]) => {
+      const more = slugs.length - 3
+      const named = `${slugs.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      return `${named} ${slugs.length === 1 ? 'has' : 'have'} no active curator now: reactivating this account brings ${slugs.length === 1 ? 'its' : 'their'} curator back.`
+    },
     deactivateServiceLead: (name: string) =>
       `${name}'s main keys stop working now, and so do the short keys they made: the program using them stops.`,
     deactivateServiceKeeps: (name: string) =>
@@ -1172,7 +1300,7 @@ const english = {
     nameHint: 'What the program is, such as "Nightly import".',
     serviceBrains: 'Brains it joins',
     serviceBrainsHint:
-      'As contributor (writes) or reader. You can change this later in each brain’s settings.',
+      'As contributor (writes) or reader. A curator of each brain can change this later, in its Members section.',
     serviceRole: (brain: string) => `Role in ${brain}`,
     create: 'Create service account',
     creating: 'Creating…',

@@ -21,6 +21,7 @@ export const ROUTE_TABLE = {
   createBrain: { route: 'POST /v1/brains' },
   brain: { route: 'GET /v1/brains/{slug}' },
   overview: { route: 'GET /v1/brains/{slug}/overview' },
+  charts: { route: 'GET /v1/brains/{slug}/charts' },
   // Followed with EventSource (web/src/live/follow.ts), not through the client; listed so the table
   // still covers every operation the web reaches.
   events: { route: 'GET /v1/brains/{slug}/events' },

@@ -32,9 +32,10 @@ type Item = {
   count?: number
 }
 
-// Seven places at most (spec web-decidir-brain-factory, B5): what belongs together is one entry here and tabs inside. The
-// two queues a curator decides on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of
-// how healthy the brain is.
+// Eight places at most: what belongs together is one entry here and tabs inside. They were seven (spec
+// web-decidir-brain-factory, B5) until Eric took Members out of the settings (spec rsc-brain-members-and-days,
+// 2026-12-24): who is in a brain is looked at and changed often, and is not a setting. The two queues a curator decides
+// on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of how healthy the brain is.
 function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Item[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
   const curator = brain.role === 'curator'
@@ -86,6 +87,14 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
       label: T.shell.health,
       icon: 'health',
       here: either(path === `${base}/health`, inside(path === `${base}/memory`)),
+    },
+    // Every member may read who is in the brain (names and roles); changing it is for curators.
+    {
+      href: `${base}/members`,
+      label: T.shell.members,
+      icon: 'members',
+      here: path === `${base}/members`,
+      keys: 'g m',
     },
     // Only curators change a brain's settings (B4); the others are not offered the page.
     ...(curator
