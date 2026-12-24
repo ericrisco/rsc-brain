@@ -2449,7 +2449,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'GET /v1/wiki/changes/{id}': {
     screen: 'change',
-    run: (c) => inChange(c, (w) => W.changeOf(w, c.params.id as string)),
+    run: (c) => inChange(c, (w, _edits, curator) => W.changeOf(w, c.params.id as string, curator)),
   },
   'POST /v1/wiki/changes/{id}/undo': {
     run: (c) =>
@@ -3351,10 +3351,11 @@ function decision(c: Ctx, b: Brain, p: P.FxProposal, d: P.Decided): Answer {
 
 // The wiki of a brain the person is in, made when first read; `curator`: may edit it by hand.
 // A change of a wiki, in whichever of the viewer's brains holds it.
-function inChange(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
+function inChange(c: Ctx, run: (w: Wiki, edits: boolean, curator: boolean) => Answer): Answer {
   for (const b of brainsOf(c.s, c.who)) {
     const w = wikiOf(c.s, b.slug)
-    if (W.findChange(w, c.params.id as string)) return run(w, b.role === 'curator' && b.status === 'active')
+    if (W.findChange(w, c.params.id as string))
+      return run(w, b.role === 'curator' && b.status === 'active', b.role === 'curator')
   }
   return {
     status: 404,

@@ -42,7 +42,7 @@ type Line = {
   at: string
   actorId: string
   actorName: string
-  kind: 'proposal' | 'direct' | 'revert' | 'purge' | 'write' | 'protect'
+  kind: 'proposal' | 'direct' | 'revert' | 'purge' | 'write' | 'protect' | 'undo'
   proposalId: string | null
   summary: string
   reason: string | null
@@ -105,6 +105,8 @@ export type FxChange = {
   hidden?: boolean
   decidedBy: string | null
   decidedAt: string | null
+  // Its own line of the log, the one that offers to undo it: that of its undo names it too, and offers nothing.
+  logId?: string
   parts: FxPart[]
   answers?: Map<string, Answer>
   comment?: string | null
@@ -280,13 +282,21 @@ export function freshWiki(): Wiki {
     keyName: 'Claude Code laptop',
     maintenance: true,
   })
-  // The line of a page a change wrote tells of that change.
+  // A change has one line, which names every page it wrote.
   const changes = freshChanges()
-  for (const c of changes)
-    for (const x of c.hidden ? [] : c.parts)
-      for (const p of pages)
-        if (p.addresses.includes(x.address))
-          for (const l of log) if (l.id === `log_${p.id}_${x.revisionAfter}`) l.change = c.id
+  for (const c of changes) {
+    const ids = (c.hidden ? [] : c.parts).flatMap((x) =>
+      pages.filter((p) => p.addresses.includes(x.address)).map((p) => `log_${p.id}_${x.revisionAfter}`),
+    )
+    const [line, ...rest] = log.filter((l) => ids.includes(l.id))
+    if (!line) continue
+    line.change = c.id
+    c.logId = line.id
+    for (const l of rest) {
+      line.pages = [...new Set([...line.pages, ...l.pages])]
+      log.splice(log.indexOf(l), 1)
+    }
+  }
   log.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1))
   return { pages, log, seq: 1, changes, protectedIds: new Set(['pg_pricing']) }
 }
@@ -680,7 +690,10 @@ export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
     ...l,
     change: curator ? (l.change ?? null) : null,
     undoable:
-      curator && !!w.changes?.some((c) => c.id === l.change && c.parts.some((x) => x.state === 'applied')),
+      curator &&
+      !!w.changes?.some(
+        (c) => c.logId === l.id && c.parts.some((x) => x.state === 'applied' && (x.created || !x.purged)),
+      ),
   }))
   const end = start + limit
   return {
@@ -1234,14 +1247,15 @@ function changeView(w: Wiki, c: FxChange) {
 const noChange = (_id: string) =>
   err(404, 'not_found', 'No change with that id is available to you.', 'Check the change id.')
 
+const changesAreForCurators = err(
+  403,
+  'forbidden',
+  'The changes of the wiki are for the curators of the brain and the keys they let write to it.',
+  'Ask a curator of the brain to look at it, or to give your key the permission to write to the wiki.',
+)
+
 export function changesOf(w: Wiki, curator: boolean, q: Q): Answer {
-  if (!curator)
-    return err(
-      403,
-      'forbidden',
-      'The changes of the wiki are for the curators of the brain and the keys they let write to it.',
-      'Ask a curator.',
-    )
+  if (!curator) return changesAreForCurators
   const state = q.get('state') ?? 'all'
   if (!['accepted', 'kept', 'kept_by_agent', 'undone', 'partly_undone', 'all'].includes(state))
     return err(
@@ -1366,9 +1380,10 @@ function fieldsOf(x: FxPart, before: Partial<Rev> | undefined, after: Partial<Re
   })
 }
 
-export function changeOf(w: Wiki, id: string): Answer {
+export function changeOf(w: Wiki, id: string, curator: boolean): Answer {
   const c = findChange(w, id)
   if (!c) return noChange(id)
+  if (!curator) return changesAreForCurators
   const parts = c.parts.map((x) => {
     const p = find(w, x.address)
     const rev = (n: number | null) => (n === null ? undefined : p?.revs.find((r) => r.revision === n))
@@ -1511,6 +1526,7 @@ export function undoChange(
       },
     }
   const undone: { address: string; revision: number }[] = []
+  const lines = w.log.length
   const comment = typeof b.comment === 'string' && b.comment.trim() ? b.comment.trim() : null
   for (const x of order) {
     const p = find(w, x.address)
@@ -1541,6 +1557,16 @@ export function undoChange(
     undone.push({ address: r.address, revision: r.revision })
   }
   c.state = c.parts.every((x) => x.state === 'undone') ? 'undone' : 'partly_undone'
+  // One line for the whole undo, which names the change.
+  const made = w.log.splice(0, w.log.length - lines)
+  if (made[0])
+    w.log.unshift({
+      ...made[0],
+      kind: 'undo',
+      summary: `${c.state === 'undone' ? 'Undone' : 'Partly undone'}: ${c.title}`,
+      pages: made.flatMap((l) => l.pages),
+      change: c.id,
+    })
   c.decidedBy = who.name
   c.decidedAt = AT
   if (comment) {

@@ -70,6 +70,10 @@ test.describe('undoing from the log', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Undone: 1 page' })).toBeVisible()
     await expect(page.locator('.title-row')).toContainText('Partly undone')
     await expect(page.getByRole('button', { name: 'Undo…' })).toBeVisible()
+    // The log offers it once: on the line of the change, not on that of its undo.
+    await page.getByRole('link', { name: '← Log' }).click()
+    await expect(page.locator('ul.log > li', { hasText: 'Partly undone: ' })).toHaveCount(1)
+    await expect(page.locator(`ul.log a[href="${LOG}/chg_fx_intros"]`)).toHaveCount(1)
   })
 
   test('C5: a member who may not undo reads the log without «Undo»', async ({ page, context, baseURL }) => {
@@ -77,6 +81,12 @@ test.describe('undoing from the log', () => {
     await page.goto(LOG)
     await expect(page.locator('ul.log > li').first()).toBeVisible()
     await expect(page.getByRole('link', { name: /^Undo/ })).toHaveCount(0)
+    // Given the address of a change, they are told why they cannot open it, and who can.
+    await page.goto(`${LOG}/chg_fx_intros`)
+    const why = page.getByRole('alert')
+    await expect(why).toContainText('for the curators of the brain')
+    await expect(why).toContainText('Ask a curator of the brain')
+    await expect(page.getByRole('button', { name: 'Undo…' })).toHaveCount(0)
   })
 
   test('C5: in Spanish, at 375 px', async ({ page, context, baseURL }) => {
@@ -117,25 +127,27 @@ test.describe('what is gone', () => {
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    for (const path of [
-      '/',
-      '/b/growth',
-      '/b/growth/activity',
-      '/b/growth/members',
-      '/b/growth/proposals',
-      '/b/growth/wiki',
-      '/b/growth/wiki/graph',
-      '/b/growth/memory',
-    ]) {
+    // Each one with something of its data that is there only once it has come.
+    for (const [path, data] of [
+      ['/', 'What we learn about audience, retention and intros.'],
+      ['/b/growth', '484 queries'],
+      ['/b/growth/activity', 'Fix the onboarding emails'],
+      ['/b/growth/members', 'ana@example.test'],
+      ['/b/growth/proposals', 'New page: hooks that work'],
+      ['/b/growth/wiki', 'What keeps viewers watching.'],
+      ['/b/growth/wiki/graph', '11 pages · 9 links'],
+      ['/b/growth/memory', '9 of 25 items'],
+    ] as const) {
       await page.goto(path)
       await expect(page.locator('main h1').first()).toBeVisible()
+      await expect(page.locator('main')).toContainText(data)
       await expect(page.locator('main .skeleton')).toHaveCount(0)
       await expect(page.locator('body')).not.toContainText(
         /review later|unreviewed|changes? waiting for review|look (it|them) over|ask first/i,
       )
     }
     await page.goto('/b/growth/pages/people/ana')
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.locator('main')).toContainText('Runs the channel’s scripts.')
     await expect(page.locator('body')).not.toContainText(/unreviewed|no person has looked/i)
   })
 

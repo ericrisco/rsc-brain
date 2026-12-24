@@ -500,16 +500,26 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
         const undone = await w.call(writer, 'POST', `/v1/wiki/changes/${undo}/undo`, { overwrite: [a] })
         assert.equal(undone.status, 200, `${name}: ${undone.text}`)
       }
-      const [a, b] = [await corrected(), fresh()]
-      const moved = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
-        op: 'move',
-        address: a,
-        to: b,
-        reason: 'R.',
-      })
-      assert.ok(moved.status < 300, moved.text)
-      const r = await write([edit(b, 2, 'Two.')])
-      assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'])
+      // Written before the page moved, or after, by the address it had.
+      for (const when of ['before', 'after']) {
+        const [a, b] = [fresh(), fresh()]
+        await propose(cole.key, [create(a, { body: 'Price is 10.' })])
+        if (when === 'before') await correctIt(a)
+        const moved = await w.callWeb(coraWeb, 'POST', '/v1/brains/ok/wiki/changes', {
+          op: 'move',
+          address: a,
+          to: b,
+          reason: 'R.',
+        })
+        assert.ok(moved.status < 300, moved.text)
+        w.advance(1000)
+        if (when === 'after') {
+          await correctIt(b)
+          await w.db.query('UPDATE entries SET refs = $2 WHERE refs @> $1', [[`page:${b}`], [`page:${a}`]])
+        }
+        const r = await write([edit(b, 2, 'Two.')])
+        assert.deepEqual([r.applied, r.held[0]?.reason], [false, 'correction'], when)
+      }
     })
 
     it('the curators who asked for it get the mail of what waits, and of nothing else of the write', async () => {
