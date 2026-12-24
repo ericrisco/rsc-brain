@@ -582,6 +582,33 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
   })
 
   describe('who', () => {
+    it('text purged from a page leaves the reasons that quote it too, and the marks stay', async () => {
+      await brain('quoted')
+      const said = 'The tenant in 4B owes two months'
+      await make('quoted', 'flats', 'Flats', hung({ body: `${said}. ${WORDS.repeat(500)}` }))
+      await make('quoted', 'rents', 'What they pay', hung({ links: [{ kind: 'contradicts', to: 'flats' }] }))
+      const reason = `It says: ${said}.`
+      const long = await ok(null, 'quoted', { kind: 'long', ok: true, items: [{ address: 'flats' }], reason })
+      const pair = { address: 'rents', other: 'flats' }
+      const two = await ok(null, 'quoted', { kind: 'conflicts', ok: true, items: [pair], reason })
+      assert.deepEqual([long.status, two.status], [200, 200], long.text + two.text)
+      await change('quoted', { op: 'edit', address: 'flats', baseRevision: 1, body: WORDS.repeat(500) })
+      const admin = await w.web((await w.person('Cora', { isAdmin: true })).id)
+      const r = await w.callWeb(admin, 'POST', '/v1/brains/quoted/wiki/purge', {
+        address: 'flats',
+        revisions: [1],
+        text: [said],
+        reason: 'Private.',
+      })
+      assert.equal(r.status, 200, r.text)
+      const { marked } = await health('quoted')
+      assert.equal(marked?.count, 2)
+      for (const m of marked?.items ?? []) {
+        assert.doesNotMatch(m.reason, /4B/, m.kind)
+        assert.match(m.reason, /^It says: /, m.kind)
+      }
+    })
+
     it('C3: only a curator in the web or a key that may write to the wiki marks; a brain one is not in is not there', async () => {
       const body = { kind: 'long', ok: true, items: [{ address: 'handbook' }], reason: 'x' }
       const codes = async (key: string, slug = 'fine') => {
