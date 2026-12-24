@@ -60,6 +60,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'own',
       'points',
       'before',
+      'added',
       'keys',
       'keysLeft',
       'types',

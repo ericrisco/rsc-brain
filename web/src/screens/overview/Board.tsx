@@ -5,9 +5,11 @@ import { useEffect, useRef } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { resource } from '../../api/resource.ts'
+import { clientLabel } from '../../lib/brains.ts'
 import { type Charts, change, RANGES, rangeOf, shadeOf, stepLabel, sum, uses } from '../../lib/charts.ts'
 import { pageHref } from '../../lib/markdown.ts'
 import { formatNumber, locale } from '../../locale.ts'
+import { online } from '../../session.ts'
 import { T } from '../../text.ts'
 import {
   ChartCard,
@@ -26,6 +28,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import type { Stats } from '../Home.tsx'
 import { conflictsHref, sessionsHref } from '../journal/common.tsx'
+import { memoryResource, percent } from '../MemoryHealth.tsx'
 import { inboxHref } from '../proposals/data.ts'
 import { reviewHref } from '../review/data.ts'
 import { useFilters } from '../wiki/common.tsx'
@@ -78,11 +81,22 @@ function useCharts(slug: string, days: number, cursor: string | undefined) {
     )
     return () => clearTimeout(t)
   }, [cursor, r.key])
+  // Another period is asked for as it is made: the wait starts again from there.
+  useEffect(() => {
+    asked.current = Date.now()
+    first.current = cursor
+  }, [r.key])
   const now = r.data.value
+  const failed = r.error.value
+  const connected = online.value
+  // What failed for lack of a connection comes when it is back.
+  useEffect(() => {
+    if (connected && failed && !now) void r.reload()
+  }, [connected])
   if (now) last.current = { slug, data: now }
   // While another period comes, the one before stays, dimmed: the page does not jump.
   const data = now ?? (last.current?.slug === slug ? last.current.data : undefined)
-  return { data, stale: !now && data !== undefined, error: r.error.value, retry: () => void r.reload() }
+  return { data, stale: !now && data !== undefined, error: failed, retry: () => void r.reload() }
 }
 
 type Kpi = {
@@ -133,7 +147,7 @@ function Numbers({
     if (d === null) return { text: when }
     return d === 0 ? { text: o.same } : { text: o.versus(signed(d)) }
   }
-  const grown = (of: 'pages' | 'entries') => (p.length ? (p.at(-1)?.[of] ?? 0) - (p[0]?.[of] ?? 0) : 0)
+  const grown = (of: 'pages' | 'entries') => charts?.added[of] ?? 0
   const more = (n: number): Kpi['more'] =>
     n > 0 ? { strong: o.added(formatNumber(n)), text: when } : { text: '' }
   const used = sum(p, uses)
@@ -172,22 +186,27 @@ function Numbers({
       spark: p.map((x) => x.pages),
       more: more(grown('pages')),
     },
-    {
-      key: 'uses',
-      n: used,
-      label: o.tile.uses(used),
-      href: `${base}/activity`,
-      spark: p.map(uses),
-      more: versus(used, charts?.before?.uses),
-    },
-    {
-      key: 'changes',
-      n: changed,
-      label: o.tile.changes(changed),
-      href: `${base}/wiki/log`,
-      spark: p.map((x) => x.changes),
-      more: versus(changed, charts?.before?.changes),
-    },
+    // Unknown until the charts come: never a nought that is not one.
+    charts
+      ? {
+          key: 'uses',
+          n: used,
+          label: charts.own ? o.tile.ownUses(used) : o.tile.uses(used),
+          href: `${base}/activity`,
+          spark: p.map(uses),
+          more: versus(used, charts?.before?.uses),
+        }
+      : null,
+    charts
+      ? {
+          key: 'changes',
+          n: changed,
+          label: o.tile.changes(changed),
+          href: `${base}/wiki/log`,
+          spark: p.map((x) => x.changes),
+          more: versus(changed, charts?.before?.changes),
+        }
+      : null,
     charts?.links
       ? {
           key: 'links',
@@ -230,6 +249,22 @@ const useSeries = (): Column[] => [
   { key: 'contexts', label: T.overview.contexts, slot: 3 },
 ]
 
+// How well what agents are shown serves them: one line, only when there is something to say (D3).
+function MemoryLine({ slug }: { slug: string }) {
+  const m = T.memory
+  const d = memoryResource(slug, 4).data.value
+  if (!d) return null
+  const misled = d.misleading.filter((x) => x.state === 'open').length
+  if (d.usage.rate === null && !misled) return null
+  return (
+    <>
+      {d.usage.rate === null ? null : `${m.overviewRate(percent(d.usage.rate) as string)}. `}
+      {misled ? `${m.overviewMisled(misled)}. ` : null}
+      <a href={`/b/${encodeURIComponent(slug)}/memory`}>{T.overview.openMemory}</a>
+    </>
+  )
+}
+
 function UseChart({ c, slug, curator }: { c: Charts; slug: string; curator: boolean }) {
   const o = T.overview
   const series = useSeries()
@@ -256,7 +291,7 @@ function UseChart({ c, slug, curator }: { c: Charts; slug: string; curator: bool
           />
         ) : null
       }
-      note={curator && total ? <a href={`/b/${encodeURIComponent(slug)}/memory`}>{o.openMemory}</a> : null}
+      note={curator ? <MemoryLine slug={slug} /> : null}
     >
       {total ? (
         <OverTime
@@ -264,12 +299,12 @@ function UseChart({ c, slug, curator }: { c: Charts; slug: string; curator: bool
           series={series}
           value={(p, k) => p[k as 'reads']}
           words={(p, long) => say(p.at, long)}
-          label={o.useSays(formatNumber(total), when)}
+          label={o.useSays(total, when)}
           height={280}
         />
       ) : (
         <div class="quiet-empty">
-          <p>{o.noUse}</p>
+          <p>{c.own ? o.noOwnUse : o.noUse}</p>
           <p class="muted">{o.noUseHow}</p>
         </div>
       )}
@@ -281,12 +316,13 @@ function KeysCard({ c }: { c: Charts }) {
   const o = T.overview
   const most = Math.max(1, ...c.keys.map(uses))
   const series = useSeries()
-  const nameOf = (k: Charts['keys'][number]) => (k.name === 'web' ? o.webName : k.name)
+  const nameOf = (k: Charts['keys'][number]) =>
+    k.name === 'web' ? o.webName : k.name === 'key' ? o.someKey : (clientLabel(k.name) ?? o.someKey)
   return (
     <ChartCard
       class="w4"
       title={o.keysTitle}
-      about={o.keysAbout}
+      about={c.own ? o.useOwn : o.keysAbout}
       table={{
         head: [o.keyCol, o.ownerCol, ...series.map((s) => s.label)],
         rows: c.keys.map((k) => [nameOf(k), k.who, k.reads, k.searches, k.contexts]),
@@ -316,7 +352,7 @@ function KeysCard({ c }: { c: Charts }) {
           ))}
         </ol>
       ) : (
-        <p class="quiet-empty">{o.noUse}</p>
+        <p class="quiet-empty">{c.own ? o.noOwnUse : o.noUse}</p>
       )}
     </ChartCard>
   )
@@ -449,7 +485,7 @@ function ReadCard({ c, slug }: { c: Charts; slug: string }) {
           ))}
         </ol>
       ) : (
-        <p class="quiet-empty">{o.noRead}</p>
+        <p class="quiet-empty">{c.own ? o.noOwnRead : o.noRead}</p>
       )}
     </ChartCard>
   )
@@ -473,7 +509,7 @@ function GrowthCard({ c }: { c: Charts }) {
         series={[{ key: 'pages', label: o.pagesCol, slot: 1 }]}
         value={(p) => p.pages}
         words={(p, long) => say(p.at, long)}
-        label={o.growthSays(formatNumber(c.points.at(-1)?.pages ?? 0))}
+        label={o.growthSays(c.points.at(-1)?.pages ?? 0)}
         height={380}
       />
     </ChartCard>
@@ -547,6 +583,9 @@ export function Board({
   return (
     <>
       <Numbers slug={slug} stats={stats} curator={curator} charts={c} />
+      {charts.stale && charts.error ? (
+        <ErrorState error={charts.error} onRetry={charts.retry} focus={false} />
+      ) : null}
       <div class="board" data-stale={charts.stale ? '' : undefined}>
         {!c ? (
           charts.error ? (

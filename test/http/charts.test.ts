@@ -41,7 +41,7 @@ describe('the charts of the overview', { skip: skipPg }, () => {
       [brain],
     )
     await w.db.query(
-      "INSERT INTO page_links (brain_id, from_page, to_page, kind) VALUES ($1, 'p2', 'p1', 'part-of'), ($1, 'p3', 'p1', 'part-of')",
+      "INSERT INTO page_links (brain_id, from_page, to_page, kind) VALUES ($1, 'p2', 'p1', 'part-of'), ($1, 'p3', 'p1', 'part-of'), ($1, 'p2', 'p4', 'related')",
       [brain],
     )
     // Now is 2026-10-29T10:00Z. 23:30 UTC of the 28th is already the 29th in Madrid.
@@ -91,6 +91,38 @@ describe('the charts of the overview', { skip: skipPg }, () => {
     assert.equal((await get(eric.key, '?days=90')).before, null)
   })
 
+  it('has each hour once on the days the clocks change', async () => {
+    const was = w.now
+    try {
+      for (const [now, hours] of [
+        ['2026-03-29T10:30:00Z', 24],
+        ['2026-10-25T10:30:00Z', 24],
+      ] as const) {
+        w.now = new Date(now)
+        const c = await get(eric.key, '?days=1&tz=Europe/Madrid')
+        assert.equal(new Set(c.points.map((p) => p.at)).size, hours, now)
+        assert.equal(Date.parse(c.points[23]?.at ?? '') - Date.parse(c.points[0]?.at ?? ''), 23 * 3_600_000)
+      }
+    } finally {
+      w.now = was
+    }
+  })
+
+  it('cleans the name of a key, and tells two people with one name apart', async () => {
+    const twin = await w.person('Eric')
+    await w.member('charts', twin.id, 'reader')
+    await w.db.query('UPDATE credentials SET agent = $2 WHERE account_id = $1', [
+      twin.id,
+      `bot ghp_${'a1B2'.repeat(9)}`,
+    ])
+    await track(twin.id, '2026-10-29T09:00:00Z', 'search')
+    const c = await get(eric.key, '?days=1')
+    const named = c.keys.find((k) => k.name.startsWith('bot'))
+    assert.ok(named && !named.name.includes('ghp_'), named?.name)
+    assert.equal(c.keys.filter((k) => k.who === 'Eric').length, 2)
+    await w.db.query('DELETE FROM trail WHERE account_id = $1', [twin.id])
+  })
+
   it('goes by hours for one day', async () => {
     const c = await get(eric.key, '?days=1')
     assert.equal(c.points.length, 24)
@@ -109,7 +141,12 @@ describe('the charts of the overview', { skip: skipPg }, () => {
       { area: 'law', title: 'The law', count: 3, current: 1 },
       { area: 'other', title: null, count: 1, current: 1 },
     ])
-    assert.deepEqual([c.links, c.areasLeft], [2, { areas: 0, pages: 0 }])
+    assert.deepEqual(
+      [c.links, c.areasLeft],
+      [2, { areas: 0, pages: 0 }],
+      'only links between pages that are there',
+    )
+    assert.deepEqual(c.added, { pages: 3, entries: 0 })
     assert.deepEqual(c.read, [
       { address: 'law', title: 'The law', type: 'source', reads: 2 },
       { address: 'law/one', title: 'One', type: 'topic', reads: 1 },
@@ -139,6 +176,7 @@ describe('the charts of the overview', { skip: skipPg }, () => {
     assert.equal((await w.call(eric.key, 'GET', '/v1/brains/charts/charts?days=8')).status, 400)
     assert.equal((await w.call(eric.key, 'GET', '/v1/brains/charts/charts?days=x')).status, 400)
     assert.equal((await w.call(eric.key, 'GET', '/v1/brains/charts/charts?tz=Moon/Sea')).status, 400)
+    assert.equal((await w.call(eric.key, 'GET', '/v1/brains/charts/charts?tz=-08:00')).status, 400)
     const other = await w.person('Other')
     assert.equal((await w.call(other.key, 'GET', '/v1/brains/charts/charts')).status, 404)
   })

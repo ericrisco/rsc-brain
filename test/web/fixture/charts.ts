@@ -47,10 +47,11 @@ export function chartsOf(o: {
     own: o.own,
     points,
     before: o.days <= 30 && o.used ? { uses: Math.round(uses * 0.8), changes: 4 } : null,
+    added: { pages: Math.floor(o.pages / 3), entries: Math.floor(o.entries / 3) },
     keys: o.used
       ? o.own
         ? [key('Claude Code', 'Ana', 1)]
-        : [key('Claude Code', 'Eric', 0.6), key('Codex', 'Ana', 0.3), key('web', 'Eric', 0.1)]
+        : [key('Claude Code', 'Eric', 0.6), key('curl/8.7.1', 'Ana', 0.3), key('web', 'Eric', 0.1)]
       : [],
     keysLeft: { keys: 0, uses: 0 },
     types: has

@@ -323,7 +323,7 @@ export function Brain({ slug }: { slug: string }) {
           <span class="tag">{T.invite.role[b.role] ?? b.role}</span>
           {b.status === 'archived' ? <span class="tag">{T.home.archived}</span> : null}
         </div>
-        {holds ? <Range days={days} choose={choose} /> : null}
+        {holds || (o && !fresh) ? <Range days={days} choose={choose} /> : null}
       </div>
       <Purpose text={b.purpose} />
       {!o ? (
@@ -340,7 +340,7 @@ export function Brain({ slug }: { slug: string }) {
               {T.overview.noAgentYet} <a href={connectHref(b.slug)}>{T.connect.open}</a>
             </p>
           ) : null}
-          {holds ? (
+          {holds || !fresh ? (
             <Board
               slug={slug}
               days={days}

@@ -71,6 +71,8 @@ test.describe('a brain at work', () => {
     await use.getByRole('button', { name: 'Use: as a table' }).click()
     await expect(use.getByRole('row')).toHaveCount(8)
     await expect(page.getByRole('region', { name: 'Who uses it' }).getByRole('listitem')).toHaveCount(3)
+    await expect(page.getByRole('region', { name: 'Who uses it' })).toContainText('an API client')
+    await expect(page.getByRole('main')).not.toContainText('curl/')
     const map = page.getByRole('list', { name: 'Map of the wiki' })
     await expect(map.getByRole('link', { name: /^Audience ?: 120 pages, 100% up to date$/ })).toHaveAttribute(
       'href',
@@ -103,6 +105,32 @@ test.describe('a brain at work', () => {
       'href',
       '/b/growth/health#health-broken',
     )
+  })
+
+  test('a period that does not come says so and can be asked again; no figure is a nought meanwhile', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    let broken = true
+    await page.route('**/v1/brains/growth/charts?*', (route) =>
+      broken ? route.fulfill({ status: 500, json: {} }) : route.fallback(),
+    )
+    await page.goto('/b/growth')
+    const numbers = page.getByRole('region', { name: 'In numbers' })
+    await expect(numbers).toContainText('300')
+    await expect(numbers).not.toContainText('queries')
+    broken = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(numbers).toContainText('queries')
+    broken = true
+    await page.getByRole('button', { name: '90 days' }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    broken = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('region', { name: /queries in the last 90 days/ })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
   test('the arrow keys read the use point by point, and the period goes in the address', async ({

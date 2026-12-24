@@ -1721,6 +1721,10 @@ const HAND: Record<string, Op> = {
           changes: n('Changes to the wiki.'),
         }),
       ),
+      added: obj({
+        pages: n('Pages created in that time, those retired aside.'),
+        entries: n('Journal entries written in that time.'),
+      }),
       keys: list(
         obj({
           name: s('The agent, app or key.'),
@@ -1742,7 +1746,7 @@ const HAND: Record<string, Op> = {
         }),
         'What the wiki is made of.',
       ),
-      links: n('Links between pages.'),
+      links: n('Links between pages that are still there.'),
       areas: list(
         obj({
           area: s('The first part of the address.'),

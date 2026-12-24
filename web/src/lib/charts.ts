@@ -8,6 +8,7 @@ export type Charts = {
   own: boolean
   points: Point[]
   before: { uses: number; changes: number } | null
+  added: { pages: number; entries: number }
   keys: (Use & { name: string; who: string; lastAt: string })[]
   keysLeft: { keys: number; uses: number }
   types: { type: string; current: number; stale: number; superseded: number }[]

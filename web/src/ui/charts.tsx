@@ -373,7 +373,10 @@ export function PartsBar({ parts, tall = false }: { parts: Part[]; tall?: boolea
 }
 
 export const share = (n: number, whole: number) =>
-  n > 0 && n / whole < 0.01 ? `< ${percent(0.01)}` : percent(whole ? n / whole : 0)
+  n > 0 && n / whole < 0.01
+    ? `< ${percent(0.01)}`
+    : // Never «100%» with some left out.
+      percent(!whole ? 0 : n < whole ? Math.min(0.99, n / whole) : 1)
 const percent = (v: number) => formatNumber(v, { style: 'percent', maximumFractionDigits: 0 })
 
 export type Tile = { key: string; href: string; name: string; n: number; shade: number; words: string }

@@ -1441,6 +1441,11 @@
     "by someone": "por alguien",
     "the web": "la web",
     "an API client": "un cliente de API",
+    "query of yours": "consulta tuya",
+    "queries of yours": "consultas tuyas",
+    "Your own keys asked this brain nothing in this period.": "Tus claves no han consultado este cerebro en este periodo.",
+    "Your own keys read no page in this period.": "Tus claves no han leído ninguna página en este periodo.",
+    "A key without a name": "Una clave sin nombre",
     "a browser": "un navegador",
     "the rsc-brain bridge": "el puente de rsc-brain",
     "All your brains, and the ones you join later": "Todos tus cerebros, incluidos aquellos a los que te unas más adelante",
@@ -7985,7 +7990,7 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "⟦a0⟧ than before",
+          "from": "⟦a0⟧ vs the period before",
           "to": "⟦a0⟧ respecto al periodo anterior"
         }
       ]
@@ -7993,6 +7998,10 @@
     "overview.useSays": {
       "args": ["n", "when"],
       "entries": [
+        {
+          "from": "⟦a0⟧ query ⟦a1⟧.",
+          "to": "⟦a0⟧ consulta ⟦a1⟧."
+        },
         {
           "from": "⟦a0⟧ queries ⟦a1⟧.",
           "to": "⟦a0⟧ consultas ⟦a1⟧."
@@ -8062,6 +8071,10 @@
     "overview.growthSays": {
       "args": ["n"],
       "entries": [
+        {
+          "from": "The wiki has ⟦a0⟧ page.",
+          "to": "La wiki tiene ⟦a0⟧ página."
+        },
         {
           "from": "The wiki has ⟦a0⟧ pages.",
           "to": "La wiki tiene ⟦a0⟧ páginas."
