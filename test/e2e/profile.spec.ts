@@ -94,8 +94,11 @@ const clipboard = (p: Page) => p.evaluate(() => navigator.clipboard.readText())
 // browser at the consent page, takes the code back on this computer, and exchanges it with its proof.
 async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: string, name = 'Claude Code') {
   const codes: string[] = []
+  const answers: URLSearchParams[] = []
   const back = createServer((req, res) => {
-    const code = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('code')
+    const said = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams
+    if (said.size) answers.push(said)
+    const code = said.get('code')
     if (code) codes.push(code)
     res
       .writeHead(200, { 'content-type': 'text/plain' })
@@ -130,6 +133,7 @@ async function claudeCodeSignsIn(browser: { newPage(): Promise<Page> }, base: st
   )
   return {
     consent,
+    answers,
     close: () => back.close(),
     async exchange(): Promise<string> {
       await expect.poll(() => codes.length).toBe(1)
@@ -240,6 +244,76 @@ test('CA1, standard route: from the invitation email to a connected Claude Code,
   expect(steps.length).toBeLessThanOrEqual(12)
   expect(seconds).toBeLessThan(300)
   await ctx.close()
+})
+
+test('the consent page: Deny and Approve are seen, readable and not covered in every mode and size; Deny gives the app nothing', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  await signedInAdmin(page, baseURL as string)
+  const agent = await claudeCodeSignsIn(page.context(), baseURL as string)
+  const { consent } = agent
+  const [deny, approve] = ['Deny', 'Approve'].map((name) =>
+    consent.getByRole('button', { name, exact: true }),
+  )
+  for (const [mode, media, least] of [
+    ['light', { colorScheme: 'light', contrast: 'no-preference' }, 4.5],
+    ['dark', { colorScheme: 'dark', contrast: 'no-preference' }, 4.5],
+    ['high contrast', { colorScheme: 'light', contrast: 'more' }, 7],
+  ] as const) {
+    await consent.emulateMedia(media)
+    for (const [width, height] of [
+      [1440, 900],
+      [844, 390],
+      [390, 844],
+      [320, 640],
+    ] as const) {
+      await consent.setViewportSize({ width, height })
+      for (const [name, button] of [
+        ['Deny', deny],
+        ['Approve', approve],
+      ] as const) {
+        const where = `${name}, ${mode}, ${width}x${height}`
+        if (!button) throw new Error(where)
+        await expect(button, where).toBeVisible()
+        await button.scrollIntoViewIfNeeded()
+        const seen = await button.evaluate((b) => {
+          const r = b.getBoundingClientRect()
+          // Nothing over it: the button itself is what is there, in the middle and near its corners.
+          const free = [
+            [0.5, 0.5],
+            [0.1, 0.25],
+            [0.9, 0.25],
+            [0.1, 0.75],
+            [0.9, 0.75],
+          ].every(([x = 0, y = 0]) => {
+            const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)
+            return top === b
+          })
+          const lum = (c: string) => {
+            const [red = 0, green = 0, blue = 0] = (c.match(/[\d.]+/g) ?? []).map((v) => {
+              const s = Number(v) / 255
+              return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+            })
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+          }
+          const css = getComputedStyle(b)
+          const [hi = 0, lo = 0] = [lum(css.color), lum(css.backgroundColor)].sort((p, q) => q - p)
+          return { free, contrast: (hi + 0.05) / (lo + 0.05), opacity: css.opacity }
+        })
+        expect(seen.free, `${where}: not covered`).toBe(true)
+        expect(seen.contrast, `${where}: its words read`).toBeGreaterThanOrEqual(least)
+        expect(seen.opacity, where).toBe('1')
+      }
+    }
+  }
+  await deny?.click()
+  await expect(consent.getByText('You may close this window')).toBeVisible()
+  expect(agent.answers).toHaveLength(1)
+  const said = agent.answers[0] as URLSearchParams
+  expect([said.get('error'), said.get('state'), said.has('code')]).toEqual(['access_denied', 'ca1', false])
+  agent.close()
 })
 
 test('CA1, token route (the alternative): the same person path, counted honestly, with a working agent', async ({

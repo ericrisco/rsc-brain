@@ -177,11 +177,35 @@ test('C5: the form is used before the scene comes, and does not move when it doe
     await held
     await r.continue()
   })
+  // The page's clock is in our hands: a form that waited for the scene, or for a time to pass, would not be there.
+  const asking = new Set<string>()
+  const scene = page.waitForRequest('**/assets/scene-*')
+  page.on('request', (r) => {
+    if (r.url().includes('/v1/')) asking.add(r.url())
+  })
+  for (const done of ['requestfinished', 'requestfailed'] as const)
+    page.on(done as 'requestfinished', (r) => void asking.delete(r.url()))
+  await page.clock.install({ time: '2026-12-24T10:00:00Z' })
+  await page.clock.pauseAt('2026-12-24T10:00:01Z')
   await page.goto('/sign-in')
-  await expect(page.getByLabel('Email')).toBeFocused()
-  await page.evaluate(() => document.fonts.ready)
-  await page.getByLabel('Email').fill('eric@example.test')
+  const email = page.getByLabel('Email')
+  // A frame at a time, each once the server has answered; less than half a second of the page's own time in all.
+  for (let i = 0; i < 24 && !(await email.isVisible()); i++) {
+    await page.clock.runFor(20)
+    await expect.poll(() => asking.size, { timeout: 20_000 }).toBe(0)
+  }
+  expect(await email.isVisible()).toBe(true)
+  await page.clock.runFor(2000)
+  await scene
+  // Asked for and not answered: the form is whole and works.
   await expect(canvas(page)).toHaveCount(0)
+  await expect(email).toBeFocused()
+  await page.getByLabel('Password').fill('half a password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click({ trial: true })
+  await email.fill('eric@example.test')
+  await expect(canvas(page)).toHaveCount(0)
+  await page.clock.resume()
+  await page.evaluate(() => document.fonts.ready)
   const places = () =>
     page.locator('.door-card, .door-card input, .door-card button, .door-card a').evaluateAll((all) =>
       all.map((e) => {
