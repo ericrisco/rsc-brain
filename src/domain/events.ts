@@ -227,7 +227,7 @@ const ACTION = `CASE n.kind
   WHEN 'wiki.changed' THEN CASE WHEN n.label = 'purge' THEN 'purge'
                                 WHEN n.label ~ '^(Partly undone|Undone): ' THEN 'undone'
                                 ELSE coalesce(substring(n.label FROM
-                                  '^(Direct status → [a-z]+|Direct [a-z]+|Back to revision [0-9]+|Marked debate|Unmarked debate): '),
+                                  '^(Direct status → [a-z]+|Direct [a-z]+|Back to revision [0-9]+|(?:Marked|Unmarked) (?:debate|as fine)): '),
                                   substring(n.label FROM '^(Written directly|Kept) by '), 'applied') END
   END`
 

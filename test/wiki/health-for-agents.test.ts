@@ -891,8 +891,14 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           (held.body.held as Json[]).map((h) => h.reason),
           ['marked'],
         )
-        // Nor with the permission to write, nor by approving it itself.
-        assert.match((await send('brain_write', op)).text, /waits_for_person/)
+        // Nor writing directly with the permission, which keeps it for a person; nor by approving it itself.
+        const direct = await send('brain_write', op)
+        assert.equal(direct.body.applied, false, direct.text)
+        assert.deepEqual(
+          (direct.body.held as Json[]).map((h) => h.reason),
+          ['marked'],
+        )
+        assert.ok(direct.body.proposalId)
         const id = (held.body.proposal as { id: string }).id
         const seen = (await w.call(writer, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint
         const own = await w.call(writer, 'POST', `/v1/proposals/${id}/approve`, { fingerprint: seen })
@@ -998,7 +1004,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         const id = String(change_.body.undo)
         const r = await mcp(writer, 'brain_undo', { id })
         assert.match(r.text, /waits_for_person/)
-        assert.match(r.text, /a curator undoes it in the web/)
+        assert.match(r.text, /a curator undoes it in the log of the wiki/)
         assert.doesNotMatch(r.text, /brain_propose/)
         assert.equal(await stays(), true)
         assert.equal((await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, {})).status, 200)
@@ -1209,8 +1215,79 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.match(TOOLS.find((t) => t.name === 'brain_health')?.description ?? '', told)
     })
 
+    it('R2: nor while a person’s correction is about a page that has let go the address it had then', async () => {
+      await make('guard', 'fig', 'Omicron', hung())
+      await make('guard', 'pine', 'Pi', contradicting('fig'))
+      const x = { kind: 'conflicts', items: [{ address: 'pine', other: 'fig' }] }
+      const moved = await send('brain_write', [{ op: 'move', address: 'fig', to: 'fig-tree', reason: 'x' }])
+      assert.equal(moved.body.applied, true, moved.text)
+      await correct('fig-tree')
+      const back = await w.callWeb(web, 'POST', `/v1/wiki/changes/${moved.body.undo}/undo`, {})
+      assert.equal(back.status, 200, back.text)
+      // The page is at its old address again, and the correction is still about it: a change waits, so its problems do.
+      const open = (await health('guard')).conflicts.find((c) => c.a === 'fig' && c.b === 'pine')
+      assert.equal(open?.waits, true)
+      assert.deepEqual(code(await ok(writer, 'guard', { ...x, ok: true, reason: 'x' })), theirs)
+      // Marked by an agent before the correction, it does not count either: in the lists, nor in what a change is warned of.
+      await w.db.query(
+        `INSERT INTO wiki_debates (brain_id, page_a, page_b, reason, acknowledged_by, acknowledged_at, key_name)
+         SELECT p.brain_id, least(p.id, q.id), greatest(p.id, q.id), 'x', $1, now(), 'a key' FROM pages p JOIN pages q
+           ON q.brain_id = p.brain_id AND q.address = 'fig' WHERE p.address = 'pine'`,
+        [ana.id],
+      )
+      assert.ok((await health('guard')).conflicts.some((c) => c.a === 'fig' && c.b === 'pine'))
+      const checked = await send('brain_check', [
+        { op: 'link', address: 'pine', kind: 'related', to: 'hub/first', reason: 'x' },
+      ])
+      assert.match(checked.text, /open_conflict/)
+    })
+
+    it('what waits for a person was not repaired: it still counts, and is no cleanup', async () => {
+      await make('guard', 'gone-one', 'Rho', hung({ body: 'See [[nowhere]].' }))
+      await correct('gone-one')
+      const before = await health('guard')
+      const mend = { op: 'edit', address: 'gone-one', baseRevision: 1, body: 'See nothing.', reason: 'x' }
+      const clean = (tool: string, ops: Json[]) =>
+        mcp(writer, tool, { brain: 'guard', title: 'Tidy', maintenance: true, ops })
+      for (const tool of ['brain_propose', 'brain_write']) {
+        const r = await clean(tool, [mend])
+        assert.deepEqual(
+          (r.body.held as Json[]).map((h) => h.reason),
+          ['correction'],
+          r.text,
+        )
+        const now = await health('guard')
+        assert.equal(now.counts.broken, before.counts.broken)
+        assert.ok((now.waiting?.broken ?? 0) >= 1)
+        assert.deepEqual(now.maintenance.last, before.maintenance.last)
+      }
+      // Of a change of which only a part goes in, only that part was done.
+      const some = await clean('brain_propose', [
+        mend,
+        { op: 'link', address: 'hub/first', kind: 'related', to: 'one', reason: 'x' },
+      ])
+      assert.equal(some.body.status, 'applied', some.text)
+      const now = await health('guard')
+      assert.equal(now.counts.broken, before.counts.broken)
+      assert.deepEqual(now.maintenance.last?.pages, ['hub/first'])
+      // And the agent is told to read it.
+      assert.match(String(now.todoNote), /"held"/)
+    })
+
     it('N2: the activity does not tell a reader what is marked', async () => {
       await mark(null, clash)
+      await mark(null, long)
+      const home = async (key: string) => (await w.call(key, 'GET', '/v1/home')).body.latest as Json[]
+      const [told, hidden] = await Promise.all([home(writer), home(rita.key)])
+      // To mark is an action of its own, not one more change of the pages.
+      assert.match(String(told[0]?.label), /^Marked as fine: /)
+      assert.equal(told[0]?.times, 2)
+      assert.equal(hidden[0]?.kind, 'wiki.changed')
+      assert.doesNotMatch(JSON.stringify(hidden), /as fine|debate/)
+      await off(null, long)
+      const [last] = await home(writer)
+      assert.match(String(last?.label), /^Unmarked as fine: /)
+      assert.equal(last?.times, 1)
       const seen = async (key: string) => {
         const stop = new AbortController()
         const res = await fetch(`${w.base}/v1/brains/guard/events`, {

@@ -6,7 +6,8 @@
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
-import { correctedPage, debateHolds } from './debate-holds.ts'
+import { correctedPages } from './corrected.ts'
+import { debateHolds } from './debate-holds.ts'
 import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
 import { type Op, shareWords, titleWords } from './model.ts'
 import { SEEN, settingsOf } from './pages.ts'
@@ -159,6 +160,17 @@ async function after(db: Db, brainId: string, b: Before, touched: string[], at: 
       addresses: [String(r.address)],
     })
   // A touched page in an open contradiction with another live page.
+  const clashing = await db.query<{ id: string }>(
+    `SELECT DISTINCT x.id FROM page_links l CROSS JOIN LATERAL (VALUES (l.from_page), (l.to_page)) x(id)
+      WHERE l.kind = 'contradicts' AND l.to_page IS NOT NULL AND (l.from_page = ANY($1) OR l.to_page = ANY($1))`,
+    [touched],
+  )
+  const corrected = await correctedPages(
+    db,
+    brainId,
+    at,
+    clashing.map((x) => x.id),
+  )
   const conflicts = await db.query(
     `SELECT DISTINCT p.address AS a, q.address AS b FROM page_links l
        JOIN pages p ON p.id = l.from_page JOIN pages q ON q.id = l.to_page
@@ -166,9 +178,9 @@ async function after(db: Db, brainId: string, b: Before, touched: string[], at: 
         AND p.status IN ('current', 'stale') AND q.status IN ('current', 'stale')
         AND NOT EXISTS (SELECT 1 FROM wiki_debates d WHERE d.brain_id = l.brain_id
                          AND d.page_a = least(p.id, q.id) AND d.page_b = greatest(p.id, q.id)
-                         AND ${debateHolds('d', 'p', 'q', (x) => correctedPage(x, '$2::timestamptz'))})
+                         AND ${debateHolds('d', 'p', 'q', (x) => `${x}.id = ANY($2)`)})
       ORDER BY 1, 2`,
-    [touched.filter((id) => live.has(id)), at],
+    [touched.filter((id) => live.has(id)), corrected],
   )
   for (const r of conflicts)
     out.push({

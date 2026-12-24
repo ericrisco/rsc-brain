@@ -13,7 +13,8 @@ import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
 import { purgedMeanwhile } from '../evidence.ts'
-import { sqlLiteral, vigentEntry } from '../lapse.ts'
+import { sqlLiteral } from '../lapse.ts'
+import { correctedPages } from './corrected.ts'
 import { debateHolds } from './debate-holds.ts'
 import {
   type Counts,
@@ -181,23 +182,18 @@ export const ORPHAN = `NOT EXISTS (SELECT 1 FROM page_links l WHERE l.from_page 
 export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.created_at > p.updated_at
         AND (e.topic = p.address OR e.content ~ ('(^|[^a-z0-9/-])' || p.address || '($|[^a-z0-9/-])'))`
 
-// The pages a change that waits for a person is about, and those a person corrected (as proposals.ts factsOf sees them: a
-// change to one waits too).
-const aside = (now: Date) => `held AS MATERIALIZED (
+// The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
+// too).
+const aside = (corrected: string[]) => `held AS MATERIALIZED (
   SELECT DISTINCT a.page_id FROM proposals pr
     JOIN proposal_ops o ON o.proposal_id = pr.id AND o.status = 'pending'
     CROSS JOIN LATERAL (VALUES (o.op ->> 'address'), (o.op ->> 'to'), (o.op ->> 'from')) x(address)
     JOIN page_addresses a ON a.brain_id = pr.brain_id AND a.address = x.address
    WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied')),
-  corrected AS MATERIALIZED (
-  SELECT a.page_id FROM entries e CROSS JOIN LATERAL unnest(e.refs) r(ref)
-    JOIN page_addresses a ON a.brain_id = $1 AND a.address = substr(r.ref, 6)
-   WHERE e.brain_id = $1 AND e.type = 'correction' AND r.ref LIKE 'page:%' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)}
-  UNION SELECT s.page_id FROM page_sources s JOIN entries e ON e.id = s.entry_id
-   WHERE e.brain_id = $1 AND e.type = 'correction' AND ${vigentEntry('e', `${sqlLiteral(now)}::timestamptz`)})`
-const corrected = (p: string) => `${p}.id IN (SELECT page_id FROM corrected)`
+  corrected AS MATERIALIZED (SELECT unnest(${sqlLiteral(corrected)}) AS page_id)`
+const isCorrected = (p: string) => `${p}.id IN (SELECT page_id FROM corrected)`
 const held = (p: string) => `${p}.id IN (SELECT page_id FROM held)`
-const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${corrected(p)})`
+const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${isCorrected(p)})`
 
 // The marks of one kind, as columns every list shares (`k`: null when the problem is not marked).
 const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason, m.key_name`
@@ -252,10 +248,14 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
 // Each kind of problem as a query: its rows, marked or not, with the page (address, title), the rest it is about (other,
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
 // What the checks go by in this brain, read once for all of them.
-type Facts = { now: Date; longChars: number; said: Said[] }
+type Facts = { corrected: string[]; longChars: number; said: Said[] }
 async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
-  return { now: ctx.clock(), longChars: s.longChars, said: await writtenAbout(ctx.db, brainId, cutoff) }
+  return {
+    corrected: await correctedPages(ctx.db, brainId, ctx.clock()),
+    longChars: s.longChars,
+    said: await writtenAbout(ctx.db, brainId, cutoff),
+  }
 }
 
 type Found = { sql: string; with?: string; params: unknown[]; order: string }
@@ -278,7 +278,7 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
                    WHERE brain_id = $1 AND kind = 'contradicts' AND to_page IS NOT NULL) z
             JOIN pages p ON p.id IN (z.x, z.y) JOIN pages q ON q.id IN (z.x, z.y) AND p.address < q.address
             LEFT JOIN wiki_debates m ON m.brain_id = $1 AND m.page_a = z.x AND m.page_b = z.y
-                 AND ${debateHolds('m', 'p', 'q', corrected)}
+                 AND ${debateHolds('m', 'p', 'q', isCorrected)}
            WHERE ${LIVE} AND q.status IN ('current', 'stale')`,
     params: [],
     order: 'address, other',
@@ -330,9 +330,9 @@ const SIMILAR_MARKED = `SELECT p.id, p.address, p.title, q.id AS other_id, q.add
 const pairKey = (x: string, y: string) => (x < y ? `${x} ${y}` : `${y} ${x}`)
 
 // `only`: just among these pages, wherever they come in the wiki.
-async function similarTitles(db: Db, brainId: string, now: Date, only?: string[]): Promise<Row[]> {
+async function similarTitles(db: Db, brainId: string, corrected: string[], only?: string[]): Promise<Row[]> {
   const titles = await db.query(
-    `WITH ${aside(now)} SELECT p.id, p.address, p.title, ${locked('p')} AS waits FROM pages p
+    `WITH ${aside(corrected)} SELECT p.id, p.address, p.title, ${locked('p')} AS waits FROM pages p
       WHERE p.brain_id = $1 AND ${LIVE} AND ($2::text[] IS NULL OR p.id = ANY($2)) ORDER BY p.address LIMIT ${SIMILAR_SCAN}`,
     [brainId, only ?? null],
   )
@@ -377,18 +377,17 @@ export async function casesOf(
 ): Promise<Case[]> {
   const s = await settingsOf(ctx.db, brainId)
   let rows: Row[]
-  if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, ctx.clock(), o.pages)
+  const corrected = kind === 'stale' ? [] : await correctedPages(ctx.db, brainId, ctx.clock())
+  if (kind === 'similarTitles' && !o.marked) rows = await similarTitles(ctx.db, brainId, corrected, o.pages)
   else {
     const at =
-      kind === 'stale'
-        ? await factsFor(ctx, brainId, s)
-        : { now: ctx.clock(), longChars: s.longChars, said: [] }
+      kind === 'stale' ? await factsFor(ctx, brainId, s) : { corrected, longChars: s.longChars, said: [] }
     const q: Found =
       kind === 'similarTitles'
         ? { sql: SIMILAR_MARKED, params: [], order: 'address, other' }
         : found[kind](at)
     rows = await ctx.db.query(
-      `WITH ${[aside(ctx.clock()), q.with].filter(Boolean).join(', ')} SELECT * FROM (${q.sql}) x
+      `WITH ${[aside(at.corrected), q.with].filter(Boolean).join(', ')} SELECT * FROM (${q.sql}) x
         WHERE x.k IS ${o.marked ? 'NOT NULL' : 'NULL'} AND ($${q.params.length + 2}::text[] IS NULL OR x.id = ANY($${q.params.length + 2}))
         ORDER BY ${q.order}`,
       [brainId, ...q.params, o.pages ?? null],
@@ -412,7 +411,7 @@ type Looking = Facts & { person: boolean }
 // asks may change the wiki; what waits then goes last, after what can be fixed now.
 async function problems(db: Db, brainId: string, kind: HealthKind, o: Looking, want: Want): Promise<Slice> {
   if (kind === 'similarTitles') {
-    const all = await similarTitles(db, brainId, o.now)
+    const all = await similarTitles(db, brainId, o.corrected)
     if (o.person) all.sort((x, y) => Number(x.waits) - Number(y.waits))
     return {
       rows: all.slice(want.offset, want.offset + want.limit),
@@ -420,13 +419,13 @@ async function problems(db: Db, brainId: string, kind: HealthKind, o: Looking, w
       waiting: all.filter((r) => r.waits).length,
     }
   }
-  return look(db, brainId, o.now, found[kind](o), 'x.k IS NULL', o.person, want)
+  return look(db, brainId, o.corrected, found[kind](o), 'x.k IS NULL', o.person, want)
 }
 
 async function look(
   db: Db,
   brainId: string,
-  now: Date,
+  corrected: string[],
   q: Found,
   only: string,
   person: boolean,
@@ -434,7 +433,7 @@ async function look(
 ): Promise<Slice> {
   // One look: the rows wanted carry the counts of all of them, and so does a row of its own when none is wanted.
   const r = await db.query(
-    `WITH ${[aside(now), q.with].filter(Boolean).join(', ')},
+    `WITH ${[aside(corrected), q.with].filter(Boolean).join(', ')},
           f AS MATERIALIZED (SELECT * FROM (${q.sql}) x WHERE ${only}),
           c AS (SELECT count(*)::int AS total, count(*) FILTER (WHERE waits)::int AS waiting FROM f)
      SELECT c.total, c.waiting, y.* FROM c LEFT JOIN LATERAL (
@@ -489,7 +488,7 @@ async function marked(db: Db, brainId: string, o: Facts, want: Want): Promise<Ma
     const q: Found =
       kind === 'similarTitles' ? { sql: SIMILAR_MARKED, params: [], order: '' } : found[kind](o)
     const rows = await db.query(
-      `WITH ${[aside(o.now), q.with].filter(Boolean).join(', ')}
+      `WITH ${[aside(o.corrected), q.with].filter(Boolean).join(', ')}
        SELECT x.*, a.name AS by, count(*) OVER ()::int AS total FROM (${q.sql}) x LEFT JOIN accounts a ON a.id = x.by_id
         WHERE x.k IS NOT NULL ORDER BY x.at DESC, x.address, x.other LIMIT ${want.offset + want.limit}`,
       [brainId, ...q.params],
@@ -572,7 +571,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const debates = await look(
     db,
     brain.id,
-    o.now,
+    o.corrected,
     found.conflicts(o),
     'x.k IS NOT NULL',
     false,

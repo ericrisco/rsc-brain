@@ -846,7 +846,7 @@ export async function applyOps(
         'waits_for_person',
         `A person marked the contradiction between "${gone.a}" and "${gone.b}" as a known debate, and this would take the mark off. Nothing was changed.`,
         meta.kind === 'undo'
-          ? 'Leave it, and tell the person: a curator undoes it in the web.'
+          ? 'Leave it, and tell the person: a curator undoes it in the log of the wiki, in the web.'
           : meta.kind === 'write'
             ? 'Leave that part out, or propose it (brain_propose): a curator decides it in the web.'
             : 'Leave it, and tell the person: a curator decides it in the web.',
