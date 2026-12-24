@@ -2,6 +2,7 @@
 // Refusals carry { error: { code, message, howToProceed } }; an unexpected failure reveals nothing.
 import { createReadStream } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -178,6 +179,37 @@ ROUTES.push(
     headers: { 'content-type': 'application/json; charset=utf-8' },
   })),
 )
+
+// A connection that ends with an answer given before the body was read. To close it with bytes of the client unread, or
+// still coming, resets it, and the reset takes away the answer from a client that had not read it yet. So the server says
+// that it is done, throws away what comes, and closes when the body ends, when the client goes, when nothing came for
+// `idleMs`, or after `totalMs` whatever comes. Tests make them shorter.
+export const LINGER = { idleMs: 5_000, totalMs: 30_000 }
+const ending = new WeakSet<Socket>()
+function endAfterAnswer(req: IncomingMessage): void {
+  const s = req.socket
+  ending.add(s)
+  // What Node calls once the last answer of a connection is written: its own closes at once.
+  s.destroySoon = () => {
+    const close = () => s.destroy()
+    const total = setTimeout(close, LINGER.totalMs).unref()
+    // Node throws away the rest of the body itself, without telling: the count of the bytes says whether more came.
+    let had = s.bytesRead
+    const idle = setInterval(() => {
+      if (s.bytesRead === had) close()
+      had = s.bytesRead
+    }, LINGER.idleMs).unref()
+    s.once('close', () => {
+      clearTimeout(total)
+      clearInterval(idle)
+    })
+    s.end(() => {
+      if (req.readableEnded) close()
+      else req.once('end', close)
+    })
+    req.resume()
+  }
+}
 
 const tooLarge = (max: number) => {
   const e = new AppError(
@@ -554,6 +586,8 @@ export function createHandler(deps: AppDeps) {
   // Once the first-time setup is done it stays done: no need to ask the database again.
   let ready = false
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    // What comes after a refused body, on a connection that is ending: nobody waits for its answer.
+    if (ending.has(req.socket)) return void req.resume()
     // Whether the body was read: a refusal sent before it (or instead of it) closes the connection.
     let bodyRead = false
     // One line per answered request: the method, the route as its template (never the path or the query),
@@ -716,14 +750,13 @@ export function createHandler(deps: AppDeps) {
       if (err instanceof AppError && err.code === 'busy')
         log.warn('busy', { route: template, ...failureFields(err.cause) })
       // A refusal before the body was read (401, 403, 404, 413…): the rest of it is never read, so the
-      // connection ends. The answer goes first; the socket is let go a moment after it is sent, so the client
-      // reads the refusal before the connection drops.
+      // connection ends, once the client has had the answer (endAfterAnswer).
       const unread =
         !bodyRead &&
         (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined)
       if (unread && !res.headersSent) {
         res.setHeader('connection', 'close')
-        res.once('finish', () => setTimeout(() => req.socket.destroy(), 100).unref())
+        endAfterAnswer(req)
       }
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
       // The standard sign-in answers maintenance in its own words (any of its pages), with Retry-After.
