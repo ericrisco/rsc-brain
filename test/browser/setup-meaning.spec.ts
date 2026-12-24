@@ -26,7 +26,8 @@ async function upToMeaning(page: Page, read = true): Promise<void> {
   await page.getByLabel('I saved the installation key somewhere safe, outside this machine').check()
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
   const title = page.getByRole('heading', { level: 1, name: 'Find things by what they mean' })
-  await (read ? expect(title).toBeFocused() : expect(title).toBeVisible())
+  if (read) await expect(title).toBeFocused()
+  else await expect(title).toBeVisible()
 }
 const meaning = async (page: Page) =>
   (await (await page.request.get('/v1/admin/meaning')).json()) as {
