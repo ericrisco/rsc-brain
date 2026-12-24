@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 import type { Pulse as ServerPulse } from '../../src/domain/pulse.ts'
+import { clientLabel } from '../../web/src/lib/brains.ts'
 import {
   type Cut,
   columnsOf,
@@ -77,6 +78,8 @@ describe('the pulse, as the page reads it', () => {
     assert.equal(view(P).doers[0]?.client, 'un cliente de API')
     assert.equal(doerKey('eric', 'web'), 'eric.web')
     assert.equal(doerKey('eric', null), 'eric.')
+    assert.equal(clientLabel('unknown program'), 'programa desconocido')
+    assert.equal(doerKey('eric', 'unknown program'), 'eric.unknown')
     assert.deepEqual(
       v.places.map((p) => p.key),
       ['law', '~journal', '~several'],

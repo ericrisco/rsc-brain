@@ -6,7 +6,7 @@
 // nothing behind: no number, no name, no place, no «last time».
 import { invalid } from '../core/errors.ts'
 import { redact } from '../privacy/redact.ts'
-import { FIXED_CLIENT_SQL } from './clients.ts'
+import { FIXED_CLIENT_SQL, NO_PROGRAM_SQL } from './clients.ts'
 import { type Ctx, inBrain } from './context.ts'
 
 export const QUARTER_MS = 15 * 60_000
@@ -15,6 +15,8 @@ export const PULSE_MAX_MS = 25 * 3_600_000
 export const PULSE_WHO = 100
 export const PULSE_WHERE = 40
 export const RECENT_MINUTES = 5
+// What a reader is told instead of the name somebody else gave their key.
+export const UNKNOWN_PROGRAM = 'unknown program'
 // The areas one search of them brings at most.
 export const AREAS_FOUND = 100
 
@@ -151,13 +153,14 @@ export async function brainPulse(
     `WITH ${didSql(seen(ctx, own, '$4'))}
      SELECT floor(extract(epoch FROM d.at - $2) / ${QUARTER_MS / 1000})::int AS quarter,
             d.account_id, a.name, a.kind = 'service' AS service,
-            CASE WHEN d.kept THEN d.client ELSE ${FIXED_CLIENT_SQL} END AS client, d.put AS place,
+            CASE WHEN d.kept THEN d.client ELSE ${FIXED_CLIENT_SQL} END AS client,
+            CASE WHEN c.kind <> 'web' AND ${NO_PROGRAM_SQL} THEN c.name END AS key_name, d.put AS place,
             d.kind, count(*)::int AS times, sum(d.pages)::int AS pages, max(d.at) AS last_at,
             count(*) FILTER (WHERE d.at > $5::timestamptz - interval '${RECENT_MINUTES} minutes' AND d.at <= $5)::int
               AS recent
        FROM placed d LEFT JOIN accounts a ON a.id = d.account_id LEFT JOIN credentials c ON c.id = d.credential_id
             LEFT JOIN oauth_grants g ON g.id = c.grant_id
-      GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 5, 6, 7`,
+      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8 ORDER BY 1, 2, 5, 7, 8, 6`,
     [brain.id, since, until, mine, now],
   )
   const last = await db.one<{ at: Date | null }>(
@@ -185,7 +188,11 @@ export async function brainPulse(
   const places = new Map<string, number>()
   for (const r of rows) {
     const id = r.account_id == null ? null : String(r.account_id)
-    const client = nameOf(r.client)
+    // The name someone gave their key is for them and for who curates: to anyone else, a program unknown.
+    const client =
+      own && id !== ctx.who.accountId && r.key_name != null && nameOf(r.client) === nameOf(r.key_name)
+        ? UNKNOWN_PROGRAM
+        : nameOf(r.client)
     const who = JSON.stringify([id, client])
     const at = (r.last_at as Date).toISOString()
     const d = {

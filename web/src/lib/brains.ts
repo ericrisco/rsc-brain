@@ -110,6 +110,7 @@ export function clientLabel(raw: string | null | undefined): string | null {
   const v = (raw ?? '').trim()
   if (!v) return null
   if (v === 'web') return localizeMessage('the web')
+  if (v === 'unknown program') return localizeMessage(v)
   for (const [re, name] of AGENTS) if (re.test(v)) return localizeMessage(name)
   if (PROGRAMS.test(v)) return localizeMessage('an API client')
   if (/^mozilla\//i.test(v)) return localizeMessage('a browser')

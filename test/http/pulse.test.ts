@@ -318,9 +318,24 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
       'Boss (writer/1.0) > journal: writes',
       'Boss (writer/1.0) > plans: wiki',
     ])
-    // A change whose event cannot be told says the key, not a program.
+    // A change whose event cannot be told says the key, not a program: to a curator, and to whose it is. Someone else is
+    // not told the name its owner gave it.
     await w.db.query("UPDATE events SET label = 'other' WHERE kind = 'wiki.changed'")
-    assert.ok('Boss (test) > plans: wiki' in flows(await seen(mate.key)))
+    assert.ok('Boss (test) > plans: wiki' in flows(await seen(boss.key)))
+    const theirs = flows(await seen(mate.key))
+    assert.ok('Boss (unknown program) > plans: wiki' in theirs, JSON.stringify(theirs))
+    // Nor when it was kept with what was done, as the name of a program nobody said.
+    await w.db.query(
+      `UPDATE events SET client = 'test'
+        WHERE kind LIKE 'entry.%' AND brain_id = (SELECT id FROM brains WHERE slug = 'door')`,
+    )
+    assert.doesNotMatch(JSON.stringify(await seen(mate.key)), /"client":"test"/)
+    assert.ok('Boss (test) > journal: writes' in flows(await seen(boss.key)))
+    await w.db.query("UPDATE memberships SET role = 'reader' WHERE account_id = $1", [boss.id])
+    assert.ok('Boss (test) > journal: writes' in flows(await seen(boss.key)), 'one’s own')
+    // The agent of a key, or the app of a connection, is what works with it, not a name for oneself.
+    await w.db.query("UPDATE credentials SET agent = 'claude' WHERE id = $1", [key])
+    assert.ok('Boss (claude) > plans: wiki' in flows(await seen(mate.key)))
     w.now = before
   })
 

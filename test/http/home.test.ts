@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import type { Charts } from '../../src/domain/charts.ts'
 import { type HomeData, LATEST_RUN } from '../../src/domain/home.ts'
 import { HOME_AREAS } from '../../src/domain/portraits.ts'
+import { purgeTurn } from '../../src/domain/wiki/turn.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -109,6 +110,27 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
     ])
     assert.deepEqual(of(h, 'law').areasLeft, { areas: 0, pages: 0 })
     assert.deepEqual(of(h, 'empty').areas, [])
+  })
+
+  it('the old name of an area is gone once something is purged in its brain, however soon it is asked again', async () => {
+    const made = await w.call(eric.key, 'POST', '/v1/brains', { slug: 'moved' })
+    assert.equal(made.status, 201, made.text)
+    const id = String((await w.db.one("SELECT id FROM brains WHERE slug = 'moved'"))?.id)
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, status, created_at, updated_at)
+       SELECT 'mv' || n, $1, 'old-secret/p' || n, 'topic', 'Page', 'current', now(), now() FROM generate_series(1, 3) n`,
+      [id],
+    )
+    const areas = async () => of(await get(eric.key), 'moved').areas.map((a) => a.area)
+    assert.deepEqual(await areas(), ['old-secret'])
+    await w.db.query(
+      "UPDATE pages SET address = replace(address, 'old-secret', 'named') WHERE brain_id = $1",
+      [id],
+    )
+    // Kept for a while: nothing says yet that it is another.
+    assert.deepEqual(await areas(), ['old-secret'])
+    await w.db.tx((db) => purgeTurn(db, id))
+    assert.deepEqual(await areas(), ['named'])
   })
 
   it('the links between areas count only between live pages, a mention by where its address leads now', async () => {

@@ -36,6 +36,11 @@ export const CLIENT_SQL = named(['c.agent', 'g.client_name', 'c.last_client', 'c
 // may not know of those it would tell them.
 export const FIXED_CLIENT_SQL = named(['c.agent', 'g.client_name', 'c.name'])
 
+// Whether that is only the name its owner gave the key: it has no agent, nor the app of a connection.
+export const NO_PROGRAM_SQL = ['c.agent', 'g.client_name']
+  .map((x) => `lower(btrim(coalesce(${x}, ''))) IN ('', 'web')`)
+  .join(' AND ')
+
 // The client writing now with a key: the caller's own (named from this request), or that of another key
 // it writes for (a service opening the session of one of its short keys).
 export async function clientNow(db: Db, who: Principal, credentialId: string = who.credential.id) {

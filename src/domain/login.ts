@@ -188,13 +188,13 @@ async function usingCode<T>(
   verified: unknown,
   step: number | null,
   brake: { key: string; turn: Turn; now: Date },
-  work: (tx: Db) => Promise<T>,
+  work: (tx: Db, account: Row) => Promise<T>,
 ): Promise<{ done: T } | { wrong: 'password' | 'code' }> {
   await giveBack(db, brake.key, brake.turn)
   const out = await db.tx(async (tx) => {
     await lockResets(tx, accountId)
     const now = await tx.one<Row>(
-      "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+      "SELECT password_hash, name, is_admin FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
       [accountId],
     )
     if (!now || now.password_hash !== verified) return { wrong: 'password' as const }
@@ -206,7 +206,7 @@ async function usingCode<T>(
       ))
     )
       return { wrong: 'code' as const }
-    const done = await work(tx)
+    const done = await work(tx, now)
     // The account first and its brake after, as a password reset.
     await clearBrake(tx, brake.key)
     return { done }
@@ -282,9 +282,9 @@ export async function withCredentials<T>(
     )
     if (step === null) throw await badCode()
   }
-  const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
-  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx) =>
-    work(tx, account),
+  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx, now) =>
+    // As it is while it is held, not as it was before the password was checked.
+    work(tx, { id, name: String(now.name), email, isAdmin: Boolean(now.is_admin) }),
   )
   if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
