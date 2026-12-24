@@ -65,9 +65,15 @@ describe('the people manager', { skip: skipPg }, () => {
 
   describe('who is refused the list', () => {
     it('a contributor, a reader and someone in no brain are refused, and the refusal names nobody', async () => {
-      for (const n of ['rita', 'zoe', 'olga']) {
+      for (const [n, role] of [
+        ['zoe', 'contributor'],
+        ['zoe', 'reader'],
+        ['olga', null],
+      ] as const) {
+        if (role) await w.member('vault', id(n), role)
+        assert.equal(await roleOf('vault', n), role)
         const r = await w.callWeb(String(web[n]), 'GET', '/v1/people')
-        assert.deepEqual([r.status, r.body.error?.code], [403, 'forbidden'], n)
+        assert.deepEqual([r.status, r.body.error?.code], [403, 'forbidden'], `${n}, ${role}`)
         assert.doesNotMatch(r.text, /vault|Vera|Ana|@example/)
       }
     })

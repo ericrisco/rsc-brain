@@ -104,6 +104,21 @@ test.describe('the list', () => {
     await expect(row(page, 'eric@example.test').getByRole('button')).toBeFocused()
   })
 
+  test('the members of a brain lead to it with that brain chosen', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { crew: 5 })
+    await page.goto('/b/growth/members')
+    await page.getByRole('link', { name: 'See and manage them in People' }).click()
+    await expect(page).toHaveURL(/\/people\?brain=growth$/)
+    await expect(page.getByLabel('In the brain')).toHaveValue('growth')
+    const rows = page.locator('.people-table tbody tr')
+    await expect(row(page, 'ana@example.test')).toBeVisible()
+    await expect(rows.filter({ hasNotText: 'Growth' })).toHaveCount(0)
+    // It was one of several: with every brain there are more.
+    const n = await rows.count()
+    await page.getByLabel('In the brain').selectOption('')
+    await expect.poll(() => rows.count()).toBeGreaterThan(n)
+  })
+
   test('Back closes what was opened', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/people')
@@ -421,6 +436,21 @@ test.describe('undoing', () => {
     await expect(role(page, 'Ana', 'Growth', 'Reader')).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('what one changes of oneself is said, with nothing to undo it', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    // Another curator first: the only one cannot step down.
+    await open(page, 'Ana')
+    await role(page, 'Ana', 'Growth', 'Curator').click()
+    await expect(undo(page)).toBeVisible()
+    const side = await open(page, 'Eric')
+    await role(page, 'Eric', 'Growth', 'Reader').click()
+    await page.getByRole('button', { name: 'Give it up' }).click()
+    await expect(side.getByRole('status').filter({ hasText: 'Eric is now reader in Growth.' })).toBeVisible()
+    await expect(role(page, 'Eric', 'Growth', 'Reader')).toHaveAttribute('aria-pressed', 'true')
+    await expect(undo(page)).toHaveCount(0)
+  })
+
   test('a curator who takes someone out of their only shared brain can still undo it, from the list', async ({
     page,
     context,
@@ -623,6 +653,16 @@ test('what someone was told waits on the home until they read it, of every kind,
   await expect(told.getByRole('listitem')).toHaveCount(2)
   await told.getByRole('button', { name: 'Got it' }).click()
   await expect(told).toHaveCount(0)
+})
+
+test('how many notices are left counts those the list does not carry', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
+  await page.route('**/v1/me/notices', async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, json: { ...(await res.json()), unread: 60 } })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: 'Notices for you' })).toContainText('and 55 more')
 })
 
 for (const [width, height] of [
