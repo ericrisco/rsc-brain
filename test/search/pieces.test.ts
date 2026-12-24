@@ -385,7 +385,7 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.ok((await vectors('every')).length > 32)
   })
 
-  it('neither runs of spaces, nor thousands of words that begin alike, hold up the server', async () => {
+  it('neither runs of spaces, nor characters that become many, nor thousands of words that begin alike, hold up the server', async () => {
     await brain('made')
     const word = (i: number) => `wor${i.toString(36).padStart(4, 'q')}`
     const names = Array.from({ length: 135 }, (_, i) => `b${i.toString(36).padStart(2, 'a')}`)
@@ -417,7 +417,16 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.ok(a.used < 1500, JSON.stringify(a))
     const b = await waited(Array.from({ length: 40 }, (_, i) => word(i * 2900)).join(' '), 30)
     assert.ok(b.used < 1500 && b.longest < 500, JSON.stringify(b))
-    await w.db.query("UPDATE pages SET status = 'retired' WHERE id LIKE 'pg_words%' OR id LIKE 'pg_spaces%'")
+    // One character that becomes eighteen, with short words of its own alphabet asked for as phrases.
+    const letters = [...'ابتثجحخدذرزسشصضطظعغفقكلمنهوي']
+    const short = letters.flatMap((x) => letters.slice(0, 5).map((y) => x + y)).slice(0, 135)
+    const grows = `${short.join(' ')} ${'\ufdfa '.repeat(15_000)}`
+    for (let i = 0; i < 20; i++) await page('made', `grows${i}`, 'Manual', grows)
+    const c = await waited(short.map((x) => `"${x}"`).join(' '), 20)
+    assert.ok(c.used < 1500 && c.longest < 500, JSON.stringify(c))
+    await w.db.query(
+      "UPDATE pages SET status = 'retired' WHERE brain_id = (SELECT id FROM brains WHERE slug = 'made')",
+    )
   })
 
   it('a piece that always takes too long is left out in the end, and one slow answer leaves out none', async () => {
