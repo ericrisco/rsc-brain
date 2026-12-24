@@ -132,6 +132,8 @@ export type Cut = {
 }
 export const NO_CUT: Cut = { who: '', area: '', kind: '', client: '', from: null, to: null }
 
+// A stretch of the day, in instants: the quarter it is at in the drawing changes as the day moves on.
+export type Stretch = { from: number; to: number }
 export type Chosen = { who: string; area: string; kind: string; client: string; from: string; to: string }
 export function cutOf(v: View, c: Chosen): Cut {
   const a = Math.round((Date.parse(c.from) - v.since) / QUARTER_MS)
@@ -208,14 +210,26 @@ function add(cells: readonly Cell[]): Ribbon[] {
 // by the drawing, the others stay in sight.
 export const ribbonsOf = (v: View, cut: Cut): Ribbon[] => add(v.cells.filter(inCut(v, cut, ['who', 'area'])))
 
-// What happened between two answers: what each ribbon gained in the time both of them cover, and since.
+// What happened between two answers: what each ribbon gained in the time both of them cover, and since. The server adds up
+// the least busy in one («the rest»), and who is in it changes: what comes out of it with all it had, or goes into it,
+// has done nothing now, so it is only said of an end what can be told of it.
 export function rises(before: View, after: View): Ribbon[] {
+  const restOf = (v: View) => v.doers.find((d) => d.key === REST)?.keys ?? 0
+  if (restOf(before) !== restOf(after)) return []
+  const told = (was: readonly { key: string }[], is: readonly { key: string }[]) => {
+    const a = new Set(was.map((x) => x.key))
+    const b = new Set(is.map((x) => x.key))
+    const same = a.size === b.size && [...a].every((k) => b.has(k))
+    return (k: string) => (k === REST ? same : a.has(k) || !a.has(REST))
+  }
+  const who = told(before.doers, after.doers)
+  const where = told(before.places, after.places)
   const from = Math.max(before.since, after.since)
   const since = (v: View) => add(v.cells.filter((c) => v.since + c.q * QUARTER_MS >= from))
   const had = new Map(since(before).map((r) => [r.key, r.n]))
   return since(after)
     .map((r) => ({ ...r, n: r.n - (had.get(r.key) ?? 0) }))
-    .filter((r) => r.n > 0)
+    .filter((r) => r.n > 0 && who(r.who) && where(r.where))
 }
 
 export type Folded = {
@@ -398,3 +412,14 @@ export function dayOf(iso: string): { since: string; until: string } {
 // Who is at work now: something of theirs in the last few minutes.
 export const working = (v: View, now: number, minutes: number): Doer[] =>
   v.doers.filter((d) => d.key !== REST && now - Date.parse(d.lastAt) < minutes * 60_000)
+
+// The first instant of the day the page covers, as the server counts it (src/domain/pulse.ts): before it has answered.
+export const dayEdge = (now: number) =>
+  Math.floor(now / QUARTER_MS) * QUARTER_MS + QUARTER_MS - 24 * 3_600_000
+
+// Whether a name holds the words looked for, whatever their accents and capitals (as the server looks for areas).
+const plain = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export const holds = (name: string, words: string) =>
+  plain(words)
+    .split(/\s+/)
+    .every((w) => plain(name).includes(w))

@@ -1341,6 +1341,15 @@
     "The last 24 hours": "Las últimas 24 horas",
     "Nothing has happened in the last 24 hours. This is the last day there was something.": "No ha pasado nada en las últimas 24 horas. Este es el último día en que hubo algo.",
     "In the last 24 hours only sessions and proposals moved: they are in the list below.": "En las últimas 24 horas solo se han movido sesiones y propuestas: están en la lista de abajo.",
+    "What happened in the last 24 hours is in the list below: it has nothing to draw.": "Lo que ha pasado en las últimas 24 horas está en la lista de abajo: no tiene dibujo.",
+    "Everyone in this day": "Todos los de este día",
+    "Every area something was done in": "Todas las áreas en las que se ha hecho algo",
+    "Find someone": "Buscar a alguien",
+    "Find an area by its title or address": "Buscar un área por su título o dirección",
+    "None like that.": "No hay nada parecido.",
+    "Someone with nothing in this day": "Alguien sin nada en este día",
+    "Another place": "Otro lugar",
+    "Another kind": "Otra clase",
     "Drag over it to choose a stretch.": "Arrastra por encima para elegir un tramo.",
     "Searches and reads count only yours. Drag over it to choose a stretch.": "De búsquedas y lecturas solo cuentan las tuyas. Arrastra por encima para elegir un tramo.",
     "The arrow keys read it; with Shift they choose a stretch, and Escape lets go of it.": "Las flechas lo recorren; con Mayúsculas eligen un tramo y con Escape se suelta.",
@@ -6348,6 +6357,28 @@
         {
           "from": "The drawing counts ⟦a0⟧ more here: their lines do not say the area.",
           "to": "El dibujo cuenta ⟦a0⟧ más aquí: sus líneas no dicen el área."
+        }
+      ]
+    },
+    "activity.pulse.areasLeft": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "There is ⟦a0⟧ more. Write part of its name.",
+          "to": "Hay ⟦a0⟧ más. Escribe parte de su nombre."
+        },
+        {
+          "from": "There are ⟦a0⟧ more. Write part of a name.",
+          "to": "Hay ⟦a0⟧ más. Escribe parte de un nombre."
+        }
+      ]
+    },
+    "activity.pulse.doersLeft": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "And ⟦a0⟧ more, who did the least.",
+          "to": "Y ⟦a0⟧ más, los que menos han hecho."
         }
       ]
     },

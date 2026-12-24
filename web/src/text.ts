@@ -3039,6 +3039,21 @@ const english = {
       lastDay: (day: string) => `The last day with activity: ${day}`,
       nothingNow: 'Nothing has happened in the last 24 hours. This is the last day there was something.',
       onlyList: 'In the last 24 hours only sessions and proposals moved: they are in the list below.',
+      notDrawn: 'What happened in the last 24 hours is in the list below: it has nothing to draw.',
+      everyone: 'Everyone in this day',
+      everyArea: 'Every area something was done in',
+      findWho: 'Find someone',
+      findArea: 'Find an area by its title or address',
+      noneLike: 'None like that.',
+      areasLeft: (n: number) =>
+        n === 1
+          ? 'There is 1 more. Write part of its name.'
+          : `There are ${fmt(n)} more. Write part of a name.`,
+      doersLeft: (n: number) =>
+        n === 1 ? 'And 1 more, who did the least.' : `And ${fmt(n)} more, who did the least.`,
+      nobodyHere: 'Someone with nothing in this day',
+      otherPlace: 'Another place',
+      otherKind: 'Another kind',
       drag: 'Drag over it to choose a stretch.',
       dragOwn: 'Searches and reads count only yours. Drag over it to choose a stretch.',
       dayKeys: 'The arrow keys read it; with Shift they choose a stretch, and Escape lets go of it.',

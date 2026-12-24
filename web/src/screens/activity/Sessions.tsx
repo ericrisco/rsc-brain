@@ -1,5 +1,6 @@
 // The sessions open now (spec activity-live), only when there are: a card each, with who, what they do, since when, and a
 // beat while they work. Those with nothing written for a while are apart, and still.
+import { useRef } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { sessionWhat } from '../../lib/journal.ts'
@@ -64,13 +65,25 @@ function Cards({
   )
 }
 
-export function Sessions({ slug, factoryUrl }: { slug: string; factoryUrl: string | null }) {
+export function Sessions({
+  slug,
+  factoryUrl,
+  paused,
+}: {
+  slug: string
+  factoryUrl: string | null
+  // Held as it was, as the rest of the page.
+  paused: boolean
+}) {
   const a = T.activity
   // Agents' and services' sessions, filtered by the server (so a page and its total count only those);
   // the web's own edits show in the feed, not here.
   const r = sessionsResource(slug, { status: 'open', agents: '1' })
   useFresh(r)
-  const list = r.data.value
+  const held = useRef(r.data.value)
+  const fresh = r.data.value
+  if (!paused || !held.current) held.current = fresh
+  const list = held.current
   const now = Date.now()
   const quiet = (s: SessionView) => now - Date.parse(s.lastActivityAt) > QUIET_MS
   const open = list?.items ?? []

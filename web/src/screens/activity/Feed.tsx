@@ -1,6 +1,6 @@
 // The detail, event by event (spec B6 «Activity: en vivo», spec activity-live): what one person did in a row is one line
 // that opens. It goes by what was chosen above, and by its own filters. New lines never interrupt a screen reader.
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import {
   type ActivityFilters,
   clientsOf,
@@ -10,6 +10,7 @@ import {
   filterEvents,
   groupEvents,
   KINDS,
+  type Rows,
   sayRow,
 } from '../../lib/activity.ts'
 import { ago } from '../../lib/brains.ts'
@@ -183,7 +184,11 @@ export function Feed({
 }) {
   const a = T.activity
   const [limit, setLimit] = useState(PAGE)
-  const rows = groupEvents(filterEvents(all, f))
+  // The rows stay the same ones while the list lives; other filters, other rows.
+  const by = JSON.stringify([f.client, f.kind, f.ref, f.who, f.area])
+  const known = useRef<{ by: string; rows: Rows }>({ by, rows: new Map() })
+  if (known.current.by !== by || known.current.rows.size > keep * 4) known.current = { by, rows: new Map() }
+  const rows = groupEvents(filterEvents(all, f), known.current.rows)
   const nActive = [f.client, f.kind, f.ref].filter(Boolean).length
   const clients = clientsOf([...waiting, ...all])
   const state = s.state.value
@@ -259,8 +264,7 @@ export function Feed({
         <>
           <ul class="list act-list" aria-label={a.feedTitle}>
             {rows.slice(0, limit).map((r) => (
-              // Its oldest event names a row: the newest changes as it grows, and it must stay open.
-              <Line key={(r.events.at(-1) as LiveEvent).id} slug={slug} r={r} factoryUrl={factoryUrl} />
+              <Line key={r.key} slug={slug} r={r} factoryUrl={factoryUrl} />
             ))}
           </ul>
           {rows.length > limit ? (

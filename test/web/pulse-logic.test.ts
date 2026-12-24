@@ -21,6 +21,7 @@ import {
   view,
 } from '../../web/src/lib/pulse.ts'
 import { setLocale } from '../../web/src/locale.ts'
+import { stretch } from '../../web/src/screens/activity/words.ts'
 
 afterEach(() => setLocale('en'))
 
@@ -143,6 +144,53 @@ describe('the pulse, as the page reads it', () => {
       ],
     )
     assert.deepEqual(rises(view(P), view(P)), [])
+  })
+
+  it('who or what comes out of «the rest», or goes into it, lights nothing: only what was done does', () => {
+    const rest = (areas: number) => ({ kind: 'rest' as const, area: null, title: null, areas })
+    const was: Pulse = {
+      ...P,
+      where: [area('a'), area('b'), rest(5)],
+      cells: [
+        [95, 2, 0, 'reads', 9, 9],
+        [95, 2, 1, 'reads', 4, 4],
+        [95, 2, 2, 'reads', 20, 20],
+      ],
+    }
+    // Two more reads in `c`, which was in the rest with three: it takes the place of `b`.
+    const is: Pulse = {
+      ...was,
+      where: [area('a'), area('c'), rest(5)],
+      cells: [
+        [95, 2, 0, 'reads', 10, 10],
+        [95, 2, 1, 'reads', 5, 5],
+        [95, 2, 2, 'reads', 21, 21],
+      ],
+    }
+    assert.deepEqual(
+      rises(view(was), view(is)).map((r) => [r.where, r.n]),
+      [['a', 1]],
+    )
+    // The same ones in it: what the rest gained was done now.
+    const more: Pulse = { ...was, cells: [...was.cells.slice(0, 2), [95, 2, 2, 'reads', 22, 22]] }
+    assert.deepEqual(
+      rises(view(was), view(more)).map((r) => [r.where, r.n]),
+      [['~rest', 2]],
+    )
+    // With the rest of the people changed, who gained what cannot be told.
+    const crowd = (keys: number): Pulse => ({
+      ...was,
+      who: [...P.who, { ...who('', '', null), kind: 'rest', id: null, name: null, keys }],
+    })
+    const crowded: Pulse = { ...crowd(4), cells: [[95, 2, 0, 'reads', 12, 12]] }
+    assert.deepEqual(rises(view(crowd(3)), view(crowded)), [])
+  })
+
+  it('a stretch of another day says its day, also the same day of another month', () => {
+    const at = (day: string) => Date.parse(`${day}T10:00:00`)
+    const hour = 3_600_000
+    assert.equal(stretch(at('2026-10-29'), at('2026-10-29') + hour, at('2026-10-29')), '10:00–11:00')
+    assert.match(stretch(at('2026-10-29'), at('2026-10-29') + hour, at('2026-11-29')), /29 Oct, 10:00–11:00$/)
   })
 
   it('keeps the busiest of each side, whatever is chosen always in, and says how many are left', () => {

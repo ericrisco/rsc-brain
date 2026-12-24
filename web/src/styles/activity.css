@@ -308,7 +308,9 @@ button.act-end:hover {
 }
 
 .act-end .n,
+.act-pick .n,
 .act-row .n {
+  flex: none;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -427,6 +429,41 @@ button.act-end:hover {
 .act-tip p {
   color: var(--text);
   font-weight: 600;
+}
+
+/* Everyone, or every area: found by name, and chosen. */
+.act-found {
+  max-height: min(52vh, 520px);
+  margin: 0 -10px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.act-pick {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: none;
+  color: var(--text);
+  border: 0;
+  border-radius: var(--radius-control);
+  font: 400 var(--fs-body) / 22px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.act-pick:hover {
+  background: var(--raised);
+}
+
+.act-pick .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The same, as bars, where there is no room for ribbons. */

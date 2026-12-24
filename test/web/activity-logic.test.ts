@@ -394,8 +394,25 @@ describe('activity, review of PR23', () => {
     const rows = groupEvents(Array.from({ length: 20 }, (_, i) => copy(String(40 - i), 200 - i * 5, 2)))
     assert.deepEqual(
       rows.map((r) => r.events.length),
-      [13, 7],
+      // Counted from its first: what is new goes to the newest row, and the others stay as they were.
+      [7, 13],
     )
+  })
+
+  it('a row is the same one while it grows past its hour and while its oldest leave the day', () => {
+    const all = Array.from({ length: 40 }, (_, i) => copy(String(60 - i), 200 - i * 5, 2))
+    const known = new Map()
+    const names = (from: number, to: number) =>
+      new Map(groupEvents(all.slice(from, to), known).flatMap((r) => r.events.map((e) => [e.id, r.key])))
+    const first = names(20, 40)
+    const grown = names(0, 40)
+    for (const [id, key] of first) assert.equal(grown.get(id), key, id)
+    const aged = names(0, 33)
+    for (const [id, key] of aged) assert.equal(key, grown.get(id), id)
+    assert.equal(new Set(grown.values()).size, 4)
+    // No two rows of one name.
+    const keys = groupEvents(all, known).map((r) => r.key)
+    assert.equal(new Set(keys).size, keys.length)
   })
 
   it('writes keep their titles in sight: only five or more in a row are one', () => {

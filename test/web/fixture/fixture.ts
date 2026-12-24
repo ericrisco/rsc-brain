@@ -31,7 +31,7 @@ import { exportZip } from './export.ts'
 import * as G from './graph.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
-import { type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
+import { areasOf, type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
@@ -1178,7 +1178,27 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           own: !viewer.curator,
           ...(since ? { since } : {}),
           ...(until ? { until } : {}),
+          ...(query.get('area') ? { area: query.get('area') as string } : {}),
         }),
+      }
+    },
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    run: ({ s, who, params, query }) => {
+      const b = [...brainsOf(s, who), ...MANY].find((x) => x.slug === params.slug)
+      if (!b) return NO_BRAIN
+      const viewer = { id: who?.id ?? '', curator: b.role === 'curator' }
+      const day = 24 * 3_600_000
+      return {
+        status: 200,
+        body: areasOf(
+          s.log.filter((e) => e.brain === b.slug && sees(viewer, e)).map((e) => e.happened),
+          {
+            since: query.get('since') ?? new Date(Date.now() - day).toISOString(),
+            until: query.get('until') ?? new Date(Date.now() + day).toISOString(),
+            q: query.get('q') ?? '',
+          },
+        ),
       }
     },
   },
@@ -3227,6 +3247,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/overview',
   'GET /v1/brains/{slug}/charts',
   'GET /v1/brains/{slug}/pulse',
+  'GET /v1/brains/{slug}/pulse/areas',
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',

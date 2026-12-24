@@ -8,6 +8,7 @@ import {
   type Cut,
   columnsOf,
   countsBy,
+  type Stretch as Hours,
   PULSE_KINDS,
   QUARTER_MS,
   slotOf,
@@ -51,7 +52,7 @@ const asCounts = (c: readonly number[]): Counts => ({
   wiki: c[3] ?? 0,
 })
 
-type Stretch = { from: number; to: number } | null
+type Stretch = Hours | null
 
 export function Timeline({
   v,
@@ -70,15 +71,20 @@ export function Timeline({
   // While it is dragged, and when it is let go.
   // `undefined`: it was let go of half way, and what was chosen before stands.
   show: (s: Stretch | undefined) => void
-  choose: (s: Stretch) => void
+  // `more`: the same choice, stretched one more step with the keyboard.
+  choose: (s: Stretch, more?: boolean) => void
   chooseKind: (kind: string) => void
 }) {
   const t = T.activity.pulse
   const { box, width } = useWidth<HTMLElement>()
-  const [at, setAt] = useState<number | null>(null)
+  // The quarter under the pointer or the keyboard, and the one a stretch is held from, by the instant they begin: the day
+  // moves on under them.
+  const [mark, setMark] = useState<number | null>(null)
+  const [said, setSaid] = useState('')
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{
     mode: 'new' | 'move'
+    pressed: number
     anchor: number
     was: Stretch
     now: Stretch
@@ -98,13 +104,16 @@ export function Timeline({
   const x = (q: number) => left + slot * q
   const h = (c: number) => (c / top) * plot
   const startOf = (q: number) => v.since + q * QUARTER_MS
-  const chosen: Stretch = cut.from === null || cut.to === null ? null : { from: cut.from, to: cut.to }
+  const chosen = cut.from === null || cut.to === null ? null : { from: cut.from, to: cut.to }
+  const hours: Stretch = chosen && { from: startOf(chosen.from), to: startOf(chosen.to) }
+  const under = mark === null ? -1 : Math.round((mark - v.since) / QUARTER_MS)
+  const at = under >= 0 && under < n ? under : null
 
   // The hours that get their words: every whole hour that fits, at even hours of the clock.
-  const hours: number[] = []
-  for (let q = 0; q < n; q++) if (new Date(startOf(q)).getMinutes() === 0) hours.push(q)
+  const whole: number[] = []
+  for (let q = 0; q < n; q++) if (new Date(startOf(q)).getMinutes() === 0) whole.push(q)
   const every = [1, 2, 3, 4, 6, 12].find((e) => (inner / (n / 4)) * e >= 58) ?? 12
-  const named = hours.filter((q) => new Date(startOf(q)).getHours() % every === 0)
+  const named = whole.filter((q) => new Date(startOf(q)).getHours() % every === 0)
   // Where the clocks change, two hours in a row may fall on the same word: only what fits.
   const fits = labelled(named.length, inner, 50)
 
@@ -115,36 +124,32 @@ export function Timeline({
   const pixels = (e: PointerEvent) => e.clientX - (box.current as HTMLElement).getBoundingClientRect().left
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return
-    const q = quarterAt(e)
+    const pressed = startOf(quarterAt(e))
     const px = pixels(e)
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    if (chosen) {
+    const held = { pressed, was: hours, now: hours, moved: false }
+    if (chosen && hours) {
       const [a, b] = [x(chosen.from), x(chosen.to)]
       // An edge: the other one stays.
-      if (Math.abs(px - a) <= EDGE)
-        drag.current = { mode: 'new', anchor: chosen.to - 1, was: chosen, now: chosen, moved: false }
-      else if (Math.abs(px - b) <= EDGE)
-        drag.current = { mode: 'new', anchor: chosen.from, was: chosen, now: chosen, moved: false }
-      else if (px > a && px < b)
-        drag.current = { mode: 'move', anchor: q, was: chosen, now: chosen, moved: false }
+      if (Math.abs(px - a) <= EDGE) drag.current = { ...held, mode: 'new', anchor: hours.to - QUARTER_MS }
+      else if (Math.abs(px - b) <= EDGE) drag.current = { ...held, mode: 'new', anchor: hours.from }
+      else if (px > a && px < b) drag.current = { ...held, mode: 'move', anchor: pressed }
     }
-    drag.current ??= { mode: 'new', anchor: q, was: chosen, now: null, moved: false }
-    setAt(q)
+    drag.current ??= { ...held, mode: 'new', anchor: pressed, now: null }
+    setMark(pressed)
   }
   const move = (e: PointerEvent) => {
-    const q = quarterAt(e)
-    setAt(q)
+    const here = startOf(quarterAt(e))
+    setMark(here)
     const d = drag.current
-    if (!d) return
-    if (!d.moved && q === d.anchor && d.mode === 'move') return
-    if (!d.moved && d.now === null && q === d.anchor) return
+    if (!d || (!d.moved && here === d.pressed)) return
     d.moved = true
     setDragging(true)
     if (d.mode === 'move' && d.was) {
       const long = d.was.to - d.was.from
-      const from = Math.max(0, Math.min(n - long, d.was.from + q - d.anchor))
+      const from = Math.max(v.since, Math.min(v.until - long, d.was.from + here - d.anchor))
       d.now = { from, to: from + long }
-    } else d.now = { from: Math.min(d.anchor, q), to: Math.max(d.anchor, q) + 1 }
+    } else d.now = { from: Math.min(d.anchor, here), to: Math.max(d.anchor, here) + QUARTER_MS }
     show(d.now)
   }
   const up = () => {
@@ -156,9 +161,8 @@ export function Timeline({
     // A click: on what is chosen, it lets it go; elsewhere, it chooses the hour around it.
     else if (d.was) choose(null)
     else {
-      const minutes = new Date(startOf(d.anchor)).getMinutes()
-      const from = Math.max(0, d.anchor - Math.floor(minutes / 15))
-      choose({ from, to: Math.min(n, from + 4) })
+      const from = Math.max(v.since, d.anchor - new Date(d.anchor).getMinutes() * 60_000)
+      choose({ from, to: Math.min(v.until, from + 4 * QUARTER_MS) })
     }
   }
   const cancel = () => {
@@ -180,12 +184,19 @@ export function Timeline({
           ? n - 1
           : null
     if (to !== null) {
+      const here = startOf(to)
       if (e.shiftKey) {
-        anchor.current ??= at ?? to
-        choose({ from: Math.min(anchor.current, to), to: Math.max(anchor.current, to) + 1 })
+        const more = anchor.current !== null
+        anchor.current ??= at === null ? here : startOf(at)
+        choose(
+          { from: Math.min(anchor.current, here), to: Math.max(anchor.current, here) + QUARTER_MS },
+          more,
+        )
       } else anchor.current = null
-      setAt(to)
-    } else if (e.key === 'Enter' && at !== null) choose({ from: at, to: at + 1 })
+      setMark(here)
+      // Said because it was asked for, once: not again when its numbers change by themselves.
+      setSaid(`${wordsOf(to)}: ${saidOf(asCounts(columns[to] ?? [])) || t.events(0)}`)
+    } else if (e.key === 'Enter' && at !== null) choose({ from: startOf(at), to: startOf(at + 1) })
     else return
     e.preventDefault()
   }
@@ -214,10 +225,11 @@ export function Timeline({
         onPointerUp={up}
         onPointerCancel={cancel}
         onPointerLeave={() => {
-          if (!drag.current) setAt(null)
+          if (!drag.current) setMark(null)
         }}
         onBlur={() => {
-          setAt(null)
+          setMark(null)
+          setSaid('')
           anchor.current = null
         }}
         onKeyDown={onKeyDown}
@@ -322,7 +334,7 @@ export function Timeline({
         ) : null}
       </section>
       <p class="sr-only" role="status">
-        {point && at !== null ? `${wordsOf(at)}: ${saidOf(asCounts(point)) || t.events(0)}` : ''}
+        {said}
       </p>
     </ChartCard>
   )

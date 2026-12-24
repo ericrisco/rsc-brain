@@ -21,7 +21,7 @@ export const KINDS = [
   { id: 'reads', test: (k: string) => k === 'read' },
 ] as const
 
-const kindOf = (k: string) => KINDS.find((x) => x.test(k))?.id ?? ''
+export const kindOf = (k: string) => KINDS.find((x) => x.test(k))?.id ?? ''
 
 export type Said = {
   who: string
@@ -164,7 +164,8 @@ export function describeEvent(e: LiveEvent): Said {
 // and opened to see each. What was looked at always goes together; what was written keeps its titles in sight, unless
 // there are many.
 type Burst = 'copies' | 'reads' | 'entries' | 'searches' | 'writes' | 'wiki'
-export type FeedRow = { e: LiveEvent; events: LiveEvent[]; burst: Burst | null; pages: number }
+// `key`: the same as long as the row is.
+export type FeedRow = { key: string; e: LiveEvent; events: LiveEvent[]; burst: Burst | null; pages: number }
 // As long as nothing breaks it for this long, and no longer than an hour: the list still has to say when.
 export const BREAK_MS = 10 * 60_000
 export const ROW_MS = 60 * 60_000
@@ -177,33 +178,45 @@ function burstOf(e: LiveEvent): Burst | null {
   return e.kind === 'wiki.changed' ? 'wiki' : null
 }
 
-export function groupEvents(events: readonly LiveEvent[]): FeedRow[] {
-  const rows: FeedRow[] = []
-  const open = new Map<string, FeedRow>()
-  for (const e of events) {
+// Which row each event went to, and when that row began, from one time to the next: a row keeps its name, and what is in
+// it, while it grows and while its oldest events leave the day.
+export type Rows = Map<string, { key: string; from: number }>
+
+export function groupEvents(events: readonly LiveEvent[], known: Rows = new Map()): FeedRow[] {
+  type Open = FeedRow & { from: number; last: number; at: number }
+  const rows: Open[] = []
+  const open = new Map<string, Open>()
+  // Oldest first: an hour is counted from the first of a row, which does not change when something new comes.
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i] as LiveEvent
     const burst = burstOf(e)
-    const key = burst && JSON.stringify([burst, e.who?.id, clientLabel(e.client), e.onBehalf?.id])
-    const row = key ? open.get(key) : undefined
+    const by = burst && JSON.stringify([burst, e.who?.id, clientLabel(e.client), e.onBehalf?.id])
     const at = Date.parse(e.at)
-    if (
-      row &&
-      Date.parse((row.events.at(-1) as LiveEvent).at) - at <= BREAK_MS &&
-      Date.parse(row.e.at) - at <= ROW_MS
-    ) {
-      row.events.push(e)
+    const was = known.get(e.id)
+    const row = by ? open.get(by) : undefined
+    if (row && (was ? was.key === row.key : at - row.last <= BREAK_MS && at - row.from <= ROW_MS)) {
+      row.events.unshift(e)
+      row.e = e
+      row.last = at
+      row.at = i
       row.pages += copiedPages(e) ?? 0
+      if (!was) known.set(e.id, { key: row.key, from: row.from })
       continue
     }
-    const made: FeedRow = { e, events: [e], burst, pages: copiedPages(e) ?? 0 }
+    const { key, from } = was ?? { key: e.id, from: at }
+    const made = { key, e, events: [e], burst, pages: copiedPages(e) ?? 0, from, last: at, at: i }
+    if (!was) known.set(e.id, { key, from })
     rows.push(made)
-    if (key) open.set(key, made)
+    if (by) open.set(by, made)
   }
   const few = (r: FeedRow) => (r.burst === 'writes' || r.burst === 'wiki') && r.events.length < MANY_WRITES
-  if (!rows.some((r) => r.events.length > 1 && few(r))) return rows
   const place = new Map(events.map((e, i) => [e, i]))
   return rows
-    .flatMap((r) => (few(r) ? r.events.map((e) => ({ ...r, e, events: [e] })) : [r]))
-    .sort((x, y) => (place.get(x.e) ?? 0) - (place.get(y.e) ?? 0))
+    .flatMap((r): Pick<Open, keyof FeedRow | 'at'>[] =>
+      few(r) ? r.events.map((e) => ({ ...r, key: `${e.id}.`, e, events: [e], at: place.get(e) ?? 0 })) : [r],
+    )
+    .sort((x, y) => x.at - y.at)
+    .map(({ key, e, events, burst, pages }) => ({ key, e, events, burst, pages }))
 }
 
 // The words of a row: what was done, to what, and how many times when that is not said already (0 when it is).

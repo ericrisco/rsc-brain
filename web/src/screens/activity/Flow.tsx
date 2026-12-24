@@ -27,6 +27,7 @@ import { T } from '../../text.ts'
 import { ChartCard, useWidth } from '../../ui/charts.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { sky, still } from './comets.ts'
+import { More } from './More.tsx'
 import { doerName, doerWhole, placeName, saidOf } from './words.ts'
 
 const NARROW = 760
@@ -73,6 +74,7 @@ function rowsOf(ribbons: readonly Ribbon[]): Tip['rows'] {
 }
 
 export function Flow({
+  slug,
   v,
   cut,
   live,
@@ -80,6 +82,7 @@ export function Flow({
   choose,
   clear,
 }: {
+  slug: string
   v: View
   cut: Cut
   // The running day: something of the last `recent` minutes is at work now.
@@ -91,6 +94,8 @@ export function Flow({
   const t = T.activity.pulse
   const { box, width } = useWidth<HTMLDivElement>()
   const narrow = width > 0 && width < NARROW
+  // The list of everyone, or of every area: the drawing has room for the busiest.
+  const [every, setEvery] = useState<Side | null>(null)
   // The ends keep their places while the day goes on; a choice, or a new end, sorts them again.
   // What was chosen, by its values: each answer of the server makes a new cut that says the same.
   const choice = JSON.stringify(cut)
@@ -135,11 +140,21 @@ export function Flow({
             </button>
           </div>
         ) : !width ? null : narrow ? (
-          <Bars v={v} f={f} cut={cut} at={at} choose={choose} />
+          <Bars v={v} f={f} cut={cut} at={at} choose={choose} every={setEvery} />
         ) : (
-          <Drawing v={v} f={f} cut={cut} at={at} width={width} names={names} choose={choose} />
+          <Drawing
+            v={v}
+            f={f}
+            cut={cut}
+            at={at}
+            width={width}
+            names={names}
+            choose={choose}
+            every={setEvery}
+          />
         )}
       </div>
+      <More slug={slug} side={every} v={v} cut={cut} choose={choose} onClose={() => setEvery(null)} />
     </ChartCard>
   )
 }
@@ -209,6 +224,7 @@ function Drawing({
   width,
   names,
   choose,
+  every,
 }: {
   v: View
   f: Folded
@@ -217,6 +233,7 @@ function Drawing({
   width: number
   names: Map<string, string>
   choose: (c: { who?: string; area?: string }) => void
+  every: (side: Side) => void
 }) {
   const t = T.activity.pulse
   const [look, setLook] = useState<Look>(null)
@@ -330,7 +347,9 @@ function Drawing({
         return (
           <li key={n.key} style={{ top: `${n.y}px`, height: `${n.h}px` }}>
             {n.key === REST ? (
-              <div {...shared}>{body}</div>
+              <button type="button" {...shared} aria-haspopup="dialog" onClick={() => every(side)}>
+                {body}
+              </button>
             ) : (
               <button
                 type="button"
@@ -468,12 +487,14 @@ function Bars({
   cut,
   at,
   choose,
+  every,
 }: {
   v: View
   f: Folded
   cut: Cut
   at: Set<string>
   choose: (c: { who?: string; area?: string }) => void
+  every: (side: Side) => void
 }) {
   const t = T.activity.pulse
   const root = useRef<HTMLDivElement>(null)
@@ -524,7 +545,9 @@ function Bars({
             return (
               <li key={n.key}>
                 {n.key === REST ? (
-                  <div {...shared}>{inside}</div>
+                  <button type="button" {...shared} aria-haspopup="dialog" onClick={() => every(s)}>
+                    {inside}
+                  </button>
                 ) : (
                   <button
                     type="button"

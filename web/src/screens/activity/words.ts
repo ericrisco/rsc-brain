@@ -32,4 +32,4 @@ export const shortDay = (at: number) =>
   new Date(at).toLocaleDateString(lang(), { weekday: 'short', day: 'numeric', month: 'short' })
 // A stretch of the day, with its day when it is not the one of `now`.
 export const stretch = (from: number, to: number, now: number) =>
-  `${new Date(from).getDate() === new Date(now).getDate() ? '' : `${shortDay(from)}, `}${clock(from)}–${clock(to)}`
+  `${new Date(from).toDateString() === new Date(now).toDateString() ? '' : `${shortDay(from)}, `}${clock(from)}–${clock(to)}`

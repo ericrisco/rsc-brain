@@ -1,6 +1,13 @@
 // The pulse of a brain in the fixture (spec activity-live), added up from the scenario's own events, as the server adds
 // up its tables: what a test emits is what the page draws. And days to look at: a busy one, a slow one, one long gone.
-import type { Cell, Doer, Place, Pulse, PulseKind } from '../../../src/domain/pulse.ts'
+import {
+  type Cell,
+  type Doer,
+  type Place,
+  PULSE_WHERE,
+  type Pulse,
+  type PulseKind,
+} from '../../../src/domain/pulse.ts'
 
 const QUARTER = 15 * 60_000
 const DAY = 24 * 3_600_000
@@ -44,7 +51,7 @@ function placeOf(e: Happened): string {
 // `seen`: only what the person asking may see (pack rule 7), already chosen by the caller.
 export function pulseOf(
   seen: Happened[],
-  o: { now: Date; since?: string; until?: string; own: boolean },
+  o: { now: Date; since?: string; until?: string; area?: string; own: boolean },
 ): Pulse {
   const now = o.now.getTime()
   const until = o.until
@@ -100,6 +107,26 @@ export function pulseOf(
     if (kind === 'reads') c[5] += Number(/^(\d+) pages$/.exec(e.target?.label ?? '')?.[1] ?? 1)
     cells.set(k, c)
   }
+  // As the server: the busiest areas have their place, and the one asked for; the rest are added up in one.
+  const times = where.map((_, i) => [...cells.values()].reduce((n, c) => (c[2] === i ? n + c[4] : n), 0))
+  const ranked = where
+    .map((_, i) => i)
+    .filter((i) => where[i]?.kind === 'area')
+    .sort((a, b) => (times[b] ?? 0) - (times[a] ?? 0))
+  const kept = new Set(ranked.slice(0, PULSE_WHERE))
+  for (const i of ranked) if (where[i]?.area === o.area) kept.add(i)
+  const shown = where.filter((p, i) => p.kind !== 'area' || kept.has(i))
+  if (ranked.length > kept.size)
+    shown.push({ kind: 'rest', area: null, title: null, areas: ranked.length - kept.size })
+  const joined = new Map<string, Cell>()
+  for (const [q, a, b, kind, n, pages] of cells.values()) {
+    const at = shown.indexOf(where[b] as Place)
+    const to = at < 0 ? shown.length - 1 : at
+    const c = joined.get(`${q} ${a} ${to} ${kind}`) ?? [q, a, to, kind, 0, 0]
+    c[4] += n
+    c[5] += pages
+    joined.set(`${q} ${a} ${to} ${kind}`, c)
+  }
   return {
     now: o.now.toISOString(),
     since: new Date(since).toISOString(),
@@ -108,9 +135,26 @@ export function pulseOf(
     lastAt: lastAt || null,
     recent,
     who,
-    where,
-    cells: [...cells.values()],
+    where: shown,
+    cells: [...joined.values()],
   }
+}
+
+export function areasOf(
+  seen: Happened[],
+  o: { since: string; until: string; q: string },
+): { total: number; items: { area: string; title: string | null; times: number }[] } {
+  const n = new Map<string, number>()
+  for (const e of seen) {
+    const p = placeOf(e)
+    if (!kindOf(e.kind) || p.startsWith('~') || e.at < o.since || e.at >= o.until) continue
+    n.set(p, (n.get(p) ?? 0) + 1)
+  }
+  const items = [...n]
+    .map(([area, times]) => ({ area, title: TITLES[area] ?? null, times }))
+    .filter((a) => `${a.title ?? ''} ${a.area}`.toLowerCase().includes(o.q.toLowerCase()))
+    .sort((a, b) => b.times - a.times)
+  return { total: items.length, items: items.slice(0, 100) }
 }
 
 export type Day = 'much' | 'little' | 'gone'
