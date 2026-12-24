@@ -686,7 +686,7 @@ export async function purgeProposal(
     const c = { ...ctx, db }
     const at = await db.one<{ brain_id: string }>('SELECT brain_id FROM proposals WHERE id = $1', [id])
     if (!at) throw notFound('proposal')
-    // Whoever keeps or undoes one of its changes ends before this reads, or finds it purged.
+    // Whoever undoes one of its changes ends before this reads, or finds it purged.
     const brainId = at.brain_id
     await purgeTurn(db, brainId)
     const row = (await db.one('SELECT purged_at FROM proposals WHERE id = $1 FOR UPDATE', [id])) as Row
