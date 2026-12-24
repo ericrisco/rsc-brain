@@ -23,7 +23,9 @@ forward.
   Whoever was an administrator in the last 30 days, or becomes one later, is told too.
 - **Every change to who administers is told** to that person and to the other administrators, with who did it.
 - **Security:** what an administrator had asked for and was still waiting no longer goes ahead once they are demoted or
-  deactivated.
+  deactivated. Administrators' changes that wait too long for others answer that the server is busy, and change nothing: try
+  again.
+- **Screens keep up with an agent that writes faster than the server answers**, and an old answer no longer replaces a newer one.
 - **In the live panel of Activity**, whoever only reads or contributes no longer sees the name somebody else gave their key: it
   says "unknown program". Curators see it. The log of the wiki goes on naming the key that made each change.
 - A new password no longer lets in someone who was signing in with the old one at that moment, and its page says that agents
