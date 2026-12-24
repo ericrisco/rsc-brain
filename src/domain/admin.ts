@@ -15,7 +15,8 @@ import {
   storeMail,
 } from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
-import { adminTurn, tellAdmins, tellLateOfMail, tellOfMail } from './admin-notices.ts'
+import { tellAdmins, tellLateOfMail, tellOfMail } from './admin-notices.ts'
+import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { joinAsAdmin } from './curation.ts'
@@ -91,6 +92,7 @@ export async function listAuthors(ctx: Ctx) {
 export async function anonymiseAuthor(ctx: Ctx, id: string) {
   adminOnly(ctx)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const a = await db.one("UPDATE accounts SET name = $2 WHERE id = $1 AND kind = 'author' RETURNING id", [
       id,
       FORMER_AUTHOR,
@@ -101,6 +103,7 @@ export async function anonymiseAuthor(ctx: Ctx, id: string) {
   })
 }
 
+// Two administrators demoting each other cannot both pass this: they take turns (adminTurn).
 async function otherAdmins(db: Ctx['db'], id: string): Promise<number> {
   const r = await db.one<{ n: number }>(
     "SELECT count(*)::int AS n FROM accounts WHERE is_admin AND status = 'active' AND id <> $1",
@@ -128,7 +131,7 @@ export async function updateAccount(
     }
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
-    await adminTurn(db)
+    await adminTurn(db, ctx.who)
     if (input.isAdmin === false || input.canInvite === false) await lockSentInvitations(db, id)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind <> 'author' FOR UPDATE", [id])
     if (!a) throw notFound('account')
@@ -219,7 +222,7 @@ export async function removeAccount(ctx: Ctx, id: string) {
     throw invalid('You cannot remove your own account.', 'Ask another administrator.')
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
-    await adminTurn(db)
+    await adminTurn(db, ctx.who)
     await lockSentInvitations(db, id)
     // The brains it curates are locked like a member change locks them, so a curator leaving at the
     // same moment is seen, and a brain left without a curator is reported.
@@ -320,7 +323,7 @@ async function tellOfCurator(
 export async function restoreAccount(ctx: Ctx, id: string) {
   adminOnly(ctx)
   const letters = await ctx.db.tx(async (db) => {
-    await adminTurn(db)
+    await adminTurn(db, ctx.who)
     const a = await db.one<Row>(
       "SELECT id, name, status, is_admin FROM accounts WHERE id = $1 AND kind <> 'author' FOR NO KEY UPDATE",
       [id],
@@ -388,6 +391,7 @@ export async function joinBrain(ctx: Ctx, slug: string) {
   const b = await ctx.db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
   if (!b) throw brainNotFound()
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const joined = await joinAsAdmin({ ...ctx, db }, b.id, 'joined from the administration')
     return { joined, role: (await memberRole(db, b.id, ctx.who.accountId)) as Role }
   })
@@ -485,6 +489,7 @@ export async function updateSettings(
   }
   const factoryUrl = input.factoryUrl === undefined ? undefined : factoryUrlOf(input.factoryUrl)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     // Saves of the installation's settings take turns, so two on the same value cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const now = await installation(db)
@@ -527,6 +532,7 @@ export async function createService(
   if (!brains || brains.length > 100)
     throw invalid('"brains" is a list of {"slug", "role"}.', 'Fix the list.')
   const made = await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const id = await createAccount(db, ctx.clock, {
       kind: 'service',
       name,
@@ -580,6 +586,7 @@ export async function newMainKey(ctx: Ctx, serviceId: string, name: unknown): Pr
   const n = typeof name === 'string' && name.trim() ? name.trim() : 'main'
   if (n.length > 80) throw invalid('A key name has at most 80 characters.', 'Shorten it.')
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const a = await db.one<Row>("SELECT * FROM accounts WHERE id = $1 AND kind = 'service' FOR UPDATE", [
       serviceId,
     ])
@@ -777,7 +784,7 @@ export async function setMail(
   const typed = typeof input.password === 'string' && input.password !== '' ? input.password : null
   const sealed = typed ? sealPassword(ctx.mail?.secret, typed) : null
   const { view, letters, via } = await ctx.db.tx(async (db): Promise<MailChange> => {
-    await adminTurn(db)
+    await adminTurn(db, ctx.who)
     // Saves of the mail settings take turns, so two on the same base cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const before = await mailSettings(db)
@@ -854,7 +861,7 @@ function sendVia(ctx: Ctx, letters: Letter[] = [], via: MailSettings | null = nu
 export async function deleteMail(ctx: Ctx) {
   adminOnly(ctx)
   const { view, letters, via } = await ctx.db.tx(async (db): Promise<MailChange> => {
-    await adminTurn(db)
+    await adminTurn(db, ctx.who)
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const before = await mailSettings(db)
     if (!before) return { view: await mailView(db) }

@@ -519,6 +519,8 @@ ranking.
   /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
 - Who becomes an administrator, stops being one, or is deactivated or reactivated as one, is told: to that person and to every
   other active administrator, with who did it, on their home and by mail.
+- A demotion or a deactivation counts for what was already asked: a change that person had sent as an administrator and that
+  was waiting for another one is refused, and nothing of it is done.
 - A change of the outgoing mail is told to every other active administrator: on their home, and by the mail server there was
   before, if there was one. Whoever runs that server can read every link for a new password. Whoever was an administrator in
   the last 30 days finds it too if they are one again, and whoever becomes one is told of the last change of the server in use.

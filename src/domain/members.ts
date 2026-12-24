@@ -2,11 +2,13 @@
 // already have an account and service accounts, changes roles and removes members. A brain always keeps
 // a curator; a service account is never one. A role change counts from the next request of that
 // person and every key of theirs, because roles are looked up on every request.
+
 import { atLeast, ROLES, type Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { type Letter, sendAll } from '../mail/mail.ts'
+import { rightsNow } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, inBrain, ok } from './context.ts'
 import { inWeb } from './guards.ts'
@@ -147,7 +149,7 @@ export async function setMember(
   }
   const role = input.role as Role
   const out = await ctx.db.tx(async (db) => {
-    const c = { ...ctx, db }
+    const c = { ...ctx, db, who: await rightsNow(db, ctx.who) }
     if (role !== 'curator') {
       await manager(c, db, slug, false)
       await lockSentInvitations(db, input.account)
@@ -197,13 +199,13 @@ export async function setMember(
     // The administration making itself a member is told as its joining, below.
     const joins = self && !asCurator && !before
     if (!joins && before?.role !== role && (before?.role === 'curator' || role === 'curator')) {
-      const who = actor(ctx)
+      const who = actor(c)
       letters.push(
         ...(await tellCurators(db, ctx.clock, {
           brainId,
           before: curators,
           by: ctx.who.accountId,
-          everyone: byAdministration(ctx),
+          everyone: byAdministration(c),
           subject: `The curators of "${slug}" changed`,
           text:
             role === 'curator'
@@ -217,7 +219,7 @@ export async function setMember(
       )
     }
     // Nor does it raise itself in silence, short of curator either.
-    if (self && before?.role === 'reader' && role === 'contributor' && byAdministration(ctx)) {
+    if (self && before?.role === 'reader' && role === 'contributor' && byAdministration(c)) {
       letters.push(
         ...(await tellCurators(db, ctx.clock, {
           brainId,
@@ -263,7 +265,7 @@ export async function setMember(
 
 export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
   const out = await ctx.db.tx(async (db) => {
-    const c = { ...ctx, db }
+    const c = { ...ctx, db, who: await rightsNow(db, ctx.who) }
     const self = accountId === ctx.who.accountId
     if (self) inWeb(ctx, 'Leaving a brain')
     else await manager(c, db, slug, false)
@@ -301,11 +303,11 @@ export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
         brainId,
         before: curators,
         by: ctx.who.accountId,
-        everyone: byAdministration(ctx),
+        everyone: byAdministration(c),
         subject: `The curators of "${slug}" changed`,
         text: self
           ? `${before.name}, a curator, left "${slug}".`
-          : `${actor(ctx)} took ${before.name}, a curator, out of "${slug}".`,
+          : `${actor(c)} took ${before.name}, a curator, out of "${slug}".`,
       }),
     }
   })

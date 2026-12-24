@@ -2,10 +2,12 @@
 // by the administration, in the web, joined to the brain (pack rule 3). The text goes from every copy
 // (the revision, the page and its search index if it was current, the operation that wrote it, the log
 // and activity labels); the mark of who, when and why stays. Backups keep it until they rotate.
+
 import { AppError, conflict, invalid, notFound } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
+import { asAdmin } from '../admin-turn.ts'
 import { audit } from '../audit.ts'
 import { allow, type Ctx } from '../context.ts'
 import { emptyNotes, joinAsAdmin, scrubEntry, scrubUse } from '../curation.ts'
@@ -448,6 +450,7 @@ export async function purgePageRevisions(
   // The reason is stored and shown in the history: the text it names cannot ride along in it.
   const why = reasonOf(reason).normalize('NFC').replace(re, MARK)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const brain = await db.one('SELECT id FROM brains WHERE slug = $1', [slug])
     if (!brain) throw notFound('brain')
@@ -683,6 +686,7 @@ export async function purgeProposal(
   await allow(ctx, 'entry.purge', {})
   const why = reasonOf(reason)
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const at = await db.one<{ brain_id: string }>('SELECT brain_id FROM proposals WHERE id = $1', [id])
     if (!at) throw notFound('proposal')

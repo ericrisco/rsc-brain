@@ -1,11 +1,13 @@
 // Brains: create, list, read, archive, delete; and the memberships that give access to them (spec B1
 // «Cerebros»; the full membership management is spec B4).
+
 import type { Role } from '../auth/can.ts'
 import { roleIn } from '../auth/principal.ts'
 import { brainNotFound, conflict, invalid } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { accountByEmail } from './accounts.ts'
+import { asAdmin } from './admin-turn.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
 import { scrubBrainUse } from './curation.ts'
 import { inWeb } from './guards.ts'
@@ -248,6 +250,7 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
   inWeb(ctx, 'Deleting a brain')
   await allow(ctx, 'brain.delete', {})
   await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const at = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
     if (!at) throw brainNotFound()
     if (confirm !== slug) {

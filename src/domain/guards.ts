@@ -14,16 +14,18 @@ export function inWeb(ctx: Ctx, what = 'This'): void {
   }
 }
 
+export const administrationOnly = () =>
+  new AppError(
+    403,
+    'forbidden',
+    'Only the administration of this installation does this.',
+    'Ask an administrator.',
+  )
+
+// As they were when the request came in. Whatever changes something asks again in its transaction (admin-turn.ts).
 export function adminOnly(ctx: Ctx): void {
   inWeb(ctx)
-  if (!(ctx.who.isAdmin && ctx.who.kind === 'person')) {
-    throw new AppError(
-      403,
-      'forbidden',
-      'Only the administration of this installation does this.',
-      'Ask an administrator.',
-    )
-  }
+  if (!(ctx.who.isAdmin && ctx.who.kind === 'person')) throw administrationOnly()
 }
 
 export const EMAIL = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[^\s@<>()",;:\\[\]]+$/

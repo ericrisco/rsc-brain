@@ -11,7 +11,8 @@ import { newId } from '../core/ids.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
-import { adminTurn, tellAdmins, tellLateOfMail } from './admin-notices.ts'
+import { tellAdmins, tellLateOfMail } from './admin-notices.ts'
+import { adminTurn, rightsNow } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
@@ -403,8 +404,9 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
   const isAdmin = input.isAdmin === true
   const canCreateBrains = input.canCreateBrains === true
   const asked = grantsOf(input.brains)
-  const admin = ctx.who.isAdmin && ctx.who.kind === 'person'
   const made = await ctx.db.tx(async (db) => {
+    const who = await rightsNow(db, ctx.who)
+    const admin = who.isAdmin && who.kind === 'person'
     if (!admin) {
       const inst = await installation(db)
       if (!inst.curatorsInvite || ctx.who.kind !== 'person') {
@@ -615,10 +617,11 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
   const now = ctx.clock()
   const expiresAt = new Date(now.getTime() + INVITE_HOURS * 3_600_000)
   const r = await ctx.db.tx(async (db) => {
+    const who = await rightsNow(db, ctx.who)
     // The email's turn first, as everyone.
     const peek = await db.one<{ email: string }>('SELECT email FROM invitations WHERE id = $1', [id])
     if (peek) await db.query(INVITATION_LOCK, [peek.email])
-    const r = await mine(ctx, db, id, true)
+    const r = await mine({ ...ctx, who }, db, id, true)
     if (r.used_at != null || r.revoked_at != null) {
       throw conflict(
         'invitation_closed',
@@ -682,11 +685,12 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
 export async function revokeInvitation(ctx: Ctx, id: string): Promise<void> {
   inWeb(ctx, 'Managing invitations')
   await ctx.db.tx(async (db) => {
+    const who = await rightsNow(db, ctx.who)
     // The email's turn first, as everyone takes it before brain and invitation rows (no deadlock with a service
     // inviting the same email into a brain that waits for it).
     const peek = await db.one<{ email: string }>('SELECT email FROM invitations WHERE id = $1', [id])
     if (peek) await db.query(INVITATION_LOCK, [peek.email])
-    const r = await mine(ctx, db, id, false)
+    const r = await mine({ ...ctx, who }, db, id, false)
     if (r.used_at != null) {
       throw conflict(
         'invitation_closed',
@@ -886,7 +890,7 @@ export async function acceptInvitation(
       [hashSecret(input.token as string)],
     )
     if (!peek) throw badInvitation()
-    if (peek.is_admin) await adminTurn(tx)
+    if (peek.is_admin) await adminTurn(tx, null)
     await tx.query(INVITATION_LOCK, [peek.email])
     // Then what it stands on, held until this is saved: the brains (whoever changes who curates one takes it) and the
     // accounts of who gives it. In the order of whoever takes something from them: brains, accounts, invitation. The

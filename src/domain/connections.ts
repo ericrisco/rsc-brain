@@ -13,6 +13,7 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { type FetchPolicy, FetchRefused, fetchJson } from '../oauth/fetch.ts'
 import { redact } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { type Ctx, ok } from './context.ts'
 import { adminOnly, inWeb } from './guards.ts'
@@ -711,6 +712,7 @@ export async function revokeApp(ctx: Ctx, id: string) {
   )
   if (!g || !(admin || g.account_id === ctx.who.accountId)) throw notFound('connected app')
   await ctx.db.tx(async (db) => {
+    if (g.account_id !== ctx.who.accountId) await asAdmin(db, ctx.who)
     await endGrant(db, id, ctx.clock())
     await ok(
       { ...ctx, db },

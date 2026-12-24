@@ -22,6 +22,10 @@ forward.
   an administrator goes, People says whether they were the last to change it, and which services work with a key they made.
   Whoever was an administrator in the last 30 days, or becomes one later, is told too.
 - **Every change to who administers is told** to that person and to the other administrators, with who did it.
+- **Security:** what an administrator had asked for and was still waiting no longer goes ahead once they are demoted or
+  deactivated.
+- **In the live panel of Activity**, whoever only reads or contributes no longer sees the name somebody else gave their key: it
+  says "unknown program". Curators see it. The log of the wiki goes on naming the key that made each change.
 - A new password no longer lets in someone who was signing in with the old one at that moment, and its page says that agents
   and connected apps go on working, and where to revoke them.
 - API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be

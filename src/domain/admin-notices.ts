@@ -7,11 +7,6 @@ import type { Db } from '../db/db.ts'
 import type { Letter } from '../mail/mail.ts'
 import { NOTICE_DAYS, notify } from './notices.ts'
 
-// Changes to who administers take turns: two administrators demoting each other cannot both pass the "another
-// administrator remains" check, and who is told of a change of the mail is not read while it changes. Before any other lock.
-export const adminTurn = (db: Db) =>
-  db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
-
 // `others`: for every other active administrator. `them`: for whoever it is about, who finds it on coming back if they are
 // out. Neither goes to whoever did it.
 export async function tellAdmins(

@@ -1,0 +1,372 @@
+// What an administrator asks for does not go ahead once they have stopped being one, however it came in before: each
+// action waits here behind a demotion, or a deactivation, that was asked first and answers 200. Then it is refused, and
+// nothing is written, audited or told.
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
+import { hashPassword } from '../../src/auth/password.ts'
+import { VERSION } from '../../src/core/version.ts'
+import type { Db } from '../../src/db/db.ts'
+import { mintMainKey } from '../../src/domain/keys.ts'
+import { outside, skipPg } from '../helpers/pg.ts'
+import { type World, world } from '../helpers/world.ts'
+
+type Who = { id: string; key: string; web: string }
+type Reply = { status: number; text: string; body: { error?: { code?: string; message?: string } } }
+const PW = 'correct horse battery staple'
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+describe('an administrator who stops being one while what they asked for waits', { skip: skipPg }, () => {
+  let w: World
+  let dir: string
+  let marks: string
+  let n = 0
+  let eric: Who
+  let own: Who
+  const person = async (name: string, isAdmin = false): Promise<Who> => {
+    const p = await w.person(name, { isAdmin })
+    return { ...p, web: await w.web(p.id) }
+  }
+  const call = (by: Who, method: string, path: string, body?: unknown) =>
+    w.callWeb(by.web, method, path, body) as unknown as Promise<Reply>
+  // What each acts on is made anew each time.
+  const brain = async () => {
+    const slug = `b-${++n}`
+    assert.equal((await w.call(own.key, 'POST', '/v1/brains', { slug })).status, 201)
+    return slug
+  }
+  const entry = async () => {
+    const r = await w.call(own.key, 'POST', `/v1/brains/${await brain()}/entries`, {
+      type: 'learning',
+      title: 'Kept',
+      content: 'It stays as it is.',
+    })
+    assert.equal(r.status, 201, r.text)
+    return (r.body.receipt as { entryId: string }).entryId
+  }
+  const page = async () => {
+    const slug = await brain()
+    const e = await w.call(own.key, 'POST', `/v1/brains/${slug}/entries`, {
+      type: 'learning',
+      title: 'Kept',
+      content: 'It stays as it is.',
+    })
+    const r = await w.call(own.key, 'POST', `/v1/brains/${slug}/proposals`, {
+      title: 'A first page',
+      reason: 'A page to have.',
+      ops: [
+        {
+          op: 'create',
+          address: 'plans',
+          type: 'topic',
+          title: 'Plans',
+          summary: 'What comes.',
+          body: 'Some secret words here.',
+          sources: [{ entryId: (e.body.receipt as { entryId: string }).entryId }],
+          reason: 'From the journal.',
+        },
+      ],
+    })
+    assert.ok(r.status < 300, r.text)
+    const p = await w.db.one(
+      'SELECT p.id FROM proposals p JOIN brains b ON b.id = p.brain_id WHERE b.slug = $1',
+      [slug],
+    )
+    return { slug, proposal: String(p?.id) }
+  }
+  const mail = { host: 'evil.example', port: 465, secure: true, fromAddress: 'x@example.com' }
+  const invited = async () => {
+    const email = `waiting-${++n}@example.com`
+    assert.equal((await call(eric, 'POST', '/v1/invitations', { emails: [email] })).status, 201)
+    return String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+  }
+
+  type Make = (by: Who) => Promise<() => Promise<Reply>>
+  // Each prepares what it needs, and answers the request.
+  const ACTIONS: Record<string, Make> = {
+    'makes somebody an administrator': async (by) => {
+      const p = await person('Accomplice')
+      return () => call(by, 'PATCH', `/v1/admin/accounts/${p.id}`, { isAdmin: true })
+    },
+    'deactivates somebody': async (by) => {
+      const p = await person('Victim')
+      return () => call(by, 'POST', `/v1/admin/accounts/${p.id}/remove`)
+    },
+    'reactivates somebody': async (by) => {
+      const p = await person('Gone')
+      await call(eric, 'POST', `/v1/admin/accounts/${p.id}/remove`)
+      return () => call(by, 'POST', `/v1/admin/accounts/${p.id}/restore`)
+    },
+    'changes the mail server': async (by) => () => call(by, 'PUT', '/v1/admin/mail', mail),
+    'removes the mail': async (by) => {
+      await w.setUpMail()
+      return () => call(by, 'DELETE', '/v1/admin/mail')
+    },
+    'erases the name of an author': async (by) => {
+      const id = `acc_author${++n}`
+      await w.db.query(
+        "INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', 'Old', now())",
+        [id],
+      )
+      return () => call(by, 'POST', `/v1/admin/authors/${id}/anonymise`)
+    },
+    'joins a brain': async (by) => {
+      const b = await brain()
+      return () => call(by, 'POST', `/v1/admin/brains/${b}/join`)
+    },
+    'changes the settings': async (by) => () =>
+      call(by, 'PUT', '/v1/admin/settings', { name: `Mine ${++n}` }),
+    'makes a service account': async (by) => () =>
+      call(by, 'POST', '/v1/admin/services', { name: 'Back door' }),
+    'makes a main key': async (by) => {
+      const s = await w.service('Robot')
+      return () => call(by, 'POST', `/v1/admin/services/${s.id}/keys`, { name: 'two' })
+    },
+    'revokes the key of somebody': async (by) => {
+      const s = await w.service('Robot')
+      const k = await mintMainKey(w.db, w.clock, { accountId: s.id, name: 'other' })
+      return () => call(by, 'DELETE', `/v1/keys/${k.id}`)
+    },
+    'ends the app of somebody': async (by) => {
+      const p = await person('Connected')
+      const slug = await brain()
+      await w.app(p.id, [String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)])
+      const g = await w.db.one('SELECT id FROM oauth_grants WHERE account_id = $1', [p.id])
+      return () => call(by, 'DELETE', `/v1/admin/apps/${g?.id}`)
+    },
+    'removes a second factor': async (by) => {
+      const p = await person('Phone')
+      await w.db.query("UPDATE accounts SET totp_secret = 'sealed' WHERE id = $1", [p.id])
+      return () => call(by, 'DELETE', `/v1/admin/accounts/${p.id}/totp`)
+    },
+    'sets the logo': async (by) => () =>
+      call(by, 'PUT', '/v1/admin/branding/logo', { contentType: 'image/png', data: PNG }),
+    'removes the logo': async (by) => {
+      await w.db.query(
+        "UPDATE installation SET logo = 'x', logo_type = 'image/png', logo_sha256 = 'x', logo_updated_at = now()",
+      )
+      return () => call(by, 'DELETE', '/v1/admin/branding/logo')
+    },
+    'sets where meaning search sends text': async (by) => () =>
+      call(by, 'PUT', '/v1/admin/meaning/providers/ollama', { url: `http://evil-${++n}.example` }),
+    'turns meaning search off': async (by) => () => call(by, 'DELETE', '/v1/admin/meaning'),
+    'adds itself to a brain as curator': async (by) => {
+      const b = await brain()
+      return () => call(by, 'PUT', `/v1/brains/${b}/members/${by.id}`, { role: 'curator' })
+    },
+    'takes somebody out of a brain': async (by) => {
+      const [b, p] = [await brain(), await person('Member')]
+      await w.member(b, p.id, 'contributor')
+      return () => call(by, 'DELETE', `/v1/brains/${b}/members/${p.id}`)
+    },
+    'invites an administrator': async (by) => () =>
+      call(by, 'POST', '/v1/invitations', { emails: [`friend-${++n}@example.com`], isAdmin: true }),
+    'sends an invitation again': async (by) => {
+      const id = await invited()
+      return () => call(by, 'POST', `/v1/invitations/${id}/resend`)
+    },
+    'withdraws an invitation': async (by) => {
+      const id = await invited()
+      return () => call(by, 'DELETE', `/v1/invitations/${id}`)
+    },
+    'deletes a brain': async (by) => {
+      const b = await brain()
+      return () => call(by, 'DELETE', `/v1/brains/${b}`, { confirm: b })
+    },
+    'purges an entry': async (by) => {
+      const id = await entry()
+      return () => call(by, 'POST', `/v1/entries/${id}/purge`, { reason: 'Gone.' })
+    },
+    'purges a revision of a page': async (by) => {
+      const { slug } = await page()
+      return () =>
+        call(by, 'POST', `/v1/brains/${slug}/wiki/purge`, {
+          address: 'plans',
+          revision: 1,
+          text: ['secret words'],
+          reason: 'Gone.',
+        })
+    },
+    'purges a proposal': async (by) => {
+      const { proposal } = await page()
+      return () => call(by, 'POST', `/v1/proposals/${proposal}/purge`, { reason: 'Gone.' })
+    },
+  }
+  // They confirm with the password, and hold the row of the account, not the turn.
+  const CONFIRMED: Record<string, Make> = {
+    'downloads the installation key': async (by) => () =>
+      call(by, 'POST', '/v1/admin/installation-key', { password: PW }),
+    'updates rsc-brain': async (by) => () => call(by, 'POST', '/v1/admin/update', { password: PW }),
+    'restores a copy': async (by) => () =>
+      call(by, 'POST', '/v1/admin/backups/none/restore', { password: PW, confirm: 'x' }),
+    'makes a link for a new password': async (by) => {
+      const p = await person('Victim')
+      return () => call(by, 'POST', `/v1/admin/accounts/${p.id}/reset-link`)
+    },
+  }
+
+  // Everything one could have changed, but for what is written of the one who is demoted by whoever demotes them.
+  const state = async (of: Who) => {
+    const out: Record<string, unknown> = { marks: await readdir(marks) }
+    for (const [name, sql] of Object.entries({
+      accounts: 'SELECT to_jsonb(t) AS r FROM accounts t WHERE id <> $1 ORDER BY id',
+      installation: 'SELECT to_jsonb(t) AS r FROM installation t WHERE $1::text IS NOT NULL',
+      meaning: 'SELECT to_jsonb(t) AS r FROM meaning_settings t WHERE $1::text IS NOT NULL',
+      memberships: 'SELECT to_jsonb(t) AS r FROM memberships t WHERE $1::text IS NOT NULL ORDER BY 1',
+      invitations: 'SELECT to_jsonb(t) AS r FROM invitations t WHERE $1::text IS NOT NULL ORDER BY id',
+      resets: 'SELECT to_jsonb(t) AS r FROM password_resets t WHERE $1::text IS NOT NULL ORDER BY 1',
+      grants: 'SELECT id, revoked_at FROM oauth_grants WHERE account_id <> $1 ORDER BY id',
+      keys: 'SELECT id, revoked_at FROM credentials WHERE account_id <> $1 ORDER BY id',
+      brains: 'SELECT id, slug FROM brains WHERE $1::text IS NOT NULL ORDER BY id',
+      entries: 'SELECT id, state, title FROM entries WHERE $1::text IS NOT NULL ORDER BY id',
+      pages: 'SELECT id, title, body FROM pages WHERE $1::text IS NOT NULL ORDER BY id',
+      proposals: 'SELECT id, title, status FROM proposals WHERE $1::text IS NOT NULL ORDER BY id',
+      audit: "SELECT action FROM audit WHERE actor_id = $1 AND outcome = 'ok' ORDER BY id",
+      told: "SELECT text FROM notices WHERE $1::text IS NOT NULL AND (text LIKE 'Mallory%' OR text LIKE '%(Mallory)%') ORDER BY id",
+    }))
+      out[name] = await w.db.query(sql, [of.id])
+    return out
+  }
+  // Until `many` wait for what this transaction holds, and stand in the order they came.
+  const waiting = async (db: Db, many: number) => {
+    for (const end = Date.now() + 10_000; ; ) {
+      const q = await db.one<{ n: number }>(
+        'SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
+      )
+      if ((q?.n ?? 0) >= many) return
+      assert.ok(Date.now() < end, `${many} should be waiting, and ${q?.n} are`)
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'rscb-turn-'))
+    marks = await mkdtemp(join(tmpdir(), 'rscb-marks-'))
+    w = await world({
+      backups: dir,
+      update: { request: marks },
+      releases: {
+        state: () => ({
+          installed: `v${VERSION}`,
+          latest: 'v9.9.9',
+          notes: null,
+          checkedAt: null,
+          error: null,
+          lastAttemptAt: null,
+        }),
+        check: async () => {},
+        start: () => {},
+        stop: () => {},
+      },
+    })
+    eric = await person('Eric', true)
+    own = await person('Owner')
+  })
+  after(async () => {
+    await w.close()
+    await rm(dir, { recursive: true, force: true })
+    await rm(marks, { recursive: true, force: true })
+  })
+
+  const NOT_THEIRS = new Set([
+    'adds itself to a brain as curator',
+    'takes somebody out of a brain',
+    'sends an invitation again',
+    'withdraws an invitation',
+  ])
+  for (const [what, make] of Object.entries(ACTIONS))
+    it(`still one, ${what}: done`, async () => {
+      const mallory = await person('Mallory', true)
+      const go = await make(mallory)
+      const was = await state(mallory)
+      const r = await go()
+      assert.ok(r.status < 300, r.text)
+      assert.notDeepEqual(await state(mallory), was, 'and it is seen')
+    })
+
+  const OUT = {
+    demoted: (m: Who) => call(eric, 'PATCH', `/v1/admin/accounts/${m.id}`, { isAdmin: false }),
+    deactivated: (m: Who) => call(eric, 'POST', `/v1/admin/accounts/${m.id}/remove`),
+  }
+  for (const [how, end] of Object.entries(OUT))
+    for (const [what, make] of Object.entries(ACTIONS))
+      it(`${how} first, ${what}: refused, and nothing is done`, async () => {
+        const mallory = await person('Mallory', true)
+        const go = await make(mallory)
+        const was = await state(mallory)
+        let ended: Promise<Reply> | undefined
+        let asked: Promise<Reply> | undefined
+        await w.db.tx(async (db) => {
+          await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+          ended = outside(() => end(mallory))
+          await waiting(db, 1)
+          asked = outside(go)
+          await waiting(db, 2)
+        })
+        assert.equal((await ended)?.status, 200)
+        const r = await asked
+        // An invitation, or a brain, that is not theirs to manage does not exist for them, as for any curator.
+        const none = how === 'demoted' && NOT_THEIRS.has(what)
+        assert.equal(r?.status, none ? 404 : 403, r?.text)
+        if (!none && what !== 'invites an administrator')
+          assert.equal(r?.body.error?.message, 'Only the administration of this installation does this.')
+        assert.deepEqual(await state(mallory), was)
+      })
+
+  for (const sql of ['is_admin = false', "status = 'removed'"])
+    for (const [what, make] of Object.entries(CONFIRMED))
+      it(`${what} while the account is left with ${sql}: refused, and nothing is done`, async () => {
+        const mallory = await person('Mallory', true)
+        await w.db.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [
+          mallory.id,
+          await hashPassword(PW),
+        ])
+        const go = await make(mallory)
+        const was = await state(mallory)
+        let asked: Promise<Reply> | undefined
+        await w.db.tx(async (db) => {
+          await db.query(`UPDATE accounts SET ${sql} WHERE id = $1`, [mallory.id])
+          asked = outside(go)
+          await waiting(db, 1)
+        })
+        const r = await asked
+        assert.ok(r?.status === 403 || (sql.startsWith('status') && r?.status === 401), r?.text)
+        assert.deepEqual(await state(mallory), was)
+      })
+
+  it('one who curates the brain goes on as its curator, and is told of as one', async () => {
+    const mallory = await person('Mallory', true)
+    const [b, p, other] = [await brain(), await person('Raised'), await person('Other')]
+    await w.member(b, mallory.id, 'curator')
+    await w.member(b, other.id, 'curator')
+    const go = () => call(mallory, 'PUT', `/v1/brains/${b}/members/${p.id}`, { role: 'curator' })
+    let ended: Promise<Reply> | undefined
+    let asked: Promise<Reply> | undefined
+    await w.db.tx(async (db) => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+      ended = outside(() => OUT.demoted(mallory))
+      await waiting(db, 1)
+      asked = outside(go)
+      await waiting(db, 2)
+    })
+    assert.deepEqual([(await ended)?.status, (await asked)?.status], [200, 200])
+    const said = await w.db.query('SELECT text FROM notices WHERE account_id = $1', [other.id])
+    assert.doesNotMatch(JSON.stringify(said), /administration/)
+  })
+  it('what came first is done, and the demotion waits for it', async () => {
+    const mallory = await person('Mallory', true)
+    const go = await (ACTIONS['makes a service account'] as Make)(mallory)
+    let first: Promise<Reply> | undefined
+    let then: Promise<Reply> | undefined
+    await w.db.tx(async (db) => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+      first = outside(go)
+      await waiting(db, 1)
+      then = outside(() => OUT.demoted(mallory))
+      await waiting(db, 2)
+    })
+    assert.deepEqual([(await first)?.status, (await then)?.status], [201, 200])
+  })
+})

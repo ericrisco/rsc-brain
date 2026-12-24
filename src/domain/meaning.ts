@@ -2,6 +2,7 @@
 // turns it on in the web, choosing a provider and accepting that text is sent to it. A curator can
 // exclude a brain: its vectors go and nothing more of it is sent. While existing text is processed,
 // what is not processed yet is still found by words; a provider that fails never fails a search.
+
 import { seal } from '../auth/vault.ts'
 import { AppError, invalid, notFound } from '../core/errors.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
@@ -18,6 +19,7 @@ import {
   stored,
   storedProviders,
 } from '../meaning/stored.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
 import { sentOf, WHOLE } from './pieces.ts'
@@ -190,6 +192,7 @@ async function changed(ctx: Ctx, change: (db: Db) => Promise<void>) {
   const secret = ctx.mail?.secret
   try {
     const { next, shown } = await ctx.db.tx(async (db) => {
+      await asAdmin(db, ctx.who)
       await lockSettings(db)
       await change(db)
       const next = await storedProviders(db, live, secret)

@@ -2,11 +2,13 @@
 // caducar»). Edits go against the revision the caller saw. Corrections — a person's words — are changed
 // or forgotten only by a person in the web, never with a key (pack rule 4); and no edit turns an entry
 // into a correction or a correction into something else.
+
 import { createHash } from 'node:crypto'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
 import { sendAll } from '../mail/mail.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
 import { allow, brainWith, type Ctx, type InBrain, ok, personInWeb } from './context.ts'
@@ -418,6 +420,7 @@ export async function purgeEntry(
   if (!why || why.length > 500)
     throw invalid('Write why it is purged, in 1 to 500 characters.', 'Add the reason.')
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM entries WHERE id = $1', [id])
     if (!of) throw notFound('entry')
