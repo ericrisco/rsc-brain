@@ -20,8 +20,11 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
 - **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
   take off what a person marked. A change of an agent that would take off your mark on a contradiction waits in
   «To review», and the rest of it goes in.
+- **A forgotten proposal no longer stops the care of a wiki.** What it is about is left out, and the rest is still offered.
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
 - The health of a wiki of 78 000 pages is ready in about a second.
+- **A request that is refused before it is read whole always gets its answer.** With a big file (a logo, an import) the
+  connection could be cut first, and the reason was lost.
 - **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that starts work
   in each brain with problems may be asked to clean it.
 - API and MCP:
@@ -30,6 +33,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
     `limit`, `kind` and `offset` go through a list in parts.
   - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
     `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
+  - `undoable`, in the log, is false for a key when the undo would take off what a person marked, and the undo answers
+    `403 undo_needs_person`.
   - `held` may give a new reason, `marked`: the part would take off what a person marked as a known debate.
 
 ## v0.18.0

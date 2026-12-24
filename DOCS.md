@@ -566,7 +566,7 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
   in the history. A key does not undo a page that a person's correction points at, nor a merge that moved the links of such
-  a page, whose links would move back, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
+  a page, whose links would move back, nor what would take off a person's mark on a contradiction, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
   changes): a curator does it in the web. The log offers it no such undo (`undoable`). A comment becomes a correction for whoever made the change.
 - **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
   run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
@@ -740,8 +740,9 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 ### The daily cleanup
 
 A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
-last 24 hours, no cleanup waits whole for a person and its health has problems, an agent that starts work in the brain
-(`mem_context`) is asked to clean it, with the health report. The Health screen says when the last cleanup
+last 24 hours and its health has problems it can fix, an agent that starts work in the brain
+(`mem_context`) is asked to clean it, with the health report.
+What a change that waits for a person is about is left out; when nothing else is left, nobody is asked. The Health screen says when the last cleanup
 was.
 
 ## Connecting agents with the standard sign-in
