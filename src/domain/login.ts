@@ -178,16 +178,26 @@ export async function signIn(
 // step: the update wins for one of two at once, and the other gets `null`. So `work` says a refusal by returning it:
 // throwing it would leave a code that was answered as right still good.
 // It is called once everything typed was found right, so the turn is given back first: what fails from there on is ours,
-// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again.
+// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again. Nor was the password
+// (`verified`: the one kept when it was checked) if there is another by now, or the person is out: a reset saved meanwhile
+// ended every session, and nothing else is done on the word of the old one. The account is held until `work` is saved; the
+// turn of its links goes before, as whoever makes one takes them.
 async function usingCode<T>(
   db: Db,
   accountId: string,
+  verified: unknown,
   step: number | null,
   brake: { key: string; turn: Turn; now: Date },
   work: (tx: Db) => Promise<T>,
-): Promise<{ done: T } | null> {
+): Promise<{ done: T } | { wrong: 'password' | 'code' }> {
   await giveBack(db, brake.key, brake.turn)
   const out = await db.tx(async (tx) => {
+    await lockResets(tx, accountId)
+    const now = await tx.one<Row>(
+      "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+      [accountId],
+    )
+    if (!now || now.password_hash !== verified) return { wrong: 'password' as const }
     if (
       step !== null &&
       !(await tx.one(
@@ -195,13 +205,13 @@ async function usingCode<T>(
         [accountId, step],
       ))
     )
-      return null
+      return { wrong: 'code' as const }
     const done = await work(tx)
     // The account first and its brake after, as a password reset.
     await clearBrake(tx, brake.key)
     return { done }
   })
-  if (!out) await attempt(db, brake.key, brake.now)
+  if ('wrong' in out) await attempt(db, brake.key, brake.now)
   return out
 }
 
@@ -233,10 +243,11 @@ export async function withCredentials<T>(
     throw await refuse(db, email, now, wrong())
   }
   const id = String(a.id)
-  if (!(await verifyPassword(password, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(db, id, now, 'wrong password', conn)
-    throw await refuse(db, email, now, wrong())
+    return refuse(db, email, now, wrong())
   }
+  if (!(await verifyPassword(password, String(a.password_hash)))) throw await badPassword()
   const badCode = async () => {
     await failedAudit(db, id, now, 'wrong code', conn)
     return refuse(
@@ -272,8 +283,10 @@ export async function withCredentials<T>(
     if (step === null) throw await badCode()
   }
   const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
-  const r = await usingCode(db, id, step, { key: email, turn, now }, (tx) => work(tx, account))
-  if (!r) throw await badCode()
+  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx) =>
+    work(tx, account),
+  )
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
 }
 
@@ -543,9 +556,9 @@ export async function reauth<T>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
   )
-  if (!a?.password_hash || !(await verifyPassword(password, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(ctx.db, ctx.who.accountId, now, 'wrong password to confirm', conn)
-    throw await refuse(
+    return refuse(
       ctx.db,
       key,
       now,
@@ -557,6 +570,8 @@ export async function reauth<T>(
       PROFILE_WAIT,
     )
   }
+  if (!a?.password_hash || !(await verifyPassword(password, String(a.password_hash))))
+    throw await badPassword()
   const code = typeof input.code === 'string' ? input.code.trim() : ''
   const badCode = async () => {
     await failedAudit(
@@ -582,10 +597,10 @@ export async function reauth<T>(
   }
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, (tx) =>
+  const r = await usingCode(ctx.db, ctx.who.accountId, a.password_hash, step, { key, turn, now }, (tx) =>
     work(tx, step !== null),
   )
-  if (!r) throw await badCode()
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
 }
 
@@ -643,9 +658,9 @@ export async function changePassword(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
   )
-  if (!a?.password_hash || !(await verifyPassword(current, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(ctx.db, ctx.who.accountId, now, 'wrong current password', conn)
-    throw await refuse(
+    return refuse(
       ctx.db,
       key,
       now,
@@ -658,6 +673,8 @@ export async function changePassword(
       PROFILE_WAIT,
     )
   }
+  if (!a?.password_hash || !(await verifyPassword(current, String(a.password_hash))))
+    throw await badPassword()
   // With a second factor on, a stolen session and a known password are not enough: the code too, as
   // to replace the factor. A missing or wrong code took its turn at the brake already.
   const code = typeof input.code === 'string' ? input.code.trim() : ''
@@ -679,25 +696,31 @@ export async function changePassword(
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
   const hash = await hashPassword(next)
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, async (tx) => {
-    await lockResets(tx, ctx.who.accountId)
-    await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
-    await endResets(tx, ctx.who.accountId, now)
-    const ended = await tx.query(
-      `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
+  const r = await usingCode(
+    ctx.db,
+    ctx.who.accountId,
+    a.password_hash,
+    step,
+    { key, turn, now },
+    async (tx) => {
+      await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
+      await endResets(tx, ctx.who.accountId, now)
+      const ended = await tx.query(
+        `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
           AND revoked_at IS NULL RETURNING id`,
-      [ctx.who.accountId, ctx.who.credential.id, now],
-    )
-    await audit(tx, {
-      at: now,
-      actorId: ctx.who.accountId,
-      credentialId: ctx.who.credential.id,
-      action: 'auth.password_change',
-      outcome: 'ok',
-      detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
-    })
-  })
-  if (!r) throw await badCode()
+        [ctx.who.accountId, ctx.who.credential.id, now],
+      )
+      await audit(tx, {
+        at: now,
+        actorId: ctx.who.accountId,
+        credentialId: ctx.who.credential.id,
+        action: 'auth.password_change',
+        outcome: 'ok',
+        detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
+      })
+    },
+  )
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
 }
 
 const codeUsed = () => invalid('The code was already used.', 'Type the next 6 digits your current app shows.')
