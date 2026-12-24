@@ -7187,8 +7187,12 @@
           "to": "La cuenta de servicio «⟦a0⟧» ha traído a «⟦a1⟧» a: ⟦a2⟧."
         },
         {
-          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.",
-          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas o pide a un administrador que lo haga."
+          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Send the invitation again from People.",
+          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas."
+        },
+        {
+          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Ask an administrator to send the invitation again.",
+          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Pide a un administrador que reenvíe la invitación."
         },
         {
           "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",

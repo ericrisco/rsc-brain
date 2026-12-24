@@ -27,6 +27,7 @@ import {
   NOTHING,
   type Offer,
   PART_OF,
+  type Standing,
   saveGives,
   standing,
   standsOn,
@@ -768,12 +769,17 @@ export async function lockInvitedTo(db: Db, brainId: string): Promise<(c: Ctx) =
   }
 }
 
-// The link stops opening anything, for whoever has it. If whoever had it held the invitation too, it passes to one of
-// those who gave what is in it.
-async function endLink(c: Ctx, r: Row, stands: Gives): Promise<void> {
+// The link stops opening anything, for whoever has it. The invitation stays with whoever held it while they may still send
+// it; if not, it passes to one of those who gave what is in it, one who may if there is one.
+async function endLink(c: Ctx, r: Row, stands: Standing): Promise<void> {
   if (r.link_by === null) return
   const givers = giversOf(stands)
-  const held = r.invited_by === r.link_by ? (givers[0] ?? r.invited_by) : r.invited_by
+  let held = r.invited_by === r.link_by ? (givers[0] ?? r.invited_by) : r.invited_by
+  for (const id of [String(r.invited_by), ...givers])
+    if (await stands.mayHave(id)) {
+      held = id
+      break
+    }
   const ended = hashSecret(newSecret())
   await c.db.query(
     'UPDATE invitations SET token_hash = $2, link_by = NULL, invited_by = $3, resent_at = NULL WHERE id = $1',
@@ -785,24 +791,30 @@ async function endLink(c: Ctx, r: Row, stands: Gives): Promise<void> {
   const who = by?.name
   await ok(c, 'invitation.link_ended', null, String(r.email), `${who} had its link and may no longer`)
   const people = (sql: string, v: unknown[]) =>
-    c.db.query<{ id: string }>(
-      `SELECT id FROM accounts WHERE kind = 'person' AND status = 'active' AND ${sql}`,
+    c.db.query<{ id: string; is_admin: boolean }>(
+      `SELECT id, is_admin FROM accounts WHERE kind = 'person' AND status = 'active' AND ${sql}`,
       v,
     )
-  // A service reads no notices: for what it gave, the administration is told.
-  const told = await people('id = ANY($1)', [givers])
+  // One that names nothing was given by whoever holds it. A service reads no notices: for what it gave, the
+  // administration is told.
+  const told = await people('id = ANY($1)', [givers.length ? givers : [held]])
   const to = told.length ? told : await people('is_admin', [])
-  const letters = await notify(
-    c.db,
-    c.clock,
-    to.map((a) => a.id),
-    {
-      kind: 'invitation.link_ended',
-      brainId: null,
-      subject: `The invitation of ${r.email} has to be sent again`,
-      text: `${who} had the link of the invitation of ${r.email} and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.`,
-    },
-  )
+  // Whoever gave only part cannot send the rest: only an administrator, or the curator who holds it (inReach).
+  const curators = (await installation(c.db)).curatorsInvite && (await stands.mayHave(String(held)))
+  const letters: Letter[] = []
+  for (const a of to)
+    letters.push(
+      ...(await notify(c.db, c.clock, [a.id], {
+        kind: 'invitation.link_ended',
+        brainId: null,
+        subject: `The invitation of ${r.email} has to be sent again`,
+        text: `${who} had the link of the invitation of ${r.email} and may no longer have it, so that link stopped working. ${
+          a.is_admin || (curators && a.id === held)
+            ? 'Send the invitation again from People.'
+            : 'Ask an administrator to send the invitation again.'
+        }`,
+      })),
+    )
   // Not if the change was undone after all.
   await c.db.after(async (db) => {
     if (await db.one('SELECT 1 FROM invitations WHERE token_hash = $1', [ended]))

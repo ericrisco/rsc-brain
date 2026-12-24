@@ -294,12 +294,14 @@ export async function restoreAccount(ctx: Ctx, id: string) {
     )
     if (!a) throw notFound('account')
     if (a.status === 'removed') await endKeys(db, id, ctx.clock())
-    // The time they were away, for what they were told meanwhile (notices.ts). Away again before a month passed, it is one.
+    // The time they were away, for what they were told meanwhile (notices.ts). Gone again before a month here passed, it is
+    // one: from the first time they left.
     await db.query(
       `UPDATE accounts SET status = 'active', removed_at = NULL,
-              away_from = CASE WHEN removed_at IS NULL OR away_until > $2 THEN away_from ELSE removed_at END,
+              away_from = CASE WHEN removed_at IS NULL OR away_until > removed_at - make_interval(hours => $2)
+                               THEN away_from ELSE removed_at END,
               away_until = CASE WHEN removed_at IS NULL THEN away_until ELSE $3 END WHERE id = $1`,
-      [id, new Date(ctx.clock().getTime() - NOTICE_DAYS * 86_400_000), ctx.clock()],
+      [id, NOTICE_DAYS * 24, ctx.clock()],
     )
     await ok({ ...ctx, db }, 'account.restore', null, id)
     return a.status === 'removed' ? tellOfCurator(ctx, db, id, 'reactivated') : []

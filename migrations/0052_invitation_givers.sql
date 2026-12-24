@@ -11,7 +11,7 @@ ALTER TABLE invitations ADD COLUMN link_by text REFERENCES accounts(id);
 
 -- The open ones never said who gave what. A grant stands on who holds the invitation now: if a service took it over from
 -- someone, only what the service itself could give is left. The rights stand on nobody known, so they go. The link, whoever
--- sent it has it.
+-- sent it has it; if it was sent again, nobody knows who did, so nobody has it and it has to be sent once more.
 UPDATE invitations SET
   grants = (SELECT coalesce(jsonb_agg(jsonb_build_object('by', invited_by) || g.value ORDER BY g.ordinality), '[]')
               FROM jsonb_array_elements(grants) WITH ORDINALITY g),
@@ -19,7 +19,7 @@ UPDATE invitations SET
           || CASE WHEN can_create_brains THEN '[{"right":"create"}]'::jsonb ELSE '[]'::jsonb END,
   is_admin = false,
   can_create_brains = false,
-  link_by = invited_by
+  link_by = CASE WHEN resent_at IS NULL THEN invited_by END
  WHERE used_at IS NULL AND revoked_at IS NULL;
 
 -- The last time someone was deactivated, from when to when: what they were told meanwhile is shown from their return.

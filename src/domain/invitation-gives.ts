@@ -11,8 +11,8 @@
 //   only being given again brings it back. Whoever joins is told of it;
 // - with no giver written, nobody gave it;
 // - and the link is someone's too. Whoever was handed the one that works could use it themselves, so it works only while
-//   they may have it: an administrator; a curator, while they could give all it opens; a service, while it gives part of
-//   it. Then the invitation stays and the link does not: it has to be sent again.
+//   they may have it: an administrator; a curator, while they gave part of it and could give it all; a service, while it
+//   gives part of it. Then the invitation stays and the link does not: it has to be sent again.
 import { atLeast, type Role, rank } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import type { Clock } from '../core/clock.ts'
@@ -45,6 +45,8 @@ export type Standing = Gives & {
   // Whether the link opens anything: there is something it gives, or an active administrator holds it (they may invite to
   // the installation alone).
   valid: boolean
+  // Whether this account may have its link as it stands now.
+  mayHave: (id: string) => Promise<boolean>
 }
 
 export const NOTHING: Gives = { grants: [], adminBy: [], createBy: [], leftOut: [] }
@@ -136,9 +138,10 @@ export async function standing(db: Db, r: Row): Promise<Standing> {
     if (!a) return false
     if (await administers(id)) return true
     const could = await Promise.all(out.grants.map((g) => gives(id, g.brainId)))
-    return a.kind === 'person'
-      ? !out.adminBy.length && !out.createBy.length && could.every(Boolean)
-      : could.some(Boolean)
+    if (a.kind !== 'person') return could.some(Boolean)
+    // With nothing of theirs in it, they were only passing it on: as an administrator.
+    const gave = out.grants.some((g) => words(g).some((x) => x.by === id))
+    return gave && !out.adminBy.length && !out.createBy.length && could.every(Boolean)
   }
   const something = out.grants.length > 0 || out.adminBy.length > 0 || out.createBy.length > 0
   return {
@@ -148,6 +151,7 @@ export async function standing(db: Db, r: Row): Promise<Standing> {
     changed,
     linked: typeof r.link_by === 'string' && (await mayHave(r.link_by)),
     valid: something || (await administers(r.invited_by)),
+    mayHave,
   }
 }
 

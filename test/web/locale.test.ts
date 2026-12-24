@@ -18,12 +18,19 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
   assert.equal(confirmProblem('', 'Home'), 'Escribe el nombre de esta instalación: Home')
   assert.equal(T.proposals.byline(null, 'Search'), 'Search')
   assert.equal(localizeMessage('constructor'), 'constructor')
-  assert.equal(
-    localizeMessage(
-      'Bad had the link of the invitation of m@example.com and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.',
-    ),
-    'Bad tenía el enlace de la invitación de m@example.com y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas o pide a un administrador que lo haga.',
-  )
+  for (const [en, es] of [
+    ['Send the invitation again from People.', 'Reenvía la invitación desde Personas.'],
+    [
+      'Ask an administrator to send the invitation again.',
+      'Pide a un administrador que reenvíe la invitación.',
+    ],
+  ])
+    assert.equal(
+      localizeMessage(
+        `Bad had the link of the invitation of m@example.com and may no longer have it, so that link stopped working. ${en}`,
+      ),
+      `Bad tenía el enlace de la invitación de m@example.com y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. ${es}`,
+    )
   assert.equal(
     T.home.welcome([
       { name: 'Sales', role: 'reader' },

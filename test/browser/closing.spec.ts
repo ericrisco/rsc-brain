@@ -278,7 +278,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const)
     })
 
 // A phone: each row of tabs stays on one line and slides sideways; the current tab is in view.
-for (const name of ['log', 'admin · people', 'settings · archive', 'page', 'sessions'])
+for (const name of ['log', 'admin · audit', 'settings · archive', 'page', 'sessions'])
   test(`a phone: the tabs of ${name} are one line and the current one is in view`, async ({
     page,
     context,

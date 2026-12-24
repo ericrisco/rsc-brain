@@ -574,6 +574,9 @@ function Refused() {
         <h2>{T.states.forbiddenTitle}</h2>
         <p>{left ? T.admin.leftAdmin : P.cannot}</p>
         <p class="how">{left ? T.admin.leftAdminHow : P.cannotHow}</p>
+        <p>
+          <a href="/">{T.states.goHome}</a>
+        </p>
       </div>
     </>
   )

@@ -17,6 +17,9 @@ forward.
 - **After this update, open invitations to be an administrator, or to create brains, lose that right**: nothing recorded who had
   given it. They still open the brains they name, when whoever sent them can still give those. Give the right again: invite the
   same email again from People, or change it once the person is in.
+- **Open invitations that had been sent again have to be sent once more** after this update: nothing recorded who had their link.
+- A link for a new password that an administrator made for someone else stops working when that administrator is demoted or
+  deactivated.
 - API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be
   sent again.
 

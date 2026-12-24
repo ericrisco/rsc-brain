@@ -516,10 +516,13 @@ ranking.
 - The link of an invitation belongs to whoever was handed it last, by inviting, sending it again or taking it over; each time
   it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
   at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
-  /v1/invitations`), and whoever gave what is in it is told.
+  /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
+- A link for a new password that an administrator makes for someone else ends in the same way with whoever made it: one who is
+  demoted or deactivated leaves none that works.
 - The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:
   they lose administering and creating brains, and keep each brain only if whoever holds the invitation could give it.
-  Give those rights in People once the person is in, or invite them again.
+  Give those rights in People once the person is in, or invite them again. One that had been sent again has to be sent once
+  more: nobody knows who has its link.
 - `PUT /v1/brains/{slug}/members/{account}` takes `was`, the role you saw: if it is another by now, `409 role_changed`.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.

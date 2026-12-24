@@ -380,6 +380,103 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     assert.equal((await coming)?.status, 400)
     assert.equal((await t.look(token)).status, 400, 'nor is it shown')
   })
+  it('a demoted administrator does not keep the link of an invitation that names nothing', async () => {
+    for (const loss of ['lowered', 'deactivated'] as const) {
+      const [eric, bad] = [
+        await t.person('Eric', { isAdmin: true }),
+        await t.person('Bad', { isAdmin: true }),
+      ]
+      const email = `${t.next('nothing')}@example.com`
+      await t.invite(eric, email, {})
+      const id = String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+      const token = await resend(bad, id)
+      if (loss === 'lowered') await rights(bad, { isAdmin: false })
+      else await deactivate(bad)
+      assert.deepEqual([(await t.look(token)).status, (await t.accept(token)).status], [400, 400], loss)
+      assert.deepEqual([(await listed(email))?.status, (await listed(email))?.linkEnded], ['pending', true])
+      const told = await w.db.query(
+        "SELECT account_id FROM notices WHERE kind = 'invitation.link_ended' AND text LIKE $1",
+        [`%${email}%`],
+      )
+      assert.deepEqual(told, [{ account_id: eric.id }], 'whoever invited is told, and nobody else')
+      assert.equal((await t.accept(await resend(eric, id))).status, 201, loss)
+    }
+  })
+  it('a curator with a link to brains they curate, and nothing of it given by them, does not keep it', async () => {
+    const [vera, bad, owner] = [
+      await t.person('Vera'),
+      await t.person('Bad', { isAdmin: true }),
+      await t.person('Owner'),
+    ]
+    const [one, two] = [await t.brain(owner), await t.brain(owner)]
+    for (const b of [one, two]) await w.member(b, vera.id, 'curator')
+    await w.member(two, bad.id, 'curator')
+    const email = 'none-of-theirs@example.com'
+    await t.invite(vera, email, { brains: [{ slug: one, role: 'reader' }] })
+    const id = String((await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id)
+    await t.invite(bad, email, { brains: [{ slug: two, role: 'reader' }] })
+    await rights(bad, { isAdmin: false })
+    const token = await resend(vera, id)
+    await out(vera, one)
+    assert.equal((await t.look(token)).status, 400)
+    assert.equal((await listed(email))?.linkEnded, true)
+  })
+  it('whoever gave part and cannot send it again is told to ask; whoever can, to send it', async () => {
+    const [vera, cy, bad, owner] = [
+      await t.person('Vera'),
+      await t.person('Cy'),
+      await t.person('Bad', { isAdmin: true }),
+      await t.person('Owner'),
+    ]
+    const told = async (of: Who, email: string) =>
+      (
+        await w.db.query(
+          "SELECT text FROM notices WHERE account_id = $1 AND kind = 'invitation.link_ended' AND text LIKE $2",
+          [of.id, `%${email}%`],
+        )
+      ).map((r) => String(r.text).split('stopped working. ')[1])
+    const ask = 'Ask an administrator to send the invitation again.'
+    const send = 'Send the invitation again from People.'
+    const [one, two] = [await t.brain(owner), await t.brain(owner)]
+    await w.member(one, vera.id, 'curator')
+    for (const c of [cy, vera]) await w.member(two, c.id, 'curator')
+    const mayResend = async (of: Who, email: string) => {
+      const id = (await w.db.one('SELECT id FROM invitations WHERE email = $1', [email]))?.id
+      return (await w.callWeb(of.web, 'POST', `/v1/invitations/${id}/resend`)).status === 200
+    }
+    // Bad gives too, and curates only their part once they are no administrator.
+    await w.member(two, bad.id, 'curator')
+    const both = 'both-parts@example.com'
+    await t.invite(vera, both, { brains: [{ slug: one, role: 'reader' }] })
+    await t.invite(bad, both, { brains: [{ slug: two, role: 'reader' }] })
+    await rights(bad, { isAdmin: false })
+    assert.deepEqual([await told(vera, both), await told(bad, both)], [[send], [ask]])
+    assert.deepEqual([await mayResend(bad, both), await mayResend(vera, both)], [false, true])
+    // Vera curates only hers: she gave part and cannot send the rest.
+    await out(vera, two)
+    await rights(bad, { isAdmin: true })
+    const part = 'one-part@example.com'
+    await t.invite(vera, part, { brains: [{ slug: one, role: 'reader' }] })
+    await t.invite(bad, part, { brains: [{ slug: two, role: 'reader' }] })
+    await rights(bad, { isAdmin: false })
+    assert.deepEqual([await told(vera, part), await told(bad, part)], [[ask], [ask]])
+    assert.deepEqual([await mayResend(vera, part), await mayResend(bad, part)], [false, false])
+    // Hers alone, she sends it, unless curators may no longer invite.
+    for (const [may, words] of [
+      [true, send],
+      [false, ask],
+    ] as const) {
+      await rights(bad, { isAdmin: true })
+      const alone = `${t.next('hers')}@example.com`
+      await t.invite(vera, alone, { brains: [{ slug: one, role: 'reader' }] })
+      await t.invite(bad, alone, {})
+      await w.db.query('UPDATE installation SET curators_invite = $1', [may])
+      await rights(bad, { isAdmin: false })
+      assert.deepEqual(await told(vera, alone), [words])
+      assert.equal(await mayResend(vera, alone), may)
+      await w.db.query('UPDATE installation SET curators_invite = true')
+    }
+  })
   it('a curator who has a link that opens what others gave, and stops curating one of those brains: the link dies', async () => {
     const [vera, bad, owner] = [
       await t.person('Vera'),
@@ -630,6 +727,41 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     boss.web = await w.web(boss.id)
   })
 
+  it('away twice with hardly a day between: what came the first time is still shown a month later', async () => {
+    const DAY = 86_400_000
+    const [ana, owner] = [await t.person('Ana'), await t.person('Owner')]
+    const slug = await t.brain(owner)
+    await w.member(slug, ana.id, 'curator')
+    const see = async () => {
+      const b = (await w.callWeb(await w.web(ana.id), 'GET', '/v1/me/notices')).body
+      return [(b.notices as Array<{ text: string }>).map((n) => n.text), b.unread]
+    }
+    boss.web = await w.web(boss.id)
+    await deactivate(ana)
+    const named = await w.callWeb(boss.web, 'POST', `/v1/brains/${slug}/members`, {
+      account: boss.id,
+      role: 'curator',
+    })
+    assert.ok(named.status < 300, named.text)
+    await restore(ana)
+    w.advance(60_000)
+    await deactivate(ana)
+    w.advance(31 * DAY)
+    boss.web = await w.web(boss.id)
+    assert.equal((await restore(ana)).status, 200)
+    const told = [[`Boss (administration) joined "${slug}" as curator.`], 1]
+    assert.deepEqual(await see(), told)
+    w.advance(29 * DAY)
+    assert.deepEqual(await see(), told)
+    // Here for a month, then away again: that one is over.
+    w.advance(2 * DAY)
+    boss.web = await w.web(boss.id)
+    await deactivate(ana)
+    w.advance(DAY)
+    await restore(ana)
+    assert.deepEqual(await see(), [[], 0])
+  })
+
   // ── What the reviewers reproduced ──────────────────────────────────────
   it('1. a new invitation does not bring back what a service that left the brain had given', async () => {
     const bot = await t.service('Bot')
@@ -811,6 +943,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
         for (const [who, by, grants, admin] of [
           ['by-admin', 'acc_ad', [['brn_cu', 'reader']], true],
           ['by-curator', 'acc_cu', [['brn_cu', 'reader']], false],
+          ['sent-again', 'acc_cu', [['brn_cu', 'reader']], false],
           // Taken over by the service from someone it does not say: only what the service itself could give stands.
           [
             'by-bot',
@@ -833,10 +966,23 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
               by,
             ],
           )
+        await db.query("UPDATE invitations SET resent_at = now() WHERE id = 'sent-again'")
       },
     })
     try {
       const u = tools(old)
+      // Sent again by nobody knows whom: nobody has its link until it is sent once more.
+      assert.deepEqual(
+        [(await u.look('sent-again')).status, (await u.accept('sent-again')).status],
+        [400, 400],
+      )
+      const seen = await old.db.query('SELECT id, link_by, revoked_at FROM invitations ORDER BY id')
+      assert.deepEqual(seen, [
+        { id: 'by-admin', link_by: 'acc_ad', revoked_at: null },
+        { id: 'by-bot', link_by: 'acc_bot', revoked_at: null },
+        { id: 'by-curator', link_by: 'acc_cu', revoked_at: null },
+        { id: 'sent-again', link_by: null, revoked_at: null },
+      ])
       const none = { brains: [], isAdmin: true, canCreateBrains: true, ask: ['Ad'] }
       const ad = await u.accept('by-admin')
       assert.equal(ad.status, 201, ad.text)
