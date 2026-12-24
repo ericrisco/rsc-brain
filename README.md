@@ -98,9 +98,9 @@ facts, preferences and corrections stay. Each brain sets the days by type. Using
 count, and curators see it in **Memory use**: what is used, what is not, what misled and who said so.
 
 **4 · Search before deciding.** Pages and journal together, accent-insensitive, in Catalan, Spanish and English, with
-numbers as they are written (`18/2026`, `v0.9.0`); rare words and titles first, or by BM25 when the `pg_search`
-extension is there; optional search by meaning, also of what is said deep in a long text. What was superseded never outranks what replaced
-it, and what a search leaves out is said.
+numbers as they are written (`18/2026`, `v0.9.0`); rare words and titles first; optional search by
+meaning, also of what is said deep in a long text. What was superseded never outranks what replaced it, and what a search
+leaves out is said.
 
 <div align="center"><img src="docs/assets/mark.svg" width="28" alt="" /></div>
 
@@ -162,7 +162,7 @@ next agent to start a session is asked to.
 | **[Import & export](DOCS.md#install)** | Import a documentation folder or a vault; export a brain as readable markdown or a faithful copy |
 | **[Copies](DOCS.md#copies)** | Encrypted daily copies with your installation key; restore and update with a rollback point |
 | **[Search by meaning](DOCS.md#search-by-meaning-optional)** | Optional, off by default; you choose the provider and what is sent |
-| **[Better ranking](DOCS.md#better-ranking-with-optional-extensions)** | `pg_search` (BM25) and `pgvector` when your PostgreSQL has them |
+| **[Faster search by meaning](DOCS.md#faster-search-by-meaning-with-pgvector)** | `pgvector`, when your PostgreSQL has it |
 
 > **Every command, setting, route and operation: [Full reference →](DOCS.md)**
 
