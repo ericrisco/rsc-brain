@@ -331,6 +331,12 @@ describe('the pulse of a brain', { skip: skipPg }, () => {
     )
     assert.doesNotMatch(JSON.stringify(await seen(mate.key)), /"client":"test"/)
     assert.ok('Boss (test) > journal: writes' in flows(await seen(boss.key)))
+    // Whoever curates is told it, of anybody's key.
+    const mateIs = (role: string) =>
+      w.db.query('UPDATE memberships SET role = $2 WHERE account_id = $1', [mate.id, role])
+    await mateIs('curator')
+    assert.ok('Boss (test) > journal: writes' in flows(await seen(mate.key)))
+    await mateIs('contributor')
     await w.db.query("UPDATE memberships SET role = 'reader' WHERE account_id = $1", [boss.id])
     assert.ok('Boss (test) > journal: writes' in flows(await seen(boss.key)), 'one’s own')
     // The agent of a key, or the app of a connection, is what works with it, not a name for oneself.
