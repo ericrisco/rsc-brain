@@ -207,6 +207,20 @@ export async function eventsOfBrain(
   return rows.map(rowOf)
 }
 
+// The newest changes of several brains, newest first and at most `each` of a brain: what was looked at and the opening of
+// a session are left out.
+export async function newestChanges(db: Db, brainIds: string[], since: Date, each: number): Promise<EventRow[]> {
+  const rows = await db.query(
+    `${SELECT} WHERE e.id IN (
+       SELECT x.id FROM unnest($1::text[]) AS b(id) CROSS JOIN LATERAL (
+         SELECT n.id FROM events n WHERE n.brain_id = b.id AND n.at >= $2 AND n.kind <> ALL($3::text[])
+          ORDER BY n.at DESC, n.id DESC LIMIT $4) x)
+     ORDER BY e.at DESC, e.id DESC`,
+    [brainIds, since, [...LOOKS, 'session.opened'], each],
+  )
+  return rows.map(rowOf)
+}
+
 // Whether this viewer missed an event of the brain numbered after `after` that is older than `since`:
 // those are not replayed, so the stream must say there is a gap (CA20).
 export async function missedBefore(

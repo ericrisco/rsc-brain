@@ -68,6 +68,7 @@ export const V1 = [
   'GET /v1/brains/{slug}/wiki/pages',
   'GET /v1/branding',
   'GET /v1/branding/logo',
+  'GET /v1/home',
   'GET /v1/connect',
   'GET /v1/entries/{id}',
   'GET /v1/entries/{id}/around',

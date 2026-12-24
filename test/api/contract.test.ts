@@ -48,6 +48,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     ],
     'brains[].stats': ['pages', 'entries', 'uncompiled', 'conflicts', 'pendingProposals', 'lastActivityAt'],
   },
+  'GET /v1/home': {
+    '': ['brains', 'latest'],
+    'brains[]': ['slug', 'own', 'week', 'areas', 'areasLeft', 'between'],
+    'brains[].week[]': ['at', 'uses'],
+    'latest[]': ['brain', 'at', 'kind', 'who', 'client', 'onBehalf', 'label', 'times'],
+  },
   // Home and the overview of a brain (spec B6, PR18: G5, G7, G8).
   'GET /v1/brains/{slug}': {
     brain: ['id', 'slug', 'name', 'purpose', 'status', 'role', 'stats', 'notifyProposals', 'createdByYou'],
@@ -822,6 +828,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'GET /v1/me': (await w.call(eric.key, 'GET', '/v1/me')).body,
       'POST /v1/brains': brain.body,
       'GET /v1/brains': (await w.call(eric.key, 'GET', '/v1/brains')).body,
+      'GET /v1/home': (await w.call(eric.key, 'GET', '/v1/home')).body,
       'GET /v1/brains/{slug}': (await w.call(eric.key, 'GET', '/v1/brains/contract')).body,
       'GET /v1/brains/{slug}/overview': (await w.call(eric.key, 'GET', '/v1/brains/contract/overview')).body,
       'GET /v1/brains/{slug}/charts': (await w.call(eric.key, 'GET', '/v1/brains/contract/charts')).body,
