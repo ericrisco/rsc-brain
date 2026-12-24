@@ -5,7 +5,7 @@
 import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, reviewedAsWritten } from '../context.ts'
+import type { Ctx } from '../context.ts'
 import { emit } from '../events.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
@@ -56,7 +56,7 @@ export type RestoreOp = {
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
 export type ApplyMeta = {
   // 'write': a key with the permission wrote it directly (spec v0.6).
-  // 'undo': a change of «Review later» undone (spec learning-memory A2).
+  // 'undo': a change undone (spec learning-memory A2).
   kind: 'proposal' | 'direct' | 'revert' | 'write' | 'undo'
   proposalId?: string
   summary: string
@@ -260,7 +260,7 @@ export async function applyOps(
     )
   }
   // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
-  // revision it puts back, for every operation that does (whose words they are is told from it: agent-reviews.ts).
+  // revision it puts back, for every operation that does (a purge follows it: purge.ts).
   const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
     const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
     const sources = await db.query(
@@ -318,9 +318,11 @@ export async function applyOps(
     })
     touched.add(String(p.address))
   }
+  // A page is always seen as it is: what applies is accepted (spec rsc-brain-trust-valid-keys, D3).
   const bump = async (pageId: string, sets: string, values: unknown[]) => {
     await db.query(
-      `UPDATE pages SET ${sets}${sets ? ', ' : ''}revision = revision + 1, updated_at = $2 WHERE id = $1`,
+      `UPDATE pages SET ${sets}${sets ? ', ' : ''}revision = revision + 1, reviewed_revision = revision + 1,
+              updated_at = $2 WHERE id = $1`,
       [pageId, now, ...values],
     )
   }
@@ -329,9 +331,6 @@ export async function applyOps(
     await revise(it, String(p.id))
   }
 
-  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
-  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
-  const seen = await reviewedAsWritten(db, ctx, brainId)
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
@@ -349,8 +348,8 @@ export async function applyOps(
           const id = newId('pg')
           await db.query(
             `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$10,$9,$9)`,
-            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now, seen ? 1 : 0],
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,1,$9,$9)`,
+            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now],
           )
           await db.query(
             'INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1,$2,$3,$4)',
@@ -753,12 +752,6 @@ export async function applyOps(
     deferred.clear()
   }
 
-  // Only what is not so yet: to write a page again is to index all of it again.
-  if (revised.length > 0 && seen)
-    await db.query(
-      'UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1) AND reviewed_revision <> revision',
-      [[...new Set(revised.map((r) => r.pageId))]],
-    )
   const pages = [...touched]
   const logId = newId('wlg')
   await db.query(

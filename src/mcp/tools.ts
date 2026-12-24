@@ -8,7 +8,7 @@ import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
-import { PAGE_STATUSES, PAGE_TYPES, WIKI_LIMITS } from '../domain/wiki/model.ts'
+import { PAGE_STATUSES, PAGE_TYPES } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
@@ -474,8 +474,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_page',
     title: 'Read a wiki page',
-    description:
-      'A page by its address (such as audience/retention), with its links and sources. "unreviewed": no person has seen how a change left it; "reviewedByAgent": an agent a curator trusts did ("agentReview": which, why and when), which is not a person\'s review.',
+    description: 'A page by its address (such as audience/retention), with its links and sources.',
     inputSchema: obj({ brain: BRAIN, session: SESSION, address: str('The page address.') }, ['address']),
     writes: false,
     annotations: { readOnlyHint: true },
@@ -598,7 +597,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_propose',
     title: 'Propose wiki changes',
     description:
-      'Sends changes to the wiki. They apply at once and a curator reviews them later; parts on protected pages, against a person\'s correction or in a brain set to ask first wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo" for «Review later»), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
+      'Sends changes to the wiki. They apply at once, with undo; parts on protected pages or against a person\'s correction wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo", the change that undoes it), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -627,9 +626,9 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'brain_changes',
-    title: 'Review later',
+    title: 'Changes to the wiki',
     description:
-      'What agents changed in the wiki and nobody reviewed yet («Review later»), oldest first: who, with which key, from which session or run, how many parts. With "id": the parts of one change, each with its page, revisions, the difference of the body and every other field it changed ("fields", before and after: title, summary, type, tags, status, sources, links, address), and the "fingerprint" of what you read, to keep it (brain_keep) or undo it (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki. "state": kept is what people kept, kept_by_agent what keys did.',
+      'What agents changed in the wiki, newest first: who, with which key, from which session or run, how many parts. All of it is in the wiki already and waits for nobody. With "id": the parts of one change, each with its page, revisions, the difference of the body and every other field it changed ("fields", before and after: title, summary, type, tags, status, sources, links, address), to undo it if it is wrong (brain_undo). A large change returns changeChunk: append its text in offset order, call again with the same id, offset=next and snapshot until next is null, then parse the joined JSON; a changed snapshot returns 409: restart. For curators\' keys and keys a curator let write to the wiki.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,
@@ -651,37 +650,11 @@ export const TOOLS: Tool[] = [
       }
     },
   },
-  // Spec rsc-brain-agent-review: a key a curator let write to the wiki reviews alone what others changed.
-  {
-    name: 'brain_keep',
-    title: 'Keep a change',
-    description:
-      'Reviews a change of «Review later» as good, when a curator gave your key the permission to write to the wiki: it leaves the queue and its pages say an agent reviewed them, with your reason; never that a person did. Read it first (brain_changes with its "id"), check it against its sources and the pages around it, and send its "fingerprint" with a "reason". Leave what you are not sure of for a person, or undo it (brain_undo; parts too, before keeping the rest). Refused: a change made or proposed by your own account, through any key, or that puts back text of it (own_change); one that is not as you read it (change_changed, with what is there now: read it again).',
-    inputSchema: obj(
-      {
-        id: str('The change id (chg_…).'),
-        fingerprint: str('The "fingerprint" of the change you read.', { maxLength: 64 }),
-        reason: str('Why it is right: what you checked it against. Shown on the page and in the history.', {
-          maxLength: WIKI_LIMITS.reason,
-        }),
-        requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
-      },
-      ['id', 'fingerprint', 'reason'],
-    ),
-    wikiWriter: true,
-    writes: true,
-    annotations: { readOnlyHint: false, idempotentHint: true },
-    call: async (a) => ({
-      method: 'POST',
-      path: `/v1/wiki/changes/${enc(text(a, 'id', true) as string)}/keep`,
-      body: pick(a, ['fingerprint', 'reason', 'requestKey']),
-    }),
-  },
   {
     name: 'brain_undo',
     title: 'Undo a change',
     description:
-      'Undoes a change of «Review later», whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. Undoing twice answers alreadyUndone.',
+      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. Over a page a person protected or corrected, a person does it (undo_needs_person). Undoing twice answers alreadyUndone.',
     inputSchema: obj(
       {
         id: str('The change id (chg_…).'),
@@ -694,7 +667,8 @@ export const TOOLS: Tool[] = [
         overwrite: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Addresses of pages written again since, to undo over.',
+          description:
+            'Addresses of pages written again since, to undo over; not those a person protected or corrected.',
         },
         requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
       },
@@ -741,7 +715,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_write',
     title: 'Write to the wiki',
     description:
-      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. Returns the revisions made.',
+      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. What goes against a person\'s correction is not written: it waits for a person ("held", with why, and "proposalId"), and the rest applies. Returns the revisions made; "applied": false when all of it waits.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -822,7 +796,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_decide',
     title: 'Decide a proposal',
     description:
-      'Decides what waits in a proposal (pending, or applied in part with parts held), as a curator does in the web, when a curator gave your key the permission to write to the wiki; what you apply goes to «Review later». Only parts that wait are decided (not_held otherwise). "approve": all of it, or the operations in "approve" with a "comment" for the rest, which goes back to its author; "corrections" changes an operation first. "return": all of it goes back, with a "comment". Send the fingerprint of the review you read (brain_review): if the proposal changed, nothing is applied and the current review comes back.',
+      'Decides what waits in a proposal (pending, or applied in part with parts held), as a curator does in the web, when a curator gave your key the permission to write to the wiki; what you apply can be undone (brain_undo). Only parts that wait are decided (not_held otherwise). "approve": all of it, or the operations in "approve" with a "comment" for the rest, which goes back to its author; "corrections" changes an operation first. "return": all of it goes back, with a "comment". Send the fingerprint of the review you read (brain_review): if the proposal changed, nothing is applied and the current review comes back.',
     inputSchema: obj(
       {
         id: str('The proposal id.'),
@@ -935,7 +909,7 @@ export async function listedTools(db: Db, who: Principal): Promise<Tool[]> {
   const writer = key
     ? Boolean(await db.one('SELECT 1 FROM wiki_writers WHERE key_id = $1 LIMIT 1', [key]))
     : false
-  // «Review later» is read by the curators' keys too (spec learning-memory A2).
+  // The changes are read by the curators' keys too (spec learning-memory A2).
   const curator =
     writer ||
     Boolean(

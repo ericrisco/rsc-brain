@@ -5,11 +5,10 @@
 // for the agent to look for contradictions in meaning itself; the server judges no meaning (P2).
 import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
-import { reviewedByAgentSql } from './agent-reviews.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
 import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
 import { type Op, shareWords, titleWords } from './model.ts'
-import { settingsOf } from './pages.ts'
+import { SEEN, settingsOf } from './pages.ts'
 import { addressesOf, knownAddresses } from './proposals.ts'
 
 export const COHERENCE_CODES = [
@@ -30,10 +29,8 @@ export type Neighbour = {
   revision: number
   // How it is linked to a page the change touches: the link's kind, and whether it goes from that page or to it.
   link: { page: string; kind: string; direction: 'out' | 'in' }
-  // A change no person saw left it as it is (spec learning-memory A1, CA-A9).
-  unreviewed: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent: boolean
+  unreviewed: false
+  reviewedByAgent: false
 }
 
 export type Checked = { coherence: Coherence[]; neighbours: Neighbour[] }
@@ -181,8 +178,7 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
   const near = touched.length
     ? await db.query(
         `SELECT DISTINCT ON (n.id) n.address, n.title, n.summary, n.type, n.status, n.revision,
-                n.revision > n.reviewed_revision AS unreviewed,
-                ${reviewedByAgentSql('n')} AS by_agent, s.address AS page, x.kind, x.direction
+                s.address AS page, x.kind, x.direction
            FROM (${LINKED}) x JOIN pages n ON n.id = x.dst JOIN pages s ON s.id = x.src
           WHERE x.dst <> ALL($1) AND n.status IN ('current', 'stale')
           ORDER BY n.id, x.direction DESC, x.kind
@@ -199,8 +195,7 @@ async function after(db: Db, brainId: string, b: Before, touched: string[]): Pro
       status: String(r.status),
       revision: Number(r.revision),
       link: { page: String(r.page), kind: String(r.kind), direction: r.direction as 'out' | 'in' },
-      unreviewed: r.unreviewed === true,
-      reviewedByAgent: r.by_agent === true,
+      ...SEEN,
     }))
     .sort((a, c) => a.address.localeCompare(c.address))
   return { coherence: out, neighbours }

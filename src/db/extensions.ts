@@ -65,6 +65,13 @@ export async function ensureSearchIndexes(db: Db): Promise<string[]> {
   return made
 }
 
+// A migration that writes many pages leaves their words in the list of what is still to be put in the text index
+// (0049). Searches read that list too, only slower. This puts them in, while the server works; with nothing in it, it
+// does nothing.
+export async function tidySearch(db: Db): Promise<void> {
+  await db.query("SELECT gin_clean_pending_list('pages_search')")
+}
+
 const known = new WeakMap<object, Promise<SearchFeatures>>()
 const forced = new WeakMap<object, Partial<SearchFeatures>>()
 

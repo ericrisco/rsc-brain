@@ -15,7 +15,7 @@ import { failureFields, stdoutLog as log } from '../core/log.ts'
 import { UNZIP_LIMITS, UnzipError } from '../core/unzip.ts'
 import { VERSION } from '../core/version.ts'
 import { openPool } from '../db/db.ts'
-import { searchFeatures } from '../db/extensions.ts'
+import { searchFeatures, tidySearch } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
 import { accountByEmail, createAccount } from '../domain/accounts.ts'
 import { companionSetup, setupDone } from '../domain/installation.ts'
@@ -248,6 +248,7 @@ async function main(argv: string[]): Promise<number> {
       server.listen(cfg.port, cfg.host, resolve)
     })
     log.info('listening', { port: cfg.port })
+    void tidySearch(db).catch((err: unknown) => log.warn('sweep_failed', failureFields(err)))
     // Sessions idle for 24 hours close themselves (spec B1); listings also sweep before they answer.
     // The trail older than 90 days folds into counters (spec B3).
     // During maintenance they all wait for the next round (spec B7 C12).

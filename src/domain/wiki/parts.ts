@@ -1,6 +1,5 @@
 // Spec learning-memory A1 (plan §2.1, §2.2): which parts of a proposal apply at once, which wait for a person and
 // which come back to be redone on the current page. Pure: the facts are read by the caller, under the wiki's lock.
-//   - «Ask first»: every part waits (CA-A7).
 //   - A part that writes a protected page waits, unless the key has the wiki write permission (CA-A4, A17).
 //   - A part that writes a page a live correction points at, or declares a «contradicts» or «supersedes» link towards
 //     one, waits, with the permission too: only people write corrections (pack rule 4; CA-A6).
@@ -13,7 +12,6 @@ import type { Op } from './model.ts'
 import { dependencies } from './review.ts'
 
 export type Facts = {
-  mode: 'auto' | 'ask_first'
   // The key has the wiki write permission in this brain (wiki_writers), or a person in the web writes.
   canWrite: boolean
   // Page ids.
@@ -25,6 +23,7 @@ export type Facts = {
   linksInto?: Map<string, { pageId: string; address: string }[]>
 }
 
+// 'ask_first': only parts sent before v0.16, to a brain that made every change wait. They still wait.
 export type HoldReason = 'protected' | 'correction' | 'ask_first' | 'depends'
 export type Held = { op: number; address: string; reason: HoldReason; detail: string }
 export type Returned = {
@@ -109,7 +108,7 @@ export function holdDetail(reason: HoldReason, address: string, waiting: number[
     case 'correction':
       return `A person's correction points at the page "${address}": a person decides this part.`
     case 'ask_first':
-      return 'This brain asks first: a curator decides every change to its wiki.'
+      return 'When it was sent, every change to this wiki waited: a curator decides this part.'
     case 'depends':
       return waiting.length
         ? `It needs ${waiting.map((j) => `part ${j}`).join(', ')}, which waits for a person; it goes with it.`
@@ -118,17 +117,6 @@ export function holdDetail(reason: HoldReason, address: string, waiting: number[
 }
 
 export function classify(ops: Op[], f: Facts): Classified {
-  if (f.mode === 'ask_first')
-    return {
-      apply: [],
-      held: ops.map((o, i) => ({
-        op: i,
-        address: o.address,
-        reason: 'ask_first',
-        detail: holdDetail('ask_first', o.address),
-      })),
-      returned: [],
-    }
   const own = ops.map((o, i) => ownFate(o, i, f))
   const deps = dependencies(ops)
   // Every part a part needs, directly or through others.

@@ -17,7 +17,8 @@ export const TRAIL_DAYS = 90
 // How an item was found (spec E): by words, by meaning, by both, by a link, as recent, by priority (corrections, pinned,
 // summaries of a context), or read directly by id or address.
 export type Via = 'words' | 'meaning' | 'words+meaning' | 'link' | 'recent' | 'priority' | 'direct'
-export type Origin = 'entry' | 'page_reviewed' | 'page_unreviewed'
+// ('page_unreviewed' is what some lines say, from before v0.16.)
+export type Origin = 'entry' | 'page_reviewed'
 export type Served = {
   kind: 'entry' | 'page'
   id: string
@@ -27,8 +28,7 @@ export type Served = {
   shown: boolean
 }
 
-export const pageOrigin = (unreviewed: boolean | undefined): Origin =>
-  unreviewed ? 'page_unreviewed' : 'page_reviewed'
+export const originOf = (kind: Served['kind']): Origin => (kind === 'page' ? 'page_reviewed' : 'entry')
 
 // The session a retrieval names: one the caller may write in (the same key, another key of the same person, or the
 // service that opened it for its short key), in this brain. Any other answers as a session that does not exist (P4).
@@ -131,13 +131,13 @@ export async function trackPageRead(
     })
 }
 
-// A page read by its address: shown, «direct», reviewed or not as it is now.
+// A page read by its address: shown, «direct».
 export const pageServed = (row: Row): Served => ({
   kind: 'page',
   id: String(row.id),
   type: String(row.type),
   via: 'direct',
-  origin: pageOrigin(Number(row.revision) > Number(row.reviewed_revision ?? row.revision)),
+  origin: originOf('page'),
   shown: true,
 })
 

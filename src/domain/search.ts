@@ -38,11 +38,10 @@ import {
   textIndexOnly,
 } from './rarity.ts'
 import { kept, partsOf, plain, readAs, searchWords, withSigns, wordsOf } from './search-words.ts'
-import { pageOrigin, type Served, track } from './trail.ts'
-import { entryFactors, type Factors, most, pageFactors, SEEN, short, VALUED } from './value.ts'
-import { reviewedByAgentSql } from './wiki/agent-reviews.ts'
+import { originOf, type Served, track } from './trail.ts'
+import { entryFactors, type Factors, most, pageFactors, short, VALUED } from './value.ts'
 import { ADDRESS, LINK_KINDS, PAGE_TYPES, type PageStatus } from './wiki/model.ts'
-import { pageNotFound } from './wiki/pages.ts'
+import { pageNotFound, SEEN } from './wiki/pages.ts'
 
 export const MAX_QUERY = 1000
 // Each phrase left out is looked for, word after word, in every row that has any of the words asked for. In 60 000 pages
@@ -99,10 +98,9 @@ export type Hit = {
   factors?: Factors
   linkedFrom?: LinkedFrom
   at: string
-  // A page a change no person saw left as it is (spec learning-memory A1, CA-A9).
-  unreviewed?: boolean
-  // And an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
+  // Of a page, always false (wiki/pages.ts, SEEN).
+  unreviewed?: false
+  reviewedByAgent?: false
 }
 
 // What a search leaves out by default and says so (spec rsc-brain-search-at-scale, CA8), in the order it is written.
@@ -322,7 +320,7 @@ export async function search(ctx: Ctx, r: SearchRequest): Promise<SearchResult> 
             id: h.id,
             type: h.type,
             via: h.why,
-            origin: h.kind === 'page' ? pageOrigin(h.unreviewed) : 'entry',
+            origin: originOf(h.kind),
             shown: true,
           }),
         ),
@@ -584,11 +582,11 @@ async function heaviestOf(db: Db, ranking: Map<Table, Ranking>, targets: Target[
 async function worthOf(db: Db, kinds: Table[], targets: Target[]) {
   const is = (table: Table, x: string) =>
     `EXISTS (SELECT 1 FROM ${table} x WHERE x.brain_id = ANY($1::text[]) AND ${x})`
-  const has = await db.one<{ pages: boolean; entries: boolean; seen: boolean }>(
-    `SELECT ${is('pages', VALUED.pages('x'))} AS pages, ${is('entries', VALUED.entries('x'))} AS entries, ${is('pages', SEEN('x'))} AS seen`,
+  const has = await db.one<{ pages: boolean; entries: boolean }>(
+    `SELECT ${is('pages', VALUED.pages('x'))} AS pages, ${is('entries', VALUED.entries('x'))} AS entries`,
     [targets.map((t) => t.id)],
   )
-  return new Map(kinds.map((k) => [k, most(k, { valued: has?.[k] === true, seen: has?.seen === true })]))
+  return new Map(kinds.map((k) => [k, most(k, has?.[k] === true)]))
 }
 
 // A page that is there because one of the results links to it: as relevant as that one, and never above it (CA-D15).
@@ -1047,7 +1045,7 @@ async function describe(
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
             ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
-            NULL::boolean AS unreviewed, NULL::boolean AS by_agent, length(e.title) + length(e.content) AS size
+            length(e.title) + length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
      SELECT 'page', p.id, p.address, p.type, p.title, b.slug, p.status,
@@ -1056,7 +1054,7 @@ async function describe(
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
                 : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
             },
-            p.revision > p.reviewed_revision, ${reviewedByAgentSql('p')}, length(p.title) + length(p.summary) + length(p.body)
+            length(p.title) + length(p.summary) + length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
     params,
   )
@@ -1091,8 +1089,7 @@ async function describe(
     }
     if (c.kind === 'page') {
       hit.address = String(x.address)
-      hit.unreviewed = x.unreviewed === true
-      hit.reviewedByAgent = x.by_agent === true
+      Object.assign(hit, SEEN)
     }
     out.push(hit)
   }
@@ -1373,7 +1370,6 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
     const kinds = o.kinds?.length ? ` AND x.kind = ANY(${p(o.kinds)}::text[])` : ''
     const rows = await db.query<Row>(
       `SELECT DISTINCT ON (n.id) n.id, n.address, n.type, n.title, n.status, n.updated_at, b.slug,
-              n.revision > n.reviewed_revision AS unreviewed, ${reviewedByAgentSql('n')} AS by_agent,
               ${factorsSql(pageFactors('n'))},
               x.kind, x.direction, s.id AS src_id, s.address AS src_address, s.title AS src_title
          FROM (${parts.join(' UNION ALL ')}) x
@@ -1415,8 +1411,7 @@ export async function neighboursOf(db: Db, from: string[], o: NeighbourOptions):
             : `links to ${linkedFrom.title} via ${linkedFrom.kind}`,
         linkedFrom,
         at: (x.updated_at as Date).toISOString(),
-        unreviewed: x.unreviewed === true,
-        reviewedByAgent: x.by_agent === true,
+        ...SEEN,
         factors: factorsOf(x, null),
       })
     }
