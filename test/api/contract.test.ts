@@ -52,7 +52,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['brains', 'latest'],
     'brains[]': ['slug', 'own', 'week', 'areas', 'areasLeft', 'between'],
     'brains[].week[]': ['at', 'uses'],
-    'latest[]': ['brain', 'at', 'kind', 'who', 'client', 'onBehalf', 'label', 'times'],
+    'latest[]': ['brain', 'at', 'kind', 'who', 'client', 'onBehalf', 'label', 'to', 'times'],
   },
   // Home and the overview of a brain (spec B6, PR18: G5, G7, G8).
   'GET /v1/brains/{slug}': {

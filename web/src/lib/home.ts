@@ -20,6 +20,7 @@ export type Latest = {
   client: string | null
   onBehalf: string | null
   label: string | null
+  to: { kind: 'entry' | 'session' | 'proposal' | 'page'; id: string } | null
   times: number
 }
 export type HomeData = { brains: HomeBrain[]; latest: Latest[] }

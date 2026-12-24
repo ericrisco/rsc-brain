@@ -1663,6 +1663,14 @@ const HAND: Record<string, Op> = {
           client: nul(s('What did it: web, an agent, an app or a program.')),
           onBehalf: nul(s('Who an agent’s short key acted for.')),
           label: nul(s('What it touched: a title or an address.')),
+          to: nul(
+            obj({
+              kind: s('entry, session, proposal or page.', {
+                enum: ['entry', 'session', 'proposal', 'page'],
+              }),
+              id: s('Its id; of a page, its address.'),
+            }),
+          ),
           times: n('How many of the same came one after another (at most 50).'),
         }),
         'The latest changes, newest first (at most 5, of the last 30 days). Never searches or reads.',

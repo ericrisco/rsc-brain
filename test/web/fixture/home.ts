@@ -64,6 +64,7 @@ const line = (
   who: string | null,
   client: string | null,
   label: string,
+  to: HomeLatest['to'],
   times = 1,
 ): HomeLatest => ({
   brain,
@@ -73,12 +74,25 @@ const line = (
   client,
   onBehalf: null,
   label,
+  to,
   times,
 })
 const LATEST: HomeLatest[] = [
-  line('growth', 12, 'wiki.changed', 'Eric', 'Claude Code', 'Direct edit: audience/retention', 14),
-  line('support', 48, 'entry.saved', 'Ana', 'Codex', 'Refunds take two days, not five'),
-  line('growth', 95, 'proposal.submitted', 'Eric', 'Claude Code', 'The hook goes first'),
-  line('growth', 180, 'session.closed', 'Ana', 'web', 'What we learnt from the July interviews'),
-  line('support', 1500, 'entry.saved', 'Ana', 'Codex', 'The invoice mail lands in spam', 3),
+  line(
+    'growth',
+    12,
+    'wiki.changed',
+    'Eric',
+    'Claude Code',
+    'Direct edit: audience/retention',
+    { kind: 'page', id: 'audience/retention' },
+    14,
+  ),
+  line('support', 48, 'entry.saved', 'Ana', 'Codex', 'Refunds take two days, not five', null),
+  line('growth', 95, 'proposal.submitted', 'Eric', 'Claude Code', 'The hook goes first', {
+    kind: 'proposal',
+    id: 'prp_growth1',
+  }),
+  line('growth', 180, 'session.closed', 'Ana', 'web', 'What we learnt from the July interviews', null),
+  line('support', 1500, 'entry.saved', 'Ana', 'Codex', 'The invoice mail lands in spam', null, 3),
 ]

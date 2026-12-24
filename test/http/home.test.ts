@@ -237,6 +237,60 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
       await w.db.query('DELETE FROM events WHERE target_id = $1', [id])
     })
 
+    it('names what each line opens, and only what its reader may open', async () => {
+      await w.db.query('DELETE FROM events')
+      const save = async (title: string) =>
+        (
+          (
+            await w.call(eric.key, 'POST', '/v1/brains/law/entries', {
+              type: 'learning',
+              title,
+              content: `${title}: what we saw.`,
+            })
+          ).body.receipt as { entryId: string }
+        ).entryId
+      const kept = await save('Kept in the journal')
+      const gone = await save('Forgotten since')
+      await w.db.query("UPDATE entries SET state = 'forgotten' WHERE id = $1", [gone])
+      const session = String(
+        (await w.db.one('SELECT session_id FROM entries WHERE id = $1', [kept]))?.session_id,
+      )
+      await w.db.query('DELETE FROM events')
+      const change = async (at: string, label: string, pages: string[], actor = eric.id) => {
+        await w.db.query(
+          "INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages) VALUES ($1, $2, $3, $4, 'direct', $5, $6)",
+          [`wlg_${at}`, ids.law, at, actor, label, pages],
+        )
+        await event('law', actor, at, 'wiki.changed', { label })
+      }
+      await event('law', eric.id, '2026-10-29T09:10:00Z', 'entry.saved', { label: 'Kept', target: kept })
+      await event('law', ana.id, '2026-10-29T09:11:00Z', 'entry.saved', { label: 'Gone', target: gone })
+      await event('law', eric.id, '2026-10-29T09:12:00Z', 'session.closed', { label: 'S', target: session })
+      // The page has moved since: it opens where it is now. A retired one opens nothing.
+      await change('2026-10-29T09:13:00Z', 'Direct edit: jobs/work', ['jobs/work'])
+      await change('2026-10-29T09:14:00Z', 'Direct retire: code/gone', ['code/gone'], ana.id)
+      const opens = async (key: string) => (await get(key)).latest.map((l) => l.to)
+      assert.deepEqual(await opens(eric.key), [
+        null,
+        { kind: 'page', id: 'work' },
+        { kind: 'session', id: session },
+        { kind: 'entry', id: gone },
+        { kind: 'entry', id: kept },
+      ])
+      assert.deepEqual((await opens(ana.key))[3], null, 'a forgotten entry opens only for a curator')
+      // Everything it offers opens with the same key.
+      const paths = {
+        entry: '/v1/entries/',
+        session: '/v1/sessions/',
+        page: '/v1/brains/law/pages/',
+        proposal: '/v1/proposals/',
+      }
+      for (const key of [eric.key, ana.key])
+        for (const to of await opens(key))
+          if (to) assert.equal((await w.call(key, 'GET', paths[to.kind] + to.id)).status, 200, to.kind)
+      await w.db.query('DELETE FROM events')
+    })
+
     it('at most five, and a run is counted up to its limit', async () => {
       for (let i = 0; i < 6; i++)
         await event('crm', i % 2 ? eric.id : null, `2026-10-29T09:4${i}:00Z`, 'session.closed', {

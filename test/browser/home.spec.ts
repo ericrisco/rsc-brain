@@ -33,8 +33,7 @@ test.describe('the cards', () => {
     await expect(growth).toContainText('3 proposals to review')
     await expect(growth).toContainText(/Last activity/)
     // It draws itself, and the drawing says nothing that is not in words.
-    await expect(growth.locator('.sky svg.stars')).toHaveCount(3)
-    await expect(growth.locator('.sky svg:not([aria-hidden="true"])')).toHaveCount(0)
+    await expect(growth.locator('.sky[aria-hidden="true"] canvas[data-painted]')).toHaveCount(1)
     // An archived brain is put away, and still there.
     await expect(page.getByRole('link', { name: 'Legal archive' })).toBeHidden()
     await page.getByText('1 archived brain').click()
@@ -98,7 +97,7 @@ test.describe('the cards', () => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/')
     const growth = card(page, 'Growth')
-    await expect(growth.locator('.sky svg.stars')).toHaveCount(3)
+    await expect(growth.locator('canvas[data-painted]')).toHaveCount(1)
     await expect(growth.locator('.names span')).toHaveCount(0)
     await page.mouse.move(...(await middle(page, 'Growth')))
     await expect(growth.locator('.names b').first()).toBeVisible()
@@ -149,25 +148,53 @@ test.describe('the cards', () => {
     await expect(latest.first()).toContainText('Eric with Claude Code')
     await expect(latest.first()).toContainText('audience/retention and 13 more')
     await expect(latest.first()).toContainText('Growth')
+    // It opens what it names, when there is something to open.
+    await expect(latest.nth(1).getByRole('link')).toHaveCount(0)
+    await latest.first().getByRole('link', { name: 'audience/retention' }).click()
+    await expect(page).toHaveURL(/\/b\/growth\/pages\/audience\/retention$/)
   })
 
-  test('it breathes, still out of view and with reduced motion', async ({ page, context, baseURL }) => {
+  test('it moves only in view, and never with reduced motion', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
-    const moving = () =>
-      page.evaluate(
-        () =>
-          document
-            .getAnimations()
-            .filter((a) => a.playState === 'running' && (a as CSSAnimation).animationName === 'sky-breathe')
-            .length,
-      )
+    const first = page.locator('.sky canvas').first()
+    const picture = () => first.evaluate((c: HTMLCanvasElement) => c.toDataURL())
     await page.goto('/')
-    await expect(page.locator('.sky svg.stars').first()).toBeVisible()
-    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+    await expect(first).toHaveAttribute('data-painted', '')
+    const still = await picture()
+    await page.waitForTimeout(400)
+    expect((await picture()) === still).toBe(true)
+    await expect(page.locator('canvas[data-moving]')).toHaveCount(0)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await expect.poll(moving).toBeGreaterThan(0)
+    await expect.poll(async () => (await picture()) === still).toBe(false)
     // Of more than sixty, only those in the window.
-    expect(await moving()).toBeLessThan(45)
+    await expect.poll(() => page.locator('canvas[data-moving]').count()).toBeLessThan(12)
+    await page.locator('.brain').nth(50).scrollIntoViewIfNeeded()
+    await expect(first).not.toHaveAttribute('data-moving', '')
+  })
+
+  test('the use, the portraits and the latest come again with the figures, without opening anew', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.clock.install()
+    await scenario(context, baseURL as string, 'signed-in')
+    let uses = 0
+    await page.route('**/v1/home?*', async (route) => {
+      const res = await route.fetch()
+      const body = await res.json()
+      for (const b of body.brains) b.week[6].uses = b.slug === 'growth' ? uses : 0
+      if (uses) body.latest[0].label = 'Direct edit: audience/just-now'
+      await route.fulfill({ json: body })
+    })
+    await page.goto('/')
+    await expect(page.locator('.greeting')).toContainText('No queries yet today.')
+    const canvas = await card(page, 'Growth').locator('canvas').elementHandle()
+    uses = 5000
+    await page.clock.fastForward(30_000)
+    await expect(page.locator('.greeting')).toContainText('5,000 queries today')
+    await expect(page.getByRole('region', { name: 'The latest' })).toContainText('audience/just-now')
+    expect(await canvas?.evaluate((c) => c.isConnected)).toBe(true)
   })
 
   test('nothing waiting: no counter in the top bar', async ({ page, context, baseURL }) => {

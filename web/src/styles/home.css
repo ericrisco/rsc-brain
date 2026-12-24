@@ -135,179 +135,24 @@
 .sky {
   position: relative;
   width: 100%;
+  height: 100%;
   aspect-ratio: 2;
   container: sky / inline-size;
 }
 
-.sky svg {
+/* The drawing itself is painted (ui/sky.ts). */
+.sky canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
-  transition: opacity 400ms var(--ease);
 }
 
-.sky .current {
-  --ink: var(--viz-1);
-}
-
-.sky .stale {
-  --ink: var(--viz-stale);
-}
-
-.sky .old {
-  --ink: var(--viz-old);
-}
-
-.sky .core,
-.sky .pages,
-.sky .halo {
-  fill: var(--ink);
-}
-
-.sky .halo {
-  opacity: 0;
-}
-
-.sky .spokes {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 0.7;
-  opacity: 0.32;
-}
-
-.sky .old .pages {
-  opacity: 0.7;
-}
-
-.sky .lines path {
-  fill: none;
-  stroke: var(--viz-1);
-  stroke-dasharray: 1;
-}
-
-/* In high contrast a state is never a pale one. */
-:root[data-theme="contrast"] .sky .stale {
-  --ink: var(--viz-2);
-}
-
-:root[data-theme="contrast"] .sky .old {
-  --ink: var(--muted);
-}
-
-@media (prefers-contrast: more) {
-  :root:not([data-theme]) .sky .stale {
-    --ink: var(--viz-2);
-  }
-
-  :root:not([data-theme]) .sky .old {
-    --ink: var(--muted);
-  }
-}
-
-/* The more it is used, the brighter it burns; asleep, only its shape is left. */
-.portrait[data-bright="0"] .sky svg:not(.newborn) {
-  opacity: 0.42;
-}
-
-.portrait[data-bright="1"] .sky svg {
-  opacity: 0.8;
-}
-
-.newborn .halo {
-  opacity: 0.2;
-}
-
-.portrait[data-bright="2"] .halo {
-  opacity: 0.16;
-}
-
-.portrait[data-bright="3"] .halo {
-  opacity: 0.26;
-}
-
-.portrait[data-bright="3"] .spokes {
-  opacity: 0.5;
-}
-
-.newborn .orbit {
-  fill: none;
-  stroke: var(--viz-1);
-  stroke-width: 1.6;
-  stroke-dasharray: 2 8;
-  stroke-linecap: round;
-  opacity: 0.6;
-}
-
-.newborn .seeds {
-  fill: var(--viz-1);
-}
-
-/* It opens in under a second, and then breathes. */
-@media (prefers-reduced-motion: no-preference) {
-  .sky {
-    transition: scale 600ms var(--ease);
-  }
-
-  .brain:is(:hover, :has(.name:focus-visible)) .sky {
-    scale: 1.04;
-  }
-
-  .sky .stars {
-    animation:
-      sky-open 640ms var(--ease) backwards,
-      sky-breathe 9s ease-in-out 640ms infinite alternate;
-  }
-
-  .sky .layer-1 {
-    animation-delay: 90ms, 730ms;
-    animation-duration: 640ms, 11s;
-  }
-
-  .sky .layer-2 {
-    animation-delay: 180ms, 820ms;
-    animation-duration: 640ms, 13s;
-  }
-
-  .sky .lines path {
-    animation: sky-line 700ms var(--ease) 200ms backwards;
-  }
-
-  .sky[data-away] :is(svg, path) {
-    animation-play-state: paused;
-  }
-
-  .portrait[data-bright="0"] .stars {
-    animation: sky-open 640ms var(--ease) backwards;
-  }
-}
-
-@keyframes sky-open {
-  from {
-    opacity: 0;
-    scale: 0.8;
-  }
-}
-
-@keyframes sky-breathe {
-  to {
-    transform: scale(1.018) rotate(0.35deg);
-  }
-}
-
-@keyframes sky-line {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
+/* Each name sits by its star, wherever that goes. */
 .names span {
   position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   gap: 6px;
   max-width: 190px;
@@ -320,17 +165,12 @@
   -webkit-text-stroke: 5px var(--ground);
   white-space: nowrap;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 
 @container sky (min-width: 900px) {
   .names span {
     max-width: 280px;
   }
-}
-
-.names .over {
-  transform: translate(-50%, -100%);
 }
 
 .names b {
@@ -351,15 +191,6 @@
   background: var(--text);
   color: var(--ground);
   -webkit-text-stroke: 0;
-}
-
-.names .ring {
-  max-width: none;
-  padding: 0;
-  aspect-ratio: 1;
-  border: 1.5px solid var(--text);
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
 }
 
 .names .near i {
@@ -559,6 +390,11 @@
     border-radius: 15px 0 0 15px;
   }
 
+  .cards[data-n="1"] .sky {
+    min-height: 420px;
+    aspect-ratio: auto;
+  }
+
   .cards[data-n="1"] .brain-body {
     justify-content: center;
     padding: var(--space-8);
@@ -607,7 +443,8 @@
   }
 
   .home-start .sky {
-    scale: 1.7;
+    min-height: 420px;
+    aspect-ratio: auto;
   }
 }
 
@@ -682,6 +519,10 @@
   font-weight: 500;
 }
 
+.home-latest a.what {
+  color: var(--text);
+}
+
 .home-latest .where {
   overflow-wrap: anywhere;
 }
@@ -696,6 +537,38 @@
 
 .home-invite .actions {
   margin: 0;
+}
+
+/* A wide window with one or two brains: the portraits keep to a height one takes in at a glance, and the latest goes
+   beside them. */
+@media (min-width: 1800px) {
+  .home-main[data-few] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(380px, 21vw, 500px);
+    gap: var(--space-10);
+    align-items: start;
+  }
+
+  .home-main[data-few] .sky {
+    height: clamp(320px, 52vh, 720px);
+    aspect-ratio: auto;
+  }
+
+  .home-main[data-few] [data-n="1"] .sky {
+    height: clamp(420px, 64vh, 900px);
+  }
+
+  .home-main[data-few] .home-latest {
+    margin-top: 0;
+  }
+
+  .home-main[data-few] .home-latest li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .home-main[data-few] .home-latest li p {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 767px) {
@@ -742,14 +615,6 @@
 }
 
 @media (forced-colors: active) {
-  .sky :is(.core, .pages, .seeds) {
-    fill: CanvasText;
-  }
-
-  .sky :is(.spokes, .lines path, .orbit) {
-    stroke: CanvasText;
-  }
-
   .review-link {
     border-color: LinkText;
   }

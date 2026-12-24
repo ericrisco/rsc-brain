@@ -34,6 +34,8 @@ export type HomeLatest = {
   client: string | null
   onBehalf: string | null
   label: string | null
+  // What it opens, when this reader may open it.
+  to: { kind: 'entry' | 'session' | 'proposal' | 'page'; id: string } | null
   times: number
 }
 export type HomeData = { brains: HomeBrain[]; latest: HomeLatest[] }
@@ -131,9 +133,11 @@ async function weeks(
   return out
 }
 
+type Told = { line: HomeLatest; e: EventRow }
+
 // The newest changes, each run of the same (who, with what, what kind) in a brain as one with how many.
-function latestOf(rows: readonly EventRow[], curates: (brainId: string) => boolean): HomeLatest[] {
-  const out: HomeLatest[] = []
+function latestOf(rows: readonly EventRow[], curates: (brainId: string) => boolean): Told[] {
+  const out: Told[] = []
   const open = new Map<string, { of: string; line: HomeLatest }>()
   for (const e of rows) {
     const of = JSON.stringify([e.accountId, e.client, e.kind, e.onBehalf?.id])
@@ -150,12 +154,63 @@ function latestOf(rows: readonly EventRow[], curates: (brainId: string) => boole
       client: e.client == null ? null : redact(e.client).text,
       onBehalf: e.onBehalf?.name ?? null,
       label: labelFor({ curator: curates(e.brainId) }, e),
+      to: null,
       times: 1,
     }
     open.set(e.brainId, { of, line })
-    out.push(line)
+    out.push({ line, e })
   }
   return out.slice(0, HOME_LATEST)
+}
+
+// What each line opens: the entry (a forgotten one, only for who curates the brain), the session, the proposal, or the
+// page a change to the wiki touched, where it is now. A change that touched several opens its proposal, when it has one.
+async function withWays(
+  ctx: Ctx,
+  told: Told[],
+  curates: (brainId: string) => boolean,
+): Promise<HomeLatest[]> {
+  if (!told.length) return []
+  const of = <T>(f: (e: EventRow) => T) => told.map((t) => f(t.e))
+  const rows = await ctx.db.query(
+    `SELECT EXISTS (SELECT 1 FROM entries e WHERE e.id = x.target AND e.brain_id = x.brain
+                      AND (e.state = 'active' OR (e.state = 'forgotten' AND x.curator))) AS entry,
+            EXISTS (SELECT 1 FROM sessions s WHERE s.id = x.target AND s.brain_id = x.brain) AS session,
+            EXISTS (SELECT 1 FROM proposals p WHERE p.id = x.target AND p.brain_id = x.brain) AS proposal,
+            l.address, coalesce(l.touched, 0) AS touched
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::boolean[])
+              WITH ORDINALITY AS x(brain, kind, target, at, actor, curator, n)
+            LEFT JOIN LATERAL (
+              SELECT p.address, cardinality(w.pages) AS touched
+                FROM wiki_log w CROSS JOIN LATERAL unnest(w.pages) WITH ORDINALITY AS t(address, place)
+                     JOIN page_addresses a ON a.brain_id = w.brain_id AND a.address = t.address
+                     JOIN pages p ON p.id = a.page_id AND p.status <> 'retired'
+               WHERE x.kind = 'wiki.changed' AND w.brain_id = x.brain AND w.at = x.at AND w.actor_id = x.actor
+               ORDER BY t.place LIMIT 1) l ON true
+      ORDER BY x.n`,
+    [
+      of((e) => e.brainId),
+      of((e) => e.kind),
+      of((e) => e.targetId),
+      of((e) => e.at),
+      of((e) => e.accountId),
+      of((e) => curates(e.brainId)),
+    ],
+  )
+  return told.map(({ line, e }, i) => {
+    const r = rows[i] ?? {}
+    const id = e.targetId ?? ''
+    const page = r.address == null ? null : ({ kind: 'page', id: String(r.address) } as const)
+    const to: HomeLatest['to'] =
+      e.kind.startsWith('entry.') && r.entry
+        ? { kind: 'entry', id }
+        : e.kind.startsWith('session.') && r.session
+          ? { kind: 'session', id }
+          : r.proposal && !(page && Number(r.touched) === 1)
+            ? { kind: 'proposal', id }
+            : page
+    return { ...line, to }
+  })
 }
 
 export async function homeOf(ctx: Ctx, o: { tz?: string } = {}): Promise<HomeData> {
@@ -174,6 +229,7 @@ export async function homeOf(ctx: Ctx, o: { tz?: string } = {}): Promise<HomeDat
     ),
     newestChanges(ctx.db, ids, new Date(ctx.clock().getTime() - LATEST_DAYS * 86_400_000), LATEST_RUN),
   ])
+  const curates = (id: string) => curated.has(id)
   return {
     brains: brains.map((b) => ({
       slug: b.slug,
@@ -181,6 +237,6 @@ export async function homeOf(ctx: Ctx, o: { tz?: string } = {}): Promise<HomeDat
       week: used.get(b.id) ?? [],
       ...(drawn.get(b.id) ?? { areas: [], areasLeft: { areas: 0, pages: 0 }, between: [] }),
     })),
-    latest: latestOf(newest, (id) => curated.has(id)),
+    latest: await withWays(ctx, latestOf(newest, curates), curates),
   }
 }

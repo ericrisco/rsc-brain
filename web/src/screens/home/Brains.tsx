@@ -15,14 +15,18 @@ import {
   SEARCH_FROM,
   usedIn,
 } from '../../lib/home.ts'
-import { type Name, namesOf, nearest, PORTRAIT_H, PORTRAIT_W } from '../../lib/portrait.ts'
+import { isAddress, pageHref } from '../../lib/markdown.ts'
+import { type Name, namesOf, nearest } from '../../lib/portrait.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Spark } from '../../ui/charts.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { Portrait, usePortrait } from '../../ui/Portrait.tsx'
+import type { Sky } from '../../ui/sky.ts'
 import type { BrainRow } from '../Home.tsx'
+import { entryHref, sessionHref } from '../journal/common.tsx'
+import { proposalHref } from '../proposals/data.ts'
 
 const base = (slug: string) => `/b/${encodeURIComponent(slug)}`
 
@@ -72,33 +76,40 @@ function Card({
   alone: boolean
 }) {
   const h = T.home
-  const sky = useRef<HTMLDivElement>(null)
+  const sky = useRef<Sky>(null)
   const portrait = usePortrait(home)
   const [look, setLook] = useState(NOTHING)
   const rest = () => {
-    const width = sky.current?.clientWidth ?? 0
-    setLook(
-      alone && portrait && home && width >= 600
-        ? { near: null, names: namesOf(portrait.stars, home.areas, width) }
-        : NOTHING,
-    )
+    const at = sky.current
+    at?.hold(false)
+    if (!at || !alone || !home || at.frame.width < 600) return setLook(NOTHING)
+    const { width, height } = at.frame
+    setLook({ near: null, names: namesOf(at.poses(), home.areas, width, height) })
   }
   useEffect(rest, [portrait, alone])
   const see = (near: number | null) => {
-    if (!portrait || !home || !sky.current) return
-    if (look.names.length && look.near === near) return
-    setLook({ near, names: namesOf(portrait.stars, home.areas, sky.current.clientWidth, near) })
+    const at = sky.current
+    if (!at || !home || !at.spots.length) return
+    at.hold(true)
+    if (looking.current && look.near === near) return
+    looking.current = true
+    setLook({ near, names: namesOf([at.spots], home.areas, at.frame.width, at.frame.height, near) })
+  }
+  // Whether its names are those of someone looking, and not the ones it has at rest.
+  const looking = useRef(false)
+  const leave = () => {
+    looking.current = false
+    rest()
   }
   const point = (e: PointerEvent) => {
-    if (!portrait || !sky.current || e.pointerType === 'touch') return
-    const r = sky.current.getBoundingClientRect()
-    see(
-      nearest(
-        portrait.stars,
-        ((e.clientX - r.left) / r.width) * PORTRAIT_W,
-        ((e.clientY - r.top) / r.height) * PORTRAIT_H,
-      ),
-    )
+    const at = sky.current
+    const box = (e.currentTarget as HTMLElement).querySelector('canvas')?.getBoundingClientRect()
+    if (!at || !box || e.pointerType === 'touch') return
+    const x = e.clientX - box.left
+    const y = e.clientY - box.top
+    const over = x >= 0 && y >= 0 && x <= box.width && y <= box.height
+    at.lookAt(over ? (2 * x) / box.width - 1 : 0, over ? (2 * y) / box.height - 1 : 0)
+    see(over ? nearest(at.spots, x, y) : null)
   }
   const curator = b.role === 'curator'
   const archived = b.status === 'archived'
@@ -111,14 +122,16 @@ function Card({
     <li
       class={archived ? 'brain archived' : 'brain'}
       onPointerMove={point}
-      onPointerLeave={rest}
+      onPointerLeave={leave}
       onFocusIn={() => see(look.near)}
-      onFocusOut={rest}
+      onFocusOut={leave}
     >
       <Portrait
-        box={sky}
+        sky={sky}
         home={home}
         portrait={portrait}
+        uses={archived ? 0 : (used ?? 0)}
+        onSize={leave}
         bright={home ? (archived ? 0 : brightnessOf(home)) : 1}
         {...look}
       >
@@ -192,6 +205,15 @@ function Card({
   )
 }
 
+// Where a line leads: what the server says it names and this person may open.
+function wayOf(l: Latest): string | null {
+  if (!l.to) return null
+  if (l.to.kind === 'entry') return entryHref(l.brain, l.to.id)
+  if (l.to.kind === 'session') return sessionHref(l.brain, l.to.id)
+  if (l.to.kind === 'proposal') return proposalHref(l.brain, l.to.id)
+  return isAddress(l.to.id) ? pageHref(l.brain, l.to.id) : null
+}
+
 function LatestList({ latest, brains }: { latest: Latest[]; brains: BrainRow[] }) {
   const h = T.home
   const nameOf = new Map(brains.map((b) => [b.slug, b.name]))
@@ -219,6 +241,8 @@ function LatestList({ latest, brains }: { latest: Latest[]; brains: BrainRow[] }
               onBehalf: l.onBehalf === null ? null : { id: '', name: l.onBehalf },
               summaryEntryId: null,
             })
+            const href = wayOf(l)
+            const what = d.what ?? (href ? d.did : null)
             return (
               <li key={`${l.brain}:${l.at}:${l.kind}`}>
                 <time dateTime={l.at}>{ago(l.at)}</time>
@@ -227,7 +251,14 @@ function LatestList({ latest, brains }: { latest: Latest[]; brains: BrainRow[] }
                   <strong>{d.who}</strong>{' '}
                   {d.client ? <span class="muted">{T.activity.by(d.client)} </span> : null}
                   {d.forWhom ? <span class="muted">{T.activity.forWhom(d.forWhom)} </span> : null}
-                  {d.did} {d.what ? <span class="what">{d.what}</span> : null}{' '}
+                  {d.what ? `${d.did} ` : what ? null : d.did}
+                  {href ? (
+                    <a class="what" href={href}>
+                      {what}
+                    </a>
+                  ) : d.what ? (
+                    <span class="what">{d.what}</span>
+                  ) : null}{' '}
                   {l.times > 1 ? (
                     <span class="muted">{l.times >= RUN_SHOWN ? h.andMany : h.andMore(l.times - 1)}</span>
                   ) : null}
@@ -294,25 +325,29 @@ export function Brains({
           />
         </div>
       ) : null}
-      {shown.length ? (
-        <ul class="cards" data-n={Math.min(4, shown.length)} aria-label={h.title}>
-          {cards(shown, active.length > 1)}
-        </ul>
-      ) : active.length ? (
-        <div class="home-none" role="status">
-          <p>{h.noneNamed(q)}</p>
-          <Button onClick={() => setQ('')}>{h.showAll}</Button>
+      <div class="home-main" data-few={active.length <= 2 ? '' : undefined}>
+        <div>
+          {shown.length ? (
+            <ul class="cards" data-n={Math.min(4, shown.length)} aria-label={h.title}>
+              {cards(shown, active.length > 1)}
+            </ul>
+          ) : active.length ? (
+            <div class="home-none" role="status">
+              <p>{h.noneNamed(q)}</p>
+              <Button onClick={() => setQ('')}>{h.showAll}</Button>
+            </div>
+          ) : null}
+          {archived.length ? (
+            <details class="home-archived">
+              <summary>{h.archivedCount(archived.length)}</summary>
+              <ul class="cards" data-n={4}>
+                {cards(archived, false)}
+              </ul>
+            </details>
+          ) : null}
         </div>
-      ) : null}
-      {archived.length ? (
-        <details class="home-archived">
-          <summary>{h.archivedCount(archived.length)}</summary>
-          <ul class="cards" data-n={4}>
-            {cards(archived, false)}
-          </ul>
-        </details>
-      ) : null}
-      {home ? <LatestList latest={home.latest} brains={brains} /> : null}
+        {home ? <LatestList latest={home.latest} brains={brains} /> : null}
+      </div>
       <p class="home-totals meta">
         <span class="sr-only">{h.totals}: </span>
         {[

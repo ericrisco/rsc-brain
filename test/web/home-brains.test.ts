@@ -16,12 +16,16 @@ import {
 } from '../../web/src/lib/home.ts'
 import {
   type Area,
+  fitOf,
   layout,
+  lightsOf,
   namesOf,
   nearest,
   newborn,
-  PORTRAIT_H,
-  PORTRAIT_W,
+  POSES,
+  placeOf,
+  project,
+  type Spot,
 } from '../../web/src/lib/portrait.ts'
 import { setLocale } from '../../web/src/locale.ts'
 import { T } from '../../web/src/text.ts'
@@ -45,7 +49,20 @@ describe('the portrait of a brain', () => {
     assert.notDeepEqual(layout('crm', many(40), [{ a: 0, b: 3, links: 9 }]).stars, a.stars)
   })
 
-  it('has a star per area, inside its frame, bigger for more pages, and none over another', () => {
+  // As it is seen from the middle and from each end of its turn, in the frames the screen has.
+  const FRAMES = [
+    [343, 171],
+    [565, 282],
+    [870, 520],
+    [1450, 560],
+  ] as const
+  const seen = (areas: Area[], [w, h]: readonly [number, number]) => {
+    const { stars } = layout('law', areas, [])
+    const fit = fitOf(stars, w, h)
+    return POSES.map((p) => project(stars, p, fit, w, h))
+  }
+
+  it('has a star per area, bigger for more pages, and never leaves its frame as it turns', () => {
     for (const areas of [
       many(1),
       many(2),
@@ -54,25 +71,35 @@ describe('the portrait of a brain', () => {
       many(40, () => 3),
       [area('y', 5000), area('x', 1)],
     ]) {
-      const { stars } = layout('b', areas, [])
+      const { stars } = layout('law', areas, [])
       assert.equal(stars.length, areas.length)
-      for (const s of stars) {
-        assert.ok(s.x - s.r >= -0.5 && s.x + s.r <= PORTRAIT_W + 0.5, `${s.x} ${s.r}`)
-        assert.ok(s.y - s.r >= -0.5 && s.y + s.r <= PORTRAIT_H + 0.5, `${s.y} ${s.r}`)
-      }
-      for (let i = 0; i < stars.length; i++)
-        for (let j = i + 1; j < stars.length; j++) {
-          const [p, q] = [stars[i], stars[j]] as [(typeof stars)[0], (typeof stars)[0]]
-          assert.ok(p.r >= q.r, 'the largest first')
-          assert.ok(
-            Math.hypot(p.x - q.x, p.y - q.y) >= (p.r + q.r) * 0.9,
-            `${i} over ${j} of ${areas.length}`,
-          )
-        }
+      for (let i = 1; i < stars.length; i++)
+        assert.ok((stars[i - 1]?.r ?? 0) >= (stars[i]?.r ?? 0), 'the largest first')
+      for (const frame of FRAMES)
+        for (const spots of seen(areas, frame))
+          for (const s of spots) {
+            assert.ok(s.x - s.r >= 0 && s.x + s.r <= frame[0], `${s.x} ${s.r} in ${frame}`)
+            assert.ok(s.y - s.r >= 0 && s.y + s.r <= frame[1], `${s.y} ${s.r} in ${frame}`)
+            assert.ok(s.near >= 0 && s.near <= 1)
+          }
     }
   })
 
-  it('a small brain draws each of its pages; a huge one, a share, never less than it seems', () => {
+  it('a small brain fills its frame, with bigger stars than a large one', () => {
+    const span = (areas: Area[]) => {
+      const spots = seen(areas, [565, 282])[1] ?? []
+      const wide = Math.max(...spots.map((s) => s.x + s.r)) - Math.min(...spots.map((s) => s.x - s.r))
+      const tall = Math.max(...spots.map((s) => s.y + s.r)) - Math.min(...spots.map((s) => s.y - s.r))
+      return { wide: wide / 565, tall: tall / 282, core: Math.max(...spots.map((s) => s.core)) }
+    }
+    const small = span([area('a', 10), area('b', 9), area('c', 9), area('d', 9)])
+    const large = span(many(40))
+    assert.ok(Math.max(small.wide, small.tall) > 0.8, JSON.stringify(small))
+    assert.ok(Math.min(small.wide, small.tall) > 0.5, JSON.stringify(small))
+    assert.ok(small.core > large.core, `${small.core} ${large.core}`)
+  })
+
+  it('a small brain draws each of its pages in its state; a huge one, a share of them', () => {
     const small = layout('petit', [area('a', 20), area('b', 12, 6, 6), area('c', 5, 0)], [])
     assert.deepEqual(
       small.stars.map((s) => s.pages.length),
@@ -83,28 +110,49 @@ describe('the portrait of a brain', () => {
       [6, 6, 0],
     )
     assert.ok(small.stars[2]?.pages.every((p) => p.state === 'old'))
-    const huge = layout('law', many(40), [])
-    const drawn = huge.stars.reduce((n, s) => n + s.pages.length, 0)
+    const drawn = layout('law', many(40), []).stars.reduce((n, s) => n + s.pages.length, 0)
     assert.ok(drawn > 300 && drawn < 1200, String(drawn))
   })
 
-  it('knows which area is under the pointer, and none where there is none', () => {
-    const l = layout('law', many(12), [])
-    const s = l.stars[3] as (typeof l.stars)[0]
-    assert.equal(nearest(l.stars, s.x + 1, s.y - 1), 3)
+  it('knows which area is under the pointer: of two, the one in front; and none where there is none', () => {
+    const s = seen(many(12), [565, 282])[1]?.[3] as Spot
+    assert.equal(
+      nearest(
+        [0.2, 0.9, 0.5].map((near) => ({ ...s, near })),
+        s.x + 1,
+        s.y,
+      ),
+      1,
+    )
     assert.equal(nearest([], 10, 10), null)
-    assert.equal(nearest([{ ...s, x: 700, y: 300 }], 5, 5), null)
+    assert.equal(nearest([{ ...s, x: 500, y: 200 }], 5, 5), null)
   })
 
-  it('names the largest areas without one word over another', () => {
-    const { stars } = layout('law', many(40), [])
-    for (const width of [300, 560, 1100]) {
-      const names = namesOf(stars, many(40), width)
-      assert.ok(names.length >= 2 && names.length <= 5, `${names.length} at ${width}`)
+  it('names the largest areas without one word over another, wherever it turns', () => {
+    for (const [w, h] of FRAMES) {
+      const poses = seen(many(40), [w, h])
+      const names = namesOf(poses, many(40), w, h)
+      assert.ok(names.length >= 2 && names.length <= 5, `${names.length} at ${w}`)
       assert.equal(names[0]?.star, 0)
-      assert.ok(names.every((n) => n.x >= 0 && n.x <= PORTRAIT_W && n.y >= 0 && n.y <= PORTRAIT_H))
+      for (const spots of poses) {
+        const at = names.map((n) => placeOf(spots[n.star] as Spot, n.over, 70, w))
+        for (const [i, a] of at.entries()) {
+          assert.ok(a.y > 0 && a.y < h, String(a.y))
+          for (const b of at.slice(i + 1))
+            assert.ok(Math.abs(a.x - b.x) >= 70 || Math.abs(a.y - b.y) >= 22, `${i} at ${w}`)
+        }
+      }
     }
-    assert.equal(namesOf(stars, many(40), 560, 21)[0]?.star, 21, 'the one pointed at always has its name')
+    const poses = seen(many(40), [565, 282])
+    assert.equal(
+      namesOf(poses, many(40), 565, 282, 21)[0]?.star,
+      21,
+      'the one pointed at always has its name',
+    )
+  })
+
+  it('the more it is used, the more lights travel it; none when it is not', () => {
+    assert.deepEqual([0, 1, 120, 520, 3510, 1e6].map(lightsOf), [0, 1, 4, 7, 17, 18])
   })
 
   it('an empty brain has the portrait of a newborn, its own', () => {

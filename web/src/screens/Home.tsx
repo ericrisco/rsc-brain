@@ -6,7 +6,7 @@
 // adds people to brains. An administrator still alone in the installation is offered, at the foot, to invite
 // people until someone joins or they close it.
 import { Fragment } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
@@ -218,6 +218,13 @@ export function Home() {
   const canCreate = who?.account.canCreateBrains === true
   const h = homeResource()
   useFresh(h)
+  // As fresh as the figures of the cards: asked for again each time those come.
+  const seen = useRef(data)
+  useEffect(() => {
+    if (data === seen.current) return
+    if (seen.current && !h.loading.value) void h.reload()
+    seen.current = data
+  }, [data])
   const account = who?.account.id ?? ''
   const [kept, setKept] = useState(() => readKept(browserStore(), account))
   const save = (k: Kept) => {
@@ -274,8 +281,8 @@ export function Home() {
       ) : null}
       {state === 'empty' && who ? (
         <div class="home-start">
-          <div class="portrait" data-bright="1">
-            <div class="sky">
+          <div class="portrait">
+            <div class="sky" aria-hidden="true">
               <Newborn slug={account} />
             </div>
           </div>
