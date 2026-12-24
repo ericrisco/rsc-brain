@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { AppError, invalid } from '../core/errors.ts'
-import { head, MAX_REPLY_CHARS } from './bounds.ts'
+import { head, MAX_REPLY_CHARS, shortTitles } from './bounds.ts'
 
 const PART_CHARS = 120_000 // JSON text can double when escaped inside the response envelope.
 
@@ -44,7 +44,11 @@ export function chunkedReply(
     !query.has('offset') &&
     !query.has('max') &&
     seen === null &&
-    (reserveMcp ? fitsMcp(text) : text.length <= MAX_REPLY_CHARS)
+    (reserveMcp
+      ? fitsMcp(text)
+      : text.length <= MAX_REPLY_CHARS ||
+        // A page came whole when shortening its listed titles was enough, before it could come in parts: it still does.
+        (kind === 'page' && JSON.stringify(shortTitles(JSON.parse(text))).length <= MAX_REPLY_CHARS))
   )
     return value
   const snapshot = createHash('sha256').update(text).digest('hex')

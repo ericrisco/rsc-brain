@@ -1869,7 +1869,7 @@ const english = {
     decided: (d: string) => `decided ${d}`,
     noDecisionsTitle: 'No decisions yet',
     noDecisionsLead:
-      'A decision is a page of the type «decision»: what was chosen, and why. This brain has none; agents and people add them.',
+      'A decision is a page of the type «decision»: what was chosen, and why. This brain has none in force; agents and people add them.',
     logTitle: 'Log',
     // Spec v0.6: a change a key with the permission wrote, without a proposal; and a cleanup pass.
     cleanup: 'Cleanup',

@@ -231,7 +231,17 @@ export const wikiRoutes: Route[] = [
       throw invalid('"include" is "history", or left out.', 'Fix "include".')
     const ctx = ctxOf(r)
     const reading = await getPage(ctx, slug, address)
-    // The rest of an answer that comes in parts is the same read, not another one.
+    // The page with its history, when asked: one thousands link to does not fit in one answer and comes in parts. The
+    // rest of an answer that comes in parts is the same read, not another one; a refused one is none.
+    const body =
+      include === 'history'
+        ? chunkedReply(
+            'page',
+            { ...reading, history: await historyOf(ctx.db, reading.page.id) },
+            r.query,
+            r.viaMcp === true,
+          )
+        : reading
     const more =
       include === 'history' && (whole(r.query.get('offset'), 'offset', 0, Number.MAX_SAFE_INTEGER) ?? 0) > 0
     if (!more)
@@ -252,12 +262,7 @@ export const wikiRoutes: Route[] = [
         ],
         ...(session ? { session } : {}),
       })
-    // A page thousands link to does not fit in one answer: for the web, it comes in parts.
-    if (include === 'history') {
-      const all = { ...reading, history: await historyOf(ctx.db, reading.page.id) }
-      return { body: chunkedReply('page', all, r.query, r.viaMcp === true), compress: true }
-    }
-    return { body: reading }
+    return { body, compress: true }
   }),
   route('POST /v1/brains/:slug/proposals', async (r) => {
     const b = obj(r.body)

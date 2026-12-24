@@ -13,6 +13,10 @@ forward.
   only when they are one or two.
 - The empty screens of the wiki say what is true: what a decision is, and that pages come from agents and people, not only
   from what a curator approves.
+- **An agent that reads a page thousands link to gets the whole page.** Its answer was cut in the middle; now the links that
+  come to it are cut to the first 100, those that replace or contradict it always there, and `links.inLeft` says how many are
+  not. The same when that page is edited or protected: it was saved, but the web said it had failed.
+- If something changes while a large wiki loads, the web starts again by itself.
 - API: `GET /v1/brains/{slug}/pages/{address}?include=history` may answer in parts (`pageChunk`), as the map does. Without
   `include=history` nothing changes.
 

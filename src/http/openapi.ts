@@ -776,7 +776,16 @@ const PAGE_READING = obj(
     page: WIKI_PAGE,
     redirectedFrom: s('The old address asked for.'),
     notice: s('Why it should be read with care (retired, superseded).'),
-    links: obj({ out: list(LINK_VIEW), in: list(LINK_VIEW) }),
+    links: obj(
+      {
+        out: list(LINK_VIEW),
+        in: list(LINK_VIEW),
+        inLeft: n(
+          'How many links to it are not in this answer, because it would not fit; absent when all are.',
+        ),
+      },
+      ['inLeft'],
+    ),
     sources: list(SOURCE_VIEW),
     lastChange: nul(
       obj({

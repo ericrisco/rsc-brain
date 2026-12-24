@@ -833,10 +833,8 @@ section + section:has(> .section-title) {
   width: auto;
 }
 
-/* The log, a card a day: the hour in its own column, and beside it what changed, by whom and how many pages. It does
-   not stretch on a wide screen, so the eye goes from the hour to the words. */
+/* The log, a card a day: the hour in its own column, and beside it what changed, by whom and how many pages. */
 .log-day {
-  max-width: 1040px;
   margin-top: var(--gap);
 }
 

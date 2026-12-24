@@ -372,13 +372,19 @@ export function createClient(o: {
       if (res.status >= 200 && res.status < 300) {
         const value = answerOf(text)
         const kind = IN_PARTS[op]
-        return (
-          kind && c.query?.offset === undefined
-            ? await wholeReply(kind, value, (offset, snapshot) =>
-                client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
-              )
-            : value
-        ) as T
+        if (!kind || c.query?.offset !== undefined) return value as T
+        // Where agents write all the time, something may change between two parts: it starts again, twice at most.
+        let first = value
+        for (let again = 0; ; again += 1) {
+          try {
+            return (await wholeReply(kind, first, (offset, snapshot) =>
+              client.call(op, { ...c, query: { ...c.query, offset, snapshot } }),
+            )) as T
+          } catch (e) {
+            if (again === 2 || !(e instanceof ApiError) || e.code !== `${kind}_changed`) throw e
+            first = await client.call(op, { ...c, query: { ...c.query, offset: 0 } })
+          }
+        }
       }
       const err = refused(errorOf(res.status, text))
       if (res.status === 401 && !('public' in def) && !c.quiet) o.onSignedOut(signInPath(o.here()))
