@@ -1104,10 +1104,22 @@ async function describe(
 const QUOTED = 100
 const ASKED_ABOUT = 1500
 const READ_AGAIN = 60_000
-// How much of a piece is looked at once it is normalised, when a character may become eighteen: an ordinary one hardly grows.
-const LOOKED_AT = 4000
+// How much of a piece is looked at once it is normalised, when a character may become eighteen: one in Korean, whose
+// syllables become three letters, whole.
+const LOOKED_AT = 6000
 // How many milliseconds in a row the choice of what to show may take from the others the server attends to.
 const SLICE = 5
+
+// To call between one step and the next: by the time they take, and not by what was read, so whatever a text is made of the
+// others wait this long at most.
+function givingWay(): () => Promise<void> {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since < SLICE) return
+    await new Promise((ok) => setImmediate(ok))
+    since = performance.now()
+  }
+}
 
 // How much of what was asked each piece has, by its text and its number: the words, and above them the phrases. Only the
 // database knows all the forms of a word, but it is not given the pieces to read, which may be hundreds: it is given the
@@ -1140,13 +1152,7 @@ async function saidIn(
   // The words found, by how far they are from the nearest one asked for.
   const found: string[][] = []
   const seen = new Set<string>()
-  // By the time it takes, and not by what was read: whatever a text is made of, the others wait this long at most.
-  let since = performance.now()
-  const pause = async () => {
-    if (performance.now() - since < SLICE) return
-    await new Promise((ok) => setImmediate(ok))
-    since = performance.now()
-  }
+  const pause = givingWay()
   for (const t of texts) {
     const pieces: Said[] = []
     for (const [n, p] of t.pieces.entries()) {
@@ -1279,7 +1285,12 @@ async function deepSnippets(
      UNION ALL SELECT 'page:' || id, title, summary, body FROM pages WHERE id = ANY($2::text[])`,
     [idsOf('entry'), idsOf('page')],
   )
-  const cutUp = texts.map((t) => ({ ...t, pieces: piecesOf(t.body) }))
+  const pause = givingWay()
+  const cutUp: ((typeof texts)[number] & { pieces: ReturnType<typeof piecesOf> })[] = []
+  for (const t of texts) {
+    await pause()
+    cutUp.push({ ...t, pieces: piecesOf(t.body) })
+  }
   const has = deep.some((c) => c.byWords)
     ? await saidIn(
         db,
