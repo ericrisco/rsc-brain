@@ -529,6 +529,8 @@ test('a wiki with more groups than an answer holds: a part is drawn, and the fil
   // A page of a law that was left out opens its law, not the first list there is.
   await page.goto('/b/growth/wiki/graph?focus=law-2400/art-1')
   await expect(page).toHaveURL(/group=law-2400/)
+  // The group that opened is still being asked for: its answer is not awaited here.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
 test('B9 and B10: 24 px under the explanation of a page, and lines of 60 to 85 characters', async ({

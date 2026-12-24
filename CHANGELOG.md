@@ -4,6 +4,15 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.14.4
+
+- **The members of a brain have their own section** in the side bar. They are no longer inside Settings, which now opens on
+  the agents.
+- **How long entries last without use reads as a list**: each type of entry on its line, with its days or "never", and what
+  changed is marked before it is saved.
+- If two curators change those days at once, the second one sees what the first one saved and decides.
+- When a brain is left without an active curator, the people who can fix it are told how.
+
 ## v0.14.3
 
 - **The overview of a brain is now a board of charts.** How much it is used, who uses it, what its wiki holds, what is read
