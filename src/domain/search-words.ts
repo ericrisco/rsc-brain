@@ -33,9 +33,11 @@ export type Chunk = {
   next: boolean // only a space between it and the one before
 }
 
-// A text as a stored one is read (brain_same, migration 0043).
+// A text as a stored one is read (brain_same, migration 0043). Of the accents one letter has, which are put in order when it
+// is normalised, only the first ones: a thousand on one letter, that nobody writes, would take a thousand times a thousand.
 export const readAs = (text: string): string =>
   text
+    .replace(/([\p{M}\uFF9E\uFF9F]{8})[\p{M}\uFF9E\uFF9F]+/gu, '$1')
     .replace(/([0-9])\.(?=[ºª])/g, '$1')
     .normalize('NFKC')
     .toLowerCase()

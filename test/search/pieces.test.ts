@@ -1,10 +1,12 @@
 // Spec learning-memory D3 and D4: a long text is found by what any part of it says, takes one place, and shows that part; and
 // what was there before is prepared again without the search stopping (CA-D11, CA-D12, CA-D19).
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { after, before, describe, it } from 'node:test'
 import { embedPending, embedRound } from '../../src/domain/meaning.ts'
 import { SNIPPET_WINDOW } from '../../src/domain/search.ts'
-import { ProviderError } from '../../src/meaning/providers.ts'
+import { ollama, ProviderError } from '../../src/meaning/providers.ts'
 import { type FakeProvider, fakeProvider } from '../helpers/meaning.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -237,10 +239,10 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
   })
 
   // A text that failed twice already, so it goes without what the provider refuses of it.
-  const failedTwice = (id: string) =>
+  const failedTwice = (id: string, times = 2) =>
     w.db.query(
-      "INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at) SELECT 'page', id, brain_id, 2, $2 FROM pages WHERE id = 'pg_' || $1",
-      [id, w.now],
+      "INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at) SELECT 'page', id, brain_id, $3, $2 FROM pages WHERE id = 'pg_' || $1",
+      [id, w.now, times],
     )
 
   it('refused at the start, or many behind one another: the rest of the text goes, with few requests', async () => {
@@ -251,14 +253,14 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
       'start',
       'Manual',
       [
-        ...[1, 2, 3].map(bad),
+        ...[1, 2, 3, 20, 21, 22, 23, 24].map(bad),
         filler(800),
         ...[4, 5, 6, 7, 8, 9, 10, 11, 12].map(bad),
         '# End\n\nThe viewers leave.',
         filler(300),
       ].join('\n\n'),
     )
-    await failedTwice('start')
+    await failedTwice('start', 3)
     test.refuse = (t) => t.includes('Forbidden')
     const before = test.calls
     try {
@@ -268,8 +270,8 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     }
     const got = await vectors('start')
     const left = Number(got[0]?.pieces) - got.length
-    assert.ok(left >= 12 && left <= 14 && got.length > 30, `${left} ${got.length}`)
-    assert.ok(test.calls - before < 70, `${test.calls - before}`)
+    assert.ok(left >= 17 && left <= 19 && got.length > 30, `${left} ${got.length}`)
+    assert.ok(test.calls - before < 90, `${test.calls - before}`)
     assert.equal((await find('start', 'audience')).items[0]?.id, 'pg_start')
   })
 
@@ -281,6 +283,7 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
       ['limit', new ProviderError(429), 2, 2, 'none'],
       ['key', new ProviderError(401), 2, 2, 'none'],
       ['nobody', new TypeError('fetch failed'), 2, 2, 'none'],
+      ['away', new ProviderError(503), 2, 2, 'none'],
       ['down', new ProviderError(500), 2, 999, 'none'],
       ['moment', new ProviderError(500), 2, 9, 'all'],
       ['strange', new Error('strange'), 2, 2, 'all'],
@@ -313,6 +316,126 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     }
   })
 
+  it('a piece is left out only when the provider says it is the text, or refuses it in two rounds', async () => {
+    await brain('sure')
+    const embed = test.embed
+    for (const [id, status, rounds] of [
+      ['says', 400, 1],
+      ['kind', 422, 1],
+      ['large', 413, 1],
+      ['fails', 500, 2],
+    ] as const) {
+      await page('sure', id, 'Manual', `${filler(60)}\n\n# End\n\nForbidden words.\n\n${filler(60)}`)
+      await failedTwice(id)
+      test.embed = async (texts, o) => {
+        if (texts.some((t) => t.includes('Forbidden'))) throw new ProviderError(status)
+        return embed.call(test, texts, o)
+      }
+      try {
+        for (let i = 1; i < rounds; i++) await assert.rejects(() => embedPending(w.db, { test }, w.now))
+        assert.equal((await vectors(id)).length, 0, id)
+        assert.equal(await embedPending(w.db, { test }, w.now), 1, id)
+      } finally {
+        test.embed = embed
+      }
+      const got = await vectors(id)
+      assert.equal(got[0]?.pieces, got.length + 1, id)
+    }
+  })
+
+  it('a provider that goes down after refusing a piece, or refuses every one, leaves the text for another time', async () => {
+    await brain('last')
+    const body = `${filler(120)}\n\n# End\n\nForbidden words.`
+    await page('last', 'last', 'Manual', body)
+    await page('last', 'every', 'Manual', filler(1700))
+    const embed = test.embed
+    const attempts = async (id: string) =>
+      Number(
+        (await w.db.one("SELECT attempts FROM meaning_failures WHERE target_id = 'pg_' || $1", [id]))
+          ?.attempts,
+      )
+    let calls = 0
+    let down = false
+    test.embed = async (texts, o) => {
+      calls += 1
+      if (down) throw new ProviderError(500)
+      if (texts.some((t) => t.includes('Forbidden'))) {
+        down = texts.length === 1
+        throw new ProviderError(400)
+      }
+      return embed.call(test, texts, o)
+    }
+    try {
+      await w.db.query("UPDATE pages SET status = 'retired' WHERE id = 'pg_every'")
+      await failedTwice('last', 5)
+      await assert.rejects(() => embedPending(w.db, { test }, w.now))
+      assert.deepEqual([(await vectors('last')).length, await attempts('last'), down], [0, 6, true])
+      await w.db.query(
+        "UPDATE pages SET status = CASE id WHEN 'pg_every' THEN 'current' ELSE 'retired' END WHERE id IN ('pg_every', 'pg_last')",
+      )
+      await failedTwice('every', 5)
+      calls = 0
+      await assert.rejects(() => embedPending(w.db, { test }, w.now))
+      assert.deepEqual([(await vectors('every')).length, await attempts('every')], [0, 6])
+      assert.ok(calls <= 13, `${calls}`)
+    } finally {
+      test.embed = embed
+    }
+    await prepare()
+    assert.ok((await vectors('every')).length > 32)
+  })
+
+  it('a piece that always takes too long is left out in the end, and one slow answer leaves out none', async () => {
+    await brain('slow')
+    await page('slow', 'slowly', 'Manual', `${filler(120)}\n\n# End\n\nForbidden words.`)
+    await failedTwice('slowly')
+    const embed = test.embed
+    test.embed = async (texts, o) => {
+      if (texts.some((t) => t.includes('Forbidden')))
+        throw Object.assign(new Error('too long'), { name: 'TimeoutError' })
+      return embed.call(test, texts, o)
+    }
+    try {
+      await assert.rejects(() => embedPending(w.db, { test }, w.now))
+      assert.equal((await vectors('slowly')).length, 0)
+      // It has failed three times now.
+      assert.equal(await embedPending(w.db, { test }, w.now), 1)
+    } finally {
+      test.embed = embed
+    }
+    const got = await vectors('slowly')
+    assert.equal(got[0]?.pieces, got.length + 1)
+  })
+
+  it('what a provider answers with is known by its status', async () => {
+    const server = createServer((_, res) => {
+      res.statusCode = 429
+      res.end('{}')
+    })
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+    try {
+      const p = ollama(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+      await assert.rejects(
+        () => p.embed(['x'], { signal: AbortSignal.timeout(5000) }),
+        (err) => err instanceof ProviderError && err.status === 429,
+      )
+    } finally {
+      server.close()
+    }
+  })
+
+  it('a text made of accents holds up nobody', async () => {
+    await brain('accents')
+    const run = `a${'\u0345\uFF9E'.repeat(500)}${'\u0334\u0345'.repeat(450)} `
+    for (let i = 0; i < 20; i++)
+      await page('accents', `accents${i}`, 'Manual', `The workshop. ${run.repeat(15)} workshops`)
+    const at = performance.now()
+    const { items } = await find('accents', 'workshops', '&limit=20')
+    assert.equal(items.length, 20)
+    assert.ok(performance.now() - at < 500, `${performance.now() - at} ms`)
+    await prepare()
+  })
+
   it('who keeps changing a text does not keep the others waiting', async () => {
     await brain('edits')
     // In the order they go: the one that changes is the first.
@@ -322,9 +445,8 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     let n = 0
     test.embed = async (texts, o) => {
       const got = await embed.call(test, texts, o)
-      n += 1
       if (texts.some((t) => t.startsWith('Changing')))
-        await w.db.query("UPDATE pages SET body = body || $1 WHERE id = 'pg_a'", [` ${n}`])
+        await w.db.query("UPDATE pages SET body = body || $1 WHERE id = 'pg_a'", [` ${++n}`])
       return got
     }
     try {
@@ -337,6 +459,23 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     assert.ok(n < 6, `${n}`)
     await prepare()
     assert.ok((await vectors('a')).length > 32)
+  })
+
+  it('of ten long results, each one shows its best piece', async () => {
+    await brain('ten')
+    const near = ['The runner is new.', filler(35)].join('\n\n')
+    for (let i = 0; i < 10; i++)
+      await page(
+        'ten',
+        `ten${i}`,
+        'Handbook',
+        `${Array(6).fill(near).join('\n\n')}\n\n# End\n\nThey run at dawn.`,
+      )
+    const { items } = await find('ten', 'running')
+    assert.deepEqual(
+      items.map((x) => x.snippet.includes('They «run» at dawn')),
+      Array(10).fill(true),
+    )
   })
 
   it('of a quoted phrase, the piece that has it is shown, and not one with its words apart', async () => {
@@ -369,16 +508,17 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     const query = w.db.query
     let read = 0
     w.db.query = ((sql: string, params?: unknown[]) => {
-      if (sql.includes('brain_tsv(text)')) read += (params?.[1] as string[]).join('').length
+      if (sql.includes('brain_tsv(text)')) read += String(params?.[1]).length
       return query.call(w.db, sql, params)
     }) as typeof query
     try {
       for (const [q, most] of [
         ['workshop', 0],
         ['quartz', 0],
+        ['running stories', 0],
+        ['"a story of quartz"', 0],
         ['story quartz', 0],
-        ['running stories', 60_000],
-        ['"story of quartz"', 60_000],
+        ['"story of quartzes"', 60_000],
       ] as const) {
         read = 0
         const { items } = await find('cost', q, '&limit=30')
@@ -390,6 +530,57 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
       }
     } finally {
       w.db.query = query
+    }
+  })
+
+  it('a word that only looks like the one asked is not taken for it', async () => {
+    const cases: [string, string, string, string][] = [
+      ['contract', 'The contrast is set here.', 'The contract is signed by both.', '«contract»'],
+      [
+        'contrato plazo',
+        'El contraste se ve desde la plaza.',
+        'El contrato tiene un plazo de diez días.',
+        '«contrato»',
+      ],
+      [
+        'contracte placa',
+        'El contrast es veu des de la plaça.',
+        'El contracte té una placa de metall.',
+        '«contracte»',
+      ],
+      ['quartz', 'Every quarter we count.', 'The quartz is in the drawer.', '«quartz»'],
+      ['marca', 'En marzo se cuenta.', 'La marca es azul.', '«marca»'],
+      ['mesa', 'Cada mes se cuenta.', 'La mesa es azul.', '«mesa»'],
+      ['mesas', 'Cada mes se cuenta.', 'La mesa es azul.', '«mesa»'],
+      ['puerta', 'El puerto abre.', 'La puerta es azul.', '«puerta»'],
+      [
+        'llei 18/2026 termini',
+        'La llei del 18 de març de 2026.',
+        'La llei 18/2026 diu el termini.',
+        '18/2026',
+      ],
+      ['18/2026', 'El 18 de març de 2026.', 'La llei 18/2026 diu el termini.', '18/2026'],
+      ['v0.9.0', 'The v0 of 9 and 0.', 'It came with v0.9.0 in spring.', 'v0.9.0'],
+      ['2026-03-18', 'In 2026, 03 and 18.', 'It was on 2026-03-18 in the yard.', '2026-03-18'],
+      [
+        'article 9',
+        'The articulated lorry has 90 boxes.',
+        'It is in article 9 of the rules.',
+        '«article» «9»',
+      ],
+      ['article 18/2026', 'It is in article 18 of 2027.', 'It is in article 18/2026.', '18/2026'],
+      ['going', 'The goat has a gown.', 'They go to the yard.', '«go»'],
+    ]
+    for (const [n, [q, looks, is_, shown]] of cases.entries()) {
+      await brain(`looks${n}`)
+      await page(
+        `looks${n}`,
+        `looks${n}`,
+        'Manual',
+        `${looks}\n\n${filler(150)}\n\n## End\n\n${is_}\n\n${filler(60)}`,
+      )
+      const [is] = (await find(`looks${n}`, q)).items
+      assert.ok(is?.snippet.includes(shown), `${q}: ${is?.snippet}`)
     }
   })
 

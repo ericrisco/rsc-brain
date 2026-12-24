@@ -1099,14 +1099,15 @@ async function describe(
   return out
 }
 
-// How much a quoted phrase says of a piece, next to each word. And how much text the database reads, at most, to choose the
-// pieces of one answer: reading it costs as much as saving it did.
+// How much a quoted phrase says of a piece, next to each word. How many words the database is asked about to choose the pieces
+// of one answer, and how much text it reads, at most, to find the phrases in it: reading costs as much as saving it did.
 const QUOTED = 100
+const ASKED_ABOUT = 1500
 const READ_AGAIN = 60_000
 
-// How much of what was asked each piece has, by its text and its number: the words, and above them the phrases. What has a
-// word as it was asked has it, and what has none that begins like it does not; the database, which knows all the forms of a
-// word, says about those in between, the likeliest first, and only when that may change which piece is the best.
+// How much of what was asked each piece has, by its text and its number: the words, and above them the phrases. Only the
+// database knows all the forms of a word, but it is not given the pieces to read, which may be hundreds: it is given the
+// words in them that begin like those asked for, each one once, and says of which they are a form.
 async function saidIn(
   db: Db,
   texts: { key: string; pieces: { text: string }[] }[],
@@ -1118,73 +1119,112 @@ async function saidIn(
   const asked = [...forms].flatMap(([w, f]) =>
     f.any == null ? [] : [{ word: plain(readAs(w)), form: f.any }],
   )
-  const begin = (word: string) => word.slice(0, 3)
-  const begins = [...new Set(asked.map((x) => begin(x.word)))]
+  const begins = [...new Set(asked.map((x) => x.word.slice(0, x.word.length > 5 ? 3 : 2)))]
   if (begins.length === 0) return has
-  const any = new RegExp(`(?<![\\p{L}\\p{N}])(?:${begins.map(literal).join('|')})[\\p{L}\\p{N}]*`, 'gu')
+  // With their accents, which tell one word from another («té», «te»), each one after its letter.
+  const begun = begins.map((x) => [...x].map((c) => `${literal(c)}\\p{M}*`).join(''))
+  const any = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${begun.join('|')})[\\p{L}\\p{M}\\p{N}]*`, 'gu')
+  const withThem = asked.filter((x) => withSigns(x.word)).map((x) => ({ ...x, at: whole(x.word) }))
   const quoted = phrases.map((x) => ({
-    text: plain(readAs(x)),
-    begins: wordsOf(x)
+    at: whole(plain(readAs(x))),
+    words: wordsOf(x)
       .filter((w) => forms.get(w)?.any != null)
-      .map((w) => begin(plain(w))),
+      .map((w) => plain(w)),
   }))
-  const doubts: { key: string; text: string; rank: number }[] = []
+  const read: {
+    key: string
+    pieces: { key: string; text: string; words: Set<string>; also: string[]; literal: number }[]
+  }[] = []
   for (const t of texts) {
     // Between one text and the next, the server attends to the others.
     await new Promise((ok) => setImmediate(ok))
-    const read = t.pieces.map((p, n) => {
-      const text = plain(readAs(p.text))
-      const there = new Set(text.match(any))
-      const begun = Map.groupBy(there, begin)
-      let sure = 0
-      let likely = 0
-      let most = 0
-      for (const { word } of asked) {
-        const some = begun.get(begin(word))
-        if (!some) continue
-        most += 1
-        if (there.has(word) || (withSigns(word) && text.includes(word))) sure += 1
-        if (some.some((x) => alike(x, word))) likely += 1
-      }
-      for (const q of quoted) {
-        if (!q.begins.every((x) => begun.has(x))) continue
-        most += QUOTED
-        if (text.includes(q.text)) likely += QUOTED
-      }
-      return { key: `${t.key} ${n}`, text: p.text, sure, likely, most }
+    read.push({
+      key: t.key,
+      pieces: t.pieces.map((p, n) => {
+        const text = readAs(p.text).normalize('NFKD')
+        const bare = withThem.length + quoted.length > 0 ? plain(text) : ''
+        return {
+          key: `${t.key} ${n}`,
+          text: p.text,
+          words: new Set(text.match(any)),
+          also: withThem.filter((x) => x.at.test(bare)).map((x) => x.word),
+          literal: quoted.filter((q) => q.at.test(bare)).length,
+        }
+      }),
     })
-    const least = Math.max(0, ...read.map((x) => x.sure))
-    for (const x of read) has.set(x.key, x.likely)
-    const open = read.filter((x) => x.most > least)
-    if (read.every((x) => x.most <= least || x.sure === x.most)) continue
-    open.sort((a, b) => b.likely - a.likely || b.most - a.most)
-    for (const [rank, x] of open.entries()) doubts.push({ key: x.key, text: x.text, rank })
+  }
+  // Those most like a word that was asked for first, should there be too many.
+  const far = (x: string) => Math.min(...asked.map((a) => apart(plain(x), a.word)))
+  const all = [...new Set(read.flatMap((t) => t.pieces.flatMap((p) => [...p.words])))].filter(
+    (x) => x.length <= 200,
+  )
+  const some =
+    all.length <= ASKED_ABOUT ? all : [...all].sort((x, y) => far(x) - far(y)).slice(0, ASKED_ABOUT)
+  // Of each word in the pieces, the ones asked for that it is a form of, and how like them it is, up to 1.
+  const formOf = new Map<string, [string, number][]>()
+  if (some.length > 0)
+    for (const r of await db.query<{ said: string; words: string[] }>(
+      `SELECT x.said, array_agg(q.word) AS words
+         FROM (SELECT w AS said, brain_tsv(w) AS v FROM unnest($1::text[]) w OFFSET 0) x
+         JOIN unnest($2::text[], $3::text[]) AS q(word, form) ON x.v @@ q.form::tsquery GROUP BY 1`,
+      [some.map((x) => x.normalize('NFC')), asked.map((x) => x.word), asked.map((x) => x.form)],
+    )) {
+      const said = r.said.normalize('NFKD')
+      formOf.set(
+        said,
+        r.words.map((w) => [w, 1 / (1 + apart(plain(said), w))]),
+      )
+    }
+  const doubts: { key: string; text: string; rank: number; n: number }[] = []
+  for (const t of read) {
+    const counts = t.pieces.map((p) => {
+      const there = new Map<string, number>(p.also.map((w) => [w, 1]))
+      for (const x of p.words)
+        for (const [w, like] of formOf.get(x) ?? []) there.set(w, Math.max(like, there.get(w) ?? 0))
+      // As many words, but more as they were asked: «mesa», and not «mes», which some reading takes for a form of it.
+      const n = there.size + [...there.values()].reduce((s, like) => s + like, 0) / 100
+      has.set(p.key, n + QUOTED * p.literal)
+      // A phrase may be there in other forms of its words, when all of them are: to know it, it has to be read.
+      const may = quoted.filter((q) => q.words.every((w) => there.has(w))).length
+      return { p, n, may }
+    })
+    const best = Math.max(0, ...t.pieces.map((p) => p.literal))
+    counts
+      .filter((x) => x.may > best)
+      .sort((x, y) => y.may - x.may || y.n - x.n)
+      .forEach(({ p, n }, rank) => {
+        doubts.push({ key: p.key, text: p.text, rank, n })
+      })
   }
   // The likeliest of each text, then the second of each, while there is room.
-  doubts.sort((a, b) => a.rank - b.rank)
   let room = READ_AGAIN
-  const some = doubts.filter((x) => {
-    room -= x.text.length
-    return room >= 0
-  })
-  if (some.length === 0) return has
+  const again = doubts
+    .sort((x, y) => x.rank - y.rank)
+    .filter((x) => {
+      room -= x.text.length
+      return room >= 0
+    })
+  if (again.length === 0) return has
   const rows = await db.query<{ key: string; n: number }>(
-    `SELECT x.key, ((SELECT count(*) FROM unnest($3::text[]) q WHERE x.said @@ q::tsquery)
-                    + ${QUOTED} * (SELECT count(*) FROM unnest($4::text[]) f WHERE x.said @@ brain_phrase(f)))::int AS n
+    `WITH quoted AS MATERIALIZED (SELECT brain_phrase(f) AS q FROM unnest($3::text[]) f)
+     SELECT x.key, (SELECT count(*) FROM quoted WHERE x.said @@ quoted.q)::int AS n
        FROM (SELECT key, brain_tsv(text) AS said FROM unnest($1::text[], $2::text[]) AS u(key, text) OFFSET 0) x`,
-    [some.map((x) => x.key), some.map((x) => x.text), asked.map((x) => x.form), phrases],
+    [again.map((x) => x.key), again.map((x) => x.text), phrases],
   )
-  for (const r of rows) has.set(r.key, r.n)
+  const without = new Map(again.map((x) => [x.key, x.n]))
+  for (const r of rows) has.set(r.key, (without.get(r.key) ?? 0) + QUOTED * r.n)
   return has
 }
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const whole = (s: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${literal(s).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'u')
 
-// Two forms of one word, as far as their letters say: only their ends differ.
-function alike(a: string, b: string): boolean {
+// How many letters two words do not share, from where they part.
+function apart(a: string, b: string): number {
   let same = 0
   while (same < a.length && a[same] === b[same]) same++
-  return same >= Math.max(Math.min(3, b.length), Math.min(a.length, b.length) - 2)
+  return a.length + b.length - 2 * same
 }
 
 // Of a long text, what is shown is the piece that says why it is there, and not how it begins (CA-D11): the one with most of
@@ -1224,7 +1264,11 @@ async function deepSnippets(
     // The closest one, unless another has more of the words.
     let at = Math.min(c?.piece ?? 0, t.pieces.length - 1)
     if (c?.byWords) {
-      const of = (n: number) => has.get(`${t.key} ${n}`) ?? 0
+      // How the words are written says less than what is close in meaning.
+      const of = (n: number) => {
+        const x = has.get(`${t.key} ${n}`) ?? 0
+        return c.byMeaning ? Math.floor(x) : x
+      }
       for (const n of t.pieces.keys()) if (of(n) > of(at)) at = n
     }
     const best = t.pieces[at]

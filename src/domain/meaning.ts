@@ -456,19 +456,28 @@ async function failed(db: Db, r: Row, now: Date) {
 }
 
 // Whether what failed may be what was sent, and not the provider being busy, down, or without the right key. One that takes
-// too long may do with less.
-function mayBeTheText(err: unknown, pieces: number): boolean {
+// too long may do with less; alone, and round after round, it is that text.
+function mayBeTheText(err: unknown, pieces: number, attempts: number): boolean {
   if (err instanceof ProviderError) return [400, 413, 422, 500].includes(err.status)
-  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return pieces > 1
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))
+    return pieces > 1 || attempts >= 3
   // What fetch gives when nobody answers.
   return !(err instanceof TypeError)
 }
+
+const isTheText = (err: unknown): boolean =>
+  err instanceof ProviderError && [400, 413, 422].includes(err.status)
 
 // After how many failures one behind another it is asked whether the provider still answers.
 const IN_A_ROW = 12
 
 // Sends these pieces in halves, until what the provider refuses is alone: the rest goes with few requests.
-async function inHalves(all: Piece[], some: Piece[], embed: (some: Piece[]) => Promise<boolean>) {
+async function inHalves(
+  all: Piece[],
+  some: Piece[],
+  embed: (some: Piece[]) => Promise<boolean>,
+  attempts: number,
+) {
   let row = 0
   const go = async (part: Piece[]): Promise<boolean> => {
     try {
@@ -476,12 +485,11 @@ async function inHalves(all: Piece[], some: Piece[], embed: (some: Piece[]) => P
       row = 0
       return ok
     } catch (err) {
-      if (!mayBeTheText(err, part.length)) throw err
+      if (!mayBeTheText(err, part.length, attempts)) throw err
       row += 1
       if (row === IN_A_ROW) {
-        const good = all.find((x) => x.of.vecs[x.n])
-        if (!good) throw err
-        if (!(await embed([good]))) return false
+        // One that went before or, when none did, the last one: what is refused may be all at the beginning.
+        if (!(await embed([all.find((x) => x.of.vecs[x.n]) ?? (all.at(-1) as Piece)]))) return false
         row = 0
       }
     }
@@ -494,13 +502,18 @@ async function inHalves(all: Piece[], some: Piece[], embed: (some: Piece[]) => P
 
 // What has no vector is asked for once more, alone, before it is left without one for good: the provider may have failed for a
 // moment. And the last thing that goes is one that went before: a provider that is down refuses nothing.
-async function refusedForSure(all: Piece[], embed: (some: Piece[]) => Promise<boolean>): Promise<boolean> {
+// When its answer does not say that it was the text, that happens in two rounds before it is believed.
+async function refusedForSure(
+  all: Piece[],
+  embed: (some: Piece[]) => Promise<boolean>,
+  attempts: number,
+): Promise<boolean> {
   let last: unknown
   for (const x of all.filter((x) => !x.of.gone && !x.of.vecs[x.n])) {
     try {
       if (!(await embed([x]))) return false
     } catch (err) {
-      if (!mayBeTheText(err, 1)) throw err
+      if (!mayBeTheText(err, 1, attempts) || (attempts < 3 && !isTheText(err))) throw err
       last = err
     }
   }
@@ -590,12 +603,12 @@ export async function embedPending(
       const some = all.slice(i, i + batch)
       if (
         !(Number(rows[0]?.attempts) > 1 && all.length > 1
-          ? await inHalves(all, some, embed)
+          ? await inHalves(all, some, embed, Number(rows[0]?.attempts))
           : await embed(some))
       )
         return 0
     }
-    if (!(await refusedForSure(all, embed))) return 0
+    if (!(await refusedForSure(all, embed, Number(rows[0]?.attempts)))) return 0
   } catch (err) {
     for (const { r } of send) await failed(db, r, now)
     throw err
