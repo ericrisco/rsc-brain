@@ -960,6 +960,8 @@ const english = {
       service: 'A service account is never a curator.',
     },
     nowRoleIn: (name: string, role: string, brain: string) => `${name} is now ${role} in ${brain}.`,
+    // Saved, or changed by someone else, and what is on screen is from before.
+    notRead: 'The list could not be read again, so what you see may be old.',
     undo: 'Undo',
     undone: (name: string, role: string, brain: string) => `${name} is ${role} in ${brain} again.`,
     // Leaving a brain, or only reading it, takes this from their agents for good (migration 0029).
@@ -1034,6 +1036,7 @@ const english = {
     willJoin: 'What they will join',
     joinsNothing: 'No brain: you can add them once they are in.',
     joinsAdmin: 'They will be an administrator of the installation.',
+    joinsCreates: 'They will be able to create brains.',
     link: 'The link',
     linkHow: 'A link is shown only when it is made. Make a new one to copy it: the one before stops working.',
     linkHowMail: 'Sending it again makes a new link: the one before stops working.',
@@ -1098,6 +1101,9 @@ const english = {
     doneInstead: 'To change a role or give rights, pick the person in the list.',
     doneLinks: (n: number) =>
       n > 1 ? `Give each person their link (${fmt(n)}).` : 'Give this person their link.',
+    // Said when they are looking at someone else by then.
+    linksWait: (n: number) =>
+      n > 1 ? `${fmt(n)} links are ready in "Invite people".` : 'A link is ready in "Invite people".',
     doneOnce: 'The links are shown only now. If one is lost, make another from the list.',
     again: 'Invite more',
     againAdd: 'Add more',

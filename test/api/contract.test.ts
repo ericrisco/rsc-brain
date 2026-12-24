@@ -118,6 +118,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'status',
       'brains',
       'isAdmin',
+      'canCreateBrains',
       'invitedBy',
       'createdAt',
       'expiresAt',

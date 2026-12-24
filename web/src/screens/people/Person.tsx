@@ -18,6 +18,7 @@ import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
 import { DeactivateDialog } from './Deactivate.tsx'
 import { agentsResource, changed, peopleResource } from './data.ts'
+import { type Late, type Saving, useHere, useSaving } from './late.tsx'
 import { LinkBox, type Links } from './links.tsx'
 import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
 import { Side } from './Side.tsx'
@@ -188,12 +189,12 @@ function RevokeAgent({
 function Agents({
   row,
   brains,
-  busy,
+  saving,
   act,
 }: {
   row: Row
   brains: Managed['brains']
-  busy: string | null
+  saving: Saving
   act: Act
 }) {
   const r = agentsResource(row.id)
@@ -259,7 +260,7 @@ function Agents({
                 <RevokeAgent
                   id={x.id}
                   name={x.name}
-                  busy={busy === `agent:${x.id}`}
+                  busy={saving.has(`agent:${x.id}`)}
                   onRevoke={() =>
                     void act(
                       `agent:${x.id}`,
@@ -298,6 +299,7 @@ export function PersonPanel({
   managed,
   links,
   land,
+  late,
   onClose,
   onGone,
 }: {
@@ -305,20 +307,25 @@ export function PersonPanel({
   managed: Managed
   links: Links
   land: number
+  late: Late
   onClose: () => void
   // They are in none of the brains I manage now: the list says what was done, since this panel goes with them.
   onGone: (text: string, undo: Undo | null) => void
 }) {
   const said = useSaid()
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<ApiError | null>(null)
+  const saving = useSaving(row.id)
+  const here = useHere(row.id)
+  // What is saved at once is said at once: as many texts, and as many refusals, as things there were.
+  const batch = useRef<{ n: number; said: string[] }>({ n: 0, said: [] })
+  const [errors, setErrors] = useState<ApiError[]>([])
   const [asking, setAsking] = useState<Asking | null>(null)
   const [adding, setAdding] = useState<Chosen | null>(null)
   const [undoing, setUndoing] = useState<Undo | null>(null)
   // Another person: nothing said or half done about the one before stays.
   useEffect(() => {
+    batch.current = { n: 0, said: [] }
     said.say(null)
-    setError(null)
+    setErrors([])
     setAsking(null)
     setAdding(null)
     setUndoing(null)
@@ -335,13 +342,24 @@ export function PersonPanel({
     return why === null ? null : why === 'only-curator' ? P.why.onlyCurator : P.why.service
   }
 
+  // Nothing said about what came before stays, unless something is still being saved: then it is all said together.
+  const begin = (key: string) => {
+    if (!saving.any()) {
+      batch.current = { n: 0, said: [] }
+      setErrors([])
+      said.say(null)
+      setUndoing(null)
+    }
+    batch.current.n += 1
+    saving.start(key)
+  }
+  const failed = (e: unknown) =>
+    here(row.id) ? setErrors((all) => [...all, e as ApiError]) : late.fail(row.name, e as ApiError)
   // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
   const act: Act = async (key, run, done, o = {}) => {
-    if (busy) return false
-    setBusy(key)
-    setError(null)
-    said.say(null)
-    setUndoing(null)
+    // Its control says it is being saved, and does not send it again.
+    if (saving.has(key)) return false
+    begin(key)
     try {
       const gone = withdrawnBy(await run())
       if (gone) done = `${done} ${P.invitesGone(gone)}`
@@ -350,16 +368,26 @@ export function PersonPanel({
         onGone(done, row.you ? null : (o.undo ?? null))
         return true
       }
-      said.say(done, o.focus)
-      setUndoing(o.undo ?? null)
+      if (!here(row.id)) {
+        late.say(done, row.you ? null : (o.undo ?? null))
+        return true
+      }
+      const { n, said: before } = batch.current
+      batch.current.said = [...before, done]
+      // The keyboard is not taken from whatever else they are at meanwhile.
+      said.say(
+        batch.current.said.join(' '),
+        o.focus === true && (n === 1 || document.activeElement === document.body),
+      )
+      setUndoing(n === 1 ? (o.undo ?? null) : null)
       return true
     } catch (e) {
-      setError(e as ApiError)
+      failed(e)
       // Someone else may have changed it meanwhile: what is on screen is what there is.
       await changed(false)
       return false
     } finally {
-      setBusy(null)
+      saving.end(key)
     }
   }
   const undoOf = (slug: string, now: string | null): Undo | undefined => {
@@ -386,7 +414,11 @@ export function PersonPanel({
     else void setRole(slug, name, role)
   }
   const patch = async (body: Record<string, boolean>, done: string) => {
-    const ok = await act('rights', () => api.call('updateAccount', { path: { id: row.id }, body }), done)
+    const ok = await act(
+      `right:${Object.keys(body)[0]}`,
+      () => api.call('updateAccount', { path: { id: row.id }, body }),
+      done,
+    )
     rightsChanged({ ok, self: row.you, body })
   }
   const add = async () => {
@@ -403,11 +435,10 @@ export function PersonPanel({
       P.addedTo(row.name, names.join(', ')),
       { focus: true },
     )
-    if (ok) setAdding(null)
+    if (ok && here(row.id)) setAdding(null)
   }
   const reset = async () => {
-    setError(null)
-    setBusy('reset')
+    begin('reset')
     try {
       const out = await api.call<{ link: string }>('resetLink', { path: { id: row.id } })
       links.put([
@@ -419,12 +450,14 @@ export function PersonPanel({
           note: P.linkHour,
         },
       ])
-      said.say(P.linkMade(row.name))
+      if (!here(row.id)) return late.say(P.linkMade(row.name))
+      batch.current.said.push(P.linkMade(row.name))
+      said.say(batch.current.said.join(' '))
       requestAnimationFrame(() => document.getElementById(`copy-${row.id}`)?.focus())
     } catch (e) {
-      setError(e as ApiError)
+      failed(e)
     } finally {
-      setBusy(null)
+      saving.end('reset')
     }
   }
   const seen = ago(row.lastSeenAt)
@@ -457,13 +490,17 @@ export function PersonPanel({
           <UndoButton
             key={`${undoing.slug}:${undoing.now}`}
             by="people-said"
-            busy={busy === 'undo'}
-            onUndo={() => void act('undo', () => undo(undoing), undoneText(undoing), { focus: true })}
+            busy={saving.has(`role:${undoing.slug}`)}
+            onUndo={() =>
+              void act(`role:${undoing.slug}`, () => undo(undoing), undoneText(undoing), { focus: true })
+            }
             onEnd={() => setUndoing(null)}
           />
         ) : null}
       </div>
-      <FormAlert error={error} />
+      {errors.map((e) => (
+        <FormAlert key={e} error={e} />
+      ))}
 
       <PanelPart
         title={service ? P.reachesService : P.reaches}
@@ -481,7 +518,7 @@ export function PersonPanel({
                     label={P.roleOfIn(row.name, b.name)}
                     value={b.role}
                     why={off ? () => off : reason(b.slug)}
-                    busy={busy === `role:${b.slug}`}
+                    busy={saving.has(`role:${b.slug}`)}
                     onPick={(role) => pick(b.slug, b.name, role)}
                   />
                 ) : (
@@ -493,9 +530,10 @@ export function PersonPanel({
                     class="button quiet reach-out"
                     aria-label={row.you ? S.leave(b.name) : S.removeFrom(row.name, b.name)}
                     title={row.you ? S.leaveShort : S.removeShort}
-                    aria-disabled={off ? 'true' : undefined}
+                    aria-disabled={off || saving.has(`role:${b.slug}`) ? 'true' : undefined}
                     onClick={() => {
-                      if (!off) setAsking({ what: 'leave', slug: b.slug, name: b.name })
+                      if (!off && !saving.has(`role:${b.slug}`))
+                        setAsking({ what: 'leave', slug: b.slug, name: b.name })
                     }}
                   >
                     <Icon name="close" size={18} />
@@ -519,7 +557,7 @@ export function PersonPanel({
             <div class="actions">
               <Button
                 kind="primary"
-                pending={busy === 'add'}
+                pending={saving.has('add')}
                 pendingLabel={S.adding}
                 blocked={Object.keys(left).length ? off : P.need.brain}
                 onClick={() => void add()}
@@ -535,7 +573,7 @@ export function PersonPanel({
       </PanelPart>
 
       {admin && active ? (
-        <Agents key={row.id} row={row} brains={managed.brains} busy={busy} act={act} />
+        <Agents key={row.id} row={row} brains={managed.brains} saving={saving} act={act} />
       ) : null}
 
       {row.rights && !service && active ? (
@@ -546,7 +584,7 @@ export function PersonPanel({
             hint={P.isAdminHint}
             on={row.rights.isAdmin}
             why={row.lastAdmin ? A.onlyAdminWhy : off}
-            busy={busy === 'rights'}
+            busy={saving.has('right:isAdmin')}
             onTurn={() => setAsking({ what: 'admin', to: !row.rights?.isAdmin })}
           />
           <Switch
@@ -555,7 +593,7 @@ export function PersonPanel({
             hint={P.canCreateHint}
             on={row.rights.canCreateBrains}
             why={row.rights.isAdmin ? P.adminCreates : off}
-            busy={busy === 'rights'}
+            busy={saving.has('right:canCreateBrains')}
             onTurn={() => {
               const to = !row.rights?.canCreateBrains
               void patch({ canCreateBrains: to }, to ? A.canCreateNow(row.name) : A.cannotCreateNow(row.name))
@@ -575,7 +613,7 @@ export function PersonPanel({
               {service ? null : (
                 <div class="access-row">
                   <p class="meta">{P.passwordHint}</p>
-                  <Button pending={busy === 'reset'} blocked={off} onClick={() => void reset()}>
+                  <Button pending={saving.has('reset')} blocked={off} onClick={() => void reset()}>
                     {P.passwordLink}
                   </Button>
                 </div>
@@ -596,7 +634,7 @@ export function PersonPanel({
             <div class="access-row">
               <p class="meta">{P.reactivateHint}</p>
               <Button
-                pending={busy === 'restore'}
+                pending={saving.has('restore')}
                 pendingLabel={T.states.pending}
                 blocked={off}
                 aria-label={A.reactivate(row.name)}
@@ -628,22 +666,22 @@ export function PersonPanel({
       <DeactivateDialog
         a={asking?.what === 'deactivate' ? row : null}
         onClose={() => setAsking(null)}
+        onLate={failed}
         onDone={async (out) => {
-          setAsking(null)
+          if (here(row.id)) setAsking(null)
           links.drop(row.id)
           await changed(false)
           const slugs = out.brainsWithoutCurator
+          const done = [
+            A.deactivated_(row.name),
+            slugs.length ? A.orphans(slugs) : '',
+            out.invitationsWithdrawn ? P.invitesGone(out.invitationsWithdrawn) : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+          if (!here(row.id)) return late.say(done)
           setUndoing(null)
-          said.say(
-            [
-              A.deactivated_(row.name),
-              slugs.length ? A.orphans(slugs) : '',
-              out.invitationsWithdrawn ? P.invitesGone(out.invitationsWithdrawn) : '',
-            ]
-              .filter(Boolean)
-              .join(' '),
-            true,
-          )
+          said.say(done, true)
         }}
       />
     </Side>

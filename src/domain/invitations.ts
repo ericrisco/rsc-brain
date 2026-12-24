@@ -509,6 +509,7 @@ export type InvitationListed = {
   status: 'pending' | 'expired' | 'used' | 'revoked'
   brains: Array<{ slug: string; role: Role }>
   isAdmin: boolean
+  canCreateBrains: boolean
   invitedBy: string
   // Whoever had its link may no longer have it: nobody can use it until it is sent again.
   linkEnded: boolean
@@ -543,7 +544,7 @@ export async function listInvitations(
   const limit = limitOf(o.limit)
   const now = ctx.clock()
   const rows = await ctx.db.query(
-    `SELECT i.id, i.email, i.is_admin, i.created_at, i.expires_at, a.name AS by_name, ${STATUS_SQL} AS status,
+    `SELECT i.id, i.email, i.is_admin, i.can_create_brains, i.created_at, i.expires_at, a.name AS by_name, ${STATUS_SQL} AS status,
             i.link_by IS NULL AND i.used_at IS NULL AND i.revoked_at IS NULL AS link_ended,
             COALESCE((SELECT jsonb_agg(jsonb_build_object('slug', b.slug, 'role', g.value->>'role') ORDER BY g.ordinality)
                         FROM jsonb_array_elements(i.grants) WITH ORDINALITY g
@@ -570,6 +571,7 @@ export async function listInvitations(
       status: r.status as InvitationStatus,
       brains: r.brains as Array<{ slug: string; role: Role }>,
       isAdmin: Boolean(r.is_admin),
+      canCreateBrains: Boolean(r.can_create_brains),
       invitedBy: String(r.by_name),
       linkEnded: Boolean(r.link_ended),
       createdAt: (r.created_at as Date).toISOString(),

@@ -1926,6 +1926,7 @@ const HAND: Record<string, Op> = {
           }),
           brains: list(obj({ slug: s('Slug.'), role: s('Role.') })),
           isAdmin: b('It makes an administrator.'),
+          canCreateBrains: b('It gives the right to create brains.'),
           invitedBy: s('Who sent it.'),
           linkEnded: b('Whoever had its link may no longer have it: it has to be sent again.'),
           createdAt: s('When.', { format: 'date-time' }),

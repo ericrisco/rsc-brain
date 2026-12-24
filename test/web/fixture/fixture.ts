@@ -135,6 +135,7 @@ type Invitation = {
   status: 'pending' | 'expired' | 'used' | 'revoked'
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
+  canCreateBrains: boolean
   invitedBy: string
   linkEnded: boolean
   createdAt: string
@@ -148,6 +149,7 @@ const manyInvitations = (): Invitation[] =>
     status: 'used' as const,
     brains: [{ slug: 'growth', role: 'reader' }],
     isAdmin: false,
+    canCreateBrains: false,
     invitedBy: 'Eric',
     linkEnded: false,
     createdAt: '2026-09-01T10:00:00.000Z',
@@ -541,6 +543,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'pending',
         brains: [{ slug: 'growth', role: 'reader' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
         linkEnded: false,
         createdAt: '2026-10-28T10:00:00.000Z',
@@ -552,6 +555,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'expired',
         brains: [],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
         linkEnded: false,
         createdAt: '2026-10-21T10:00:00.000Z',
@@ -563,6 +567,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'used',
         brains: [{ slug: 'support', role: 'contributor' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
         linkEnded: false,
         createdAt: '2026-10-20T10:00:00.000Z',
@@ -1281,6 +1286,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           status: 'pending',
           brains: brains.map((g) => ({ slug: g.slug, role: g.role })),
           isAdmin: body.isAdmin === true,
+          canCreateBrains: body.isAdmin === true || body.canCreateBrains === true,
           invitedBy: who.name,
           linkEnded: false,
           createdAt: AT,

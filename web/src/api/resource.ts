@@ -39,22 +39,29 @@ export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> 
   const found = cache.get(key)
   if (found) return found as Resource<T>
   let inFlight: Promise<void> = Promise.resolve()
+  let asked = 0
   const r: Resource<T> = {
     key,
     data: signal<T | undefined>(undefined),
     error: signal<ApiError | undefined>(undefined),
     loading: signal(false),
     stale: signal(false),
+    // Asked again while a load is on its way, only the last one counts: the one before may hold what was there before a
+    // change, and may come later. Whoever waits for it waits for the last.
     reload() {
       r.loading.value = true
+      asked += 1
+      const mine = asked
       inFlight = loader().then(
         (d) => {
+          if (mine !== asked) return inFlight
           r.data.value = d
           r.error.value = undefined
           r.stale.value = false
           r.loading.value = false
         },
         (e: unknown) => {
+          if (mine !== asked) return inFlight
           r.error.value = asApiError(e)
           r.loading.value = false
         },

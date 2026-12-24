@@ -15,15 +15,24 @@ import { FormAlert } from '../../ui/states.tsx'
 import { blocked } from '../admin/parts.tsx'
 import { changed } from './data.ts'
 import { type Invited, linkOf } from './Invited.tsx'
+import { type Late, useHere } from './late.tsx'
 import { LinkBox, type Links } from './links.tsx'
 import { BrainPicker, type Chosen } from './parts.tsx'
 import { Side } from './Side.tsx'
 
 const P = T.people
 
-export type Draft = { emails: string[]; brains: Chosen; isAdmin: boolean; canCreate: boolean }
+// `typing`: what is in the box and is not an email of the list yet.
+export type Draft = {
+  emails: string[]
+  typing: string
+  brains: Chosen
+  isAdmin: boolean
+  canCreate: boolean
+}
 export const emptyDraft = (brain?: string): Draft => ({
   emails: [],
+  typing: '',
   brains: brain ? { [brain]: 'contributor' } : {},
   isAdmin: false,
   canCreate: false,
@@ -41,27 +50,33 @@ const isEmail = (v: string) => emailsOf(v).emails.length === 1
 
 function EmailChips({
   value,
+  text,
   onChange,
+  onType,
   problem,
   hint,
   known,
+  sending,
 }: {
   value: string[]
-  onChange: (v: string[]) => void
+  text: string
+  // From those there are when it is applied.
+  onChange: (of: (v: string[]) => string[]) => void
+  onType: (v: string) => void
   problem: string | null
   hint: string
   known: ReadonlySet<string>
+  // The box may go at any moment, with someone half way through an email: that stays as it is.
+  sending: boolean
 }) {
   const id = useId()
-  const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
   // What is in the box becomes chips: an email that is not one too, marked, so it is seen and taken out or typed again.
   const take = (v: string) => {
     const { emails, bad } = emailsOf(v)
-    const next = [...value]
-    for (const e of [...emails, ...bad]) if (!next.includes(e)) next.push(e)
-    if (next.length !== value.length) onChange(next)
-    setText('')
+    if ([...emails, ...bad].some((e) => !value.includes(e)))
+      onChange((there) => [...new Set([...there, ...emails, ...bad])])
+    onType('')
   }
   return (
     <div class="field">
@@ -87,7 +102,7 @@ function EmailChips({
               type="button"
               aria-label={P.dropEmail(e)}
               onClick={() => {
-                onChange(value.filter((x) => x !== e))
+                onChange((there) => there.filter((x) => x !== e))
                 input.current?.focus()
               }}
             >
@@ -111,7 +126,7 @@ function EmailChips({
           onInput={(e) => {
             const v = e.currentTarget.value
             if (/[\s,;]$/.test(v) && v.trim()) take(v)
-            else setText(v)
+            else onType(v)
           }}
           onPaste={(e) => {
             const v = e.clipboardData?.getData('text') ?? ''
@@ -120,13 +135,13 @@ function EmailChips({
             take(`${text}${v}`)
           }}
           onBlur={() => {
-            if (text.trim()) take(text)
+            if (text.trim() && !(sending && !isEmail(text))) take(text)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && text.trim()) {
               e.preventDefault()
               take(text)
-            } else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1))
+            } else if (e.key === 'Backspace' && !text && value.length) onChange((there) => there.slice(0, -1))
           }}
         />
       </div>
@@ -151,17 +166,19 @@ export function InvitePanel({
   setMade,
   links,
   land,
+  late,
   onClose,
 }: {
   managed: Managed
   // Whether this person may bring in someone new; otherwise only whoever has an account.
   canInvite: boolean
   draft: Draft
-  setDraft: (d: Draft) => void
+  setDraft: (to: (d: Draft) => Draft) => void
   made: Made | null
   setMade: (m: Made | null) => void
   links: Links
   land: number
+  late: Late
   onClose: () => void
 }) {
   const admin = managed.scope === 'installation'
@@ -181,6 +198,7 @@ export function InvitePanel({
   const known = new Set(canInvite ? draft.emails.filter(has) : [])
   const fresh = draft.emails.length - known.size
   const title = canInvite ? P.invite : P.addSomeone
+  const here = useHere('invite')
 
   // What an earlier try that stopped half way had added, so the next one does not take it for someone already there.
   const done = useRef(new Set<string>())
@@ -242,12 +260,17 @@ export function InvitePanel({
       return
     }
     setPending(true)
-    const here = new Set(canInvite ? emails.filter(has) : emails)
+    const inside = new Set(canInvite ? emails.filter(has) : emails)
     let out: Invited[] = []
+    // Whoever was written while this was on its way waits for the next one, with the brains and rights on screen.
+    const leaving = (d: Draft, stay: string[] = []): Draft => {
+      const rest = [...stay, ...d.emails.filter((x) => !emails.includes(x))]
+      return rest.length || d.typing ? { ...d, emails: rest } : emptyDraft()
+    }
     try {
       // The server names one email with an account at a time: each is set aside to be added, and the rest invited.
       for (;;) {
-        const rest = emails.filter((x) => !here.has(x))
+        const rest = emails.filter((x) => !inside.has(x))
         if (!rest.length) break
         try {
           const r = await api.call<{ invitations: Invited[] }>('invite', {
@@ -263,7 +286,7 @@ export function InvitePanel({
           const a = err as ApiError
           const who = a.code === 'email_taken' ? rest.find((x) => a.message.startsWith(`${x} `)) : undefined
           if (!who) throw err
-          here.add(who)
+          inside.add(who)
           setTold((t) => [...t, who])
           if (!grants.length) {
             setBrainProblem(P.need.brainFor(who))
@@ -278,21 +301,40 @@ export function InvitePanel({
         sent: [...(made?.sent ?? []), ...out.filter((i) => i.mailed).map((i) => i.email)],
         added: [],
         kept: [],
-        noRights: admin && (draft.isAdmin || draft.canCreate) ? [...here] : [],
+        noRights: admin && (draft.isAdmin || draft.canCreate) ? [...inside] : [],
       }
       // The links are safe before anything else can fail.
       if (out.length) setMade(now)
-      setMade({ ...now, ...(await addAll([...here], grants)) })
+      const all = { ...now, ...(await addAll([...inside], grants)) }
+      setMade(all)
       done.current = new Set()
-      setDraft(emptyDraft())
+      setDraft((d) => leaving(d))
+      if (!here('invite'))
+        late.say(
+          [
+            out.some((i) => i.mailed)
+              ? P.doneSent(
+                  out
+                    .filter((i) => i.mailed)
+                    .map((i) => i.email)
+                    .join(', '),
+                )
+              : '',
+            all.added.length ? P.doneAdded(all.added.join(', ')) : '',
+            byHand.length ? P.linksWait(byHand.length) : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
       setTold([])
     } catch (err) {
-      setError(err as ApiError)
-      if (out.length) setDraft({ ...draft, emails: [...here] })
+      if (here('invite')) setError(err as ApiError)
+      else late.fail(title, err as ApiError)
+      if (out.length) setDraft((d) => leaving(d, [...inside]))
     } finally {
       setPending(false)
       await changed(false)
-      requestAnimationFrame(() => document.getElementById('side-title')?.focus())
+      if (here('invite')) requestAnimationFrame(() => document.getElementById('side-title')?.focus())
     }
   }
 
@@ -307,7 +349,8 @@ export function InvitePanel({
         land={land}
         onClose={onClose}
         foot={
-          <div class="actions">
+          // Of its own: were its buttons turned into the one that sends, the same press would send who is waiting.
+          <div class="actions" key="made">
             <Button
               kind="primary"
               onClick={() => {
@@ -363,7 +406,7 @@ export function InvitePanel({
       land={land}
       onClose={onClose}
       foot={
-        <div class="invite-foot">
+        <div class="invite-foot" key="form">
           <p class="meta">
             {!canInvite || (known.size && !fresh) ? P.quietAdd : mail ? P.quietMail : P.quietLink}
           </p>
@@ -392,8 +435,11 @@ export function InvitePanel({
           problem={problem}
           hint={canInvite ? P.emailsHint : P.addHint}
           known={known}
-          onChange={(emails) => {
-            setDraft({ ...draft, emails })
+          sending={pending}
+          text={draft.typing}
+          onType={(typing) => setDraft((d) => ({ ...d, typing }))}
+          onChange={(of) => {
+            setDraft((d) => ({ ...d, emails: of(d.emails) }))
             setProblem(null)
           }}
         />
@@ -411,7 +457,7 @@ export function InvitePanel({
               brains={brains}
               chosen={draft.brains}
               onChange={(c) => {
-                setDraft({ ...draft, brains: c })
+                setDraft((d) => ({ ...d, brains: c }))
                 setBrainProblem(null)
               }}
             />
@@ -434,7 +480,10 @@ export function InvitePanel({
               <input
                 type="checkbox"
                 checked={draft.isAdmin}
-                onChange={(e) => setDraft({ ...draft, isAdmin: e.currentTarget.checked })}
+                onChange={(e) => {
+                  const isAdmin = e.currentTarget.checked
+                  setDraft((d) => ({ ...d, isAdmin }))
+                }}
               />
               <span>
                 {P.optionAdmin}
@@ -446,7 +495,10 @@ export function InvitePanel({
                 type="checkbox"
                 checked={draft.canCreate || draft.isAdmin}
                 disabled={draft.isAdmin}
-                onChange={(e) => setDraft({ ...draft, canCreate: e.currentTarget.checked })}
+                onChange={(e) => {
+                  const canCreate = e.currentTarget.checked
+                  setDraft((d) => ({ ...d, canCreate }))
+                }}
               />
               <span>
                 {P.optionCreate}

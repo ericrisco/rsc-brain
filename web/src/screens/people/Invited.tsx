@@ -12,6 +12,7 @@ import { Dialog } from '../../ui/Dialog.tsx'
 import { FormAlert } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
 import { changed } from './data.ts'
+import { type Late, useHere, useSaving } from './late.tsx'
 import { type Link, LinkBox, type Links } from './links.tsx'
 import { PanelPart, WhoHead } from './Person.tsx'
 import { BrainChip } from './parts.tsx'
@@ -41,6 +42,7 @@ export function InvitedPanel({
   links,
   land,
   mayResend,
+  late,
   onClose,
   onGone,
 }: {
@@ -49,11 +51,13 @@ export function InvitedPanel({
   land: number
   // A curator whose installation no longer lets curators invite may still withdraw what they sent.
   mayResend: boolean
+  late: Late
   onClose: () => void
   onGone: (said: string) => void
 }) {
   const said = useSaid()
-  const [busy, setBusy] = useState<string | null>(null)
+  const saving = useSaving(row.id)
+  const here = useHere(row.id)
   const [error, setError] = useState<ApiError | null>(null)
   const [asking, setAsking] = useState(false)
   useEffect(() => {
@@ -65,25 +69,28 @@ export function InvitedPanel({
   if (!inv) return null
   const mail = branding().data.value?.canSendMail !== false
   const link = links.of(row.id)
+  const failed = (e: unknown) => (here(row.id) ? setError(e as ApiError) : late.fail(row.name, e as ApiError))
   const resend = async () => {
-    setBusy('resend')
+    saving.start('resend')
     setError(null)
     said.say(null)
     try {
       const out = await api.call<{ invitation: Invited }>('inviteResend', { path: { id: row.id } })
       links.put([linkOf(out.invitation, mail)])
       await changed(false)
-      said.say(out.invitation.mailed ? P.sentAgain(row.name) : P.linkMade(row.name))
+      const done = out.invitation.mailed ? P.sentAgain(row.name) : P.linkMade(row.name)
+      if (!here(row.id)) return late.say(done)
+      said.say(done)
       requestAnimationFrame(() => document.getElementById(`copy-${row.id}`)?.focus())
     } catch (e) {
-      setError(e as ApiError)
+      failed(e)
     } finally {
-      setBusy(null)
+      saving.end('resend')
     }
   }
   const withdraw = async () => {
     setAsking(false)
-    setBusy('withdraw')
+    saving.start('withdraw')
     setError(null)
     try {
       await api.call('inviteWithdraw', { path: { id: row.id } })
@@ -91,8 +98,9 @@ export function InvitedPanel({
       await changed(false)
       onGone(P.withdrawn(row.name))
     } catch (e) {
-      setError(e as ApiError)
-      setBusy(null)
+      failed(e)
+    } finally {
+      saving.end('withdraw')
     }
   }
   return (
@@ -119,14 +127,14 @@ export function InvitedPanel({
         ) : (
           <p class="muted">{P.joinsNothing}</p>
         )}
-        {inv.isAdmin ? <p>{P.joinsAdmin}</p> : null}
+        {inv.isAdmin ? <p>{P.joinsAdmin}</p> : inv.canCreateBrains ? <p>{P.joinsCreates}</p> : null}
       </PanelPart>
       <PanelPart title={P.link} lead={mail ? P.linkHowMail : P.linkHow}>
         {link ? <LinkBox x={link} onDone={() => links.drop(row.id)} /> : null}
         <div class="actions">
           {mayResend ? (
             <Button
-              pending={busy === 'resend'}
+              pending={saving.has('resend')}
               pendingLabel={T.states.pending}
               blocked={blocked()}
               aria-label={mail ? P.resendMailFor(row.name) : P.resendFor(row.name)}
@@ -137,7 +145,7 @@ export function InvitedPanel({
           ) : null}
           <Button
             kind="quiet"
-            pending={busy === 'withdraw'}
+            pending={saving.has('withdraw')}
             pendingLabel={T.states.pending}
             blocked={blocked()}
             onClick={() => setAsking(true)}

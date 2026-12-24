@@ -282,6 +282,32 @@ describe('resources', () => {
     assert.equal(wantsFresh(r), false, 'not while one is on its way')
   })
 
+  it('two reloads at once: the last asked is what stays, whichever comes last, and both wait for it', async () => {
+    resetResources()
+    const answers: Array<(n: number) => void> = []
+    const r = resource('people', () => new Promise<number>((go) => answers.push(go)))
+    answers[0]?.(0)
+    await r.settled()
+    let told: number | undefined
+    const first = r.reload().then(() => {
+      told = r.data.value
+    })
+    const second = r.reload()
+    answers[1]?.(1)
+    await new Promise((go) => setTimeout(go, 5))
+    assert.deepEqual([r.data.value, r.loading.value, told], [0, true, undefined])
+    answers[2]?.(2)
+    await Promise.all([first, second])
+    assert.deepEqual([r.data.value, r.loading.value, told], [2, false, 2])
+    const old = r.reload()
+    const now = r.reload()
+    answers[4]?.(4)
+    await now
+    answers[3]?.(3)
+    await old
+    assert.equal(r.data.value, 4)
+  })
+
   it('keep the last data on error, and say so', async () => {
     resetResources()
     let fail = false

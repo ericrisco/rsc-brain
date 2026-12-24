@@ -48,6 +48,7 @@ export type Invitation = {
   status: string
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
+  canCreateBrains: boolean
   invitedBy: string
   // Whoever had its link may no longer have it: it has to be sent again.
   linkEnded: boolean
@@ -130,7 +131,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
           only: false,
         })),
         lastSeenAt: null,
-        rights: i.isAdmin ? { isAdmin: true, canCreateBrains: true } : null,
+        rights: i.isAdmin || i.canCreateBrains ? { isAdmin: i.isAdmin, canCreateBrains: true } : null,
         lastAdmin: false,
         you: false,
         invitation: i,
@@ -208,7 +209,8 @@ export function whyNot(r: Row, slug: string, role: string): WhyNot | null {
 }
 
 // One of eight colours, always the same for the same person.
-export const TONES = 8
+// The hues of the graph, which are six: the same number of tones in people.css.
+export const TONES = 6
 export function toneOf(id: string): number {
   let h = 0
   for (const c of id) h = (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0

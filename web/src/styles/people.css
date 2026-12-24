@@ -273,7 +273,7 @@ tr[data-state="removed"] td {
   width: 40px;
   height: 40px;
   background: color-mix(in srgb, var(--tone) 30%, var(--surface));
-  border: var(--line) solid color-mix(in srgb, var(--tone) 62%, var(--surface));
+  border: var(--line) solid var(--tone);
   border-radius: 50%;
   color: var(--text);
   font: 600 15px / 1 var(--font-sans);
@@ -298,13 +298,7 @@ tr[data-state="removed"] td {
   --tone: var(--graph-c4);
 }
 .avatar.tone-5 {
-  --tone: var(--graph-c6);
-}
-.avatar.tone-6 {
-  --tone: var(--graph-c7);
-}
-.avatar.tone-7 {
-  --tone: var(--graph-c8);
+  --tone: var(--graph-c5);
 }
 
 .avatar.off,

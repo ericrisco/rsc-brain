@@ -2273,6 +2273,8 @@
     "What they will join": "A qué se unirá",
     "No brain: you can add them once they are in.": "A ningún cerebro: podrás añadirla cuando entre.",
     "They will be an administrator of the installation.": "Tendrá permisos de administración en la instalación.",
+    "They will be able to create brains.": "Podrá crear cerebros.",
+    "The list could not be read again, so what you see may be old.": "No se ha podido volver a leer la lista, así que puede que lo que ves sea antiguo.",
     "The link": "El enlace",
     "A link is shown only when it is made. Make a new one to copy it: the one before stops working.": "Un enlace solo se muestra al crearlo. Crea otro para copiarlo: el anterior deja de funcionar.",
     "Sending it again makes a new link: the one before stops working.": "Al volver a enviarla se crea un enlace nuevo: el anterior deja de funcionar.",
@@ -3342,6 +3344,19 @@
         {
           "from": "Added to the brains: ⟦a0⟧.",
           "to": "Añadidas a los cerebros: ⟦a0⟧."
+        }
+      ]
+    },
+    "people.linksWait": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "A link is ready in \"Invite people\".",
+          "to": "Hay un enlace listo en «Invitar personas»."
+        },
+        {
+          "from": "⟦a0⟧ links are ready in \"Invite people\".",
+          "to": "Hay ⟦a0⟧ enlaces listos en «Invitar personas»."
         }
       ]
     },

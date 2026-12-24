@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
+import { NotedHere, NotRead } from './late.tsx'
 
 export const BESIDE = '(min-width: 1100px)'
 
@@ -87,7 +88,11 @@ export function Side({
           <Icon name="close" size={20} />
         </button>
       </header>
-      <div class="side-body">{children}</div>
+      <div class="side-body">
+        <NotedHere />
+        <NotRead />
+        {children}
+      </div>
       {foot ? <footer class="side-foot">{foot}</footer> : null}
     </dialog>
   )

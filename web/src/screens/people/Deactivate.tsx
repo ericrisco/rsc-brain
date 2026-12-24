@@ -1,5 +1,5 @@
 // Deactivating says what ends now and what stays, and asks first (people and service accounts).
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
 import { online } from '../../session.ts'
@@ -18,15 +18,20 @@ export function DeactivateDialog({
   a,
   onClose,
   onDone,
+  onLate,
 }: {
   a: { id: string; name: string; kind?: string } | null
   onClose: () => void
   onDone: (out: Deactivated) => void
+  // Refused when the question is no longer on screen.
+  onLate?: (e: ApiError) => void
 }) {
   const service = a?.kind === 'service'
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
   useEffect(() => setError(null), [a?.id])
+  const asked = useRef<string | null>(null)
+  asked.current = a?.id ?? null
   return (
     <Dialog open={a !== null} title={a ? A.deactivateTitle(a.name) : ''} onClose={onClose}>
       {a ? (
@@ -52,7 +57,8 @@ export function DeactivateDialog({
                     }),
                   )
                 } catch (e) {
-                  setError(e as ApiError)
+                  if (asked.current === a.id || !onLate) setError(e as ApiError)
+                  else onLate(e as ApiError)
                 } finally {
                   setPending(false)
                 }

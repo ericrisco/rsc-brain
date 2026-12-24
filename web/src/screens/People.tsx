@@ -37,6 +37,7 @@ import { ImportedAuthors } from './people/Authors.tsx'
 import { changed, invitationsResource, peopleResource } from './people/data.ts'
 import { type Draft, emptyDraft, InvitePanel, type Made } from './people/Invite.tsx'
 import { InvitedPanel } from './people/Invited.tsx'
+import { type Late, LateNote, type Note, Noted, NotRead } from './people/late.tsx'
 import { type Links, useLinks } from './people/links.tsx'
 import { PersonPanel } from './people/Person.tsx'
 import { Avatar, BrainChip, StateMark } from './people/parts.tsx'
@@ -57,7 +58,10 @@ function useAsked(): { at: Asked; set: (change: Partial<Asked>, push?: boolean) 
   return {
     at,
     set: (change, push = false) => {
-      const next = { ...at, ...change }
+      // On the address there is, not on the one this was drawn with: an answer comes when they may have moved on.
+      if ((location.pathname.replace(/\/+$/, '') || '/') !== path) return
+      const now = new URLSearchParams(location.search)
+      const next = { ...Object.fromEntries(KEYS.map((k) => [k, now.get(k) ?? ''])), ...change } as Asked
       const qs = new URLSearchParams(KEYS.flatMap((k) => (next[k] ? [[k, next[k]]] : []))).toString()
       route(qs ? `${path}?${qs}` : path, !push)
     },
@@ -250,6 +254,12 @@ function Toolbar({
   )
 }
 
+// Whose panel is open by now, by the address: their id, or «invite».
+function panelNow(): string {
+  const q = new URLSearchParams(location.search)
+  return q.get('invite') ? 'invite' : (q.get('who') ?? '')
+}
+
 function Manager({ who, managed }: { who: Me; managed: Managed }) {
   const { at, set } = useAsked()
   const inv = invitationsResource()
@@ -269,11 +279,19 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
     setUndoing(back)
     setUndoError(null)
   }
-  // Whoever is not in the list any more: said over it, and the keyboard goes there.
-  const wentAway = (text: string, back: Undo | null = null) => {
+  const [note, setNote] = useState<Note | null>(null)
+  const late: Late = {
+    say: (text, back = null) => (panelNow() ? setNote({ text }) : setGone(text, back)),
+    fail: (who, e) => setNote({ error: { message: `${who}: ${e.message}`, howToProceed: e.howToProceed } }),
+  }
+  // Whoever is not in the list any more: said over it, and the keyboard goes there, unless they are at the list already.
+  // Only their own panel closes.
+  const wentAway = (id: string, text: string, back: Undo | null = null) => {
+    if (panelNow() !== id) return late.say(text, back)
+    const atList = document.activeElement?.closest('.people-list')
     set({ who: '' })
     setGone(text, back)
-    requestAnimationFrame(() => goneAt.current?.focus())
+    if (!atList) requestAnimationFrame(() => goneAt.current?.focus())
   }
   const bringBack = async (u: Undo) => {
     if (undoBusy) return
@@ -281,11 +299,15 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
     try {
       await undo(u)
       await changed(false)
-      setGone(undoneText(u))
-      requestAnimationFrame(() => goneAt.current?.focus())
+      if (panelNow()) late.say(undoneText(u))
+      else {
+        setGone(undoneText(u))
+        requestAnimationFrame(() => goneAt.current?.focus())
+      }
     } catch (e) {
       setGone(null)
-      setUndoError(e as ApiError)
+      if (panelNow()) late.fail(u.who, e as ApiError)
+      else setUndoError(e as ApiError)
       await changed(false)
     } finally {
       setUndoBusy(false)
@@ -323,11 +345,13 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
 
   const open = (id: string) => {
     setGone(null)
+    setNote(null)
     set({ who: id, invite: '' }, !at.who && !at.invite)
     setLand((n) => n + 1)
   }
   const invite = (brain?: string, role?: string) => {
     setGone(null)
+    setNote(null)
     // A brain being looked at is the one people are most likely invited to; what was already typed is kept.
     if (brain && !draft.emails.length)
       setDraft({ ...emptyDraft(), brains: { [brain]: role ?? 'contributor' } })
@@ -399,6 +423,12 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
           ) : null}
         </div>
         <FormAlert error={undoError} />
+        {picked || at.invite ? null : (
+          <>
+            <Noted note={note} />
+            <NotRead />
+          </>
+        )}
         {orphans.map((b) => (
           <p key={b.slug} class="orphan">
             <Icon name="warn" size={20} />
@@ -499,37 +529,42 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
         ) : null}
         {admin && !filtered ? <ImportedAuthors /> : null}
       </div>
-      {at.invite ? (
-        <InvitePanel
-          managed={managed}
-          canInvite={canInvite}
-          draft={draft}
-          setDraft={setDraft}
-          made={made}
-          setMade={setMade}
-          links={links}
-          land={land}
-          onClose={close}
-        />
-      ) : picked?.invitation ? (
-        <InvitedPanel
-          row={picked}
-          links={links}
-          land={land}
-          mayResend={canInvite}
-          onClose={close}
-          onGone={(text) => wentAway(text)}
-        />
-      ) : picked ? (
-        <PersonPanel
-          row={picked}
-          managed={managed}
-          links={links}
-          land={land}
-          onClose={close}
-          onGone={wentAway}
-        />
-      ) : null}
+      <LateNote.Provider value={note}>
+        {at.invite ? (
+          <InvitePanel
+            managed={managed}
+            canInvite={canInvite}
+            draft={draft}
+            setDraft={setDraft}
+            made={made}
+            setMade={setMade}
+            links={links}
+            land={land}
+            late={late}
+            onClose={close}
+          />
+        ) : picked?.invitation ? (
+          <InvitedPanel
+            row={picked}
+            links={links}
+            land={land}
+            late={late}
+            mayResend={canInvite}
+            onClose={close}
+            onGone={(text) => wentAway(picked.id, text)}
+          />
+        ) : picked ? (
+          <PersonPanel
+            row={picked}
+            managed={managed}
+            links={links}
+            land={land}
+            late={late}
+            onClose={close}
+            onGone={(text, back) => wentAway(picked.id, text, back)}
+          />
+        ) : null}
+      </LateNote.Provider>
     </div>
   )
 }

@@ -63,6 +63,7 @@ const INVITED: Invitation[] = ['pending', 'expired', 'used', 'revoked'].map((sta
   status,
   brains: [{ slug: 'growth', role: 'curator' }],
   isAdmin: false,
+  canCreateBrains: false,
   invitedBy: 'Eric',
   linkEnded: false,
   createdAt: '2026-12-23T10:00:00.000Z',
@@ -165,5 +166,5 @@ describe('what is offered', () => {
 it('the mark of a person: initials and a colour that never changes', () => {
   assert.deepEqual(['Ana Ruiz', 'Eric', 'bo.li@example.test', ''].map(initials), ['AR', 'E', 'B', '?'])
   assert.equal(toneOf('acc_1'), toneOf('acc_1'))
-  assert.ok(toneOf('acc_zz') < 8)
+  assert.ok(toneOf('acc_zz') < 6)
 })
