@@ -136,6 +136,7 @@ type Invitation = {
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
   invitedBy: string
+  linkEnded: boolean
   createdAt: string
   expiresAt: string
 }
@@ -148,6 +149,7 @@ const manyInvitations = (): Invitation[] =>
     brains: [{ slug: 'growth', role: 'reader' }],
     isAdmin: false,
     invitedBy: 'Eric',
+    linkEnded: false,
     createdAt: '2026-09-01T10:00:00.000Z',
     expiresAt: '2026-09-04T10:00:00.000Z',
   }))
@@ -540,6 +542,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         brains: [{ slug: 'growth', role: 'reader' }],
         isAdmin: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-28T10:00:00.000Z',
         expiresAt: '2026-10-31T10:00:00.000Z',
       },
@@ -550,6 +553,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         brains: [],
         isAdmin: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-21T10:00:00.000Z',
         expiresAt: '2026-10-24T10:00:00.000Z',
       },
@@ -560,6 +564,7 @@ function freshScenario(id: string, preset: Preset): Scen {
         brains: [{ slug: 'support', role: 'contributor' }],
         isAdmin: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-20T10:00:00.000Z',
         expiresAt: '2026-10-23T10:00:00.000Z',
       },
@@ -1277,6 +1282,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           brains: brains.map((g) => ({ slug: g.slug, role: g.role })),
           isAdmin: body.isAdmin === true,
           invitedBy: who.name,
+          linkEnded: false,
           createdAt: AT,
           expiresAt: '2026-11-01T10:00:00.000Z',
         }
@@ -1320,6 +1326,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         }
       s.resent.set(inv.id, Date.now())
       inv.status = 'pending'
+      inv.linkEnded = false
       inv.expiresAt = '2026-11-01T10:00:00.000Z'
       return { status: 200, body: { invitation: invited(s, inv) } }
     },

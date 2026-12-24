@@ -152,10 +152,18 @@ describe('restore on PostgreSQL', { skip: skipPg }, () => {
     // A pending invitation and an unused link to set a password: links that are not keys, but open the door.
     invite = newSecret()
     await source.db.query(
-      `INSERT INTO invitations (id, email, token_hash, grants, invited_by, created_at, expires_at)
-       VALUES ('inv_restore01', 'new.person@example.com', $1, '[]', $2, $3, $4)`,
-      [hashSecret(invite), a.id, source.now, new Date(source.now.getTime() + 7 * 86_400_000)],
+      `INSERT INTO invitations (id, email, token_hash, grants, invited_by, created_at, expires_at,
+                                link_by, is_admin, admin_by, can_create_brains, create_by, left_out)
+       VALUES ('inv_restore01', 'new.person@example.com', $1, '[]', $2, $3, $4, $2, true, ARRAY[$2, $5], true, ARRAY[$2],
+               '[{"right":"create"}]')`,
+      [hashSecret(invite), a.id, source.now, new Date(source.now.getTime() + 7 * 86_400_000), service.id],
     )
+    // Someone who was away, and came back.
+    await source.db.query('UPDATE accounts SET away_from = $2, away_until = $3 WHERE id = $1', [
+      service.id,
+      new Date(source.now.getTime() - 3 * 86_400_000),
+      new Date(source.now.getTime() - 86_400_000),
+    ])
     reset = await newReset(source.db, a.id, null, source.now)
     assert.equal((await lookInvite(source, invite)).status, 200)
     assert.equal((await lookReset(source, reset)).status, 200)

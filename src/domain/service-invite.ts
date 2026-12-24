@@ -17,6 +17,7 @@ import { openFor } from './invitation-gives.ts'
 import type { InvitationMail, Takeover } from './invitations.ts'
 import {
   brainLines,
+  handedTo,
   INVITATION_LOCK,
   invitationMail,
   sendInvitation,
@@ -125,7 +126,8 @@ export async function serviceInvite(
       const own = open?.by === ctx.who.accountId
       const had = open?.stands.grants.find((g) => g.brainId === b.id)
       const enough = had !== undefined && rank(had.role) >= rank(p.role)
-      if (own && enough && had.by === ctx.who.accountId) {
+      const alive = open?.linkBy !== null && open?.stands.linked === true
+      if (own && alive && enough && had.by === ctx.who.accountId) {
         out.push({ email: p.email, role: p.role, status: 'already' })
         continue
       }
@@ -139,7 +141,7 @@ export async function serviceInvite(
         email: p.email,
         role: p.role,
         // There already on someone else's word: from now on, on this service's too.
-        status: had && !enough ? 'raised' : own && enough ? 'already' : 'invited',
+        status: had && !enough ? 'raised' : own && alive && enough ? 'already' : 'invited',
         ...(stored.token
           ? {
               mail: {
@@ -160,6 +162,10 @@ export async function serviceInvite(
         ...(stored.takeover ? { takeover: stored.takeover } : {}),
       })
     }
+    await handedTo(
+      db,
+      out.flatMap((x) => (x.mail && !x.takeover ? [x.mail.id] : [])),
+    )
     await checkQuota(c, out.filter((x) => x.mail).length, perHour)
     for (const x of out) {
       const what = x.reason ? `${x.status} (${x.reason.replaceAll('_', ' ')})` : x.status

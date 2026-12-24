@@ -11,6 +11,8 @@ import { installation } from './installation.ts'
 export const EXPIRY_NOTICE_DAYS = 7
 // How long a notice is shown. Older ones stay in the database, neither shown nor counted: nobody comes back to a pile.
 export const NOTICE_DAYS = 30
+// Of these, whoever was deactivated when they came has the days from their return: who curates, joined or was added.
+const KEPT_WHILE_AWAY = ['curators.changed', 'admin.joined', 'service.added']
 
 // Stores the notice, in the transaction of what it tells of, and writes its mails: whoever calls sends them (sendAll)
 // once that is saved.
@@ -120,13 +122,16 @@ export async function myNotices(ctx: Ctx) {
     `SELECT n.id, n.at, n.kind, n.text, n.read_at, b.slug,
             count(*) FILTER (WHERE n.read_at IS NULL) OVER ()::int AS unread
        FROM notices n LEFT JOIN brains b ON b.id = n.brain_id
-      WHERE n.account_id = $1 AND n.at > $2
+      WHERE n.account_id = $1
+        AND (n.at > $2 OR (n.kind = ANY($3) AND EXISTS (
+              SELECT 1 FROM accounts me WHERE me.id = $1 AND me.away_until > $2
+                 AND n.at BETWEEN me.away_from AND me.away_until)))
         -- Whom a service brought is named by email: for who curates that brain now, not for who did.
         AND (n.kind <> 'service.invited' OR EXISTS (
               SELECT 1 FROM memberships m
                WHERE m.brain_id = n.brain_id AND m.account_id = $1 AND m.role = 'curator'))
       ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
-    [ctx.who.accountId, new Date(now.getTime() - NOTICE_DAYS * 86_400_000)],
+    [ctx.who.accountId, new Date(now.getTime() - NOTICE_DAYS * 86_400_000), KEPT_WHILE_AWAY],
   )
   return {
     expiringTokens: tokens.map((t) => ({

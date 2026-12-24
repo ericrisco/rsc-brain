@@ -2221,6 +2221,10 @@
     "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
     "contrib.": "colab.",
     "Whoever sent this invitation can no longer give what it offers.": "Quien envió esta invitación ya no puede dar lo que ofrece.",
+    "To send again": "Hay que reenviarla",
+    "Its link no longer works: whoever had it may no longer have it.": "Su enlace ya no funciona: quien lo tenía ya no puede tenerlo.",
+    "You may no longer invite people to this.": "Ya no puedes invitar a personas a esto.",
+    "Your role changed a moment ago. Ask an administrator to invite them.": "Tu rol ha cambiado hace un momento. Pide a un administrador que las invite.",
     "The open invitations they sent keep only what they can still give.": "Las invitaciones que envió y nadie ha usado conservan solo lo que aún puede dar.",
     "The open invitations you sent keep only what you can still give.": "Las invitaciones que enviaste y nadie ha usado conservan solo lo que aún puedes dar.",
     "administrator rights": "permisos de administración",
@@ -7181,6 +7185,10 @@
         {
           "from": "The service account \"⟦a0⟧\" brought into \"⟦a1⟧\": ⟦a2⟧.",
           "to": "La cuenta de servicio «⟦a0⟧» ha traído a «⟦a1⟧» a: ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.",
+          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas o pide a un administrador que lo haga."
         },
         {
           "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",

@@ -1012,6 +1012,9 @@ const english = {
     invitedLead: (who: string, when: string) => `Invited by ${who} ${when}`,
     inviteWorks: (date: string) => `Its link works until ${date}.`,
     inviteEnded: (date: string) => `Its link ended on ${date}.`,
+    // Whoever had the link lost what let them have it.
+    toSendAgain: 'To send again',
+    linkGone: 'Its link no longer works: whoever had it may no longer have it.',
     willJoin: 'What they will join',
     joinsNothing: 'No brain: you can add them once they are in.',
     joinsAdmin: 'They will be an administrator of the installation.',

@@ -64,6 +64,7 @@ const INVITED: Invitation[] = ['pending', 'expired', 'used', 'revoked'].map((sta
   brains: [{ slug: 'growth', role: 'curator' }],
   isAdmin: false,
   invitedBy: 'Eric',
+  linkEnded: false,
   createdAt: '2026-12-23T10:00:00.000Z',
   expiresAt: '2026-12-26T10:00:00.000Z',
 }))

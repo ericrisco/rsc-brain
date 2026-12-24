@@ -112,7 +112,17 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/invitations': {
     '': ['invitations', 'next'],
-    'invitations[]': ['id', 'email', 'status', 'brains', 'isAdmin', 'invitedBy', 'createdAt', 'expiresAt'],
+    'invitations[]': [
+      'id',
+      'email',
+      'status',
+      'brains',
+      'isAdmin',
+      'invitedBy',
+      'createdAt',
+      'expiresAt',
+      'linkEnded',
+    ],
   },
   'POST /v1/invitations/{id}/resend': {
     invitation: ['id', 'email', 'link', 'expiresAt', 'mailed', 'mailError'],

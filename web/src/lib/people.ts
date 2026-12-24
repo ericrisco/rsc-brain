@@ -49,6 +49,8 @@ export type Invitation = {
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
   invitedBy: string
+  // Whoever had its link may no longer have it: it has to be sent again.
+  linkEnded: boolean
   createdAt: string
   expiresAt: string
 }

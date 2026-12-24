@@ -21,11 +21,12 @@ import {
   GIVES,
   type Gives,
   give,
+  giversOf,
   givesValues,
   inWords,
   NOTHING,
   type Offer,
-  STANDS_ON,
+  PART_OF,
   saveGives,
   standing,
   standsOn,
@@ -106,10 +107,12 @@ export async function invitationMail(
 // - the administration adds these grants to an open one, takes it over and makes its link again (the
 //   old link stops working). An expired one is closed, and a new one is made;
 // - a service adds its grants to an open one, never lowering a role there. When that service made it, the
-//   link is kept (nothing new is mailed). When someone else made it, nothing is changed here: the caller gets
-//   a takeover to finish after its commit (takeOver), only if the new link reaches the person; then the old
-//   link stops working, so whoever held it gains nothing (F1-PR2 review). An expired one is closed, and a new
-//   one is made.
+//   link is kept (nothing new is mailed), unless the link is not its own: someone sent it again, or it ended. Then
+//   it makes another, so nobody's link ever opens more than when it was handed to them. When someone else made it,
+//   nothing is changed here: the caller gets a takeover to finish after its commit (takeOver), only if the new link
+//   reaches the person; then the old link stops working, so whoever held it gains nothing (F1-PR2 review). An
+//   expired one is closed, and a new one is made.
+// Whoever is handed a new link is checked once more before the commit (handedTo).
 // What an invitation gave until now counts only while whoever gave it still can (invitation-gives.ts): nobody who invites
 // after brings back what fell. A closed expired invitation passes on only the first-curator places of brains still waiting.
 export const INVITATION_LOCK = "SELECT pg_advisory_xact_lock(hashtext('rsc-brain invitation ' || $1))"
@@ -152,24 +155,25 @@ export async function storeInvitation(
   const offer: Offer = { ...o, isAdmin: o.isAdmin === true, canCreateBrains: o.canCreateBrains === true }
   const raise = o.as === 'service'
   let on: Gives = NOTHING
-  if (unused && stands && o.as === 'curator') {
-    // One that opens nothing any more is not in the way.
-    if (expired || stands.valid)
+  if (unused && stands && expired && o.as !== 'curator') on = await carried(db, o.email, stands)
+  // One that gives nothing any more is in nobody's way: it is closed, and what fell from it is still told.
+  else if (stands && !expired && !stands.valid) on = { ...NOTHING, leftOut: stands.leftOut }
+  else if (unused && stands) {
+    if (o.as === 'curator') {
       throw conflict(
         'invitation_open',
         `${o.email} already has an invitation that was not used yet.`,
         'Once the person is in, add them to your brain; or ask the administration.',
       )
-    on = { ...NOTHING, leftOut: stands.leftOut }
-  } else if (unused && stands && expired) on = await carried(db, o.email, stands)
-  else if (unused && stands) {
+    }
     const next = give(stands, offer, raise)
-    const is = { id: String(unused.id), grants: next.grants, isAdmin: next.adminBy !== null }
-    if (o.as === 'service' && unused.invited_by === o.by) {
+    const is = { id: String(unused.id), grants: next.grants, isAdmin: next.adminBy.length > 0 }
+    const own = o.as === 'service' && unused.invited_by === o.by
+    if (own && unused.link_by === o.by) {
       await saveGives(db, unused.id, next)
       return { ...is, token: null, expiresAt: unused.expires_at as Date }
     }
-    if (o.as === 'service') {
+    if (o.as === 'service' && !own) {
       return {
         ...is,
         token,
@@ -182,23 +186,53 @@ export async function storeInvitation(
       }
     }
     await saveGives(db, unused.id, next)
-    await db.query('UPDATE invitations SET token_hash = $2, expires_at = $3, invited_by = $4 WHERE id = $1', [
-      unused.id,
-      hashSecret(token),
-      expiresAt,
-      o.by,
-    ])
+    await newLink(db, unused.id, { token, expiresAt, to: o.by, heldBy: o.by })
     return { ...is, token, expiresAt }
   }
   if (unused) await db.query('UPDATE invitations SET revoked_at = $2 WHERE id = $1', [unused.id, now])
   const next = give(on, offer, raise)
   const id = newId('inv')
   await db.query(
-    `INSERT INTO invitations (id, email, token_hash, invited_by, created_at, expires_at, ${GIVES.join(', ')})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    `INSERT INTO invitations (id, email, token_hash, invited_by, link_by, created_at, expires_at, ${GIVES.join(', ')})
+     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [id, o.email, hashSecret(token), o.by, now, expiresAt, ...givesValues(next)],
   )
-  return { id, token, expiresAt, grants: next.grants, isAdmin: next.adminBy !== null }
+  return { id, token, expiresAt, grants: next.grants, isAdmin: next.adminBy.length > 0 }
+}
+
+// A new link: the one before opens nothing from now on. Every time a link is handed to someone it is a new one, so `to` is
+// the only one who has it (besides the person it is for).
+const newLink = (
+  db: Db,
+  id: unknown,
+  o: { token: string; expiresAt: Date; to: string; heldBy: string; resentAt?: Date },
+) =>
+  db.query(
+    `UPDATE invitations SET token_hash = $2, expires_at = $3, link_by = $4, invited_by = $5, resent_at = $6 WHERE id = $1`,
+    [id, hashSecret(o.token), o.expiresAt, o.to, o.heldBy, o.resentAt ?? null],
+  )
+
+// The last thing before the commit that hands someone new links: they may still have them. Whoever takes something from them
+// at that instant is waited for, or waits for this and then finds the link and ends it. Every email's turn is held already;
+// then the brains and the account, in the order of everyone.
+export async function handedTo(db: Db, ids: string[]): Promise<void> {
+  const now = await db.query<Row>('SELECT * FROM invitations WHERE id = ANY($1) ORDER BY id', [ids])
+  await db.query('SELECT id FROM brains WHERE id = ANY($1) ORDER BY id FOR SHARE', [
+    now.flatMap((r) => standsOn(r).brains),
+  ])
+  await db.query('SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR SHARE', [
+    now.map((r) => r.link_by),
+  ])
+  for (const r of now) {
+    const { valid, linked } = await standing(db, r)
+    if (!valid || !linked)
+      throw new AppError(
+        403,
+        'forbidden',
+        'You may no longer invite people to this.',
+        'Your role changed a moment ago. Ask an administrator to invite them.',
+      )
+  }
 }
 
 // Sends the mail of an invitation already stored. Never throws: the invitation stands, and its link can be given by hand.
@@ -224,15 +258,15 @@ const takenOver = (
     if (now.token_hash !== t.expectHash) {
       // Another request of this same service took it over first (fourth pass): it is ours now, so ours merge in as
       // the own path does, its link kept. Not a lost race: no refusal; the person is pointed at the newest link.
-      if (now.invited_by !== ctx.who.accountId) return { done: false, letters: [] }
+      if (now.invited_by !== ctx.who.accountId || now.link_by !== ctx.who.accountId)
+        return { done: false, letters: [] }
       await saveGives(db, t.id, next)
       return { done: 'merged', letters: [] }
     }
     await saveGives(db, t.id, next)
-    await db.query(
-      `UPDATE invitations SET token_hash = $2, expires_at = $3, invited_by = $4, resent_at = NULL WHERE id = $1`,
-      [t.id, hashSecret(t.token), t.expiresAt, ctx.who.accountId],
-    )
+    const me = ctx.who.accountId
+    await newLink(db, t.id, { token: t.token, expiresAt: t.expiresAt, to: me, heldBy: me })
+    await handedTo(db, [t.id])
     await ok({ ...ctx, db }, 'invitation.taken_over', brainId, t.email, `from ${t.previousBy}`)
     const before = await db.one<{ kind: string }>('SELECT kind FROM accounts WHERE id = $1', [t.previousBy])
     if (before?.kind !== 'person') return { done: 'taken', letters: [] }
@@ -429,6 +463,10 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
       out.push({ email, stored, mail })
       await ok({ ...ctx, db }, 'invitation.create', null, email, await describe(db, grants, isAdmin))
     }
+    await handedTo(
+      db,
+      out.map((x) => x.stored.id),
+    )
     return out
   })
   // Mail goes after the commit: a slow mail server never holds the invitation back.
@@ -469,6 +507,8 @@ export type InvitationListed = {
   brains: Array<{ slug: string; role: Role }>
   isAdmin: boolean
   invitedBy: string
+  // Whoever had its link may no longer have it: nobody can use it until it is sent again.
+  linkEnded: boolean
   createdAt: string
   expiresAt: string
 }
@@ -501,6 +541,7 @@ export async function listInvitations(
   const now = ctx.clock()
   const rows = await ctx.db.query(
     `SELECT i.id, i.email, i.is_admin, i.created_at, i.expires_at, a.name AS by_name, ${STATUS_SQL} AS status,
+            i.link_by IS NULL AND i.used_at IS NULL AND i.revoked_at IS NULL AS link_ended,
             COALESCE((SELECT jsonb_agg(jsonb_build_object('slug', b.slug, 'role', g.value->>'role') ORDER BY g.ordinality)
                         FROM jsonb_array_elements(i.grants) WITH ORDINALITY g
                         JOIN brains b ON b.id = g.value->>'brainId'), '[]'::jsonb) AS brains
@@ -527,6 +568,7 @@ export async function listInvitations(
       brains: r.brains as Array<{ slug: string; role: Role }>,
       isAdmin: Boolean(r.is_admin),
       invitedBy: String(r.by_name),
+      linkEnded: Boolean(r.link_ended),
       createdAt: (r.created_at as Date).toISOString(),
       expiresAt: (r.expires_at as Date).toISOString(),
     })),
@@ -566,6 +608,9 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
   const now = ctx.clock()
   const expiresAt = new Date(now.getTime() + INVITE_HOURS * 3_600_000)
   const r = await ctx.db.tx(async (db) => {
+    // The email's turn first, as everyone.
+    const peek = await db.one<{ email: string }>('SELECT email FROM invitations WHERE id = $1', [id])
+    if (peek) await db.query(INVITATION_LOCK, [peek.email])
     const r = await mine(ctx, db, id, true)
     if (r.used_at != null || r.revoked_at != null) {
       throw conflict(
@@ -598,19 +643,21 @@ export async function resendInvitation(ctx: Ctx, id: string): Promise<Invited> {
       )
     }
     await saveGives(db, id, stands)
-    await db.query('UPDATE invitations SET token_hash = $2, expires_at = $3, resent_at = $4 WHERE id = $1', [
-      id,
-      hashSecret(token),
+    await newLink(db, id, {
+      token,
       expiresAt,
-      now,
-    ])
+      to: ctx.who.accountId,
+      heldBy: String(r.invited_by),
+      resentAt: now,
+    })
+    await handedTo(db, [id])
     await ok({ ...ctx, db }, 'invitation.resend', null, String(r.email))
     const mail = await invitationMail(db, {
       email: String(r.email),
       token,
       by: ctx.who.name,
       grants: stands.grants,
-      isAdmin: stands.adminBy !== null,
+      isAdmin: stands.adminBy.length > 0,
     })
     return { email: String(r.email), mail }
   })
@@ -662,38 +709,105 @@ export async function lockSentInvitations(db: Db, account: unknown): Promise<voi
     account.trim(),
   ])
   if (!a) return
-  const rows = await db.query(`SELECT i.email FROM invitations i WHERE ${STANDS_ON} ORDER BY i.email`, [a.id])
+  const rows = await db.query(`SELECT i.email FROM invitations i WHERE ${PART_OF} ORDER BY i.email`, [a.id])
   for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
 }
 
-// The open invitations that stand on this account, whoever holds them now, are left with what still stands, or withdrawn
-// when that is nothing. What closes the door is the check when one is accepted; this keeps the list of open ones true, and
-// makes what fell stay fallen. A brain that waited for its first curator goes on waiting: refusing a place names nobody.
-// Answers how many that still worked changed. `c` is inside the caller's transaction, after the change.
+// The open invitations this account has a part in are left with what still stands, or withdrawn when that is nothing; and if
+// it had the link of one that stays and may no longer have it, that link ends here, in the same transaction, and whoever
+// gave what is in it is told to send it again. What closes the door is the check when one is accepted; this keeps the list
+// of open ones true, and makes what fell stay fallen. A brain that waited for its first curator goes on waiting: refusing a
+// place names nobody. Answers how many that still worked gave less or nothing. `c` is inside the caller's transaction,
+// after the change.
 export async function withdrawSent(c: Ctx, accountId: string): Promise<number> {
   const now = c.clock()
   const who = await c.db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [accountId])
   const rows = await c.db.query<Row>(
-    `SELECT i.* FROM invitations i WHERE ${STANDS_ON} ORDER BY i.id FOR UPDATE`,
+    `SELECT i.* FROM invitations i WHERE ${PART_OF} ORDER BY i.id FOR UPDATE`,
     [accountId],
   )
   let n = 0
   for (const r of rows) {
     const stands = await standing(c.db, r)
-    if (stands.valid && !stands.fell.length) continue
-    if (stands.valid) await saveGives(c.db, r.id, stands)
-    else await c.db.query('UPDATE invitations SET revoked_at = $2 WHERE id = $1', [r.id, now])
-    const { words } = await inWords(c.db, stands.fell)
-    await ok(
-      c,
-      stands.valid ? 'invitation.trim' : 'invitation.revoke',
-      null,
-      String(r.email),
-      `${who?.name} can no longer give ${words || 'it'}`,
-    )
-    if ((r.expires_at as Date).getTime() > now.getTime()) n += 1
+    if (!stands.valid) await c.db.query('UPDATE invitations SET revoked_at = $2 WHERE id = $1', [r.id, now])
+    else if (stands.changed) await saveGives(c.db, r.id, stands)
+    if (!stands.valid || stands.fell.length) {
+      const { words } = await inWords(c.db, stands.fell)
+      await ok(
+        c,
+        stands.valid ? 'invitation.trim' : 'invitation.revoke',
+        null,
+        String(r.email),
+        `${who?.name} can no longer give ${words || 'it'}`,
+      )
+      if ((r.expires_at as Date).getTime() > now.getTime()) n += 1
+    }
+    if (stands.valid && !stands.linked) await endLink(c, r, stands)
   }
   return n
+}
+
+// Deleting a brain takes from its service what let it have a link too. Before the brain: the turns of the emails invited to
+// it. The answer, once it is deleted, ends those links.
+export async function lockInvitedTo(db: Db, brainId: string): Promise<(c: Ctx) => Promise<void>> {
+  const rows = await db.query(
+    `SELECT id, email FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL
+        AND grants @> jsonb_build_array(jsonb_build_object('brainId', $1::text)) ORDER BY email`,
+    [brainId],
+  )
+  for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
+  return async (c) => {
+    const open = await c.db.query<Row>(
+      'SELECT * FROM invitations WHERE id = ANY($1) AND used_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE',
+      [rows.map((r) => r.id)],
+    )
+    for (const r of open) {
+      const stands = await standing(c.db, r)
+      if (stands.valid && !stands.linked) await endLink(c, r, stands)
+    }
+  }
+}
+
+// The link stops opening anything, for whoever has it. If whoever had it held the invitation too, it passes to one of
+// those who gave what is in it.
+async function endLink(c: Ctx, r: Row, stands: Gives): Promise<void> {
+  if (r.link_by === null) return
+  const givers = giversOf(stands)
+  const held = r.invited_by === r.link_by ? (givers[0] ?? r.invited_by) : r.invited_by
+  const ended = hashSecret(newSecret())
+  await c.db.query(
+    'UPDATE invitations SET token_hash = $2, link_by = NULL, invited_by = $3, resent_at = NULL WHERE id = $1',
+    [r.id, ended, held],
+  )
+  // Out of time already, nothing stops working today.
+  if ((r.expires_at as Date).getTime() <= c.clock().getTime()) return
+  const by = await c.db.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [r.link_by])
+  const who = by?.name
+  await ok(c, 'invitation.link_ended', null, String(r.email), `${who} had its link and may no longer`)
+  const people = (sql: string, v: unknown[]) =>
+    c.db.query<{ id: string }>(
+      `SELECT id FROM accounts WHERE kind = 'person' AND status = 'active' AND ${sql}`,
+      v,
+    )
+  // A service reads no notices: for what it gave, the administration is told.
+  const told = await people('id = ANY($1)', [givers])
+  const to = told.length ? told : await people('is_admin', [])
+  const letters = await notify(
+    c.db,
+    c.clock,
+    to.map((a) => a.id),
+    {
+      kind: 'invitation.link_ended',
+      brainId: null,
+      subject: `The invitation of ${r.email} has to be sent again`,
+      text: `${who} had the link of the invitation of ${r.email} and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.`,
+    },
+  )
+  // Not if the change was undone after all.
+  await c.db.after(async (db) => {
+    if (await db.one('SELECT 1 FROM invitations WHERE token_hash = $1', [ended]))
+      await sendAll(db, c.clock, c.mail, letters)
+  })
 }
 
 const badInvitation = () =>
@@ -712,8 +826,8 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
     [hashSecret(token), clock()],
   )
   if (!r) throw badInvitation()
-  const { grants, adminBy, valid } = await standing(db, r)
-  if (!valid) throw badInvitation()
+  const { grants, adminBy, valid, linked } = await standing(db, r)
+  if (!valid || !linked) throw badInvitation()
   const names = await brainNames(db, grants)
   return {
     email: String(r.email),
@@ -722,7 +836,7 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
       const b = names.get(g.brainId)
       return b ? [{ slug: b.slug, name: b.name, role: g.role }] : []
     }),
-    isAdmin: adminBy !== null,
+    isAdmin: adminBy.length > 0,
     expiresAt: (r.expires_at as Date).toISOString(),
   }
 }
@@ -769,16 +883,16 @@ export async function acceptInvitation(
     )
     if (!r) throw badInvitation()
     const stands = await standing(tx, r)
-    if (!stands.valid) throw badInvitation()
+    if (!stands.valid || !stands.linked) throw badInvitation()
     const lost = await inWords(tx, stands.leftOut)
-    const isAdmin = stands.adminBy !== null
+    const isAdmin = stands.adminBy.length > 0
     const email = String(r.email)
     const id = await createAccount(tx, clock, {
       kind: 'person',
       name,
       email,
       isAdmin,
-      canCreateBrains: stands.createBy !== null,
+      canCreateBrains: stands.createBy.length > 0,
     })
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
     const { grants } = stands

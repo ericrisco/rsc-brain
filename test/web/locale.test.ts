@@ -19,6 +19,12 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
   assert.equal(T.proposals.byline(null, 'Search'), 'Search')
   assert.equal(localizeMessage('constructor'), 'constructor')
   assert.equal(
+    localizeMessage(
+      'Bad had the link of the invitation of m@example.com and may no longer have it, so that link stopped working. Send the invitation again from People, or ask an administrator to.',
+    ),
+    'Bad tenía el enlace de la invitación de m@example.com y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas o pide a un administrador que lo haga.',
+  )
+  assert.equal(
     T.home.welcome([
       { name: 'Sales', role: 'reader' },
       { name: 'Home', role: 'curator' },

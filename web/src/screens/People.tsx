@@ -109,7 +109,9 @@ function PersonRow({
 }) {
   const inv = row.invitation
   const seen = inv
-    ? (row.state === 'expired' ? P.since : P.until)(T.date(inv.expiresAt))
+    ? row.state !== 'expired' && inv.linkEnded
+      ? P.toSendAgain
+      : (row.state === 'expired' ? P.since : P.until)(T.date(inv.expiresAt))
     : (ago(row.lastSeenAt) ?? P.never)
   return (
     <tr data-row={row.id} data-state={row.state} aria-selected={picked ? 'true' : undefined} onClick={onOpen}>

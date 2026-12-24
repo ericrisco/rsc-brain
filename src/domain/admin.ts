@@ -29,7 +29,7 @@ import {
 } from './installation.ts'
 import { lockSentInvitations, withdrawSent } from './invitations.ts'
 import { type Minted, mintMainKey } from './keys.ts'
-import { allCuratorsOf, notify } from './notices.ts'
+import { allCuratorsOf, NOTICE_DAYS, notify } from './notices.ts'
 
 export const MAIN_KEYS_AT_ONCE = 2
 
@@ -294,7 +294,13 @@ export async function restoreAccount(ctx: Ctx, id: string) {
     )
     if (!a) throw notFound('account')
     if (a.status === 'removed') await endKeys(db, id, ctx.clock())
-    await db.query("UPDATE accounts SET status = 'active', removed_at = NULL WHERE id = $1", [id])
+    // The time they were away, for what they were told meanwhile (notices.ts). Away again before a month passed, it is one.
+    await db.query(
+      `UPDATE accounts SET status = 'active', removed_at = NULL,
+              away_from = CASE WHEN removed_at IS NULL OR away_until > $2 THEN away_from ELSE removed_at END,
+              away_until = CASE WHEN removed_at IS NULL THEN away_until ELSE $3 END WHERE id = $1`,
+      [id, new Date(ctx.clock().getTime() - NOTICE_DAYS * 86_400_000), ctx.clock()],
+    )
     await ok({ ...ctx, db }, 'account.restore', null, id)
     return a.status === 'removed' ? tellOfCurator(ctx, db, id, 'reactivated') : []
   })

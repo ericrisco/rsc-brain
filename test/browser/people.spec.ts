@@ -756,6 +756,30 @@ test.describe('inviting', () => {
   })
 })
 
+test('an invitation whose link ended says it has to be sent again, and sending it does it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { mail: false })
+  let ended = true
+  await page.route('**/v1/invitations?*', async (r) => {
+    const res = await r.fetch()
+    const body = await res.json()
+    for (const i of body.invitations) if (i.email === 'bo@example.test') i.linkEnded = ended
+    await r.fulfill({ response: res, json: body })
+  })
+  await page.goto('/people')
+  await expect(row(page, 'bo@example.test')).toContainText('To send again')
+  const side = await open(page, 'bo@example.test')
+  await expect(side).toContainText('Its link no longer works: whoever had it may no longer have it.')
+  await expect(side).not.toContainText('Its link works until')
+  ended = false
+  await side.getByRole('button', { name: 'Make a new link for bo@example.test' }).click()
+  await expect(side).toContainText('Its link works until')
+  await expect(row(page, 'bo@example.test')).not.toContainText('To send again')
+})
+
 test('a brain with no active curator is said, and one is named from there', async ({
   page,
   context,

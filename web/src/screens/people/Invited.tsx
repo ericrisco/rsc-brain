@@ -101,7 +101,9 @@ export function InvitedPanel({
         <p>
           {row.state === 'expired'
             ? P.inviteEnded(T.dateTime(inv.expiresAt))
-            : P.inviteWorks(T.dateTime(inv.expiresAt))}
+            : inv.linkEnded
+              ? P.linkGone
+              : P.inviteWorks(T.dateTime(inv.expiresAt))}
         </p>
         <p class="meta">{P.invitedLead(inv.invitedBy, ago(inv.createdAt) ?? '')}</p>
       </div>
