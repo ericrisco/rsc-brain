@@ -517,9 +517,12 @@ ranking.
   it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
   at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
   /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
+- Who becomes an administrator, stops being one, or is deactivated or reactivated as one, is told: to that person and to every
+  other active administrator, with who did it, on their home and by mail.
 - A change of the outgoing mail is told to every other active administrator: on their home, and by the mail server there was
-  before, if there was one. Whoever runs that server can read every link for a new password. Before an administrator is
-  demoted or deactivated, the web says whether they were the last to change it, and names the services that work with a key
+  before, if there was one. Whoever runs that server can read every link for a new password. Whoever was an administrator in
+  the last 30 days finds it too if they are one again, and whoever becomes one is told of the last change of the server in use.
+  Before an administrator is demoted or deactivated, the web says whether they were the last to change that server, and names the services that work with a key
   they made (`GET /v1/admin/accounts/{id}/to-check`). Nothing of it is changed or revoked by itself.
 - A link for a new password that an administrator makes for someone else ends in the same way with whoever made it: one who is
   demoted or deactivated leaves none that works.

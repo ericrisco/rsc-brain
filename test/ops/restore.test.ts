@@ -158,12 +158,15 @@ describe('restore on PostgreSQL', { skip: skipPg }, () => {
                '[{"right":"create"}]')`,
       [hashSecret(invite), a.id, source.now, new Date(source.now.getTime() + 7 * 86_400_000), service.id],
     )
-    // Someone who was away, and came back.
-    await source.db.query('UPDATE accounts SET away_from = $2, away_until = $3 WHERE id = $1', [
-      service.id,
-      new Date(source.now.getTime() - 3 * 86_400_000),
-      new Date(source.now.getTime() - 86_400_000),
-    ])
+    // Someone who was away, and came back, and was an administrator.
+    await source.db.query(
+      'UPDATE accounts SET away_from = $2, away_until = $3, admin_until = $3 WHERE id = $1',
+      [
+        service.id,
+        new Date(source.now.getTime() - 3 * 86_400_000),
+        new Date(source.now.getTime() - 86_400_000),
+      ],
+    )
     reset = await newReset(source.db, a.id, null, source.now)
     assert.equal((await lookInvite(source, invite)).status, 200)
     assert.equal((await lookReset(source, reset)).status, 200)
@@ -172,6 +175,10 @@ describe('restore on PostgreSQL', { skip: skipPg }, () => {
       "UPDATE installation SET mail = jsonb_set(mail, '{password}', to_jsonb($1::text)) WHERE id = 1",
       [seal(TEST_SECRET, MAIL_PW, 'mail.password')],
     )
+    await source.db.query('UPDATE installation SET mail_server_by = $1, mail_server_at = $2 WHERE id = 1', [
+      a.id,
+      source.now,
+    ])
     await source.db.query(
       `UPDATE meaning_settings SET enabled = true, provider = 'openai', model = 'text-embedding-3-small',
               openai_key = $1, openai_key_last4 = 'ef3e', destination = $2 WHERE id = 1`,

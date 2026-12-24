@@ -30,6 +30,33 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
     ),
     'Eric quitó el correo de salida el 2026-12-24 10:00 UTC: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración.',
   )
+  // What administrators are told of each other.
+  for (const [en, es] of [
+    ['Eric made you an administrator.', 'Eric te ha dado derechos de administrador.'],
+    ['Eric took your administrator rights away.', 'Eric te ha quitado los derechos de administrador.'],
+    [
+      'Eric deactivated your account, which has administrator rights.',
+      'Eric desactivó tu cuenta, que tiene derechos de administrador.',
+    ],
+    [
+      'Eric reactivated your account, which has administrator rights.',
+      'Eric reactivó tu cuenta, que tiene derechos de administrador.',
+    ],
+    ['Eric gave up being an administrator.', 'Eric ha dejado de ser administrador.'],
+    ['Eric made Ana an administrator.', 'Eric ha dado derechos de administrador a Ana.'],
+    ["Eric took Ana's administrator rights away.", 'Eric ha quitado los derechos de administrador a Ana.'],
+    ['Eric deactivated Ana, an administrator.', 'Eric desactivó a Ana, que es administrador.'],
+    ['Eric reactivated Ana, an administrator.', 'Eric reactivó a Ana, que es administrador.'],
+    [
+      'Eric joined as an administrator, invited by Ana, and curates one, two.',
+      'Eric ha entrado como administrador, por invitación de Ana, y cura one, two.',
+    ],
+    [
+      'Eric joined as an administrator, invited by Ana.',
+      'Eric ha entrado como administrador, por invitación de Ana.',
+    ],
+  ])
+    assert.equal(localizeMessage(String(en)), es)
   for (const [en, es] of [
     ['Send the invitation again from People.', 'Reenvía la invitación desde Personas.'],
     [

@@ -20,6 +20,8 @@ forward.
 - **Open invitations that had been sent again have to be sent once more** after this update: nothing recorded who had their link.
 - **A change of the outgoing mail is told to the other administrators**, on their home and by the mail server there was. Before
   an administrator goes, People says whether they were the last to change it, and which services work with a key they made.
+  Whoever was an administrator in the last 30 days, or becomes one later, is told too.
+- **Every change to who administers is told** to that person and to the other administrators, with who did it.
 - A new password no longer lets in someone who was signing in with the old one at that moment, and its page says that agents
   and connected apps go on working, and where to revoke them.
 - API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be

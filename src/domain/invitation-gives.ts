@@ -164,14 +164,14 @@ function stillOut(all: LeftOut[], g: Omit<Gives, 'leftOut'>): LeftOut[] {
   return [...new Map(all.filter((x) => !given.has(keyOf(x))).map((x) => [keyOf(x), x])).values()]
 }
 
-// Of what fell, what this account may know of: an administrator, all; anyone else, no brain they do not curate, so that
-// nobody learns from an invitation that one exists.
+// Of what fell, what this account may know of: an administrator, all; anyone else, only the brains they curate. Nobody
+// learns from an invitation that another exists, nor that it once gave the rights of the installation.
 export async function knownTo(db: Db, accountId: string, left: LeftOut[]): Promise<LeftOut[]> {
   const a = await db.one<Row>("SELECT is_admin FROM accounts WHERE id = $1 AND kind = 'person'", [accountId])
   if (a?.is_admin) return left
   const out: LeftOut[] = []
   for (const x of left)
-    if (!('brainId' in x) || atLeast(await memberRole(db, x.brainId, accountId), 'curator')) out.push(x)
+    if ('brainId' in x && atLeast(await memberRole(db, x.brainId, accountId), 'curator')) out.push(x)
   return out
 }
 

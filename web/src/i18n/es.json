@@ -7220,6 +7220,50 @@
           "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Pide a un administrador que reenvíe la invitación."
         },
         {
+          "from": "⟦a0⟧ made you an administrator.",
+          "to": "⟦a0⟧ te ha dado derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ took your administrator rights away.",
+          "to": "⟦a0⟧ te ha quitado los derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ deactivated your account, which has administrator rights.",
+          "to": "⟦a0⟧ desactivó tu cuenta, que tiene derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ reactivated your account, which has administrator rights.",
+          "to": "⟦a0⟧ reactivó tu cuenta, que tiene derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ gave up being an administrator.",
+          "to": "⟦a0⟧ ha dejado de ser administrador."
+        },
+        {
+          "from": "⟦a0⟧ made ⟦a1⟧ an administrator.",
+          "to": "⟦a0⟧ ha dado derechos de administrador a ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ took ⟦a1⟧'s administrator rights away.",
+          "to": "⟦a0⟧ ha quitado los derechos de administrador a ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ deactivated ⟦a1⟧, an administrator.",
+          "to": "⟦a0⟧ desactivó a ⟦a1⟧, que es administrador."
+        },
+        {
+          "from": "⟦a0⟧ reactivated ⟦a1⟧, an administrator.",
+          "to": "⟦a0⟧ reactivó a ⟦a1⟧, que es administrador."
+        },
+        {
+          "from": "⟦a0⟧ joined as an administrator, invited by ⟦a1⟧, and curates ⟦a2⟧.",
+          "to": "⟦a0⟧ ha entrado como administrador, por invitación de ⟦a1⟧, y cura ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ joined as an administrator, invited by ⟦a1⟧.",
+          "to": "⟦a0⟧ ha entrado como administrador, por invitación de ⟦a1⟧."
+        },
+        {
           "from": "⟦a0⟧ changed the outgoing mail on ⟦a1⟧: it now goes through ⟦a2⟧. Whoever runs that server can read every link for a new password. If you did not expect it, look at the mail settings of the administration.",
           "to": "⟦a0⟧ cambió el correo de salida el ⟦a1⟧: ahora pasa por ⟦a2⟧. Quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva. Si no lo esperabas, mira los ajustes del correo en Administración."
         },

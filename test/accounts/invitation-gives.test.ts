@@ -816,7 +816,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     assert.deepEqual(await see(), [[], 0])
     boss.web = await w.web(boss.id)
   })
-  it('an invitation that passes to a curator does not tell them of a brain they do not curate', async () => {
+  it('an invitation that passes to a curator tells them neither of a brain they do not curate nor of rights', async () => {
     const [vera, bad, max, owner] = [
       await t.person('Vera'),
       await t.person('Bad', { isAdmin: true }),
@@ -832,6 +832,7 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
       ((await w.db.one('SELECT left_out FROM invitations WHERE id = $1', [id]))?.left_out as unknown[]) ?? []
     await t.invite(max, email, {
       isAdmin: true,
+      canCreateBrains: true,
       brains: [
         { slug: also, role: 'reader' },
         { slug: hidden, role: 'reader' },
@@ -840,14 +841,15 @@ describe('what an invitation still gives', { skip: skipPg }, () => {
     await t.invite(bad, email, {})
     await rights(max, { isAdmin: false })
     // Held by an administrator, all that fell is there, for whoever joins.
-    assert.equal((await out13()).length, 3)
+    assert.equal((await out13()).length, 4)
     await rights(bad, { isAdmin: false })
-    assert.deepEqual(await out13(), [{ brainId: await t.brainId(also), role: 'reader' }, { right: 'admin' }])
+    assert.deepEqual(await out13(), [{ brainId: await t.brainId(also), role: 'reader' }])
     const token = await resend(vera, id)
     const r = await t.accept(token)
     assert.equal(r.status, 201, r.text)
     assert.doesNotMatch(r.text, new RegExp(hidden))
-    assert.deepEqual((r.body.notGiven as { brains: string[] }).brains, [also])
+    const { ask: _, ...lost } = r.body.notGiven as Json
+    assert.deepEqual(lost, { brains: [also], isAdmin: false, canCreateBrains: false })
     const line = await w.db.one(
       "SELECT detail FROM audit WHERE action = 'invitation.accept' AND target = $1",
       [email],

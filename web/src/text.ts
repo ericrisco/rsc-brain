@@ -35,7 +35,9 @@ function patternsFor(path: string): { from: string; to: string; regex: RegExp }[
       .join('')
     return { ...entry, regex: new RegExp(`^${source}$`, 'u') }
   })
-  compiled.sort((a, b) => b.from.length - a.from.length)
+  // The one with most words of its own first: a name can stand where another sentence says "you".
+  const own = (from: string) => from.replace(/⟦a\d+(?:_\d+)?⟧/g, '').length
+  compiled.sort((a, b) => own(b.from) - own(a.from) || b.from.length - a.from.length)
   compiledPatterns.set(path, compiled)
   return compiled
 }

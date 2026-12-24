@@ -11,6 +11,7 @@ import { newId } from '../core/ids.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
+import { adminTurn, tellAdmins, tellLateOfMail } from './admin-notices.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
@@ -874,11 +875,14 @@ export async function acceptInvitation(
   const now = clock()
   const out = await db.tx(async (tx) => {
     // The email's turn first, as everything that makes or changes its invitation takes it (a service
-    // inviting the same email at once then sees the account this makes); then the invitation, read again.
-    const peek = await tx.one<{ email: string }>('SELECT email FROM invitations WHERE token_hash = $1', [
-      hashSecret(input.token as string),
-    ])
+    // inviting the same email at once then sees the account this makes); then the invitation, read again. Before it, the
+    // turn of the administrators, for one more.
+    const peek = await tx.one<{ email: string; is_admin: boolean }>(
+      'SELECT email, is_admin FROM invitations WHERE token_hash = $1',
+      [hashSecret(input.token as string)],
+    )
     if (!peek) throw badInvitation()
+    if (peek.is_admin) await adminTurn(tx)
     await tx.query(INVITATION_LOCK, [peek.email])
     // Then what it stands on, held until this is saved: the brains (whoever changes who curates one takes it) and the
     // accounts of who gives it. In the order of whoever takes something from them: brains, accounts, invitation. The
@@ -938,6 +942,23 @@ export async function acceptInvitation(
     }
     // A curator who comes in this way is told to those who were there, as one named by hand.
     const letters: Letter[] = []
+    // An administrator who comes in is told to the others, not to whoever gave it, in one notice with what they curate.
+    let told: string[] = []
+    if (isAdmin) {
+      const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [
+        stands.adminBy[0],
+      ])
+      const curates = grants.flatMap((g) => (g.role === 'curator' ? (alive.get(g.brainId)?.slug ?? []) : []))
+      const joined = `${name} joined as an administrator, invited by ${by?.name ?? 'rsc-brain'}`
+      const out = await tellAdmins(tx, clock, {
+        by: stands.adminBy,
+        about: id,
+        others: curates.length ? `${joined}, and curates ${curates.join(', ')}.` : `${joined}.`,
+      })
+      letters.push(...out.letters)
+      told = out.told
+      await tellLateOfMail(tx, clock, id)
+    }
     for (const g of grants) {
       const b = alive.get(g.brainId)
       if (!b || g.role !== 'curator') continue
@@ -948,6 +969,7 @@ export async function acceptInvitation(
           before: [],
           by: id,
           everyone: true,
+          except: told,
           subject: `The curators of "${b.slug}" changed`,
           text: `${name} joined "${b.slug}" as curator, invited by ${by?.name ?? 'rsc-brain'}.`,
         })),

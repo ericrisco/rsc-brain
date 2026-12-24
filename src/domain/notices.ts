@@ -11,9 +11,18 @@ import { installation } from './installation.ts'
 export const EXPIRY_NOTICE_DAYS = 7
 // How long a notice is shown. Older ones stay in the database, neither shown nor counted: nobody comes back to a pile.
 export const NOTICE_DAYS = 30
-// Of these, whoever was deactivated when they came has the days from their return: who curates, joined or was added. And of
-// what they had not read when they left, whatever came in their last days here.
-const KEPT_WHILE_AWAY = ['curators.changed', 'admin.joined', 'service.added']
+// Of these, whoever was deactivated when they came has the days from their return: who curates or administers, who joined
+// or was added, and the mail. And of what they had not read when they left, whatever came in their last days here.
+const KEPT_WHILE_AWAY = [
+  'curators.changed',
+  'admin.joined',
+  'service.added',
+  'admins.changed',
+  'mail.changed',
+]
+// Which of its notices a person ($1) is shown, whatever they were told: the mail, only while they are an administrator.
+const SHOWN = `(n.kind <> 'mail.changed' OR EXISTS (
+              SELECT 1 FROM accounts me WHERE me.id = $1 AND me.is_admin AND me.kind = 'person'))`
 
 // Stores the notice, in the transaction of what it tells of, and writes its mails: whoever calls sends them (sendAll)
 // once that is saved.
@@ -90,13 +99,15 @@ export async function tellCurators(
     before: string[]
     by: string
     everyone: boolean
+    // Told of it already, with something else.
+    except?: string[]
     subject: string
     text: string
     kind?: string
   },
 ): Promise<Letter[]> {
   const ids = new Set([...o.before, ...(await allCuratorsOf(db, o.brainId))])
-  ids.delete(o.by)
+  for (const id of [o.by, ...(o.except ?? [])]) ids.delete(id)
   const away = await db.query("SELECT id FROM accounts WHERE id = ANY($1) AND status <> 'active'", [[...ids]])
   return notify(db, clock, o.everyone ? [...ids] : away.map((r) => String(r.id)), {
     kind: o.kind ?? 'curators.changed',
@@ -130,6 +141,7 @@ export async function myNotices(ctx: Ctx) {
                    -- Two absences joined are one, so what came between them, here, counts as before.
                    OR (n.read_at IS NULL AND n.at > me.away_from - make_interval(hours => $4)
                        AND (n.at <= me.away_from OR n.kind <> 'service.invited')))))
+        AND ${SHOWN}
         -- Whom a service brought is named by email: for who curates that brain now, not for who did.
         AND (n.kind <> 'service.invited' OR EXISTS (
               SELECT 1 FROM memberships m
@@ -178,8 +190,9 @@ export async function markNoticesRead(ctx: Ctx, ids?: unknown): Promise<number> 
       'Send the ids of GET /v1/me/notices, or none for all.',
     )
   const r = await ctx.db.query(
-    `UPDATE notices SET read_at = $2
-      WHERE account_id = $1 AND read_at IS NULL AND ($3::bigint[] IS NULL OR id = ANY($3)) RETURNING id`,
+    // What they are not shown stays unread: they may be one day.
+    `UPDATE notices n SET read_at = $2
+      WHERE ${SHOWN} AND account_id = $1 AND read_at IS NULL AND ($3::bigint[] IS NULL OR id = ANY($3)) RETURNING id`,
     [ctx.who.accountId, ctx.clock(), ids ?? null],
   )
   return r.length

@@ -25,3 +25,17 @@ UPDATE invitations SET
 -- The last time someone was deactivated, from when to when: what they were told meanwhile is shown from their return.
 ALTER TABLE accounts ADD COLUMN away_from timestamptz;
 ALTER TABLE accounts ADD COLUMN away_until timestamptz;
+
+-- Until when someone who is no longer an administrator was one: they are told of the mail for some days more.
+ALTER TABLE accounts ADD COLUMN admin_until timestamptz;
+
+-- Who made the mail go through the server it goes through, and when. Until now only the audit says it: the first of the last
+-- lines that name the same server.
+ALTER TABLE installation ADD COLUMN mail_server_by text;
+ALTER TABLE installation ADD COLUMN mail_server_at timestamptz;
+UPDATE installation SET (mail_server_by, mail_server_at) = (
+  SELECT actor_id, at FROM (
+    SELECT id, actor_id, at, split_part(detail, ' from ', 1) AS server,
+           lag(split_part(detail, ' from ', 1)) OVER (ORDER BY id) AS before
+      FROM audit WHERE action = 'settings.mail' AND outcome = 'ok') m
+   WHERE server IS DISTINCT FROM before ORDER BY id DESC LIMIT 1);
