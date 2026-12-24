@@ -1763,6 +1763,60 @@ const HAND: Record<string, Op> = {
       ),
     }),
   },
+  'GET /v1/brains/{slug}/pulse': {
+    summary:
+      'What the Activity page draws: who did what, and where, by quarters of an hour, in the last 24 hours. Sums, not events (follow those at /events). Only a curator gets what others searched and read.',
+    query: {
+      since: 'Where it starts, an instant such as 2026-10-29T10:00:00Z (default: 24 hours before the end).',
+      until: 'Where it ends (default: the end of the running quarter of an hour). 25 hours at most.',
+    },
+    reply: obj({
+      now: DATE,
+      since: s('Its start, on a quarter of an hour.', { format: 'date-time' }),
+      until: s('Its end, on a quarter of an hour.', { format: 'date-time' }),
+      own: b('The searches and reads are only your own: you are not a curator.'),
+      lastAt: nul(
+        s('The last of these things, however long ago; null when there never was one.', {
+          format: 'date-time',
+        }),
+      ),
+      recent: obj({
+        minutes: n('In the last this many minutes:'),
+        reads: n('Reads.'),
+        searches: n('Searches.'),
+        writes: n('Writes in the journal.'),
+        wiki: n('Changes to the wiki.'),
+      }),
+      who: list(
+        obj({
+          kind: s('who, or rest: the least busy, together.', { enum: ['who', 'rest'] }),
+          id: nul(s('Account id.')),
+          name: nul(s('Its name.')),
+          client: nul(s('The agent, app or key it used; "web" for this web.')),
+          service: b('A service account.'),
+          lastAt: s('The last thing in this stretch.', { format: 'date-time' }),
+          keys: n('How many are together here.'),
+        }),
+        'Who did it, the busiest first (at most 40, and the rest).',
+      ),
+      where: list(
+        obj({
+          kind: s(
+            'area: an area of the wiki. journal. several: several areas at once (a search, a copy, a wide change). gone: pages no longer there. rest: the least busy areas, together.',
+            { enum: ['area', 'journal', 'several', 'gone', 'rest'] },
+          ),
+          area: nul(s('The first part of the address.')),
+          title: nul(s('The title of the page at that address.')),
+          areas: n('How many areas it is.'),
+        }),
+        'Where, the busiest first (at most 40 areas, and the rest).',
+      ),
+      cells: list(
+        list({ type: ['integer', 'string'] }),
+        'One each: the quarter from "since", the position in "who", the position in "where", the kind (reads, searches, writes or wiki), how many times, and how many pages were read.',
+      ),
+    }),
+  },
   'POST /v1/invitations': {
     summary:
       'Invite people by email (the rsc-brain web only): the administration anywhere; a curator, when allowed, to brains they curate.',
