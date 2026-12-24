@@ -25,10 +25,32 @@ import type { Brain, Ctx } from '../context.ts'
 // Tests make it shorter.
 export const TURN = { waitMs: 15_000 }
 
+const limit = (db: Db, ms: number) => db.query("SELECT set_config('lock_timeout', $1, true)", [String(ms)])
+const take = (db: Db, brainId: string) =>
+  db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brainId}`])
+
 export async function wikiTurn(db: Db, brainId: string): Promise<void> {
   // For the rest of the transaction: with the turn, no other lock is waited for longer either.
-  await db.query("SELECT set_config('lock_timeout', $1, true)", [String(TURN.waitMs)])
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`wiki:${brainId}`])
+  await limit(db, TURN.waitMs)
+  await take(db, brainId)
+}
+
+// For whoever waits for others before the turn too, and may have somebody waiting behind (deleting a brain): TURN.waitMs is
+// for all its waits together, each asked with what the ones before left. What it does between them is not counted. From
+// then on no other lock is waited for longer than what is left.
+export type Wait = <T>(lock: () => Promise<T>) => Promise<T>
+export async function oneLimit(db: Db): Promise<{ wait: Wait; turn: (brainId: string) => Promise<unknown> }> {
+  let left = TURN.waitMs
+  await limit(db, left)
+  const wait: Wait = async (lock) => {
+    const from = performance.now()
+    const out = await lock()
+    // Never 0, which is no limit at all.
+    left = Math.max(1, Math.floor(left - (performance.now() - from)))
+    await limit(db, left)
+    return out
+  }
+  return { wait, turn: (brainId) => wait(() => take(db, brainId)) }
 }
 
 // Whether the caller may do it, and what they do it on: asked first with no lock, so a refusal takes no turn and an

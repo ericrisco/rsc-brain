@@ -344,7 +344,14 @@ describe('a change that was saved is answered as saved, with no connection left'
     await byWeb('PUT', '/v1/admin/meaning', { provider: 'ollama', accept: true })
     await byWeb('DELETE', '/v1/admin/meaning')
     await byWeb('DELETE', '/v1/admin/meaning/providers/ollama')
+    const lines = async () => Number((await w.db.one('SELECT count(*)::int AS n FROM mail_log'))?.n)
+    const had = await lines()
     await byWeb('DELETE', '/v1/admin/mail')
+    // The other administrators are told by mail after the answer: done before the next change is watched.
+    for (let i = 0; (await lines()) === had; i++) {
+      assert.ok(i < 200, 'the mail of the change was sent')
+      await new Promise((r) => setTimeout(r, 25))
+    }
     await w.setUpMail()
   })
 

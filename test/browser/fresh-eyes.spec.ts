@@ -76,7 +76,7 @@ test.describe('phone', () => {
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    for (const path of ['/admin/people', '/people']) {
+    for (const path of ['/admin/services', '/people']) {
       await page.goto(path)
       await page.getByRole('button', { name: 'Menu' }).click()
       const menu = page.getByRole('dialog')
@@ -139,17 +139,15 @@ test('states are told apart: waiting, done, wants a look, off (6)', async ({ pag
   // A closed one is the ordinary case, its summary under it; «without summary» is told, not warned about.
   expect(kinds.Closed).toBeUndefined()
   if ('Closed without summary' in kinds) expect(kinds['Closed without summary']).toBe('')
-  await page.goto('/admin/invitations')
-  await page.getByLabel('Show').selectOption('all')
-  await expect(page.locator('[data-invitation]').first()).toBeVisible()
+  await page.goto('/people')
+  await expect(page.locator('.cell-state .tag').first()).toBeVisible()
   const invites = await page
-    .locator('[data-invitation] .list-title .tag')
+    .locator('.cell-state .tag')
     .evaluateAll((els) =>
       Object.fromEntries(els.map((e) => [e.textContent, e.className.replace('tag', '').trim()])),
     )
-  if ('pending' in invites) expect(invites.pending).toBe('live')
-  if ('expired' in invites) expect(invites.expired).toBe('bad')
-  if ('accepted' in invites) expect(invites.accepted).toBe('ok')
+  expect(invites.Invited).toBe('live')
+  expect(invites['Link expired']).toBe('bad')
   // The look of each differs: no two of waiting, done, fault and off share a fill and an edge.
   const looks = await page.evaluate(() => {
     const make = (c: string) => {
@@ -261,8 +259,8 @@ test.describe('dark', () => {
         (m) => (m ? localStorage.setItem('rscb.theme', m) : localStorage.removeItem('rscb.theme')),
         mode,
       )
-      await page.goto('/admin/invitations')
-      await expect(page.getByRole('heading', { name: 'Invitations' })).toBeVisible()
+      await page.goto('/people?invite=1')
+      await expect(page.getByRole('form', { name: 'Invite people' })).toBeVisible()
       const boxes = page.locator('input[type="checkbox"], input[type="radio"]')
       await expect(boxes.first()).toBeVisible()
       const looks = await boxes.evaluateAll((els) =>

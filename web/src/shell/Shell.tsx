@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { isCanvasRoute } from '../lib/nav.ts'
+import { managesPeople } from '../lib/people.ts'
 import { arrived } from '../lib/place.ts'
 import { rail } from '../lib/rail.ts'
 import { tabsMore, tabsStart } from '../lib/tabs.ts'
@@ -126,6 +127,8 @@ export function Shell({
     if (main) mo.observe(main, { childList: true, subtree: true })
     return () => mo.disconnect()
   }, [path])
+  // Who may open People: the same question the rail asks.
+  const people = managesPeople(me, brainsResource().data.value?.brains)
   return (
     <div class="frame" data-rail={rail.value} data-mode={canvas ? 'canvas' : undefined}>
       <a class="skip" href="#main">
@@ -153,8 +156,8 @@ export function Shell({
         <VersionLink me={me} />
       </Dialog>
       {/* Keyed: the brain's menu appearing above them must not remount an open dialog. */}
-      <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={me.account.canInvite} />
-      <HelpDialog key="help" signedIn inBrain={Boolean(brain)} canInvite={me.account.canInvite} />
+      <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={people} />
+      <HelpDialog key="help" signedIn inBrain={Boolean(brain)} canInvite={people} />
       <SearchDialog key="search" brain={brain ? { slug: brain.slug, name: brain.name } : null} />
       <CreateBrainDialog key="create" />
     </div>

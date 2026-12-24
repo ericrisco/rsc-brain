@@ -35,7 +35,9 @@ function patternsFor(path: string): { from: string; to: string; regex: RegExp }[
       .join('')
     return { ...entry, regex: new RegExp(`^${source}$`, 'u') }
   })
-  compiled.sort((a, b) => b.from.length - a.from.length)
+  // The one with most words of its own first: a name can stand where another sentence says "you".
+  const own = (from: string) => from.replace(/⟦a\d+(?:_\d+)?⟧/g, '').length
+  compiled.sort((a, b) => own(b.from) - own(a.from) || b.from.length - a.from.length)
   compiledPatterns.set(path, compiled)
   return compiled
 }
@@ -432,6 +434,8 @@ const english = {
     confirming: 'Saving…',
     doneTitle: 'Your password is changed',
     doneLead: 'Sign in with the new password.',
+    doneKeys:
+      'Your agents go on working: the tokens and the connected apps of your account did not stop. If somebody else may have had your password, revoke them in your profile once you are in, under Tokens and Connected apps.',
     goSignIn: 'Sign in',
     noMail: "This installation can't send email. Ask your administrator for a reset link.",
     noMailHow: 'An administrator makes a link that works once, for 1 hour, and gives it to you.',
@@ -440,6 +444,13 @@ const english = {
   },
 
   home: {
+    // An invitation whose sender could no longer give all it offered.
+    notGiven: (what: string) =>
+      `Your invitation could not give you everything it offered: ${what}. Whoever sent it may no longer give it.`,
+    notGivenAsk: (names: string) => `Ask ${names}.`,
+    notGivenAskAny: 'Ask an administrator.',
+    givesAdmin: 'administrator rights',
+    givesCreate: 'creating brains',
     title: 'Your brains',
     emptyTitle: 'You are not in any brain yet',
     emptyLead: 'A curator of a brain, or an administrator, can add you to one.',
@@ -880,92 +891,256 @@ const english = {
     arrows: 'The arrow keys read it point by point.',
   },
 
+  // The people manager (spec rsc-brain-people-manager).
   people: {
     title: 'People',
-    nav: 'People',
-    lead: 'Invite the people who work with you. Each invitation is a link that works once, for 72 hours.',
-    cannot: 'Only the administration invites new people to this installation.',
-    cannotHow: 'Ask the administration, or add someone who already has an account to your brain.',
-    formTitle: 'Invite people',
-    emails: 'Emails',
-    emailsHint: 'One or more, separated by commas or new lines.',
-    brains: 'Brains they join',
-    brainsHint: 'Tick the brains they join, each with a role, or none: you can add them to brains later.',
-    brainsCurator: 'Choose at least one brain you curate.',
-    roleIn: (name: string) => `Role in ${name}`,
+    count: (n: number) => plural(n, 'person', 'people'),
+    services: (n: number) => plural(n, 'service account'),
+    waiting: (n: number) => `${plural(n, 'invitation')} waiting`,
+    leadCurator: 'Everyone in the brains you curate.',
+    // Three guards: whoever gets here without managing anyone, and an administrator who stepped down.
+    cannot: 'People are managed by the administration, and by the curators of each brain in theirs.',
+    cannotHow: 'Who is in a brain of yours is in its Members section. To change it, ask one of its curators.',
+    // Finding someone.
+    find: 'Find by name or email',
+    filterState: 'Status',
+    filterBrain: 'In the brain',
+    filterRole: 'Role',
+    anyBrain: 'Every brain',
+    anyRole: 'Any role',
+    roleAdmin: 'Administrator',
+    roleService: 'Service account',
+    states: { all: 'Everyone', active: 'Active', invited: 'Invited', removed: 'Deactivated' } as Record<
+      string,
+      string
+    >,
+    // The same, of one person.
+    mark: (state: string) =>
+      state === 'invited'
+        ? 'Invited'
+        : state === 'expired'
+          ? 'Link expired'
+          : state === 'removed'
+            ? 'Deactivated'
+            : 'Active',
+    showMore: (n: number) => `Show ${fmt(n)} more`,
+    shownOf: (n: number, all: number) => `${fmt(n)} of ${fmt(all)}`,
+    // The table.
+    tableLabel: 'People',
+    colPerson: 'Person',
+    colBrains: 'Brains',
+    colRights: 'Rights',
+    colSeen: 'Last seen',
+    colSession: 'Last session',
+    colState: 'Status',
+    sortName: 'Sort by name',
+    sortSeen: 'Sort by the last time, most recent first',
+    never: 'Never',
+    noBrain: 'No brain yet',
+    moreBrains: (n: number) => `+${n}`,
+    moreBrainsSay: (n: number) => `and ${plural(n, 'more brain')}`,
+    you: 'you',
+    service: 'service account',
+    rightAdmin: 'Administrator',
+    rightCreates: 'Creates brains',
+    rightNone: 'No rights in the installation',
+    until: (when: string) => `until ${when}`,
+    since: (when: string) => `since ${when}`,
+    // A brain in use that nobody active curates.
+    orphan: (brain: string) => `${brain} has no active curator: nobody decides what waits for one.`,
+    orphanGo: 'Name one',
+    // Alone.
+    aloneTitle: 'You are the only one here',
+    aloneLead: 'Bring the first person who works with you: they and their agents share what the brains know.',
+    // One person.
+    seenAt: (when: string) => `Last seen ${when}`,
+    sessionAt: (when: string) => `Last session in your brains ${when}`,
+    neverSeen: 'Never signed in',
+    neverSession: 'No session in your brains yet',
+    lastUsed: (when: string) => `Last used ${when}`,
+    neverUsed: 'Never used',
+    copyEmail: 'Copy email',
+    reaches: 'What they reach',
+    reachesNote:
+      'Their agents reach the same brains and never do more than this role allows; a read-only key only reads.',
+    reachesService: 'What it reaches',
+    reachesServiceNote: 'Its keys reach these brains with the role they have here.',
+    reachesNothing: 'No brain yet: add them to one so they and their agents can read it.',
+    reachesNothingGone: 'In no brain.',
+    goneNote: 'Deactivated: none of these can be opened until they are reactivated.',
     roles: { reader: 'reader', contributor: 'contributor', curator: 'curator' } as Record<string, string>,
-    noBrains: 'There are no brains yet: invite people now and add them to brains later.',
-    rights: 'Rights in this installation',
-    isAdmin: 'Also an administrator',
-    canCreate: 'Can create brains',
-    noMail: 'This installation cannot send email: you get a link to send them yourself.',
-    // F37: an installation on this machine only.
-    localOnlyTitle: 'This installation runs on this machine only',
-    localOnly:
-      'Its address is localhost, so invitation links point to localhost and open for nobody else. A local install is for you alone; a team needs rsc-brain on a server with a domain (install --domain). Your brains move there with an export and an import.',
-    localOnlyHow: 'How to move to a server',
-    send: 'Send invitations',
-    create: (n: number) => (n > 1 ? 'Create invitation links' : 'Create invitation link'),
+    // On a chip with little room, where the whole word does not fit.
+    rolesShort: { contributor: 'contrib.' } as Record<string, string>,
+    roleNames: { reader: 'Reader', contributor: 'Contributor', curator: 'Curator' } as Record<string, string>,
+    roleIn: (name: string) => `Role in ${name}`,
+    roleOfIn: (name: string, brain: string) => `Role of ${name} in ${brain}`,
+    why: {
+      onlyCurator: 'The only curator: name another one first.',
+      service: 'A service account is never a curator.',
+    },
+    nowRoleIn: (name: string, role: string, brain: string) => `${name} is now ${role} in ${brain}.`,
+    // Saved, or changed by someone else, and what is on screen is from before.
+    notRead: 'The list could not be read again, so what you see may be old.',
+    undo: 'Undo',
+    undone: (name: string, role: string, brain: string) => `${name} is ${role} in ${brain} again.`,
+    // Leaving a brain, or only reading it, takes this from their agents for good (migration 0029).
+    undoneTrust: 'An agent that could write to its wiki directly needs that permission again.',
+    // An administrator who adds themselves to a brain, or gives themselves more in it.
+    curatorsTold: 'Its curators will be told, and it is recorded.',
+    raiseSelfTitle: (role: string, brain: string) => `Make yourself ${role} of ${brain}?`,
+    raiseSelfGo: (role: string) => `Make me ${role}`,
+    // Whoever stops curating takes the invitations they sent with them.
+    invitesLess: 'The open invitations they sent keep only what they can still give.',
+    invitesLessSelf: 'The open invitations you sent keep only what you can still give.',
+    // What they set up as an administrator that outlives them.
+    checking: 'Looking at what they set up…',
+    checkFailed:
+      'What they set up could not be looked at. Check the outgoing mail and the keys of the service accounts yourself.',
+    checkMail: (when: string, host: string) =>
+      `They were the last to change the outgoing mail, on ${when}. It goes through ${host}, and whoever runs that server can read every link for a new password.`,
+    checkMailOff: (when: string) =>
+      `They were the last to change the outgoing mail, on ${when}: they removed it.`,
+    checkMailGo: 'Look at the mail settings',
+    checkKeys:
+      'They made a key these services work with, and may have kept a copy. The keys go on working until they are revoked:',
+    checkKeysGo: 'Look at the service accounts',
+    invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
+    invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
+    invitesGo: 'The open invitations they sent are withdrawn.',
+    invitesGone: (n: number) =>
+      n === 1
+        ? '1 open invitation they had sent was withdrawn.'
+        : `${fmt(n)} open invitations they had sent were withdrawn.`,
+    addToBrain: 'Add to a brain',
+    addNow: (n: number) => (n > 1 ? `Add to ${fmt(n)} brains` : 'Add to the brain'),
+    addedTo: (name: string, brains: string) => `${name} is now in ${brains}.`,
+    findBrain: 'Find a brain',
+    noBrainFound: 'No brain with that name.',
+    cancel: 'Cancel',
+    agents: 'Their agents',
+    agentsService: 'Its keys',
+    agentsLead: 'The keys and apps that act as them.',
+    noAgents: 'No agent connected.',
+    noKeys: 'No key that works.',
+    keysLink: 'Make or revoke its keys in Administration › Service accounts',
+    canWrite: 'Reads and writes',
+    canRead: 'Only reads',
+    inAll: 'in every brain above',
+    inSome: (brains: string) => `in ${brains}`,
+    inNone: 'in no brain now',
+    usedAt: (when: string) => `used ${when}`,
+    liveShort: (n: number) => plural(n, 'short key working', 'short keys working'),
+    rights: 'Rights in the installation',
+    isAdmin: 'Administrator',
+    isAdminHint: 'Manages every person, every brain and the settings of the installation.',
+    canCreate: 'Creates brains',
+    canCreateHint: 'Becomes the curator of each brain they create.',
+    adminCreates: 'Administrators always can.',
+    access: 'Access',
+    passwordLink: 'Link for a new password',
+    passwordHint: 'For whoever cannot sign in. Works once, for 1 hour; you give it to them.',
+    deactivateHint: 'Signs them out everywhere and stops their agents. You can bring them back.',
+    deactivateServiceHint: 'Stops its keys. You can bring it back, with new keys.',
+    reactivateHint: 'They can sign in again, with the brains and roles above.',
+    ownAccess:
+      'This is you: another administrator can deactivate your account. Your password is in your profile.',
+    ownProfile: 'Open your profile',
+    // An invitation nobody has used yet.
+    invitedLead: (who: string, when: string) => `Invited by ${who} ${when}`,
+    inviteWorks: (date: string) => `Its link works until ${date}.`,
+    inviteEnded: (date: string) => `Its link ended on ${date}.`,
+    // Whoever had the link lost what let them have it.
+    toSendAgain: 'To send again',
+    linkGone: 'Its link no longer works: whoever had it may no longer have it.',
+    willJoin: 'What they will join',
+    joinsNothing: 'No brain: you can add them once they are in.',
+    joinsAdmin: 'They will be an administrator of the installation.',
+    joinsCreates: 'They will be able to create brains.',
+    link: 'The link',
+    linkHow: 'A link is shown only when it is made. Make a new one to copy it: the one before stops working.',
+    linkHowMail: 'Sending it again makes a new link: the one before stops working.',
+    resend: 'Make a new link',
+    resendMail: 'Send again',
+    resendFor: (email: string) => `Make a new link for ${email}`,
+    resendMailFor: (email: string) => `Send again to ${email}`,
+    sentAgain: (email: string) => `Sent again to ${email}.`,
+    linkMade: (who: string) => `The link for ${who} is ready to copy.`,
+    withdrawShort: 'Withdraw invitation',
+    withdrawTitle: 'Withdraw the invitation?',
+    withdrawLead: (email: string) =>
+      `The link sent to ${email} stops working. You can invite them again later.`,
+    withdrawKeep: 'Keep it',
+    withdrawn: (email: string) => `The invitation of ${email} is withdrawn.`,
+    // Links to give by hand.
+    inviteFor: (email: string) => `Invitation for ${email}`,
+    resetFor: (name: string) => `New password for ${name}`,
+    linkUntil: (date: string) => `Shown only now. It works once, until ${date}.`,
+    linkHour: 'Shown only now. It works once, for 1 hour.',
+    mailFailed: (why: string) => `The email did not go: ${why}`,
+    copyLink: 'Copy link',
+    copyLinkOf: (who: string) => `Copy link for ${who}`,
+    copyAll: 'Copy all the links',
+    copied: 'Done, I copied it',
+    // Inviting.
+    invite: 'Invite people',
+    addSomeone: 'Add someone',
+    emails: 'Emails',
+    emailsHint: 'Separate them with a comma, a space or Enter. You can paste a whole list.',
+    addHint: 'Of people who already have an account here. New people are invited by the administration.',
+    dropEmail: (email: string) => `Remove ${email}`,
+    hasAccount: (emails: string) =>
+      `${emails}: already here, added to the brains at once with no invitation.`,
+    brains: 'Brains they join',
+    brainsLater: 'Or none: you can add them later.',
+    noBrains: 'There are no brains yet: invite people now and add them later.',
+    options: 'More options',
+    optionAdmin: 'Also an administrator',
+    optionCreate: 'Can create brains',
+    quietMail: 'Each one gets an email with a link that works for 72 hours.',
+    quietLink: 'We will give you a link for each person, good for 72 hours.',
+    quietAdd: 'They can open the brains right away.',
+    send: (n: number) => (n > 1 ? `Send ${fmt(n)} invitations` : 'Send the invitation'),
+    create: (n: number) => (n > 1 ? `Create ${fmt(n)} links` : 'Create the link'),
+    add: (n: number) => (n > 1 ? `Add ${fmt(n)} people` : 'Add'),
     sending: 'Inviting…',
     need: {
       none: 'Enter at least one email.',
       bad: (v: string) => `"${v}" is not an email. Give plain emails such as ana@example.com.`,
       many: 'Invite at most 50 emails at a time.',
+      brain: 'Tick at least one brain.',
+      brainFor: (emails: string) => `${emails}: already here. Tick the brains to add them to.`,
     },
-    sent: (emails: string[]) =>
-      `${emails.length === 1 ? 'Invitation' : 'Invitations'} sent to ${emails.join(', ')}.`,
-    sentOne: (email: string) => `A new link went to ${email}.`,
-    linksTitle: 'Links to send',
-    linksLead:
-      'Copy each link and send it to its person yourself. Nobody can see it again once you close it.',
-    shownOnce: 'Shown only now.',
-    inviteFor: (email: string) => `Invitation for ${email}`,
-    resetFor: (name: string, email: string | null) => `Reset link for ${name}${email ? ` (${email})` : ''}`,
-    until: (date: string) => `It works once, until ${date}.`,
-    resetUntil: 'It works once, for 1 hour.',
-    mailFailed: (why: string) => `The email did not go: ${why}`,
-    copyLink: 'Copy link',
-    copied: 'Done, I copied it',
-    listTitle: 'Invitations',
-    noInvitations: 'No invitations yet.',
-    showMoreInvitations: 'Show more invitations',
-    shownSoFar: (n: number) => `The newest ${n} invitations.`,
-    shownAll: (n: number) => (n === 1 ? 'The only invitation.' : `All ${n} invitations.`),
-    status: { pending: 'pending', expired: 'expired', used: 'accepted', revoked: 'withdrawn' } as Record<
-      string,
-      string
-    >,
-    asRole: (brain: string, role: string) => `${brain} as ${role}`,
-    noBrain: 'no brain yet',
-    admin: 'administrator',
-    invitedBy: (who: string) => `Invited by ${who}`,
-    invitedUntil: (who: string, until: string) => `Invited by ${who} · works until ${until}`,
-    invitedExpired: (who: string, on: string) => `Invited by ${who} · expired on ${on}`,
-    resend: 'New link',
-    resendFor: (email: string) => `New link for ${email}`,
-    withdraw: 'Withdraw',
-    withdrawFor: (email: string) => `Withdraw invitation for ${email}`,
-    withdrawn: 'Invitation withdrawn.',
-    linkReady: (who: string[]) =>
-      who.length === 1
-        ? `Link for ${who[0]} is ready: copy it now, it is shown only once.`
-        : `Links for ${who.join(', ')} are ready: copy them now, each is shown only once.`,
-    withdrawTitle: 'Withdraw the invitation?',
-    withdrawLead: (email: string) =>
-      `The link sent to ${email} stops working. You can invite them again later.`,
-    withdrawConfirm: 'Withdraw invitation',
-    cancel: 'Keep it',
-    peopleTitle: 'People in this installation',
-    you: 'you',
-    removed: 'removed',
-    inBrains: (n: number) => (n === 1 ? 'in 1 brain' : `in ${n} brains`),
-    seen: (when: string | null) => (when ? `last seen ${when}` : 'never signed in'),
-    reset: 'Make a reset link',
-    resetOf: (name: string) => `Make a reset link for ${name}`,
-    resetHow: 'For someone who cannot sign in: a link to choose a new password, to give them yourself.',
-    alsoMailed: 'It also went by email.',
-    managed: 'Rights, deactivating and reset links are in',
-    managedLink: 'Administration › People',
+    doneTitle: 'Ready',
+    doneSent: (emails: string) => `Invited by email: ${emails}.`,
+    doneAdded: (emails: string) => `Added to the brains: ${emails}.`,
+    doneKept: (email: string, role: string, brain: string) =>
+      `${email} is already ${role} in ${brain}: their role was not changed.`,
+    doneIn: (email: string, brain: string) => `${email} was already in ${brain}: their role was not changed.`,
+    doneNoRights: (emails: string) => `${emails} already had an account: no rights were given.`,
+    doneInstead: 'To change a role or give rights, pick the person in the list.',
+    doneLinks: (n: number) =>
+      n > 1 ? `Give each person their link (${fmt(n)}).` : 'Give this person their link.',
+    // Said when they are looking at someone else by then.
+    linksWait: (n: number) =>
+      n > 1 ? `${fmt(n)} links are ready in "Invite people".` : 'A link is ready in "Invite people".',
+    doneOnce: 'The links are shown only now. If one is lost, make another from the list.',
+    again: 'Invite more',
+    againAdd: 'Add more',
+    done: 'Done',
+    // F37: an installation on this machine only.
+    localOnlyTitle: 'This installation runs on this machine only',
+    localOnly:
+      'Its address is localhost, so invitation links point to localhost and open for nobody else. A local install is for you alone; a team needs rsc-brain on a server with a domain (install --domain). Your brains move there with an export and an import.',
+    localOnlyHow: 'How to move to a server',
+    // From the members of a brain.
+    manageHere: 'See and manage them in People',
+  },
+
+  // What the server told this person and they have not read (its words come from it).
+  told: {
+    title: 'Notices for you',
+    read: 'Got it',
+    more: (n: number) => `and ${fmt(n)} more`,
   },
 
   // A brain's settings (B6 «Settings de un cerebro», PR25a).
@@ -1241,34 +1416,20 @@ const english = {
   admin: {
     title: 'Administration',
     nav: 'Administration',
-    people: 'People',
-    invitations: 'Invitations',
     services: 'Service accounts',
     cannot: 'Only the administration of this installation opens this.',
     cannotHow: (admins: string[]) =>
       admins.length ? `Ask an administrator (${admins.join(', ')}).` : 'Ask an administrator.',
-    peopleLead:
-      'Everyone with an account: their role in each brain, when they were last seen, and their rights.',
-    inviteLink: 'Invite people',
-    onlyAdmin: 'Only administrator',
     onlyAdminWhy: 'The installation always keeps an administrator. Make someone else one first.',
-    admin: 'administrator',
     creates: 'can create brains',
     active: 'active',
     deactivated: 'deactivated',
-    makeAdmin: (name: string) => `Make administrator: ${name}`,
     makeAdminShort: 'Make administrator',
-    unAdmin: (name: string) => `Remove administrator rights from ${name}`,
     unAdminShort: 'Remove administrator',
     nowAdmin: (name: string) => `${name} is now an administrator.`,
     noLongerAdmin: (name: string) => `${name} is no longer an administrator.`,
-    allowCreate: (name: string) => `Let create brains: ${name}`,
-    allowCreateShort: 'Let create brains',
-    stopCreate: (name: string) => `Stop creating brains: ${name}`,
-    stopCreateShort: 'Stop creating brains',
     canCreateNow: (name: string) => `${name} can create brains.`,
     cannotCreateNow: (name: string) => `${name} can no longer create brains.`,
-    adminCreates: 'Administrators always can create brains.',
     deactivate: (name: string) => `Deactivate ${name}`,
     deactivateShort: 'Deactivate',
     deactivateTitle: (name: string) => `Deactivate ${name}?`,
@@ -1289,7 +1450,6 @@ const english = {
       `What ${name} wrote stays, under its name. You can reactivate it later; its old keys stay revoked: make a new main key then.`,
     leftAdmin: 'You removed your own administrator rights, so the administration is closed to you now.',
     leftAdminHow: 'Another administrator can give them back.',
-    find: 'Find by name or email',
     status: 'Status',
     showMore: (n: number) => `Show ${Math.min(n, 20)} more (${n} left)`,
     makeAdminTitle: (name: string) => `Make ${name} an administrator?`,
@@ -1317,10 +1477,6 @@ const english = {
     anonymiseLead: (name: string) =>
       `Everything ${name} wrote stays, signed as «Former author» from now on. The old name cannot be brought back.`,
     anonymised: (name: string) => `${name} now signs as Former author.`,
-    ownAccount: 'This is you: another administrator changes your rights.',
-    show: 'Show',
-    showAll: 'All',
-    showEvery: 'Show all invitations',
     servicesLead:
       'Programs that write to brains with their own keys, such as a runner that mints a short key per job. They are never curators.',
     newService: 'New service account',

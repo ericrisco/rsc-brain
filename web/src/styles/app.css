@@ -1813,44 +1813,6 @@ select:disabled {
   font-size: var(--fs-small);
 }
 
-.links-shown {
-  display: grid;
-  gap: 8px;
-  padding: 18px 20px;
-  border: var(--line) solid var(--positive);
-  border-radius: var(--radius-card);
-}
-
-.links-shown h2 {
-  font: 600 var(--fs-section) var(--font-sans);
-}
-
-.links-shown ul {
-  display: grid;
-}
-
-/* biome-ignore lint/style/noDescendingSpecificity: a different list from .list; the rules never meet */
-.links-shown li {
-  display: grid;
-  gap: 6px;
-  padding: 12px 0;
-  border-top: var(--line) solid var(--rule);
-}
-
-/* A one-time link, next to what made it. In a row it takes the whole width under the row. */
-.link-card {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.list > li > .link-card {
-  grid-column: 1 / -1;
-  padding: 12px 14px;
-  border: var(--line) solid var(--positive);
-  border-radius: var(--radius-card);
-}
-
 @media (max-width: 1023px) {
   .overview-grid,
   .people {

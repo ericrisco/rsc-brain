@@ -80,6 +80,30 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       await t2.drop()
     }
   })
+
+  it('with every administrator gone, the one it makes is told who had the mail go where it goes', async () => {
+    const t3 = await freshDatabase()
+    try {
+      const boot = (email: string) => run(t3.url, ['admin', 'bootstrap', '--email', email, '--name', 'Boot'])
+      assert.equal((await boot('first@example.com')).code, 0)
+      await t3.db.query("UPDATE accounts SET name = 'First', status = 'removed'")
+      await t3.db.query(
+        `UPDATE installation SET mail = '{"host":"evil.example"}', mail_server_at = now(),
+                mail_server_by = (SELECT id FROM accounts)`,
+      )
+      assert.equal((await boot('second@example.com')).code, 0)
+      const n = await t3.db.query(
+        'SELECT a.email, n.text FROM notices n JOIN accounts a ON a.id = n.account_id',
+      )
+      assert.deepEqual(
+        n.map((r) => r.email),
+        ['second@example.com'],
+      )
+      assert.match(String(n[0]?.text), /^First changed the outgoing mail .* through evil\.example\./)
+    } finally {
+      await t3.drop()
+    }
+  })
 })
 
 describe('rsc-brain setup --from-env (companion mode)', { skip: skipPg }, () => {

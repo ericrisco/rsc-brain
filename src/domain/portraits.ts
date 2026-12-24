@@ -1,6 +1,6 @@
 // The portrait of a brain for the first screen (spec home-brains): its largest areas and the links between them. To make
 // one is to go through all its pages and links, and every open tab asks twice a minute, so what is heavy is kept here
-// for a while, by brain. It is the same for everyone in the brain, and nothing of who asks, of the use, nor any words
+// for a while, by brain, until something is purged in it. It is the same for everyone in the brain, and nothing of who asks, of the use, nor any words
 // of a page are in it: whether a person may see it is settled before, and the titles are read every time, so that what
 // is purged is gone at once.
 import type { Clock } from '../core/clock.ts'
@@ -21,23 +21,25 @@ export const EMPTY: Portrait = { areas: [], areasLeft: { areas: 0, pages: 0 }, b
 // drawn again at once, and one with 60,000 pages or more, when the five minutes are over.
 const KEEP_MS = 5 * 60_000
 const PER_PAGE_MS = 5
-// `log`: the last line of the log of its wiki when it was made. `hold`: how long it stands after a change.
-type Kept = { at: number; log: string | null; hold: number; portrait: Promise<Portrait> }
+// `log`: the last line of the log of its wiki when it was made. `purges`: how many times something had been purged from it:
+// after another, it stands no longer, for the name of an area may be what was purged. `hold`: how long it stands after any
+// other change.
+type Kept = { at: number; log: string | null; purges: string; hold: number; portrait: Promise<Portrait> }
 const keptOf = new WeakMap<Db, Map<string, Kept>>()
 
 export async function portraits(db: Db, clock: Clock, brainIds: string[]): Promise<Map<string, Portrait>> {
   const kept = keptOf.get(db) ?? new Map<string, Kept>()
   keptOf.set(db, kept)
-  const logs = await db.query<{ id: string; log: string | null }>(
-    `SELECT b.id, (SELECT l.id FROM wiki_log l WHERE l.brain_id = b.id ORDER BY l.at DESC, l.id DESC LIMIT 1) AS log
-       FROM unnest($1::text[]) AS b(id)`,
+  const logs = await db.query<{ id: string; log: string | null; purges: string }>(
+    `SELECT b.id, b.wiki_purges::text AS purges, (SELECT l.id FROM wiki_log l WHERE l.brain_id = b.id ORDER BY l.at DESC, l.id DESC LIMIT 1) AS log
+       FROM brains b WHERE b.id = ANY($1)`,
     [brainIds],
   )
   const now = clock().getTime()
   for (const [id, k] of kept) if (now - k.at >= KEEP_MS) kept.delete(id)
-  const missing = logs.filter(({ id, log }) => {
+  const missing = logs.filter(({ id, log, purges }) => {
     const k = kept.get(id)
-    return !k || (k.log !== log && now - k.at >= k.hold)
+    return !k || k.purges !== purges || (k.log !== log && now - k.at >= k.hold)
   })
   if (missing.length) {
     // Whoever asks meanwhile waits for this one.
@@ -45,9 +47,9 @@ export async function portraits(db: Db, clock: Clock, brainIds: string[]): Promi
       db,
       missing.map((x) => x.id),
     )
-    const mine = missing.map(({ id, log }): [string, Kept] => [
+    const mine = missing.map(({ id, log, purges }): [string, Kept] => [
       id,
-      { at: now, log, hold: KEEP_MS, portrait: made.then((m) => m.get(id) ?? EMPTY) },
+      { at: now, log, purges, hold: KEEP_MS, portrait: made.then((m) => m.get(id) ?? EMPTY) },
     ])
     for (const [id, k] of mine) {
       kept.set(id, k)

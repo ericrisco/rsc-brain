@@ -107,6 +107,45 @@ test.describe('a brain at work', () => {
     )
   })
 
+  test('it keeps up with an agent that writes faster than the server answers', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    // Each answer takes 700 ms and says which one it is, in the number of entries.
+    let asked = 0
+    await page.route('**/v1/brains/growth/overview*', async (r) => {
+      const mine = ++asked
+      const res = await r.fetch()
+      const body = await res.json()
+      await new Promise((go) => setTimeout(go, 700))
+      await r.fulfill({ response: res, json: { ...body, stats: { ...body.stats, entries: 5000 + mine } } })
+    })
+    await page.goto('/b/growth')
+    const numbers = page.getByRole('region', { name: 'In numbers' })
+    await expect(numbers).toContainText('5,001')
+    const writes = setInterval(() => void s.emit('growth').catch(() => {}), 400)
+    try {
+      const seen = new Set<string>()
+      await expect
+        .poll(async () => seen.add(/5,0\d\d/.exec((await numbers.textContent()) ?? '')?.[0] ?? '').size, {
+          timeout: 10_000,
+          intervals: [100],
+        })
+        .toBeGreaterThan(5)
+      expect(seen).not.toContain('')
+    } finally {
+      clearInterval(writes)
+    }
+    // Quiet again, it ends in the last one asked for.
+    await expect
+      .poll(async () =>
+        ((await numbers.textContent()) ?? '').includes(`5,0${String(asked).padStart(2, '0')}`),
+      )
+      .toBe(true)
+  })
+
   test('a period that does not come says so and can be asked again; no figure is a nought meanwhile', async ({
     page,
     context,

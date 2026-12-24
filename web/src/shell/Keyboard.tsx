@@ -24,8 +24,8 @@ export function Keyboard({
     const map = createKeymap(() => Date.now())
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
-      // Inside an open dialog only the dialog's own keys work (Esc closes it).
-      if (document.querySelector('dialog[open]') && e.key !== 'Escape') {
+      // Inside a dialog over the page only the dialog's own keys work (Esc closes it).
+      if (document.querySelector('dialog:modal') && e.key !== 'Escape') {
         const id = map.handle({
           key: e.key,
           metaKey: e.metaKey,

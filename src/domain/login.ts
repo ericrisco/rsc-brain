@@ -1,6 +1,7 @@
 // Signing in (spec B4 «Entrar»): email and password, plus the code when the person has a second factor;
 // a brake after five failures in a row; signing out here or everywhere; resetting a password with a
 // single-use link; turning the second factor on and off.
+
 import { checkPassword, dummyHash, hashPassword, PASSWORD, verifyPassword } from '../auth/password.ts'
 import { hashSecret, newSecret } from '../auth/secrets.ts'
 import { checkTotp, newTotpSecret, otpauthUrl, stepOf } from '../auth/totp.ts'
@@ -8,9 +9,10 @@ import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
 import { AppError, invalid, notFound, unauthorized } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
-import { inWeb } from './guards.ts'
+import { administrationOnly, inWeb } from './guards.ts'
 import { type ConnFacts, installation, requireSecure } from './installation.ts'
 import { mintWebSession } from './keys.ts'
 import { webOnly } from './wiki/review.ts'
@@ -188,13 +190,13 @@ async function usingCode<T>(
   verified: unknown,
   step: number | null,
   brake: { key: string; turn: Turn; now: Date },
-  work: (tx: Db) => Promise<T>,
+  work: (tx: Db, account: Row) => Promise<T>,
 ): Promise<{ done: T } | { wrong: 'password' | 'code' }> {
   await giveBack(db, brake.key, brake.turn)
   const out = await db.tx(async (tx) => {
     await lockResets(tx, accountId)
     const now = await tx.one<Row>(
-      "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+      "SELECT password_hash, name, is_admin FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
       [accountId],
     )
     if (!now || now.password_hash !== verified) return { wrong: 'password' as const }
@@ -206,7 +208,7 @@ async function usingCode<T>(
       ))
     )
       return { wrong: 'code' as const }
-    const done = await work(tx)
+    const done = await work(tx, now)
     // The account first and its brake after, as a password reset.
     await clearBrake(tx, brake.key)
     return { done }
@@ -282,9 +284,9 @@ export async function withCredentials<T>(
     )
     if (step === null) throw await badCode()
   }
-  const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
-  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx) =>
-    work(tx, account),
+  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx, now) =>
+    // As it is while it is held, not as it was before the password was checked.
+    work(tx, { id, name: String(now.name), email, isAdmin: Boolean(now.is_admin) }),
   )
   if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
@@ -597,11 +599,19 @@ export async function reauth<T>(
   }
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
-  const r = await usingCode(ctx.db, ctx.who.accountId, a.password_hash, step, { key, turn, now }, (tx) =>
-    work(tx, step !== null),
+  // Everything that asks for it is the administration's, and they may have stopped being it since the request came in. Said
+  // once the code is used, as any refusal.
+  const r = await usingCode(
+    ctx.db,
+    ctx.who.accountId,
+    a.password_hash,
+    step,
+    { key, turn, now },
+    (tx, now) => (now.is_admin ? work(tx, step !== null).then((done) => ({ done })) : Promise.resolve(null)),
   )
   if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
-  return r.done
+  if (!r.done) throw administrationOnly()
+  return r.done.done
 }
 
 // The step of the code typed inside the web, for whoever has a second factor; none without one, or when it is not right.
@@ -811,6 +821,7 @@ export async function adminResetTotp(ctx: Ctx, accountId: string) {
   if (!ctx.who.isAdmin)
     throw new AppError(403, 'forbidden', 'Only the administration does this.', 'Ask the administration.')
   await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const r = await db.one(
       'UPDATE accounts SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = $1 RETURNING id',
       [accountId],

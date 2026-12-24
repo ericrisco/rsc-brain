@@ -44,7 +44,9 @@ export function Greeting({
   return (
     <div class="greeting">
       {/* The name of the screen, for the tab and for a screen reader; to the eye, the greeting and the bar say it. */}
-      <h1 class="sr-only title">{T.home.title}</h1>
+      <h1 class="sr-only title" tabIndex={-1}>
+        {T.home.title}
+      </h1>
       <p>
         <span class="hello">{T.home.hello(name.split(/\s+/)[0] ?? name)}</span>{' '}
         {n?.waits ? (

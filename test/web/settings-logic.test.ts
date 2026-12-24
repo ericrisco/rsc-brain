@@ -10,7 +10,6 @@ import {
   lifetimeOrder,
   lifetimeShare,
   memberRows,
-  peopleRows,
   refsLabel,
   repoKey,
   rolesLabel,
@@ -178,27 +177,6 @@ describe('the administration', () => {
     lastSeenAt: null,
     createdAt: '2026-10-01T10:00:00.000Z',
     ...o,
-  })
-  it('people only, active first; the last active administrator is marked', () => {
-    const rows = peopleRows([
-      acc({ id: 'zed', status: 'removed', isAdmin: true }),
-      acc({ id: 'eric', isAdmin: true }),
-      acc({ id: 'ana' }),
-      acc({ id: 'svc', kind: 'service' }),
-    ])
-    assert.deepEqual(
-      rows.map((r) => r.id),
-      ['ana', 'eric', 'zed'],
-    )
-    assert.equal(rows.find((r) => r.id === 'eric')?.lastAdmin, true)
-    assert.equal(rows.find((r) => r.id === 'ana')?.lastAdmin, false)
-  })
-  it('with two active administrators, neither is the last', () => {
-    const rows = peopleRows([acc({ id: 'a', isAdmin: true }), acc({ id: 'b', isAdmin: true })])
-    assert.deepEqual(
-      rows.map((r) => r.lastAdmin),
-      [false, false],
-    )
   })
   it('names each role in each brain, or says there is none', () => {
     assert.equal(rolesLabel([]), 'No brains yet')

@@ -19,6 +19,58 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
   assert.equal(T.proposals.byline(null, 'Search'), 'Search')
   assert.equal(localizeMessage('constructor'), 'constructor')
   assert.equal(
+    localizeMessage(
+      'Eric changed the outgoing mail on 2026-12-24 10:00 UTC: it now goes through smtp.example.com. Whoever runs that server can read every link for a new password. If you did not expect it, look at the mail settings of the administration.',
+    ),
+    'Eric cambió el correo de salida el 2026-12-24 10:00 UTC: ahora pasa por smtp.example.com. Quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva. Si no lo esperabas, mira los ajustes del correo en Administración.',
+  )
+  assert.equal(
+    localizeMessage(
+      'Eric removed the outgoing mail on 2026-12-24 10:00 UTC: nothing is sent until it is set up again. If you did not expect it, look at the mail settings of the administration.',
+    ),
+    'Eric quitó el correo de salida el 2026-12-24 10:00 UTC: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración.',
+  )
+  // What administrators are told of each other.
+  for (const [en, es] of [
+    ['Eric made you an administrator.', 'Eric te ha dado derechos de administrador.'],
+    ['Eric took your administrator rights away.', 'Eric te ha quitado los derechos de administrador.'],
+    [
+      'Eric deactivated your account, which has administrator rights.',
+      'Eric desactivó tu cuenta, que tiene derechos de administrador.',
+    ],
+    [
+      'Eric reactivated your account, which has administrator rights.',
+      'Eric reactivó tu cuenta, que tiene derechos de administrador.',
+    ],
+    ['Eric gave up being an administrator.', 'Eric ha dejado de ser administrador.'],
+    ['Eric made Ana an administrator.', 'Eric ha dado derechos de administrador a Ana.'],
+    ["Eric took Ana's administrator rights away.", 'Eric ha quitado los derechos de administrador a Ana.'],
+    ['Eric deactivated Ana, an administrator.', 'Eric desactivó a Ana, que es administrador.'],
+    ['Eric reactivated Ana, an administrator.', 'Eric reactivó a Ana, que es administrador.'],
+    [
+      'Eric joined as an administrator, invited by Ana, and curates one, two.',
+      'Eric ha entrado como administrador, por invitación de Ana, y cura one, two.',
+    ],
+    [
+      'Eric joined as an administrator, invited by Ana.',
+      'Eric ha entrado como administrador, por invitación de Ana.',
+    ],
+  ])
+    assert.equal(localizeMessage(String(en)), es)
+  for (const [en, es] of [
+    ['Send the invitation again from People.', 'Reenvía la invitación desde Personas.'],
+    [
+      'Ask an administrator to send the invitation again.',
+      'Pide a un administrador que reenvíe la invitación.',
+    ],
+  ])
+    assert.equal(
+      localizeMessage(
+        `Bad had the link of the invitation of m@example.com and may no longer have it, so that link stopped working. ${en}`,
+      ),
+      `Bad tenía el enlace de la invitación de m@example.com y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. ${es}`,
+    )
+  assert.equal(
     T.home.welcome([
       { name: 'Sales', role: 'reader' },
       { name: 'Home', role: 'curator' },

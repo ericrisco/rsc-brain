@@ -1,17 +1,27 @@
 // Brains: create, list, read, archive, delete; and the memberships that give access to them (spec B1
 // «Cerebros»; the full membership management is spec B4).
+
 import type { Role } from '../auth/can.ts'
 import { roleIn } from '../auth/principal.ts'
 import { brainNotFound, conflict, invalid } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { accountByEmail } from './accounts.ts'
+import { asAdmin } from './admin-turn.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
 import { scrubBrainUse } from './curation.ts'
 import { inWeb } from './guards.ts'
-import { INVITATION_LOCK, invitationMail, sendInvitation, storeInvitation } from './invitations.ts'
+import { openFor } from './invitation-gives.ts'
+import {
+  handedTo,
+  INVITATION_LOCK,
+  invitationMail,
+  lockInvitedTo,
+  sendInvitation,
+  storeInvitation,
+} from './invitations.ts'
 import { checkQuota, SERVICE_INVITES_PER_HOUR, serviceTurn, spendMail } from './invite-quota.ts'
-import { wikiTurn } from './wiki/turn.ts'
+import { oneLimit } from './wiki/turn.ts'
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -128,12 +138,9 @@ export async function createBrain(
     // A takeover would need a mail sent after the commit, and a brain made and then undone raced with whatever
     // used it meanwhile. Under the email's turn, so the answer holds until the commit.
     if (pendingEmail) {
-      const open = await db.one<{ invited_by: string }>(
-        `SELECT invited_by FROM invitations
-          WHERE email = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2`,
-        [pendingEmail, now],
-      )
-      if (open && open.invited_by !== ctx.who.accountId) {
+      // One that gives nothing any more is in nobody's way (invitation-gives.ts).
+      const open = await openFor(db, ctx.clock, pendingEmail)
+      if (open?.stands.valid && open.by !== ctx.who.accountId) {
         throw conflict(
           'invitation_pending_elsewhere',
           `${pendingEmail} has an open rsc-brain invitation from someone else.`,
@@ -168,6 +175,7 @@ export async function createBrain(
           as: 'service',
         })
       : null
+    if (invitation?.token) await handedTo(db, [invitation.id])
     if (invitation) await ok({ ...ctx, db }, 'invitation.create', id, pendingEmail ?? '', 'first curator')
     // Its mail spends the service's quota (429 invite_quota: nothing is made).
     if (invitation?.token && pendingEmail) {
@@ -242,14 +250,20 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
   inWeb(ctx, 'Deleting a brain')
   await allow(ctx, 'brain.delete', {})
   await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const at = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1', [slug])
     if (!at) throw brainNotFound()
     if (confirm !== slug) {
       throw invalid('To delete a brain, type its name to confirm.', `Send {"confirm": "${slug}"}.`)
     }
+    // It has the turn of the administrators, and a demotion may be waiting for it: one limit for all it waits for.
+    const { wait, turn } = await oneLimit(db)
+    const endLinks = await lockInvitedTo(db, at.id, wait)
     // Whoever is writing its wiki ends first (turn.ts).
-    await wikiTurn(db, at.id)
-    const row = await db.one<{ id: string }>('SELECT id FROM brains WHERE id = $1 FOR UPDATE', [at.id])
+    await turn(at.id)
+    const row = await wait(() =>
+      db.one<{ id: string }>('SELECT id FROM brains WHERE id = $1 FOR UPDATE', [at.id]),
+    )
     if (!row) throw brainNotFound()
     // Short keys writing to this brain are revoked, not erased: a running agent learns its key was
     // revoked, and the audit keeps pointing at a key that exists.
@@ -259,6 +273,7 @@ export async function deleteBrain(ctx: Ctx, slug: string, confirm: string): Prom
     )
     await scrubBrainUse(db, row.id)
     await db.query('DELETE FROM brains WHERE id = $1', [row.id])
+    await endLinks({ ...ctx, db })
     await ok({ ...ctx, db }, 'brain.delete', row.id, slug)
   })
 }

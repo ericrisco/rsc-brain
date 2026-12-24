@@ -2,10 +2,12 @@
 // image of its own type (PNG, JPEG or WebP, read from the bytes), at most 2 MB and 4096 pixels a side. It is
 // served from this server with its own type, `nosniff` and a sandbox, so even a file that is also something
 // else can only be shown as an image. SVG is refused (see src/core/images.ts).
+
 import { createHash } from 'node:crypto'
 import { AppError, invalid } from '../core/errors.ts'
 import { type ImageType, imageInfo } from '../core/images.ts'
 import type { Db } from '../db/db.ts'
+import { asAdmin } from './admin-turn.ts'
 import { type Ctx, ok } from './context.ts'
 import { adminOnly } from './guards.ts'
 
@@ -82,6 +84,7 @@ export async function setLogo(
   const sha = createHash('sha256').update(bytes).digest('hex')
   const at = ctx.clock()
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     await db.query(
       'UPDATE installation SET logo = $1, logo_type = $2, logo_sha256 = $3, logo_updated_at = $4 WHERE id = 1',
       [bytes, info.type, sha, at],
@@ -100,6 +103,7 @@ export async function setLogo(
 export async function removeLogo(ctx: Ctx): Promise<{ logo: null }> {
   adminOnly(ctx)
   await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     await db.query(
       'UPDATE installation SET logo = NULL, logo_type = NULL, logo_sha256 = NULL, logo_updated_at = NULL WHERE id = 1',
     )

@@ -235,7 +235,7 @@ test('«N proposals to review» on a brain card opens that brain’s inbox', asy
 // the inbox does for a reader.
 test('Settings and Admin name whom to ask', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'member')
-  await page.goto('/admin/people')
+  await page.goto('/admin/services')
   await expect(page.getByRole('alert')).toContainText('Ask an administrator (Eric)')
   await page.goto('/b/support/settings')
   await expect(page.getByRole('alert')).toContainText(/Ask a curator of Support \(.+\) for the curator role/)
@@ -249,19 +249,12 @@ test('an administration tab lands on its section heading; its first field is one
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/admin/people')
-  await expect(page.getByRole('heading', { name: 'People in this installation' })).toBeVisible()
+  await page.goto('/admin/audit')
   const tabs = page.getByRole('navigation', { name: 'Administration' })
-  await tabs.getByRole('link', { name: 'Invitations' }).click()
-  await expect(page.getByRole('heading', { level: 2, name: 'Invite people' })).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(page.getByLabel('Emails')).toBeFocused()
   await tabs.getByRole('link', { name: 'Service accounts' }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'New service account' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Name', { exact: true })).toBeFocused()
-  await tabs.getByRole('link', { name: 'People' }).click()
-  await expect(page.getByRole('heading', { level: 2, name: 'People in this installation' })).toBeFocused()
 })
 
 // The final review of B6: a token never says more than its owner may do (B4). Ana reads Support only.

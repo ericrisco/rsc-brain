@@ -75,7 +75,7 @@ test.describe('Admin › Backups & system: the copies', () => {
   }) => {
     const s = await scenario(context, baseURL as string, 'signed-in')
     await behind(baseURL as string, s.id, { backupFailure: 'disk_full', nextCopy: 'disk_full' })
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     const band = page.getByRole('alert').filter({ hasText: 'The last copy failed' })
     await expect(band).toContainText('the disk of the copies is full')
     await expect(band.getByRole('link', { name: 'See Backups & system' })).toBeVisible()
@@ -90,7 +90,7 @@ test.describe('Admin › Backups & system: the copies', () => {
     // A good copy: the band is gone.
     await page.getByRole('button', { name: 'Make a copy now' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Copy made:' })).toBeFocused()
-    await page.goto('/admin/people')
+    await page.goto('/admin/services')
     await expect(page.getByRole('heading', { level: 1, name: 'Administration' })).toBeVisible()
     await expect(page.getByText('The last copy failed')).toHaveCount(0)
   })

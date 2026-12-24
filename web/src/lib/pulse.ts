@@ -73,7 +73,9 @@ export function doerKey(id: string | null, client: string | null): string {
         ? 'api'
         : said === localizeMessage('a browser')
           ? 'browser'
-          : said.toLowerCase().replace(/\s+/g, '-')
+          : said === localizeMessage('unknown program')
+            ? 'unknown'
+            : said.toLowerCase().replace(/\s+/g, '-')
   return `${id ?? ''}.${program}`
 }
 

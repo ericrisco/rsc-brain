@@ -269,6 +269,12 @@ test.describe('reset a password', () => {
     await page.getByLabel('New password').fill('a new long passphrase')
     await page.getByRole('button', { name: 'Save the new password' }).click()
     await expect(page.getByRole('heading', { name: 'Your password is changed' })).toBeFocused()
+    // What a new password does not stop, and where to stop it.
+    const main = page.getByRole('main')
+    await expect(main).toContainText('the tokens and the connected apps of your account did not stop')
+    await expect(main).toContainText('revoke them in your profile once you are in')
+    const width = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(width).toBeLessThanOrEqual(0)
     // The same link again, opened anew from the email: refused on arrival, before anyone types.
     await page.goto('/sign-in')
     await page.goto(`/reset#token=${RESET}`)

@@ -2,10 +2,13 @@
 // caducar»). Edits go against the revision the caller saw. Corrections — a person's words — are changed
 // or forgotten only by a person in the web, never with a key (pack rule 4); and no edit turns an entry
 // into a correction or a correction into something else.
+
 import { createHash } from 'node:crypto'
 import { conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
+import { sendAll } from '../mail/mail.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import { addMember } from './brains.ts'
 import { allow, brainWith, type Ctx, type InBrain, ok, personInWeb } from './context.ts'
@@ -13,6 +16,7 @@ import { type Entry, entryOf, fitsOnceRedacted, validate } from './entries.ts'
 import { emit } from './events.ts'
 import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
+import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
@@ -252,7 +256,8 @@ export async function scheduleEntry(
 // the brain's curators see). Content and history go; every derived copy goes with them (pack rule 2);
 // a visible mark stays. Backups taken before keep the content until they rotate.
 // The administration touches a brain's content only as a member (pack rule 3): if it is not one, it
-// joins as a reader, which the audit and the brain's activity show. Returns whether it joined.
+// joins as a reader, which the audit and the brain's activity show, and its curators are told.
+// Returns whether it joined.
 export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise<boolean> {
   const member = await c.db.one('SELECT role FROM memberships WHERE brain_id = $1 AND account_id = $2', [
     brainId,
@@ -267,6 +272,17 @@ export async function joinAsAdmin(c: Ctx, brainId: string, why: string): Promise
     targetId: null,
     label: `${c.who.name} (administration) joined`,
   })
+  const slug = String((await c.db.one('SELECT slug FROM brains WHERE id = $1', [brainId]))?.slug)
+  const letters = await tellCurators(c.db, c.clock, {
+    kind: 'admin.joined',
+    brainId,
+    before: [],
+    by: c.who.accountId,
+    everyone: true,
+    subject: `The administration joined "${slug}"`,
+    text: `${c.who.name} (administration) joined "${slug}" as a reader.`,
+  })
+  await c.db.after((db) => sendAll(db, c.clock, c.mail, letters))
   return true
 }
 
@@ -404,6 +420,7 @@ export async function purgeEntry(
   if (!why || why.length > 500)
     throw invalid('Write why it is purged, in 1 to 500 characters.', 'Add the reason.')
   return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
     const c = { ...ctx, db }
     const of = await db.one<{ brain_id: string }>('SELECT brain_id FROM entries WHERE id = $1', [id])
     if (!of) throw notFound('entry')

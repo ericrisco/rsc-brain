@@ -11,6 +11,8 @@ type Props = Omit<JSX.HTMLAttributes<HTMLButtonElement>, 'disabled'> & {
   // Why it cannot be used now; shown next to it.
   blocked?: string | null
   type?: 'button' | 'submit'
+  // The form it sends, when it sits outside it (the foot of a panel).
+  form?: string
   children: ComponentChildren
 }
 

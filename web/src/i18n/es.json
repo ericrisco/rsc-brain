@@ -1495,6 +1495,7 @@
     "by someone": "por alguien",
     "the web": "la web",
     "an API client": "un cliente de API",
+    "unknown program": "programa desconocido",
     "query of yours": "consulta tuya",
     "queries of yours": "consultas tuyas",
     "Your own keys asked this brain nothing in this period.": "Tus claves no han consultado este cerebro en este periodo.",
@@ -2180,6 +2181,122 @@
     "change to the wiki": "cambio en la wiki",
     "link between pages": "enlace entre páginas",
     "journal entry": "entrada del diario",
+    "In the brain": "En el cerebro",
+    "Copy email": "Copiar correo",
+    "Everyone in the brains you curate.": "Todas las personas de los cerebros que curas.",
+    "People are managed by the administration, and by the curators of each brain in theirs.": "Las personas las gestiona la administración y, en cada cerebro, sus curadores.",
+    "Who is in a brain of yours is in its Members section. To change it, ask one of its curators.": "Quién está en un cerebro tuyo se ve en su sección Miembros. Para cambiarlo, pídeselo a uno de sus curadores.",
+    "Every brain": "Todos los cerebros",
+    "Any role": "Cualquier rol",
+    "Administrator": "Administración",
+    "Service account": "Cuenta de servicio",
+    "Everyone": "Todos",
+    "Active": "Activas",
+    "Invited": "Invitadas",
+    "Deactivated": "Desactivadas",
+    "Person": "Persona",
+    "Rights": "Permisos",
+    "Last seen": "Última vez",
+    "Last session": "Última sesión",
+    "Sort by name": "Ordenar por nombre",
+    "Sort by the last time, most recent first": "Ordenar por la última vez, lo más reciente primero",
+    "Never": "Nunca",
+    "No brain yet": "Sin cerebro",
+    "Creates brains": "Crea cerebros",
+    "No rights in the installation": "Sin permisos en la instalación",
+    "Name one": "Nombrar a alguien",
+    "You are the only one here": "Solo estás tú",
+    "Bring the first person who works with you: they and their agents share what the brains know.": "Trae a la primera persona que trabaja contigo: ella y sus agentes compartirán lo que saben los cerebros.",
+    "Never signed in": "Nunca ha entrado",
+    "No session in your brains yet": "Ninguna sesión en tus cerebros todavía",
+    "What they reach": "A qué llega",
+    "Their agents reach the same brains and never do more than this role allows; a read-only key only reads.": "Sus agentes llegan a los mismos cerebros y nunca hacen más de lo que permite este rol; una clave de solo lectura solo lee.",
+    "What it reaches": "A qué llega la cuenta",
+    "Its keys reach these brains with the role they have here.": "Sus claves llegan a estos cerebros con el rol que tiene aquí.",
+    "No brain yet: add them to one so they and their agents can read it.": "Todavía en ningún cerebro: añádela a uno para que pueda leerlo, y también sus agentes.",
+    "In no brain.": "En ningún cerebro.",
+    "Deactivated: none of these can be opened until they are reactivated.": "Cuenta desactivada: no puede abrir ninguno hasta que se reactive.",
+    "Reader": "Lector",
+    "Contributor": "Colaborador",
+    "Curator": "Curador",
+    "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
+    "contrib.": "colab.",
+    "Whoever sent this invitation can no longer give what it offers.": "Quien envió esta invitación ya no puede dar lo que ofrece.",
+    "Your agents go on working: the tokens and the connected apps of your account did not stop. If somebody else may have had your password, revoke them in your profile once you are in, under Tokens and Connected apps.": "Tus agentes siguen funcionando: los tokens y las aplicaciones conectadas de tu cuenta no se han parado. Si alguien más pudo tener tu contraseña, revócalos en tu perfil cuando entres, en Tokens y en Aplicaciones conectadas.",
+    "Looking at what they set up…": "Mirando lo que configuró…",
+    "What they set up could not be looked at. Check the outgoing mail and the keys of the service accounts yourself.": "No se ha podido mirar lo que configuró. Comprueba tú el correo de salida y las claves de las cuentas de servicio.",
+    "Look at the mail settings": "Mira los ajustes del correo",
+    "They made a key these services work with, and may have kept a copy. The keys go on working until they are revoked:": "Creó una clave con la que funcionan estos servicios y puede que guardase una copia. Las claves siguen funcionando hasta que se revoquen:",
+    "Look at the service accounts": "Mira las cuentas de servicio",
+    "To send again": "Hay que reenviarla",
+    "Its link no longer works: whoever had it may no longer have it.": "Su enlace ya no funciona: quien lo tenía ya no puede tenerlo.",
+    "You may no longer invite people to this.": "Ya no puedes invitar a personas a esto.",
+    "Your role changed a moment ago. Ask an administrator to invite them.": "Tu rol ha cambiado hace un momento. Pide a un administrador que las invite.",
+    "The open invitations they sent keep only what they can still give.": "Las invitaciones que envió y nadie ha usado conservan solo lo que aún puede dar.",
+    "The open invitations you sent keep only what you can still give.": "Las invitaciones que enviaste y nadie ha usado conservan solo lo que aún puedes dar.",
+    "administrator rights": "permisos de administración",
+    "creating brains": "crear cerebros",
+    "Look at the list again, then decide.": "Mira la lista otra vez y decide.",
+    "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
+    "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
+    "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
+    "The open invitations they sent are withdrawn.": "Se retiran las invitaciones que envió y nadie ha usado.",
+    "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
+    "Notices for you": "Avisos para ti",
+    "Got it": "Entendido",
+    "An agent that could write to its wiki directly needs that permission again.": "Si uno de sus agentes podía escribir directamente en la wiki, hay que volver a darle ese permiso.",
+    "Add to a brain": "Añadir a un cerebro",
+    "Find a brain": "Buscar un cerebro",
+    "No brain with that name.": "Ningún cerebro con ese nombre.",
+    "Their agents": "Sus agentes",
+    "Its keys": "Sus claves",
+    "The keys and apps that act as them.": "Las claves y aplicaciones que actúan en su nombre.",
+    "No agent connected.": "Ningún agente conectado.",
+    "No key that works.": "Ninguna clave activa.",
+    "Make or revoke its keys in Administration › Service accounts": "Crea o revoca sus claves en Administración › Cuentas de servicio",
+    "Reads and writes": "Lee y escribe",
+    "Only reads": "Solo lee",
+    "in every brain above": "en todos los cerebros de arriba",
+    "in no brain now": "en ninguno ahora",
+    "Rights in the installation": "Permisos en la instalación",
+    "Manages every person, every brain and the settings of the installation.": "Gestiona a todas las personas, todos los cerebros y los ajustes de la instalación.",
+    "Becomes the curator of each brain they create.": "Es quien cura cada cerebro que crea.",
+    "Administrators always can.": "La administración siempre puede.",
+    "Access": "Acceso",
+    "Link for a new password": "Enlace para nueva contraseña",
+    "For whoever cannot sign in. Works once, for 1 hour; you give it to them.": "Para quien no puede entrar. Funciona una vez, durante 1 hora; se lo das tú.",
+    "Signs them out everywhere and stops their agents. You can bring them back.": "Cierra sus sesiones y para a sus agentes. Se puede deshacer.",
+    "Stops its keys. You can bring it back, with new keys.": "Para sus claves. Se puede reactivar, con claves nuevas.",
+    "They can sign in again, with the brains and roles above.": "Podrá volver a entrar, con los cerebros y roles de arriba.",
+    "This is you: another administrator can deactivate your account. Your password is in your profile.": "Eres tú: otra persona de la administración puede desactivar tu cuenta. Tu contraseña está en tu perfil.",
+    "Open your profile": "Abrir tu perfil",
+    "What they will join": "A qué se unirá",
+    "No brain: you can add them once they are in.": "A ningún cerebro: podrás añadirla cuando entre.",
+    "They will be an administrator of the installation.": "Tendrá permisos de administración en la instalación.",
+    "They will be able to create brains.": "Podrá crear cerebros.",
+    "The list could not be read again, so what you see may be old.": "No se ha podido volver a leer la lista, así que puede que lo que ves sea antiguo.",
+    "The link": "El enlace",
+    "A link is shown only when it is made. Make a new one to copy it: the one before stops working.": "Un enlace solo se muestra al crearlo. Crea otro para copiarlo: el anterior deja de funcionar.",
+    "Sending it again makes a new link: the one before stops working.": "Al volver a enviarla se crea un enlace nuevo: el anterior deja de funcionar.",
+    "Make a new link": "Crear un enlace nuevo",
+    "Send again": "Volver a enviar",
+    "Shown only now. It works once, for 1 hour.": "Solo se muestra ahora. Funciona una vez, durante 1 hora.",
+    "Copy all the links": "Copiar todos los enlaces",
+    "Add someone": "Añadir a alguien",
+    "Separate them with a comma, a space or Enter. You can paste a whole list.": "Sepáralos con una coma, un espacio o Intro. Puedes pegar una lista entera.",
+    "Of people who already have an account here. New people are invited by the administration.": "De personas que ya tienen cuenta aquí. A las nuevas las invita la administración.",
+    "Or none: you can add them later.": "O ninguno: puedes añadirlas después.",
+    "There are no brains yet: invite people now and add them later.": "Todavía no hay cerebros: invita ahora y añádelas después.",
+    "More options": "Más opciones",
+    "Each one gets an email with a link that works for 72 hours.": "Cada persona recibirá un correo con un enlace que funciona 72 horas.",
+    "We will give you a link for each person, good for 72 hours.": "Te daremos un enlace para cada persona, válido 72 horas.",
+    "They can open the brains right away.": "Podrán abrir los cerebros al momento.",
+    "Tick at least one brain.": "Marca al menos un cerebro.",
+    "Ready": "Listo",
+    "The links are shown only now. If one is lost, make another from the list.": "Los enlaces solo se muestran ahora. Si se pierde uno, crea otro desde la lista.",
+    "Invite more": "Invitar a más",
+    "Add more": "Añadir a más",
+    "See and manage them in People": "Verlos y gestionarlos en Personas",
     "Find things by what they mean": "Encuentra las cosas por lo que significan",
     "With search by meaning, your agents find the page that says «travel budget» when they ask what the trip costs, also in another language. Another program has to read the texts for that.": "Con la búsqueda por significado, tus agentes encuentran la página que dice «presupuesto de viaje» cuando preguntan cuánto cuesta el viaje, también en otro idioma. Para eso, otro programa tiene que leer los textos.",
     "Which program reads them": "Qué programa los lee",
@@ -2995,6 +3112,216 @@
         }
       ]
     },
+    "people.roleOfIn": {
+      "args": ["name", "brain"],
+      "entries": [
+        {
+          "from": "Role of ⟦a0⟧ in ⟦a1⟧",
+          "to": "Rol de ⟦a0⟧ en ⟦a1⟧"
+        }
+      ]
+    },
+    "people.nowRoleIn": {
+      "args": ["name", "role", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is now ⟦a1⟧ in ⟦a2⟧.",
+          "to": "⟦a0⟧ tiene ahora el rol de ⟦a1⟧ en ⟦a2⟧."
+        }
+      ]
+    },
+    "people.undone": {
+      "args": ["name", "role", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is ⟦a1⟧ in ⟦a2⟧ again.",
+          "to": "⟦a0⟧ vuelve a tener el rol de ⟦a1⟧ en ⟦a2⟧."
+        }
+      ]
+    },
+    "people.raiseSelfTitle": {
+      "args": ["role", "brain"],
+      "entries": [
+        {
+          "from": "Make yourself ⟦a0⟧ of ⟦a1⟧?",
+          "to": "¿Darte el rol de ⟦a0⟧ en ⟦a1⟧?"
+        }
+      ]
+    },
+    "people.raiseSelfGo": {
+      "args": ["role"],
+      "entries": [
+        {
+          "from": "Make me ⟦a0⟧",
+          "to": "Darme el rol de ⟦a0⟧"
+        }
+      ]
+    },
+    "people.invitesGone": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 open invitation they had sent was withdrawn.",
+          "to": "Se ha retirado 1 invitación que había enviado."
+        },
+        {
+          "from": "⟦a0⟧ open invitations they had sent were withdrawn.",
+          "to": "Se han retirado ⟦a0⟧ invitaciones que había enviado."
+        }
+      ]
+    },
+    "people.doneKept": {
+      "args": ["email", "role", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is already ⟦a1⟧ in ⟦a2⟧: their role was not changed.",
+          "to": "⟦a0⟧ ya tiene el rol de ⟦a1⟧ en ⟦a2⟧: no se le ha cambiado."
+        }
+      ]
+    },
+    "people.doneIn": {
+      "args": ["email", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ was already in ⟦a1⟧: their role was not changed.",
+          "to": "⟦a0⟧ ya estaba en ⟦a1⟧: no se le ha cambiado el rol."
+        }
+      ]
+    },
+    "people.doneNoRights": {
+      "args": ["emails"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ already had an account: no rights were given.",
+          "to": "⟦a0⟧: ya tenía cuenta, así que no se le han dado permisos."
+        }
+      ]
+    },
+    "told.more": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "and ⟦a0⟧ more",
+          "to": "y ⟦a0⟧ más"
+        }
+      ]
+    },
+    "home.notGiven": {
+      "args": ["what"],
+      "entries": [
+        {
+          "from": "Your invitation could not give you everything it offered: ⟦a0⟧. Whoever sent it may no longer give it.",
+          "to": "Tu invitación no ha podido darte todo lo que ofrecía: ⟦a0⟧. Quien la envió ya no puede darlo."
+        }
+      ]
+    },
+    "home.notGivenAsk": {
+      "args": ["names"],
+      "entries": [
+        {
+          "from": "Ask ⟦a0⟧.",
+          "to": "Pregunta a ⟦a0⟧."
+        }
+      ]
+    },
+    "people.addNow": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Add to the brain",
+          "to": "Añadir al cerebro"
+        },
+        {
+          "from": "Add to ⟦a0⟧ brains",
+          "to": "Añadir a ⟦a0⟧ cerebros"
+        }
+      ]
+    },
+    "people.addedTo": {
+      "args": ["name", "brains"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is now in ⟦a1⟧.",
+          "to": "⟦a0⟧ ya está en ⟦a1⟧."
+        }
+      ]
+    },
+    "people.inSome": {
+      "args": ["brains"],
+      "entries": [
+        {
+          "from": "in ⟦a0⟧",
+          "to": "en ⟦a0⟧"
+        }
+      ]
+    },
+    "people.usedAt": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "used ⟦a0⟧",
+          "to": "usada ⟦a0⟧"
+        }
+      ]
+    },
+    "people.liveShort": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 short key working",
+          "to": "1 clave corta activa"
+        },
+        {
+          "from": "⟦a0⟧ short keys working",
+          "to": "⟦a0⟧ claves cortas activas"
+        }
+      ]
+    },
+    "people.invitedLead": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "Invited by ⟦a0⟧ ⟦a1⟧",
+          "to": "Invitación de ⟦a0⟧, ⟦a1⟧"
+        }
+      ]
+    },
+    "people.checkMail": {
+      "args": ["when", "host"],
+      "entries": [
+        {
+          "from": "They were the last to change the outgoing mail, on ⟦a0⟧. It goes through ⟦a1⟧, and whoever runs that server can read every link for a new password.",
+          "to": "Fue la última persona que cambió el correo de salida, el ⟦a0⟧. Pasa por ⟦a1⟧, y quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva."
+        }
+      ]
+    },
+    "people.checkMailOff": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "They were the last to change the outgoing mail, on ⟦a0⟧: they removed it.",
+          "to": "Fue la última persona que cambió el correo de salida, el ⟦a0⟧: lo quitó."
+        }
+      ]
+    },
+    "people.inviteWorks": {
+      "args": ["date"],
+      "entries": [
+        {
+          "from": "Its link works until ⟦a0⟧.",
+          "to": "Su enlace funciona hasta el ⟦a0⟧."
+        }
+      ]
+    },
+    "people.inviteEnded": {
+      "args": ["date"],
+      "entries": [
+        {
+          "from": "Its link ended on ⟦a0⟧.",
+          "to": "Su enlace caducó el ⟦a0⟧."
+        }
+      ]
+    },
     "people.need.bad": {
       "args": ["v"],
       "entries": [
@@ -3004,29 +3331,56 @@
         }
       ]
     },
-    "people.sent": {
+    "people.need.brainFor": {
       "args": ["emails"],
       "entries": [
         {
-          "from": "Invitation sent to ⟦a0_0⟧.",
-          "to": "Invitación enviada a ⟦a0_0⟧."
-        },
-        {
-          "from": "Invitations sent to ⟦a0_0⟧, ⟦a0_1⟧.",
-          "to": "Invitaciones enviadas a ⟦a0_0⟧, ⟦a0_1⟧."
-        },
-        {
-          "from": "Invitations sent to ⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧.",
-          "to": "Invitaciones enviadas a ⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧."
+          "from": "⟦a0⟧: already here. Tick the brains to add them to.",
+          "to": "⟦a0⟧: ya tiene cuenta. Marca los cerebros a los que añadirla."
         }
       ]
     },
-    "people.sentOne": {
-      "args": ["email"],
+    "people.doneSent": {
+      "args": ["emails"],
       "entries": [
         {
-          "from": "A new link went to ⟦a0⟧.",
-          "to": "Se ha enviado un enlace nuevo a ⟦a0⟧."
+          "from": "Invited by email: ⟦a0⟧.",
+          "to": "Invitación enviada por correo: ⟦a0⟧."
+        }
+      ]
+    },
+    "people.doneAdded": {
+      "args": ["emails"],
+      "entries": [
+        {
+          "from": "Added to the brains: ⟦a0⟧.",
+          "to": "Añadidas a los cerebros: ⟦a0⟧."
+        }
+      ]
+    },
+    "people.linksWait": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "A link is ready in \"Invite people\".",
+          "to": "Hay un enlace listo en «Invitar personas»."
+        },
+        {
+          "from": "⟦a0⟧ links are ready in \"Invite people\".",
+          "to": "Hay ⟦a0⟧ enlaces listos en «Invitar personas»."
+        }
+      ]
+    },
+    "people.doneLinks": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Give this person their link.",
+          "to": "Dale a esta persona su enlace."
+        },
+        {
+          "from": "Give each person their link (⟦a0⟧).",
+          "to": "Dale a cada persona su enlace (⟦a0⟧)."
         }
       ]
     },
@@ -3040,24 +3394,65 @@
       ]
     },
     "people.resetFor": {
-      "args": ["name", "email"],
+      "args": ["name"],
       "entries": [
         {
-          "from": "Reset link for ⟦a0⟧ (⟦a1⟧)",
-          "to": "Enlace para restablecer la contraseña de ⟦a0⟧ (⟦a1⟧)"
-        },
+          "from": "New password for ⟦a0⟧",
+          "to": "Contraseña nueva para ⟦a0⟧"
+        }
+      ]
+    },
+    "people.linkUntil": {
+      "args": ["date"],
+      "entries": [
         {
-          "from": "Reset link for ⟦a0⟧",
-          "to": "Enlace para restablecer la contraseña de ⟦a0⟧"
+          "from": "Shown only now. It works once, until ⟦a0⟧.",
+          "to": "Solo se muestra ahora. Funciona una vez, hasta el ⟦a0⟧."
         }
       ]
     },
     "people.until": {
-      "args": ["date"],
+      "args": ["when"],
       "entries": [
         {
-          "from": "It works once, until ⟦a0⟧.",
-          "to": "Funciona una vez, hasta ⟦a0⟧."
+          "from": "until ⟦a0⟧",
+          "to": "hasta el ⟦a0⟧"
+        }
+      ]
+    },
+    "people.since": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "since ⟦a0⟧",
+          "to": "desde el ⟦a0⟧"
+        }
+      ]
+    },
+    "people.orphan": {
+      "args": ["brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ has no active curator: nobody decides what waits for one.",
+          "to": "⟦a0⟧ no tiene ningún curador activo: nadie decide lo que espera a uno."
+        }
+      ]
+    },
+    "people.seenAt": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "Last seen ⟦a0⟧",
+          "to": "Última vez: ⟦a0⟧"
+        }
+      ]
+    },
+    "people.sessionAt": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "Last session in your brains ⟦a0⟧",
+          "to": "Última sesión en tus cerebros: ⟦a0⟧"
         }
       ]
     },
@@ -3070,57 +3465,69 @@
         }
       ]
     },
-    "people.shownSoFar": {
-      "args": ["n"],
-      "entries": [
-        {
-          "from": "The newest ⟦a0⟧ invitations.",
-          "to": "Las ⟦a0⟧ invitaciones más nuevas."
-        }
-      ]
-    },
-    "people.shownAll": {
-      "args": ["n"],
-      "entries": [
-        {
-          "from": "All ⟦a0⟧ invitations.",
-          "to": "Las ⟦a0⟧ invitaciones."
-        }
-      ]
-    },
-    "people.asRole": {
-      "args": ["brain", "role"],
-      "entries": [
-        {
-          "from": "⟦a0⟧ as ⟦a1⟧",
-          "to": "⟦a0⟧ como ⟦a1⟧"
-        }
-      ]
-    },
-    "people.invitedBy": {
+    "people.copyLinkOf": {
       "args": ["who"],
       "entries": [
         {
-          "from": "Invited by ⟦a0⟧",
-          "to": "Invitado por ⟦a0⟧"
+          "from": "Copy link for ⟦a0⟧",
+          "to": "Copiar enlace para ⟦a0⟧"
         }
       ]
     },
-    "people.invitedUntil": {
-      "args": ["who", "until"],
+    "people.dropEmail": {
+      "args": ["email"],
       "entries": [
         {
-          "from": "Invited by ⟦a0⟧ · works until ⟦a1⟧",
-          "to": "Invitado por ⟦a0⟧ · funciona hasta ⟦a1⟧"
+          "from": "Remove ⟦a0⟧",
+          "to": "Quitar ⟦a0⟧"
         }
       ]
     },
-    "people.invitedExpired": {
-      "args": ["who", "on"],
+    "people.hasAccount": {
+      "args": ["emails"],
       "entries": [
         {
-          "from": "Invited by ⟦a0⟧ · expired on ⟦a1⟧",
-          "to": "Invitado por ⟦a0⟧ · caducó el ⟦a1⟧"
+          "from": "⟦a0⟧: already here, added to the brains at once with no invitation.",
+          "to": "⟦a0⟧: ya tiene cuenta, así que se añade a los cerebros al momento, sin invitación."
+        }
+      ]
+    },
+    "people.send": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Send the invitation",
+          "to": "Enviar la invitación"
+        },
+        {
+          "from": "Send ⟦a0⟧ invitations",
+          "to": "Enviar ⟦a0⟧ invitaciones"
+        }
+      ]
+    },
+    "people.create": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Create the link",
+          "to": "Crear el enlace"
+        },
+        {
+          "from": "Create ⟦a0⟧ links",
+          "to": "Crear ⟦a0⟧ enlaces"
+        }
+      ]
+    },
+    "people.add": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Add",
+          "to": "Añadir"
+        },
+        {
+          "from": "Add ⟦a0⟧ people",
+          "to": "Añadir ⟦a0⟧ personas"
         }
       ]
     },
@@ -3128,34 +3535,35 @@
       "args": ["email"],
       "entries": [
         {
-          "from": "New link for ⟦a0⟧",
-          "to": "Enlace nuevo para ⟦a0⟧"
+          "from": "Make a new link for ⟦a0⟧",
+          "to": "Crear un enlace nuevo para ⟦a0⟧"
         }
       ]
     },
-    "people.withdrawFor": {
+    "people.resendMailFor": {
       "args": ["email"],
       "entries": [
         {
-          "from": "Withdraw invitation for ⟦a0⟧",
-          "to": "Retirar invitación para ⟦a0⟧"
+          "from": "Send again to ⟦a0⟧",
+          "to": "Volver a enviar a ⟦a0⟧"
         }
       ]
     },
-    "people.linkReady": {
+    "people.sentAgain": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Sent again to ⟦a0⟧.",
+          "to": "Enviada otra vez a ⟦a0⟧."
+        }
+      ]
+    },
+    "people.linkMade": {
       "args": ["who"],
       "entries": [
         {
-          "from": "Link for ⟦a0_0⟧ is ready: copy it now, it is shown only once.",
-          "to": "El enlace para ⟦a0_0⟧ está listo. Cópialo ahora; se muestra una sola vez."
-        },
-        {
-          "from": "Links for ⟦a0_0⟧, ⟦a0_1⟧ are ready: copy them now, each is shown only once.",
-          "to": "Los enlaces para ⟦a0_0⟧ y ⟦a0_1⟧ están listos. Cópialos ahora; cada uno se muestra una sola vez."
-        },
-        {
-          "from": "Links for ⟦a0_0⟧, ⟦a0_1⟧, ⟦a0_2⟧ are ready: copy them now, each is shown only once.",
-          "to": "Los enlaces para ⟦a0_0⟧, ⟦a0_1⟧ y ⟦a0_2⟧ están listos. Cópialos ahora; cada uno se muestra una sola vez."
+          "from": "The link for ⟦a0⟧ is ready to copy.",
+          "to": "El enlace para ⟦a0⟧ está listo para copiar."
         }
       ]
     },
@@ -3164,38 +3572,16 @@
       "entries": [
         {
           "from": "The link sent to ⟦a0⟧ stops working. You can invite them again later.",
-          "to": "El enlace enviado a ⟦a0⟧ deja de funcionar. Puedes volver a invitar a esa persona más adelante."
+          "to": "El enlace enviado a ⟦a0⟧ dejará de funcionar. Podrás volver a invitar a esa persona más adelante."
         }
       ]
     },
-    "people.inBrains": {
-      "args": ["n"],
+    "people.withdrawn": {
+      "args": ["email"],
       "entries": [
         {
-          "from": "in ⟦a0⟧ brain",
-          "to": "en ⟦a0⟧ cerebro"
-        },
-        {
-          "from": "in ⟦a0⟧ brains",
-          "to": "en ⟦a0⟧ cerebros"
-        }
-      ]
-    },
-    "people.seen": {
-      "args": ["when"],
-      "entries": [
-        {
-          "from": "last seen ⟦a0⟧",
-          "to": "visto por última vez ⟦a0⟧"
-        }
-      ]
-    },
-    "people.resetOf": {
-      "args": ["name"],
-      "entries": [
-        {
-          "from": "Make a reset link for ⟦a0⟧",
-          "to": "Crear un enlace para restablecer la contraseña de ⟦a0⟧"
+          "from": "The invitation of ⟦a0⟧ is withdrawn.",
+          "to": "La invitación de ⟦a0⟧ está anulada."
         }
       ]
     },
@@ -3631,24 +4017,6 @@
         }
       ]
     },
-    "admin.makeAdmin": {
-      "args": ["name"],
-      "entries": [
-        {
-          "from": "Make administrator: ⟦a0⟧",
-          "to": "Hacer administrador: ⟦a0⟧"
-        }
-      ]
-    },
-    "admin.unAdmin": {
-      "args": ["name"],
-      "entries": [
-        {
-          "from": "Remove administrator rights from ⟦a0⟧",
-          "to": "Quitar los derechos de administrador a ⟦a0⟧"
-        }
-      ]
-    },
     "admin.nowAdmin": {
       "args": ["name"],
       "entries": [
@@ -3664,24 +4032,6 @@
         {
           "from": "⟦a0⟧ is no longer an administrator.",
           "to": "⟦a0⟧ ya no es administrador."
-        }
-      ]
-    },
-    "admin.allowCreate": {
-      "args": ["name"],
-      "entries": [
-        {
-          "from": "Let create brains: ⟦a0⟧",
-          "to": "Permitir crear cerebros: ⟦a0⟧"
-        }
-      ]
-    },
-    "admin.stopCreate": {
-      "args": ["name"],
-      "entries": [
-        {
-          "from": "Stop creating brains: ⟦a0⟧",
-          "to": "Dejar de permitir crear cerebros: ⟦a0⟧"
         }
       ]
     },
@@ -6856,6 +7206,186 @@
       "args": [],
       "entries": [
         {
+          "from": "The administration (⟦a0⟧) added the service account \"⟦a1⟧\" to \"⟦a2⟧\" as reader.",
+          "to": "La administración (⟦a0⟧) ha añadido la cuenta de servicio «⟦a1⟧» a «⟦a2⟧» como lector."
+        },
+        {
+          "from": "The administration (⟦a0⟧) added the service account \"⟦a1⟧\" to \"⟦a2⟧\" as contributor.",
+          "to": "La administración (⟦a0⟧) ha añadido la cuenta de servicio «⟦a1⟧» a «⟦a2⟧» como colaborador."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now reader.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es lector."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now contributor.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es colaborador."
+        },
+        {
+          "from": "The role of ⟦a0⟧ in \"⟦a1⟧\" changed meanwhile: now curator.",
+          "to": "El rol de ⟦a0⟧ en «⟦a1⟧» ha cambiado mientras tanto: ahora es curador."
+        },
+        {
+          "from": "⟦a0⟧ is no longer in \"⟦a1⟧\".",
+          "to": "⟦a0⟧ ya no está en «⟦a1⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) made itself contributor of \"⟦a1⟧\".",
+          "to": "La administración (⟦a0⟧) se ha dado el rol de colaborador en «⟦a1⟧»."
+        },
+        {
+          "from": "The service account \"⟦a0⟧\" brought into \"⟦a1⟧\": ⟦a2⟧.",
+          "to": "La cuenta de servicio «⟦a0⟧» ha traído a «⟦a1⟧» a: ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Send the invitation again from People.",
+          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Reenvía la invitación desde Personas."
+        },
+        {
+          "from": "⟦a0⟧ had the link of the invitation of ⟦a1⟧ and may no longer have it, so that link stopped working. Ask an administrator to send the invitation again.",
+          "to": "⟦a0⟧ tenía el enlace de la invitación de ⟦a1⟧ y ya no puede tenerlo, así que ese enlace ha dejado de funcionar. Pide a un administrador que reenvíe la invitación."
+        },
+        {
+          "from": "⟦a0⟧ made you an administrator.",
+          "to": "⟦a0⟧ te ha dado derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ took your administrator rights away.",
+          "to": "⟦a0⟧ te ha quitado los derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ deactivated your account, which has administrator rights.",
+          "to": "⟦a0⟧ desactivó tu cuenta, que tiene derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ reactivated your account, which has administrator rights.",
+          "to": "⟦a0⟧ reactivó tu cuenta, que tiene derechos de administrador."
+        },
+        {
+          "from": "⟦a0⟧ gave up being an administrator.",
+          "to": "⟦a0⟧ ha dejado de ser administrador."
+        },
+        {
+          "from": "⟦a0⟧ made ⟦a1⟧ an administrator.",
+          "to": "⟦a0⟧ ha dado derechos de administrador a ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ took ⟦a1⟧'s administrator rights away.",
+          "to": "⟦a0⟧ ha quitado los derechos de administrador a ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ deactivated ⟦a1⟧, an administrator.",
+          "to": "⟦a0⟧ desactivó a ⟦a1⟧, que es administrador."
+        },
+        {
+          "from": "⟦a0⟧ reactivated ⟦a1⟧, an administrator.",
+          "to": "⟦a0⟧ reactivó a ⟦a1⟧, que es administrador."
+        },
+        {
+          "from": "⟦a0⟧ joined as an administrator, invited by ⟦a1⟧, and curates ⟦a2⟧.",
+          "to": "⟦a0⟧ ha entrado como administrador, por invitación de ⟦a1⟧, y cura ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ joined as an administrator, invited by ⟦a1⟧.",
+          "to": "⟦a0⟧ ha entrado como administrador, por invitación de ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ changed the outgoing mail on ⟦a1⟧: it now goes through ⟦a2⟧. Whoever runs that server can read every link for a new password. If you did not expect it, look at the mail settings of the administration.",
+          "to": "⟦a0⟧ cambió el correo de salida el ⟦a1⟧: ahora pasa por ⟦a2⟧. Quien lleva ese servidor puede leer cualquier enlace para una contraseña nueva. Si no lo esperabas, mira los ajustes del correo en Administración."
+        },
+        {
+          "from": "⟦a0⟧ removed the outgoing mail on ⟦a1⟧: nothing is sent until it is set up again. If you did not expect it, look at the mail settings of the administration.",
+          "to": "⟦a0⟧ quitó el correo de salida el ⟦a1⟧: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración."
+        },
+        {
+          "from": "The wiki of \"⟦a0⟧\" now applies agents' changes at once, with undo. To make a page wait for a curator, protect it.",
+          "to": "La wiki de «⟦a0⟧» aplica ahora al momento los cambios de los agentes, y se pueden deshacer. Para que una página espere a un curador, protégela."
+        },
+        {
+          "from": "The wiki of \"⟦a0⟧\" no longer asks before it applies what agents change: it applies at once, with undo. What was already waiting still waits for a curator. To make a page wait, protect it.",
+          "to": "La wiki de «⟦a0⟧» ya no pregunta antes de aplicar lo que cambian los agentes: se aplica al momento, y se puede deshacer. Lo que ya esperaba sigue esperando a un curador. Para que una página espere, protégela."
+        },
+        {
+          "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",
+          "to": "La cuenta de servicio «⟦a0⟧» se ha hecho cargo de tu invitación a ⟦a1⟧: le ha enviado un enlace nuevo y el que tenías ya no funciona. La administración de rsc-brain aún puede verla y retirarla."
+        },
+        {
+          "from": "Sessions in \"⟦a0⟧\" kept closing for 7 days, and none said what it used or what misled it, so the brain cannot learn what helps. Check that your agents close with the lists: ⟦a1⟧",
+          "to": "Durante 7 días se han cerrado sesiones en «⟦a0⟧» y ninguna ha dicho qué usó ni qué la despistó, así que el cerebro no puede aprender qué ayuda. Comprueba que tus agentes cierran con las listas: ⟦a1⟧"
+        },
+        {
+          "from": "The administration (⟦a0⟧) made ⟦a1⟧ curator of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha nombrado a ⟦a1⟧ para curar «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) changed ⟦a1⟧ from curator to reader of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha pasado a ⟦a1⟧ de curador a lector en «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) changed ⟦a1⟧ from curator to contributor of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha pasado a ⟦a1⟧ de curador a colaborador en «⟦a2⟧»."
+        },
+        {
+          "from": "The administration (⟦a0⟧) took ⟦a1⟧, a curator, out of \"⟦a2⟧\".",
+          "to": "La administración (⟦a0⟧) ha sacado de «⟦a2⟧» a ⟦a1⟧, que lo curaba."
+        },
+        {
+          "from": "⟦a0⟧ made ⟦a1⟧ curator of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha nombrado a ⟦a1⟧ para curar «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ changed ⟦a1⟧ from curator to reader of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha pasado a ⟦a1⟧ de curador a lector en «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ changed ⟦a1⟧ from curator to contributor of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha pasado a ⟦a1⟧ de curador a colaborador en «⟦a2⟧»."
+        },
+        {
+          "from": "⟦a0⟧ took ⟦a1⟧, a curator, out of \"⟦a2⟧\".",
+          "to": "⟦a0⟧ ha sacado de «⟦a2⟧» a ⟦a1⟧, que lo curaba."
+        },
+        {
+          "from": "The administration (⟦a0⟧) made itself curator of \"⟦a1⟧\".",
+          "to": "La administración (⟦a0⟧) se ha dado el rol de curador en «⟦a1⟧»."
+        },
+        {
+          "from": "⟦a0⟧ gave up being curator of \"⟦a1⟧\".",
+          "to": "⟦a0⟧ ha dejado de curar «⟦a1⟧»."
+        },
+        {
+          "from": "⟦a0⟧, a curator, left \"⟦a1⟧\".",
+          "to": "⟦a0⟧, que curaba «⟦a1⟧», ha salido de él."
+        },
+        {
+          "from": "⟦a0⟧ joined \"⟦a1⟧\" as curator, invited by ⟦a2⟧.",
+          "to": "⟦a0⟧ ha entrado en «⟦a1⟧» como curador, por invitación de ⟦a2⟧."
+        },
+        {
+          "from": "The administration (⟦a0⟧) deactivated ⟦a1⟧, curator of ⟦a2⟧.",
+          "to": "La administración (⟦a0⟧) ha desactivado la cuenta de ⟦a1⟧, que cura ⟦a2⟧."
+        },
+        {
+          "from": "The administration (⟦a0⟧) reactivated ⟦a1⟧, curator of ⟦a2⟧.",
+          "to": "La administración (⟦a0⟧) ha reactivado la cuenta de ⟦a1⟧, que cura ⟦a2⟧."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as a reader.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como lector."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as reader.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como lector."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as contributor.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como colaborador."
+        },
+        {
+          "from": "⟦a0⟧ (administration) joined \"⟦a1⟧\" as curator.",
+          "to": "⟦a0⟧ (administración) ha entrado en «⟦a1⟧» como curador."
+        },
+        {
           "from": "The update from ⟦a0⟧ to ⟦a1⟧ failed. rsc-brain went back to ⟦a0⟧ with the data as it was just before the update: nothing written was lost, and sessions and keys still work.",
           "to": "Falló la actualización de ⟦a0⟧ a ⟦a1⟧. rsc-brain volvió a ⟦a0⟧ con los datos tal como estaban antes de actualizar: no se perdió nada y las sesiones y claves siguen funcionando."
         },
@@ -8585,6 +9115,106 @@
         {
           "from": "Undo: ⟦a0⟧",
           "to": "Deshacer: ⟦a0⟧"
+        }
+      ]
+    },
+    "people.mark": {
+      "args": ["value"],
+      "entries": [
+        {
+          "from": "Invited",
+          "to": "Invitada"
+        },
+        {
+          "from": "Link expired",
+          "to": "Enlace caducado"
+        },
+        {
+          "from": "Deactivated",
+          "to": "Desactivada"
+        },
+        {
+          "from": "Active",
+          "to": "Activa"
+        }
+      ]
+    },
+    "people.count": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 person",
+          "to": "1 persona"
+        },
+        {
+          "from": "⟦a0⟧ people",
+          "to": "⟦a0⟧ personas"
+        }
+      ]
+    },
+    "people.services": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 service account",
+          "to": "1 cuenta de servicio"
+        },
+        {
+          "from": "⟦a0⟧ service accounts",
+          "to": "⟦a0⟧ cuentas de servicio"
+        }
+      ]
+    },
+    "people.lastUsed": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "Last used ⟦a0⟧",
+          "to": "Último uso: ⟦a0⟧"
+        }
+      ]
+    },
+    "people.waiting": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 invitation waiting",
+          "to": "1 invitación pendiente"
+        },
+        {
+          "from": "⟦a0⟧ invitations waiting",
+          "to": "⟦a0⟧ invitaciones pendientes"
+        }
+      ]
+    },
+    "people.showMore": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Show ⟦a0⟧ more",
+          "to": "Mostrar ⟦a0⟧ más"
+        }
+      ]
+    },
+    "people.shownOf": {
+      "args": ["n", "all"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of ⟦a1⟧",
+          "to": "⟦a0⟧ de ⟦a1⟧"
+        }
+      ]
+    },
+    "people.moreBrainsSay": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "and 1 more brain",
+          "to": "y 1 cerebro más"
+        },
+        {
+          "from": "and ⟦a0⟧ more brains",
+          "to": "y ⟦a0⟧ cerebros más"
         }
       ]
     }

@@ -35,27 +35,47 @@ const asApiError = (e: unknown) =>
     ? e
     : new ApiError(0, 'internal', 'Something went wrong in the web.', 'Reload the page and try again.')
 
+// After one of these nothing asked before is shown: it may be of when there was access.
+const NO_ACCESS = new Set([401, 403, 404])
+
 export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> {
   const found = cache.get(key)
   if (found) return found as Resource<T>
   let inFlight: Promise<void> = Promise.resolve()
+  // The number of the last one asked for, and of the newest that has come.
+  let asked = 0
+  let came = 0
   const r: Resource<T> = {
     key,
     data: signal<T | undefined>(undefined),
     error: signal<ApiError | undefined>(undefined),
     loading: signal(false),
     stale: signal(false),
+    // Asked again while a load is on its way, each answer is shown as it comes, unless a newer one came before: one that is
+    // asked for faster than it answers goes on moving. What was asked before the last may hold what there was before a
+    // change, so it is still loading, and stale, until the last ends; and an error counts only from the last. Whoever waits
+    // for any of them waits for the last.
     reload() {
       r.loading.value = true
+      asked += 1
+      const mine = asked
       inFlight = loader().then(
         (d) => {
-          r.data.value = d
-          r.error.value = undefined
+          if (mine > came) {
+            came = mine
+            r.data.value = d
+            r.error.value = undefined
+          }
+          if (mine !== asked) return inFlight
           r.stale.value = false
           r.loading.value = false
         },
         (e: unknown) => {
-          r.error.value = asApiError(e)
+          if (mine !== asked) return inFlight
+          const err = asApiError(e)
+          // With nothing on screen, one that was asked before and is still to come is better than a failure that passes.
+          if (r.data.value !== undefined || NO_ACCESS.has(err.status)) came = mine
+          r.error.value = err
           r.loading.value = false
         },
       )

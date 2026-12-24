@@ -8,7 +8,7 @@ import { api, goTo } from './api/index.ts'
 import { signInPath } from './lib/nav.ts'
 import { useScreenTitle } from './lib/screen.ts'
 import { Activity } from './screens/Activity.tsx'
-import { AdminInvitations, AdminPeople, AdminServices } from './screens/admin/Admin.tsx'
+import { AdminServices } from './screens/admin/Admin.tsx'
 import { AdminAudit } from './screens/admin/Audit.tsx'
 import { AdminEmail } from './screens/admin/Email.tsx'
 import { AdminBranding, AdminLimits, AdminSystem } from './screens/admin/Installation.tsx'
@@ -177,10 +177,20 @@ function SettingsImportPage({ slug }: { slug?: string }) {
 function SettingsArchivePage({ slug }: { slug?: string }) {
   return <BrainSettings key={slug} slug={slug ?? ''} tab="archive" />
 }
-// The administration starts with its people.
 function AdminHome() {
   const { route } = useLocation()
-  useEffect(() => route('/admin/people', true), [])
+  useEffect(() => route('/admin/services', true), [])
+  return null
+}
+// The people and the invitations of the administration are in the people manager: their addresses lead to it.
+function OldPeople() {
+  const { route } = useLocation()
+  useEffect(() => route('/people', true), [])
+  return null
+}
+function OldInvitations() {
+  const { route } = useLocation()
+  useEffect(() => route('/people?state=invited', true), [])
   return null
 }
 
@@ -267,8 +277,8 @@ function SignedIn() {
           <Route path="/b/:slug/settings/archive" component={SettingsArchivePage} />
           <Route path="/people" component={People} />
           <Route path="/admin" component={AdminHome} />
-          <Route path="/admin/people" component={AdminPeople} />
-          <Route path="/admin/invitations" component={AdminInvitations} />
+          <Route path="/admin/people" component={OldPeople} />
+          <Route path="/admin/invitations" component={OldInvitations} />
           <Route path="/admin/services" component={AdminServices} />
           <Route path="/admin/email" component={AdminEmail} />
           <Route path="/admin/meaning" component={AdminMeaning} />

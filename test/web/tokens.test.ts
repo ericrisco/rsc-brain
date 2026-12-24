@@ -10,6 +10,7 @@ import { describe, it } from 'node:test'
 import { PALEST } from '../../web/src/graph/camera.ts'
 import { COLOURS } from '../../web/src/graph/communities.ts'
 import { mix, type Rgb, css as rgba, strength } from '../../web/src/graph/spheres.ts'
+import { TONES } from '../../web/src/lib/people.ts'
 import { palette } from '../../web/src/scene/colours.ts'
 
 const STYLES = new URL('../../web/src/styles/', import.meta.url)
@@ -501,5 +502,57 @@ describe("Brain's tokens over the shared ones (tokens.css)", () => {
   it('the pick in the graph has a thicker ring in high contrast', () => {
     assert.equal(chosen(brain, 'light').get('--graph-ring'), '2.5')
     assert.equal(chosen(brain, 'contrast').get('--graph-ring'), '4')
+  })
+})
+
+describe('what the sheets of the web use', () => {
+  const files = readdirSync(STYLES).filter((f) => f.endsWith('.css'))
+  const sheets = files.map((f) => ({
+    f,
+    css: readFileSync(new URL(f, STYLES), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+  }))
+  // The tokens: what any sheet sets for the whole page (charts.css has its own).
+  const all = [...brain, ...sheets.flatMap((x) => (x.f === 'charts.css' ? blocks(x.css) : []))]
+  const seen = [
+    ...MODES.map((m) => [m, chosen(all, m)] as const),
+    ['the system in dark', system(all, 'prefers-color-scheme: dark')] as const,
+    ['the system in contrast', system(all, 'prefers-contrast: more')] as const,
+  ]
+  it('every var() with no fallback is a token of each mode, or set by the sheet that uses it', () => {
+    let used = 0
+    const missing: string[] = []
+    for (const { f, css } of sheets) {
+      const own = new Set([...css.matchAll(/(?:^|[;{\s])(--[\w-]+)\s*:/g)].map((m) => m[1]))
+      const tokenSheet = f === 'shared.css' || f === 'tokens.css'
+      for (const [, name] of css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+        used += 1
+        for (const [mode, vars] of seen)
+          if (!vars.has(name as string) && (tokenSheet || !own.has(name)))
+            missing.push(`${f}: ${name} in ${mode}`)
+      }
+    }
+    assert.ok(used > 500, `${used} read: the search still finds them`)
+    assert.deepEqual([...new Set(missing)], [])
+  })
+  it('each tone of a person is a hue of its own, whole on the edge of their mark', () => {
+    const css = sheets.find((x) => x.f === 'people.css')?.css ?? ''
+    const base = /\.avatar \{[^}]*--tone: var\((--[\w-]+)\)/.exec(css)?.[1]
+    const more = [...css.matchAll(/\.avatar\.tone-(\d+) \{\s*--tone: var\((--[\w-]+)\)/g)]
+    assert.deepEqual(
+      more.map((m) => Number(m[1])),
+      Array.from({ length: TONES - 1 }, (_, i) => i + 1),
+    )
+    const hues = [base, ...more.map((m) => m[2])] as string[]
+    assert.match(css, /\.avatar \{[^}]*border: var\(--line\) solid var\(--tone\)/)
+    for (const mode of MODES) {
+      const vars = chosen(brain, mode)
+      assert.equal(new Set(hues.map((h) => vars.get(h))).size, TONES, mode)
+      for (const h of hues)
+        for (const ground of ['--ground', '--surface', '--raised'])
+          assert.ok(
+            contrast(vars, h, ground) >= 3,
+            `${h} on ${ground} in ${mode}: ${contrast(vars, h, ground)}`,
+          )
+    }
   })
 })
