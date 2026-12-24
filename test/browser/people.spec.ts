@@ -1,6 +1,7 @@
 // The people manager (spec rsc-brain-people-manager), against the fixture API: find a person, see what they and their
 // agents reach, change it, bring someone in, cut someone off, all beside the list. What each role is sent and may do is
 // the server's (test/accounts/people-manager.test.ts); here, that the screen offers it, says it, and keeps the keyboard.
+import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, INVITE, noSideScroll, scenario, test } from './fixture.ts'
 
@@ -548,6 +549,21 @@ test('what someone was told waits on the home until they read it, of every kind,
   await told.getByRole('button', { name: 'Got it' }).click()
   await expect(told).toHaveCount(0)
 })
+
+for (const theme of ['light', 'dark', 'contrast'] as const)
+  for (const width of [1440, 375])
+    test(`axe: the notices of the home, ${theme}, ${width} px`, async ({ page, context, baseURL }) => {
+      await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
+      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/')
+      await expect(page.getByRole('region', { name: 'Notices for you' }).getByRole('listitem')).toHaveCount(5)
+      await expect(page.locator('[data-state="loading"]')).toHaveCount(0)
+      const r = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+        .analyze()
+      expect(r.violations.map((v) => `${v.id} (${v.impact})`)).toEqual([])
+    })
 
 test('what an invitation could no longer give is said on arriving, with whom to ask', async ({
   page,

@@ -504,8 +504,8 @@ ranking.
   reader. The link works once, for 72 hours. Without mail, the administration copies it from the web.
 - `GET /v1/people` (a web session) is what the People page reads. An administrator may name a
   curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
-  told: on their home until they read it, and by mail when it is set up. A curator who was deactivated finds, on coming
-  back, what changed among the curators meanwhile.
+  told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
+  coming back, what changed among the curators in the last 30 days.
 - An invitation gives what whoever sent it could still give when it is accepted: administrator rights, and each brain, only
   while its sender could give them. Whoever comes in is told what was left out and whom to ask. The open invitations of
   someone who stops curating a brain, administering or is deactivated are withdrawn, or keep only the rest.

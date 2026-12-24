@@ -11,6 +11,8 @@ import { Button } from './Button.tsx'
 import { writeBlocked } from './state.ts'
 
 type Notice = { id: string; at: string; kind: string; text: string; read: boolean }
+// `unread`: all there are to read, also those the list does not carry.
+type Notices = { notices: Notice[]; unread: number }
 const SHOWN = 5
 
 // The people a service brought come as a list with their roles, which no whole sentence translates.
@@ -21,8 +23,7 @@ const wordsOf = (n: Notice) => {
     : text
 }
 
-const noticesResource = () =>
-  resource<{ notices: Notice[] }>('me:notices', () => api.call<{ notices: Notice[] }>('notices'))
+const noticesResource = () => resource<Notices>('me:notices', () => api.call<Notices>('notices'))
 
 export function Told() {
   const r = noticesResource()
@@ -31,6 +32,7 @@ export function Told() {
   const mine = (r.data.value?.notices ?? []).filter((n) => !n.read)
   if (!mine.length) return null
   const shown = mine.slice(0, SHOWN)
+  const more = (r.data.value?.unread ?? mine.length) - shown.length
   const read = async () => {
     setBusy(true)
     try {
@@ -53,7 +55,7 @@ export function Told() {
             </li>
           ))}
         </ul>
-        {mine.length > SHOWN ? <p class="meta">{T.told.more(mine.length - SHOWN)}</p> : null}
+        {more > 0 ? <p class="meta">{T.told.more(more)}</p> : null}
       </div>
       <Button
         pending={busy}

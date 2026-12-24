@@ -511,6 +511,31 @@ describe('the curators are told', { skip: skipPg }, () => {
       assert.equal((await w.callWeb(ana.web, 'POST', '/v1/me/notices/read', { ids: ['x'] })).status, 400)
       assert.equal((await w.callWeb(ana.web, 'POST', '/v1/me/notices/read')).body.read, 1)
     })
+    it('a notice is shown for 30 days, and counted while it is shown; an older one stays only in the database', async () => {
+      const ana = await person('Ana')
+      const day = 86_400_000
+      const at = (days: number) => new Date(w.now.getTime() - days * day)
+      const put = (days: number, text: string) =>
+        w.db.query(
+          "INSERT INTO notices (account_id, at, kind, text) VALUES ($1, $2, 'curators.changed', $3)",
+          [ana.id, at(days), text],
+        )
+      const see = async () => {
+        const b = (await w.callWeb(ana.web, 'GET', '/v1/me/notices')).body
+        return { texts: (b.notices as Array<{ text: string }>).map((n) => n.text), unread: b.unread }
+      }
+      await put(29, 'of 29 days')
+      await put(31, 'of 31 days')
+      assert.deepEqual(await see(), { texts: ['of 29 days'], unread: 1 })
+      const kept = await w.db.query('SELECT read_at FROM notices WHERE account_id = $1', [ana.id])
+      assert.deepEqual(kept, [{ read_at: null }, { read_at: null }])
+      // More than one answer carries: all of them are counted.
+      for (let i = 0; i < 55; i++) await put(1, `n ${i}`)
+      const many = await see()
+      assert.deepEqual([many.texts.length, many.unread], [50, 56])
+      await w.callWeb(ana.web, 'POST', '/v1/me/notices/read')
+      assert.equal((await see()).unread, 0)
+    })
     it('who may not change the members does not take the turns of the invitations either', async () => {
       const [ana, vera, zoe] = [await person('Ana'), await person('Vera'), await person('Zoe')]
       const slug = await brain(ana, vera)

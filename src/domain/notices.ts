@@ -9,6 +9,8 @@ import type { Ctx } from './context.ts'
 import { installation } from './installation.ts'
 
 export const EXPIRY_NOTICE_DAYS = 7
+// How long a notice is shown. Older ones stay in the database, neither shown nor counted: nobody comes back to a pile.
+export const NOTICE_DAYS = 30
 
 // Stores the notice, in the transaction of what it tells of, and writes its mails: whoever calls sends them (sendAll)
 // once that is saved.
@@ -113,10 +115,13 @@ export async function myNotices(ctx: Ctx) {
       ORDER BY expires_at`,
     [ctx.who.accountId, now, soon],
   )
+  // The list and the count come from one read of the same days, so they always agree; the list is cut, the count is not.
   const rows = await ctx.db.query(
-    `SELECT n.id, n.at, n.kind, n.text, n.read_at, b.slug FROM notices n LEFT JOIN brains b ON b.id = n.brain_id
-      WHERE n.account_id = $1 ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
-    [ctx.who.accountId],
+    `SELECT n.id, n.at, n.kind, n.text, n.read_at, b.slug,
+            count(*) FILTER (WHERE n.read_at IS NULL) OVER ()::int AS unread
+       FROM notices n LEFT JOIN brains b ON b.id = n.brain_id
+      WHERE n.account_id = $1 AND n.at > $2 ORDER BY (n.read_at IS NULL) DESC, n.at DESC, n.id DESC LIMIT 50`,
+    [ctx.who.accountId, new Date(now.getTime() - NOTICE_DAYS * 86_400_000)],
   )
   return {
     expiringTokens: tokens.map((t) => ({
@@ -127,6 +132,7 @@ export async function myNotices(ctx: Ctx) {
       message: `Your token "${t.name}" ends on ${(t.expires_at as Date).toISOString().slice(0, 10)}.`,
       action: { label: 'Create a new token', method: 'POST', path: '/v1/me/tokens' },
     })),
+    unread: Number(rows[0]?.unread ?? 0),
     notices: rows.map((r) => ({
       id: String(r.id),
       at: (r.at as Date).toISOString(),

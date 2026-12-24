@@ -1477,7 +1477,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         text,
         read: !(s.told ?? []).includes(String(i + 1)),
       }))
-      return { status: 200, body: { expiringTokens: [], notices: s.told ? notices : [] } }
+      return {
+        status: 200,
+        body: { expiringTokens: [], unread: (s.told ?? []).length, notices: s.told ? notices : [] },
+      }
     },
   },
   'POST /v1/me/notices/read': {
