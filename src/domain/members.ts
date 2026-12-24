@@ -2,7 +2,7 @@
 // already have an account and service accounts, changes roles and removes members. A brain always keeps
 // a curator; a service account is never one. A role change counts from the next request of that
 // person and every key of theirs, because roles are looked up on every request.
-import { atLeast, ROLES, type Role } from '../auth/can.ts'
+import { atLeast, ROLES, type Role, rank } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
@@ -96,6 +96,26 @@ async function lastCuratorCheck(db: Db, brainId: string, accountId: string, slug
   }
 }
 
+// Nobody raises their own role. A curator has none above; the administration, which manages the members of a brain it
+// is not in, joins it as a reader to read it (told to its curators) and gets more from one of them. With no active
+// curator left there is nobody to ask: it may then name itself.
+async function ownRole(ctx: Ctx, db: Db, brainId: string, slug: string, before: Role | null, role: Role) {
+  if (role === 'reader' || rank(role) <= rank(before)) return
+  const curators = await db.query(
+    `SELECT a.name FROM memberships m JOIN accounts a ON a.id = m.account_id
+      WHERE m.brain_id = $1 AND m.role = 'curator' AND a.status = 'active' AND a.id <> $2
+      ORDER BY lower(a.name) LIMIT 3`,
+    [brainId, ctx.who.accountId],
+  )
+  if (curators.length === 0) return
+  throw new AppError(
+    403,
+    'forbidden',
+    `An administrator does not make themselves ${role} of "${slug}": it has curators.`,
+    `Ask a curator of the brain (${curators.map((c) => c.name).join(', ')}), or join it as a reader.`,
+  )
+}
+
 async function accountOf(db: Db, ref: unknown) {
   const v = typeof ref === 'string' ? ref.trim() : ''
   if (!v || v.length > 320) throw invalid('"account" is an account id or an email.', 'Name who to add.')
@@ -145,6 +165,8 @@ export async function setMember(
         `Change the role with PUT /v1/brains/${slug}/members/${a.id}.`,
       )
     }
+    if (a.id === ctx.who.accountId && !asCurator)
+      await ownRole(ctx, db, brainId, slug, before?.role ?? null, role)
     if (before?.role === 'curator' && role !== 'curator') await lastCuratorCheck(db, brainId, a.id, slug)
     await addMember(db, brainId, a.id, role, ctx.clock())
     if (role === 'curator') {
@@ -192,13 +214,14 @@ export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
     const c = { ...ctx, db }
     const self = accountId === ctx.who.accountId
     let brainId: string
+    let asCurator = true
     if (self) {
       // Anyone can leave a brain.
       inWeb(ctx, 'Leaving a brain')
       const b = await db.one<{ id: string }>('SELECT id FROM brains WHERE slug = $1 FOR UPDATE', [slug])
       if (!b) throw brainNotFound()
       brainId = b.id
-    } else brainId = (await manager(c, db, slug)).brainId
+    } else ({ brainId, asCurator } = await manager(c, db, slug))
     const before = await db.one<{ role: Role }>(
       'SELECT role FROM memberships WHERE brain_id = $1 AND account_id = $2',
       [brainId, accountId],
@@ -206,7 +229,13 @@ export async function removeMember(ctx: Ctx, slug: string, accountId: string) {
     if (!before) throw notFound('member')
     if (before.role === 'curator') await lastCuratorCheck(db, brainId, accountId, slug)
     await db.query('DELETE FROM memberships WHERE brain_id = $1 AND account_id = $2', [brainId, accountId])
-    await ok(c, 'member.remove', brainId, accountId, `was ${before.role}`)
+    await ok(
+      c,
+      'member.remove',
+      brainId,
+      accountId,
+      `was ${before.role}${asCurator ? '' : ', by the administration'}`,
+    )
   })
 }
 

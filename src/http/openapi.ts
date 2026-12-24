@@ -1930,6 +1930,46 @@ const HAND: Record<string, Op> = {
     summary: 'Withdraw an invitation that was not used.',
     reply: obj({ revoked: s('The invitation id.') }),
   },
+  'GET /v1/people': {
+    summary:
+      'Everyone you may manage (the rsc-brain web only): the whole installation for the administration; for a curator, the members of the brains they curate, and nothing of any other brain.',
+    reply: obj({
+      scope: s('installation (administration) or brains (a curator).', { enum: ['installation', 'brains'] }),
+      brains: list(
+        obj({
+          slug: s('Slug.'),
+          name: s('Name.'),
+          status: s('active or archived.', { enum: ['active', 'archived'] }),
+          yourRole: nul(s('Your role in it; null when you are not in it, so you do not read it.')),
+        }),
+        'The brains whose members you manage.',
+      ),
+      people: list(
+        obj({
+          id: s('Account id.'),
+          kind: s('person or service.', { enum: ['person', 'service'] }),
+          name: s('Name.'),
+          email: nul(s('Email (people). A curator does not get that of someone deactivated.')),
+          status: s('active or removed.', { enum: ['active', 'removed'] }),
+          brains: list(
+            obj({ slug: s('A brain of the list above.'), role: s('reader, contributor or curator.') }),
+            'Their role in each of those brains.',
+          ),
+          lastSeenAt: nul(
+            s(
+              'Administration: the last use of any of their keys. A curator: their last session in those brains.',
+              { format: 'date-time' },
+            ),
+          ),
+          rights: {
+            ...obj({ isAdmin: b('An administrator.'), canCreateBrains: b('May create brains.') }),
+            type: ['object', 'null'],
+            description: 'Their rights in the installation; null for a curator, who is not told.',
+          },
+        }),
+      ),
+    }),
+  },
   'GET /v1/admin/accounts': {
     summary: 'People and service accounts of the installation (administration).',
     reply: obj({
@@ -3417,6 +3457,8 @@ const HAND: Record<string, Op> = {
             lastUsedAt: nul(s('Last request.', { format: 'date-time' })),
             lastClient: nul(s('The client of its last request.')),
             status: s('active, expired or revoked.', { enum: ['active', 'expired', 'revoked'] }),
+            allBrains: b('It reaches every brain its account is in, also the ones it joins later.'),
+            brains: list(s('A brain (slug).'), 'The brains it reaches, when not every one.'),
             liveShortKeys: n('Main keys: short keys it minted that still work.'),
             liveShortRefs: list(
               s('A reference.'),

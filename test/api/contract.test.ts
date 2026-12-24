@@ -120,6 +120,11 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'DELETE /v1/invitations/{id}': {
     '': ['revoked'],
   },
+  'GET /v1/people': {
+    '': ['scope', 'brains', 'people'],
+    'brains[]': ['slug', 'name', 'status', 'yourRole'],
+    'people[]': ['id', 'kind', 'name', 'email', 'status', 'brains', 'lastSeenAt', 'rights'],
+  },
   'GET /v1/admin/accounts': {
     'accounts[]': [
       'id',
@@ -1295,6 +1300,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       await w.callWeb(web, 'POST', `/v1/invitations/${id}/resend`)
     ).body
     out['DELETE /v1/invitations/{id}'] = (await w.callWeb(web, 'DELETE', `/v1/invitations/${id}`)).body
+    out['GET /v1/people'] = (await w.callWeb(web, 'GET', '/v1/people')).body
     out['GET /v1/admin/accounts'] = (await w.callWeb(web, 'GET', '/v1/admin/accounts')).body
     const link = await w.callWeb(web, 'POST', `/v1/admin/accounts/${eric.id}/reset-link`)
     assert.equal(link.status, 201, link.text)

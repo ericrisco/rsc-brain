@@ -525,12 +525,17 @@ export async function accountKeys(ctx: Ctx, accountId: string) {
             (SELECT coalesce(array_agg(x.ref ORDER BY x.ref), '{}') FROM (
                SELECT DISTINCT s.ref FROM credentials s
                 WHERE s.parent_id = c.id AND s.revoked_at IS NULL AND s.expires_at > $2 AND s.ref IS NOT NULL
-                ORDER BY s.ref LIMIT 20) x) AS live_refs
+                ORDER BY s.ref LIMIT 20) x) AS live_refs,
+            (SELECT coalesce(array_agg(b.slug ORDER BY b.slug), '{}') FROM brains b WHERE b.id = ANY(c.brain_ids)) AS reaches
        FROM credentials c WHERE c.account_id = $1 AND c.kind IN ('token', 'main')
       ORDER BY c.created_at DESC LIMIT 200`,
     [accountId, ctx.clock()],
   )
-  return rows.map((k) => keyView(k, ctx.clock()))
+  // What each reaches: every brain of its account, or only these (always with the role the account has there).
+  return rows.map((k) => {
+    const all = k.kind === 'main' || Boolean(k.all_brains)
+    return { ...keyView(k, ctx.clock()), allBrains: all, brains: all ? [] : (k.reaches as string[]) }
+  })
 }
 
 export function keyView(k: Row, now: Date) {

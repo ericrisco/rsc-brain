@@ -33,6 +33,7 @@ import {
 } from '../../domain/invitations.ts'
 import { listMembers, removeMember, setMember, setNotify } from '../../domain/members.ts'
 import { markNoticesRead, myNotices } from '../../domain/notices.ts'
+import { managedPeople } from '../../domain/people.ts'
 import { createToken, listTokens, revokeAll, revokeToken } from '../../domain/tokens.ts'
 import { bool, obj } from '../input.ts'
 import { publicRoute, type Req, type Route, route } from '../router.ts'
@@ -87,6 +88,9 @@ export const peopleRoutes: Route[] = [
       headers: { 'set-cookie': cookie(s.session, r.conn) },
     }
   }),
+
+  // Everyone the caller may manage: the administration, or a curator in their brains.
+  route('GET /v1/people', async (r) => ({ body: await managedPeople(ctxOf(r)) })),
 
   // Members of a brain.
   route('GET /v1/brains/:slug/members', async (r) => ({
