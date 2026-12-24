@@ -1,7 +1,8 @@
 // Spec B6 «Health» (PR23, T038) and rsc-brain-health-for-agents («Cómo tiene que verse», C2, C3, C6, C8): the summary
 // with one main action; a card a kind of problem, one open at a time and in the address; compact rows, ten at first;
 // what is fine as it is, marked with its reason and brought back; every state.
-import { expect, noSideScroll, type Page, scenario, test } from './fixture.ts'
+import type { Page } from '@playwright/test'
+import { expect, noSideScroll, scenario, test } from './fixture.ts'
 
 const H = '/b/growth/health'
 const kind = (page: Page, name: string) => page.getByRole('region', { name })
