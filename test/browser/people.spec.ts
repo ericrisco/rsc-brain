@@ -121,6 +121,32 @@ test.describe('the list', () => {
   })
 })
 
+test('with little room the word of a role is still there: read aloud, short on the chip, whole on focus', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/people?who=acc_ana')
+  await expect(page.locator('dialog.side')).toBeVisible()
+  const width = await page.locator('.people-list').evaluate((e) => e.clientWidth)
+  expect(width).toBeLessThan(820)
+  const chip = row(page, 'ana@example.test').locator('.brain-chip').first()
+  await expect(chip).toMatchAriaSnapshot('- text: /Growth contributor$/')
+  await expect(chip.locator('.brain-chip-short')).toBeVisible()
+  const seen = () => chip.locator('.brain-chip-role').evaluate((e) => getComputedStyle(e).clipPath === 'none')
+  expect(await seen()).toBe(false)
+  await chip.hover()
+  await expect.poll(seen).toBe(true)
+  await page.mouse.move(0, 0)
+  await expect.poll(seen).toBe(false)
+  await row(page, 'eric@example.test').getByRole('button').focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(row(page, 'ana@example.test').getByRole('button')).toBeFocused()
+  await expect.poll(seen).toBe(true)
+})
+
 test.describe('one person', () => {
   test('what they and their agents reach, and a role changed at once', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
@@ -235,6 +261,134 @@ test.describe('one person', () => {
     await expect(row(page, 'ana@example.test')).toContainText('Deactivated')
     await side.getByRole('button', { name: 'Reactivate Ana' }).click()
     await expect(status(page, 'Ana is active again.')).toBeVisible()
+  })
+})
+
+test.describe('undoing', () => {
+  const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true })
+
+  test('a role changed is put back by the same request, and it is said', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await open(page, 'Ana')
+    const sent: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'PUT') sent.push(`${new URL(r.url()).pathname} ${r.postData()}`)
+    })
+    await role(page, 'Ana', 'Growth', 'Reader').click()
+    await expect(status(page, 'Ana is now reader in Growth.')).toBeVisible()
+    // Done already, not waiting for the time to undo it.
+    expect(sent).toHaveLength(1)
+    await undo(page).click()
+    await expect(status(page, 'Ana is contributor in Growth again.')).toBeFocused()
+    await expect(status(page, 'needs that permission again')).toBeVisible()
+    await expect(role(page, 'Ana', 'Growth', 'Contributor')).toHaveAttribute('aria-pressed', 'true')
+    await expect(undo(page)).toHaveCount(0)
+    expect(sent.map((x) => x.split(' ')[1])).toEqual(['{"role":"reader"}', '{"role":"contributor"}'])
+  })
+
+  test('someone taken out goes back with the role they had', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    await side.getByRole('button', { name: 'Remove Ana from Growth' }).click()
+    await page
+      .getByRole('dialog', { name: 'Remove Ana from Growth' })
+      .getByRole('button', { name: 'Remove Ana from Growth' })
+      .click()
+    await expect(status(page, 'Ana is no longer in Growth.')).toBeFocused()
+    await undo(page).click()
+    await expect(role(page, 'Ana', 'Growth', 'Contributor')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('it goes after some seconds, but not from under the keyboard', async ({ page, context, baseURL }) => {
+    await page.clock.install()
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    await open(page, 'Ana')
+    await role(page, 'Ana', 'Growth', 'Reader').focus()
+    await page.keyboard.press('Enter')
+    await undo(page).focus()
+    await page.clock.runFor(20_000)
+    await expect(undo(page)).toBeVisible()
+    await role(page, 'Ana', 'Growth', 'Reader').focus()
+    await page.clock.runFor(12_000)
+    await expect(undo(page)).toHaveCount(0)
+    await expect(status(page, 'Ana is now reader in Growth.')).toBeVisible()
+  })
+
+  test('refused by the server, its reason is read and the role stays as it is', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    const side = await open(page, 'Ana')
+    await role(page, 'Ana', 'Growth', 'Reader').click()
+    await expect(undo(page)).toBeVisible()
+    await page.route('**/v1/brains/growth/members/*', (r) =>
+      r.fulfill({
+        status: 403,
+        json: { error: { code: 'forbidden', message: 'Not yours to change.', howToProceed: 'Ask.' } },
+      }),
+    )
+    await undo(page).click()
+    await expect(side.getByRole('alert')).toContainText('Not yours to change.')
+    await expect(role(page, 'Ana', 'Growth', 'Reader')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('a curator who takes someone out of their only shared brain can still undo it, from the list', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'member', {}, { curator: true })
+    await page.goto('/people')
+    const side = await open(page, 'Factory runner')
+    const out = side.getByRole('button', { name: 'Remove Factory runner from Growth' })
+    await out.click()
+    await page
+      .getByRole('dialog', { name: 'Remove Factory runner from Growth' })
+      .getByRole('button', { name: 'Remove Factory runner from Growth' })
+      .click()
+    await expect(row(page, 'Factory runner')).toHaveCount(0)
+    await expect(status(page, 'Factory runner is no longer in Growth.')).toBeFocused()
+    await undo(page).click()
+    await expect(row(page, 'Factory runner')).toHaveCount(1)
+    await expect(status(page, 'in Growth again.')).toBeFocused()
+  })
+})
+
+test.describe('cutting off one agent', () => {
+  test('a connected app and a key of a person are revoked after asking', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/people')
+    const agents = page.getByRole('region', { name: 'Their agents' })
+    await open(page, 'Ana')
+    await agents.getByRole('button', { name: 'Revoke Claude Code' }).click()
+    await expect(agents).toContainText('Agents using it stop at their next request.')
+    await agents.getByRole('button', { name: 'Keep it' }).click()
+    await expect(agents.getByRole('button', { name: 'Revoke Claude Code' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(agents.getByRole('button', { name: 'Revoke Claude Code' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(status(page, 'Claude Code is revoked.')).toBeFocused()
+    await expect(agents).toContainText('No agent connected.')
+    await open(page, 'Eric')
+    await agents.getByRole('button', { name: 'Revoke CI reader' }).click()
+    await agents.getByRole('button', { name: 'Revoke CI reader' }).click()
+    await expect(status(page, 'CI reader is revoked.')).toBeFocused()
+    await expect(agents).not.toContainText('CI reader')
+    await expect(agents).toContainText('Claude Code laptop')
   })
 })
 

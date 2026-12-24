@@ -197,6 +197,8 @@ type Scen = {
   wikis: Map<string, Wiki>
   // The journal of each brain, made when first read ("<slug>#big" for the much-data state).
   journals: Map<string, J.Journal>
+  // Connected apps the administration ended.
+  endedApps: Set<string>
   // The proposals of each brain, made when first read ("<slug>#big" for the much-data state).
   inboxes: Map<string, P.Inbox>
   // The wiki of every brain is a seeded one of this many pages (the graph's load tests, CA5 and CA6).
@@ -565,6 +567,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     log: [],
     wikis: new Map(),
     journals: new Map(),
+    endedApps: new Set<string>(),
     inboxes: new Map(),
     debates: new Set<string>(),
     tokens: [
@@ -2301,7 +2304,22 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (!who?.isAdmin) return ADMIN_ONLY
       const a = s.accounts.find((x) => x.id === params.id)
       const apps = a && a.id !== 'acc_eric' && !a.alone ? [appOf(s, a)] : []
-      return { status: 200, body: { apps } }
+      return { status: 200, body: { apps: apps.filter((x) => !s.endedApps.has(x.id)) } }
+    },
+  },
+  'DELETE /v1/admin/apps/{id}': {
+    run: ({ s, who, params, web }) => {
+      if (!web) return WEB_ONLY('Revoking a connected app')
+      const id = String(params.id)
+      if (!who?.isAdmin || s.endedApps.has(id) || !s.accounts.some((a) => `app_${a.id}` === id))
+        return err(
+          404,
+          'not_found',
+          'No connected app with that id is available to you.',
+          'Check the connected app id.',
+        )
+      s.endedApps.add(id)
+      return { status: 200, body: { revoked: id } }
     },
   },
   'POST /v1/admin/services': {
@@ -2408,6 +2426,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'DELETE /v1/keys/{id}': {
     run: ({ s, who, params }) => {
+      const t = s.tokens.find((x) => x.id === params.id && (who?.isAdmin || x.account === who?.id))
+      if (t) {
+        s.tokens = s.tokens.filter((x) => x !== t)
+        return { status: 200, body: { revoked: t.id } }
+      }
       const k = s.keys.find((x) => x.id === params.id)
       if (!k || !who?.isAdmin)
         return err(404, 'not_found', 'No key with that id is available to you.', 'Check the key id.')
@@ -3261,6 +3284,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/items/{id}/evidence',
   'GET /v1/people',
   'GET /v1/admin/accounts/{id}/apps',
+  'DELETE /v1/admin/apps/{id}',
   'GET /v1/invitations',
   'POST /v1/invitations',
   'POST /v1/invitations/{id}/resend',

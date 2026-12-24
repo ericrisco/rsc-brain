@@ -1242,6 +1242,8 @@ describe('the fixture API', () => {
     assert.ok(!JSON.stringify(keys.body).includes('rscb_'), 'no secret in the list')
     assert.equal((await call('DELETE', `/v1/keys/${first}`, o)).status, 200)
     assert.equal(code(await call('DELETE', '/v1/keys/crd_nope', o)), 'not_found')
+    assert.equal((await call('DELETE', '/v1/admin/apps/app_acc_ana', o)).status, 200)
+    assert.equal(code(await call('DELETE', '/v1/admin/apps/app_acc_ana', o)), 'not_found')
     // A member is not the administration; programs do not manage people.
     const member = fx.scenario('member')
     const ana = { scenario: member.id, cookie: 'rscb_session=fx.acc_ana' }

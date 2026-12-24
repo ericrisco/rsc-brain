@@ -939,6 +939,8 @@ const english = {
     reachesNothingGone: 'In no brain.',
     goneNote: 'Deactivated: none of these can be opened until they are reactivated.',
     roles: { reader: 'reader', contributor: 'contributor', curator: 'curator' } as Record<string, string>,
+    // On a chip with little room, where the whole word does not fit.
+    rolesShort: { contributor: 'contrib.' } as Record<string, string>,
     roleNames: { reader: 'Reader', contributor: 'Contributor', curator: 'Curator' } as Record<string, string>,
     roleIn: (name: string) => `Role in ${name}`,
     roleOfIn: (name: string, brain: string) => `Role of ${name} in ${brain}`,
@@ -948,6 +950,10 @@ const english = {
       own: 'A curator of this brain can raise your role; you cannot do it yourself.',
     },
     nowRoleIn: (name: string, role: string, brain: string) => `${name} is now ${role} in ${brain}.`,
+    undo: 'Undo',
+    undone: (name: string, role: string, brain: string) => `${name} is ${role} in ${brain} again.`,
+    // Leaving a brain, or only reading it, takes this from their agents for good (migration 0029).
+    undoneTrust: 'An agent that could change its wiki without asking needs that permission again.',
     addToBrain: 'Add to a brain',
     addNow: (n: number) => (n > 1 ? `Add to ${fmt(n)} brains` : 'Add to the brain'),
     addedTo: (name: string, brains: string) => `${name} is now in ${brains}.`,

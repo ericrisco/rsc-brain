@@ -392,9 +392,14 @@ tr[data-state="removed"] td {
   white-space: nowrap;
 }
 
-.brain-chip-role {
+.brain-chip-role,
+.brain-chip-short {
   flex: none;
   color: var(--muted);
+}
+
+.brain-chip-short {
+  display: none;
 }
 
 .chip-more {
@@ -403,7 +408,7 @@ tr[data-state="removed"] td {
   font-variant-numeric: tabular-nums;
 }
 
-/* Less room: first the rights, then the last time, then the words of the roles, which their bars still say. */
+/* Less room: first the rights, then the last time, then the long words of the roles are cut. */
 @container people-list (min-width: 1500px) {
   .people-table .cell-who {
     width: 460px;
@@ -426,10 +431,6 @@ tr[data-state="removed"] td {
   }
 
   .people-table .cell-seen {
-    display: none;
-  }
-
-  .brain-chip-role {
     display: none;
   }
 
@@ -535,9 +536,36 @@ tr[data-state="removed"] td {
     color: var(--muted);
     font-size: var(--fs-small);
   }
+}
 
-  .brain-chip-role {
+/* Between the two, a long role is cut on its chip. The whole word stays there to be read aloud, and shows under the chip
+   with the pointer on it or the keyboard on the person. */
+@container people-list (min-width: 600.02px) and (max-width: 820px) {
+  .brain-chip-short {
     display: inline;
+  }
+
+  .brain-chip.cut {
+    position: relative;
+  }
+
+  .brain-chip.cut .brain-chip-role {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    z-index: 1;
+    padding: 2px 8px;
+    background: var(--surface);
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+
+  .brain-chip.cut:hover .brain-chip-role,
+  tr:has(.who-name:focus-visible) .brain-chip.cut .brain-chip-role {
+    clip-path: none;
   }
 }
 
@@ -865,6 +893,44 @@ dialog.side:modal {
 
 .agent-used {
   text-align: right;
+}
+
+.agent-out {
+  grid-column: 2 / -1;
+}
+
+.agents .confirm {
+  grid-column: 2 / -1;
+}
+
+/* What was done, and undoing it. */
+.done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.done:not(:has(.button)) {
+  display: block;
+}
+
+.done:has(> .said:empty):not(:has(.button)) {
+  display: none;
+}
+
+/* In the panel it stays in view however far down the change was made. */
+.side .done:has(.button) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 8px;
+  background: var(--surface);
+}
+
+.done:has(.button) .said {
+  flex: 0 1 auto;
+  margin: 0;
 }
 
 .switch-row,

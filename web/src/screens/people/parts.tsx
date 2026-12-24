@@ -44,11 +44,18 @@ export function Reach({ role }: { role: string }) {
 }
 
 export function BrainChip({ b }: { b: InBrain }) {
+  // With little room a long word is cut to be seen, and whole to be heard, under the pointer and with the keyboard.
+  const short = P.rolesShort[b.role]
   return (
-    <span class="brain-chip">
+    <span class={`brain-chip${short ? ' cut' : ''}`}>
       <Reach role={b.role} />
       <span class="brain-chip-name">{b.name}</span>
       <span class="brain-chip-role">{P.roles[b.role] ?? b.role}</span>
+      {short ? (
+        <span class="brain-chip-short" aria-hidden="true">
+          {short}
+        </span>
+      ) : null}
     </span>
   )
 }

@@ -293,6 +293,44 @@ describe('the people manager', { skip: skipPg }, () => {
     })
   })
 
+  describe('one key or app of a person', () => {
+    const live = async (table: string, of: string) =>
+      (await w.db.one(`SELECT revoked_at FROM ${table} WHERE id = $1`, [of]))?.revoked_at === null
+    it('the administration revokes it, audited; a curator of their brain, or anyone else, is told it does not exist', async () => {
+      await w.token(id('zoe'), {})
+      const token = String(
+        (
+          await w.db.one(
+            "SELECT id FROM credentials WHERE account_id = $1 AND kind = 'token' ORDER BY created_at DESC, id DESC LIMIT 1",
+            [id('zoe')],
+          )
+        )?.id,
+      )
+      await w.db.query(
+        `INSERT INTO oauth_clients (client_id, kind, name, redirect_uris, created_at)
+         VALUES ('cli_zoe', 'dcr', 'App', '{http://127.0.0.1/cb}', now())`,
+      )
+      await w.db.query(
+        `INSERT INTO oauth_grants (id, client_id, client_name, redirect_host, account_id, brain_ids, perm, refresh_hash, epoch, created_at, last_used_at, expires_max)
+         VALUES ('app_zoe', 'cli_zoe', 'App', '127.0.0.1', $1, '{}', 'write', 'h', 1, now(), now(), now() + interval '1 day')`,
+        [id('zoe')],
+      )
+      for (const by of ['bruno', 'vera', 'rita']) {
+        for (const path of [`/v1/keys/${token}`, '/v1/admin/apps/app_zoe', '/v1/me/apps/app_zoe'])
+          assert.equal((await w.callWeb(String(web[by]), 'DELETE', path)).status, 404, `${by} ${path}`)
+      }
+      assert.ok((await live('credentials', token)) && (await live('oauth_grants', 'app_zoe')))
+      assert.equal((await w.callWeb(String(web.eric), 'DELETE', `/v1/keys/${token}`)).status, 200)
+      assert.equal((await w.callWeb(String(web.eric), 'DELETE', '/v1/admin/apps/app_zoe')).status, 200)
+      assert.ok(!(await live('credentials', token)) && !(await live('oauth_grants', 'app_zoe')))
+      const lines = await w.db.query(
+        "SELECT action FROM audit WHERE actor_id = $1 AND target IN ($2, 'app_zoe') ORDER BY id",
+        [id('eric'), token],
+      )
+      assert.deepEqual(lines.map((l) => l.action).sort(), ['connection.revoke', 'key.revoke'])
+    })
+  })
+
   describe('what always stays', () => {
     it('a brain keeps its last active curator: a deactivated one does not count', async () => {
       await w.member('yt', id('vera'), 'curator')

@@ -37,6 +37,7 @@ export const ROUTE_TABLE = {
   // Everyone I may manage (the people manager), and what the agents of one of them reach.
   people: { route: 'GET /v1/people' },
   accountApps: { route: 'GET /v1/admin/accounts/{id}/apps' },
+  revokeAccountApp: { route: 'DELETE /v1/admin/apps/{id}' },
   accounts: { route: 'GET /v1/admin/accounts' },
   authors: { route: 'GET /v1/admin/authors' },
   resetLink: { route: 'POST /v1/admin/accounts/{id}/reset-link' },

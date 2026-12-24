@@ -2,7 +2,7 @@
 // rights and, at the end, what cuts them off. Each change is saved as it is made and said in words; what cannot be
 // changed says why. A curator sees and changes only the brains they curate; rights and access are the administration's.
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
@@ -17,10 +17,11 @@ import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
 import { DeactivateDialog } from './Deactivate.tsx'
-import { agentsResource, changed } from './data.ts'
+import { agentsResource, changed, peopleResource } from './data.ts'
 import { LinkBox, type Links } from './links.tsx'
 import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
 import { Side } from './Side.tsx'
+import { canUndo, type Undo, UndoButton, undo, undoneText } from './Undo.tsx'
 
 const P = T.people
 const S = T.settings
@@ -109,7 +110,84 @@ function Switch({
   )
 }
 
-function Agents({ row, brains }: { row: Row; brains: Managed['brains'] }) {
+type Act = (
+  key: string,
+  run: () => Promise<unknown>,
+  done: string,
+  o?: { focus?: boolean; undo?: Undo | undefined },
+) => Promise<boolean>
+
+// Asked where it is, as in the profile: the question takes the keyboard, and keeping it gives it back.
+function RevokeAgent({
+  id,
+  name,
+  busy,
+  onRevoke,
+}: {
+  id: string
+  name: string
+  busy: boolean
+  onRevoke: () => void
+}) {
+  const [asking, setAsking] = useState(false)
+  const back = useRef(false)
+  useEffect(() => {
+    if (asking) document.getElementById(`revoke-${id}-yes`)?.focus()
+    else if (back.current) document.getElementById(`revoke-${id}`)?.focus()
+    back.current = false
+  }, [asking])
+  if (!asking)
+    return (
+      <div class="agent-out">
+        <Button
+          id={`revoke-${id}`}
+          blocked={blocked()}
+          aria-label={T.profile.revokeNamed(name)}
+          onClick={() => setAsking(true)}
+        >
+          {T.profile.revoke}
+        </Button>
+      </div>
+    )
+  return (
+    <div class="confirm">
+      <p>{T.profile.revokeLead}</p>
+      <div class="actions">
+        <Button
+          id={`revoke-${id}-yes`}
+          kind="primary"
+          pending={busy}
+          pendingLabel={T.states.pending}
+          blocked={blocked()}
+          onClick={onRevoke}
+        >
+          {T.profile.revokeNamed(name)}
+        </Button>
+        <Button
+          kind="quiet"
+          onClick={() => {
+            back.current = true
+            setAsking(false)
+          }}
+        >
+          {T.profile.keep}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Agents({
+  row,
+  brains,
+  busy,
+  act,
+}: {
+  row: Row
+  brains: Managed['brains']
+  busy: string | null
+  act: Act
+}) {
   const r = agentsResource(row.id)
   useFresh(r)
   const d = r.data.value
@@ -126,6 +204,7 @@ function Agents({ row, brains }: { row: Row; brains: Managed['brains'] }) {
     ? [
         ...d.keys.map((k) => ({
           id: k.id,
+          revoke: 'revokeKey' as const,
           name: k.name,
           mark: `…${k.last4}`,
           what: `${k.perm === 'read' ? P.canRead : P.canWrite} ${where(k.allBrains !== false, k.brains ?? [])}`,
@@ -134,6 +213,7 @@ function Agents({ row, brains }: { row: Row; brains: Managed['brains'] }) {
         })),
         ...d.apps.map((a) => ({
           id: a.id,
+          revoke: 'revokeAccountApp' as const,
           name: a.name,
           mark: null,
           what: `${a.perm === 'read' ? P.canRead : P.canWrite} ${where(a.allBrains, a.brains)}`,
@@ -167,6 +247,24 @@ function Agents({ row, brains }: { row: Row; brains: Managed['brains'] }) {
                 </p>
               </div>
               <p class="meta agent-used">{x.at ? P.usedAt(ago(x.at) ?? '') : P.neverUsed}</p>
+              {service ? null : (
+                <RevokeAgent
+                  id={x.id}
+                  name={x.name}
+                  busy={busy === `agent:${x.id}`}
+                  onRevoke={() =>
+                    void act(
+                      `agent:${x.id}`,
+                      async () => {
+                        await api.call(x.revoke, { path: { id: x.id } })
+                        await r.reload()
+                      },
+                      T.profile.revoked(x.name),
+                      { focus: true },
+                    )
+                  }
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -192,24 +290,29 @@ export function PersonPanel({
   links,
   land,
   onClose,
+  onGone,
 }: {
   row: Row
   managed: Managed
   links: Links
   land: number
   onClose: () => void
+  // They are in none of the brains I manage now: the list says what was done, since this panel goes with them.
+  onGone: (text: string, undo: Undo | null) => void
 }) {
   const said = useSaid()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [asking, setAsking] = useState<Asking | null>(null)
   const [adding, setAdding] = useState<Chosen | null>(null)
+  const [undoing, setUndoing] = useState<Undo | null>(null)
   // Another person: nothing said or half done about the one before stays.
   useEffect(() => {
     said.say(null)
     setError(null)
     setAsking(null)
     setAdding(null)
+    setUndoing(null)
   }, [row.id])
   const admin = managed.scope === 'installation'
   const service = row.kind === 'service'
@@ -221,15 +324,21 @@ export function PersonPanel({
   }
 
   // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
-  const act = async (key: string, run: () => Promise<unknown>, done: string, o: { focus?: boolean } = {}) => {
+  const act: Act = async (key, run, done, o = {}) => {
     if (busy) return false
     setBusy(key)
     setError(null)
     said.say(null)
+    setUndoing(null)
     try {
       await run()
       await changed(row.you)
+      if (peopleResource().data.value?.people.every((p) => p.id !== row.id)) {
+        onGone(done, row.you ? null : (o.undo ?? null))
+        return true
+      }
       said.say(done, o.focus)
+      setUndoing(o.undo ?? null)
       return true
     } catch (e) {
       setError(e as ApiError)
@@ -240,11 +349,16 @@ export function PersonPanel({
       setBusy(null)
     }
   }
+  const undoOf = (slug: string, now: string | null): Undo | undefined => {
+    const b = row.brains.find((x) => x.slug === slug)
+    return b && { id: row.id, who: row.name, slug, brain: b.name, was: b.role, now }
+  }
   const setRole = (slug: string, name: string, role: string) =>
     act(
       `role:${slug}`,
       () => api.call('setMemberRole', { path: { slug, account: row.id }, body: { role } }),
       P.nowRoleIn(row.name, role, name),
+      { undo: undoOf(slug, role) },
     )
   const pick = (slug: string, name: string, role: string) => {
     if (row.you && row.brains.find((b) => b.slug === slug)?.role === 'curator')
@@ -316,7 +430,18 @@ export function PersonPanel({
               : P.neverSession}
         </p>
       </div>
-      <Said text={said.said} id="people-said" focus={said.focus} />
+      <div class="done">
+        <Said text={said.said} id="people-said" focus={said.focus} />
+        {undoing && said.said && canUndo(undoing, managed, row) ? (
+          <UndoButton
+            key={`${undoing.slug}:${undoing.now}`}
+            by="people-said"
+            busy={busy === 'undo'}
+            onUndo={() => void act('undo', () => undo(undoing), undoneText(undoing), { focus: true })}
+            onEnd={() => setUndoing(null)}
+          />
+        ) : null}
+      </div>
       <FormAlert error={error} />
 
       <PanelPart
@@ -387,7 +512,9 @@ export function PersonPanel({
         )}
       </PanelPart>
 
-      {admin && active ? <Agents key={row.id} row={row} brains={managed.brains} /> : null}
+      {admin && active ? (
+        <Agents key={row.id} row={row} brains={managed.brains} busy={busy} act={act} />
+      ) : null}
 
       {row.rights && !service && active ? (
         <PanelPart title={P.rights}>
@@ -474,6 +601,7 @@ export function PersonPanel({
         setRole={setRole}
         patch={patch}
         act={act}
+        undoOf={undoOf}
       />
       <DeactivateDialog
         a={asking?.what === 'deactivate' ? row : null}
@@ -483,6 +611,7 @@ export function PersonPanel({
           links.drop(row.id)
           await changed(false)
           const slugs = out.brainsWithoutCurator
+          setUndoing(null)
           said.say(
             slugs.length ? `${A.deactivated_(row.name)} ${A.orphans(slugs)}` : A.deactivated_(row.name),
             true,
@@ -501,13 +630,15 @@ function Ask({
   setRole,
   patch,
   act,
+  undoOf,
 }: {
   row: Row
   asking: Asking | null
   onClose: () => void
   setRole: (slug: string, name: string, role: string) => Promise<boolean>
   patch: (body: Record<string, boolean>, done: string) => Promise<void>
-  act: (key: string, run: () => Promise<unknown>, done: string, o?: { focus?: boolean }) => Promise<boolean>
+  act: Act
+  undoOf: (slug: string, now: string | null) => Undo | undefined
 }) {
   const what = asking && asking.what !== 'deactivate' ? asking : null
   const texts = !what
@@ -539,7 +670,7 @@ function Ask({
         `role:${what.slug}`,
         () => api.call('removeMember', { path: { slug: what.slug, account: row.id } }),
         S.removed(row.name, what.name),
-        { focus: true },
+        { focus: true, undo: undoOf(what.slug, null) },
       )
     else if (what.what === 'demote') void setRole(what.slug, what.name, what.role)
     else void patch({ isAdmin: what.to }, what.to ? A.nowAdmin(row.name) : A.noLongerAdmin(row.name))

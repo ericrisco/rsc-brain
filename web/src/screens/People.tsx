@@ -6,6 +6,7 @@
 // only in this screen's memory). What is picked and filtered is in the address, so Back and a shared link work.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
 import { ago } from '../lib/brains.ts'
 import { takeLeftAdmin } from '../lib/flags.ts'
@@ -27,16 +28,17 @@ import { type Me, me } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { Icon } from '../ui/icons.tsx'
-import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { blocked } from './admin/parts.tsx'
 import { brainsResource } from './Home.tsx'
 import { ImportedAuthors } from './people/Authors.tsx'
-import { invitationsResource, peopleResource } from './people/data.ts'
+import { changed, invitationsResource, peopleResource } from './people/data.ts'
 import { type Draft, emptyDraft, InvitePanel, type Made } from './people/Invite.tsx'
 import { InvitedPanel } from './people/Invited.tsx'
 import { type Links, useLinks } from './people/links.tsx'
 import { PersonPanel } from './people/Person.tsx'
 import { Avatar, BrainChip, StateMark } from './people/parts.tsx'
+import { canUndo, type Undo, UndoButton, undo, undoneText } from './people/Undo.tsx'
 
 const P = T.people
 
@@ -252,8 +254,38 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
   const [made, setMade] = useState<Made | null>(null)
   const [order, setOrder] = useState<Order>('name')
   const [land, setLand] = useState(at.who || at.invite ? 1 : 0)
-  const [gone, setGone] = useState<string | null>(null)
+  const [gone, setGoneText] = useState<string | null>(null)
   const goneAt = useRef<HTMLParagraphElement>(null)
+  const [undoing, setUndoing] = useState<Undo | null>(null)
+  const [undoBusy, setUndoBusy] = useState(false)
+  const [undoError, setUndoError] = useState<ApiError | null>(null)
+  const setGone = (text: string | null, back: Undo | null = null) => {
+    setGoneText(text)
+    setUndoing(back)
+    setUndoError(null)
+  }
+  // Whoever is not in the list any more: said over it, and the keyboard goes there.
+  const wentAway = (text: string, back: Undo | null = null) => {
+    set({ who: '' })
+    setGone(text, back)
+    requestAnimationFrame(() => goneAt.current?.focus())
+  }
+  const bringBack = async (u: Undo) => {
+    if (undoBusy) return
+    setUndoBusy(true)
+    try {
+      await undo(u)
+      await changed(false)
+      setGone(undoneText(u))
+      requestAnimationFrame(() => goneAt.current?.focus())
+    } catch (e) {
+      setGone(null)
+      setUndoError(e as ApiError)
+      await changed(false)
+    } finally {
+      setUndoBusy(false)
+    }
+  }
   const admin = managed.scope === 'installation'
   const canInvite = who.account.canInvite
   const all = rowsOf(managed, inv.data.value ?? [], who.account.id)
@@ -337,9 +369,25 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
             {canInvite ? P.invite : P.addSomeone}
           </Button>
         </header>
-        <p class="said ok" role="status" tabIndex={-1} ref={goneAt}>
-          {gone}
-        </p>
+        <div class="done">
+          <p class="said ok" role="status" id="people-gone" tabIndex={-1} ref={goneAt}>
+            {gone}
+          </p>
+          {undoing &&
+          canUndo(
+            undoing,
+            managed,
+            all.find((r) => r.id === undoing.id),
+          ) ? (
+            <UndoButton
+              by="people-gone"
+              busy={undoBusy}
+              onUndo={() => void bringBack(undoing)}
+              onEnd={() => setUndoing(null)}
+            />
+          ) : null}
+        </div>
+        <FormAlert error={undoError} />
         {orphans.map((b) => (
           <p key={b.slug} class="orphan">
             <Icon name="warn" size={20} />
@@ -456,14 +504,17 @@ function Manager({ who, managed }: { who: Me; managed: Managed }) {
           land={land}
           mayResend={canInvite}
           onClose={close}
-          onGone={(text) => {
-            set({ who: '' })
-            setGone(text)
-            requestAnimationFrame(() => goneAt.current?.focus())
-          }}
+          onGone={(text) => wentAway(text)}
         />
       ) : picked ? (
-        <PersonPanel row={picked} managed={managed} links={links} land={land} onClose={close} />
+        <PersonPanel
+          row={picked}
+          managed={managed}
+          links={links}
+          land={land}
+          onClose={close}
+          onGone={wentAway}
+        />
       ) : null}
     </div>
   )

@@ -2220,6 +2220,8 @@
     "Curator": "Curador",
     "The only curator: name another one first.": "No hay más curadores: nombra antes a otro.",
     "A curator of this brain can raise your role; you cannot do it yourself.": "Un curador de este cerebro puede subirte el rol; tú no puedes hacerlo.",
+    "contrib.": "colab.",
+    "An agent that could change its wiki without asking needs that permission again.": "Si uno de sus agentes podía cambiar el wiki sin preguntar, hay que volver a darle ese permiso.",
     "Add to a brain": "Añadir a un cerebro",
     "Find a brain": "Buscar un cerebro",
     "No brain with that name.": "Ningún cerebro con ese nombre.",
@@ -3089,6 +3091,15 @@
         {
           "from": "⟦a0⟧ is now ⟦a1⟧ in ⟦a2⟧.",
           "to": "⟦a0⟧ tiene ahora el rol de ⟦a1⟧ en ⟦a2⟧."
+        }
+      ]
+    },
+    "people.undone": {
+      "args": ["name", "role", "brain"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is ⟦a1⟧ in ⟦a2⟧ again.",
+          "to": "⟦a0⟧ vuelve a tener el rol de ⟦a1⟧ en ⟦a2⟧."
         }
       ]
     },
