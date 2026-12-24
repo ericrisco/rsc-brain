@@ -16,11 +16,8 @@ export type WikiPage = {
   tags: string[]
   status: string
   supersededBy: string | null
-  // Spec learning-memory A3, A1 (older servers do not send them).
+  // Spec learning-memory A3 (older servers do not send it).
   protected?: boolean
-  unreviewed?: boolean
-  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
   revision: number
   createdAt: string
   updatedAt: string
@@ -54,17 +51,6 @@ export type Reading = {
   corrections?: PageCorrection[]
   // Its revisions, read with the page (one read of the page per visit, not two).
   history?: RevisionSummary[]
-  // The latest change awaiting review that touched it, for «Review it».
-  reviewChange?: string | null
-  // The agent's review it stands on while no person has seen it (spec rsc-brain-agent-review).
-  agentReview?: {
-    agent: string
-    keyName: string
-    owner: { id: string; name: string }
-    reason: string | null
-    at: string
-    change: string | null
-  } | null
 }
 export type RevisionSummary = {
   revision: number
@@ -108,6 +94,9 @@ export type LogLine = {
   // Written directly by a key with the permission (kind "write", v0.6): the key's name; and a cleanup.
   keyName?: string | null
   maintenance?: boolean
+  // The change it tells of, for whoever may read it, and whether they can undo it now (older servers do not say it).
+  change?: string | null
+  undoable?: boolean
 }
 export type Listing<T> = { items: T[]; next: string | null; total: number }
 export type TrailLine = {
@@ -140,7 +129,6 @@ export type MapArea = {
   title: string | null
   count: number
   types: string[]
-  unreviewed: number
   updatedAt: string
 }
 export type MapAreas = { intro: string; count: number; areas: MapArea[] }
@@ -234,9 +222,6 @@ export type PageRow = {
   in: number
   out: number
   updatedAt: string
-  unreviewed?: boolean
-  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
 }
 
 // The full list beside the graph (G9), by pages, filtered and sorted.

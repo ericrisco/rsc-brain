@@ -106,8 +106,8 @@ export type Screen =
   | 'connect'
   | 'export'
   | 'import'
-  | 'review-later'
-  | 'review-change'
+  | 'changes'
+  | 'change'
 export type State = 'normal' | 'loading' | 'empty' | 'filtered-empty' | 'error' | 'forbidden' | 'much-data'
 // member: signed in as a person who is not an administrator (Ana).
 // alone: the administrator the setup made, the only person in the installation.
@@ -233,8 +233,7 @@ type FxSettings = {
   longChars: number
   maintenanceEvery: number
   approvalsSince: number
-  // Spec learning-memory A4, B2.
-  writeMode?: 'auto' | 'ask_first'
+  // Spec learning-memory B2.
   entryLifetimes?: Record<string, number | null>
 }
 type FxService = {
@@ -1041,13 +1040,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const mine = brainsOf(s, who)
       if (st === 'empty') return { status: 200, body: { brains: [] } }
       if (st === 'much-data') return { status: 200, body: { brains: [...mine, ...MANY] } }
-      // «Review later» counts what agents changed in a curator's brains (spec learning-memory A2).
-      const counted = mine.map((b) =>
-        b.role === 'curator' && b.slug === 'growth'
-          ? { ...b, stats: { ...b.stats, pendingReview: W.pendingReviewOf(wikiOf(s, b.slug)) } }
-          : b,
-      )
-      return { status: 200, body: { brains: counted } }
+      return { status: 200, body: { brains: mine } }
     },
   },
   // Its state is the list's: the same brains, or none.
@@ -1108,12 +1101,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         status: 200,
         body: {
           cursor: String(s.seq),
-          stats:
-            fresh && st === 'empty'
-              ? ZERO
-              : b.role === 'curator' && b.slug === 'growth'
-                ? { ...b.stats, pendingReview: W.pendingReviewOf(wikiOf(s, b.slug)) }
-                : b.stats,
+          stats: fresh && st === 'empty' ? ZERO : b.stats,
           todaySessions: fresh || st === 'empty' ? [] : sessionsOf(b.slug, st === 'much-data' ? 20 : 3),
           pending: fresh
             ? []
@@ -1849,7 +1837,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               ? JSON.stringify(now.entryLifetimes) !==
                 JSON.stringify({ ...ENTRY_LIFETIMES, ...(v as object) })
               : k === 'writeMode'
-                ? now.writeMode !== v
+                ? v !== 'auto'
                 : x[k as keyof FxSettings] !== v,
           )
           .map(([k]) => k)
@@ -1876,6 +1864,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const bad =
         range('staleDays', 1, 3650) ?? range('longChars', 1000, 100000) ?? range('maintenanceEvery', 1, 1000)
       if (bad) return bad
+      if (body.writeMode !== undefined && body.writeMode !== 'auto')
+        return err(
+          400,
+          'invalid_request',
+          '"writeMode" is always "auto": what an agent changes applies at once. "ask_first" is gone.',
+          'To make the changes to a page wait for a curator, protect the page. Leave "writeMode" out.',
+        )
       // Only a base: nothing changed; what the person sees is still what is there.
       if (base && FIELDS.every((k) => body[k] === undefined))
         return { status: 200, body: { ...settingsView(x), unchanged: true } }
@@ -1897,16 +1892,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (typeof body.meaningExcluded === 'boolean') x.meaningExcluded = body.meaningExcluded
       for (const k of ['staleDays', 'longChars', 'maintenanceEvery'] as const)
         if (typeof body[k] === 'number') x[k] = body[k] as number
-      if (body.writeMode !== undefined) {
-        if (body.writeMode !== 'auto' && body.writeMode !== 'ask_first')
-          return err(
-            400,
-            'invalid_request',
-            '"writeMode" is "auto" (apply agents\' changes at once) or "ask_first" (they wait for a curator).',
-            'Fix "writeMode".',
-          )
-        x.writeMode = body.writeMode
-      }
       if (body.entryLifetimes !== undefined) {
         const l = body.entryLifetimes as Record<string, unknown>
         const ok =
@@ -2438,18 +2423,18 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'GET /v1/brains/{slug}/wiki/log': {
     screen: 'log',
     run: (c) =>
-      inWiki(c, (w) => {
+      inWiki(c, (w, curator) => {
         const st = c.s.states.get('log')
         if (st === 'empty') return { status: 200, body: { items: [], next: null, total: 0 } }
-        return logOf(w, c.query, st === 'much-data')
+        return logOf(w, c.query, st === 'much-data', curator)
       }),
   },
   'GET /v1/brains/{slug}/pages/{address}': {
     screen: 'page',
     run: (c) =>
-      inWiki(c, (w, curator) => {
+      inWiki(c, (w) => {
         const seeded = c.s.seeded ? G.seededReading(wikiData(c, w), c.params.address as string) : null
-        return seeded ?? readPage(w, c.params.address as string, c.query, curator)
+        return seeded ?? readPage(w, c.params.address as string, c.query)
       }),
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
@@ -2460,37 +2445,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) => inWiki(c, (w, curator) => changeWiki(w, c.who as Account, curator, c.body)),
   },
   'GET /v1/brains/{slug}/wiki/changes': {
-    screen: 'review-later',
-    run: (c) =>
-      inWiki(c, (w, curator) =>
-        c.s.states.get('review-later') === 'empty'
-          ? { status: 200, body: { items: [], next: null, total: 0, asOf: AT } }
-          : W.changesOf(w, curator, c.query),
-      ),
-  },
-  'POST /v1/brains/{slug}/wiki/changes/keep': {
-    run: (c) => inWiki(c, (w, curator) => W.keepChanges(w, c.who as Account, curator, c.web, c.body)),
+    run: (c) => inWiki(c, (w, curator) => W.changesOf(w, curator, c.query)),
   },
   'GET /v1/wiki/changes/{id}': {
-    screen: 'review-change',
-    run: (c) => inChange(c, (w) => W.changeOf(w, c.params.id as string)),
-  },
-  'POST /v1/wiki/changes/{id}/keep': {
-    run: (c) =>
-      inChange(c, (w, curator) =>
-        c.web
-          ? W.keepChange(w, c.params.id as string, c.who as Account, curator)
-          : {
-              status: 403,
-              body: {
-                error: {
-                  code: 'web_only',
-                  message: 'Keep is done in the rsc-brain web.',
-                  howToProceed: 'Open «Review later» in the web.',
-                },
-              },
-            },
-      ),
+    screen: 'change',
+    run: (c) => inChange(c, (w, _edits, curator) => W.changeOf(w, c.params.id as string, curator)),
   },
   'POST /v1/wiki/changes/{id}/undo': {
     run: (c) =>
@@ -2685,17 +2644,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               },
             },
           }
-        // A brain that asks first keeps it waiting for a curator; otherwise it applies at once.
-        const waits = settingsOf(c.s, String(c.params.slug)).writeMode === 'ask_first'
-        if (!waits) {
-          const made = createPage(w, c.who as Account, op, 'proposal')
-          if (made.status !== 201) return made
-        }
+        const made = createPage(w, c.who as Account, op, 'proposal')
+        if (made.status !== 201) return made
         const id = `prp_fx_new_${w.seq}`
         return {
           status: 201,
           body: {
-            status: waits ? 'held' : 'applied',
+            status: 'applied',
             proposal: {
               id,
               brainId: `brn_${String(c.params.slug).replace(/-/g, '')}`,
@@ -2703,7 +2658,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               reason: typeof c.body.reason === 'string' ? c.body.reason : null,
               authorId: (c.who as Account).id,
               agent: null,
-              status: waits ? 'pending' : 'applied',
+              status: 'applied',
               old: false,
               supersedes: null,
               supersededBy: null,
@@ -2720,14 +2675,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               {
                 index: 0,
                 op,
-                status: waits ? 'held' : 'applied',
-                holdReason: waits ? 'ask_first' : null,
+                status: 'applied',
+                holdReason: null,
                 staleCurrent: null,
               },
             ],
             review: null,
             undo: null,
-            pages: waits ? [] : [{ page: String(op.address), revision: 1, change: 'created' }],
+            pages: [{ page: String(op.address), revision: 1, change: 'created' }],
             held: [],
             returned: [],
             warnings: [],
@@ -2927,7 +2882,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           title: r.title,
           summary: r.summary,
           snippet: r.body.slice(0, 160),
-          ...W.marksOf(live, r.address),
         }
       })
       const pages =
@@ -2946,8 +2900,6 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
                 title: p.title,
                 snippet: p.snippet,
                 ...words,
-                ...('unreviewed' in p && p.unreviewed ? { unreviewed: true } : {}),
-                ...('reviewedByAgent' in p && p.reviewedByAgent ? { reviewedByAgent: true } : {}),
                 at: AT,
               }))
       // Journal entries of each brain asked, as the server mixes them in.
@@ -3154,7 +3106,7 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
       byVia: empty
         ? []
         : [cut('direct', 3, 5), cut('priority', 0, 1), cut('recent', 5, 18), cut('words', 1, 1)],
-      byOrigin: empty ? [] : [cut('entry', 8, 23), cut('page_reviewed', 1, 1), cut('page_unreviewed', 0, 1)],
+      byOrigin: empty ? [] : [cut('entry', 8, 23), cut('page_reviewed', 1, 2)],
     },
     sessions: {
       declared: series.reduce((a, w) => a + w.declared, 0),
@@ -3215,7 +3167,7 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           type: e.type,
           lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
         })),
-    awaitingReview: empty ? 0 : 1,
+    awaitingReview: 0,
     candidates: null,
     sleep: null,
     availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },
@@ -3233,8 +3185,6 @@ const PRIVATE = new Set([
   'PUT /v1/brains/{slug}/wiki/settings',
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
-  'POST /v1/brains/{slug}/wiki/changes/keep',
-  'POST /v1/wiki/changes/{id}/keep',
   'POST /v1/wiki/changes/{id}/undo',
   'PUT /v1/brains/{slug}/protection/{address}',
   'POST /v1/brains/{slug}/members',
@@ -3333,7 +3283,7 @@ function wikiOf(s: Scen, slug: string): Wiki {
     w = freshWiki()
     s.wikis.set(slug, w)
   }
-  if (slug === 'growth' && s.states.get('review-later') === 'much-data') W.manyChanges(w)
+  if (slug === 'growth' && s.states.get('changes') === 'much-data') W.manyChanges(w)
   return w
 }
 
@@ -3400,11 +3350,12 @@ function decision(c: Ctx, b: Brain, p: P.FxProposal, d: P.Decided): Answer {
 }
 
 // The wiki of a brain the person is in, made when first read; `curator`: may edit it by hand.
-// A change of «Review later», in whichever of the viewer's brains holds it.
-function inChange(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
+// A change of a wiki, in whichever of the viewer's brains holds it.
+function inChange(c: Ctx, run: (w: Wiki, edits: boolean, curator: boolean) => Answer): Answer {
   for (const b of brainsOf(c.s, c.who)) {
     const w = wikiOf(c.s, b.slug)
-    if (W.findChange(w, c.params.id as string)) return run(w, b.role === 'curator' && b.status === 'active')
+    if (W.findChange(w, c.params.id as string))
+      return run(w, b.role === 'curator' && b.status === 'active', b.role === 'curator')
   }
   return {
     status: 404,
@@ -3427,7 +3378,7 @@ function inWiki(c: Ctx, run: (w: Wiki, curator: boolean) => Answer): Answer {
     w = freshWiki()
     c.s.wikis.set(slug, w)
   }
-  if (slug === 'growth' && c.s.states.get('review-later') === 'much-data') W.manyChanges(w)
+  if (slug === 'growth' && c.s.states.get('changes') === 'much-data') W.manyChanges(w)
   // A page lists the corrections about it from the brain's journal.
   w.corrections = (addresses) => J.correctionsAbout(journalOf(c.s, slug), addresses)
   return run(w, b?.role === 'curator')
@@ -3614,7 +3565,7 @@ const settingsView = (x: FxSettings) => ({
   // Spec learning-memory B2: the lifetimes of each type (the web edits them with T010).
   entryLifetimes: { ...ENTRY_LIFETIMES, ...(x.entryLifetimes ?? {}) },
   entryLifetimesDefault: { ...ENTRY_LIFETIMES },
-  writeMode: x.writeMode ?? 'auto',
+  writeMode: 'auto',
 })
 const ENTRY_LIFETIMES = {
   decision: null,
@@ -4014,10 +3965,6 @@ export async function startFixture(
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
-        // Brains set to Ask first: a proposal waits there for a curator.
-        if (Array.isArray(b.askFirst))
-          for (const slug of b.askFirst)
-            if (typeof slug === 'string') settingsOf(s, slug).writeMode = 'ask_first'
         return send(res, { status: 201, body: { id: s.id } })
       }
       const control = /^\/__fixture\/scenarios\/([\w]+)\/state$/.exec(url.pathname)

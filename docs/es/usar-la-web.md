@@ -7,7 +7,7 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 
 ## Las pantallas
 
-- **Inicio** lista tus cerebros con lo que te espera: propuestas por aprobar y cambios por revisar después.
+- **Inicio** lista tus cerebros con lo que te espera: las propuestas por aprobar.
 - **Descripción general** (de un cerebro) muestra sus cifras, las sesiones de hoy, las propuestas que esperan aprobación y
   la salud de la wiki. Un cerebro nuevo muestra tres primeros pasos: conectar tu agente, pedirle que guarde su
   primera entrada e importar una carpeta de documentación.
@@ -15,24 +15,18 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   entradas que dicen lo contrario) y escribe una **corrección** cuando un agente se equivocó.
 - **Wiki** es el conocimiento compilado, en cuatro pestañas: las páginas, las decisiones, el grafo y el registro. Una
   wiki de más de 1500 páginas se abre por sus áreas (la primera parte de cada dirección), primero la que se ha
-  escrito más tarde, y su filtro busca en todos los títulos y direcciones. **Nueva página** escribe una página a mano. La de un curador entra directamente en la wiki. La de un colaborador entra
-  como propuesta: en un cerebro que aplica los cambios al momento (lo normal) ya está en la wiki y espera en
-  «Revisar después» de los curadores; con «Preguntar antes» espera en Propuestas. Cada página guarda su
+  escrito más tarde, y su filtro busca en todos los títulos y direcciones. **Nueva página** escribe una página a mano, y ya está en la
+  wiki: la de un curador, directamente; la de un colaborador, como una propuesta que se aplica. Cada página guarda su
   historial; un curador puede protegerla.
-- **Por revisar** reúne en dos pestañas todo lo que espera una decisión. **Propuestas** son cambios que aún no están en la wiki. Un curador los aprueba, todos o por partes, o los
-  devuelve con un comentario.
-- **Revisar después**, la otra pestaña (curadores), guarda lo que agentes, y colaboradores desde la web, ya cambiaron en un
-  cerebro que aplica los cambios al momento. Cada cambio enseña todo lo que cambió: el texto y también el título, el
-  resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección. Un curador conserva cada cambio o lo deshace, entero o por partes.
-  Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas líneas entran y salen, se pliega y se
-  puede marcar como vista (`j` y `k` van de una a otra, `v` la marca; ninguna tecla conserva ni deshace). En la lista
-  puedes elegir varios cambios, o todos, y conservarlos juntos.
-  Solo los cambios que un curador hace en la web cuentan como revisados al escribirse. **Conservado por un agente**
-  lista lo que conservó por su cuenta una clave a la que dejaste escribir en la wiki, con su motivo. Consérvalo tú
-  también, y cuenta como revisado por una persona, o deshazlo. La página dice siempre cuál de los dos la revisó.
-  Un agente nunca conserva un cambio que hizo o propuso su propia cuenta, ni uno que devuelve a la página una versión
-  que escribió su cuenta, o que aún lleva texto de su cuenta que ninguna persona ha revisado. Si usa un token tuyo, conserva lo que cambia una cuenta
-  de servicio como RSC Factory, pero no lo que cambian tus otros agentes con tus tokens.
+- **El registro**, una pestaña de la Wiki, tiene una línea por cada cambio, primero los más nuevos. **Deshacer**
+  (curadores), en la línea de un cambio que hizo un agente o un colaborador, lo abre: enseña cada parte antes y después
+  (el texto y también el título, el resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección) y
+  el botón que lo deshace, entero o por partes. Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas
+  líneas entran y salen, se pliega y se puede marcar como vista (`j` y `k` van de una a otra, `v` la marca, `d` lleva a
+  Deshacer; ninguna tecla deshace).
+- **Por revisar** guarda las propuestas, que son lo que espera a una persona: cambios en una página protegida o contra la
+  corrección de una persona. Aún no están en la wiki. Un curador las aprueba, enteras o por partes, o las devuelve con un
+  comentario. Todo lo demás que envían los agentes ya está en la wiki y no espera a nadie.
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas
   discrepan a propósito.
@@ -40,7 +34,7 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   enlaces para corregirlo, editarlo u olvidarlo, y qué caduca pronto. Cada entrada y cada página dicen **Cómo lo
   valoraron los agentes**.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
-  repositorios vinculados al cerebro, cómo escriben los agentes en la wiki, cuánto duran las entradas, importar
+  repositorios vinculados al cerebro, cuánto duran las entradas, importar
   y exportar, y archivar.
 - **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
   cada agente. **Personas** y **Administración** son para quien invita y gestiona la instalación.

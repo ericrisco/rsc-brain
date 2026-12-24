@@ -73,7 +73,7 @@ describe('the latest, with a clock that goes on', { skip: skipPg }, () => {
   }
 
   before(async () => {
-    w = await world({ askFirst: true })
+    w = await world({ allWait: true })
     Object.defineProperty(w, 'now', {
       get: () => {
         time += 37

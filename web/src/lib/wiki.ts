@@ -24,9 +24,6 @@ export type MapPage = {
   summary: string
   tags: string[]
   status?: string
-  unreviewed?: boolean
-  // No person has seen it, but an agent reviewed it (spec rsc-brain-agent-review).
-  reviewedByAgent?: boolean
 }
 export type MapGroup = { type: string; area: string; pages: MapPage[] }
 export type MapFilter = {
@@ -34,14 +31,13 @@ export type MapFilter = {
   tag?: string | undefined
   q?: string | undefined
   status?: string | undefined
-  unreviewed?: string | undefined
 }
 
 const has = (text: string, q: string) => text.toLowerCase().includes(q)
 
 export function filterMap(groups: MapGroup[], f: MapFilter): MapGroup[] {
   const q = f.q?.trim().toLowerCase()
-  if (!f.type && !f.tag && !q && !f.status && !f.unreviewed) return groups
+  if (!f.type && !f.tag && !q && !f.status) return groups
   const out: MapGroup[] = []
   for (const g of groups) {
     if (f.type && g.type !== f.type) continue
@@ -49,7 +45,6 @@ export function filterMap(groups: MapGroup[], f: MapFilter): MapGroup[] {
       (p) =>
         (!f.tag || p.tags.includes(f.tag)) &&
         (!f.status || (p.status ?? 'current') === f.status) &&
-        (!f.unreviewed || (p.unreviewed === true && !p.reviewedByAgent)) &&
         (!q || has(p.title, q) || has(p.address, q) || has(p.summary, q)),
     )
     if (pages.length) out.push({ ...g, pages })

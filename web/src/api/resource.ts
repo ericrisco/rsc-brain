@@ -82,7 +82,7 @@ export function invalidate(prefix: string): void {
 const BY_EVENT: Array<[RegExp, (brain: string) => string[]]> = [
   [/^proposal\./, (b) => [`brain:${b}:proposals`, `brain:${b}:overview`, 'brains']],
   // A page that changed may be one an open proposal edits: its review shows the new base at once.
-  // A change to the wiki may be one «Review later» lists (spec learning-memory A2).
+  // A change to the wiki may be one that is open on the screen (spec learning-memory A2).
   [
     /^wiki\./,
     (b) => [

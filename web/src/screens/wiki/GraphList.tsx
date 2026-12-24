@@ -12,7 +12,7 @@ import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { Dash } from '../../ui/Dash.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, ReviewTag, StatusTag } from './common.tsx'
+import { pageHref, StatusTag } from './common.tsx'
 import { type PageRow, pagesResource } from './data.ts'
 import { groupName, type Target } from './Graph.tsx'
 
@@ -447,12 +447,6 @@ function PagesTable({
                   <a href={pageHref(slug, p.address)} {...clip(p.title)}>
                     {p.title}
                   </a>
-                  {p.unreviewed ? (
-                    <>
-                      {' '}
-                      <ReviewTag page={p} />
-                    </>
-                  ) : null}
                 </th>
                 <td class="mono">{p.address}</td>
                 <td>{T.wiki.types[p.type] ?? p.type}</td>

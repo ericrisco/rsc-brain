@@ -3,17 +3,29 @@
 // pages — all or nothing, a revision per page, one log line that says which key wrote it. A retry with the same
 // request key gets the same receipt and writes nothing twice (CA5). A page that moved on since the revision the
 // agent read is not written: nothing is, and the current version comes back (CA6). The permission is asked on
-// every request (writers.ts), so taking it back counts from the next one (CA3).
+// every request (writers.ts), so taking it back counts from the next one (CA3). What goes against a person's
+// correction waits for a person, as in a proposal, and is kept as one; the rest applies (spec rsc-brain-trust-valid-keys, A1).
 import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Db } from '../../db/db.ts'
+import { sendAll } from '../../mail/mail.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
+import type { Revised } from './apply.ts'
 import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
-import { writtenLabel } from './labels.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
-import { knownAddresses, type ProposalInput, problemsOf, readPackage } from './proposals.ts'
+import { classify, type Held, type HoldReason, holdDetail } from './parts.ts'
+import {
+  factsOf,
+  keepPackage,
+  knownAddresses,
+  type ProposalInput,
+  problemsOf,
+  proposalNotice,
+  readPackage,
+  writtenBy,
+} from './proposals.ts'
 import { inTurn, markCompiled } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
@@ -22,13 +34,33 @@ export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: s
 // What a retry with the same request key gets again, as stored: ids and revisions only, never page text (a purge
 // since must not survive in it). Warnings and neighbours are added to it from the wiki as it stands.
 type Stored = {
-  applied: true
-  logId: string
+  // Whether anything was written: false when all of it waits.
+  applied: boolean
+  logId: string | null
   revised: { index?: number; address: string; revision: number }[]
-  // The change in «Review later» that undoes it (spec learning-memory A1, CA-A17).
+  // The change that undoes it (spec learning-memory A1, CA-A17).
   undo: string | null
+  // What waits for a person, and the proposal that keeps it.
+  proposalId: string | null
+  held: { op: number; address: string; reason: HoldReason }[]
 }
-export type WriteReceipt = Stored & Checked
+export type WriteReceipt = Omit<Stored, 'held'> & Checked & { held: Held[]; message: string | null }
+
+// What a write says of what waits, for an agent to act on.
+function waitingMessage(r: Stored): string | null {
+  const n = r.held.length
+  if (n === 0) return null
+  const wait = `${n} operation${n === 1 ? ' waits' : 's wait'} for a person`
+  return `${r.applied ? `${wait}; the rest was written.` : `Nothing was written: ${wait}.`} The proposal ${r.proposalId} keeps what waits, and "held" says why. Do not send it again: read what became of it with GET /v1/proposals/${r.proposalId} or brain_proposals.`
+}
+
+const receiptOf = (r: Stored, checked: Checked, held?: Held[]): WriteReceipt => ({
+  ...r,
+  held: held ?? r.held.map((h) => ({ ...h, detail: holdDetail(h.reason, h.address) })),
+  message: waitingMessage(r),
+  coherence: checked.coherence,
+  neighbours: checked.neighbours,
+})
 
 // The checks of a stored receipt, from the pages it wrote as they are now (by any address they have had).
 async function rebuilt(db: Db, brainId: string, r: Stored, now: Date): Promise<WriteReceipt> {
@@ -36,16 +68,23 @@ async function rebuilt(db: Db, brainId: string, r: Stored, now: Date): Promise<W
     'SELECT DISTINCT page_id AS id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)',
     [brainId, r.revised.map((x) => x.address)],
   )
-  return {
-    ...r,
-    ...(await checksNow(
+  return receiptOf(
+    r,
+    await checksNow(
       db,
       brainId,
       ids.map((x) => x.id),
       now,
-    )),
-  }
+    ),
+  )
 }
+
+const revisedOf = (revised: Revised[]): Stored['revised'] =>
+  revised.map((r) => ({
+    ...(r.index === undefined ? {} : { index: r.index }),
+    address: r.address,
+    revision: r.revision,
+  }))
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
@@ -54,7 +93,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
   if (input.requestKey !== undefined && (!input.requestKey.trim() || input.requestKey.length > 200)) {
     throw invalid('A request key has 1 to 200 characters.', 'Use a fresh random id per request, e.g. a UUID.')
   }
-  return ctx.db.tx(async (db) => {
+  const out = await ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain } = await inTurn(c, async (lock) => {
       const at = await inBrain(c, { slug }, lock ? 'share' : null)
@@ -86,8 +125,17 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       )
       if (seen) {
         if (seen.request_hash === requestHash) {
-          const { applied, logId, revised, undo } = seen.receipt
-          return rebuilt(db, brain.id, { applied, logId, revised, undo: undo ?? null }, ctx.clock())
+          // One kept before v0.16 says nothing of what waits: nothing did.
+          const { applied, logId, revised, undo, proposalId, held } = seen.receipt
+          const again: Stored = {
+            applied,
+            logId,
+            revised,
+            undo: undo ?? null,
+            proposalId: proposalId ?? null,
+            held: held ?? [],
+          }
+          return { receipt: await rebuilt(db, brain.id, again, ctx.clock()), letters: [] }
         }
         throw conflict(
           'request_key_reused',
@@ -126,15 +174,41 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
         throw err
       }
     }
+    const keep = async (s: Stored) => {
+      if (keyHash && requestHash)
+        await db.query(
+          'INSERT INTO request_keys (credential_id, key, request_hash, receipt, created_at) VALUES ($1, $2, $3, $4, $5)',
+          [ctx.who.credential.id, keyHash, requestHash, JSON.stringify(s), ctx.clock()],
+        )
+    }
     const name = await keyName(db, c)
+    // Against a person's correction it waits, whoever gave the key its permission (A1).
+    const parts = classify(ops, await factsOf(c, brain.id, ops))
+    if (parts.held.length > 0) {
+      const kept = await keepPackage(c, brain.id, { ...pkg, ops }, parts, {
+        maintenance: Boolean(input.maintenance),
+        replaces: null,
+        direct: name,
+      })
+      const stored: Stored = {
+        applied: kept.logId !== null,
+        logId: kept.logId,
+        revised: revisedOf(kept.revised),
+        undo: kept.undo,
+        proposalId: kept.id,
+        held: parts.held.map((h) => ({ op: h.op, address: h.address, reason: h.reason })),
+      }
+      await keep(stored)
+      return {
+        receipt: receiptOf(stored, kept.checked, parts.held),
+        letters: await proposalNotice(c, brain, kept.id, parts.held.length),
+      }
+    }
     // Applied, and looked at as it now stands: the warnings and the neighbours come with the receipt (CA7, CA9).
     const { applied, coherence, neighbours } = await checkChange(c, db, brain.id, ops, {
       keep: true,
       meta: {
-        kind: 'write',
-        summary: writtenLabel(name, pkg.title),
-        reason: pkg.reason || (ops.length === 1 ? (ops[0]?.reason ?? '') : ''),
-        keyName: name,
+        ...writtenBy(name, { ...pkg, ops }),
         maintenance: Boolean(input.maintenance),
       },
     })
@@ -156,21 +230,16 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
     const stored: Stored = {
       applied: true,
       logId,
-      revised: revised.map((r) => ({
-        ...(r.index === undefined ? {} : { index: r.index }),
-        address: r.address,
-        revision: r.revision,
-      })),
+      revised: revisedOf(revised),
       undo,
+      proposalId: null,
+      held: [],
     }
-    if (keyHash && requestHash) {
-      await db.query(
-        'INSERT INTO request_keys (credential_id, key, request_hash, receipt, created_at) VALUES ($1, $2, $3, $4, $5)',
-        [ctx.who.credential.id, keyHash, requestHash, JSON.stringify(stored), ctx.clock()],
-      )
-    }
-    return { ...stored, coherence, neighbours }
+    await keep(stored)
+    return { receipt: receiptOf(stored, { coherence, neighbours }), letters: [] }
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, out.letters)
+  return out.receipt
 }
 
 // Asking first (CA8): the problems that would block the change, and when there are none, the warnings and the

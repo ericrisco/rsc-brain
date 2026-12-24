@@ -10,7 +10,6 @@ import { T } from '../../text.ts'
 import { viewState, writeBlocked } from '../../ui/state.ts'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { type BrainOne, brainResource } from '../Brain.tsx'
-import { brainsResource } from '../Home.tsx'
 
 export { pageHref }
 export const mapHref = (slug: string) => `/b/${encodeURIComponent(slug)}/wiki`
@@ -42,28 +41,6 @@ export function StatusTag({ status }: { status: string }) {
   // Current is the sound state (a check), stale and superseded want a look (a sign), retired is simply off.
   const tone = status === 'current' ? ' ok' : status === 'retired' ? '' : ' warn'
   return <span class={`tag status-${status}${tone}`}>{word}</span>
-}
-
-// A change no person saw left the page as it is («Review later»): a sign and the word, wherever pages are listed. When
-// an agent reviewed it, that and never «Unreviewed»; `agent`, on the page itself, says which (spec
-// rsc-brain-agent-review). Nothing for a page a person reviewed.
-export function ReviewTag({
-  page,
-  agent,
-}: {
-  page: { unreviewed?: boolean; reviewedByAgent?: boolean }
-  agent?: string | undefined
-}) {
-  if (!page.unreviewed) return null
-  return page.reviewedByAgent ? (
-    <span class="tag" title={T.wiki.byAgentTitle} data-mark="reviewed-by-agent">
-      {agent ? T.wiki.byAgentNamed(agent) : T.wiki.byAgent}
-    </span>
-  ) : (
-    <span class="tag warn" title={T.wiki.unreviewedTitle} data-mark="unreviewed">
-      {T.wiki.unreviewed}
-    </span>
-  )
 }
 
 export function TypeTag({ type }: { type: string }) {
@@ -114,38 +91,6 @@ export function Tabs({ label, items }: { label: string; items: Tab[] }) {
         </a>
       ))}
     </nav>
-  )
-}
-
-// «To review»: what is not in the wiki yet, and what already is and nobody looked at. The second is the curators'.
-export function ReviewNav({ brain, at }: { brain: BrainOne | undefined; at: 'proposals' | 'changes' }) {
-  if (!brain) return null
-  const base = `/b/${encodeURIComponent(brain.slug)}`
-  // The live numbers of the brains, as the side bar shows them; the brain's own until they come.
-  const stats = brainsResource().data.value?.brains.find((b) => b.slug === brain.slug)?.stats ?? brain.stats
-  const s = T.shell
-  return (
-    <Tabs
-      label={s.review}
-      items={[
-        {
-          href: `${base}/proposals`,
-          label: s.proposals,
-          here: at === 'proposals',
-          count: stats?.pendingProposals ?? 0,
-        },
-        ...(brain.role === 'curator' || at === 'changes'
-          ? [
-              {
-                href: `${base}/review-later`,
-                label: s.reviewLater,
-                here: at === 'changes',
-                count: stats?.pendingReview ?? 0,
-              },
-            ]
-          : []),
-      ]}
-    />
   )
 }
 

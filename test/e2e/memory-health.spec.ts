@@ -60,7 +60,6 @@ type Health = {
     links: { correct: string; edit: string; forget: string }
   }[]
   mostUsed: { id: string; title: string; for: string }[]
-  awaitingReview: number
 }
 const ids: Record<string, string> = {}
 
@@ -142,7 +141,6 @@ test('an agent uses the brain in two sessions; the panel in the web shows the AP
   await expect(figures.locator('li').nth(2).locator('.tile-n')).toHaveText(
     String(api.moved.entries + api.moved.pages),
   )
-  await expect(figures.locator('li').nth(3).locator('.tile-n')).toHaveText(String(api.awaitingReview))
   const week = api.weeks.at(-1) as Health['weeks'][number]
   const last = page.getByRole('table', { name: 'Week by week' }).getByRole('row').last()
   await expect(last.getByRole('cell').nth(0)).toHaveText(String(week.used))

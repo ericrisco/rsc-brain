@@ -4,6 +4,55 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.16.0
+
+What an agent writes with a valid key is accepted. Nobody has to look at it, and nothing asks you to.
+
+- **«To review» holds only what waits for you**: changes to a protected page, and changes against a person's correction.
+  Before, it also counted every change already in the wiki, so with agents at work it only grew.
+- **A key that writes to the wiki directly waits too when it goes against a person's correction.** Before, `brain_write`
+  wrote over it without a word. Now that part waits for a person, the answer says why, and the rest is written. Such a key
+  still writes to protected pages, and decides what waits.
+- **A page a person corrected does not come back by itself.** If it was taken away, a new page at its address, or one moved
+  there, waits for a person.
+- **A key no longer undoes a page a person corrected**, nor a merge that moved the links of such a page, nor writes over later
+  changes to a protected page. A curator does it in the web.
+- **A purged proposal leaves nothing waiting.** One applied in part kept its emptied parts in «To review», where they could be
+  approved. Now they are discarded, and what had applied keeps its history. The update does the same with those purged
+  before, and so does importing an older export.
+- **Pages no longer say «Unreviewed» or «Reviewed by an agent»**, and the wiki, the graph and the search lose those filters
+  and marks. Search no longer puts a page lower because nobody had looked at it.
+- **Undo is in the log of the wiki.** Each line a curator can undo has «Undo». It opens the change, with every part before
+  and after, and undoes it whole or by parts, as always: exact, with a warning when a page was written since, and with a
+  comment that teaches the agent. The old addresses of «Review later» lead there.
+- **«When agents change the wiki» is gone from Settings.** Every brain applies agents' changes at once. To make a page wait
+  for you, protect it.
+- **When you update:**
+  - The notices you have now go away. Every change that was waiting to be looked at counts as accepted. No text of the wiki
+    changes, and every change can still be undone.
+  - A brain set to «Ask first» starts to apply changes at once. Its audit says so, and its curators get one notice
+    (`GET /v1/me/notices`). If you want some of its pages to wait, protect them. The proposals that were already
+    waiting go on waiting for you: the update applies none of them.
+  - Who kept or undid each past change, when and why stays in the history.
+  - It takes well under a second, also in a wiki of 80 000 pages: no page is written again, and search goes on as before.
+  - A copy or an export of an older version is still accepted, and brings no notices.
+- API and MCP:
+  - `brain_keep`, `POST /v1/wiki/changes/{id}/keep` and `POST /v1/brains/{slug}/wiki/changes/keep` are gone. There are 31
+    tools now.
+  - `GET /v1/brains/{slug}/wiki/changes` and `brain_changes` give every change, newest first. The state of a new one is
+    `accepted`; `state=pending_review` is a `400`. The detail of a change has no `fingerprint`, which was only for keeping.
+  - `POST /v1/brains/{slug}/wiki/write` and `brain_write` answer three more fields: `held` (what waits, with why),
+    `proposalId` (the proposal that keeps it) and `message`. They are empty or null when everything was written. When all of
+    it waits, `applied` is `false` and `logId` and `undo` are null: check `applied`.
+  - `POST /v1/wiki/changes/{id}/undo` and `brain_undo` answer `403 undo_needs_person` to a key when a person's correction
+    points at a page of the change or at one whose links it would move back, or when it sends `overwrite` for a protected
+    page. `undoable` in the log says the same.
+  - The filter `unreviewed` of `GET /v1/brains/{slug}/wiki/pages` is a `400`.
+  - `reviewChange` and `agentReview` are gone from a page (`GET /v1/brains/{slug}/pages/{address}` and `brain_page`).
+  - In the answers, `unreviewed`, `reviewedByAgent` (false), `stats.pendingReview`, `awaitingReview` (0) and `writeMode`
+    (`auto`) stay for older clients. `writeMode: "ask_first"` is a `400` that says what to do instead.
+  - Each line of `GET /v1/brains/{slug}/wiki/log` says the `change` it tells of and whether you can undo it (`undoable`).
+
 ## v0.15.1
 
 - **The first page shows each brain alive.** Every brain has a portrait drawn from its own areas and links, with its size,

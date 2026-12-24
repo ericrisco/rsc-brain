@@ -1,6 +1,6 @@
 // A wiki too big to list whole (spec web-decidir-brain-factory, B2). Who: any member. Job: find the page they want among
 // thousands. Done when: they open it. The areas come first, the one written last at the top, each with how many pages it
-// holds and how many nobody has reviewed; an area opens as a list that grows by pages, and the filters search the whole
+// holds; an area opens as a list that grows by pages, and the filters search the whole
 // wiki on the server. What is open or filtered lives in the address, so it can be sent and «back» works.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
@@ -11,7 +11,7 @@ import { PAGE_STATUSES, PAGE_TYPES } from '../../lib/wiki.ts'
 import { T } from '../../text.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { More, usePages } from '../journal/Lists.tsx'
-import { mapHref, pageHref, ReviewTag, StatusTag, useFilters } from './common.tsx'
+import { mapHref, pageHref, StatusTag, useFilters } from './common.tsx'
 import { type Listing, type MapArea, type MapAreas, type PageRow, pagesResource } from './data.ts'
 
 const PER = 50
@@ -62,12 +62,6 @@ function Pages({
                   <StatusTag status={x.status} />
                 </>
               ) : null}
-              {x.unreviewed ? (
-                <>
-                  {' '}
-                  <ReviewTag page={x} />
-                </>
-              ) : null}
             </p>
             <p class="meta">
               <span class="mono">{x.address}</span> · {w.types[x.type] ?? x.type} ·{' '}
@@ -102,7 +96,6 @@ function AreaList({ areas, open }: { areas: MapArea[]; open: (area: string) => s
                 {a.title && a.title !== a.area ? <span class="meta mono">{a.area}</span> : null}
               </span>
               <span class="area-facts">
-                {a.unreviewed ? <span class="tag warn">{w.areaUnreviewed(a.unreviewed)}</span> : null}
                 <span>{w.pages(a.count)}</span>
                 <span class="meta">{ago(a.updatedAt) ?? T.date(a.updatedAt)}</span>
               </span>
@@ -126,13 +119,12 @@ function AreaList({ areas, open }: { areas: MapArea[]; open: (area: string) => s
 
 export function BigMap({ slug, data }: { slug: string; data: MapAreas }) {
   const w = T.wiki
-  const f = useFilters(['q', 'status', 'type', 'tag', 'unreviewed', 'area'] as const)
+  const f = useFilters(['q', 'status', 'type', 'tag', 'area'] as const)
   const v = f.values
   const { area, ...rest } = v
   const listing = f.active
   const at = data.areas.find((a) => a.area === area)
-  // The same pages the figure of an area counts: those neither a person nor an agent has reviewed.
-  const query = { ...rest, unreviewed: v.unreviewed ? 'nobody' : '', ...(area ? { prefix: area } : {}) }
+  const query = { ...rest, ...(area ? { prefix: area } : {}) }
   const types = PAGE_TYPES.filter((t) => data.areas.some((a) => a.types.includes(t)))
   // The words wait for a pause, so each letter is not a question to the server.
   const [words, setWords] = useState(v.q)
@@ -219,19 +211,6 @@ export function BigMap({ slug, data }: { slug: string; data: MapAreas }) {
               ))}
             </select>
           </div>
-          {data.areas.some((a) => a.unreviewed) || v.unreviewed ? (
-            <div class="pick map-unreviewed">
-              <input
-                id="map-unreviewed"
-                type="checkbox"
-                checked={v.unreviewed === '1'}
-                onChange={(e) =>
-                  f.set({ unreviewed: (e.currentTarget as HTMLInputElement).checked ? '1' : '' })
-                }
-              />
-              <label for="map-unreviewed">{w.unreviewedOnly}</label>
-            </div>
-          ) : null}
         </form>
       </search>
       {listing ? (

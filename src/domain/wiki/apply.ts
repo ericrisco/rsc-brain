@@ -5,7 +5,7 @@
 import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Ctx, reviewedAsWritten } from '../context.ts'
+import type { Ctx } from '../context.ts'
 import { emit } from '../events.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
@@ -56,7 +56,7 @@ export type RestoreOp = {
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
 export type ApplyMeta = {
   // 'write': a key with the permission wrote it directly (spec v0.6).
-  // 'undo': a change of «Review later» undone (spec learning-memory A2).
+  // 'undo': a change undone (spec learning-memory A2).
   kind: 'proposal' | 'direct' | 'revert' | 'write' | 'undo'
   proposalId?: string
   summary: string
@@ -140,6 +140,25 @@ function applyGroups(ops: (Op | RestoreOp)[]): number[][] {
     out.push(ordered)
   }
   return out
+}
+
+// What undoing a change does to the links into one of its pages from pages outside the change: those the change put there
+// go, and those it took away are there again. None for a change that did not keep how it left them.
+type LinkIn = { fromPage: string; kind: LinkKind }
+export function linksPutBack(
+  pageId: string,
+  before: LinkIn[],
+  after: LinkIn[] | null,
+  changePages: ReadonlySet<string>,
+): { gone: LinkIn[]; again: LinkIn[] } {
+  if (!after) return { gone: [], again: [] }
+  const outside = (l: LinkIn) => l.fromPage !== pageId && !changePages.has(l.fromPage)
+  const key = (l: LinkIn) => `${l.fromPage} ${l.kind}`
+  const [was, left] = [new Set(before.map(key)), new Set(after.map(key))]
+  return {
+    gone: after.filter((l) => outside(l) && !was.has(key(l))),
+    again: before.filter((l) => outside(l) && !left.has(key(l))),
+  }
 }
 
 export function applyOrder(ops: Op[]): number[] {
@@ -260,7 +279,7 @@ export async function applyOps(
     )
   }
   // A revision of the page as it now stands: content, current sources and typed links. `restores`: the earlier
-  // revision it puts back, for every operation that does (whose words they are is told from it: agent-reviews.ts).
+  // revision it puts back, for every operation that does (a purge follows it: purge.ts).
   const revise = async (it: ApplyItem, pageId: string, note?: string, restores?: number) => {
     const p = (await db.one('SELECT * FROM pages WHERE id = $1', [pageId])) as Row
     const sources = await db.query(
@@ -329,9 +348,6 @@ export async function applyOps(
     await revise(it, String(p.id))
   }
 
-  // A curator in the web saw what they wrote: their revisions are reviewed (spec learning-memory A1, CA-A9). A
-  // contributor's wait for a curator, as an agent's do (e2e Alex B02).
-  const seen = await reviewedAsWritten(db, ctx, brainId)
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
@@ -348,9 +364,9 @@ export async function applyOps(
           await checkEntries(it, o.sources)
           const id = newId('pg')
           await db.query(
-            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$10,$9,$9)`,
-            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now, seen ? 1 : 0],
+            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$9,$9)`,
+            [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now],
           )
           await db.query(
             'INSERT INTO page_addresses (brain_id, address, page_id, created_at) VALUES ($1,$2,$3,$4)',
@@ -646,22 +662,16 @@ export async function applyOps(
           // The links into it from pages outside the change, back as they were before (replanteo of CA-A10). undo.ts
           // restores only when it found them exactly as the change left them, so this puts back what the change did and
           // nothing else. Links from pages of the change are theirs: each page's own links out are set above.
-          if (o.linksInAfter && o.restoreIncoming) {
-            const ours = new Set(o.changePages)
-            const key = (l: { fromPage: string; kind: string }) => `${l.fromPage} ${l.kind}`
-            const outside = (l: { fromPage: string }) => l.fromPage !== id && !ours.has(l.fromPage)
-            const before = new Set(o.linksInBefore.filter(outside).map(key))
-            const after = new Set(o.linksInAfter.filter(outside).map(key))
-            for (const l of o.linksInAfter.filter(outside)) {
-              if (before.has(key(l))) continue
+          if (o.restoreIncoming) {
+            const back = linksPutBack(id, o.linksInBefore, o.linksInAfter, new Set(o.changePages))
+            for (const l of back.gone) {
               await db.query('DELETE FROM page_links WHERE from_page = $1 AND kind = $2 AND to_page = $3', [
                 l.fromPage,
                 l.kind,
                 id,
               ])
             }
-            for (const l of o.linksInBefore.filter(outside)) {
-              if (after.has(key(l))) continue
+            for (const l of back.again) {
               await db.query(
                 `INSERT INTO page_links (brain_id, from_page, kind, to_page)
                  SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM pages WHERE id = $2)
@@ -753,12 +763,6 @@ export async function applyOps(
     deferred.clear()
   }
 
-  // Only what is not so yet: to write a page again is to index all of it again.
-  if (revised.length > 0 && seen)
-    await db.query(
-      'UPDATE pages SET reviewed_revision = revision WHERE id = ANY($1) AND reviewed_revision <> revision',
-      [[...new Set(revised.map((r) => r.pageId))]],
-    )
   const pages = [...touched]
   const logId = newId('wlg')
   await db.query(

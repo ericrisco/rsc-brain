@@ -23,18 +23,10 @@ import { maintenance } from '../../src/domain/maintenance.ts'
 import { openai } from '../../src/meaning/providers.ts'
 import { destinationOf } from '../../src/meaning/stored.ts'
 import { backup, knownMigrations } from '../../src/ops/backup/backup.ts'
-import {
-  encodeRow,
-  type Header,
-  keyId,
-  openBackup,
-  readSections,
-  sectionEnd,
-  sectionHead,
-  writeBackup,
-} from '../../src/ops/backup/format.ts'
+import { type Header, keyId, openBackup, readSections } from '../../src/ops/backup/format.ts'
 import { restore } from '../../src/ops/backup/restore.ts'
 import { BACKUP_TABLES } from '../../src/ops/backup/tables.ts'
+import { craft, olderCopy, type Section } from '../helpers/older-copy.ts'
 import { freshDatabase, skipPg } from '../helpers/pg.ts'
 import { TEST_SECRET, type World, world } from '../helpers/world.ts'
 
@@ -83,7 +75,6 @@ async function state(db: Db, o: { except?: Record<string, string[]> } = {}): Pro
   return out
 }
 
-type Section = { table: string; columns: string[]; rows: Array<Array<string | null>> }
 async function sectionsOf(path: string, key = TEST_SECRET): Promise<{ header: Header; sections: Section[] }> {
   const opened = await openBackup(path, key)
   const sections: Section[] = []
@@ -92,35 +83,6 @@ async function sectionsOf(path: string, key = TEST_SECRET): Promise<{ header: He
     else sections[sections.length - 1]?.rows.push(ev.values)
   }
   return { header: opened.header, sections }
-}
-
-// A copy made by hand from sections (changed by a test), encrypted as rsc-brain encrypts them.
-async function craft(
-  path: string,
-  header: Header,
-  sections: Section[],
-  o: { key?: string; migrations?: string[]; release?: string; tables?: string[] } = {},
-): Promise<void> {
-  const chunks: Buffer[] = []
-  async function* text() {
-    for (const s of sections)
-      yield Buffer.from(sectionHead(s.table, s.columns) + s.rows.map(encodeRow).join('') + sectionEnd)
-  }
-  await writeBackup(
-    async (b) => void chunks.push(b),
-    {
-      release: o.release ?? header.release,
-      migrations: o.migrations ?? header.migrations,
-      createdAt: header.createdAt,
-      installation: header.installation,
-      reason: header.reason,
-      tables: o.tables ?? header.tables,
-      lastWriteAt: header.lastWriteAt,
-    },
-    text(),
-    o.key ?? TEST_SECRET,
-  )
-  await writeFile(path, Buffer.concat(chunks))
 }
 
 const lookInvite = (w: World, token: string) => w.raw('POST', '/v1/invitations/look', { body: { token } })
@@ -603,53 +565,12 @@ describe('restore on PostgreSQL', { skip: skipPg }, () => {
       await old.db.query(
         "INSERT INTO accounts (id, kind, email, name, status, created_at) VALUES ('acc_000000000old', 'person', 'old@example.com', 'Old', 'active', now())",
       )
-      // A copy as the older release wrote it: its tables, with the columns they had then.
-      const sections: Section[] = []
-      const counts: Array<Array<string | null>> = []
-      for (const t of BACKUP_TABLES) {
-        // A table made by a later migration (wiki_writers, v0.6) is not in a copy of the older release.
-        if (!(await old.db.one<{ r: string | null }>('SELECT to_regclass($1)::text AS r', [t.name]))?.r)
-          continue
-        const cols = (
-          await old.db.query<{ c: string }>(
-            `SELECT attname AS c FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
-               AND attgenerated = ''`,
-            [t.name],
-          )
-        )
-          .map((r) => r.c)
-          .filter((c) => t.columns.includes(c))
-        const rows = await old.db.query<Record<string, string | null>>(
-          `SELECT ${cols.map((c) => `"${c}"::text`).join(', ')} FROM "${t.name}"`,
-        )
-        sections.push({ table: t.name, columns: cols, rows: rows.map((r) => cols.map((c) => r[c] ?? null)) })
-        counts.push([t.name, String(rows.length)])
-      }
-      const seqs = await old.db.query<{ n: string }>(
-        "SELECT sequencename AS n FROM pg_sequences WHERE schemaname = 'public' ORDER BY 1",
-      )
-      const seqRows: Array<Array<string | null>> = []
-      for (const { n } of seqs) {
-        const q = await old.db.one<{ v: string; c: boolean }>(
-          `SELECT last_value::text AS v, is_called AS c FROM "${n}"`,
-        )
-        seqRows.push([n, String(q?.v), q?.c ? 't' : 'f'])
-      }
-      const header = {
+      const file = join(dir, 'older.rscb')
+      await olderCopy(old.db, file, {
         release: '0.0.9',
         migrations: before,
-        createdAt: '2026-10-01T00:00:00.000Z',
         installation: { id: 1, name: 'Older' },
-        reason: 'manual',
-        tables: sections.map((x) => x.table),
-        lastWriteAt: null,
-      } as unknown as Header
-      const file = join(dir, 'older.rscb')
-      await craft(file, header, [
-        { table: '_tables', columns: ['name', 'rows'], rows: counts },
-        { table: '_sequences', columns: ['name', 'last_value', 'is_called'], rows: seqRows },
-        ...sections,
-      ])
+      })
       await restore(target.db, {
         file,
         key: TEST_SECRET,

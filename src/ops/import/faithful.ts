@@ -54,6 +54,8 @@ type Spec = {
   refs: Record<string, IdKind>
   // Set after every row is in (they point within the same table).
   later?: string[]
+  // What only an export of before v0.16 says: read, and left behind.
+  gone?: string[]
 }
 const people = (...cols: string[]) => Object.fromEntries(cols.map((c) => [c.replace(/_id$/, ''), c]))
 export const FILES: Record<string, Spec> = {
@@ -102,12 +104,18 @@ export const FILES: Record<string, Spec> = {
     id: 'page',
     columns:
       `id address type title summary body tags status superseded_by revision created_at updated_at protected
-      protected_by protected_at agent_reviewed_by agent_reviewed_key agent_reviewed_reason agent_reviewed_at`.split(
-        /\s+/,
-      ),
-    people: people('protected_by', 'agent_reviewed_by'),
+      protected_by protected_at`.split(/\s+/),
+    people: people('protected_by'),
     refs: { superseded_by: 'page' },
     later: ['superseded_by'],
+    // An agent's review of a page: every page is seen as it is (spec rsc-brain-trust-valid-keys, D3).
+    gone: [
+      'reviewed_revision',
+      'agent_reviewed_by',
+      'agent_reviewed_key',
+      'agent_reviewed_reason',
+      'agent_reviewed_at',
+    ],
   },
   page_addresses: {
     table: 'page_addresses',
@@ -156,10 +164,12 @@ export const FILES: Record<string, Spec> = {
   wiki_settings: {
     table: 'wiki_settings',
     columns:
-      `guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded write_mode
+      `guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
       entry_lifetimes`.split(/\s+/),
     people: {},
     refs: {},
+    // Every wiki applies at once (D8), also one whose export says «ask_first».
+    gone: ['write_mode'],
   },
   wiki_log: {
     table: 'wiki_log',
@@ -289,7 +299,7 @@ export async function planFaithful(tree: FileTree): Promise<FaithfulPlan> {
       if (!row || typeof row !== 'object' || Array.isArray(row))
         throw bad(`line ${line} of ${name}.ndjson is not a row`)
       for (const k of Object.keys(row))
-        if (!spec.columns.includes(k))
+        if (!spec.columns.includes(k) && !spec.gone?.includes(k))
           throw bad(`${name}.ndjson has a column "${k.slice(0, 40)}" an export never writes`)
       list.push(row as Record<string, unknown>)
     }
@@ -473,28 +483,6 @@ export async function writeFaithful(
     who.set(p.ref, id)
     authors += 1
   }
-  // Who reviewed a page through their agent, always as an author of the import, also when they are a member here: that
-  // review was not made in this installation (spec rsc-brain-agent-review).
-  const reviewers = new Map<string, { id: string; service: string | null }>()
-  const byRef = new Map(plan.people.map((p) => [p.ref, p]))
-  const reviewerOf = async (r: string) => {
-    const known = reviewers.get(r)
-    if (known) return known
-    const p = byRef.get(r)
-    let id = who.get(r)
-    if (!p || !id) throw bad(`pages names someone (${r.slice(0, 20)}) its manifest does not`)
-    if ((await db.one('SELECT kind FROM accounts WHERE id = $1', [id]))?.kind !== 'author') {
-      id = newId('acc')
-      await db.query("INSERT INTO accounts (id, kind, name, created_at) VALUES ($1, 'author', $2, $3)", [
-        id,
-        authorName(p.name),
-        o.now,
-      ])
-    }
-    const made = { id, service: p.kind === 'service' ? p.name : null }
-    reviewers.set(r, made)
-    return made
-  }
   // The ids of the export, kept unless one is already here.
   const own: Record<IdKind, Set<string>> = {
     session: new Set(),
@@ -594,19 +582,6 @@ export async function writeFaithful(
       // An import line of the export named who imported in its text, a name this installation could not anonymise:
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
-      // A person imports: every page comes in reviewed (spec learning-memory A1); «Review later» starts empty here.
-      // What an agent reviewed stays an agent's review, never a person's (spec rsc-brain-agent-review).
-      if (name === 'pages') {
-        const byAgent = row.agent_reviewed_at != null
-        row.reviewed_revision = byAgent ? 0 : row.revision
-        row.agent_reviewed_revision = byAgent ? row.revision : 0
-        // Named as imported, the agent as well as whose it is. A service is the agent itself, whatever its key is called.
-        if (typeof raw.agent_reviewed_by === 'string') {
-          const by = await reviewerOf(raw.agent_reviewed_by)
-          row.agent_reviewed_by = by.id
-          row.agent_reviewed_key = authorName(by.service ?? String(row.agent_reviewed_key ?? ''))
-        }
-      }
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))
@@ -659,6 +634,18 @@ export async function writeFaithful(
     const [col, v] = Object.entries(l.sets)[0] as [string, unknown]
     await fits(l.table, () => db.query(`UPDATE ${l.table} SET ${col} = $2 WHERE id = $1`, [l.key.id, v]))
   }
+  // An export of before v0.16 may bring a proposal purged when it had applied only in part, whose emptied parts wait: they are
+  // discarded, as the update does with those that were here (migration 0049; spec rsc-brain-trust-valid-keys, A7).
+  await db.query(
+    `UPDATE proposal_ops o SET status = 'undone'
+       FROM proposals p WHERE p.id = o.proposal_id AND p.brain_id = $1 AND p.purged_at IS NOT NULL AND o.status = 'pending'`,
+    [brainId],
+  )
+  await db.query(
+    `UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+      WHERE brain_id = $1 AND purged_at IS NOT NULL AND status IN ('pending', 'partially_applied')`,
+    [brainId],
+  )
   const count = async (sql: string) => Number((await db.one(sql, [brainId]))?.n ?? 0)
   const addresses = (
     await db.query('SELECT address FROM pages WHERE brain_id = $1 ORDER BY address', [brainId])

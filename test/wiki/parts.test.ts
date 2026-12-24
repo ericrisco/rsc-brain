@@ -44,7 +44,6 @@ const link = (
 
 // Pages q (protected, id pg_q), c (corrected, id pg_c), a and b (plain), each at revision 3.
 const facts = (o: Partial<Facts> = {}): Facts => ({
-  mode: 'auto',
   canWrite: false,
   protectedPages: new Set(['pg_q']),
   correctedPages: new Set(['pg_c']),
@@ -167,23 +166,6 @@ describe('classify', () => {
     const r = classify([edit('a', 2), edit('b', 3), edit('b')], facts())
     assert.deepEqual(r.apply, [1, 2])
     assert.deepEqual(r.returned, [{ op: 0, address: 'a', reason: 'stale', currentRevision: 3 }])
-  })
-
-  it('«Ask first»: every part waits, whatever it is', () => {
-    const r = classify(
-      [edit('a', 3), create('n'), edit('b', 1)],
-      facts({ mode: 'ask_first', canWrite: true }),
-    )
-    assert.deepEqual(r.apply, [])
-    assert.deepEqual(
-      r.held.map((h) => [h.op, h.reason]),
-      [
-        [0, 'ask_first'],
-        [1, 'ask_first'],
-        [2, 'ask_first'],
-      ],
-    )
-    assert.deepEqual(r.returned, [])
   })
 
   it('CA-A24: create P and link to it from a protected page: P is created, the link waits, nothing points nowhere', () => {

@@ -34,8 +34,9 @@ type Item = {
 
 // Eight places at most: what belongs together is one entry here and tabs inside. They were seven (spec
 // web-decidir-brain-factory, B5) until Eric took Members out of the settings (spec rsc-brain-members-and-days,
-// 2026-12-24): who is in a brain is looked at and changed often, and is not a setting. The two queues a curator decides
-// on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of how healthy the brain is.
+// 2026-12-24): who is in a brain is looked at and changed often, and is not a setting. The proposals a curator
+// decides on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of how healthy the
+// brain is.
 function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Item[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
   const curator = brain.role === 'curator'
@@ -56,7 +57,7 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
       href: waiting.href,
       label: curator ? T.shell.review : T.shell.proposals,
       icon: 'review',
-      here: either(under(`${base}/proposals`), under(`${base}/review-later`)),
+      here: under(`${base}/proposals`),
       keys: 'g r',
       count: curator ? waiting.count : (stats?.pendingProposals ?? 0),
     },

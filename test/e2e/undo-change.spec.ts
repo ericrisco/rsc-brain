@@ -1,16 +1,16 @@
-// «Review later» against the real server and PostgreSQL (spec learning-memory A1–A4, B2; plan T010, usage proof):
-// an agent's changes apply at once and wait in «Review later», oldest first; a curator undoes part of one, and the
-// part that needs it goes too, with a comment that becomes a correction for the agent; undoes another over a page
-// written since only when choosing to overwrite; keeps a third, and its page loses the Unreviewed mark; protects a
-// page, and the agent's next change to it waits; sets the brain to ask first, and the next change waits whole; sets a
-// lifetime. Nothing is simulated but the people. With SHOTS_DIR set, it leaves pictures in light and dark there.
+// What an agent writes is accepted, and undone from the log, against the real server and PostgreSQL (spec
+// rsc-brain-trust-valid-keys, C1, C3, C5, C9; spec learning-memory A1–A4, B2): an agent's changes apply at once and wait
+// for nobody; a curator goes from the log to one and undoes it by parts, and the part that needs it goes too, with a
+// comment that becomes a correction for the agent; undoes another over a page written since only when choosing to
+// overwrite; protects a page, and the agent's next change to it waits in Proposals; sets a lifetime. Nothing is simulated
+// but the people. With SHOTS_DIR set, it leaves pictures in light and dark there.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
 import { keepTheKey } from './key.ts'
 
 const ADMIN = { name: 'Eric', email: 'eric@example.test', password: 'correct horse battery staple' }
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
 const SLUG = 'review-e2e'
-const LIST = `/b/${SLUG}/review-later`
+const LOG = `/b/${SLUG}/wiki/log`
 const SHOTS = process.env.SHOTS_DIR ?? ''
 
 test.describe.configure({ mode: 'serial' })
@@ -74,7 +74,7 @@ const create = (address: string, body = `What the journal says about ${address}.
   reason: 'One learning.',
 })
 
-test('an agent writes: each change applies at once and waits in Review later, oldest first', async ({
+test('an agent writes: each change applies at once, marks nothing and waits for nobody; the log offers to undo it', async ({
   page,
   request,
   baseURL,
@@ -115,21 +115,18 @@ test('an agent writes: each change applies at once and waits in Review later, ol
   changes.hooks = three.undo as string
   expect(Object.values(changes).every((c) => /^chg_/.test(c))).toBe(true)
 
-  await page.goto(LIST)
-  await expect(page.getByRole('heading', { level: 1, name: 'Review later' })).toBeVisible()
-  const rows = page.locator('[data-review-list] > li')
-  await expect(rows).toHaveCount(3)
-  await expect(rows.nth(0)).toContainText('Retention basics')
-  await expect(rows.nth(0)).toContainText('e2e review agent')
-  await expect(rows.nth(2)).toContainText('Hooks')
-  await expect(
-    page.getByRole('navigation', { name: 'To review' }).getByRole('link', { name: /^Review later/ }),
-  ).toContainText('3')
+  await page.goto(`/b/${SLUG}/proposals`)
+  await expect(page.getByText('No proposal waits for approval')).toBeVisible()
+  await expect(page.locator('.rail .rail-badge')).toHaveCount(0)
   await page.goto(`/b/${SLUG}/pages/intros/short`)
-  await expect(page.locator('[data-mark="unreviewed"]')).toBeVisible()
-  await page.goto(LIST)
-  await expect(rows).toHaveCount(3)
-  await shot(page, 'review-later-list')
+  await expect(page.getByRole('heading', { level: 1, name: 'Page intros/short' })).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/review/i)
+  await page.goto(LOG)
+  const lines = page.locator('ul.log > li')
+  await expect(lines).toHaveCount(3)
+  await expect(lines.nth(0)).toContainText('Hooks')
+  await expect(page.getByRole('link', { name: /^Undo/ })).toHaveCount(3)
+  await shot(page, 'log-undo')
 })
 
 test('undo by parts: the part that needs the undone one goes with it; the comment becomes a correction', async ({
@@ -138,7 +135,13 @@ test('undo by parts: the part that needs the undone one goes with it; the commen
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
-  await page.goto(`${LIST}/${changes.intros}`)
+  await page.goto(LOG)
+  await page
+    .locator('ul.log > li')
+    .filter({ hasText: 'Short intros, linked from retention' })
+    .getByRole('link', { name: /^Undo/ })
+    .click()
+  await expect(page).toHaveURL(`${LOG}/${changes.intros}`)
   await expect(page.locator('[data-part]')).toHaveCount(2)
   await page.getByRole('button', { name: 'Undo…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Undo this change' })
@@ -148,7 +151,7 @@ test('undo by parts: the part that needs the undone one goes with it; the commen
   await expect(needer).toBeChecked()
   await expect(needer).toBeDisabled()
   await dialog.getByLabel('Comment (optional)').fill('Intros live under guides, not as a topic.')
-  await shot(page, 'review-later-undo-parts')
+  await shot(page, 'change-undo-parts')
   const answer = page.waitForResponse((r) => r.url().endsWith(`/v1/wiki/changes/${changes.intros}/undo`))
   await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
   const undone = (await (await answer).json()) as { correction?: string }
@@ -172,32 +175,31 @@ test('undo over a page written since: a conflict, then undone when the curator c
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
-  await page.goto(`${LIST}/${changes.basics}`)
+  await page.goto(`${LOG}/${changes.basics}`)
   await page.getByRole('button', { name: 'Undo…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Undo this change' })
   await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
   const alert = dialog.locator('[data-state="undo-conflict"]')
   await expect(alert).toContainText('Some pages changed after this change')
-  await shot(page, 'review-later-conflict')
+  await shot(page, 'change-undo-conflict')
   await dialog.getByLabel('Undo over the later changes of retention/basics').check()
   await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.getByText('Undone: 1 page back as they were.')).toBeVisible()
 })
 
-test('Keep, the Protected switch and the mode: a protected page and an ask-first brain make the agent wait', async ({
+test('the Protected switch: a change to a protected page waits; there is no mode to choose; a lifetime is saved', async ({
   page,
   request,
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
   await page.goto(`/b/${SLUG}/pages/intros/hooks`)
-  await expect(page.locator('[data-mark="unreviewed"]')).toBeVisible()
   const sw = page.getByRole('switch', { name: 'Protected' })
   await expect(sw).toHaveAttribute('aria-checked', 'false')
   await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('[data-mark="protected"]')).toBeVisible()
-  await shot(page, 'page-protected-unreviewed')
+  await shot(page, 'page-protected')
   const read = await request.get(`/v1/brains/${SLUG}/pages/intros/hooks`, {
     headers: { authorization: `Bearer ${agent}` },
   })
@@ -206,22 +208,14 @@ test('Keep, the Protected switch and the mode: a protected page and an ask-first
     { op: 'edit', address: 'intros/hooks', baseRevision: revision, body: 'Sharper.', reason: 'Tighter.' },
   ])
   expect([held.status, held.held[0]?.reason]).toEqual(['held', 'protected'])
-  // Keep: the change leaves the tray, the page its mark.
-  await page.goto(`${LIST}/${changes.hooks}`)
-  await page.getByRole('button', { name: 'Keep', exact: true }).click()
-  await expect(page.getByText('Kept. Its pages count as reviewed.')).toBeVisible()
-  await page.goto(`/b/${SLUG}/pages/intros/hooks`)
-  await expect(page.getByRole('switch', { name: 'Protected' })).toBeVisible()
-  await expect(page.locator('[data-mark="unreviewed"]')).toHaveCount(0)
-  await page.goto(LIST)
-  await expect(page.locator('[data-review-list] > li')).toHaveCount(0)
-  // Ask first, and a lifetime by type.
+  await page.goto(`/b/${SLUG}/proposals`)
+  await expect(page.getByRole('link', { name: 'Hooks, sharper' })).toBeVisible()
+  await expect(page.locator('.rail .rail-badge').first()).toHaveText('1')
+  // No mode, and a lifetime by type.
   await page.goto(`/b/${SLUG}/settings/memory`)
-  const mode = page.getByRole('region', { name: 'When agents change the wiki' })
-  await mode.getByLabel('Ask first').check()
-  await mode.getByRole('button', { name: 'Save' }).click()
-  await expect(mode.locator('#write-mode-said')).not.toBeEmpty()
   const life = page.getByRole('region', { name: 'How long entries last without use' })
+  await expect(life.getByLabel('Days for notes')).toBeVisible()
+  await expect(page.getByLabel('Ask first')).toHaveCount(0)
   await life.getByLabel('Days for notes').fill('45')
   await life.getByRole('button', { name: 'Save' }).click()
   await expect(life.locator('#lifetimes-said')).not.toBeEmpty()
@@ -229,23 +223,18 @@ test('Keep, the Protected switch and the mode: a protected page and an ask-first
     writeMode: string
     entryLifetimes: Record<string, number | null>
   }
-  expect([settings.writeMode, settings.entryLifetimes.note]).toEqual(['ask_first', 45])
-  const waits = await propose(request, 'Greeting', [create('intros/greeting')])
-  expect([waits.status, waits.undo, waits.held[0]?.reason]).toEqual(['held', null, 'ask_first'])
+  expect([settings.writeMode, settings.entryLifetimes.note]).toEqual(['auto', 45])
+  const applied = await propose(request, 'Greeting', [create('intros/greeting')])
+  expect([applied.status, applied.held]).toEqual(['applied', []])
 })
 
-// Spec rsc-brain-agent-review: another account's key, let write to the wiki by the curator, keeps the change over MCP.
-test('an agent of another account keeps a change over MCP; the web says it was an agent, and a curator undoes it', async ({
+// Another account's key, let write to the wiki by the curator, undoes over MCP; without the permission it cannot.
+test('an agent of another account undoes a change over MCP, only with the permission', async ({
   page,
   request,
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
-  const back = await page.request.put(`/v1/brains/${SLUG}/wiki/settings`, {
-    headers: WEB,
-    data: { writeMode: 'auto' },
-  })
-  expect(back.status()).toBe(200)
   const change = (await propose(request, 'Endings', [create('outros/endings')])).undo as string
   const made = await page.request.post('/v1/admin/services', {
     headers: WEB,
@@ -277,39 +266,21 @@ test('an agent of another account keeps a change over MCP; the web says it was a
     const { result } = (await r.json()) as { result: { isError: boolean; content: Array<{ text: string }> } }
     return { failed: result.isError, text: result.content[0]?.text ?? '' }
   }
-  const reason = 'The learning it cites says so.'
-  // Without the permission it neither reads the tray nor keeps.
-  const refused = await tool('brain_keep', { id: change, fingerprint: 'x', reason })
+  const refused = await tool('brain_undo', { id: change })
   expect([refused.failed, refused.text.startsWith('web_only')]).toEqual([true, true])
   const given = await page.request.put(`/v1/brains/${SLUG}/wiki/writers/${key.id}`, { headers: WEB })
   expect(given.status(), await given.text()).toBe(200)
-  const read = JSON.parse((await tool('brain_changes', { id: change })).text) as { fingerprint: string }
-  const kept = await tool('brain_keep', { id: change, fingerprint: read.fingerprint, reason })
-  expect(kept.failed, kept.text).toBe(false)
-  // The page and the tray say which agent and why, never «Unreviewed».
-  await page.goto(`/b/${SLUG}/pages/outros/endings`)
-  await expect(page.locator('.page-meta [data-mark="reviewed-by-agent"]')).toHaveText(
-    'Reviewed by the agent Hermes',
-  )
-  await expect(page.locator('[data-mark="unreviewed"]')).toHaveCount(0)
-  await expect(page.locator('[data-agent-review]')).toContainText(reason)
-  await shot(page, 'page-reviewed-by-agent')
-  await page.goto(`${LIST}?state=kept_by_agent`)
-  await expect(page.locator('[data-review-list] > li')).toHaveCount(1)
-  await page.goto(`${LIST}?state=kept`)
-  await expect(page.locator('[data-review-list]')).not.toContainText('Endings')
-  // The activity names the agent and its key.
-  await page.goto(`/b/${SLUG}/activity`)
-  await expect(page.locator('main')).toContainText('reviewed as an agent, and kept: Endings')
-  // A curator undoes it as any other change.
-  await page.goto(`${LIST}/${change}`)
-  await page.getByRole('button', { name: 'Undo…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Undo this change' })
-  await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(page.getByText('Undone: 1 page back as they were.')).toBeVisible()
+  const read = JSON.parse((await tool('brain_changes', { id: change })).text) as { change: { state: string } }
+  expect(read.change.state).toBe('accepted')
+  const undone = await tool('brain_undo', { id: change })
+  expect(undone.failed, undone.text).toBe(false)
+  // The change says so in the web, and offers nothing more to undo.
+  await page.goto(`${LOG}/${change}`)
+  await expect(page.locator('.title-row')).toContainText('Undone')
+  await expect(page.getByRole('button', { name: 'Undo…' })).toHaveCount(0)
 })
 
-// Spec rsc-brain-agent-review, CA4: what a person (or an agent) keeps is all there to read, not only the body.
+// Spec rsc-brain-agent-review, CA4: what a change did is all there to read, not only the body.
 test('a change of only the title, or only the sources, shows it, in the web and to a program', async ({
   page,
   request,
@@ -330,10 +301,10 @@ test('a change of only the title, or only the sources, shows it, in the web and 
     },
   ])
   const field = (name: string) => page.locator(`[data-part="0"] [data-field="${name}"]`)
-  await page.goto(`${LIST}/${title.undo}`)
+  await page.goto(`${LOG}/${title.undo}`)
   await expect(field('title').locator('ins').last()).toContainText('better name')
   await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)
-  await page.goto(`${LIST}/${sources.undo}`)
+  await page.goto(`${LOG}/${sources.undo}`)
   await expect(field('sources').locator('del')).toContainText('Short intros keep viewers')
   await expect(field('sources').locator('ins')).toContainText('The report (https://example.test/report)')
   await expect(page.locator('[data-part="0"] [data-field]')).toHaveCount(1)

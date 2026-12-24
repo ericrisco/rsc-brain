@@ -26,7 +26,7 @@ const ENGLISH = [
   /\bbrn_[0-9a-f]+/,
   /\b(created|edited|linked|moved) (by|por)\b/,
   /\b(Las|Los) 1 /,
-  /«Review later» is for/,
+  /The changes of the wiki are for/,
   /Indicaciones del servidor|Detalle del servidor/,
 ]
 

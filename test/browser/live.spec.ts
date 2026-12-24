@@ -87,7 +87,7 @@ test('P6: the counter of the top bar leads to the inbox, also on a phone', async
   await scenario(context, baseURL as string, 'signed-in')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  const counter = page.getByRole('banner').getByRole('link', { name: /^To review 5 pending/ })
+  const counter = page.getByRole('banner').getByRole('link', { name: /^To review 3 pending/ })
   await expect(counter).toBeVisible()
   await expect(counter).toHaveAttribute('href', '/b/growth/proposals')
 })

@@ -198,12 +198,18 @@ test.describe('a new page from the web (F25, F42)', () => {
     expect(cited).toEqual([[{ entryId: noteId }]])
   })
 
-  test('in a brain that asks first, a contributor lands on the waiting proposal, never on «Created»', async ({
+  test('when the page waits for a curator, a contributor lands on the proposal, never on «Created»', async ({
     page,
     context,
     baseURL,
   }) => {
-    await scenario(context, baseURL as string, 'member', {}, { askFirst: ['growth'] })
+    await scenario(context, baseURL as string, 'member')
+    await page.route('**/v1/brains/growth/proposals', (r) =>
+      r.fulfill({
+        status: 201,
+        json: { status: 'held', proposal: { id: 'prp_fx_new_1', status: 'pending' }, pages: [] },
+      }),
+    )
     await page.goto('/b/growth/wiki/new')
     await page.getByLabel('Title').fill('Rates 2027')
     await page.getByLabel('Address').fill('processes/rates-2027')
@@ -211,8 +217,6 @@ test.describe('a new page from the web (F25, F42)', () => {
     await page.getByRole('button', { name: 'Create the page' }).click()
     await expect(page).toHaveURL(/\/b\/growth\/proposals\/prp_fx_new_\w+$/)
     await expect(page.getByText('Created. Agents read it from now on.')).toHaveCount(0)
-    const res = await page.request.get('/v1/brains/growth/pages/processes/rates-2027')
-    expect(res.status(), 'not in the wiki while it waits').toBe(404)
   })
 
   test('a reader is told who adds pages, and sees no button', async ({ page, context, baseURL }) => {

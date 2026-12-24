@@ -24,6 +24,6 @@ const who = (owner: string) =>
 
 export type ByKey = { owner: string; key: string }
 
-export const byKeyLabel = (verb: 'Kept' | 'Approved' | 'Partly approved', by: ByKey, title: string) =>
+export const byKeyLabel = (verb: 'Approved' | 'Partly approved', by: ByKey, title: string) =>
   `${verb} by ${who(by.owner)} with the key ${quoted(by.key)}: ${title}`
 export const writtenLabel = (key: string, title: string) => `Written directly by ${quoted(key)}: ${title}`

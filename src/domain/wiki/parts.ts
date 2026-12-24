@@ -1,9 +1,10 @@
 // Spec learning-memory A1 (plan §2.1, §2.2): which parts of a proposal apply at once, which wait for a person and
 // which come back to be redone on the current page. Pure: the facts are read by the caller, under the wiki's lock.
-//   - «Ask first»: every part waits (CA-A7).
 //   - A part that writes a protected page waits, unless the key has the wiki write permission (CA-A4, A17).
 //   - A part that writes a page a live correction points at, or declares a «contradicts» or «supersedes» link towards
-//     one, waits, with the permission too: only people write corrections (pack rule 4; CA-A6).
+//     one, waits, with the permission too: only people write corrections (pack rule 4; CA-A6). So does a new page at an
+//     address a live correction names, or a page moved to it, though no page is there now: the one it was about may have
+//     been taken away (spec rsc-brain-trust-valid-keys, A1).
 //   - An edit written on a revision that is no longer the page's comes back with the current one (CA-A20), before any
 //     reason to wait: on a protected or corrected page too (review R3).
 //   - A merge writes every page with a typed link into the page it takes in (review R4).
@@ -13,18 +14,20 @@ import type { Op } from './model.ts'
 import { dependencies } from './review.ts'
 
 export type Facts = {
-  mode: 'auto' | 'ask_first'
   // The key has the wiki write permission in this brain (wiki_writers), or a person in the web writes.
   canWrite: boolean
   // Page ids.
   protectedPages: Set<string>
   correctedPages: Set<string>
+  // Of the addresses the parts give to a page, those a live correction names, with a page there or not.
+  correctedAddresses?: Set<string>
   // Address (any address a page answers to) → the page and its revision now.
   current: Map<string, { pageId: string; revision: number }>
   // Address → the pages with a typed link into the page at that address (a merge changes their links; review R4).
   linksInto?: Map<string, { pageId: string; address: string }[]>
 }
 
+// 'ask_first': only parts sent before v0.16, to a brain that made every change wait. They still wait.
 export type HoldReason = 'protected' | 'correction' | 'ask_first' | 'depends'
 export type Held = { op: number; address: string; reason: HoldReason; detail: string }
 export type Returned = {
@@ -52,6 +55,10 @@ function declaresAgainst(op: Op): string[] {
     return op.links.filter((l) => l.kind === 'contradicts' || l.kind === 'supersedes').map((l) => l.to)
   return []
 }
+
+// The address a part gives to a page.
+export const givesAddress = (op: Op): string | null =>
+  op.op === 'create' ? op.address : op.op === 'move' ? op.to : null
 
 type Own =
   | { kind: 'held'; address: string; reason: HoldReason; detail: string }
@@ -90,14 +97,12 @@ function ownFate(op: Op, i: number, f: Facts): Own | null {
     const id = f.current.get(a)?.pageId
     return id === undefined ? [] : [{ pageId: id, address: a }]
   })
-  const c = [...written, ...declared].find((w) => f.correctedPages.has(w.pageId))
+  const given = givesAddress(op)
+  const c =
+    [...written, ...declared].find((w) => f.correctedPages.has(w.pageId))?.address ??
+    (given !== null && f.correctedAddresses?.has(given) ? given : undefined)
   if (c !== undefined)
-    return {
-      kind: 'held',
-      address: c.address,
-      reason: 'correction',
-      detail: holdDetail('correction', c.address),
-    }
+    return { kind: 'held', address: c, reason: 'correction', detail: holdDetail('correction', c) }
   return null
 }
 
@@ -109,7 +114,7 @@ export function holdDetail(reason: HoldReason, address: string, waiting: number[
     case 'correction':
       return `A person's correction points at the page "${address}": a person decides this part.`
     case 'ask_first':
-      return 'This brain asks first: a curator decides every change to its wiki.'
+      return 'When it was sent, every change to this wiki waited: a curator decides this part.'
     case 'depends':
       return waiting.length
         ? `It needs ${waiting.map((j) => `part ${j}`).join(', ')}, which waits for a person; it goes with it.`
@@ -118,17 +123,6 @@ export function holdDetail(reason: HoldReason, address: string, waiting: number[
 }
 
 export function classify(ops: Op[], f: Facts): Classified {
-  if (f.mode === 'ask_first')
-    return {
-      apply: [],
-      held: ops.map((o, i) => ({
-        op: i,
-        address: o.address,
-        reason: 'ask_first',
-        detail: holdDetail('ask_first', o.address),
-      })),
-      returned: [],
-    }
   const own = ops.map((o, i) => ownFate(o, i, f))
   const deps = dependencies(ops)
   // Every part a part needs, directly or through others.

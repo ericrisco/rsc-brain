@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { NAME_NOTE } from '../../src/domain/connections.ts'
-import { REVIEW_LATER_IS_FOR_CURATORS } from '../../src/domain/wiki/changes.ts'
+import { CHANGES_ARE_FOR_CURATORS } from '../../src/domain/wiki/changes.ts'
 import { connectKit } from '../../src/mcp/kit.ts'
 import { auditDetail } from '../../web/src/lib/admin.ts'
 import { byline } from '../../web/src/lib/journal.ts'
@@ -31,7 +31,7 @@ const SAME_IN_BOTH = new Set([
   // Called here with a number; the web only ever passes status, addresses or links out, all translated.
   'review.otherChanged',
   // «Roles» is the same word in Spanish.
-  'words.items.7.term',
+  'words.items.6.term',
 ])
 
 const ARGSETS: unknown[][] = [
@@ -151,7 +151,7 @@ test('server texts the web shows as they come read in Spanish: log lines, notes,
   const server = [
     connectKit({ mcpUrl: 'https://brain.example.com/mcp', brain: null }).agents[0]?.check ?? '',
     NAME_NOTE,
-    ...REVIEW_LATER_IS_FOR_CURATORS,
+    ...CHANGES_ARE_FOR_CURATORS,
     // Every kind of line the wiki log writes (src/domain/wiki: proposals, decide, undo, write, direct, purge,
     // protect; src/ops/import).
     'Applied at once: Tarifas 2026',
@@ -164,8 +164,6 @@ test('server texts the web shows as they come read in Spanish: log lines, notes,
     'Look at the change as it is now and undo it again, with the comment written anew.',
     'The server is busy with other changes and could not take this one; nothing was done.',
     'Try again in a few seconds. If it keeps happening, tell an administrator of this installation.',
-    '"notas/a.md" says an agent reviewed it on +275760-09-13, which is not a date of the years 1 to 9999.',
-    'Correct "agent-review-date" in its header, or take it off, and import again.',
     'Undone: Tarifas 2026',
     'Partly undone: Tarifas 2026 (1 waiting part discarded)',
     'Undone: Tarifas 2026 (3 waiting parts discarded)',
