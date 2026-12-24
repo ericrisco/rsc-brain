@@ -196,7 +196,8 @@ export type PageReading = {
   page: WikiPage
   redirectedFrom?: string
   notice?: string
-  links: { out: LinkView[]; in: LinkView[] }
+  // `inLeft`: how many links to it did not fit in the answer (http/bounds.ts).
+  links: { out: LinkView[]; in: LinkView[]; inLeft?: number }
   sources: SourceView[]
   // Who saved the revision the page is at (an edit that meets a newer revision names them).
   lastChange: { revision: number; authorId: string; authorName: string; at: string } | null

@@ -569,7 +569,11 @@ test.describe('history (M6 and the kinds of change)', () => {
       'Revision 1 · page created by Eric',
     )
     await page.goto('/b/growth/wiki/log')
-    const line = page.getByRole('list', { name: 'Changes' }).getByRole('listitem').first()
+    const line = page
+      .getByRole('list', { name: /^Changes, / })
+      .first()
+      .getByRole('listitem')
+      .first()
     await expect(line).toContainText('Direct status → stale: audience/retention')
     await expect(line).toContainText('Why: The numbers are from October.')
     // The status part of the difference, on its own.
@@ -704,7 +708,7 @@ test.describe('the log', () => {
       await route.fallback()
     })
     await page.goto('/b/growth/wiki/log')
-    const list = page.getByRole('list', { name: 'Changes' })
+    const list = page.getByRole('list', { name: /^Changes, / })
     await expect(list.getByRole('listitem')).toHaveCount(50)
     await page.getByRole('button', { name: 'Show more' }).click()
     await page.getByLabel('Kind of change').selectOption('direct')

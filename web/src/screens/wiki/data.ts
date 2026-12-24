@@ -47,7 +47,7 @@ export type Reading = {
   page: WikiPage
   redirectedFrom?: string
   notice?: string
-  links: { out: LinkView[]; in: LinkView[] }
+  links: { out: LinkView[]; in: LinkView[]; inLeft?: number }
   sources: SourceView[]
   lastChange?: LastChange | null
   // The corrections in force about it («Something wrong here?»).
@@ -159,6 +159,9 @@ export const pageResource = (slug: string, address: string) =>
 // The page as a change left it, at once (its history follows when the page is read again).
 export function pageChanged(slug: string, reading: Reading): void {
   const r = pageResource(slug, reading.page.address)
+  // An answer to a change that left some links out: the ones on screen stay until the page is read again.
+  const left = reading.links.inLeft ? r.data.value?.links.in : undefined
+  if (left) reading = { ...reading, links: { ...reading.links, in: left } }
   r.data.value = { ...reading, history: r.data.value?.history ?? [] }
 }
 

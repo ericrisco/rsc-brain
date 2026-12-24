@@ -21,6 +21,22 @@ What is said deep in a long text is found.
   cut; and asking for more room could give less.
 - After a password or a key taken out of a text, the next word is no longer lost from a search by meaning.
 
+## v0.14.2
+
+- **A very large wiki opens again.** «Pages» gave an error in a wiki with thousands of areas, and so did the pages thousands
+  of others link to: their answer was longer than one answer may be. The web now asks for them in parts.
+- A page shows the first 8 links of each kind, and a button for the rest.
+- **The log reads better**: by days, one line a change, and under it when, by whom and how many pages. It names the pages
+  only when they are one or two.
+- The empty screens of the wiki say what is true: what a decision is, and that pages come from agents and people, not only
+  from what a curator approves.
+- **An agent that reads a page thousands link to gets the whole page.** Its answer was cut in the middle; now the links that
+  come to it are cut to the first 100, those that replace or contradict it always there, and `links.inLeft` says how many are
+  not. The same when that page is edited or protected: it was saved, but the web said it had failed.
+- If something changes while a large wiki loads, the web starts again by itself.
+- API: `GET /v1/brains/{slug}/pages/{address}?include=history` may answer in parts (`pageChunk`), as the map does. Without
+  `include=history` nothing changes.
+
 ## v0.14.1
 
 - **The graph of a very large wiki is drawn again.** With more than 2 000 groups (a wiki of laws, with one group a law) it said

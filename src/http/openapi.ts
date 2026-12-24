@@ -776,7 +776,16 @@ const PAGE_READING = obj(
     page: WIKI_PAGE,
     redirectedFrom: s('The old address asked for.'),
     notice: s('Why it should be read with care (retired, superseded).'),
-    links: obj({ out: list(LINK_VIEW), in: list(LINK_VIEW) }),
+    links: obj(
+      {
+        out: list(LINK_VIEW),
+        in: list(LINK_VIEW),
+        inLeft: n(
+          'How many links to it are not in this answer, because it would not fit; absent when all are.',
+        ),
+      },
+      ['inLeft'],
+    ),
     sources: list(SOURCE_VIEW),
     lastChange: nul(
       obj({
@@ -1181,33 +1190,40 @@ const HAND: Record<string, Op> = {
       history: '1 for its revisions.',
       revision: 'One revision.',
       compare: 'Two revisions, e.g. 3,5.',
-      include: '"history" for the page and its revisions in one read.',
+      include:
+        '"history" for the page and its revisions in one read; when they do not fit in one answer, they come in parts.',
+      ...chunkQuery('page'),
       session: 'The session this read belongs to.',
     },
-    reply: obj(
-      {
-        ...(PAGE_READING.properties as Record<string, Schema>),
-        history: list(obj(REVISION_SUMMARY)),
-        revision: FULL_REVISION,
-        a: FULL_REVISION,
-        b: FULL_REVISION,
-      },
-      [
-        'page',
-        'redirectedFrom',
-        'notice',
-        'links',
-        'sources',
-        'lastChange',
-        'corrections',
-        'reviewChange',
-        'agentReview',
-        'history',
-        'revision',
-        'a',
-        'b',
+    reply: {
+      oneOf: [
+        obj(
+          {
+            ...(PAGE_READING.properties as Record<string, Schema>),
+            history: list(obj(REVISION_SUMMARY)),
+            revision: FULL_REVISION,
+            a: FULL_REVISION,
+            b: FULL_REVISION,
+          },
+          [
+            'page',
+            'redirectedFrom',
+            'notice',
+            'links',
+            'sources',
+            'lastChange',
+            'corrections',
+            'reviewChange',
+            'agentReview',
+            'history',
+            'revision',
+            'a',
+            'b',
+          ],
+        ),
+        chunkSchema('page'),
       ],
-    ),
+    },
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
     summary:
