@@ -37,15 +37,17 @@
   --graph-node: #6b6e72;
   --graph-lone: #b4b7ba;
   --graph-ring: 2.5;
+  /* What the cloud's well falls away to at its edges. */
+  --graph-edge: color-mix(in srgb, var(--raised) 45%, var(--ground));
   /* One hue per community, for the graph's nodes and the dots of the panel (the biggest first). Six: few enough that
      every pair is told apart, also without seeing red or green (ΔE in OKLab: 15 or more between any two, 9 or more as
      a colour-blind person sees them), and each reaches 3:1 on the graph's well. */
   --graph-c0: #0d4bc2;
-  --graph-c1: #e55d12;
-  --graph-c2: #259d86;
-  --graph-c3: #950076;
-  --graph-c4: #a772ea;
-  --graph-c5: #6b5000;
+  --graph-c1: #d95206;
+  --graph-c2: #0f8873;
+  --graph-c3: #900072;
+  --graph-c4: #9d63e6;
+  --graph-c5: #5f4700;
 
   /* The plate a light logo sits on, in every mode: a logo's tone does not follow the mode. */
   --plate-dark: #131416;

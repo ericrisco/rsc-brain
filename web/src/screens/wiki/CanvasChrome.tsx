@@ -54,6 +54,8 @@ export function AmountControl({
       setTyped(String(n))
       return
     }
+    // Said twice (Enter, and then leaving the box): what was explained stays explained.
+    if (asked === slid && slid === n) return
     const next = Math.min(max, Math.max(min, Math.round(asked)))
     setFixed(next !== asked)
     setTyped(String(next))

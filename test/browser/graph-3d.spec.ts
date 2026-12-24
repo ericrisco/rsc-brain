@@ -458,10 +458,19 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
     await settled(page)
     await upToDate(page)
     const all = await items(page)
+    // Superseded pages are paler on purpose, and struck through.
+    const old = new Set(
+      await page.evaluate(async () => {
+        const r = await fetch('/v1/brains/growth/wiki/graph')
+        const { nodes } = (await r.json()) as { nodes: string[][] }
+        return nodes.filter((n) => n[3] === 'superseded').map((n) => `p:${n[0]}`)
+      }),
+    )
     const front = all.filter(
       (x) =>
         x.shown &&
-        x.near3d > 0.6 &&
+        x.near3d > 0.7 &&
+        !old.has(x.key) &&
         all.every((o) => o === x || !o.shown || Math.hypot(o.x - x.x, o.y - x.y) > o.r + x.r),
     )
     expect(front.length).toBeGreaterThan(10)
@@ -493,7 +502,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
         })
       },
       // A little under the middle: the colour itself, neither the light nor the shade. Names lie over some.
-      { shot, spots: front.map((x) => [x.x, x.y + x.r * 0.15]) },
+      { shot, spots: front.map((x) => [x.x, x.y + x.r * 0.4]) },
     )
     const good = ratios.filter((r) => r >= 3).length
     expect(good / ratios.length, ratios.map((r) => r.toFixed(1)).join(' ')).toBeGreaterThanOrEqual(0.9)

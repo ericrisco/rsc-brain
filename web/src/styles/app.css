@@ -5386,12 +5386,7 @@ input[type="file"]:focus-visible {
 /* ── The cloud (spec rsc-brain-graph-3d) ──────────────────────────────────
    The ground falls away toward its edges, very softly: with the spheres and the dust, what gives it depth. */
 .graph-screen .graph-box.deep {
-  --well: color-mix(in srgb, var(--raised) 62%, var(--ground));
-  background: var(--well);
-}
-
-.graph-screen .graph-box.deep .graph-canvas {
-  background: radial-gradient(ellipse 75% 80% at 50% 48%, var(--raised), var(--well));
+  box-shadow: inset 0 0 260px var(--graph-edge);
 }
 
 .graph-box.deep .graph-canvas[data-turning] {

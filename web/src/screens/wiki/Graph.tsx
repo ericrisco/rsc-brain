@@ -865,14 +865,15 @@ function GraphScreen({ slug }: { slug: string }) {
   )
 }
 
-function palette(): Palette {
+function palette(deep: boolean): Palette {
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim() || '#888'
   return {
     text: v('--text'),
     muted: v('--muted'),
     accent: v('--accent'),
-    ground: v('--ground'),
+    // What the cloud fades into with the distance is the well it is drawn on.
+    ground: v(deep ? '--raised' : '--ground'),
     edge: v('--edge'),
     // One hue per community (tokens.css, each mode its own set); the small ones share the neutral grey and the
     // pages without links a lighter one.
@@ -1321,7 +1322,7 @@ function GraphCanvas({
       width: w,
       height: h,
       dpr: dpr.current,
-      palette: palette(),
+      palette: palette(deep),
       nodes: s.nodes,
       edges: s.edges,
       fit: s.nodes,

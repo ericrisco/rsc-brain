@@ -125,7 +125,7 @@ export class Spheres {
 
 // How much of its colour a sphere keeps at a distance and a dimming.
 export const strength = (depth: number, dim: number, contrast: boolean) =>
-  (contrast ? 0.7 + 0.3 * depth : 0.4 + 0.6 * depth ** 1.1) * (0.14 + 0.86 * dim)
+  (contrast ? 0.7 + 0.3 * depth : 0.36 + 0.64 * Math.min(1, depth / 0.72) ** 1.3) * (0.14 + 0.86 * dim)
 
 function paintSphere(
   ctx: Ctx,
