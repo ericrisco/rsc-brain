@@ -2,49 +2,154 @@
 // form, on the screens before a session only (shell/DoorScene.tsx imports it when it is time). It is decoration:
 // whatever goes wrong here, the page keeps its plain ground and the form keeps working.
 import { Activity } from './activity.ts'
-import { decode, surface } from './anatomy.ts'
 import folds from './brain.bin?url'
-import type { Palette } from './colours.ts'
 import { Drawing } from './draw.ts'
-import { network, scatter } from './network.ts'
-import { byProcessor, density, Pace, TIERS } from './pace.ts'
+import { byProcessor, changes, density, Pace, TIERS } from './pace.ts'
 import { drawStill, readPalette } from './page.ts'
+import type { Answer, Ask, Brain, Painting } from './prepare.ts'
 import { clearance } from './view.ts'
 
 export type Scene = {
-  canvas: HTMLCanvasElement
-  // 'moving' can be stopped and started; 'still' is one picture (no WebGL, or the person asks for less motion).
-  kind: 'webgl' | 'still'
+  // 'webgl' can be stopped and started; 'still' is one picture: no graphics card, or one that went away.
+  readonly kind: 'webgl' | 'still'
   play(on: boolean): void
   // Starts a wave (the person writes their email). Nothing else on the form reaches the scene.
   spark(): void
   close(): void
 }
 
-const DOTS = 32_000
-const HUBS = 120
 // The moment of the still picture: waves on their way and a good side to the eye.
 const STILL_AT = 9.4
+// A window being dragged wider asks for one painting at the end, not for one at each step.
+const REST = 150
 
-const pause = () => new Promise<void>((r) => setTimeout(r))
+type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never
 
-// `stopped`: the machine is too slow for it to move, and from now on it is a still picture.
+// The worker, asked one thing at a time or several: each answer finds its question.
+function helper() {
+  const worker = new Worker(new URL('./prepare.ts', import.meta.url), { type: 'module' })
+  const waiting = new Map<number, { yes: (v: Brain | Painting) => void; no: (e: Error) => void }>()
+  let next = 0
+  const fail = (e: Error) => {
+    for (const w of waiting.values()) w.no(e)
+    waiting.clear()
+  }
+  worker.onmessage = ({ data }: MessageEvent<Answer>) => {
+    const w = waiting.get(data.id)
+    waiting.delete(data.id)
+    if (data.ok) w?.yes(data.value)
+    else w?.no(new Error(data.why))
+  }
+  worker.onerror = (e) => {
+    e.preventDefault()
+    fail(new Error('the worker of the brain did not start'))
+  }
+  return {
+    ask<T extends Brain | Painting>(q: Without<Ask, 'id'>, move: Transferable[] = []): Promise<T> {
+      const id = next++
+      return new Promise<T>((yes, no) => {
+        waiting.set(id, { yes: yes as (v: Brain | Painting) => void, no })
+        worker.postMessage({ ...q, id }, move)
+      })
+    },
+    end() {
+      worker.terminate()
+      fail(new Error('the scene is closed'))
+    },
+  }
+}
+
+// `stopped`: it cannot move here (the machine is too slow, or its graphics went away), and from now on it is a
+// still picture.
 export async function openScene(host: HTMLElement, moving: boolean, stopped: () => void): Promise<Scene> {
   const answer = await fetch(folds)
   if (!answer.ok) throw new Error('the brain did not load')
-  const data = decode(new Uint8Array(await answer.arrayBuffer()))
-  // In steps, so a key pressed on the form meanwhile is answered between two of them.
-  await pause()
-  const body = surface(data)
-  await pause()
-  const dots = scatter(body, DOTS)
-  await pause()
-  const net = network({ ...dots, count: 6000 }, HUBS)
-  await pause()
+  const bytes = await answer.arrayBuffer()
+  const work = helper()
+  try {
+    const brain = await work.ask<Brain>({ ask: 'brain', bytes }, [bytes])
+    return await show(host, moving, stopped, brain, work)
+  } catch (e) {
+    work.end()
+    throw e
+  }
+}
+
+async function show(
+  host: HTMLElement,
+  moving: boolean,
+  stopped: () => void,
+  brain: Brain,
+  work: ReturnType<typeof helper>,
+): Promise<Scene> {
+  const box = () => ({ width: host.clientWidth, height: host.clientHeight })
+
+  // The size of the place, and the mode of the page: `changed` is called once they are different from what was
+  // there when the watch began, and at rest for `rest` ms.
+  function watch(changed: () => void, rest: number): () => void {
+    const fresh = changes()
+    const now = () =>
+      fresh({ ...box(), device: devicePixelRatio, theme: document.documentElement.dataset.theme })
+    now()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (now()) changed()
+      }, rest)
+    }
+    const size = new ResizeObserver(look)
+    size.observe(host)
+    const mode = new MutationObserver(look)
+    mode.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => {
+      clearTimeout(timer)
+      size.disconnect()
+      mode.disconnect()
+    }
+  }
+
+  // One picture, painted on a plain canvas; what comes back takes it away.
+  async function plain(): Promise<() => void> {
+    const flat = document.createElement('canvas')
+    flat.className = 'door-canvas'
+    let gone = false
+    let turn = 0
+    const paint = async () => {
+      const mine = ++turn
+      const { width, height } = box()
+      if (width < 1 || height < 1) return
+      const k = density(TIERS[2] as (typeof TIERS)[number], devicePixelRatio, width, height)
+      const w = Math.max(1, Math.round(width * k))
+      const h = Math.max(1, Math.round(height * k))
+      const colours = readPalette()
+      const painting = await work.ask<Painting>({
+        ask: 'still',
+        width: w,
+        height: h,
+        colours,
+        clear: clearance(height),
+      })
+      if (gone || mine !== turn) return
+      flat.width = w
+      flat.height = h
+      const c = flat.getContext('2d')
+      if (c) drawStill(c, w, h, painting, colours)
+      flat.dataset.paints = String(Number(flat.dataset.paints ?? 0) + 1)
+      if (!flat.isConnected) host.append(flat)
+    }
+    // The last picture stays when a new one cannot be made.
+    const stop = watch(() => void paint().catch(() => {}), REST)
+    await paint()
+    return () => {
+      gone = true
+      stop()
+      flat.remove()
+    }
+  }
 
   const canvas = document.createElement('canvas')
   canvas.className = 'door-canvas'
-  let colours: Palette = readPalette()
   // Without a graphics card the browser would draw it with the processor, a picture a second, and the form would
   // answer late: it says no to that, and gets one still picture instead.
   const gl = canvas.getContext('webgl2', {
@@ -54,62 +159,34 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
     powerPreference: 'high-performance',
     failIfMajorPerformanceCaveat: true,
   })
-  const box = () => ({ width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) })
-
-  if (!gl) return plain()
-  const name = gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER
-  if (byProcessor(String(gl.getParameter(name)))) {
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return plain()
-  }
-  let drawing: Drawing
-  try {
-    drawing = new Drawing(gl, body, dots, net)
-  } catch {
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-    return plain()
-  }
-
-  // One picture, painted on a plain canvas.
-  function plain(): Scene {
-    const flat = document.createElement('canvas')
-    flat.className = 'door-canvas'
-    const paint = () => {
-      const { width, height } = box()
-      const k = density(TIERS[2] as (typeof TIERS)[number], devicePixelRatio, width, height)
-      flat.width = Math.round(width * k)
-      flat.height = Math.round(height * k)
-      const c = flat.getContext('2d')
-      if (c) drawStill(c, flat.width, flat.height, body, dots, readPalette(), clearance(width, height))
-    }
-    host.append(flat)
-    paint()
-    const stop = watch(paint)
+  const drawing = gl ? begin(gl) : null
+  if (!gl || !drawing) {
+    const remove = await plain()
     return {
-      canvas: flat,
       kind: 'still',
       play() {},
       spark() {},
       close() {
-        stop()
-        flat.remove()
+        remove()
+        work.end()
       },
     }
   }
 
-  // The size of the place, and the mode of the page.
-  function watch(changed: () => void): () => void {
-    const size = new ResizeObserver(changed)
-    size.observe(host)
-    const mode = new MutationObserver(changed)
-    mode.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => {
-      size.disconnect()
-      mode.disconnect()
+  function begin(gl: WebGL2RenderingContext): Drawing | null {
+    const name = gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER
+    try {
+      if (!byProcessor(String(gl.getParameter(name)))) return new Drawing(gl, brain)
+    } catch {
+      // A card that cannot draw it: the still picture.
     }
+    if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return null
   }
 
-  const activity = new Activity(net)
+  const art = drawing
+  let colours = readPalette()
+  const activity = new Activity(brain.net)
   const pace = new Pace()
   // Its own clock: it stands still while the scene does.
   let time = 0
@@ -117,6 +194,9 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
   let on = moving
   let still = false
   let closed = false
+  // Its graphics went away: nothing of it may be used again.
+  let dead = false
+  let removeStill = () => {}
   let frame = 0
   let last = 0
   let drawn = 0
@@ -134,17 +214,19 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
       canvas.width = w
       canvas.height = h
     }
-    drawing.size(w, h, tier)
+    art.size(w, h, tier)
     canvas.dataset.tier = String(pace.tier)
   }
   function paint(): void {
-    if (closed || gl?.isContextLost()) return
+    const { width, height } = box()
+    // A short window leaves it no place.
+    if (closed || dead || width < 1 || height < 1) return
     fit()
-    drawing.draw({ time, lean, pointer, clear: clearance(box().width, box().height) }, activity, colours)
+    art.draw({ time, lean, pointer, clear: clearance(height) }, activity, colours)
   }
   function tick(now: number): void {
     frame = 0
-    if (closed || !on || document.hidden) return
+    if (closed || dead || !on || document.hidden) return
     frame = requestAnimationFrame(tick)
     const tier = TIERS[pace.tier] as (typeof TIERS)[number]
     if (now - drawn < tier.every) return
@@ -169,7 +251,7 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
     paint()
   }
   function run(): void {
-    if (!frame && on && !closed && !document.hidden) {
+    if (!frame && on && !closed && !dead && !document.hidden) {
       last = performance.now()
       frame = requestAnimationFrame(tick)
     }
@@ -190,11 +272,32 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
     want.x = want.y = want.on = 0
   }
   const shown = () => run()
-  const lost = (e: Event) => {
-    // The graphics went away (a driver that restarts): the plain ground stays, without a hole.
-    e.preventDefault()
+  // The graphics went away (a driver that starts again, a tab with too many scenes): the still picture takes its
+  // place, and the page is told, so it offers no button that does nothing. They are not asked back.
+  const lost = () => {
+    if (closed || dead) return
+    dead = still = true
     on = false
-    canvas.remove()
+    if (frame) cancelAnimationFrame(frame)
+    frame = 0
+    unlisten()
+    stopped()
+    plain().then(
+      (remove) => {
+        removeStill = remove
+        if (closed) remove()
+        canvas.remove()
+      },
+      // Not even that: the plain ground stays.
+      () => canvas.remove(),
+    )
+  }
+  const unlisten = () => {
+    stop()
+    removeEventListener('pointermove', moved)
+    document.documentElement.removeEventListener('pointerleave', away)
+    document.removeEventListener('visibilitychange', shown)
+    canvas.removeEventListener('webglcontextlost', lost)
   }
   addEventListener('pointermove', moved, { passive: true })
   document.documentElement.addEventListener('pointerleave', away)
@@ -205,12 +308,13 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
   const stop = watch(() => {
     colours = readPalette()
     paint()
-  })
+  }, 0)
   paint()
   run()
   return {
-    canvas,
-    kind: 'webgl',
+    get kind(): Scene['kind'] {
+      return still ? 'still' : 'webgl'
+    },
     play(next) {
       on = next && !still
       if (on) run()
@@ -228,12 +332,10 @@ export async function openScene(host: HTMLElement, moving: boolean, stopped: () 
       if (closed) return
       closed = true
       if (frame) cancelAnimationFrame(frame)
-      stop()
-      removeEventListener('pointermove', moved)
-      document.documentElement.removeEventListener('pointerleave', away)
-      document.removeEventListener('visibilitychange', shown)
-      canvas.removeEventListener('webglcontextlost', lost)
-      drawing.close()
+      unlisten()
+      removeStill()
+      work.end()
+      art.close()
       canvas.remove()
     },
   }

@@ -219,3 +219,25 @@ export function fibre(
   }
   return out
 }
+
+// All the fibres as lines to draw: each a bundle of strands, two ends to every short piece. `along`: how far on the
+// fibre a point is, which fibre, and how strong the strand.
+export type Fibres = { line: Float32Array; along: Float32Array }
+const STEPS = 26
+const STRANDS = 6
+export function fibres(net: Network, random: Random = seeded(23)): Fibres {
+  const line: number[] = []
+  const along: number[] = []
+  net.links.forEach((link, l) => {
+    for (let s = 0; s < STRANDS; s++) {
+      const path = fibre(net, link, STEPS, s === 0 ? 0 : 7 + link.length * 0.07, random)
+      const share = s === 0 ? 1 : 0.35 + 0.4 * random()
+      for (let i = 0; i < STEPS; i++)
+        for (const k of [i, i + 1]) {
+          line.push(path[k * 3] as number, path[k * 3 + 1] as number, path[k * 3 + 2] as number)
+          along.push(k / STEPS, l, share)
+        }
+    }
+  })
+  return { line: Float32Array.from(line), along: Float32Array.from(along) }
+}

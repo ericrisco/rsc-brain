@@ -2,11 +2,10 @@
 // shines), the glow blurred, and all laid over the ground. It knows nothing of the page or of time passing.
 
 import type { Activity } from './activity.ts'
-import type { Surface } from './anatomy.ts'
 import type { Palette } from './colours.ts'
-import { type Dots, fibre, type Network, threads } from './network.ts'
+import type { Network } from './network.ts'
 import type { Tier } from './pace.ts'
-import { seeded } from './random.ts'
+import type { Brain } from './prepare.ts'
 import {
   BODY_FRAGMENT,
   BODY_VERTEX,
@@ -26,9 +25,6 @@ import { type Lean, matrices } from './view.ts'
 type GL = WebGL2RenderingContext
 type Program = { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null }
 type Picture = { frame: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number }
-
-const STEPS = 26
-const STRANDS = 6
 
 function compile(gl: GL, vertex: string, fragment: string): Program {
   const program = gl.createProgram()
@@ -87,7 +83,7 @@ export class Drawing {
   #height = 0
   #tier: Tier | null = null
 
-  constructor(gl: GL, surface: Surface, dots: Dots, net: Network) {
+  constructor(gl: GL, { body: surface, dots, net, pairs, fibres }: Brain) {
     this.gl = gl
     this.#net = net
     this.#float = Boolean(
@@ -147,31 +143,16 @@ export class Drawing {
     attribute(dotNormal, 1, 3)
     attribute(dotLook, 2, 4)
 
-    const pairs = threads(dots, 9000, 3, 6)
     this.#threads = gl.createVertexArray()
     gl.bindVertexArray(this.#threads)
     attribute(dotPosition, 0, 3)
     attribute(dotNormal, 1, 3)
     buffer(pairs, gl.ELEMENT_ARRAY_BUFFER)
 
-    const line: number[] = []
-    const along: number[] = []
-    const random = seeded(23)
-    net.links.forEach((link, l) => {
-      for (let s = 0; s < STRANDS; s++) {
-        const path = fibre(net, link, STEPS, s === 0 ? 0 : 7 + link.length * 0.07, random)
-        const share = s === 0 ? 1 : 0.35 + 0.4 * random()
-        for (let i = 0; i < STEPS; i++)
-          for (const k of [i, i + 1]) {
-            line.push(path[k * 3] as number, path[k * 3 + 1] as number, path[k * 3 + 2] as number)
-            along.push(k / STEPS, l, share)
-          }
-      }
-    })
     this.#fibres = gl.createVertexArray()
     gl.bindVertexArray(this.#fibres)
-    attribute(buffer(Float32Array.from(line)), 0, 3)
-    attribute(buffer(Float32Array.from(along)), 1, 3)
+    attribute(buffer(fibres.line), 0, 3)
+    attribute(buffer(fibres.along), 1, 3)
     this.#nothing = gl.createVertexArray()
     gl.bindVertexArray(null)
     this.#counts = {
@@ -179,7 +160,7 @@ export class Drawing {
       coarse: surface.coarse.length,
       dots: dots.count,
       threads: pairs.length,
-      fibres: line.length / 3,
+      fibres: fibres.line.length / 3,
     }
 
     this.#links = net.links.length
@@ -417,6 +398,6 @@ export class Drawing {
 
   close(): void {
     this.#letGo()
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    if (!this.gl.isContextLost()) this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }

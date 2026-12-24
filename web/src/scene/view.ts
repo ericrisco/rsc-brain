@@ -56,5 +56,9 @@ export function matrices(aspect: number, time: number, lean: Lean, clear = 0) {
   return { view, projection, distance: d, focal: f }
 }
 
-// On a phone the name and the language lie on the same band as the brain: it goes under them, not behind.
-export const clearance = (width: number, height: number) => (width < 560 && height < 400 ? 48 / height : 0)
+// The name and the language lie over the picture, and a long name crosses the whole of it: the brain goes under
+// them, not behind. A tall picture has room to spare; the lower it is, the greater the part they take.
+export const clearance = (height: number) => {
+  const bar = height < 400 ? 54 : 70
+  return Math.min(0.45, Math.max(0, bar / height - 0.05))
+}
