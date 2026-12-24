@@ -92,16 +92,15 @@ describe('the order by value (D1, D3)', { skip: skipPg, timeout: 600_000 }, () =
         type: own ? typeOf(i) : 'fact',
         days: own ? daysOf(i) : 0,
         // Seen by a person as it was before, or as it is.
-        seen: own && i % 3 !== 0 ? 2 : 1,
         pinned: own && i % 23 === 0,
         ...(own ? evidence(i) : evidence(1)),
       }))
       const x =
-        'jsonb_to_recordset($2::jsonb) AS x(i int, title text, text text, type text, days int, seen int, pinned boolean, f numeric, a numeric, e numeric, used int, bad int)'
+        'jsonb_to_recordset($2::jsonb) AS x(i int, title text, text text, type text, days int, pinned boolean, f numeric, a numeric, e numeric, used int, bad int)'
       await w.db.query(
-        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, reviewed_revision, created_at, updated_at,
+        `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, created_at, updated_at,
                             ev_for, ev_against, ev_against_error, ev_used, ev_misleading)
-         SELECT 'pg_' || b.slug || '_' || x.i, b.id, 'p/' || x.i, 'topic', x.title, '', x.text, 2, x.seen, $1, $1, x.f, x.a, x.e, x.used, x.bad
+         SELECT 'pg_' || b.slug || '_' || x.i, b.id, 'p/' || x.i, 'topic', x.title, '', x.text, 2, $1, $1, x.f, x.a, x.e, x.used, x.bad
            FROM brains b, ${x} WHERE b.slug = $3`,
         [w.now, JSON.stringify(rows), slug],
       )

@@ -318,11 +318,9 @@ export async function applyOps(
     })
     touched.add(String(p.address))
   }
-  // A page is always seen as it is: what applies is accepted (spec rsc-brain-trust-valid-keys, D3).
   const bump = async (pageId: string, sets: string, values: unknown[]) => {
     await db.query(
-      `UPDATE pages SET ${sets}${sets ? ', ' : ''}revision = revision + 1, reviewed_revision = revision + 1,
-              updated_at = $2 WHERE id = $1`,
+      `UPDATE pages SET ${sets}${sets ? ', ' : ''}revision = revision + 1, updated_at = $2 WHERE id = $1`,
       [pageId, now, ...values],
     )
   }
@@ -347,8 +345,8 @@ export async function applyOps(
           await checkEntries(it, o.sources)
           const id = newId('pg')
           await db.query(
-            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,1,$9,$9)`,
+            `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'current',1,$9,$9)`,
             [id, brainId, o.address, o.type, o.title, o.summary, o.body, o.tags, now],
           )
           await db.query(

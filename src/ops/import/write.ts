@@ -88,9 +88,8 @@ export async function writeDocs(
     const id = newId('pg')
     idOf.set(p.address, id)
     await db.query(
-      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at,
-         reviewed_revision)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10, 1)`,
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, revision, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10)`,
       [id, brainId, p.address, p.type, p.title, p.summary, p.body, p.tags, p.status, now],
     )
     await db.query(

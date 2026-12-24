@@ -12,12 +12,16 @@ ALTER TABLE wiki_changes
 -- Whether a brain has a page seen as it is: now all of them are.
 DROP INDEX pages_seen;
 
--- To write a page again is to put all its words in the text index again: with 80 000 pages of 3 000 characters that took
--- a hundred seconds. Here they go to the list of what is still to be put in it, which searches read too, and the server
--- puts them in once it is open (src/db/extensions.ts, tidySearch). So it takes six.
-SET LOCAL gin_pending_list_limit = '2097151kB';
-UPDATE pages SET reviewed_revision = revision WHERE reviewed_revision <> revision;
-RESET gin_pending_list_limit;
+-- What a person had seen of each page goes with its column, and no page is written: a page written again puts all its words
+-- in the text index and in the BM25 one again (38 seconds with 80 000 pages, and slower searches after). The column is not
+-- left behind either: whatever still read it would show marks of before.
+ALTER TABLE pages DROP COLUMN reviewed_revision;
+
+-- A proposal purged when it had applied only in part kept its emptied parts waiting: they are discarded, as a purge does now.
+UPDATE proposal_ops o SET status = 'undone'
+  FROM proposals p WHERE p.id = o.proposal_id AND p.purged_at IS NOT NULL AND o.status = 'pending';
+UPDATE proposals SET status = CASE status WHEN 'pending' THEN 'withdrawn' ELSE 'applied' END
+ WHERE purged_at IS NOT NULL AND status IN ('pending', 'partially_applied');
 
 -- «Ask first» is gone: what an agent changes applies at once. What was waiting for that reason still waits: nothing is
 -- applied here. Each brain it changes has a line in the audit, as when v0.8.0 set the mode, and its curators a notice,

@@ -109,7 +109,13 @@ export const FILES: Record<string, Spec> = {
     refs: { superseded_by: 'page' },
     later: ['superseded_by'],
     // An agent's review of a page: every page is seen as it is (spec rsc-brain-trust-valid-keys, D3).
-    gone: ['agent_reviewed_by', 'agent_reviewed_key', 'agent_reviewed_reason', 'agent_reviewed_at'],
+    gone: [
+      'reviewed_revision',
+      'agent_reviewed_by',
+      'agent_reviewed_key',
+      'agent_reviewed_reason',
+      'agent_reviewed_at',
+    ],
   },
   page_addresses: {
     table: 'page_addresses',
@@ -576,8 +582,6 @@ export async function writeFaithful(
       // An import line of the export named who imported in its text, a name this installation could not anonymise:
       // it says «Imported», and who it was is its actor (second pass on PR32).
       if (name === 'wiki_log' && row.kind === 'import') row.summary = 'Imported'
-      // Every page is seen as it is (spec rsc-brain-trust-valid-keys, D3).
-      if (name === 'pages') row.reviewed_revision = row.revision
       // The normalised key of «almost the same» is this installation's, from the text as stored (spec learning-memory
       // B1). The evidence register is activity, like the trail: it stays behind, and every count starts at 1 and 1.
       if (name === 'entries') row.near_hash = nearHash(String(row.title ?? ''), String(row.content ?? ''))

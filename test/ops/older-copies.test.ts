@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
+import type { Db } from '../../src/db/db.ts'
 import { restore } from '../../src/ops/backup/restore.ts'
 import { importTree } from '../../src/ops/import/import.ts'
 import { type FileTree, treeFromZip } from '../../src/ops/import/tree.ts'
@@ -27,46 +28,69 @@ const treeOf = (files: Iterable<[string, string | Buffer]>): FileTree => ({
   skipped: [],
 })
 
-describe('a copy of v0.14, restored', { skip: skipPg }, () => {
-  it('nothing waits for a review and no page is marked; the history and what waited for a person stay', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'brain-older-'))
-    const old = await freshDatabase()
-    const now = await freshDatabase()
-    try {
-      await migrateTo014(old.db)
-      await fill014(old.db)
-      await old.db.query("UPDATE installation SET name = 'Older' WHERE id = 1")
-      const clock = () => new Date('2026-12-24T10:00:00Z')
-      const file = join(dir, 'older.rscb')
-      const migrations = (await old.db.query('SELECT id FROM schema_migrations ORDER BY id')).map((r) =>
-        String(r.id),
-      )
-      await olderCopy(old.db, file, { release: '0.14.1', migrations, installation: { id: 1, name: 'Older' } })
-      await restore(now.db, {
-        file,
-        key: TEST_SECRET,
-        targetSecret: TEST_SECRET,
-        keepKeys: false,
-        clock,
-      })
-      assert.deepEqual(
-        (await now.db.query('SELECT state FROM wiki_changes ORDER BY id')).map((r) => r.state),
-        ['accepted', ...OLD_STATES.slice(1)],
-      )
-      assert.deepEqual(await historyOf(now.db), await historyOf(old.db))
-      assert.deepEqual(await now.db.query('SELECT id FROM pages WHERE reviewed_revision <> revision'), [])
-      assert.equal((await now.db.one('SELECT write_mode AS m FROM wiki_settings'))?.m, 'auto')
-      const p = await now.db.one(
-        'SELECT p.status, o.status AS op, o.hold_reason FROM proposals p JOIN proposal_ops o ON o.proposal_id = p.id',
-      )
-      assert.deepEqual({ ...p }, { status: 'pending', op: 'pending', hold_reason: 'ask_first' })
-    } finally {
-      await old.drop()
-      await now.drop()
-      await rm(dir, { recursive: true, force: true })
-    }
+for (const [release, before] of [
+  ['0.14.1', '0048'],
+  ['0.15.1', '0049'],
+] as const)
+  describe(`a copy of v${release}, restored`, { skip: skipPg }, () => {
+    it('nothing waits for a review and no page is marked; the history and what waited for a person stay', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'brain-older-'))
+      const old = await freshDatabase()
+      const now = await freshDatabase()
+      try {
+        await migrateTo014(old.db, before)
+        await fill014(old.db)
+        await old.db.query("UPDATE installation SET name = 'Older' WHERE id = 1")
+        const clock = () => new Date('2026-12-24T10:00:00Z')
+        const file = join(dir, 'older.rscb')
+        const migrations = (await old.db.query('SELECT id FROM schema_migrations ORDER BY id')).map((r) =>
+          String(r.id),
+        )
+        const held = await olderCopy(old.db, file, {
+          release,
+          migrations,
+          installation: { id: 1, name: 'Older' },
+        })
+        // Its pages say what a person had seen of them, in a column there is no more (A8).
+        assert.ok(held.get('pages')?.includes('reviewed_revision'))
+        await restore(now.db, {
+          file,
+          key: TEST_SECRET,
+          targetSecret: TEST_SECRET,
+          keepKeys: false,
+          clock,
+        })
+        assert.deepEqual(
+          (await now.db.query('SELECT state FROM wiki_changes ORDER BY id')).map((r) => r.state),
+          ['accepted', ...OLD_STATES.slice(1)],
+        )
+        assert.deepEqual(await historyOf(now.db), await historyOf(old.db))
+        const pages = (db: typeof now.db) =>
+          db.query('SELECT id, address, revision, body FROM pages ORDER BY id')
+        assert.equal((await pages(now.db)).length, 3)
+        assert.deepEqual(await pages(now.db), await pages(old.db))
+        assert.equal(await seenColumn(now.db), 0)
+        assert.equal((await now.db.one('SELECT write_mode AS m FROM wiki_settings'))?.m, 'auto')
+        const p = await now.db.one(
+          'SELECT p.status, o.status AS op, o.hold_reason FROM proposals p JOIN proposal_ops o ON o.proposal_id = p.id',
+        )
+        assert.deepEqual({ ...p }, { status: 'pending', op: 'pending', hold_reason: 'ask_first' })
+      } finally {
+        await old.drop()
+        await now.drop()
+        await rm(dir, { recursive: true, force: true })
+      }
+    })
   })
-})
+
+const seenColumn = async (db: Db) =>
+  Number(
+    (
+      await db.one(
+        "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pages' AND column_name = 'reviewed_revision'",
+      )
+    )?.n,
+  )
 
 describe('an export of before v0.16, imported', { skip: skipPg }, () => {
   let a: World
@@ -135,8 +159,6 @@ describe('an export of before v0.16, imported', { skip: skipPg }, () => {
     assert.deepEqual([stats.pendingReview, stats.pendingProposals], [0, 0])
     assert.deepEqual((await read('/wiki/changes')).items, [])
     assert.equal((await read('/wiki/settings')).writeMode, 'auto')
-    const marked = await b.db.query('SELECT address FROM pages WHERE reviewed_revision <> revision')
-    assert.deepEqual(marked, [])
   }
 
   it('a faithful one that says an agent reviewed a page, of a brain that asked first', async () => {
@@ -153,6 +175,7 @@ describe('an export of before v0.16, imported', { skip: skipPg }, () => {
         .map((r) =>
           JSON.stringify({
             ...r,
+            reviewed_revision: 0,
             ...(r.address === 'agent'
               ? {
                   agent_reviewed_by: manifest.people[0]?.ref,

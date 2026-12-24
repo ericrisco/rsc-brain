@@ -111,9 +111,9 @@ describe('upgrade from v0.7.15 (migrations 0032 and 0033)', { skip: skipPg }, ()
     assert.deepEqual({ ...o }, { status: 'pending', hold_reason: null, stale_current: null })
   })
 
-  it('CA-U6: pages that existed count as reviewed and none is protected (CA-A19)', async () => {
-    const p = await t.db.one("SELECT revision, reviewed_revision, protected FROM pages WHERE id = 'pg_1'")
-    assert.deepEqual({ ...p }, { revision: 3, reviewed_revision: 3, protected: false })
+  it('CA-U6: the pages that existed stay as they were and none is protected (CA-A19)', async () => {
+    const p = await t.db.one("SELECT revision, protected FROM pages WHERE id = 'pg_1'")
+    assert.deepEqual({ ...p }, { revision: 3, protected: false })
     const changes = await t.db.one('SELECT count(*)::int AS n FROM wiki_changes')
     assert.equal(changes?.n, 0, 'nothing is recorded as a change')
   })

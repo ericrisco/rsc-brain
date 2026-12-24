@@ -615,10 +615,8 @@ describe('changes of a wiki, at once and purged', { skip: skipPg }, () => {
       const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'No.' })
       assert.equal(r.status, 200, r.text)
       assert.equal((await changeOf(id)).state, 'undone')
-      const body = await w.db.one('SELECT body, revision, reviewed_revision FROM pages WHERE address = $1', [
-        a,
-      ])
-      assert.deepEqual([body?.body, body?.revision, body?.reviewed_revision], ['As it was.', 3, 3])
+      const body = await w.db.one('SELECT body, revision FROM pages WHERE address = $1', [a])
+      assert.deepEqual([body?.body, body?.revision], ['As it was.', 3])
     })
 
     it('a purge takes the reason away with the text', async () => {

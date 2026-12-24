@@ -82,8 +82,6 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
     assert.match(String(id), /^chg_[0-9a-f]{12}$/)
     const { change } = (await get(`/v1/wiki/changes/${id}`)) as { change: Change & { decidedBy: unknown } }
     assert.deepEqual([change.state, change.decidedBy], ['accepted', null])
-    const row = await w.db.one('SELECT revision, reviewed_revision FROM pages WHERE address = $1', [address])
-    assert.equal(row?.reviewed_revision, row?.revision, `${address}: seen at its revision`)
     const said: Array<[string, unknown]> = []
     const at = (items: unknown) => (items as Json[]).find((x) => x.address === address)
     const reading = await get(`/v1/brains/ok/pages/${address}`)
@@ -847,10 +845,8 @@ describe('what comes in with a valid key is accepted', { skip: skipPg }, () => {
       w.advance(1000)
       const r = await w.callWeb(coraWeb, 'POST', `/v1/wiki/changes/${undo}/undo`, {})
       assert.equal(r.status, 200, r.text)
-      const row = await w.db.one('SELECT body, revision, reviewed_revision FROM pages WHERE address = $1', [
-        a,
-      ])
-      assert.deepEqual({ ...row }, { body: 'As it was.', revision: 3, reviewed_revision: 3 })
+      const row = await w.db.one('SELECT body, revision FROM pages WHERE address = $1', [a])
+      assert.deepEqual({ ...row }, { body: 'As it was.', revision: 3 })
       const items = (await w.callWeb(coraWeb, 'GET', path)).body.items as Line[]
       const of = items.filter((l) => l.pages.includes(a))
       assert.deepEqual(

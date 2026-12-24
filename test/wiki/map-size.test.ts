@@ -58,10 +58,10 @@ describe('loading a large wiki map (#55)', { skip: skipPg }, () => {
     const small = await get('?status=all&areas=1&max=2048')
     assert.ok(small.body.mapChunk, 'under the limit the whole map comes, in parts as ever')
     await w.db.query(`INSERT INTO pages
-      (id,brain_id,address,type,title,summary,tags,status,revision,reviewed_revision,created_at,updated_at)
+      (id,brain_id,address,type,title,summary,tags,status,revision,created_at,updated_at)
       SELECT 'big'||i,b.id,CASE WHEN i<=40 THEN 'law'||i ELSE 'law'||(i%40+1)||'/art-'||i END,
         CASE WHEN i<=40 THEN 'source' ELSE 'topic' END,'Law or article '||i,'','{}','current',
-        2,CASE WHEN i%2=0 THEN 1 ELSE 2 END,now(),now()-(i||' seconds')::interval
+        2,now(),now()-(i||' seconds')::interval
       FROM brains b CROSS JOIN generate_series(1,1200) i WHERE b.slug='sample'`)
     try {
       const r = await get('?status=all&areas=1')

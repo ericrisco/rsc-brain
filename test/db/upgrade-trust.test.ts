@@ -1,19 +1,27 @@
 // Spec rsc-brain-trust-valid-keys, C4 and C9: migration 0049 on what v0.14 left (test/helpers/v014.ts). After it nothing
-// waits for a review and no page is marked; who kept or undid each change, when and why stays. A brain that asked first
+// waits for a review; what a person had seen of each page is no longer kept, and no page is written again; who kept or undid each change, when and why stays. A brain that asked first
 // applies at once, and what waited there still waits. And a large one: 80 000 pages and 5 000 changes, in seconds.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { tidySearch } from '../../src/db/extensions.ts'
+import type { Db } from '../../src/db/db.ts'
 import { migrate } from '../../src/db/migrate.ts'
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 import { AT, fill014, historyOf, migrateTo014, OLD_STATES } from '../helpers/v014.ts'
 import { type World, world } from '../helpers/world.ts'
 
+// Which row version each page is: a page written again, even with the same words, has another, and all its words go into
+// the text index again (with 80 000 pages and pg_search, 38 seconds and an index ten times larger).
+const versions = async (db: Db) =>
+  (await db.one("SELECT md5(string_agg(id || ' ' || ctid || ' ' || xmin, ',' ORDER BY id)) AS v FROM pages"))
+    ?.v
+// How much of the text index of the pages is still to be put in order, in pages of the index: it puts it in.
+const pendingWords = async (db: Db) =>
+  Number((await db.one("SELECT gin_clean_pending_list('pages_search') AS n"))?.n)
+
 describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
   let t: TestDb
   let was: unknown
-  const pages = () =>
-    t.db.query('SELECT id, revision, reviewed_revision, body, updated_at FROM pages ORDER BY id')
+  const pages = () => t.db.query('SELECT id, revision, body, updated_at FROM pages ORDER BY id')
 
   before(async () => {
     t = await freshDatabase()
@@ -23,8 +31,10 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
   })
   after(async () => t.drop())
 
-  it('no change waits and no page is marked; the rest of the history is as it was', async () => {
+  it('no change waits, no page is written again and what was seen of them is gone; the rest of the history is as it was', async () => {
     const before = await pages()
+    await pendingWords(t.db)
+    const rows = await versions(t.db)
     const applied = await migrate(t.db)
     assert.deepEqual(applied, ['0048_pieces', '0049_trust_valid_keys'])
     assert.deepEqual(
@@ -32,11 +42,11 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       ['accepted', ...OLD_STATES.slice(1)],
     )
     assert.deepEqual(await historyOf(t.db), was)
-    assert.deepEqual(
-      await pages(),
-      before.map((p) => ({ ...p, reviewed_revision: p.revision })),
-      'only what was seen of each page changes',
-    )
+    assert.deepEqual(await pages(), before)
+    assert.equal(await versions(t.db), rows, 'no page is written again')
+    assert.equal(await pendingWords(t.db), 0)
+    // A reader that was forgotten fails, and does not show old marks (A8).
+    await assert.rejects(t.db.query('SELECT reviewed_revision FROM pages'), /reviewed_revision/)
     assert.deepEqual(await migrate(t.db), [], 'once')
   })
 
@@ -122,12 +132,47 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       assert.equal(had.length, 3)
       assert.deepEqual(await vectors(), had)
       const left = await from.db.one(
-        `SELECT (SELECT count(*)::int FROM pages WHERE reviewed_revision <> revision) AS pages,
+        `SELECT (SELECT count(*)::int FROM pages) AS pages,
                 (SELECT count(*)::int FROM wiki_changes WHERE state = 'pending_review') AS changes`,
       )
-      assert.deepEqual({ ...left }, { pages: 0, changes: 0 })
+      assert.deepEqual({ ...left }, { pages: 3, changes: 0 })
     } finally {
       await from.drop()
+    }
+  })
+
+  it('a proposal an older version purged and left waiting in part waits no more (A7)', async () => {
+    const old = await freshDatabase()
+    try {
+      await migrateTo014(old.db, '0049')
+      await fill014(old.db)
+      await old.db.query(
+        `INSERT INTO proposals (id, brain_id, title, author_id, credential_id, created_at, status, purged_at)
+         SELECT 'prp_' || s, 'brn_old000000', '[purged]', 'acc_hermes000', 'crd_gone', $1, s, $1
+           FROM unnest(ARRAY['partially_applied', 'withdrawn']) s`,
+        [AT],
+      )
+      await old.db.query(
+        `INSERT INTO proposal_ops (proposal_id, idx, op, status, hold_reason)
+         SELECT p, i, '{"op": "create", "address": "x", "purged": true}', s, CASE s WHEN 'pending' THEN 'protected' END
+           FROM (VALUES ('prp_partially_applied', 0, 'applied'), ('prp_partially_applied', 1, 'pending'),
+                        ('prp_withdrawn', 0, 'pending')) v(p, i, s)`,
+      )
+      await migrate(old.db)
+      const now = await old.db.query(
+        `SELECT p.id, p.status, string_agg(o.status, ' ' ORDER BY o.idx) AS parts
+           FROM proposals p JOIN proposal_ops o ON o.proposal_id = p.id GROUP BY p.id ORDER BY p.id`,
+      )
+      assert.deepEqual(
+        now.map((p) => [p.id, p.status, p.parts]),
+        [
+          ['prp_0a0b0c0d0e0f', 'pending', 'pending'],
+          ['prp_partially_applied', 'applied', 'applied undone'],
+          ['prp_withdrawn', 'withdrawn', 'undone'],
+        ],
+      )
+    } finally {
+      await old.drop()
     }
   })
 
@@ -144,10 +189,13 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
   })
 
   it('a migration of another branch numbered before it, that comes later, is applied too', async () => {
-    // 0048 was taken when this one was made: the migrator applies whatever is not there yet, in order.
-    await t.db.query("DELETE FROM schema_migrations WHERE id = '0047_order_by_value'")
-    await t.db.query('DROP INDEX pages_valued, entries_valued; DROP FUNCTION public.brain_usefulness')
-    assert.deepEqual(await migrate(t.db), ['0047_order_by_value'])
+    // The migrator applies whatever is not there yet, in order. (0047 cannot come later: it reads the column that goes.)
+    await t.db.query("DELETE FROM schema_migrations WHERE id = '0048_pieces'")
+    await t.db.query(
+      `ALTER TABLE meaning_vectors DROP CONSTRAINT meaning_vectors_pkey, DROP COLUMN piece, DROP COLUMN pieces,
+         ADD PRIMARY KEY (kind, target_id)`,
+    )
+    assert.deepEqual(await migrate(t.db), ['0048_pieces'])
   })
 })
 
@@ -208,11 +256,10 @@ describe('a brain that asked first, after the update (C9)', { skip: skipPg }, ()
 })
 
 describe('the update to v0.16 of a large installation', { skip: skipPg }, () => {
-  it('80 000 pages and 5 000 changes, in seconds; what is searched is found before and after the index is tidied', async (c) => {
+  it('80 000 pages and 5 000 changes, in seconds, and no page is written again', async (c) => {
     const t = await freshDatabase()
     try {
       await migrateTo014(t.db)
-      // The words each page has are few here: what a long text takes was measured apart (CHANGELOG, v0.16.0).
       await t.db.query(
         `INSERT INTO pages (id, brain_id, address, type, title, summary, body, revision, reviewed_revision, created_at, updated_at)
          SELECT 'pg_' || i, 'brn_old000000', 'a' || i % 40 || '/p-' || i, 'topic', 'Page ' || i, '',
@@ -237,19 +284,20 @@ describe('the update to v0.16 of a large installation', { skip: skipPg }, () => 
         )?.n
       const had = await found()
       assert.ok(had && had > 100)
+      await pendingWords(t.db)
+      const rows = await versions(t.db)
       const start = performance.now()
       await migrate(t.db)
       const took = Math.round(performance.now() - start)
       c.diagnostic(`migrated 80 000 pages and 5 000 changes in ${took} ms`)
       // Seconds on a machine with nothing else to do; other programs may make it wait.
-      assert.ok(took < 30_000, `${took} ms`)
+      assert.ok(took < 10_000, `${took} ms`)
       const left = await t.db.one(
-        `SELECT (SELECT count(*)::int FROM pages WHERE reviewed_revision <> revision) AS pages,
-                (SELECT count(*)::int FROM wiki_changes WHERE state <> 'accepted') AS changes`,
+        "SELECT count(*)::int AS changes FROM wiki_changes WHERE state <> 'accepted'",
       )
-      assert.deepEqual({ ...left }, { pages: 0, changes: 0 })
-      assert.equal(await found(), had)
-      await tidySearch(t.db)
+      assert.deepEqual({ ...left }, { changes: 0 })
+      assert.equal(await versions(t.db), rows)
+      assert.equal(await pendingWords(t.db), 0)
       assert.equal(await found(), had)
     } finally {
       await t.drop()

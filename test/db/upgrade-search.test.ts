@@ -39,8 +39,7 @@ const TEXTS = [
 ]
 
 const COLUMNS = {
-  pages:
-    'id, address, title, summary, body, tags, status, revision, reviewed_revision, created_at, updated_at',
+  pages: 'id, address, title, summary, body, tags, status, revision, created_at, updated_at',
   entries: 'id, topic, title, content, tags, state, revision, created_at, updated_at',
   page_revisions: 'page_id, revision, title, summary, body',
 }
@@ -125,12 +124,7 @@ for (const [release, next] of [
       assert.deepEqual(await found('pages', 'sancions'), ['pg_1'])
       const applied = await migrate(t.db)
       assert.ok(applied.includes('0043_search_at_scale'), applied.join())
-      // Only the mark of what somebody had looked at moves, up to where every page is (0049): not what a page says.
-      const pages = (old.pages as Array<{ revision: number }>).map((p) => ({
-        ...p,
-        reviewed_revision: p.revision,
-      }))
-      assert.deepEqual(await stored(), { ...old, pages })
+      assert.deepEqual(await stored(), old)
       for (const table of ['pages', 'entries'] as const) {
         const [a, b] = table === 'pages' ? ['pg_0', 'pg_1'] : ['ent_0', 'ent_1']
         const both = (await found(table, 'sancions')).filter((x) => x === a || x === b)

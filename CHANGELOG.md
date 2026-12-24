@@ -18,7 +18,7 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
 - **A key no longer undoes a page a person corrected**, nor writes over later changes to a protected page. A curator does it
   in the web.
 - **A purged proposal leaves nothing waiting.** One applied in part kept its emptied parts in «To review», where they could be
-  approved. Now they are discarded, and what had applied keeps its history. If you purged one before, purge it again.
+  approved. Now they are discarded, and what had applied keeps its history. The update does the same with those purged before.
 - **Pages no longer say «Unreviewed» or «Reviewed by an agent»**, and the wiki, the graph and the search lose those filters
   and marks. Search no longer puts a page lower because nobody had looked at it.
 - **Undo is in the log of the wiki.** Each line a curator can undo has «Undo». It opens the change, with every part before
@@ -33,8 +33,7 @@ What an agent writes with a valid key is accepted. Nobody has to look at it, and
     (`GET /v1/me/notices`). If you want some of its pages to wait, protect them. The proposals that were already
     waiting go on waiting for you: the update applies none of them.
   - Who kept or undid each past change, when and why stays in the history.
-  - It takes a few seconds in a wiki of 80 000 pages (6 measured). After that, search may be a little slower for up to about a
-    minute in a wiki of that size (58 seconds measured), while the text index is put in order.
+  - It takes well under a second, also in a wiki of 80 000 pages: no page is written again, and search goes on as before.
   - A copy or an export of an older version is still accepted, and brings no notices.
 - API and MCP:
   - `brain_keep`, `POST /v1/wiki/changes/{id}/keep` and `POST /v1/brains/{slug}/wiki/changes/keep` are gone. There are 31

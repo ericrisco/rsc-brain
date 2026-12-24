@@ -36,13 +36,13 @@ export async function craft(
   await writeFile(path, Buffer.concat(chunks))
 }
 
-// A copy of a database that is still at these migrations.
+// A copy of a database that is still at these migrations. It says which columns it holds of each table.
 export async function olderCopy(
   db: Db,
   file: string,
   o: { release: string; migrations: string[]; installation: { id: number; name: string } },
-): Promise<void> {
-  // A copy as the older release wrote it: its tables, with the columns they had then.
+): Promise<Map<string, string[]>> {
+  // A copy as the older release wrote it: its tables, with every column they had then, also those there are no more.
   const sections: Section[] = []
   const counts: Array<Array<string | null>> = []
   for (const t of BACKUP_TABLES) {
@@ -54,9 +54,7 @@ export async function olderCopy(
            AND attgenerated = ''`,
         [t.name],
       )
-    )
-      .map((r) => r.c)
-      .filter((c) => t.columns.includes(c))
+    ).map((r) => r.c)
     const rows = await db.query<Record<string, string | null>>(
       `SELECT ${cols.map((c) => `"${c}"::text`).join(', ')} FROM "${t.name}"`,
     )
@@ -87,4 +85,5 @@ export async function olderCopy(
     { table: '_sequences', columns: ['name', 'last_value', 'is_called'], rows: seqRows },
     ...sections,
   ])
+  return new Map(sections.map((x) => [x.table, x.columns]))
 }
