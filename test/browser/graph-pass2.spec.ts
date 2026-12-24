@@ -172,7 +172,7 @@ test('an empty wiki points to Proposals, and with words says no pages match', as
   await scenario(context, baseURL as string, 'signed-in', { graph: 'empty', pages: 'empty' })
   await page.goto(`${GRAPH}?view=list`)
   const main = page.getByRole('main')
-  await expect(main).toContainText('Pages arrive when agents propose them and a curator approves')
+  await expect(main).toContainText('Pages arrive when agents or people write them')
   await expect(main.getByRole('link', { name: 'Proposals' })).toBeVisible()
   await expect(main.locator('[data-state="empty"]')).not.toContainText(/graph/i)
   await page.goto(`${GRAPH}?view=list&q=zebra`)

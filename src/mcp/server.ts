@@ -7,7 +7,7 @@ import { bearer, resolveKey } from '../auth/principal.ts'
 import { AppError, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
 import { installation } from '../domain/installation.ts'
-import { CUT_HOW, head, MAX_REPLY_CHARS, shortTitles } from '../http/bounds.ts'
+import { CUT_HOW, head, MAX_REPLY_CHARS, shortLinks, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
 import { match, type PublicReq, type Reply, type Route } from '../http/router.ts'
 import { headerValue, NAMED_METHODS } from './headers.ts'
@@ -460,8 +460,10 @@ export function toolResult(body: Json, idChars = 0): Json {
     return { content: [{ type: 'text', text: full }], structuredContent: body, isError: false }
   }
   if (sent(full) <= MAX_REPLY_CHARS) return { content: [{ type: 'text', text: full }], isError: false }
-  full = JSON.stringify(shortTitles(JSON.parse(full)))
-  if (sent(full) <= MAX_REPLY_CHARS) return { content: [{ type: 'text', text: full }], isError: false }
+  for (const shorter of [shortTitles, shortLinks]) {
+    full = JSON.stringify(shorter(JSON.parse(full)))
+    if (sent(full) <= MAX_REPLY_CHARS) return { content: [{ type: 'text', text: full }], isError: false }
+  }
   const note = `\n[cut at ${MAX_REPLY_CHARS} characters. ${CUT_HOW}]`
   let keep = MAX_REPLY_CHARS - note.length - ENVELOPE - idChars
   let text = `${head(full, keep)}${note}`

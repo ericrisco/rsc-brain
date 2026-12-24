@@ -1887,13 +1887,13 @@ const english = {
     decisions: (n: number) => plural(n, 'decision'),
     decided: (d: string) => `decided ${d}`,
     noDecisionsTitle: 'No decisions yet',
-    noDecisionsLead: 'Decision pages appear here, newest first, once a curator approves them.',
+    noDecisionsLead:
+      'A decision is a page of the type «decision»: what was chosen, and why. This brain has none in force; agents and people add them.',
     logTitle: 'Log',
     // Spec v0.6: a change a key with the permission wrote, without a proposal; and a cleanup pass.
-    writtenDirectly: 'Written directly',
     cleanup: 'Cleanup',
     byKey: (who: string, key: string) => `by ${who || 'someone'}, with the key ${key}`,
-    logLead: 'One line for each change applied to this wiki, newest first.',
+    logLead: 'What changed in this wiki, newest first.',
     lines: (n: number) => plural(n, 'change'),
     kind: 'Kind of change',
     anyKind: 'All changes',
@@ -1912,7 +1912,7 @@ const english = {
     moreOffline: 'You are offline: more lines load once the connection is back.',
     loadingMore: 'Loading…',
     noLogTitle: 'Nothing has changed in this wiki yet',
-    noLogLead: 'Each approved proposal and each edit by hand adds a line here.',
+    noLogLead: 'Each change to the wiki, by an agent or by hand, adds a line here.',
     apply: 'Apply',
   },
 
@@ -1955,6 +1955,10 @@ const english = {
     } as Record<string, string>,
     largest: (shown: number, all: number) => `Drawn: the ${fmt(shown)} largest groups of ${fmt(all)}.`,
     seeAllGroups: 'See them all in the list',
+    largestListed: (shown: number, all: number) =>
+      `Here: the ${fmt(shown)} largest groups of ${fmt(all)}. The filters look in all of them.`,
+    mostLinked: (shown: number, all: number) =>
+      `Drawn: the ${fmt(shown)} pages with most links of ${fmt(all)}. The filters look in all of them.`,
     huge: (total: number) =>
       `This wiki has ${plural(total, 'page')}, so it is drawn by groups: the first part of each address. Open a group to see its pages.`,
     nested: (prefix: string, total: number) =>
@@ -1965,11 +1969,11 @@ const english = {
     groupTrail: 'Where you are in the graph',
     tooBigTitle: 'This group is too big to draw',
     tooBigLead: (n: number) =>
-      `It has ${plural(n, 'page')} and no deeper part of the address to split them by. The list has every one of them, filtered to this group.`,
+      `It has ${plural(n, 'page')}, too much for one picture. The list has every one of them, filtered to this group.`,
     openList: 'Open the list',
     emptyTitle: 'Nothing to draw yet',
     emptyLead:
-      'The graph draws the pages of this wiki that are not retired. Pages arrive when agents propose them and a curator approves.',
+      'The graph draws the pages of this wiki that are not retired. Pages arrive when agents or people write them.',
     noPagesYet: 'No pages yet',
     canvasLabel: (n: number) => `Graph of ${plural(n, 'item')}`,
     canvasRole: 'graph',
@@ -2063,7 +2067,7 @@ const english = {
     less: 'Less',
     skipToPager: 'Skip to the page buttons',
     pager: 'Pages of the list',
-    emptyListLead: 'Pages arrive when agents propose them and a curator approves. New ones wait in',
+    emptyListLead: 'Pages arrive when agents or people write them. What waits for a curator is in',
     proposals: 'Proposals',
     rowActions: (name: string) => `Actions for ${name}`,
     noFocusAlone: 'This page has no links, so there is nothing to focus on.',
@@ -3217,6 +3221,10 @@ const english = {
       year: 'numeric',
       timeZone: 'UTC',
     }),
+
+  // The hour alone, under a heading that says the day; the same in both languages.
+  time: (iso: string) =>
+    new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }),
 
   dateTime: (iso: string) =>
     `${new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${new Date(

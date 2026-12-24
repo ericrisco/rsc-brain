@@ -777,7 +777,16 @@ const PAGE_READING = obj(
     page: WIKI_PAGE,
     redirectedFrom: s('The old address asked for.'),
     notice: s('Why it should be read with care (retired, superseded).'),
-    links: obj({ out: list(LINK_VIEW), in: list(LINK_VIEW) }),
+    links: obj(
+      {
+        out: list(LINK_VIEW),
+        in: list(LINK_VIEW),
+        inLeft: n(
+          'How many links to it are not in this answer, because it would not fit; absent when all are.',
+        ),
+      },
+      ['inLeft'],
+    ),
     sources: list(SOURCE_VIEW),
     lastChange: nul(
       obj({
@@ -958,7 +967,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/graph': {
     summary:
-      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
+      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500: the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
     query: {
       prefix: 'Open this group: the pages whose address starts with it (one or more parts).',
       loose:
@@ -971,13 +980,16 @@ const HAND: Record<string, Op> = {
     },
     reply: obj({
       mode: s(
-        'pages (nodes and edges), groups (the wiki is too big: groups and the links between them) or too-big (this group cannot be drawn: use the list).',
+        'pages (nodes and edges), groups (the wiki is too big: groups and the links between them) or too-big (not even a part fits in an answer: use the list).',
         {
           enum: ['pages', 'groups', 'too-big'],
         },
       ),
       prefix: nul(s('The group opened, or null for the whole wiki.')),
       total: n('Pages this answer stands for, retired ones left out.'),
+      left: n(
+        'Groups (or, in the mode pages, pages) left out of an answer sent in part; 0 when it is whole.',
+      ),
       kinds: list(s('Link kind.'), 'The link kinds, in the order edges name them by index.'),
       nodes: list(
         { type: 'array', prefixItems: [s('Address.'), s('Title.'), PAGE_TYPE, PAGE_STATUS, list(s('Tag.'))] },
@@ -1179,33 +1191,40 @@ const HAND: Record<string, Op> = {
       history: '1 for its revisions.',
       revision: 'One revision.',
       compare: 'Two revisions, e.g. 3,5.',
-      include: '"history" for the page and its revisions in one read.',
+      include:
+        '"history" for the page and its revisions in one read; when they do not fit in one answer, they come in parts.',
+      ...chunkQuery('page'),
       session: 'The session this read belongs to.',
     },
-    reply: obj(
-      {
-        ...(PAGE_READING.properties as Record<string, Schema>),
-        history: list(obj(REVISION_SUMMARY)),
-        revision: FULL_REVISION,
-        a: FULL_REVISION,
-        b: FULL_REVISION,
-      },
-      [
-        'page',
-        'redirectedFrom',
-        'notice',
-        'links',
-        'sources',
-        'lastChange',
-        'corrections',
-        'reviewChange',
-        'agentReview',
-        'history',
-        'revision',
-        'a',
-        'b',
+    reply: {
+      oneOf: [
+        obj(
+          {
+            ...(PAGE_READING.properties as Record<string, Schema>),
+            history: list(obj(REVISION_SUMMARY)),
+            revision: FULL_REVISION,
+            a: FULL_REVISION,
+            b: FULL_REVISION,
+          },
+          [
+            'page',
+            'redirectedFrom',
+            'notice',
+            'links',
+            'sources',
+            'lastChange',
+            'corrections',
+            'reviewChange',
+            'agentReview',
+            'history',
+            'revision',
+            'a',
+            'b',
+          ],
+        ),
+        chunkSchema('page'),
       ],
-    ),
+    },
   },
   'PATCH /v1/brains/{slug}/pages/{address}': {
     summary:

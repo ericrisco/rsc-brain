@@ -7,6 +7,8 @@ export type Answer = {
   mode: 'pages' | 'groups' | 'too-big'
   prefix: string | null
   total: number
+  // What the server left out of what is too much to draw: the smaller groups, or the pages with fewer links.
+  left: number
   kinds: string[]
   nodes: [address: string, title: string, type: string, status: string, tags: string[]][]
   edges: [number, number, number][]
@@ -39,6 +41,7 @@ export type Model = {
   mode: Answer['mode']
   prefix: string | null
   total: number
+  left: number
   kinds: string[]
   // Pages first, then groups (all of them; or, in one group, those its pages link with).
   items: Item[]
@@ -56,6 +59,10 @@ export type Model = {
   into: Uint32Array
   index: Map<string, number>
 }
+
+// A title and the words looked for in it, alike whatever the case, the accents and the apostrophe, as the server does.
+const folded = (s: string) =>
+  s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/gu, "'").replace(/l·l/giu, 'll').toLowerCase()
 
 // How the server's counts name a group: the gathered pages of a level carry a "~" (their prefix is the level's).
 export const countKey = (g: { prefix: string; loose?: true }) => `${g.loose ? '~' : ''}${g.prefix}`
@@ -142,6 +149,7 @@ export function modelOf(a: Answer): Model {
     into: new Uint32Array(from.map((x) => x.size)),
     mode: a.mode,
     prefix: a.prefix,
+    left: a.left,
     total: a.total,
     kinds: a.kinds,
     items,
@@ -192,7 +200,7 @@ export function visibility(
   const n = m.items.length
   const nodes = new Uint8Array(n)
   const edges = new Uint8Array(m.kind.length)
-  const q = f.q.trim().toLowerCase()
+  const q = folded(f.q.trim())
   const statuses = f.status ? f.status.split(',') : null
   const kind = f.linkKind && KNOWN_KINDS.includes(f.linkKind) ? m.kinds.indexOf(f.linkKind) : -2
   const byGroups = m.mode === 'groups'
@@ -220,7 +228,7 @@ export function visibility(
       (!f.type || it.type === f.type) &&
       (!statuses || statuses.includes(it.status)) &&
       (!f.tag || it.tags.includes(f.tag)) &&
-      (!q || it.address.includes(q) || it.title.toLowerCase().includes(q)) &&
+      (!q || it.address.includes(q) || folded(it.title).includes(q)) &&
       (kind === -2 || (matching ? matching.has(it.address) : kinded[i] === 1))
         ? 1
         : 0
@@ -507,8 +515,43 @@ export function fit(
   return { scale, tx: left + wide / 2 - ((x0 + x1) / 2) * scale, ty: mid - ((y0 + y1) / 2) * scale }
 }
 
+// Where a page that this answer does not draw is: the group to open, or the pages gathered at this level (`loose`);
+// null when it is here, or when there is nowhere else to look.
+export function placeOf(m: Model, address: string): { group: string; loose: boolean } | null {
+  if (m.index.has(keyOf({ kind: 'page', address }))) return null
+  const here = m.prefix ?? ''
+  if (m.mode === 'groups') {
+    const inside = m.items.find(
+      (it) =>
+        it.kind === 'group' && !it.loose && (address === it.prefix || address.startsWith(`${it.prefix}/`)),
+    )
+    if (inside?.kind === 'group') return { group: inside.prefix, loose: false }
+  }
+  // Among what was left out: the group of its address one part deeper, which for a page with nothing under it is the
+  // page alone.
+  if (m.left > 0 && address !== here && (here === '' || address.startsWith(`${here}/`))) {
+    const depth = here === '' ? 0 : here.split('/').length
+    const group = address
+      .split('/')
+      .slice(0, depth + 1)
+      .join('/')
+    return { group, loose: false }
+  }
+  const gathered = m.mode === 'groups' && m.items.some((it) => it.kind === 'group' && it.loose)
+  return gathered ? { group: here, loose: true } : null
+}
+
 // The radius of a group's box in pixels, by how many pages it holds (render.ts draws them).
 export const groupRadius = (count: number) => Math.min(28, 7 + 1.1 * Math.sqrt(count))
+
+// How much of that size a box keeps: less beside pages, and less the more groups there are, so that they do not
+// cover each other.
+export function boxScale(sc: { group: Uint8Array; byGroups: boolean }): number {
+  if (!sc.byGroups) return 0.6
+  let groups = 0
+  for (const g of sc.group) groups += g
+  return Math.min(1, Math.max(0.4, Math.sqrt(20 / Math.max(1, groups))))
+}
 
 // The pad around what is fitted: room for the biggest group box drawn whole (a box is sized in pixels, not
 // by the zoom), and never less than 48 px.
@@ -517,9 +560,9 @@ export function fitPad(
   fitted: Uint8Array,
 ): number {
   let reach = 0
+  const size = boxScale(sc)
   for (let i = 0; i < sc.n; i++)
-    if (fitted[i] && sc.group[i])
-      reach = Math.max(reach, groupRadius(sc.count[i] as number) * (sc.byGroups ? 1 : 0.6))
+    if (fitted[i] && sc.group[i]) reach = Math.max(reach, groupRadius(sc.count[i] as number) * size)
   return 24 + Math.max(24, reach)
 }
 

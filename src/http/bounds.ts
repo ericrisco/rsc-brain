@@ -33,12 +33,36 @@ export function shortTitles(value: unknown, listed = false): unknown {
   )
 }
 
+// A page thousands link to: with its short titles still over the limit, the links that come to it are cut to the first
+// ones and `inLeft` says how many are not there. The page itself, and an answer about a change to it, arrive whole. A
+// page that replaces it or contradicts it is never among those left out: they say how far to trust it.
+const LINKS_IN = 100
+const weighty = (l: unknown) =>
+  ['supersedes', 'contradicts'].includes(String((l as { kind?: unknown })?.kind))
+export function shortLinks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(shortLinks)
+  if (value === null || typeof value !== 'object') return value
+  const links = value as { in?: unknown; out?: unknown }
+  if (Array.isArray(links.in) && Array.isArray(links.out) && links.in.length > LINKS_IN) {
+    let room = LINKS_IN - links.in.filter(weighty).length
+    const kept = links.in.filter((l) => {
+      if (weighty(l)) return true
+      room -= 1
+      return room >= 0
+    })
+    return { ...value, in: kept, inLeft: links.in.length - kept.length }
+  }
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shortLinks(v)]))
+}
+
 // A JSON answer over the limit becomes a JSON answer within it: the notice, and as much of the
 // original text as fits (the escaping of that text as a JSON string is counted too).
 export function boundJson(value: unknown): { text: string; cut: boolean } {
   const whole = JSON.stringify(value)
   if (whole === undefined || whole.length <= MAX_REPLY_CHARS) return { text: whole, cut: false }
-  const text = JSON.stringify(shortTitles(JSON.parse(whole)))
+  const short = shortTitles(JSON.parse(whole))
+  let text = JSON.stringify(short)
+  if (text.length > MAX_REPLY_CHARS) text = JSON.stringify(shortLinks(short))
   if (text.length <= MAX_REPLY_CHARS) return { text, cut: false }
   const cut = {
     at: MAX_REPLY_CHARS,

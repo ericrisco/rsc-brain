@@ -960,10 +960,10 @@
     "Lowercase words with hyphens, levels split by \"/\". The old address keeps leading here.": "Palabras en minúsculas con guiones, niveles separados por «/». La dirección anterior sigue llevando aquí.",
     "The decision pages of this wiki, newest first.": "Las páginas de decisión de esta wiki, las más nuevas primero.",
     "No decisions yet": "Todavía no hay decisiones",
-    "Decision pages appear here, newest first, once a curator approves them.": "Las páginas de decisión aparecen aquí, las más nuevas primero, cuando un curador las aprueba.",
+    "A decision is a page of the type «decision»: what was chosen, and why. This brain has none in force; agents and people add them.": "Una decisión es una página de tipo «decisión»: qué se eligió y por qué. Este cerebro no tiene ninguna vigente; las añaden los agentes y las personas.",
     "Written directly": "Escrito directamente",
     "Cleanup": "Limpieza",
-    "One line for each change applied to this wiki, newest first.": "Una línea por cada cambio aplicado a esta wiki, los más nuevos primero.",
+    "What changed in this wiki, newest first.": "Qué ha cambiado en esta wiki, lo más nuevo primero.",
     "Kind of change": "Tipo de cambio",
     "All changes": "Todos los cambios",
     "Approved proposals": "Propuestas aprobadas",
@@ -976,7 +976,7 @@
     "Changes": "Cambios",
     "You are offline: more lines load once the connection is back.": "No tienes conexión: se cargarán más líneas cuando vuelva la conexión.",
     "Nothing has changed in this wiki yet": "Todavía no ha cambiado nada en esta wiki",
-    "Each approved proposal and each edit by hand adds a line here.": "Cada propuesta aprobada y cada edición a mano añaden una línea aquí.",
+    "Each change to the wiki, by an agent or by hand, adds a line here.": "Cada cambio en la wiki, de un agente o a mano, añade una línea aquí.",
     "Apply": "Aplicar",
     "Every page of the wiki and how they link. Retired pages are not drawn; the list shows them with the Retired status.": "Todas las páginas de la wiki y cómo se enlazan. Las páginas retiradas no se dibujan; la lista las muestra con el estado Retirada.",
     "Show as": "Mostrar como",
@@ -1003,7 +1003,7 @@
     "This group is too big to draw": "Este grupo es demasiado grande para dibujar",
     "Open the list": "Abrir la lista",
     "Nothing to draw yet": "Todavía no hay nada que dibujar",
-    "The graph draws the pages of this wiki that are not retired. Pages arrive when agents propose them and a curator approves.": "El grafo dibuja las páginas de esta wiki que no están retiradas. Las páginas llegan cuando los agentes las proponen y un curador las aprueba.",
+    "The graph draws the pages of this wiki that are not retired. Pages arrive when agents or people write them.": "El grafo dibuja las páginas de esta wiki que no están retiradas. Las páginas llegan cuando las escriben los agentes o las personas.",
     "No pages yet": "Todavía no hay páginas",
     "graph": "grafo",
     "Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.": "Las flechas te llevan a la página enlazada en esa dirección. Intro la abre en el inspector y Escape cierra el inspector. Más y menos acercan y alejan; 0 lo encaja todo. Arrastra una página para moverla junto con sus vecinas; arrastra el fondo para mover la imagen. La lista muestra lo mismo en texto.",
@@ -1057,7 +1057,7 @@
     "Less": "Menos",
     "Skip to the page buttons": "Saltar a los botones de página",
     "Pages of the list": "Páginas de la lista",
-    "Pages arrive when agents propose them and a curator approves. New ones wait in": "Las páginas llegan cuando los agentes las proponen y un curador las aprueba. Las nuevas esperan en",
+    "Pages arrive when agents or people write them. What waits for a curator is in": "Las páginas llegan cuando las escriben los agentes o las personas. Lo que espera a un curador está en",
     "This page has no links, so there is nothing to focus on.": "Esta página no tiene enlaces, así que no hay nada en lo que centrarse.",
     "Journal sections": "Secciones del diario",
     "Sessions": "Sesiones",
@@ -1521,6 +1521,14 @@
     "Reload and try again. If it keeps failing, ask an administrator to update rsc-brain.": "Recarga la página e inténtalo de nuevo. Si sigue fallando, pide a una persona administradora que actualice rsc-brain.",
     "The review could not be loaded completely.": "No se pudo cargar la revisión completa.",
     "Reload the review and try again.": "Recarga la revisión e inténtalo de nuevo.",
+    "The page could not be loaded completely.": "No se pudo cargar la página completa.",
+    "Reload the page and try again.": "Recarga la página e inténtalo de nuevo.",
+    "The page changed while it was loading.": "La página cambió mientras se cargaba.",
+    "Reload the page from the beginning.": "Vuelve a cargar la página desde el principio.",
+    "The map could not be loaded completely.": "No se pudo cargar la lista de páginas completa.",
+    "Reload the map and try again.": "Vuelve a cargar la lista e inténtalo de nuevo.",
+    "The map changed while it was loading.": "La wiki cambió mientras se cargaba.",
+    "Reload the map from the beginning.": "Vuelve a cargar la lista desde el principio.",
     "The change could not be loaded completely.": "No se pudo cargar el cambio completo.",
     "Reload the change and try again.": "Recarga el cambio e inténtalo de nuevo.",
     "The server refused the upload; reload to see why.": "El servidor rechazó la carga; recarga la página para ver el motivo.",
@@ -4723,12 +4731,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "It has ⟦a0⟧ page and no deeper part of the address to split them by. The list has every one of them, filtered to this group.",
-          "to": "Tiene ⟦a0⟧ página y ninguna parte más de la dirección por la que dividirla. La lista las tiene todas, filtradas a este grupo."
+          "from": "It has ⟦a0⟧ page, too much for one picture. The list has every one of them, filtered to this group.",
+          "to": "Tiene ⟦a0⟧ página, demasiado para un solo dibujo. La lista las tiene todas, filtradas a este grupo."
         },
         {
-          "from": "It has ⟦a0⟧ pages and no deeper part of the address to split them by. The list has every one of them, filtered to this group.",
-          "to": "Tiene ⟦a0⟧ páginas y ninguna parte más de la dirección por la que dividirlas. La lista las tiene todas, filtradas a este grupo."
+          "from": "It has ⟦a0⟧ pages, too much for one picture. The list has every one of them, filtered to this group.",
+          "to": "Tiene ⟦a0⟧ páginas, demasiado para un solo dibujo. La lista las tiene todas, filtradas a este grupo."
         }
       ]
     },
@@ -7775,6 +7783,32 @@
         {
           "from": "In the title or the address of the pages of ⟦a0⟧.",
           "to": "En el título o la dirección de las páginas de ⟦a0⟧."
+        }
+      ]
+    },
+    "graph.largestListed": {
+      "args": ["shown", "all"],
+      "entries": [
+        {
+          "from": "Here: the ⟦a0⟧ largest groups of ⟦a1⟧. The filters look in all of them.",
+          "to": "Aquí están los ⟦a0⟧ grupos más grandes de ⟦a1⟧. Los filtros buscan en todos."
+        },
+        {
+          "from": "Here: the ⟦a0⟧ largest groups of ⟦a0⟧. The filters look in all of them.",
+          "to": "Aquí están los ⟦a0⟧ grupos más grandes de ⟦a0⟧. Los filtros buscan en todos."
+        }
+      ]
+    },
+    "graph.mostLinked": {
+      "args": ["shown", "all"],
+      "entries": [
+        {
+          "from": "Drawn: the ⟦a0⟧ pages with most links of ⟦a1⟧. The filters look in all of them.",
+          "to": "Se dibujan las ⟦a0⟧ páginas con más enlaces de ⟦a1⟧. Los filtros buscan en todas."
+        },
+        {
+          "from": "Drawn: the ⟦a0⟧ pages with most links of ⟦a0⟧. The filters look in all of them.",
+          "to": "Se dibujan las ⟦a0⟧ páginas con más enlaces de ⟦a0⟧. Los filtros buscan en todas."
         }
       ]
     },

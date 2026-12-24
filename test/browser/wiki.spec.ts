@@ -795,6 +795,34 @@ test.describe('decisions', () => {
   })
 })
 
+test('a page many link to shows the first links of each kind, and the rest when asked', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.route('**/v1/brains/growth/pages/product/pricing?*', async (route) => {
+    const r = await route.fetch()
+    const body = await r.json()
+    body.links.in = Array.from({ length: 300 }, (_, i) => ({
+      kind: 'part-of',
+      address: `law/article-${i}`,
+      title: `Article ${i}`,
+      state: 'ok',
+    }))
+    await route.fulfill({ response: r, json: body })
+  })
+  await page.goto('/b/growth/pages/product/pricing')
+  const article = page.getByRole('link', { name: /^Article \d+$/ })
+  await expect(article).toHaveCount(8)
+  const more = page.getByRole('button', { name: 'Show all 300' })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await expect(article).toHaveCount(300)
+  await page.getByRole('button', { name: 'Show fewer' }).click()
+  await expect(article).toHaveCount(8)
+})
+
 test.describe('the log', () => {
   test('one line a change, by whom, with the pages it touched; filters by kind and page', async ({
     page,
@@ -812,9 +840,11 @@ test.describe('the log', () => {
       .getByRole('link', { name: 'Log' })
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Log' })).toBeFocused()
-    const list = page.getByRole('list', { name: 'Changes' })
+    // One list a day, each under its day; a change to many pages says how many, and names none.
+    const list = page.getByRole('list', { name: /^Changes, / })
     const first = list.getByRole('listitem').first()
     await expect(first).toContainText('by ')
+    await expect(page.getByRole('heading', { level: 2, name: /^\d{1,2} \w+ \d{4}$/ }).first()).toBeVisible()
     await page.getByLabel('Kind of change').selectOption('direct')
     await expect(page).toHaveURL(/kind=direct/)
     await expect(list.getByRole('listitem').first()).toContainText('Direct edit')
@@ -842,17 +872,35 @@ test.describe('the log', () => {
     await page.goto('/b/growth/wiki/log')
     await page.getByLabel('Kind of change').selectOption('write')
     await expect(page).toHaveURL(/kind=write/)
-    const line = page.getByRole('list', { name: 'Changes' }).getByRole('listitem')
+    const line = page.getByRole('list', { name: /^Changes, / }).getByRole('listitem')
     await expect(line).toHaveCount(1)
-    await expect(line).toContainText('Written directly')
+    await expect(line).toContainText('Link the orphan pages')
+    await expect(line).not.toContainText('Written directly')
     await expect(line).toContainText('with the key Claude Code laptop')
     await expect(line).toContainText('Cleanup')
+  })
+
+  test('a change to many pages says how many, and names none', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.route('**/v1/brains/growth/wiki/log*', async (route) => {
+      const r = await route.fetch()
+      const body = await r.json()
+      body.items[0].pages = ['law/a', 'law/b', 'law/c']
+      await route.fulfill({ response: r, json: body })
+    })
+    await page.goto('/b/growth/wiki/log')
+    const line = page
+      .getByRole('list', { name: /^Changes, / })
+      .getByRole('listitem')
+      .first()
+    await expect(line).toContainText('3 pages')
+    await expect(line.getByRole('link')).toHaveCount(0)
   })
 
   test('a long log goes by pages, «Show more» adds the next', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { log: 'much-data' })
     await page.goto('/b/growth/wiki/log')
-    const list = page.getByRole('list', { name: 'Changes' })
+    const list = page.getByRole('list', { name: /^Changes, / })
     await expect(list.getByRole('listitem')).toHaveCount(50)
     await page.getByRole('button', { name: 'Show more' }).click()
     await expect(list.getByRole('listitem')).toHaveCount(100)

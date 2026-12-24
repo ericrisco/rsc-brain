@@ -254,6 +254,8 @@ const MANY_ONLY = new Set([
   'activity.newWaiting',
   // Said only of a graph with more groups than it draws.
   'graph.largest',
+  'graph.largestListed',
+  'graph.mostLinked',
 ])
 
 test('no Spanish text says several when the English says one', () => {

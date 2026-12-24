@@ -833,6 +833,35 @@ section + section:has(> .section-title) {
   width: auto;
 }
 
+/* The log, a card a day: the hour in its own column, and beside it what changed, by whom and how many pages. */
+.log-day {
+  margin-top: var(--gap);
+}
+
+.log {
+  margin-top: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.log > li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: var(--line) solid var(--rule);
+}
+
+.log > li:last-child {
+  padding-bottom: 0;
+}
+
+.log-time {
+  color: var(--muted);
+  font: 400 var(--fs-small) / var(--lh-body) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The reason of a line of the log goes with its line. */
 .log .why {
   margin-top: 0;

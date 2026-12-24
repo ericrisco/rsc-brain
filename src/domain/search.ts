@@ -1104,6 +1104,10 @@ async function describe(
 const QUOTED = 100
 const ASKED_ABOUT = 1500
 const READ_AGAIN = 60_000
+// How much of a piece is looked at once it is normalised, when a character may become eighteen: an ordinary one hardly grows.
+const LOOKED_AT = 4000
+// How many milliseconds in a row the choice of what to show may take from the others the server attends to.
+const SLICE = 5
 
 // How much of what was asked each piece has, by its text and its number: the words, and above them the phrases. Only the
 // database knows all the forms of a word, but it is not given the pieces to read, which may be hundreds: it is given the
@@ -1124,42 +1128,57 @@ async function saidIn(
   // With their accents, which tell one word from another («té», «te»), each one after its letter.
   const begun = begins.map((x) => [...x].map((c) => `${literal(c)}\\p{M}*`).join(''))
   const any = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${begun.join('|')})[\\p{L}\\p{M}\\p{N}]*`, 'gu')
-  const withThem = asked.filter((x) => withSigns(x.word)).map((x) => ({ ...x, at: whole(x.word) }))
+  const withThem = asked.filter((x) => withSigns(x.word)).map((x) => ({ ...x, said: spaced(x.word) }))
   const quoted = phrases.map((x) => ({
-    at: whole(plain(readAs(x))),
+    said: spaced(plain(readAs(x))),
     words: wordsOf(x)
       .filter((w) => forms.get(w)?.any != null)
       .map((w) => plain(w)),
   }))
-  const read: {
-    key: string
-    pieces: { key: string; text: string; words: Set<string>; also: string[]; literal: number }[]
-  }[] = []
-  for (const t of texts) {
-    // Between one text and the next, the server attends to the others.
+  type Said = { key: string; text: string; words: Set<string>; also: string[]; literal: number }
+  const read: Said[][] = []
+  // The words found, by how far they are from the nearest one asked for.
+  const found: string[][] = []
+  const seen = new Set<string>()
+  // By the time it takes, and not by what was read: whatever a text is made of, the others wait this long at most.
+  let since = performance.now()
+  const pause = async () => {
+    if (performance.now() - since < SLICE) return
     await new Promise((ok) => setImmediate(ok))
-    read.push({
-      key: t.key,
-      pieces: t.pieces.map((p, n) => {
-        const text = readAs(p.text).normalize('NFKD')
-        const bare = withThem.length + quoted.length > 0 ? plain(text) : ''
-        return {
-          key: `${t.key} ${n}`,
-          text: p.text,
-          words: new Set(text.match(any)),
-          also: withThem.filter((x) => x.at.test(bare)).map((x) => x.word),
-          literal: quoted.filter((q) => q.at.test(bare)).length,
-        }
-      }),
-    })
+    since = performance.now()
+  }
+  for (const t of texts) {
+    const pieces: Said[] = []
+    for (const [n, p] of t.pieces.entries()) {
+      await pause()
+      const text = readAs(p.text).normalize('NFKD').slice(0, LOOKED_AT)
+      const bare = withThem.length + quoted.length > 0 ? spaced(plain(text)) : ''
+      const words = new Set(text.match(any))
+      pieces.push({
+        key: `${t.key} ${n}`,
+        text: p.text,
+        words,
+        also: withThem.filter((x) => apartIn(bare, x.said)).map((x) => x.word),
+        literal: quoted.filter((q) => apartIn(bare, q.said)).length,
+      })
+      for (const x of words) {
+        if (seen.has(x) || x.length > 200) continue
+        await pause()
+        seen.add(x)
+        const bare = plain(x)
+        const far = asked.reduce((least, a) => Math.min(least, apart(bare, a.word)), bare.length + 1)
+        found[far] ??= []
+        found[far].push(x)
+      }
+    }
+    read.push(pieces)
   }
   // Those most like a word that was asked for first, should there be too many.
-  const far = (x: string) => Math.min(...asked.map((a) => apart(plain(x), a.word)))
-  const all = [...new Set(read.flatMap((t) => t.pieces.flatMap((p) => [...p.words])))].filter(
-    (x) => x.length <= 200,
-  )
-  const some =
-    all.length <= ASKED_ABOUT ? all : [...all].sort((x, y) => far(x) - far(y)).slice(0, ASKED_ABOUT)
+  const some: string[] = []
+  for (const xs of found) {
+    if (some.length >= ASKED_ABOUT) break
+    some.push(...(xs ?? []).slice(0, ASKED_ABOUT - some.length))
+  }
   // Of each word in the pieces, the ones asked for that it is a form of, and how like them it is, up to 1.
   const formOf = new Map<string, [string, number][]>()
   if (some.length > 0)
@@ -1176,8 +1195,10 @@ async function saidIn(
       )
     }
   const doubts: { key: string; text: string; rank: number; n: number }[] = []
-  for (const t of read) {
-    const counts = t.pieces.map((p) => {
+  for (const pieces of read) {
+    const counts: { p: Said; n: number; may: number }[] = []
+    for (const p of pieces) {
+      await pause()
       const there = new Map<string, number>(p.also.map((w) => [w, 1]))
       for (const x of p.words)
         for (const [w, like] of formOf.get(x) ?? []) there.set(w, Math.max(like, there.get(w) ?? 0))
@@ -1186,9 +1207,9 @@ async function saidIn(
       has.set(p.key, n + QUOTED * p.literal)
       // A phrase may be there in other forms of its words, when all of them are: to know it, it has to be read.
       const may = quoted.filter((q) => q.words.every((w) => there.has(w))).length
-      return { p, n, may }
-    })
-    const best = Math.max(0, ...t.pieces.map((p) => p.literal))
+      counts.push({ p, n, may })
+    }
+    const best = Math.max(0, ...pieces.map((p) => p.literal))
     counts
       .filter((x) => x.may > best)
       .sort((x, y) => y.may - x.may || y.n - x.n)
@@ -1217,8 +1238,17 @@ async function saidIn(
 }
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const whole = (s: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${literal(s).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'u')
+const spaced = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+// Whether a text has this as it is, and not as a part of a longer word. Both with one space where there were some. Not with
+// an expression made of what is asked: on a text made for it, one may go back over it again and again.
+function apartIn(text: string, said: string): boolean {
+  if (said === '') return false
+  const letter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c)
+  for (let at = text.indexOf(said); at !== -1; at = text.indexOf(said, at + said.length))
+    if (!letter(text[at - 1]) && !letter(text[at + said.length])) return true
+  return false
+}
 
 // How many letters two words do not share, from where they part.
 function apart(a: string, b: string): number {
