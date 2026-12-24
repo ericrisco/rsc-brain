@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
+import { hashSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { ROUTES } from '../../src/http/app.ts'
@@ -2014,8 +2015,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'health_changed',
       w.callWeb(ericWeb, 'POST', fine, { kind: 'conflicts', ok: true, all: true, count: 7, reason }),
     )
-    const ericKey = await w.db.one("SELECT id FROM credentials WHERE account_id = $1 AND kind = 'token'", [
-      eric.id,
+    // He has more than one key by now: the one used below.
+    const ericKey = await w.db.one('SELECT id FROM credentials WHERE secret_hash = $1', [
+      hashSecret(eric.key),
     ])
     await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-health/wiki/writers/${ericKey?.id}`)
     await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-health/protection/fine/a', { protected: true })
