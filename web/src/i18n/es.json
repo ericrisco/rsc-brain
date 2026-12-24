@@ -1332,7 +1332,7 @@
     "Pages and entries": "Páginas y entradas",
     "Written or changed since": "Escrito o cambiado desde",
     "forgotten": "olvidada",
-    "What happens in this brain, live: the last 24 hours, newest first.": "Lo que pasa en este cerebro, en directo: las últimas 24 horas, lo más nuevo primero.",
+    "Who does what in this brain, live and over the last 24 hours.": "Quién hace qué en este cerebro, en directo y en las últimas 24 horas.",
     "You see every write and proposal. Searches and pages read show only your own, unless you are a curator.": "Ves todas las escrituras y propuestas. De las búsquedas y las páginas leídas solo ves las tuyas, salvo si eres curador.",
     "As a curator, you see everything, searches and pages read included.": "Como curador lo ves todo, también las búsquedas y las páginas leídas.",
     "Active sessions now": "Sesiones activas ahora",
@@ -1341,6 +1341,38 @@
     "The open sessions could not be loaded.": "No se han podido cargar las sesiones abiertas.",
     "Open this run in RSC Factory": "Abrir esta ejecución en RSC Factory",
     "Live feed": "En directo",
+    "read the entry": "leyó la entrada",
+    "Hide them": "Ocultar",
+    "Nothing has happened here yet": "Aquí aún no ha pasado nada",
+    "Written in the journal": "Escrito en el diario",
+    "Changes to the wiki": "Cambios en la wiki",
+    "The last 24 hours": "Las últimas 24 horas",
+    "Nothing has happened in the last 24 hours. This is the last day there was something.": "No ha pasado nada en las últimas 24 horas. Este es el último día en que hubo algo.",
+    "In the last 24 hours only sessions and proposals moved: they are in the list below.": "En las últimas 24 horas solo se han movido sesiones y propuestas: están en la lista de abajo.",
+    "What happened in the last 24 hours is in the list below: it has nothing to draw.": "Lo que ha pasado en las últimas 24 horas está en la lista de abajo: no tiene dibujo.",
+    "Everyone in this day": "Todos los de este día",
+    "Every area something was done in": "Todas las áreas en las que se ha hecho algo",
+    "Find someone": "Buscar a alguien",
+    "Find an area by its title or address": "Buscar un área por su título o dirección",
+    "None like that.": "No hay nada parecido.",
+    "Someone with nothing in this day": "Alguien sin nada en este día",
+    "Another place": "Otro lugar",
+    "Another kind": "Otra clase",
+    "Drag over it to choose a stretch.": "Arrastra por encima para elegir un tramo.",
+    "Searches and reads count only yours. Drag over it to choose a stretch.": "De búsquedas y lecturas solo cuentan las tuyas. Arrastra por encima para elegir un tramo.",
+    "The arrow keys read it; with Shift they choose a stretch, and Escape lets go of it.": "Las flechas lo recorren; con Mayúsculas eligen un tramo y con Escape se suelta.",
+    "Now": "Ahora",
+    "Whole day": "Todo el día",
+    "Who touches what": "Quién toca qué",
+    "Choose someone or an area to see only that.": "Elige a alguien o un área para ver solo eso.",
+    "Several areas at once": "Varias áreas a la vez",
+    "Pages no longer there": "Páginas que ya no están",
+    "Who and where": "Quién y dónde",
+    "working now": "trabajando ahora",
+    "What you chose": "Lo que has elegido",
+    "Show everything": "Ver todo",
+    "Nothing matches this choice in this day.": "En este día no hay nada que encaje con lo que has elegido.",
+    "The list goes back 24 hours. The journal and the changes of the wiki keep the rest.": "La lista llega hasta hace 24 horas. El resto está en el diario y en los cambios de la wiki.",
     "Filter the activity": "Filtrar la actividad",
     "Anything": "Cualquier cosa",
     "Wiki changes": "Cambios en la wiki",
@@ -5988,8 +6020,8 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "Only the newest ⟦a0⟧ events stay in this list. The journal keeps everything.",
-          "to": "En esta lista solo se quedan los ⟦a0⟧ eventos más recientes. El diario lo guarda todo."
+          "from": "The list keeps the newest ⟦a0⟧ events. The drawing counts them all.",
+          "to": "La lista guarda los ⟦a0⟧ sucesos más nuevos. El dibujo los cuenta todos."
         }
       ]
     },
@@ -6044,6 +6076,417 @@
         {
           "from": "⟦a0⟧ times",
           "to": "⟦a0⟧ veces"
+        }
+      ]
+    },
+    "activity.copied": {
+      "args": ["pages", "times"],
+      "entries": [
+        {
+          "from": "copied ⟦a0⟧ page",
+          "to": "copió ⟦a0⟧ página"
+        },
+        {
+          "from": "copied ⟦a0⟧ pages",
+          "to": "copió ⟦a0⟧ páginas"
+        },
+        {
+          "from": "copied ⟦a0⟧ page in ⟦a1⟧ goes",
+          "to": "copió ⟦a0⟧ página en ⟦a1⟧ veces"
+        },
+        {
+          "from": "copied ⟦a0⟧ pages in ⟦a1⟧ goes",
+          "to": "copió ⟦a0⟧ páginas en ⟦a1⟧ veces"
+        }
+      ]
+    },
+    "activity.readPages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "read ⟦a0⟧ page",
+          "to": "leyó ⟦a0⟧ página"
+        },
+        {
+          "from": "read ⟦a0⟧ pages",
+          "to": "leyó ⟦a0⟧ páginas"
+        }
+      ]
+    },
+    "activity.readEntries": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "read ⟦a0⟧ entry",
+          "to": "leyó ⟦a0⟧ entrada"
+        },
+        {
+          "from": "read ⟦a0⟧ entries",
+          "to": "leyó ⟦a0⟧ entradas"
+        }
+      ]
+    },
+    "activity.searchedTimes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "searched ⟦a0⟧ times:",
+          "to": "buscó ⟦a0⟧ veces:"
+        }
+      ]
+    },
+    "activity.wroteTimes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "wrote in the journal ⟦a0⟧ times",
+          "to": "escribió ⟦a0⟧ veces en el diario"
+        }
+      ]
+    },
+    "activity.wikiTimes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "changed the wiki ⟦a0⟧ times",
+          "to": "cambió la wiki ⟦a0⟧ veces"
+        }
+      ]
+    },
+    "activity.andMore": {
+      "args": ["names", "n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ and ⟦a1⟧ more",
+          "to": "⟦a0⟧ y ⟦a1⟧ más"
+        }
+      ]
+    },
+    "activity.seeEach": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "See all ⟦a0⟧",
+          "to": "Ver una a una (⟦a0⟧)"
+        }
+      ]
+    },
+    "activity.pulse.agents": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ agent working",
+          "to": "⟦a0⟧ agente trabajando"
+        },
+        {
+          "from": "⟦a0⟧ agents working",
+          "to": "⟦a0⟧ agentes trabajando"
+        }
+      ]
+    },
+    "activity.pulse.people": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ person here",
+          "to": "⟦a0⟧ persona aquí"
+        },
+        {
+          "from": "⟦a0⟧ people here",
+          "to": "⟦a0⟧ personas aquí"
+        }
+      ]
+    },
+    "activity.pulse.both": {
+      "args": ["a", "b"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ and ⟦a1⟧",
+          "to": "⟦a0⟧ y ⟦a1⟧"
+        }
+      ]
+    },
+    "activity.pulse.lookups": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ lookup",
+          "to": "⟦a0⟧ consulta"
+        },
+        {
+          "from": "⟦a0⟧ lookups",
+          "to": "⟦a0⟧ consultas"
+        }
+      ]
+    },
+    "activity.pulse.changes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change",
+          "to": "⟦a0⟧ cambio"
+        },
+        {
+          "from": "⟦a0⟧ changes",
+          "to": "⟦a0⟧ cambios"
+        }
+      ]
+    },
+    "activity.pulse.inLast": {
+      "args": ["what", "minutes"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ in the last ⟦a1⟧ minutes",
+          "to": "⟦a0⟧ en los últimos ⟦a1⟧ minutos"
+        }
+      ]
+    },
+    "activity.pulse.events": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ event",
+          "to": "⟦a0⟧ suceso"
+        },
+        {
+          "from": "⟦a0⟧ events",
+          "to": "⟦a0⟧ sucesos"
+        }
+      ]
+    },
+    "activity.pulse.said.reads": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ read",
+          "to": "⟦a0⟧ lectura"
+        },
+        {
+          "from": "⟦a0⟧ reads",
+          "to": "⟦a0⟧ lecturas"
+        }
+      ]
+    },
+    "activity.pulse.said.searches": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ search",
+          "to": "⟦a0⟧ búsqueda"
+        },
+        {
+          "from": "⟦a0⟧ searches",
+          "to": "⟦a0⟧ búsquedas"
+        }
+      ]
+    },
+    "activity.pulse.said.writes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ write in the journal",
+          "to": "⟦a0⟧ escritura en el diario"
+        },
+        {
+          "from": "⟦a0⟧ writes in the journal",
+          "to": "⟦a0⟧ escrituras en el diario"
+        }
+      ]
+    },
+    "activity.pulse.said.wiki": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change to the wiki",
+          "to": "⟦a0⟧ cambio en la wiki"
+        },
+        {
+          "from": "⟦a0⟧ changes to the wiki",
+          "to": "⟦a0⟧ cambios en la wiki"
+        }
+      ]
+    },
+    "activity.pulse.pages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ page",
+          "to": "⟦a0⟧ página"
+        },
+        {
+          "from": "⟦a0⟧ pages",
+          "to": "⟦a0⟧ páginas"
+        }
+      ]
+    },
+    "activity.pulse.lastDay": {
+      "args": ["day"],
+      "entries": [
+        {
+          "from": "The last day with activity: ⟦a0⟧",
+          "to": "El último día con actividad: ⟦a0⟧"
+        }
+      ]
+    },
+    "activity.pulse.moreAreas": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ more area",
+          "to": "⟦a0⟧ área más"
+        },
+        {
+          "from": "⟦a0⟧ more areas",
+          "to": "⟦a0⟧ áreas más"
+        }
+      ]
+    },
+    "activity.pulse.moreDoers": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ more",
+          "to": "⟦a0⟧ más"
+        }
+      ]
+    },
+    "activity.pulse.letGo": {
+      "args": ["what"],
+      "entries": [
+        {
+          "from": "Stop showing only ⟦a0⟧",
+          "to": "Dejar de ver solo ⟦a0⟧"
+        }
+      ]
+    },
+    "activity.pulse.unsaid": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The drawing counts ⟦a0⟧ more here: its line does not say the area.",
+          "to": "El dibujo cuenta ⟦a0⟧ más aquí: su línea no dice el área."
+        },
+        {
+          "from": "The drawing counts ⟦a0⟧ more here: their lines do not say the area.",
+          "to": "El dibujo cuenta ⟦a0⟧ más aquí: sus líneas no dicen el área."
+        }
+      ]
+    },
+    "activity.pulse.areasLeft": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "There is ⟦a0⟧ more. Write part of its name.",
+          "to": "Hay ⟦a0⟧ más. Escribe parte de su nombre."
+        },
+        {
+          "from": "There are ⟦a0⟧ more. Write part of a name.",
+          "to": "Hay ⟦a0⟧ más. Escribe parte de un nombre."
+        }
+      ]
+    },
+    "activity.pulse.doersLeft": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "And ⟦a0⟧ more, who did the least.",
+          "to": "Y ⟦a0⟧ más, los que menos han hecho."
+        }
+      ]
+    },
+    "activity.pulse.old": {
+      "args": ["hhmm"],
+      "entries": [
+        {
+          "from": "It could not be refreshed: this is how it was at ⟦a0⟧.",
+          "to": "No se ha podido actualizar. Lo que ves es de esta hora: ⟦a0⟧."
+        }
+      ]
+    },
+    "activity.lastSeen": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "last activity ⟦a0⟧",
+          "to": "última actividad ⟦a0⟧"
+        }
+      ]
+    },
+    "activity.pulse.quiet.minutes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Quiet for ⟦a0⟧ minute",
+          "to": "Tranquilo desde hace ⟦a0⟧ minuto"
+        },
+        {
+          "from": "Quiet for ⟦a0⟧ minutes",
+          "to": "Tranquilo desde hace ⟦a0⟧ minutos"
+        }
+      ]
+    },
+    "activity.pulse.quietSeen.minutes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ minute",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ minuto"
+        },
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ minutes",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ minutos"
+        }
+      ]
+    },
+    "activity.pulse.quiet.hours": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Quiet for ⟦a0⟧ hour",
+          "to": "Tranquilo desde hace ⟦a0⟧ hora"
+        },
+        {
+          "from": "Quiet for ⟦a0⟧ hours",
+          "to": "Tranquilo desde hace ⟦a0⟧ horas"
+        }
+      ]
+    },
+    "activity.pulse.quietSeen.hours": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ hour",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ hora"
+        },
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ hours",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ horas"
+        }
+      ]
+    },
+    "activity.pulse.quiet.days": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Quiet for ⟦a0⟧ day",
+          "to": "Tranquilo desde hace ⟦a0⟧ día"
+        },
+        {
+          "from": "Quiet for ⟦a0⟧ days",
+          "to": "Tranquilo desde hace ⟦a0⟧ días"
+        }
+      ]
+    },
+    "activity.pulse.quietSeen.days": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ day",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ día"
+        },
+        {
+          "from": "Nothing new that you can see for ⟦a0⟧ days",
+          "to": "Nada nuevo a tu vista desde hace ⟦a0⟧ días"
         }
       ]
     },

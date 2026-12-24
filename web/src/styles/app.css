@@ -4020,39 +4020,6 @@ label.op-head:hover {
   overflow-wrap: anywhere;
 }
 
-.activity {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 32px 40px;
-  align-items: start;
-}
-
-.act-feed {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.act-sessions {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.act-sessions .section-title {
-  display: flex;
-  gap: 8px;
-}
-
-/* The quiet sessions are a second list: they keep the space of a new section from the list above. */
-.act-sessions > section + section {
-  margin-top: 24px;
-}
-
-.act-sessions .count {
-  font: 500 var(--fs-small) var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-}
-
 .live-dot {
   display: inline-block;
   width: 8px;
@@ -4061,16 +4028,6 @@ label.op-head:hover {
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
-}
-
-.act-feed .section-head {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.act-feed .section-head .section-title {
-  margin: 0;
 }
 
 .live-state {
@@ -4108,21 +4065,12 @@ label.op-head:hover {
   margin-top: 12px;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: scoped to the activity feed; it never competes with the graph's filters */
-.act-feed .filters {
-  margin: 16px 0;
-}
-
 .act-line {
   overflow-wrap: anywhere;
 }
 
 .act-what {
   font-weight: 500;
-}
-
-.act-tag {
-  margin-right: 4px;
 }
 
 .health-all {
@@ -4277,21 +4225,6 @@ dialog.search-dialog {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-@media (max-width: 1023px) {
-  .activity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-feed,
-  .act-sessions {
-    grid-column: 1;
-  }
-
-  .act-feed {
-    grid-row: 2;
-  }
 }
 
 @media (max-width: 767px) {
@@ -5363,18 +5296,6 @@ input[type="file"]:focus-visible {
     padding: 16px 20px 4px;
     background: var(--surface);
     border-radius: var(--r-card);
-  }
-
-  /* The sessions of Activity sit in a narrow column: what it is above, its facts below. */
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
-    grid-column: 1;
-    grid-row: auto;
-    max-width: none;
-    text-align: left;
   }
 }
 

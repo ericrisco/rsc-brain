@@ -2,6 +2,7 @@ import { createBrain, deleteBrain, setArchived } from '../../domain/brains.ts'
 import { brainCharts } from '../../domain/charts.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { brainOverview, getBrainWithStats, listBrainsWithStats } from '../../domain/overview.ts'
+import { brainPulse, pulseAreas } from '../../domain/pulse.ts'
 import { linkRepo, listRepos, resolveRepo, unlinkRepo } from '../../domain/repos.ts'
 import { serviceInvite } from '../../domain/service-invite.ts'
 import { compact, obj, reqStr, str } from '../input.ts'
@@ -49,6 +50,30 @@ export const brainRoutes: Route[] = [
       compress: true,
     }
   }),
+  route('GET /v1/brains/:slug/pulse', async (r) => ({
+    body: await brainPulse(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        since: r.query.get('since') ?? undefined,
+        until: r.query.get('until') ?? undefined,
+        area: r.query.get('area') ?? undefined,
+      }),
+    ),
+    compress: true,
+  })),
+  route('GET /v1/brains/:slug/pulse/areas', async (r) => ({
+    body: await pulseAreas(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        since: r.query.get('since') ?? undefined,
+        until: r.query.get('until') ?? undefined,
+        q: r.query.get('q') ?? undefined,
+      }),
+    ),
+    compress: true,
+  })),
   route('POST /v1/brains/:slug/archive', async (r) => ({
     body: { brain: await setArchived(ctxOf(r), r.params.slug as string, true) },
   })),
