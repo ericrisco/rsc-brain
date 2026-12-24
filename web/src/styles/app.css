@@ -1366,13 +1366,6 @@ dialog::backdrop {
   margin: 0;
 }
 
-/* A brain per card: flat, a rule between, the whole card opens the brain. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
-  gap: var(--gap);
-}
-
 /* Figures in a row of tiles: a word above, the number below. */
 .tiles {
   display: grid;
@@ -1430,10 +1423,6 @@ dialog::backdrop {
   text-decoration: underline;
 }
 
-.home-tiles {
-  margin-bottom: var(--gap);
-}
-
 /* A tile whose number comes first in the words ("37 not in the wiki yet"): the figure, its words under it. */
 .tiles .tile {
   display: flex;
@@ -1456,78 +1445,6 @@ dialog::backdrop {
 .tiles > li > a.tile {
   height: 100%;
   padding: 16px 20px 18px;
-}
-
-.cards > li {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 16px 18px;
-  background: var(--surface);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-card);
-  min-width: 0;
-}
-
-.cards > li:hover {
-  border-color: var(--control-strong);
-}
-
-.cards > li:focus-within {
-  border-color: var(--text);
-}
-
-.cards > li.archived {
-  background: transparent;
-}
-
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 8px;
-  margin-bottom: 2px;
-}
-
-.card-head .name {
-  margin-right: auto;
-  color: var(--text);
-  font: 600 var(--fs-section) / var(--lh-section) var(--font-sans);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.card-head .name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-.card-head .name:focus-visible {
-  outline: none;
-}
-
-.cards .purpose {
-  color: var(--text);
-  font-size: var(--fs-small);
-  overflow-wrap: anywhere;
-}
-
-.cards .review {
-  color: var(--text);
-  font: 500 var(--fs-small) var(--font-sans);
-}
-
-/* Its own link over the card's (the whole card opens the brain; this opens its inbox), 24 px high. */
-.review-link {
-  position: relative;
-  z-index: 1;
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-  color: inherit;
 }
 
 .callout {
@@ -3234,8 +3151,8 @@ label.op-head:hover {
 .graph-tools .tool {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   background: transparent;
   color: var(--text);
@@ -3295,6 +3212,8 @@ label.op-head:hover {
   position: sticky;
   top: 16px;
   display: grid;
+  /* What there is to say sits at the top: a short one does not stretch its rows down the panel. */
+  align-content: start;
   gap: 12px;
   min-width: 0;
   max-height: calc(100vh - 32px);
@@ -3717,7 +3636,7 @@ label.op-head:hover {
 
   .graph-center {
     top: auto;
-    bottom: 64px;
+    bottom: 72px;
     left: 16px;
     transform: none;
   }
@@ -3895,7 +3814,7 @@ label.op-head:hover {
 .graph-keys {
   position: absolute;
   left: 16px;
-  bottom: 64px;
+  bottom: 72px;
   z-index: 3;
   max-width: min(360px, calc(100% - 32px));
   margin: 0;
@@ -3922,11 +3841,11 @@ label.op-head:hover {
 
   /* The tools are two rows tall with the legend: Graph | List rises over them. */
   .graph-screen:has(.graph-mark) .graph-center {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 166px;
+    bottom: 174px;
   }
 
   .graph-mark {
@@ -4018,39 +3937,6 @@ label.op-head:hover {
   overflow-wrap: anywhere;
 }
 
-.activity {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 32px 40px;
-  align-items: start;
-}
-
-.act-feed {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.act-sessions {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.act-sessions .section-title {
-  display: flex;
-  gap: 8px;
-}
-
-/* The quiet sessions are a second list: they keep the space of a new section from the list above. */
-.act-sessions > section + section {
-  margin-top: 24px;
-}
-
-.act-sessions .count {
-  font: 500 var(--fs-small) var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-}
-
 .live-dot {
   display: inline-block;
   width: 8px;
@@ -4059,16 +3945,6 @@ label.op-head:hover {
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
-}
-
-.act-feed .section-head {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.act-feed .section-head .section-title {
-  margin: 0;
 }
 
 .live-state {
@@ -4106,21 +3982,12 @@ label.op-head:hover {
   margin-top: 12px;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: scoped to the activity feed; it never competes with the graph's filters */
-.act-feed .filters {
-  margin: 16px 0;
-}
-
 .act-line {
   overflow-wrap: anywhere;
 }
 
 .act-what {
   font-weight: 500;
-}
-
-.act-tag {
-  margin-right: 4px;
 }
 
 .health-all {
@@ -4275,21 +4142,6 @@ dialog.search-dialog {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-@media (max-width: 1023px) {
-  .activity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-feed,
-  .act-sessions {
-    grid-column: 1;
-  }
-
-  .act-feed {
-    grid-row: 2;
-  }
 }
 
 @media (max-width: 767px) {
@@ -5362,18 +5214,6 @@ input[type="file"]:focus-visible {
     background: var(--surface);
     border-radius: var(--r-card);
   }
-
-  /* The sessions of Activity sit in a narrow column: what it is above, its facts below. */
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-sessions .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
-    grid-column: 1;
-    grid-row: auto;
-    max-width: none;
-    text-align: left;
-  }
 }
 
 /* A section of a screen that holds its own block: a card (the third level), white with a hairline edge and 8px
@@ -5422,10 +5262,6 @@ input[type="file"]:focus-visible {
   background: transparent;
   border: 0;
   border-radius: 0;
-}
-
-.card-head .name::after {
-  border-radius: var(--radius-card);
 }
 
 .map-type.card {
@@ -5605,6 +5441,13 @@ input[type="file"]:focus-visible {
 .com-dot-lone {
   background: var(--graph-lone);
 }
+
+/* In the cloud the small communities and the pages without links share one quiet colour. */
+.graph-screen.deep .com-dot,
+.graph-screen.deep .com-dot-lone {
+  background: var(--graph-quiet);
+}
+
 .com-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5628,9 +5471,126 @@ input[type="file"]:focus-visible {
 @media (max-width: 1099px) {
   .graph-communities {
     top: auto;
-    bottom: 124px;
+    bottom: 132px;
     width: min(260px, calc(100% - 32px));
     max-height: 45%;
+  }
+}
+
+/* ── The cloud (spec rsc-brain-graph-3d) ──────────────────────────────────
+   The space it floats in is painted with it (spheres.ts): this is what shows until then. */
+.graph-screen .graph-box.deep {
+  background: var(--graph-space);
+}
+
+.graph-box.deep .graph-canvas[data-turning] {
+  cursor: grabbing;
+}
+
+/* 3D | Flat, first of the tools over the picture. */
+.graph-tools .graph-depth {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.graph-tools .graph-depth .button {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: var(--fs-body);
+}
+
+/* How many nodes are drawn: a slider and its number. */
+.graph-amount {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  font-size: var(--fs-body);
+}
+
+.graph-amount label {
+  font-weight: 500;
+  /* In a narrow panel it goes on two lines, never letter by letter. */
+  overflow-wrap: normal;
+}
+
+.graph-amount input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.amount-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.amount-number input[type="number"] {
+  width: 76px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  appearance: textfield;
+}
+
+.amount-number input[type="number"]::-webkit-inner-spin-button,
+.amount-number input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.amount-said {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
+.amount-said:empty {
+  display: none;
+}
+
+/* A phone, or a small window whose inspector may be open: the slider takes a line of its own. */
+@media (max-width: 1299px) {
+  .graph-amount {
+    grid-template-columns: 1fr auto;
+  }
+
+  .graph-amount input[type="range"] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Why it is drawn by groups: the line above already says how many pages in how many groups, and the picture needs
+     the room. */
+  .graph-over .graph-note.why {
+    display: none;
+  }
+
+  /* All the tools on one line, at 320 px too. */
+  .graph-screen .graph-tools {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  .graph-screen .graph-tools .tool {
+    width: 36px;
+  }
+
+  .graph-tools .graph-depth .button {
+    padding: 0 8px;
   }
 }
 
@@ -5783,11 +5743,11 @@ input[type="file"]:focus-visible {
   }
 
   .graph-screen .graph-communities {
-    bottom: 64px;
+    bottom: 72px;
   }
 
   .graph-screen:has(.graph-mark) .graph-communities {
-    bottom: 106px;
+    bottom: 114px;
   }
 
   .graph-screen .graph-box:has(.graph-canvas:focus-visible)::after {

@@ -70,19 +70,81 @@ export const countKey = (g: { prefix: string; loose?: true }) => `${g.loose ? '~
 export const keyOf = (i: { kind: 'page'; address: string } | { kind: 'group'; prefix: string }) =>
   i.kind === 'page' ? `p:${i.address}` : `g:${i.prefix}`
 
-// A graph of hundreds of groups says nothing: the picture keeps the largest ones, and the list has them all (spec
-// web-decidir-brain-factory, B8). The gathered pages of the level stay, as they are how one gets to them.
+// A graph of hundreds of groups says nothing: without a number of the person's own, the picture keeps the largest ones,
+// and the list has them all (spec web-decidir-brain-factory, B8).
 export const LARGEST = 60
-export function largestOf(a: Answer, n = LARGEST): Answer {
-  if (a.mode !== 'groups' || a.groups.length <= n) return a
-  const keep = new Set([...a.groups].sort((x, y) => y.count - x.count).slice(0, n))
-  const groups = a.groups.filter((g) => keep.has(g) || g.loose)
-  const names = new Set(groups.map((g) => g.prefix))
+// The number a person can choose (spec rsc-brain-graph-3d, D2).
+export const AMOUNT = { min: 10, max: 1000 } as const
+
+export type Amount = { n: number; min: number; max: number; wrong: boolean }
+
+// How many nodes to draw: the nearest there is to the number the address asks for (`raw`; `wrong` says it was another),
+// or, when it asks for none, the usual number. `total`: how many there are. Fewer than the least: all of them.
+export function amountOf(raw: string, o: { total: number; usual: number }): Amount {
+  const max = Math.min(AMOUNT.max, o.total)
+  const min = Math.min(AMOUNT.min, o.total)
+  const inside = (n: number) => Math.min(max, Math.max(min, n))
+  const asked = /^[+-]?\d+(\.\d+)?$/.test(raw.trim()) ? Number(raw) : null
+  const n = inside(Math.round(asked ?? o.usual))
+  return { n, min, max, wrong: raw !== '' && n !== asked }
+}
+
+// The part of an answer that is drawn: by groups, the `n` largest (the gathered pages and the pages of the level stay
+// beside them, as they are how one gets to them); by pages, the `n` with most links. `seen`, per item of modelOf(a):
+// what the filters leave, so that what they hide takes no place. `count`: a group's pages under the filters.
+export function partOf(
+  a: Answer,
+  n: number,
+  seen?: Uint8Array,
+  count: (g: Answer['groups'][number]) => number = (g) => g.count,
+): Answer {
+  const here = (i: number) => !seen || seen[i] === 1
+  if (a.mode === 'groups') {
+    const first = a.nodes.length
+    const there = a.groups.filter((g, i) => !g.loose && here(first + i))
+    if (there.length <= n) return a
+    const keep = new Set(there.sort((x, y) => count(y) - count(x)).slice(0, n))
+    const groups = a.groups.filter((g) => keep.has(g) || g.loose)
+    const names = new Set(groups.map((g) => g.prefix))
+    return {
+      ...a,
+      groups,
+      groupEdges: a.groupEdges.filter(([x, y]) => names.has(x) && names.has(y)),
+      across: a.across.filter(([, p]) => names.has(p)),
+    }
+  }
+  const there = a.nodes.flatMap((_, i) => (here(i) ? [i] : []))
+  if (a.mode !== 'pages' || there.length <= n) return a
+  const links = new Map(there.map((i) => [i, 0]))
+  const more = (i: number) => {
+    const k = links.get(i)
+    if (k !== undefined) links.set(i, k + 1)
+  }
+  for (const [i, j] of a.edges) {
+    more(i)
+    more(j)
+  }
+  for (const [i] of a.across) more(i)
+  const kept = there
+    .sort((x, y) => (links.get(y) as number) - (links.get(x) as number) || x - y)
+    .slice(0, n)
+    .sort((x, y) => x - y)
+  const at = new Map(kept.map((i, k) => [i, k]))
+  const across = a.across.flatMap(([i, p, k]): Answer['across'] => {
+    const x = at.get(i)
+    return x === undefined ? [] : [[x, p, k]]
+  })
+  const rim = new Set(across.map((x) => x[1]))
   return {
     ...a,
-    groups,
-    groupEdges: a.groupEdges.filter(([x, y]) => names.has(x) && names.has(y)),
-    across: a.across.filter(([, p]) => names.has(p)),
+    nodes: kept.map((i) => a.nodes[i] as Answer['nodes'][number]),
+    edges: a.edges.flatMap(([i, j, k]): Answer['edges'] => {
+      const x = at.get(i)
+      const y = at.get(j)
+      return x === undefined || y === undefined ? [] : [[x, y, k]]
+    }),
+    across,
+    groups: a.groups.filter((g) => rim.has(g.prefix)),
   }
 }
 
@@ -469,6 +531,26 @@ export function hit(xy: Float32Array, visible: Uint8Array, x: number, y: number,
     }
   }
   return pick
+}
+
+// The cloud: the item under (x, y) in a picture that says where each was drawn, [x, y, radius, nearness, …] (radius 0:
+// not drawn). Of the spheres that hold the point, the one in front; without one, the nearest within `reach` of its edge.
+export function pickAt(at: Float32Array, x: number, y: number, reach: number): number {
+  let front = -1
+  let near = -1
+  let low = reach
+  for (let i = 0; 4 * i < at.length; i++) {
+    const r = at[4 * i + 2] as number
+    if (!r) continue
+    const off = Math.hypot((at[4 * i] as number) - x, (at[4 * i + 1] as number) - y) - r
+    if (off <= 0) {
+      if (front < 0 || (at[4 * i + 3] as number) > (at[4 * front + 3] as number)) front = i
+    } else if (off <= low) {
+      low = off
+      near = i
+    }
+  }
+  return front >= 0 ? front : near
 }
 
 export type View = { scale: number; tx: number; ty: number }

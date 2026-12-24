@@ -966,11 +966,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/graph': {
     summary:
-      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500: the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
+      'The graph of a wiki: a node a page and an edge a link, retired pages left out. Up to 2 000 pages it comes whole; above that, as groups one part of the address deeper; prefix opens one group (a group above 2 000 opens by groups again). What is still too much is sent in part, up to 500 (or the number in most): the largest groups, or the pages with most links; left says how many are missing. The filters narrow what is counted and drawn, never whether it comes as pages or groups. Sent gzipped when big and accepted.',
     query: {
       prefix: 'Open this group: the pages whose address starts with it (one or more parts).',
       loose:
         '1 opens the pages gathered at this level (the group marked loose): pages with no deeper part of their own.',
+      most: 'How many groups or pages to send of what is too much to send whole: 1 to 1 000 (500 when left out), as many as fit in an answer.',
       q: 'Only pages with these words in the title or the address.',
       type: 'Only this page type.',
       status: 'Only these statuses, separated by commas.',
@@ -1620,6 +1621,63 @@ const HAND: Record<string, Op> = {
     reply: obj({ signedOut: n('How many sessions ended.') }),
   },
   'GET /v1/brains': { summary: 'The brains this key can use.', reply: obj({ brains: list(BRAIN_ROLE) }) },
+  'GET /v1/home': {
+    summary:
+      'What the first screen draws: of each brain of this key, its largest areas, the links between them and its use in the last 7 days; and the latest changes in all of them. Only a curator gets what other keys did.',
+    query: { tz: 'The time zone of the days, e.g. Europe/Madrid (default: that of the installation).' },
+    reply: obj({
+      brains: list(
+        obj({
+          slug: s('The brain.'),
+          own: b('The use counts only what your own keys did: you are not a curator.'),
+          week: list(
+            obj({ at: s('The day (YYYY-MM-DD).'), uses: n('Reads, searches and contexts asked for.') }),
+            'The last 7 days, oldest first; today is the last one.',
+          ),
+          areas: list(
+            obj({
+              area: s('The first part of the address.'),
+              title: nul(s('The title of the page at that address.')),
+              count: n('Its pages.'),
+              current: n('Those that are current.'),
+              stale: n('Those that are stale; the rest are superseded.'),
+            }),
+            'The largest areas (at most 40). In a large wiki, these and the links may be up to five minutes old.',
+          ),
+          areasLeft: obj({ areas: n('Other areas.'), pages: n('Their pages.') }),
+          between: list(
+            obj({
+              a: n('An area, by its place in the list above.'),
+              b: n('Another, further down.'),
+              links: n('Links between their pages, either way.'),
+            }),
+            'Which of those areas are linked.',
+          ),
+        }),
+      ),
+      latest: list(
+        obj({
+          brain: s('The brain (slug).'),
+          at: s('When (the last time, of several).', { format: 'date-time' }),
+          kind: s('The kind of change, as the events of a brain name it.'),
+          who: nul(s('The account that did it; null when the installation did.')),
+          client: nul(s('What did it: web, an agent, an app or a program.')),
+          onBehalf: nul(s('Who an agent’s short key acted for.')),
+          label: nul(s('What it touched: a title or an address.')),
+          to: nul(
+            obj({
+              kind: s('entry, session, proposal or page.', {
+                enum: ['entry', 'session', 'proposal', 'page'],
+              }),
+              id: s('Its id; of a page, its address.'),
+            }),
+          ),
+          times: n('How many of the same came one after another (at most 50).'),
+        }),
+        'The latest changes, newest first (at most 5, of the last 30 days). Never searches or reads.',
+      ),
+    }),
+  },
   'POST /v1/brains': {
     summary:
       'Create a brain (with the right to create brains). A service account names its first curator; an email without an account gets an invitation, whose mail spends the service hourly quota (429 invite_quota: nothing is made). An open invitation for that email made by someone else: 409 invitation_pending_elsewhere before anything is written (no brain, no mail, no quota spent); an administrator of rsc-brain resends or withdraws it. One this service made gains the brain, its link kept.',
@@ -1760,6 +1818,81 @@ const HAND: Record<string, Op> = {
       read: list(
         obj({ address: s('Address.'), title: s('Title.'), type: PAGE_TYPE, reads: n('Times read.') }),
         'The most read pages (at most 8).',
+      ),
+    }),
+  },
+  'GET /v1/brains/{slug}/pulse': {
+    summary:
+      'What the Activity page draws: who did what, and where, by quarters of an hour, in the last 24 hours. Sums, not events (follow those at /events). Only a curator gets what others searched and read.',
+    query: {
+      since: 'Where it starts, an instant such as 2026-10-29T10:00:00Z (default: 24 hours before the end).',
+      until: 'Where it ends (default: the end of the running quarter of an hour). 25 hours at most.',
+      area: 'An area that must be there by itself, however little was done in it.',
+    },
+    reply: obj({
+      now: DATE,
+      since: s('Its start, on a quarter of an hour.', { format: 'date-time' }),
+      until: s('Its end, on a quarter of an hour.', { format: 'date-time' }),
+      own: b('The searches and reads are only your own: you are not a curator.'),
+      lastAt: nul(
+        s('The last of these things, however long ago; null when there never was one.', {
+          format: 'date-time',
+        }),
+      ),
+      recent: obj({
+        minutes: n('In the last this many minutes:'),
+        reads: n('Reads.'),
+        searches: n('Searches.'),
+        writes: n('Writes in the journal.'),
+        wiki: n('Changes to the wiki.'),
+      }),
+      who: list(
+        obj({
+          kind: s('who, or rest: the least busy, together.', { enum: ['who', 'rest'] }),
+          id: nul(s('Account id.')),
+          name: nul(s('Its name.')),
+          client: nul(s('The agent, app or key that did it, as it was kept then; "web" for this web.')),
+          service: b('A service account.'),
+          lastAt: s('The last thing in this stretch.', { format: 'date-time' }),
+          keys: n('How many are together here.'),
+        }),
+        'Who did it, the busiest first (at most 100, and the rest).',
+      ),
+      where: list(
+        obj({
+          kind: s(
+            'area: an area of the wiki. journal. several: several areas at once (a search, a copy, a wide change). gone: pages no longer there. rest: the least busy areas, together.',
+            { enum: ['area', 'journal', 'several', 'gone', 'rest'] },
+          ),
+          area: nul(s('The first part of the address.')),
+          title: nul(s('The title of the page at that address.')),
+          areas: n('How many areas it is.'),
+        }),
+        'Where, the busiest first (at most 40 areas, and the rest).',
+      ),
+      cells: list(
+        list({ type: ['integer', 'string'] }),
+        'One each: the quarter from "since", the position in "who", the position in "where", the kind (reads, searches, writes or wiki), how many times, and how many pages were read.',
+      ),
+    }),
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    summary:
+      'Every area of the wiki something was done in, the busiest first: to choose one the drawing of /pulse has no room for. Only a curator gets those of what others read.',
+    query: {
+      since: 'As in /pulse.',
+      until: 'As in /pulse.',
+      q: 'Only those whose title or address holds these words, whatever their accents and capitals.',
+    },
+    reply: obj({
+      total: n('How many there are.'),
+      items: list(
+        obj({
+          area: s('The first part of the address.'),
+          title: nul(s('The title of the page at that address.')),
+          times: n('How many things were done in it.'),
+        }),
+        'At most 100.',
       ),
     }),
   },

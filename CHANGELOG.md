@@ -4,6 +4,20 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.15.1
+
+- **The first page shows each brain alive.** Every brain has a portrait drawn from its own areas and links, with its size,
+  how much it was used in the last seven days and what waits for you. Below, the latest changes in all of them.
+- **The graph is in three dimensions and turns by itself.** You choose how many groups are drawn, with a slider or a number;
+  the biggest go first, and it says how many are left out. It can be stopped, moved, zoomed, or seen flat.
+- **Activity is a live panel.** The last 24 hours as bars by kind of use, where you can pick a stretch; who touches what, as
+  streams from each person or agent to each area; and the sessions in progress. Every chart has its table.
+- All of it stands still for those who ask their system for less motion, and works with the keyboard.
+- **Security:** a link for a new password that an administrator makes for someone else ends when that administrator is
+  demoted or deactivated. Before, it went on working for its hour.
+- **Security:** a sign-in that was checking the old password while a new one was being saved no longer opens a session.
+- No migration.
+
 ## v0.15.0
 
 What is said deep in a long text is found.

@@ -1,7 +1,7 @@
 // The graph and the full list of pages in the fixture API (spec B6 «Graph», plan §3.5 G9 and G10): one shape
 // for the hand-made wiki and the seeded wikis of 300 and 5 000 pages, answered as the server answers. The
 // graph is worked out by the server's own graphView, so the fixture cannot draw a different graph.
-import { GRAPH_KINDS, graphView } from '../../../src/domain/wiki/graph.ts'
+import { GRAPH_KINDS, GRAPH_MOST, graphView } from '../../../src/domain/wiki/graph.ts'
 import { MAX_REPLY_CHARS } from '../../../src/http/bounds.ts'
 import type { generate } from '../../../web/test/data/generate.ts'
 
@@ -64,6 +64,38 @@ export function lumpyData(): GraphData {
   const links = pages
     .slice(1)
     .map((p, i) => ({ from: (pages[i] as DataPage).address, to: p.address, kind: 'related' }))
+  return { pages, links }
+}
+
+// The law of a country (spec rsc-brain-graph-3d, C3): 2 352 laws, each with its articles, and each citing one or two
+// earlier ones. Drawn by groups, of which only a part is sent.
+export const LAWS = 2352
+// `guides`: with one guide in each of the largest laws and four in laws of five pages, so with only the guides the largest
+// are others.
+export function lawsData(laws = LAWS, guides = false): GraphData {
+  const at = new Date(Date.UTC(2026, 9, 1)).toISOString()
+  const pages: DataPage[] = []
+  const links: DataLink[] = []
+  for (let i = 0; i < laws; i++) {
+    const law = `law-${i + 1}`
+    const arts = 1 + ((i * 37) % 11)
+    const some = !guides ? 0 : arts === 11 ? 1 : arts === 4 ? 4 : 0
+    const page = (address: string, title: string, type = 'topic') =>
+      pages.push({
+        address,
+        title,
+        type,
+        status: 'current',
+        tags: [],
+        summary: title,
+        updatedAt: at,
+      })
+    page(law, `Law ${i + 1} on matter ${1 + (i % 40)}`)
+    for (let k = 1; k <= arts; k++)
+      page(`${law}/art-${k}`, `Article ${k} of law ${i + 1}`, k <= some ? 'guide' : 'topic')
+    if (i > 0) links.push({ from: law, to: `law-${1 + Math.floor(i / 4)}`, kind: 'related' })
+    if (i % 5 === 4) links.push({ from: `${law}/art-1`, to: `law-${i - 3}`, kind: 'mentions' })
+  }
   return { pages, links }
 }
 
@@ -261,14 +293,17 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
 // G10, by the server's own rules.
 export function graphOf(d: GraphData, q: Q): Answer {
   for (const k of q.keys())
-    if (!['prefix', 'loose', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
+    if (!['prefix', 'loose', 'most', 'q', 'type', 'status', 'tag', 'linkKind'].includes(k))
       return invalid(
         `"${k}" is not a parameter of the graph.`,
-        'Use prefix, loose, q, type, status, tag or linkKind.',
+        'Use prefix, loose, most, q, type, status, tag or linkKind.',
       )
   const loose = q.get('loose')
   if (loose !== null && loose !== '1')
     return invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
+  const most = q.get('most')
+  if (most !== null && !(/^\d+$/.test(most) && Number(most) >= 1 && Number(most) <= GRAPH_MOST))
+    return invalid(`"most" must be a whole number from 1 to ${GRAPH_MOST}.`, 'Fix "most".')
   const prefix = q.get('prefix')
   if (prefix !== null && !/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/.test(prefix))
     return invalid(
@@ -289,6 +324,7 @@ export function graphOf(d: GraphData, q: Q): Answer {
       filters,
       ...(prefix === null ? {} : { prefix }),
       ...(loose ? { loose: true } : {}),
+      ...(most ? { most: Number(most) } : {}),
     }),
   }
 }

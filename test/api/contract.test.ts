@@ -48,6 +48,12 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     ],
     'brains[].stats': ['pages', 'entries', 'uncompiled', 'conflicts', 'pendingProposals', 'lastActivityAt'],
   },
+  'GET /v1/home': {
+    '': ['brains', 'latest'],
+    'brains[]': ['slug', 'own', 'week', 'areas', 'areasLeft', 'between'],
+    'brains[].week[]': ['at', 'uses'],
+    'latest[]': ['brain', 'at', 'kind', 'who', 'client', 'onBehalf', 'label', 'to', 'times'],
+  },
   // Home and the overview of a brain (spec B6, PR18: G5, G7, G8).
   'GET /v1/brains/{slug}': {
     brain: ['id', 'slug', 'name', 'purpose', 'status', 'role', 'stats', 'notifyProposals', 'createdByYou'],
@@ -70,6 +76,16 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'read',
     ],
     'points[]': ['at', 'reads', 'searches', 'contexts', 'changes', 'pages', 'entries'],
+  },
+  'GET /v1/brains/{slug}/pulse': {
+    '': ['now', 'since', 'until', 'own', 'lastAt', 'recent', 'who', 'where', 'cells'],
+    recent: ['minutes', 'reads', 'searches', 'writes', 'wiki'],
+    'who[]': ['kind', 'id', 'name', 'client', 'service', 'lastAt', 'keys'],
+    'where[]': ['kind', 'area', 'title', 'areas'],
+  },
+  'GET /v1/brains/{slug}/pulse/areas': {
+    '': ['total', 'items'],
+    'items[]': ['area', 'title', 'times'],
   },
   'GET /v1/brains/{slug}/overview': {
     '': ['cursor', 'stats', 'todaySessions', 'pending', 'health', 'firstSteps'],
@@ -818,13 +834,22 @@ describe('the v1 contract', { skip: skipPg }, () => {
       ],
     })
     assert.equal(proposed.status, 201, proposed.text)
+    await w.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages)
+       SELECT 'wlg_pinned', id, $1, $2, 'write', 'x', '{growth/retention}' FROM brains WHERE slug = 'contract'`,
+      [w.now, eric.id],
+    )
     const answers: Record<string, Json> = {
       'GET /v1/me': (await w.call(eric.key, 'GET', '/v1/me')).body,
       'POST /v1/brains': brain.body,
       'GET /v1/brains': (await w.call(eric.key, 'GET', '/v1/brains')).body,
+      'GET /v1/home': (await w.call(eric.key, 'GET', '/v1/home')).body,
       'GET /v1/brains/{slug}': (await w.call(eric.key, 'GET', '/v1/brains/contract')).body,
       'GET /v1/brains/{slug}/overview': (await w.call(eric.key, 'GET', '/v1/brains/contract/overview')).body,
       'GET /v1/brains/{slug}/charts': (await w.call(eric.key, 'GET', '/v1/brains/contract/charts')).body,
+      'GET /v1/brains/{slug}/pulse': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse')).body,
+      'GET /v1/brains/{slug}/pulse/areas': (await w.call(eric.key, 'GET', '/v1/brains/contract/pulse/areas'))
+        .body,
       'POST /v1/brains/{slug}/sessions': session.body,
       'POST /v1/brains/{slug}/entries': saved.body,
       'GET /v1/entries/{id}': (await w.call(eric.key, 'GET', `/v1/entries/${entryId}`)).body,

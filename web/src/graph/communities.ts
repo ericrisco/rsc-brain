@@ -6,8 +6,9 @@
 import type { Item, Model } from './model.ts'
 import { groupTitle, roles } from './model.ts'
 
-// How many communities get a slot of their own in the panel and the picture (the biggest; the rest share one).
-export const COLOURS = 10
+// How many communities get a slot of their own in the panel and the picture (the biggest; the rest share one): as many
+// colours as can be told apart from each other.
+export const COLOURS = 6
 // The colour slots after them: the small communities, and the items outside any (no links, the rim's groups).
 export const OTHER = COLOURS
 export const LONE = COLOURS + 1

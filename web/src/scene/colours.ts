@@ -28,7 +28,7 @@ export function palette(theme: string | undefined, token: (name: string) => stri
     ink: rgb(token('--text')),
     // The two colours of a wave: an amber and a blue. The light sheet's amber is an ink, dark enough to read; as
     // light on a pale brain it goes up to its brightest, the same hue.
-    hot: look === 'light' ? bright(rgb(token('--chart-3'))) : rgb(token('--graph-c1')),
-    cool: rgb(token(look === 'dark' ? '--graph-c6' : '--graph-c0')),
+    hot: look === 'light' ? bright(rgb(token('--door-hot'))) : rgb(token('--door-hot')),
+    cool: rgb(token('--door-cool')),
   }
 }

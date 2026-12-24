@@ -453,13 +453,45 @@ const english = {
     readme: 'How it works, in the README',
     readmeUrl: 'https://github.com/ericrisco/rsc-brain#connect-your-agent',
     count: (n: number) => (n === 1 ? '1 brain' : `${n} brains`),
-    totals: 'Across your brains',
-    totalsTitle: 'In numbers',
-    totalsAbout: 'every brain you are in',
-    totalBrains: 'Active brains',
-    totalPages: 'Wiki pages',
-    totalEntries: 'Journal entries',
-    totalToReview: 'For you to review',
+    hello: (name: string) => `Hello, ${name}.`,
+    // What waits, which leads to it; where it does (a brain, or how many of them) follows the link.
+    waits: (n: number) =>
+      n === 1 ? '1 proposal waits for your decision' : `${fmt(n)} proposals wait for your decision`,
+    toLookOver: (n: number) =>
+      n === 1
+        ? '1 change by an agent waits for you to look it over'
+        : `${fmt(n)} changes by agents wait for you to look them over`,
+    inBrains: (n: number) => `${fmt(n)} brains`,
+    nothingWaits: 'Nothing waits for your decision.',
+    usedToday: (name: string, n: number) =>
+      n === 1 ? `${name} has had 1 query today.` : `${name} has had ${fmt(n)} queries today.`,
+    youToday: (name: string, n: number) =>
+      n === 1
+        ? `You have made 1 query today in ${name}.`
+        : `You have made ${fmt(n)} queries today in ${name}.`,
+    noneToday: 'No queries yet today.',
+    noneTodayByYou: 'You have made no queries today.',
+    find: 'Find a brain by its name',
+    noneNamed: (q: string) => `No brain is called “${q}”.`,
+    showAll: 'Show them all',
+    pin: (name: string) => `Pin ${name} first`,
+    pages: (n: number) => (n === 1 ? 'page' : 'pages'),
+    entries: (n: number) => (n === 1 ? 'entry' : 'entries'),
+    queries: (n: number) => (n === 1 ? 'query in 7 days' : 'queries in 7 days'),
+    yourQueries: (n: number) => (n === 1 ? 'query of yours in 7 days' : 'queries of yours in 7 days'),
+    onlyYours: 'Only a curator sees what everyone asks; here you see your own queries.',
+    newborn: 'Just born: its first pages will light it up.',
+    areaPages: (n: number) => plural(n, 'page'),
+    portraitsError: 'The portraits and the queries could not be loaded.',
+    latest: 'The latest',
+    latestEmpty: 'What people and agents change in your brains will show here.',
+    andMore: (n: number) => `and ${fmt(n)} more`,
+    andMany: 'and dozens more',
+    inBrain: (name: string) => `in ${name}`,
+    totals: 'In all your brains',
+    totalBrains: (n: number) => (n === 1 ? '1 active brain' : `${fmt(n)} active brains`),
+    archivedCount: (n: number) => (n === 1 ? '1 archived brain' : `${fmt(n)} archived brains`),
+    closeInvite: 'Do not show this again',
     role: 'Role',
     archived: 'archived',
     open: (name: string) => `Open ${name}`,
@@ -2093,7 +2125,23 @@ const english = {
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     fitAll: 'Fit',
-    holoLook: 'Hologram look',
+    // The cloud (spec rsc-brain-graph-3d): how it is seen, whether it turns, and how much of the wiki is in it.
+    depth: 'How the graph is drawn',
+    depth3d: '3D',
+    depthFlat: 'Flat',
+    spinStop: 'Stop turning',
+    spinStart: 'Turn by itself',
+    cloudHelp:
+      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
+    cloudTouchHelp:
+      'Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.',
+    amountGroups: 'Groups drawn',
+    amountPages: 'Pages drawn',
+    amountSlider: (name: string) => `${name}, slider`,
+    amountOf: (all: number) => `of ${fmt(all)}`,
+    amountFixed: (min: number, max: number) =>
+      `Choose from ${fmt(min)} to ${fmt(max)}. The nearest is drawn.`,
+    leftOut: (n: number) => `Left out: ${fmt(n)}.`,
     keysHelp: 'Keys and gestures',
     legendSuperseded: 'Struck through and paler: superseded',
     // The strip over the canvas: what it is about, and how much it holds.
@@ -2897,7 +2945,7 @@ const english = {
 
   activity: {
     title: 'Activity',
-    lead: 'What happens in this brain, live: the last 24 hours, newest first.',
+    lead: 'Who does what in this brain, live and over the last 24 hours.',
     leadRule:
       'You see every write and proposal. Searches and pages read show only your own, unless you are a curator.',
     leadCurator: 'As a curator, you see everything, searches and pages read included.',
@@ -2948,7 +2996,7 @@ const english = {
     emptyLead: 'What agents and people do in this brain appears here as it happens.',
     filteredEmpty: 'Nothing matches these filters yet.',
     showMore: (n: number) => `Show ${n} more`,
-    tooMuch: (n: number) => `Only the newest ${n} events stay in this list. The journal keeps everything.`,
+    tooMuch: (n: number) => `The list keeps the newest ${fmt(n)} events. The drawing counts them all.`,
     by: (client: string) => `with ${client}`,
     ref_: (ref: string) => `ref ${ref}`,
     did: {
@@ -2997,6 +3045,103 @@ const english = {
     },
     forWhom: (name: string) => `for ${name}`,
     times: (n: number) => `${n} times`,
+    // What one person did in a row, said once (spec activity-live, C5).
+    copied: (pages: number, times: number) =>
+      `copied ${plural(pages, 'page')}${times > 1 ? ` in ${fmt(times)} goes` : ''}`,
+    readEntry: 'read the entry',
+    readPages: (n: number) => `read ${plural(n, 'page')}`,
+    readEntries: (n: number) => `read ${plural(n, 'entry', 'entries')}`,
+    searchedTimes: (n: number) => `searched ${fmt(n)} times:`,
+    wroteTimes: (n: number) => `wrote in the journal ${fmt(n)} times`,
+    wikiTimes: (n: number) => `changed the wiki ${fmt(n)} times`,
+    andMore: (names: string, n: number) => `${names} and ${fmt(n)} more`,
+    seeEach: (n: number) => `See all ${fmt(n)}`,
+    hideEach: 'Hide them',
+    // The drawing of the page.
+    pulse: {
+      agents: (n: number) => (n === 1 ? '1 agent working' : `${fmt(n)} agents working`),
+      people: (n: number) => (n === 1 ? '1 person here' : `${fmt(n)} people here`),
+      both: (a: string, b: string) => `${a} and ${b}`,
+      lookups: (n: number) => plural(n, 'lookup'),
+      changes: (n: number) => plural(n, 'change'),
+      inLast: (what: string, minutes: number) => `${what} in the last ${minutes} minutes`,
+      quiet: {
+        minutes: (n: number) => `Quiet for ${plural(n, 'minute')}`,
+        hours: (n: number) => `Quiet for ${plural(n, 'hour')}`,
+        days: (n: number) => `Quiet for ${plural(n, 'day')}`,
+      },
+      // To someone who is not a curator: others may be searching and reading.
+      quietSeen: {
+        minutes: (n: number) => `Nothing new that you can see for ${plural(n, 'minute')}`,
+        hours: (n: number) => `Nothing new that you can see for ${plural(n, 'hour')}`,
+        days: (n: number) => `Nothing new that you can see for ${plural(n, 'day')}`,
+      },
+      never: 'Nothing has happened here yet',
+      events: (n: number) => plural(n, 'event'),
+      kinds: {
+        reads: 'Reads',
+        searches: 'Searches',
+        writes: 'Written in the journal',
+        wiki: 'Changes to the wiki',
+      },
+      said: {
+        reads: (n: number) => plural(n, 'read'),
+        searches: (n: number) => plural(n, 'search', 'searches'),
+        writes: (n: number) => (n === 1 ? '1 write in the journal' : `${fmt(n)} writes in the journal`),
+        wiki: (n: number) => (n === 1 ? '1 change to the wiki' : `${fmt(n)} changes to the wiki`),
+      },
+      pages: (n: number) => plural(n, 'page'),
+      day: 'The last 24 hours',
+      lastDay: (day: string) => `The last day with activity: ${day}`,
+      nothingNow: 'Nothing has happened in the last 24 hours. This is the last day there was something.',
+      onlyList: 'In the last 24 hours only sessions and proposals moved: they are in the list below.',
+      notDrawn: 'What happened in the last 24 hours is in the list below: it has nothing to draw.',
+      everyone: 'Everyone in this day',
+      everyArea: 'Every area something was done in',
+      findWho: 'Find someone',
+      findArea: 'Find an area by its title or address',
+      noneLike: 'None like that.',
+      areasLeft: (n: number) =>
+        n === 1
+          ? 'There is 1 more. Write part of its name.'
+          : `There are ${fmt(n)} more. Write part of a name.`,
+      doersLeft: (n: number) =>
+        n === 1 ? 'And 1 more, who did the least.' : `And ${fmt(n)} more, who did the least.`,
+      nobodyHere: 'Someone with nothing in this day',
+      otherPlace: 'Another place',
+      otherKind: 'Another kind',
+      drag: 'Drag over it to choose a stretch.',
+      dragOwn: 'Searches and reads count only yours. Drag over it to choose a stretch.',
+      dayKeys: 'The arrow keys read it; with Shift they choose a stretch, and Escape lets go of it.',
+      now: 'Now',
+      allDay: 'Whole day',
+      flow: 'Who touches what',
+      flowLead: 'Choose someone or an area to see only that.',
+      places: {
+        journal: 'Journal',
+        several: 'Several areas at once',
+        gone: 'Pages no longer there',
+      },
+      moreAreas: (n: number) => (n === 1 ? '1 more area' : `${fmt(n)} more areas`),
+      moreDoers: (n: number) => (n === 1 ? '1 more' : `${fmt(n)} more`),
+      who: 'Who',
+      where: 'Where',
+      whoWhere: 'Who and where',
+      when: 'When',
+      pagesRead: 'Pages read',
+      atWork: 'working now',
+      chosen: 'What you chose',
+      letGo: (what: string) => `Stop showing only ${what}`,
+      everything: 'Show everything',
+      noMatch: 'Nothing matches this choice in this day.',
+      unsaid: (n: number) =>
+        n === 1
+          ? 'The drawing counts 1 more here: its line does not say the area.'
+          : `The drawing counts ${fmt(n)} more here: their lines do not say the area.`,
+      old: (hhmm: string) => `It could not be refreshed: this is how it was at ${hhmm}.`,
+      listIsNow: 'The list goes back 24 hours. The journal and the changes of the wiki keep the rest.',
+    },
+    lastSeen: (when: string) => `last activity ${when}`,
     retryNow: 'Retry now',
     quietTitle: 'Quiet sessions',
     quietSince: (hhmm: string) => `Quiet since ${hhmm}`,

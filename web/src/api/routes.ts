@@ -18,10 +18,13 @@ export const ROUTE_TABLE = {
   inviteAccept: { route: 'POST /v1/invitations/accept', public: true },
   me: { route: 'GET /v1/me' },
   brains: { route: 'GET /v1/brains' },
+  home: { route: 'GET /v1/home' },
   createBrain: { route: 'POST /v1/brains' },
   brain: { route: 'GET /v1/brains/{slug}' },
   overview: { route: 'GET /v1/brains/{slug}/overview' },
   charts: { route: 'GET /v1/brains/{slug}/charts' },
+  pulse: { route: 'GET /v1/brains/{slug}/pulse' },
+  pulseAreas: { route: 'GET /v1/brains/{slug}/pulse/areas' },
   // Followed with EventSource (web/src/live/follow.ts), not through the client; listed so the table
   // still covers every operation the web reaches.
   events: { route: 'GET /v1/brains/{slug}/events' },

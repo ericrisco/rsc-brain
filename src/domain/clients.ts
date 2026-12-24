@@ -27,10 +27,14 @@ export function clientOfKey(k: {
 }
 
 // The same in SQL, over a credential `c` and its connection `g` (what was written before it was kept).
-export const CLIENT_SQL = `CASE WHEN c.kind = 'web' THEN 'web'
-  ELSE coalesce(${['c.agent', 'g.client_name', 'c.last_client', 'c.name']
+const named = (columns: string[]) => `CASE WHEN c.kind = 'web' THEN 'web'
+  ELSE coalesce(${columns
     .map((x) => `CASE WHEN lower(btrim(${x})) IN ('', 'web') THEN NULL ELSE ${x} END`)
     .join(', ')}) END`
+export const CLIENT_SQL = named(['c.agent', 'g.client_name', 'c.last_client', 'c.name'])
+// What a key is called whatever it does later: «last_client» changes with every use, also a search, so to someone who
+// may not know of those it would tell them.
+export const FIXED_CLIENT_SQL = named(['c.agent', 'g.client_name', 'c.name'])
 
 // The client writing now with a key: the caller's own (named from this request), or that of another key
 // it writes for (a service opening the session of one of its short keys).

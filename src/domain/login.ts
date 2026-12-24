@@ -178,16 +178,26 @@ export async function signIn(
 // step: the update wins for one of two at once, and the other gets `null`. So `work` says a refusal by returning it:
 // throwing it would leave a code that was answered as right still good.
 // It is called once everything typed was found right, so the turn is given back first: what fails from there on is ours,
-// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again.
+// and is no failure of theirs. A code somebody used meanwhile was not right, and counts again. Nor was the password
+// (`verified`: the one kept when it was checked) if there is another by now, or the person is out: a reset saved meanwhile
+// ended every session, and nothing else is done on the word of the old one. The account is held until `work` is saved; the
+// turn of its links goes before, as whoever makes one takes them.
 async function usingCode<T>(
   db: Db,
   accountId: string,
+  verified: unknown,
   step: number | null,
   brake: { key: string; turn: Turn; now: Date },
   work: (tx: Db) => Promise<T>,
-): Promise<{ done: T } | null> {
+): Promise<{ done: T } | { wrong: 'password' | 'code' }> {
   await giveBack(db, brake.key, brake.turn)
   const out = await db.tx(async (tx) => {
+    await lockResets(tx, accountId)
+    const now = await tx.one<Row>(
+      "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+      [accountId],
+    )
+    if (!now || now.password_hash !== verified) return { wrong: 'password' as const }
     if (
       step !== null &&
       !(await tx.one(
@@ -195,13 +205,13 @@ async function usingCode<T>(
         [accountId, step],
       ))
     )
-      return null
+      return { wrong: 'code' as const }
     const done = await work(tx)
     // The account first and its brake after, as a password reset.
     await clearBrake(tx, brake.key)
     return { done }
   })
-  if (!out) await attempt(db, brake.key, brake.now)
+  if ('wrong' in out) await attempt(db, brake.key, brake.now)
   return out
 }
 
@@ -233,10 +243,11 @@ export async function withCredentials<T>(
     throw await refuse(db, email, now, wrong())
   }
   const id = String(a.id)
-  if (!(await verifyPassword(password, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(db, id, now, 'wrong password', conn)
-    throw await refuse(db, email, now, wrong())
+    return refuse(db, email, now, wrong())
   }
+  if (!(await verifyPassword(password, String(a.password_hash)))) throw await badPassword()
   const badCode = async () => {
     await failedAudit(db, id, now, 'wrong code', conn)
     return refuse(
@@ -272,8 +283,10 @@ export async function withCredentials<T>(
     if (step === null) throw await badCode()
   }
   const account = { id, name: String(a.name), email, isAdmin: Boolean(a.is_admin) }
-  const r = await usingCode(db, id, step, { key: email, turn, now }, (tx) => work(tx, account))
-  if (!r) throw await badCode()
+  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx) =>
+    work(tx, account),
+  )
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
 }
 
@@ -335,6 +348,8 @@ export async function newReset(db: Db, accountId: string, by: string | null, now
   // Inside a caller's transaction this reuses it (and its lock); otherwise it is its own.
   await db.tx(async (tx) => {
     await lockResets(tx, accountId)
+    // The account before its links, as whoever changes the account takes them.
+    await tx.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [accountId])
     await endResets(tx, accountId, now)
     await tx.query(
       'INSERT INTO password_resets (token_hash, account_id, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)',
@@ -395,23 +410,31 @@ export async function requestReset(
 
 export const RESETS_PER_HOUR = 3
 
+const notAdmin = () =>
+  new AppError(403, 'forbidden', 'Only the administration makes reset links.', 'Ask the administration.')
+
 // The administration makes a reset link to copy by hand (no mail, or mail failing).
 export async function adminResetLink(
   ctx: Ctx,
   accountId: string,
 ): Promise<{ link: string; expiresAt: string }> {
   webOnly(ctx)
-  if (!ctx.who.isAdmin)
-    throw new AppError(
-      403,
-      'forbidden',
-      'Only the administration makes reset links.',
-      'Ask the administration.',
-    )
+  if (!ctx.who.isAdmin) throw notAdmin()
   const a = await ctx.db.one("SELECT id FROM accounts WHERE id = $1 AND kind = 'person'", [accountId])
   if (!a) throw notFound('account')
   const now = ctx.clock()
   return ctx.db.tx(async (db) => {
+    // The turn of its links before the account, as whoever changes their own password takes them.
+    await lockResets(db, accountId)
+    // Still an administrator, and until this is saved: whoever takes it from them then finds the link and ends it.
+    await db.query('SELECT 1 FROM accounts WHERE id = ANY($1) ORDER BY id FOR SHARE', [
+      [accountId, ctx.who.accountId],
+    ])
+    const still = await db.one(
+      "SELECT 1 FROM accounts WHERE id = $1 AND kind = 'person' AND is_admin AND status = 'active'",
+      [ctx.who.accountId],
+    )
+    if (!still) throw notAdmin()
     const token = await newReset(db, accountId, ctx.who.accountId, now)
     await audit(db, {
       at: now,
@@ -436,12 +459,17 @@ const badLink = () =>
     'Ask for a new one.',
   )
 
+// A link opens an account, so it stands on whoever made it: the person themselves, or the command line (nobody written),
+// or someone who is an administrator still.
+const STANDS = `(created_by IS NULL OR EXISTS (
+  SELECT 1 FROM accounts m WHERE m.id = created_by AND m.kind = 'person' AND m.is_admin AND m.status = 'active'))`
+
 // Whether a reset link still works, before the person types a new password (spec B6 «Reset»). It does
 // not spend the link and names no account: the answer is the same for every link that works.
 export async function lookReset(db: Db, clock: Clock, token: unknown): Promise<{ valid: true }> {
   if (typeof token !== 'string' || !token) throw badLink()
   const r = await db.one<Row>(
-    'SELECT 1 FROM password_resets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2',
+    `SELECT 1 FROM password_resets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 AND ${STANDS}`,
     [hashSecret(token), clock()],
   )
   if (!r) throw badLink()
@@ -461,8 +489,17 @@ export async function confirmReset(
   const hash = await hashPassword(password)
   const now = clock()
   await db.tx(async (tx) => {
+    // Whose it is and who made it, held until this is saved, before the link: the order of whoever changes them.
+    const on = await tx.one<Row>('SELECT account_id, created_by FROM password_resets WHERE token_hash = $1', [
+      hashSecret(token),
+    ])
+    if (!on) throw badLink()
+    await tx.query('SELECT 1 FROM accounts WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE', [
+      [on.account_id, on.created_by].filter(Boolean),
+    ])
     const r = await tx.one<Row>(
-      'UPDATE password_resets SET used_at = $2 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING account_id',
+      `UPDATE password_resets SET used_at = $2 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 AND ${STANDS}
+       RETURNING account_id`,
       [hashSecret(token), now],
     )
     if (!r) throw badLink()
@@ -519,9 +556,9 @@ export async function reauth<T>(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
   )
-  if (!a?.password_hash || !(await verifyPassword(password, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(ctx.db, ctx.who.accountId, now, 'wrong password to confirm', conn)
-    throw await refuse(
+    return refuse(
       ctx.db,
       key,
       now,
@@ -533,6 +570,8 @@ export async function reauth<T>(
       PROFILE_WAIT,
     )
   }
+  if (!a?.password_hash || !(await verifyPassword(password, String(a.password_hash))))
+    throw await badPassword()
   const code = typeof input.code === 'string' ? input.code.trim() : ''
   const badCode = async () => {
     await failedAudit(
@@ -558,10 +597,10 @@ export async function reauth<T>(
   }
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, (tx) =>
+  const r = await usingCode(ctx.db, ctx.who.accountId, a.password_hash, step, { key, turn, now }, (tx) =>
     work(tx, step !== null),
   )
-  if (!r) throw await badCode()
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
 }
 
@@ -619,9 +658,9 @@ export async function changePassword(
     'SELECT password_hash, totp_secret, totp_last_step FROM accounts WHERE id = $1',
     [ctx.who.accountId],
   )
-  if (!a?.password_hash || !(await verifyPassword(current, String(a.password_hash)))) {
+  const badPassword = async () => {
     await failedAudit(ctx.db, ctx.who.accountId, now, 'wrong current password', conn)
-    throw await refuse(
+    return refuse(
       ctx.db,
       key,
       now,
@@ -634,6 +673,8 @@ export async function changePassword(
       PROFILE_WAIT,
     )
   }
+  if (!a?.password_hash || !(await verifyPassword(current, String(a.password_hash))))
+    throw await badPassword()
   // With a second factor on, a stolen session and a known password are not enough: the code too, as
   // to replace the factor. A missing or wrong code took its turn at the brake already.
   const code = typeof input.code === 'string' ? input.code.trim() : ''
@@ -655,25 +696,31 @@ export async function changePassword(
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
   const hash = await hashPassword(next)
-  const r = await usingCode(ctx.db, ctx.who.accountId, step, { key, turn, now }, async (tx) => {
-    await lockResets(tx, ctx.who.accountId)
-    await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
-    await endResets(tx, ctx.who.accountId, now)
-    const ended = await tx.query(
-      `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
+  const r = await usingCode(
+    ctx.db,
+    ctx.who.accountId,
+    a.password_hash,
+    step,
+    { key, turn, now },
+    async (tx) => {
+      await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
+      await endResets(tx, ctx.who.accountId, now)
+      const ended = await tx.query(
+        `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
           AND revoked_at IS NULL RETURNING id`,
-      [ctx.who.accountId, ctx.who.credential.id, now],
-    )
-    await audit(tx, {
-      at: now,
-      actorId: ctx.who.accountId,
-      credentialId: ctx.who.credential.id,
-      action: 'auth.password_change',
-      outcome: 'ok',
-      detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
-    })
-  })
-  if (!r) throw await badCode()
+        [ctx.who.accountId, ctx.who.credential.id, now],
+      )
+      await audit(tx, {
+        at: now,
+        actorId: ctx.who.accountId,
+        credentialId: ctx.who.credential.id,
+        action: 'auth.password_change',
+        outcome: 'ok',
+        detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
+      })
+    },
+  )
+  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
 }
 
 const codeUsed = () => invalid('The code was already used.', 'Type the next 6 digits your current app shows.')

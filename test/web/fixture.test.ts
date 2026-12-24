@@ -140,6 +140,7 @@ describe('the fixture API', () => {
     const cookie = cookieOf(ok)
     assert.match(cookie, /^rscb_session=/)
     assert.equal((await call('GET', '/v1/me', { scenario: s.id, cookie })).status, 200)
+    assert.equal((await call('GET', '/v1/home', { scenario: s.id, cookie })).status, 200)
     const brains = await call('GET', '/v1/brains', { scenario: s.id, cookie })
     assert.ok((brains.body as { brains: unknown[] }).brains.length > 0)
     assert.equal((await call('GET', '/v1/brains/growth', { scenario: s.id, cookie })).status, 200)
@@ -346,6 +347,10 @@ describe('the fixture API', () => {
     assert.equal((growth.body as { todaySessions: unknown[] }).todaySessions.length, 3)
     const charts = await call('GET', '/v1/brains/growth/charts?days=30', { scenario: s.id, cookie })
     assert.equal((charts.body as { points: unknown[] }).points.length, 30)
+    const pulse = await call('GET', '/v1/brains/growth/pulse', { scenario: s.id, cookie })
+    assert.deepEqual((pulse.body as { cells: unknown[] }).cells, [])
+    const areas = await call('GET', '/v1/brains/growth/pulse/areas?q=x', { scenario: s.id, cookie })
+    assert.deepEqual(areas.body, { total: 0, items: [] })
     const made = await call('POST', '/v1/brains', {
       scenario: s.id,
       cookie,
