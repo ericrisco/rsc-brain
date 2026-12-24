@@ -209,7 +209,12 @@ export async function eventsOfBrain(
 
 // The newest changes of several brains, newest first and at most `each` of a brain: what was looked at and the opening of
 // a session are left out.
-export async function newestChanges(db: Db, brainIds: string[], since: Date, each: number): Promise<EventRow[]> {
+export async function newestChanges(
+  db: Db,
+  brainIds: string[],
+  since: Date,
+  each: number,
+): Promise<EventRow[]> {
   const rows = await db.query(
     `${SELECT} WHERE e.id IN (
        SELECT x.id FROM unnest($1::text[]) AS b(id) CROSS JOIN LATERAL (

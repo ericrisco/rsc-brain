@@ -1115,13 +1115,6 @@ dialog::backdrop {
   margin: 0;
 }
 
-/* A brain per card: flat, a rule between, the whole card opens the brain. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
-  gap: var(--gap);
-}
-
 /* Figures in a row of tiles: a word above, the number below. */
 .tiles {
   display: grid;
@@ -1179,10 +1172,6 @@ dialog::backdrop {
   text-decoration: underline;
 }
 
-.home-tiles {
-  margin-bottom: var(--gap);
-}
-
 /* A tile whose number comes first in the words ("37 not in the wiki yet"): the figure, its words under it. */
 .tiles .tile {
   display: flex;
@@ -1205,78 +1194,6 @@ dialog::backdrop {
 .tiles > li > a.tile {
   height: 100%;
   padding: 16px 20px 18px;
-}
-
-.cards > li {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 16px 18px;
-  background: var(--surface);
-  border: var(--line) solid var(--border);
-  border-radius: var(--radius-card);
-  min-width: 0;
-}
-
-.cards > li:hover {
-  border-color: var(--control-strong);
-}
-
-.cards > li:focus-within {
-  border-color: var(--text);
-}
-
-.cards > li.archived {
-  background: transparent;
-}
-
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 8px;
-  margin-bottom: 2px;
-}
-
-.card-head .name {
-  margin-right: auto;
-  color: var(--text);
-  font: 600 var(--fs-section) / var(--lh-section) var(--font-sans);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.card-head .name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-.card-head .name:focus-visible {
-  outline: none;
-}
-
-.cards .purpose {
-  color: var(--text);
-  font-size: var(--fs-small);
-  overflow-wrap: anywhere;
-}
-
-.cards .review {
-  color: var(--text);
-  font: 500 var(--fs-small) var(--font-sans);
-}
-
-/* Its own link over the card's (the whole card opens the brain; this opens its inbox), 24 px high. */
-.review-link {
-  position: relative;
-  z-index: 1;
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-  color: inherit;
 }
 
 .callout {
@@ -5171,10 +5088,6 @@ input[type="file"]:focus-visible {
   background: transparent;
   border: 0;
   border-radius: 0;
-}
-
-.card-head .name::after {
-  border-radius: var(--radius-card);
 }
 
 .map-type.card {

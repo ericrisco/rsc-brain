@@ -52,6 +52,19 @@
     "Collapse the side bar": "Contraer barra lateral",
     "Switch brain": "Cambiar cerebro",
     "Your brains": "Tus cerebros",
+    "Nothing waits for your decision.": "Nada espera tu decisión.",
+    "No queries yet today.": "Hoy todavía no hay consultas.",
+    "You have made no queries today.": "Hoy no has hecho ninguna consulta.",
+    "Find a brain by its name": "Busca un cerebro por su nombre",
+    "Show them all": "Verlos todos",
+    "Only a curator sees what everyone asks; here you see your own queries.": "Solo un curador ve lo que consultan todos; aquí ves tus propias consultas.",
+    "Just born: its first pages will light it up.": "Recién nacido: sus primeras páginas lo encenderán.",
+    "The portraits and the queries could not be loaded.": "No se han podido cargar los retratos ni las consultas.",
+    "The latest": "Lo último",
+    "and dozens more": "y decenas más",
+    "What people and agents change in your brains will show here.": "Aquí verás lo que las personas y los agentes cambien en tus cerebros.",
+    "In all your brains": "En todos tus cerebros",
+    "Do not show this again": "No volver a mostrar",
     "New brain": "Nuevo cerebro",
     "You are offline. What you see may be out of date; changes are off until the connection is back.": "No tienes conexión. Lo que ves puede estar desactualizado; los cambios están desactivados hasta que vuelva la conexión.",
     "rsc-brain is being updated or restored. Reading works; anything you save is refused until it ends, usually in a few minutes.": "rsc-brain se está actualizando o restaurando. Puedes leer, pero lo que guardes se rechazará hasta que termine, normalmente en unos minutos.",
@@ -2264,6 +2277,203 @@
         {
           "from": "Open ⟦a0⟧",
           "to": "Abrir ⟦a0⟧"
+        }
+      ]
+    },
+    "home.hello": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Hello, ⟦a0⟧.",
+          "to": "Hola, ⟦a0⟧."
+        }
+      ]
+    },
+    "home.waits": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ proposal waits for your decision",
+          "to": "⟦a0⟧ propuesta espera tu decisión"
+        },
+        {
+          "from": "⟦a0⟧ proposals wait for your decision",
+          "to": "⟦a0⟧ propuestas esperan tu decisión"
+        }
+      ]
+    },
+    "home.toLookOver": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ change by an agent waits for you to look it over",
+          "to": "⟦a0⟧ cambio de un agente espera que le eches un vistazo"
+        },
+        {
+          "from": "⟦a0⟧ changes by agents wait for you to look them over",
+          "to": "⟦a0⟧ cambios de agentes esperan que les eches un vistazo"
+        }
+      ]
+    },
+    "home.inBrains": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ brains",
+          "to": "⟦a0⟧ cerebros"
+        }
+      ]
+    },
+    "home.usedToday": {
+      "args": ["name", "n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ has had ⟦a1⟧ query today.",
+          "to": "⟦a0⟧ ha tenido ⟦a1⟧ consulta hoy."
+        },
+        {
+          "from": "⟦a0⟧ has had ⟦a1⟧ queries today.",
+          "to": "⟦a0⟧ ha tenido ⟦a1⟧ consultas hoy."
+        }
+      ]
+    },
+    "home.youToday": {
+      "args": ["name", "n"],
+      "entries": [
+        {
+          "from": "You have made ⟦a1⟧ query today in ⟦a0⟧.",
+          "to": "Hoy has hecho ⟦a1⟧ consulta en ⟦a0⟧."
+        },
+        {
+          "from": "You have made ⟦a1⟧ queries today in ⟦a0⟧.",
+          "to": "Hoy has hecho ⟦a1⟧ consultas en ⟦a0⟧."
+        }
+      ]
+    },
+    "home.noneNamed": {
+      "args": ["q"],
+      "entries": [
+        {
+          "from": "No brain is called “⟦a0⟧”.",
+          "to": "Ningún cerebro se llama «⟦a0⟧»."
+        }
+      ]
+    },
+    "home.pin": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Pin ⟦a0⟧ first",
+          "to": "Fijar ⟦a0⟧ el primero"
+        }
+      ]
+    },
+    "home.pages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "page",
+          "to": "página"
+        },
+        {
+          "from": "pages",
+          "to": "páginas"
+        }
+      ]
+    },
+    "home.entries": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "entry",
+          "to": "entrada"
+        },
+        {
+          "from": "entries",
+          "to": "entradas"
+        }
+      ]
+    },
+    "home.queries": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "query in 7 days",
+          "to": "consulta en 7 días"
+        },
+        {
+          "from": "queries in 7 days",
+          "to": "consultas en 7 días"
+        }
+      ]
+    },
+    "home.yourQueries": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "query of yours in 7 days",
+          "to": "consulta tuya en 7 días"
+        },
+        {
+          "from": "queries of yours in 7 days",
+          "to": "consultas tuyas en 7 días"
+        }
+      ]
+    },
+    "home.areaPages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ page",
+          "to": "⟦a0⟧ página"
+        },
+        {
+          "from": "⟦a0⟧ pages",
+          "to": "⟦a0⟧ páginas"
+        }
+      ]
+    },
+    "home.andMore": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "and ⟦a0⟧ more",
+          "to": "y ⟦a0⟧ más"
+        }
+      ]
+    },
+    "home.inBrain": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "in ⟦a0⟧",
+          "to": "en ⟦a0⟧"
+        }
+      ]
+    },
+    "home.totalBrains": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ active brain",
+          "to": "⟦a0⟧ cerebro activo"
+        },
+        {
+          "from": "⟦a0⟧ active brains",
+          "to": "⟦a0⟧ cerebros activos"
+        }
+      ]
+    },
+    "home.archivedCount": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ archived brain",
+          "to": "⟦a0⟧ cerebro archivado"
+        },
+        {
+          "from": "⟦a0⟧ archived brains",
+          "to": "⟦a0⟧ cerebros archivados"
         }
       ]
     },

@@ -445,13 +445,45 @@ const english = {
     readme: 'How it works, in the README',
     readmeUrl: 'https://github.com/ericrisco/rsc-brain#connect-your-agent',
     count: (n: number) => (n === 1 ? '1 brain' : `${n} brains`),
-    totals: 'Across your brains',
-    totalsTitle: 'In numbers',
-    totalsAbout: 'every brain you are in',
-    totalBrains: 'Active brains',
-    totalPages: 'Wiki pages',
-    totalEntries: 'Journal entries',
-    totalToReview: 'For you to review',
+    hello: (name: string) => `Hello, ${name}.`,
+    // What waits, which leads to it; where it does (a brain, or how many of them) follows the link.
+    waits: (n: number) =>
+      n === 1 ? '1 proposal waits for your decision' : `${fmt(n)} proposals wait for your decision`,
+    toLookOver: (n: number) =>
+      n === 1
+        ? '1 change by an agent waits for you to look it over'
+        : `${fmt(n)} changes by agents wait for you to look them over`,
+    inBrains: (n: number) => `${fmt(n)} brains`,
+    nothingWaits: 'Nothing waits for your decision.',
+    usedToday: (name: string, n: number) =>
+      n === 1 ? `${name} has had 1 query today.` : `${name} has had ${fmt(n)} queries today.`,
+    youToday: (name: string, n: number) =>
+      n === 1
+        ? `You have made 1 query today in ${name}.`
+        : `You have made ${fmt(n)} queries today in ${name}.`,
+    noneToday: 'No queries yet today.',
+    noneTodayByYou: 'You have made no queries today.',
+    find: 'Find a brain by its name',
+    noneNamed: (q: string) => `No brain is called “${q}”.`,
+    showAll: 'Show them all',
+    pin: (name: string) => `Pin ${name} first`,
+    pages: (n: number) => (n === 1 ? 'page' : 'pages'),
+    entries: (n: number) => (n === 1 ? 'entry' : 'entries'),
+    queries: (n: number) => (n === 1 ? 'query in 7 days' : 'queries in 7 days'),
+    yourQueries: (n: number) => (n === 1 ? 'query of yours in 7 days' : 'queries of yours in 7 days'),
+    onlyYours: 'Only a curator sees what everyone asks; here you see your own queries.',
+    newborn: 'Just born: its first pages will light it up.',
+    areaPages: (n: number) => plural(n, 'page'),
+    portraitsError: 'The portraits and the queries could not be loaded.',
+    latest: 'The latest',
+    latestEmpty: 'What people and agents change in your brains will show here.',
+    andMore: (n: number) => `and ${fmt(n)} more`,
+    andMany: 'and dozens more',
+    inBrain: (name: string) => `in ${name}`,
+    totals: 'In all your brains',
+    totalBrains: (n: number) => (n === 1 ? '1 active brain' : `${fmt(n)} active brains`),
+    archivedCount: (n: number) => (n === 1 ? '1 archived brain' : `${fmt(n)} archived brains`),
+    closeInvite: 'Do not show this again',
     role: 'Role',
     archived: 'archived',
     open: (name: string) => `Open ${name}`,

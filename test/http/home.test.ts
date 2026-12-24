@@ -200,7 +200,15 @@ describe('the first screen: every brain', { skip: skipPg }, () => {
       assert.deepEqual(
         h.latest.map((l) => [l.at, l.brain, l.kind, l.who, l.client, l.label, l.times]),
         [
-          ['2026-10-29T09:02:00.000Z', 'law', 'wiki.changed', 'Eric', 'Claude Code', 'Direct edit: code/2', 3],
+          [
+            '2026-10-29T09:02:00.000Z',
+            'law',
+            'wiki.changed',
+            'Eric',
+            'Claude Code',
+            'Direct edit: code/2',
+            3,
+          ],
           ['2026-10-29T08:30:00.000Z', 'crm', 'proposal.submitted', 'Eric', null, 'Two prices', 1],
           ['2026-10-29T08:00:00.000Z', 'law', 'entry.saved', 'Ana', null, 'We raise the price', 1],
         ],

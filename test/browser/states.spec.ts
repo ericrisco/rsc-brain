@@ -35,7 +35,7 @@ test.describe('home', () => {
   test('a lot of brains: all listed, nothing scrolls sideways', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', { home: 'much-data' })
     await page.goto('/')
-    await expect(page.getByText('63 brains')).toBeVisible()
+    await expect(page.getByText('62 active brains')).toBeVisible()
     await expect(page.locator('.cards > li')).toHaveCount(63)
     await noSideScroll(page)
   })
