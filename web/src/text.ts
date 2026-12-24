@@ -928,7 +928,7 @@ const english = {
     until: (when: string) => `until ${when}`,
     since: (when: string) => `since ${when}`,
     // A brain in use that nobody active curates.
-    orphan: (brain: string) => `${brain} has no active curator: nobody approves what its agents propose.`,
+    orphan: (brain: string) => `${brain} has no active curator: nobody decides what waits for one.`,
     orphanGo: 'Name one',
     // Alone.
     aloneTitle: 'You are the only one here',
@@ -965,7 +965,7 @@ const english = {
     undo: 'Undo',
     undone: (name: string, role: string, brain: string) => `${name} is ${role} in ${brain} again.`,
     // Leaving a brain, or only reading it, takes this from their agents for good (migration 0029).
-    undoneTrust: 'An agent that could change its wiki without asking needs that permission again.',
+    undoneTrust: 'An agent that could write to its wiki directly needs that permission again.',
     // An administrator who adds themselves to a brain, or gives themselves more in it.
     curatorsTold: 'Its curators will be told, and it is recorded.',
     raiseSelfTitle: (role: string, brain: string) => `Make yourself ${role} of ${brain}?`,

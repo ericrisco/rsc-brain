@@ -3779,6 +3779,11 @@ const TOLD: Array<[string, string]> = [
   ['admin.joined', 'Eric (administration) joined "growth" as a reader.'],
   ['service.added', 'The administration (Eric) added the service account "Bot" to "growth" as reader.'],
   ['service.invited', 'The service account "Bot" brought into "growth": cy@example.test (curator).'],
+  // What the update to v0.16 left to the curators of a brain that asked first.
+  [
+    'wiki_mode',
+    'The wiki of "growth" no longer asks before it applies what agents change: it applies at once, with undo. What was already waiting still waits for a curator. To make a page wait, protect it.',
+  ],
   [
     'invitation.taken_over',
     'The service account "Bot" took over your invitation of cy@example.test: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.',

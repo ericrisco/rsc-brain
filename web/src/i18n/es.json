@@ -2244,7 +2244,7 @@
     "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
     "Notices for you": "Avisos para ti",
     "Got it": "Entendido",
-    "An agent that could change its wiki without asking needs that permission again.": "Si uno de sus agentes podía cambiar el wiki sin preguntar, hay que volver a darle ese permiso.",
+    "An agent that could write to its wiki directly needs that permission again.": "Si uno de sus agentes podía escribir directamente en la wiki, hay que volver a darle ese permiso.",
     "Add to a brain": "Añadir a un cerebro",
     "Find a brain": "Buscar un cerebro",
     "No brain with that name.": "Ningún cerebro con ese nombre.",
@@ -3422,8 +3422,8 @@
       "args": ["brain"],
       "entries": [
         {
-          "from": "⟦a0⟧ has no active curator: nobody approves what its agents propose.",
-          "to": "⟦a0⟧ no tiene ningún curador activo: nadie aprueba lo que proponen sus agentes."
+          "from": "⟦a0⟧ has no active curator: nobody decides what waits for one.",
+          "to": "⟦a0⟧ no tiene ningún curador activo: nadie decide lo que espera a uno."
         }
       ]
     },
@@ -7285,6 +7285,14 @@
         {
           "from": "⟦a0⟧ removed the outgoing mail on ⟦a1⟧: nothing is sent until it is set up again. If you did not expect it, look at the mail settings of the administration.",
           "to": "⟦a0⟧ quitó el correo de salida el ⟦a1⟧: no se envía nada hasta que se vuelva a configurar. Si no lo esperabas, mira los ajustes del correo en Administración."
+        },
+        {
+          "from": "The wiki of \"⟦a0⟧\" now applies agents' changes at once, with undo. To make a page wait for a curator, protect it.",
+          "to": "La wiki de «⟦a0⟧» aplica ahora al momento los cambios de los agentes, y se pueden deshacer. Para que una página espere a un curador, protégela."
+        },
+        {
+          "from": "The wiki of \"⟦a0⟧\" no longer asks before it applies what agents change: it applies at once, with undo. What was already waiting still waits for a curator. To make a page wait, protect it.",
+          "to": "La wiki de «⟦a0⟧» ya no pregunta antes de aplicar lo que cambian los agentes: se aplica al momento, y se puede deshacer. Lo que ya esperaba sigue esperando a un curador. Para que una página espere, protégela."
         },
         {
           "from": "The service account \"⟦a0⟧\" took over your invitation of ⟦a1⟧: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.",

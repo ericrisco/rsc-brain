@@ -334,7 +334,7 @@ test('after the last notice of the home is read, the keyboard goes to the title'
   for (const left of [1, 0]) {
     await told.getByRole('button', { name: 'Got it' }).click()
     await expect(told).toHaveCount(left)
-    if (left) await expect(told.getByRole('listitem')).toHaveCount(2)
+    if (left) await expect(told.getByRole('listitem')).toHaveCount(3)
   }
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
 })
