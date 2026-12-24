@@ -13,7 +13,7 @@ import { CONNECTION_WAIT_MS, type Db } from '../../src/db/db.ts'
 import { ADMIN_TURN, adminTurn, asAdmin, demotionWaitMs, rightsNow } from '../../src/domain/admin-turn.ts'
 import { mintMainKey } from '../../src/domain/keys.ts'
 import { TURN } from '../../src/domain/wiki/turn.ts'
-import { outside, skipPg } from '../helpers/pg.ts'
+import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; key: string; web: string }
@@ -358,24 +358,47 @@ describe('an administrator who stops being one while what they asked for waits',
         assert.deepEqual(await state(mallory), was)
       })
 
-  it('one who curates the brain goes on as its curator, and is told of as one', async () => {
-    const mallory = await person('Mallory', true)
-    const [b, p, other] = [await brain(), await person('Raised'), await person('Other')]
-    await w.member(b, mallory.id, 'curator')
-    await w.member(b, other.id, 'curator')
-    const go = () => call(mallory, 'PUT', `/v1/brains/${b}/members/${p.id}`, { role: 'curator' })
-    let ended: Promise<Reply> | undefined
-    let asked: Promise<Reply> | undefined
-    await w.db.tx(async (db) => {
-      await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
-      ended = outside(() => OUT.demoted(mallory))
-      await waiting(db, 1)
-      asked = outside(go)
-      await waiting(db, 2)
+  // What the curators do among themselves is told to whoever is away, by name; to whoever is there, nothing.
+  for (const [what, role, method, body, text] of [
+    ['names', 'reader', 'PUT', { role: 'curator' }, 'Mallory made Raised curator of'],
+    ['takes out', 'curator', 'DELETE', undefined, 'Mallory took Raised, a curator, out of'],
+  ] as const)
+    it(`one who curates the brain and ${what} a curator goes on as its curator, and is told of as one`, async () => {
+      const mallory = await person('Mallory', true)
+      const [b, p] = [await brain(), await person('Raised')]
+      const [here, away] = [await person('Here'), await person('Away')]
+      for (const c of [mallory, here, away]) await w.member(b, c.id, 'curator')
+      await w.member(b, p.id, role)
+      await w.db.query("UPDATE accounts SET status = 'removed' WHERE id = $1", [away.id])
+      const go = () => call(mallory, method, `/v1/brains/${b}/members/${p.id}`, body)
+      let ended: Promise<Reply> | undefined
+      let asked: Promise<Reply> | undefined
+      await w.db.tx(async (db) => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+        ended = outside(() => OUT.demoted(mallory))
+        await waiting(db, 1)
+        asked = outside(go)
+        await waiting(db, 2)
+      })
+      assert.deepEqual([(await ended)?.status, (await asked)?.status], [200, 200])
+      const said = await w.db.query(
+        "SELECT account_id, text FROM notices WHERE kind = 'curators.changed' AND text LIKE $1",
+        [`%"${b}"%`],
+      )
+      assert.deepEqual(said, [{ account_id: away.id, text: `${text} "${b}".` }])
     })
-    assert.deepEqual([(await ended)?.status, (await asked)?.status], [200, 200])
-    const said = await w.db.query('SELECT text FROM notices WHERE account_id = $1', [other.id])
-    assert.doesNotMatch(JSON.stringify(said), /administration/)
+  it('what does not change who administers goes side by side', async () => {
+    for (const what of ['makes a service account', 'takes somebody out of a brain']) {
+      const mallory = await person('Mallory', true)
+      const go = await (ACTIONS[what] as Make)(mallory)
+      await w.db.tx(async (db) => {
+        await asAdmin(db, { accountId: eric.id, kind: 'person', isAdmin: true } as Principal)
+        const coming = outside(go)
+        assert.equal(await waitsFor(db, coming), false, `${what} does not wait`)
+        const r = await coming
+        assert.ok(r.status < 300, r.text)
+      })
+    }
   })
   describe('the turn is not waited for without end', () => {
     // Each stands on the one before: whoever takes rights away outlasts whoever waits for a wiki, and what it does; and

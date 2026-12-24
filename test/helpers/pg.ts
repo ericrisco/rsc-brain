@@ -87,8 +87,8 @@ export async function freshDatabase(o: { max?: number } = {}): Promise<TestDb> {
 }
 
 // Inside a transaction: whether someone comes to wait for what it holds (true, as soon as they do) before `coming` is over
-// (false). The locks are read as they are; pg_stat_activity would be as it was when this transaction first looked.
-export async function waitsFor(db: Db, coming: Promise<unknown>): Promise<boolean> {
+// (false). `many`: how many wait, when others do already. The locks are read as they are; pg_stat_activity would be as it was when this transaction first looked.
+export async function waitsFor(db: Db, coming: Promise<unknown>, many = 1): Promise<boolean> {
   let over = false
   const done = () => {
     over = true
@@ -98,7 +98,7 @@ export async function waitsFor(db: Db, coming: Promise<unknown>): Promise<boolea
     const n = await db.one<{ n: number }>(
       'SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
     )
-    if (n?.n) return true
+    if ((n?.n ?? 0) >= many) return true
     if (over) return false
     if (Date.now() > end) throw new Error('it neither waits for this transaction nor ends')
     await new Promise((r) => setTimeout(r, 10))

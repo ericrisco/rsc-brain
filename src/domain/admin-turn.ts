@@ -6,6 +6,7 @@
 //   asAdmin      any other change that is only for administrators: side by side, and a demotion waits for them, as they do
 //                for one that came before.
 //   rightsNow    what others may do too, by another right (a curator): the caller as they are now, for the checks after it.
+// Making a copy and sending a test mail take none, on purpose: they change nothing about who administers.
 // What confirms with the password (login.ts, reauth) holds the row of the account instead, which a demotion takes too.
 import type { Principal } from '../auth/principal.ts'
 import type { Db } from '../db/db.ts'

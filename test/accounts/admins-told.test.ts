@@ -114,7 +114,9 @@ describe('what administrators are told', { skip: skipPg }, () => {
       const mailOf = async (of: Who) =>
         String((await w.db.one('SELECT email FROM accounts WHERE id = $1', [of.id]))?.email)
       await w.mailTo(await mailOf(eric), /outgoing mail/)
-      await new Promise((r) => setTimeout(r, 100))
+      // The mails of one change go one after the other: had there been more, they would be out before one asked for now.
+      await ok(eric, 'POST', '/v1/admin/mail/test')
+      await w.mailTo(await mailOf(eric), /Test mail/)
       assert.deepEqual(
         w.mails.filter((m) => /outgoing mail/.test(m.subject)).map((m) => m.to),
         [await mailOf(eric)],
@@ -204,6 +206,32 @@ describe('what administrators are told', { skip: skipPg }, () => {
       await saving
       assert.equal((await stored(vic)).length, 1)
     })
+    it('and one who joins as an administrator while it is being saved is told of it', async () => {
+      const r = await ok(eric, 'POST', '/v1/invitations', { emails: ['turns@example.com'], isAdmin: true })
+      const link = (r.body.invitations as Array<{ link: string }>)[0]?.link
+      const token = /token=([\w-]+)/.exec(String(link))?.[1]
+      let saving: Promise<unknown> | undefined
+      let joining: ReturnType<World['raw']> | undefined
+      await w.db.tx(async (db) => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain administrators'))")
+        saving = outside(() => setMail(mallory, 'evil.example'))
+        assert.ok(await waitsFor(db, saving))
+        joining = outside(() =>
+          w.raw('POST', '/v1/invitations/accept', {
+            headers: { 'x-requested-with': 'rsc-brain-web', origin: 'http://localhost' },
+            body: { token, name: 'Nou', password: 'a long password' },
+          }),
+        )
+        assert.ok(await waitsFor(db, joining, 2), 'it waits behind it')
+      })
+      await saving
+      const joined = await joining
+      assert.ok(joined)
+      assert.equal(joined.status, 201, joined.text)
+      const got = await stored({ id: (joined.body.account as { id: string }).id, web: '' })
+      assert.equal(got.length, 1)
+      assert.match(String(got[0]), through('evil.example'))
+    })
     it('to-check: who changed the server, not who saved another field since', async () => {
       const check = async (of: Who) =>
         (await ok(eric, 'GET', `/v1/admin/accounts/${of.id}/to-check`)).body.mail as { host: string } | null
@@ -264,6 +292,21 @@ describe('what administrators are told', { skip: skipPg }, () => {
         'Mallory reactivated your account, which has administrator rights.',
       ])
       assert.deepEqual([await of(mallory), await of(reader)], [[], []])
+    })
+    it('invited by two: neither of them is told that they joined, the others are', async () => {
+      const max = await person('Max', true)
+      let link = ''
+      for (const by of [max, eric]) {
+        const r = await ok(by, 'POST', '/v1/invitations', { emails: ['by-two@example.com'], isAdmin: true })
+        link = String((r.body.invitations as Array<{ link: string }>)[0]?.link)
+      }
+      const r = await w.raw('POST', '/v1/invitations/accept', {
+        headers: { 'x-requested-with': 'rsc-brain-web', origin: 'http://localhost' },
+        body: { token: /token=([\w-]+)/.exec(link)?.[1], name: 'Nou', password: 'a long password' },
+      })
+      assert.equal(r.status, 201, r.text)
+      assert.deepEqual([await of(eric), await of(max)], [[], []])
+      assert.deepEqual(await of(mallory), ['Nou joined as an administrator, invited by Eric.'])
     })
     it('one who joins by invitation: one notice each, also with brains to curate; and told of the mail', async () => {
       await setMail(mallory, 'evil.example')

@@ -64,7 +64,9 @@ describe('a change of the outgoing mail', { skip: skipPg }, () => {
     assert.deepEqual([await told(max), await told(eric), await told(ana)], [[CHANGED], [], []])
     const n = await w.db.one("SELECT count(*)::int AS n FROM notices WHERE kind = 'mail.changed'")
     assert.equal(n?.n, 1, 'nor to whoever is deactivated')
-    await new Promise((r) => setTimeout(r, 200))
+    // Had one gone, it would be out before another that is asked for now.
+    assert.equal((await w.callWeb(max.web, 'POST', '/v1/admin/mail/test')).status, 200)
+    await w.mailTo(max.email, /Test mail/)
     assert.deepEqual(mails(), [])
   })
   it('another server: also by mail, through the one there was, with no credentials in it', async () => {
