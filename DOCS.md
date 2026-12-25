@@ -747,8 +747,8 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
 last 24 hours and its health has problems it can fix, an agent that starts work in the brain
 (`mem_context`) is asked to clean it, with the health report.
-What a change that waits for a person is about is left out; when nothing else is left, nobody is asked. The Health screen says when the last cleanup
-was.
+What waits for a person is counted apart, in `waiting`; when nothing else is left, nobody is asked. The Health
+screen says when the last cleanup was.
 
 ## Connecting agents with the standard sign-in
 

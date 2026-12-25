@@ -2700,12 +2700,13 @@ const HAND: Record<string, Op> = {
         cleanup: obj(
           {
             lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-            problems: n('How many problems the health has.'),
+            problems: n('How many problems an agent can work on now.'),
             counts: {
               type: 'object',
               description:
-                'How many of each: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
+                'How many of those of each kind: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
             },
+            waiting: n('How many more wait for a person: they are not in "problems" or "counts".'),
             checkedAt: s('When the health was looked at: for brain_health_done.', { format: 'date-time' }),
             health: {
               type: 'object',

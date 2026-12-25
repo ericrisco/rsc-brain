@@ -960,8 +960,10 @@ async function claimLook(ctx: Ctx, brainId: string, mayMark: boolean): Promise<b
 
 export type Cleanup = {
   lastAt: string | null
+  // Only what an agent can do now; `waiting`: how many more are for a person.
   problems: number
   counts: Counts
+  waiting: number
   // When it was looked at: for brain_health_done, though the report does not come.
   checkedAt: string
   // The health report, with as many of each list as fit (the counts say how many there are); not when nothing does.
@@ -985,8 +987,10 @@ export async function cleanupDue(
     return null
   const { maintenance, ended: _, ...health } = await healthOf(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
   if (!maintenance.suggested) return null
-  const { counts } = health
+  // What waits for a person is told apart, never among what it is asked to clean.
+  const counts = { ...none(), ...Object.fromEntries((health.todo ?? []).map((t) => [t.kind, t.count])) }
   const problems = sum(counts)
+  const waiting = sum(health.waiting ?? {})
   const listed = HEALTH_KINDS.filter((k) => counts[k] > 0)
     .map((k) => `${counts[k]} ${LABEL[k]}`)
     .join(', ')
@@ -994,14 +998,19 @@ export async function cleanupDue(
     lastAt: maintenance.lastAt,
     problems,
     counts,
+    waiting,
     checkedAt: health.checkedAt,
-    suggestion: `The wiki of "${brain.slug}" has ${problems} problem${problems === 1 ? '' : 's'} (${listed}) and ${
+    suggestion: `The wiki of "${brain.slug}" has ${problems} problem${problems === 1 ? '' : 's'} you can work on (${listed}) and ${
       maintenance.lastAt
         ? 'no cleanup in the last 24 hours'
         : cleaned.baseline
           ? 'no cleanup since it was imported'
           : 'has never been cleaned'
-    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true. If all that is left is for a person, say so with brain_health_done and its "checkedAt". ${DATA_NOTE}`,
+    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true. If all that is left is for a person, say so with brain_health_done and its "checkedAt". ${
+      waiting
+        ? `Apart from these, ${waiting} more wait${waiting === 1 ? 's' : ''} for a person: leave ${waiting === 1 ? 'it' : 'them'}. `
+        : ''
+    }${DATA_NOTE}`,
   }
   const room = maxChars - JSON.stringify(out).length - '"health":,'.length
   const fits = fitted(health, room)

@@ -12,6 +12,7 @@ type Cleanup = {
   lastAt: string | null
   problems: number
   counts: Record<string, number>
+  waiting: number
   health: Json
   suggestion: string
 }
@@ -158,6 +159,34 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     })
     assert.equal(plain.status, 201, plain.text)
     assert.ok((await context(ana.key)).cleanup)
+  })
+
+  it('the offer counts and names what can be done, and says what waits for a person apart', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'theirs', purpose: 'Some of it is of people.' })
+    const page = (address: string, body: string) =>
+      w.callWeb(ericWeb, 'POST', '/v1/brains/theirs/wiki/changes', {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: `The ${address}`,
+        summary: '',
+        body,
+      })
+    for (const a of ['paper', 'stone']) await page(a, `About ${a}.`)
+    // Two broken links in a page a person keeps: no agent settles them.
+    await page('kept', 'See [[nowhere]], and [[gone]].')
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/theirs/protection/kept', { protected: true })
+    const c = await context(eric.key, 'theirs')
+    assert.ok(c.cleanup, JSON.stringify(c))
+    assert.equal(c.cleanup.problems, 3)
+    assert.deepEqual([c.cleanup.counts.orphans, c.cleanup.counts.broken], [3, 0])
+    assert.equal(c.cleanup.waiting, 2)
+    const [has, clean] = c.cleanup.suggestion.split(' Clean it') as [string, string]
+    assert.match(has, /has 3 problems you can work on \(3 orphan pages\)/)
+    assert.doesNotMatch(has, /broken/)
+    assert.match(clean, /2 more wait for a person: leave them/)
+    // The report has them all, and says which wait.
+    assert.equal((c.cleanup.health.counts as Json).broken, 2)
   })
 
   it('CA11: a healthy wiki gets no suggestion', async () => {
