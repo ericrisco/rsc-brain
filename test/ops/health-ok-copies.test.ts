@@ -208,4 +208,25 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     assert.deepEqual(await digest('rent/a'), [''])
     assert.match(String(await digest('tax/a')), /^[0-9a-f]{32}$/)
   })
+
+  it('a copy that says something was marked, or read, in the future is taken as of the moment it is imported', async () => {
+    await w.call(key, 'POST', '/v1/brains', { slug: 'ahead', purpose: 'From tomorrow.' })
+    const far = new Date(w.clock().getTime() + 400 * 86_400_000)
+    await w.db.query('UPDATE wiki_health_ok SET covers = $1, marked_at = $1', [far])
+    await w.db.query('UPDATE wiki_debates SET acknowledged_at = $1', [far])
+    await w.db.query('UPDATE wiki_health_ended SET ended_at = $1, marked_at = $1', [far])
+    const d = await download(w, { session: web }, '/v1/brains/out/export?format=faithful')
+    const who = await principalOfSession(w, web)
+    await importTree({ db: w.db, clock: w.clock, who }, 'ahead', treeFromZip(d.bytes), { from: 'out.zip' })
+    const rows = await w.db.query(
+      `SELECT max(x.at) AS last, count(*)::int AS n FROM brains b CROSS JOIN LATERAL (
+         SELECT covers AS at FROM wiki_health_ok WHERE brain_id = b.id
+         UNION ALL SELECT marked_at FROM wiki_health_ok WHERE brain_id = b.id
+         UNION ALL SELECT acknowledged_at FROM wiki_debates WHERE brain_id = b.id
+         UNION ALL SELECT greatest(marked_at, ended_at) FROM wiki_health_ended WHERE brain_id = b.id) x
+        WHERE b.slug = 'ahead'`,
+    )
+    assert.ok(Number(rows[0]?.n) > 10)
+    assert.ok((rows[0]?.last as Date) <= w.clock(), String(rows[0]?.last))
+  })
 })

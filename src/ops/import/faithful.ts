@@ -231,6 +231,12 @@ const PAIR_SORTED: Record<string, string> = {
   'wiki_health_ok.page_id': 'least(page_id, other_page)',
   'wiki_health_ok.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
 }
+// What was said of the health: when it was, and up to when they had read. A moment to come would hide what is new for ever.
+const SAID_BY_NOW: Record<string, string[]> = {
+  wiki_debates: ['acknowledged_at'],
+  wiki_health_ok: ['marked_at', 'covers'],
+  wiki_health_ended: ['marked_at', 'ended_at'],
+}
 // Tables that need a key of this installation: the importer's.
 const KEYED = new Set(['sessions', 'page_revisions', 'proposals'])
 // The ids an export may hold: what this product makes ("ent_…"), and nothing that could be anything else.
@@ -660,10 +666,14 @@ export async function writeFaithful(
       const batch = out.slice(i, i + 500)
       await datesFit(db, dates, spec.table, batch)
       const cols = [...new Set(batch.flatMap((r) => Object.keys(r)))]
+      const value = (c: string) =>
+        SAID_BY_NOW[spec.table]?.includes(c)
+          ? `least(${c}, '${o.now.toISOString()}'::timestamptz)`
+          : (PAIR_SORTED[`${spec.table}.${c}`] ?? c)
       await fits(spec.table, () =>
         db.query(
           `INSERT INTO ${spec.table} (${cols.join(', ')})
-           SELECT ${cols.map((c) => PAIR_SORTED[`${spec.table}.${c}`] ?? c).join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
+           SELECT ${cols.map(value).join(', ')} FROM jsonb_populate_recordset(NULL::${spec.table}, $1::jsonb)`,
           [JSON.stringify(batch)],
         ),
       )

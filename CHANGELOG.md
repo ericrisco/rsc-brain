@@ -24,7 +24,7 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
 - **A forgotten proposal no longer stops the care of a wiki.** What it is about is left out, and the rest is still offered.
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
 - The health of a wiki of 78 000 pages is ready in about a second.
-- **A request that is refused before it is read whole always gets its answer.** With a big file (a logo, an import) the
+- **A request that is refused before it is read whole gets its answer.** With a big file (a logo, an import) the
   connection could be cut first, and the reason was lost. The server reads up to 8 MB more to let it arrive, for up to 50
   connections at once.
 - **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that starts work
