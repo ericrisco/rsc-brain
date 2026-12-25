@@ -129,6 +129,13 @@ const USED = {
     'The ids of the entries and pages from the brain that you used; an empty list if you used none. Only what this session was shown counts.',
 }
 
+// A correction marked as care would count as the cleanup of the day, and what is safe to fix would not be offered.
+const MAINTENANCE = {
+  type: 'boolean',
+  description:
+    'true only for what brain_health asked for: it counts as the cleanup of the day. A correction of your own, such as a page you found outdated while answering, goes without it.',
+}
+
 export const TOOLS: Tool[] = [
   {
     name: 'brain_list',
@@ -695,7 +702,7 @@ export const TOOLS: Tool[] = [
           description: 'Entry ids compiled with no change to the wiki.',
         },
         supersedes: str('The id of a pending proposal of yours that this one replaces.'),
-        maintenance: { type: 'boolean', description: 'This is a cleanup of the wiki (a maintenance pass).' },
+        maintenance: MAINTENANCE,
         requestKey: str('Any unique text: repeating the call with the same key returns the same receipt.'),
       },
       ['title', 'ops'],
@@ -811,7 +818,7 @@ export const TOOLS: Tool[] = [
           items: { type: 'string' },
           description: 'Entry ids compiled with no change to the wiki.',
         },
-        maintenance: { type: 'boolean', description: 'This is a cleanup of the wiki (a maintenance pass).' },
+        maintenance: MAINTENANCE,
         requestKey: str('Any unique text: repeating the call with the same key returns the same receipt.'),
       },
       ['title', 'ops'],

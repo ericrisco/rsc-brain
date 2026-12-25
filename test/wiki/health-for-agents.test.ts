@@ -3088,7 +3088,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.ok(await offer(), 'the day was not spent')
     })
 
-    it('each tool that saves offers it, first in its answer, with one same text (A20)', async () => {
+    it('what is saved in the journal offers it, first in its answer, with one same text (A20)', async () => {
       const slug = 'saves'
       await brain(slug)
       await make(slug, 'lone', 'Lone')
@@ -3101,19 +3101,6 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         title: 'Mine',
         content: 'It is mine.',
       })
-      const sources = [{ url: 'http://localhost/x' }]
-      const page = (address: string) => [
-        {
-          op: 'create',
-          address,
-          type: 'topic',
-          title: `Of ${address}`,
-          body: 'x',
-          sources,
-          links: [{ kind: 'part-of', to: 'hub' }],
-          reason: 'x',
-        },
-      ]
       const tools: [string, () => Promise<Json>][] = [
         ['mem_save', async () => ({ brain: slug, type: 'fact', title: 'One', content: 'More to know.' })],
         [
@@ -3124,8 +3111,6 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
             content: 'It is mine, still.',
           }),
         ],
-        ['brain_propose', async () => ({ brain: slug, title: 'x', ops: page('from-propose') })],
-        ['brain_write', async () => ({ brain: slug, title: 'x', ops: page('from-write') })],
       ]
       for (const [name, args] of tools) {
         await day()
@@ -3133,17 +3118,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         assert.ok(r.ok, r.text)
         assert.equal(r.body.care, text, name)
         assert.equal(Object.keys(r.body)[0], 'care', name)
-        for (const [other, more] of tools) {
-          if (other === 'mem_update') continue
-          const again = await mcp(writer, other, {
-            ...(await more()),
-            ...(other.startsWith('brain_')
-              ? { ops: page(`${other}-after-${name}`.replaceAll('_', '-')) }
-              : {}),
-          })
-          assert.ok(again.ok, again.text)
-          assert.equal('care' in again.body, false, `${other} after ${name}: once a day in all`)
-        }
+        assert.equal(await offered(writer, slug), undefined, `after ${name}: once a day in all`)
       }
       // It is for an agent: a program that saves by the API is not told.
       await day()
@@ -3160,28 +3135,29 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.match(todoNote ?? '', /so that it can be undone alone/)
     })
 
-    it('a change that is the care itself, or that waits whole, offers nothing; nor is it offered to whoever is caring already (A20)', async () => {
-      const ops = [{ op: 'edit', address: 'held', baseRevision: 1, summary: 'x', reason: 'x' }]
-      const said = { title: 'Leave it', content: 'It is so.', page: 'held' }
-      const told = await w.callWeb(web, 'POST', `/v1/brains/${slug}/corrections`, said)
-      assert.equal(told.status, 201, told.text)
-      for (const name of ['brain_propose', 'brain_write'] as const) {
+    it('a change of the wiki offers nothing: whoever corrects a page while answering is not made to wait, and the day is not spent (A20)', async () => {
+      const slug = 'corrects'
+      await brain(slug)
+      await make(slug, 'lone', 'Lone')
+      await make(slug, 'hours', 'Hours', hung())
+      let revision = 1
+      for (const name of ['brain_propose', 'brain_write']) {
         await day()
-        // It is care, and all of it waits: the day is not spent either.
-        const care = await mcp(writer, name, {
+        const r = await mcp(writer, name, {
           brain: slug,
-          title: 'x',
-          maintenance: true,
-          ops,
+          title: 'The new hours',
+          ops: [{ op: 'edit', address: 'hours', baseRevision: revision, body: `By ${name}.`, reason: 'x' }],
         })
-        assert.ok(care.ok, care.text)
-        assert.equal('care' in care.body, false, name)
-        const held = await mcp(writer, name, { brain: slug, title: 'x', ops })
-        assert.ok(held.ok, held.text)
-        assert.ok(held.body.status === 'held' || held.body.applied === false, held.text)
-        assert.equal('care' in held.body, false, name)
-        assert.ok(await offer(), `${name}: not spent`)
+        assert.ok(r.ok, r.text)
+        revision += 1
+        const page = await w.db.one("SELECT body FROM pages WHERE address = 'hours'")
+        assert.equal(page?.body, `By ${name}.`, 'it was done')
+        assert.equal('care' in r.body, false, name)
+        assert.ok(await offered(writer, slug), `${name}: the next thing saved has it`)
       }
+    })
+
+    it('whoever is caring already is not offered it (A20)', async () => {
       for (const small of [true, false]) {
         await day()
         assert.ok((await mcp(writer, 'brain_health', { brain: slug, small })).ok)
@@ -3194,29 +3170,6 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.ok((await mcp(writer, 'brain_health', { brain: slug, small: true })).ok)
       w.advance(2 * 60_000)
       assert.equal(await offer(), undefined)
-    })
-
-    it('a care sent again days later, with its request key, is still the care: nothing is offered with it (A20)', async () => {
-      const slug = 'again'
-      await brain(slug)
-      await make(slug, 'one', 'Boats')
-      await make(slug, 'two', 'Cellar')
-      const ops = [{ op: 'link', address: 'one', kind: 'part-of', to: 'hub', reason: 'x' }]
-      const send_ = () =>
-        mcp(writer, 'brain_propose', {
-          brain: slug,
-          title: 'x',
-          maintenance: true,
-          requestKey: 'care-1',
-          ops,
-        })
-      for (let i = 0; i < 2; i += 1) {
-        const r = await send_()
-        assert.equal(r.body.status, 'applied', r.text)
-        assert.equal('care' in r.body, false)
-        await day(2)
-      }
-      assert.ok(await offered(writer, slug))
     })
 
     it('what is left of a small report is only what it had: the next day brings others, and what was left comes back in a week', async () => {

@@ -41,8 +41,11 @@ export class AppError extends Error {
 // One answer for "does not exist", "you are not a member" and "your key was not given it": revealing which would
 // leak that a brain exists (constitution P4), even to a narrowed key of a member. So the one answer names every way
 // out, signing in again first (e2e Alex B01: a member was sent to ask a curator, who was themselves).
-export const BRAIN_NOT_FOUND_HOW =
-  "Check the address with GET /v1/brains. If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you."
+const REACH_IT =
+  "If you are a member and your agent's key or connection does not include it, sign in again (claude mcp login rsc-brain) and tick it or «All my brains», or use a token from your profile that includes it; otherwise ask a curator of that brain to add you."
+export const BRAIN_NOT_FOUND_HOW = `Check the address with GET /v1/brains. ${REACH_IT}`
+// An agent has tools, not addresses of the API.
+export const BRAIN_NOT_FOUND_HOW_MCP = `Use the address that brain_list gives (the "slug"), not the name. ${REACH_IT}`
 export const brainNotFound = () =>
   new AppError(
     404,

@@ -102,8 +102,17 @@ describe('E2: the types an agent may save', () => {
     )
     assert.match(
       INSTRUCTIONS,
-      /A page a newer decision contradicts: correct it, do not ask\. After either, end with ONE message: the whole answer again/,
+      /A page a newer decision contradicts: correct it, do not ask, without "maintenance" \(only for what brain_health asked for\)\. After either, end with ONE message: the whole answer again/,
     )
+    // A correction marked as care would count as the cleanup of the day, and the rest would not be offered.
+    for (const name of ['brain_propose', 'brain_write']) {
+      const { maintenance } = tool(name).inputSchema.properties as Record<string, { description: string }>
+      assert.equal(
+        maintenance?.description,
+        'true only for what brain_health asked for: it counts as the cleanup of the day. A correction of your own, such as a page you found outdated while answering, goes without it.',
+        name,
+      )
+    }
     assert.match(INSTRUCTIONS, /Asked for it: without "small", until "todo" is empty\./)
   })
 

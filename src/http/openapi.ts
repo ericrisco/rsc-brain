@@ -2714,7 +2714,7 @@ const HAND: Record<string, Op> = {
         cleanup: {
           type: 'object',
           description:
-            'Kept for API v1; not sent since v0.20: a cleanup is suggested to an agent when it saves, in "care" of its MCP answer.',
+            'Kept for API v1; not sent since v0.20: a cleanup is suggested to an agent when it saves in the journal, in "care" of the answer of mem_save or mem_update.',
         },
       },
       ['taskCut', 'cleanup'],

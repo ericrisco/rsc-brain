@@ -4,7 +4,7 @@
 // What somebody marked as fine as it is (health-ok.ts) is no problem: it leaves the lists, the counts and the cleanup.
 // And the daily cleanup (spec v0.6 «Limpieza diaria», replacing the nudge every so many approvals): when no
 // maintenance pass was approved or written in the last 24 hours and the health has problems that are safe to fix (what a
-// change that waits is about is not one), a cleanup is suggested — to an agent that saves something, and on the health
+// change that waits is about is not one), a cleanup is suggested — to an agent that saves in the journal, and on the health
 // screen. The care nobody asked for is a few of those (`small`); merging, splitting and settling contradictions are
 // for whoever asks for the cleaning.
 import { createHash } from 'node:crypto'
@@ -1200,8 +1200,8 @@ export async function cleanupDone(
   })
 }
 
-// A key that saves something looks at the whole health once in 24 hours, whatever it finds: something new may be offered up
-// to a day late. A key that may not mark what is fine looks on its own turn, and does not spend that of one that may; after
+// A key that saves in the journal looks at the whole health once in 24 hours, whatever it finds: something new may be offered
+// up to a day late. A key that may not mark what is fine looks on its own turn, and does not spend that of one that may; after
 // one that may has been asked, the others are not. `always`: the day is spent from now, whenever it was before.
 async function claimLook(ctx: Ctx, brainId: string, always = false): Promise<boolean> {
   const now = ctx.clock()
@@ -1222,8 +1222,8 @@ async function claimLook(ctx: Ctx, brainId: string, always = false): Promise<boo
 const mayCare = (ctx: Ctx, brain: Brain, role: Role) =>
   !ctx.who.maintenance && can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
 
-// The one offer: in the answer of what an agent saves (server.ts), never of what it asks, so that somebody who only asks does
-// not wait for it. Nothing the wiki says is in it. Null when it is not due, or the look of the day is spent. The health is
+// The one offer: in the answer of what an agent saves in the journal (server.ts), never of what it asks, so that somebody who
+// only asks does not wait for it. Nothing the wiki says is in it. Null when it is not due, or the look of the day is spent. The health is
 // worked out only when the rest says it could be due.
 export async function careDue(ctx: Ctx, slug: string): Promise<string | null> {
   const { brain, role } = await inBrain(ctx, { slug })

@@ -72,6 +72,41 @@ describe('the MCP endpoint: review', { skip: skipPg }, () => {
     assert.ok(!r.text.includes('topsecret'), r.text)
   })
 
+  it('a brain not found says what an agent can do about it, the same for one that is not there and one it may not see', async () => {
+    const ana = await w.person('Ana')
+    await w.member('alpha', ana.id, 'contributor')
+    const narrow = await w.token(eric.id, { brainIds: [await brainId('alpha')] })
+    for (const [key, hidden] of [
+      [ana.key, 'topsecret'],
+      [narrow, 'beta'],
+    ] as const)
+      for (const [name, args] of [
+        ['mem_context', (brain: string) => ({ brain })],
+        ['mem_search', (brain: string) => ({ q: 'x', brains: [brain] })],
+        ['mem_save', (brain: string) => ({ brain, type: 'learning', title: 'x', content: 'y' })],
+        ['brain_health', (brain: string) => ({ brain })],
+      ] as const) {
+        const said = async (brain: string) => {
+          const r = await rpc(key, 'tools/call', { name, arguments: args(brain) }, 7)
+          return JSON.stringify([r.status, r.body])
+        }
+        const none = await said('no-such-brain')
+        assert.equal(await said(hidden), none, name)
+        const { text } = await call(key, name, args(hidden))
+        assert.match(text, /^brain_not_found: /, name)
+        assert.match(
+          text,
+          /How to proceed: Use the address that brain_list gives \(the "slug"\), not the name\. If you are a member/,
+          name,
+        )
+        assert.doesNotMatch(text, /GET \/v1/, name)
+      }
+    // By HTTP, as ever.
+    const http = await w.call(ana.key, 'GET', '/v1/brains/topsecret/context')
+    assert.equal(http.status, 404)
+    assert.match(http.body.error?.howToProceed ?? '', /^Check the address with GET \/v1\/brains\. If you are/)
+  })
+
   it('a session this key cannot use answers like one that does not exist', async () => {
     const other = await w.person('Other')
     await w.call(other.key, 'POST', '/v1/brains', { slug: 'theirs' })

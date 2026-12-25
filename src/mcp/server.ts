@@ -4,7 +4,7 @@
 // runs the same /v1 route a program would, with the same key.
 
 import { bearer, resolveKey } from '../auth/principal.ts'
-import { AppError, invalid } from '../core/errors.ts'
+import { AppError, BRAIN_NOT_FOUND_HOW_MCP, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
 import { afterwards } from '../db/db.ts'
 import type { Ctx } from '../domain/context.ts'
@@ -444,24 +444,20 @@ async function callTool(
       const e = err.body()
       const problems = e.problems ? `\nProblems: ${JSON.stringify(e.problems)}` : ''
       const current = e.current === undefined ? '' : currentOf(e.current)
-      return toolError(`${e.code}: ${e.message} How to proceed: ${e.howToProceed}${problems}${current}`)
+      const how = e.code === 'brain_not_found' ? BRAIN_NOT_FOUND_HOW_MCP : e.howToProceed
+      return toolError(`${e.code}: ${e.message} How to proceed: ${how}${problems}${current}`)
     }
     throw err
   }
 }
 
-// The care of the wiki is offered in what an agent saves, in a line (health.ts): who only asks is not made to wait for it. An
-// agent that reads the health, or says something of it, cares for it already. Closing a session is not saving: every session
-// is closed, also that of who only asked.
-const SAVES = new Set(['mem_save', 'mem_update', 'brain_propose', 'brain_write'])
+// The care of the wiki is offered in what an agent saves in the journal, in a line (health.ts): who only asks is not made to
+// wait for it. Neither is it in what they do while they answer: closing the session, or correcting a page that is outdated. An
+// agent that reads the health, or says something of it, cares for it already.
+const SAVES = new Set(['mem_save', 'mem_update'])
 const CARES = new Set(['brain_health', 'brain_health_ok', 'brain_health_done'])
-// A change that is itself the care offers none, nor one that waits whole.
-const saved = (args: Json, body: Json) =>
-  args.maintenance !== true &&
-  body.applied !== false &&
-  ['applied', undefined].includes(body.status as string)
 async function careOf(ctx: Ctx, name: string, args: Json, body: Json): Promise<string | null> {
-  const offers = SAVES.has(name) && saved(args, body)
+  const offers = SAVES.has(name)
   if (!offers && !CARES.has(name)) return null
   try {
     // An entry corrected by its id is of its brain, whatever others the key has.

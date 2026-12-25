@@ -117,22 +117,6 @@ describe('the offer of care fails once the tool has done its work', { skip: skip
   ] as const)
     it(`each tool that saves answers that it did, without "care", when ${what}`, async () => {
       const end = code.toLowerCase()
-      const page = (address: string) => ({
-        brain: slug,
-        title: 'x',
-        ops: [
-          {
-            op: 'create',
-            address: `${address}-${end}`,
-            type: 'topic',
-            title: `Of ${address} ${end}`,
-            body: 'x',
-            sources: [{ url: 'http://localhost/x' }],
-            links: [{ kind: 'part-of', to: 'one' }],
-            reason: 'x',
-          },
-        ],
-      })
       const mine = await w.call(key, 'POST', `/v1/brains/${slug}/entries`, {
         type: 'fact',
         title: `Mine ${end}`,
@@ -142,8 +126,6 @@ describe('the offer of care fails once the tool has done its work', { skip: skip
       for (const [name, args] of [
         ['mem_save', { brain: slug, type: 'fact', title: `Saved ${end}`, content: 'It is so.' }],
         ['mem_update', { id, baseRevision: 1, content: 'It is mine, still.' }],
-        ['brain_propose', page('from-propose')],
-        ['brain_write', page('from-write')],
       ] as [string, Json][]) {
         fresh(err)
         const r = await mcp(name, args)
@@ -151,12 +133,12 @@ describe('the offer of care fails once the tool has done its work', { skip: skip
         assert.deepEqual([r.status, r.ok, 'care' in r.body], [200, true, false], `${name}: ${r.text}`)
         logged(code, name)
       }
-      const pages = await w.db.query('SELECT address FROM pages WHERE address LIKE $1 ORDER BY 1', [
-        `%-${end}`,
+      const kept = await w.db.query('SELECT content FROM entries WHERE title = ANY($1) ORDER BY title', [
+        [`Mine ${end}`, `Saved ${end}`],
       ])
       assert.deepEqual(
-        pages.map((p) => p.address),
-        [`from-propose-${end}`, `from-write-${end}`],
+        kept.map((e) => e.content),
+        ['It is mine, still.', 'It is so.'],
       )
     })
 
