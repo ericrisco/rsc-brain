@@ -8,6 +8,9 @@ import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
+import { CLEANUP_LIST_MAX, DONE_NOTE_MAX } from '../domain/wiki/health.ts'
+import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
+import { DATA_NOTE, HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
@@ -44,6 +47,8 @@ const BRAIN = str(
     maxLength: 64,
   },
 )
+// The report a mark or a goodbye is about: they cover what was there then.
+const CHECKED_AT = { type: 'string', maxLength: 40, description: '"checkedAt" of the brain_health you read.' }
 const SESSION = str('A session id from mem_session_start; its brain becomes the default.', { maxLength: 40 })
 const obj = (properties: Json, required: string[] = []) => ({
   type: 'object',
@@ -122,6 +127,13 @@ const USED = {
   maxItems: 100,
   description:
     'The ids of the entries and pages from the brain that you used; an empty list if you used none. Only what this session was shown counts.',
+}
+
+// A correction marked as care would count as the cleanup of the day, and what is safe to fix would not be offered.
+const MAINTENANCE = {
+  type: 'boolean',
+  description:
+    'true only for what brain_health asked for: it counts as the cleanup of the day. A correction of your own, such as a page you found outdated while answering, goes without it.',
 }
 
 export const TOOLS: Tool[] = [
@@ -569,11 +581,90 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_health',
     title: 'Wiki health',
-    description: 'What needs care in the wiki: stale, orphan, contradicted or too long pages.',
-    inputSchema: obj({ brain: BRAIN, session: SESSION }),
+    description: `What needs care in the wiki, and what to do about it. "todo" goes in order of importance: each kind of problem with how many there are, how to fix it, with which tool, and whether it is safe without asking. The lists have the first 20 of each kind; "counts" says how many there are and "left" how many come after. "waits": true is for a person. "marked" is what somebody said is fine as it is. ${DATA_NOTE}`,
+    inputSchema: obj({
+      brain: BRAIN,
+      session: SESSION,
+      kind: str('Only this list, to go on in it with "offset".', { enum: [...HEALTH_KINDS, 'marked'] }),
+      offset: { type: 'integer', minimum: 0, description: 'How many of "kind" to skip.' },
+      small: {
+        type: 'boolean',
+        description:
+          'true for the care nobody asked for: a few problems that are safe to fix, and no word of the rest. Leave it out when the person asks for the wiki to be cleaned.',
+      },
+    }),
     writes: false,
     annotations: { readOnlyHint: true },
-    call: async (a, k) => ({ method: 'GET', path: `/v1/brains/${enc(await k.brain(a))}/wiki/health` }),
+    call: async (a, k) => ({
+      method: 'GET',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health`,
+      query: {
+        limit: String(CLEANUP_LIST_MAX),
+        ...query(a, { kind: 'kind', offset: 'offset', small: 'small' }),
+      },
+    }),
+  },
+  // Spec rsc-brain-health-for-agents (D1).
+  {
+    name: 'brain_health_ok',
+    title: 'Fine as it is',
+    description:
+      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; send back "checkedAt" of the report: what changed after it is not covered (needed for "stale"); "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
+    inputSchema: obj(
+      {
+        brain: BRAIN,
+        session: SESSION,
+        kind: { type: 'string', enum: [...HEALTH_KINDS] },
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: OK_ITEMS_MAX,
+          items: obj(
+            {
+              address: str('The page: "address", "a" or "from" in the report.', { maxLength: 200 }),
+              other: str('The rest, for the kinds that have it: "b", "to" or "entryId".', { maxLength: 200 }),
+            },
+            ['address'],
+          ),
+          description: 'The problems, each as the report has it.',
+        },
+        ok: { type: 'boolean', description: 'false takes the mark off. true if left out.' },
+        reason: str('Why they are fine: what you read that shows it.', { maxLength: OK_REASON_MAX }),
+        checkedAt: CHECKED_AT,
+      },
+      ['kind', 'items'],
+    ),
+    wikiWriter: true,
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => ({
+      method: 'POST',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/ok`,
+      body: { ok: true, ...pick(a, ['kind', 'items', 'ok', 'reason', 'checkedAt']) },
+    }),
+  },
+  // What an agent leaves for a person is not asked again until there is something new.
+  {
+    name: 'brain_health_done',
+    title: 'The rest is for a person',
+    description:
+      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new since "checkedAt" of the report you went through, or for a week. Not after a batch: a change with "maintenance": true already counts for the day.',
+    inputSchema: obj(
+      {
+        brain: BRAIN,
+        session: SESSION,
+        note: str('What you leave and why, for the person who will read it.', { maxLength: DONE_NOTE_MAX }),
+        checkedAt: CHECKED_AT,
+      },
+      ['note', 'checkedAt'],
+    ),
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => ({
+      method: 'POST',
+      path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/done`,
+      body: pick(a, ['note', 'checkedAt']),
+    }),
   },
   {
     name: 'brain_compile_pack',
@@ -597,7 +688,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_propose',
     title: 'Propose wiki changes',
     description:
-      'Sends changes to the wiki. They apply at once, with undo; parts on protected pages or against a person\'s correction wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo", the change that undoes it), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
+      'Sends changes to the wiki. They apply at once, with undo; parts on protected pages, against a person\'s correction or that take off a mark of a person wait for a person; parts written on an old revision come back with the current page, to redo. Operations cite their source entries; "collected" lists entries compiled unchanged. Returns, part by part, what applied (pages, and "undo", the change that undoes it), what waits ("held", with why) and what came back ("returned", with the page now), or the problems that stopped it.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -611,7 +702,7 @@ export const TOOLS: Tool[] = [
           description: 'Entry ids compiled with no change to the wiki.',
         },
         supersedes: str('The id of a pending proposal of yours that this one replaces.'),
-        maintenance: { type: 'boolean', description: 'This is a cleanup of the wiki (a maintenance pass).' },
+        maintenance: MAINTENANCE,
         requestKey: str('Any unique text: repeating the call with the same key returns the same receipt.'),
       },
       ['title', 'ops'],
@@ -654,7 +745,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_undo',
     title: 'Undo a change',
     description:
-      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. A page a person\'s correction points at (also one whose links undoing a merge would move back), and later changes to a protected one, only a person undoes (undo_needs_person). Undoing twice answers alreadyUndone.',
+      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. A page a person\'s correction points at (also one whose links undoing a merge would move back), what would take off a mark of a person, and later changes to a protected one, only a person undoes (undo_needs_person). Undoing twice answers alreadyUndone.',
     inputSchema: obj(
       {
         id: str('The change id (chg_…).'),
@@ -686,7 +777,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_check',
     title: 'Check wiki changes',
     description:
-      'What a change to the wiki would break, before sending it: the problems that would block it, the warnings (duplicate_title, broken_link, orphan_created, stale_page, open_conflict) on the wiki as it would be, and the pages linked to what it touches, to read for contradictions. Writes nothing.',
+      'What a change to the wiki would break, before sending it: the problems that would block it, the warnings (duplicate_title, broken_link, orphan_created, stale_page, open_conflict) on the wiki as it would be, the parts that would wait for a person if you proposed it ("held"), and the pages linked to what it touches, to read for contradictions. Writes nothing.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -714,7 +805,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_write',
     title: 'Write to the wiki',
     description:
-      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. What goes against a person\'s correction is not written: it waits for a person ("held", with why, and "proposalId"), and the rest applies. Returns the revisions made; "applied": false when all of it waits.',
+      'Applies changes to the wiki at once, when a curator gave your key the permission to write to it; otherwise use brain_propose. The same operations as a proposal, checked the same way; an edit names the revision it read. What goes against a person\'s correction, or takes off a mark of a person, is not written: it waits for a person ("held", with why, and "proposalId"), and the rest applies. Returns the revisions made; "applied": false when all of it waits.',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -727,7 +818,7 @@ export const TOOLS: Tool[] = [
           items: { type: 'string' },
           description: 'Entry ids compiled with no change to the wiki.',
         },
-        maintenance: { type: 'boolean', description: 'This is a cleanup of the wiki (a maintenance pass).' },
+        maintenance: MAINTENANCE,
         requestKey: str('Any unique text: repeating the call with the same key returns the same receipt.'),
       },
       ['title', 'ops'],

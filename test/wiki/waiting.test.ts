@@ -185,7 +185,11 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     // One sent when the brain asked first (before v0.16), one on a protected page.
     await w.db.query("UPDATE proposal_ops SET hold_reason = 'ask_first' WHERE proposal_id = $1", [id.b1])
     await w.db.query("UPDATE proposal_ops SET hold_reason = 'protected' WHERE proposal_id = $1", [id.g1])
+    // One that would take off what a person marked as fine.
+    await w.db.query("UPDATE proposal_ops SET hold_reason = 'marked' WHERE proposal_id = $1", [id.a4])
     try {
+      assert.deepEqual(await titles('?reason=marked'), ['A4'])
+      assert.deepEqual((await read('?reason=marked')).items[0]?.reasons, ['marked'])
       assert.deepEqual(await titles('?reason=ask_first'), ['B1'])
       assert.deepEqual(await titles('?reason=protected'), ['G1'])
       const q = await read('?reason=correction&brain=beta')
@@ -193,7 +197,7 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
       assert.deepEqual(
         q.brains.map((b) => [b.slug, b.count]),
         [
-          ['alfa', 4],
+          ['alfa', 3],
           ['beta', 1],
         ],
       )

@@ -1,20 +1,17 @@
-// Spec v0.6 «Búsqueda», CA12, CA13, CA15: with pg_search installed, results are ranked by BM25 — a rare word
-// counts more than a common one repeated, and a word in the title more than the same word in the body; without
-// it, search keeps its own ranking and never fails; on every database a superseded page goes after the page
-// that replaced it. Run on the three databases (RSC_BRAIN_PG_EXTENSIONS, see test/helpers/pg.ts).
+// Spec v0.6 «Búsqueda», CA12, CA13, CA15, and rsc-brain-one-ranking: on every database, whatever extensions it has, a rare
+// word counts more than a common one repeated, a word in the title more than the same word in the body, and a superseded
+// page goes after the page that replaced it.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { ensureSearchIndexes, forgetSearchFeatures, searchFeatures } from '../../src/db/extensions.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Hit = { kind: string; address?: string; title: string; why: string }
 
-describe('search ranks by BM25 when pg_search is there (v0.6)', { skip: skipPg }, () => {
+describe('the order of a search, the same on every database (v0.6)', { skip: skipPg }, () => {
   let w: World
   let eric: { id: string; key: string }
   let web: string
-  let bm25 = false
 
   const page = async (address: string, title: string, body: string, summary = '') => {
     const r = await w.callWeb(web, 'POST', '/v1/brains/rk/wiki/changes', {
@@ -58,19 +55,15 @@ describe('search ranks by BM25 when pg_search is there (v0.6)', { skip: skipPg }
     // The same word, once in the title and once in the body, in texts of the same length.
     await page('audience/first', 'Retention', 'How long people stay with a video before leaving it.')
     await page('audience/second', 'Watch', 'How long people stay with a retention video before leaving.')
-    forgetSearchFeatures(w.db)
-    bm25 = (await searchFeatures(w.db)).bm25
   })
   after(async () => w.close())
 
-  it('CA12: a rare word wins over a common one repeated', async (t) => {
-    if (!bm25) return t.skip('pg_search is not installed in this database')
+  it('CA12: a rare word wins over a common one repeated', async () => {
     const got = await find('louvain graph')
     assert.equal(got[0], 'wiki/communities', got.join(', '))
   })
 
-  it('CA12: a word in the title wins over the same word in the body', async (t) => {
-    if (!bm25) return t.skip('pg_search is not installed in this database')
+  it('CA12: a word in the title wins over the same word in the body', async () => {
     const got = await find('retention')
     assert.deepEqual(got.slice(0, 2), ['audience/first', 'audience/second'])
   })
@@ -99,16 +92,5 @@ describe('search ranks by BM25 when pg_search is there (v0.6)', { skip: skipPg }
     assert.equal(r.status < 300, true, r.text)
     const got = await find('louvain', '&include=superseded')
     assert.ok(got.indexOf('graph/colours') < got.indexOf('graph/old-colours'), got.join(', '))
-  })
-
-  it('search still answers when the BM25 index is gone since it was found', async (t) => {
-    if (!bm25) return t.skip('pg_search is not installed in this database')
-    await w.db.query('DROP INDEX pages_bm25')
-    try {
-      assert.ok((await find('louvain graph')).includes('wiki/communities'))
-    } finally {
-      await ensureSearchIndexes(w.db)
-      forgetSearchFeatures(w.db)
-    }
   })
 })

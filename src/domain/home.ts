@@ -2,6 +2,7 @@
 // the links between them, how much it was used in the last 7 days, and the latest changes in all of them. The brains are
 // those the key reaches (listBrains) and the use goes by pack rule 7, as in the overview of a brain (charts.ts): in a
 // brain they do not curate, a person gets only what their own keys did, and an agent's short key only what it did itself.
+import type { Role } from '../auth/can.ts'
 import { redact } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { zoneOf } from './charts.ts'
@@ -69,14 +70,14 @@ async function weeks(
 
 type Told = { line: HomeLatest; e: EventRow }
 
-const lineOf = (e: EventRow, times: number, curator: boolean): HomeLatest => ({
+const lineOf = (e: EventRow, times: number, role: Role): HomeLatest => ({
   brain: e.brain,
   at: e.at.toISOString(),
   kind: e.kind,
   who: e.accountName,
   client: e.client == null ? null : redact(e.client).text,
   onBehalf: e.onBehalf?.name ?? null,
-  label: labelFor({ curator }, e),
+  label: labelFor({ curator: role === 'curator', reader: role === 'reader' }, e),
   to: null,
   times: Math.min(LATEST_RUN, times),
 })
@@ -137,6 +138,7 @@ export async function homeOf(ctx: Ctx, o: { tz?: string } = {}): Promise<HomeDat
   const brains = await listBrains(ctx)
   if (brains.length === 0) return { brains: [], latest: [] }
   const ids = brains.map((b) => b.id)
+  const roles = new Map(brains.map((b) => [b.id, b.role]))
   const curated = new Set(brains.filter((b) => b.role === 'curator').map((b) => b.id))
   const [drawn, used, newest] = await Promise.all([
     portraits(ctx.db, ctx.clock, ids),
@@ -161,7 +163,7 @@ export async function homeOf(ctx: Ctx, o: { tz?: string } = {}): Promise<HomeDat
     })),
     latest: await withWays(
       ctx,
-      newest.map(({ e, times }) => ({ e, line: lineOf(e, times, curates(e.brainId)) })),
+      newest.map(({ e, times }) => ({ e, line: lineOf(e, times, roles.get(e.brainId) ?? 'reader') })),
       curates,
     ),
   }

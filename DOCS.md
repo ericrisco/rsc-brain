@@ -379,13 +379,16 @@ mean**, in the menu of your account, says what each word is, in one screen.
   agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
-- **To review** holds the proposals, which are what waits for a person: changes to a protected page, or against a person's
-  correction. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
+- **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
+  correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
   curate, **To review in all**, at the foot of the side bar (`g q`), has it in one list, what has waited longest first, to
   filter by brain and by why it waits. Each one you decide leads to the next (`n`), and you can leave one for later.
-- **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
-  curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
+- **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
+  pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
+  contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to
+  fix it** copies the instruction for your agent. What is no problem (a law that is long because it is long) a
+  curator marks **Fine as it is**, with the reason; it stops counting and agents are not asked about it again.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
@@ -478,31 +481,24 @@ What is pinned goes in even when it is not about the task, up to a quarter of th
 characters only the start is used, and the answer says so (`taskCut`). Each of the `items` says why it is there (`why`)
 and, unless it goes in by rule (`priority`), its `score` and `factors`. The text ends with what did not fit.
 
-## Better ranking with optional extensions
+## Faster search by meaning with pgvector
 
-Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
-results; rsc-brain uses them when they are installed in its database, and without them orders by itself as
-"Searching, and listing" says:
+Search works on any PostgreSQL 17 or newer with `unaccent`, and orders its results the same way on all of them, as
+"Searching, and listing" says. One optional extension is used when it is installed in the database of rsc-brain:
+**`pgvector`**. With search by meaning on, closeness is worked out by its operator, which is faster with many texts.
 
-- **`pg_search`**: results are ranked by BM25, by an index made for it, and a word in the title counts twice as much
-  as the same word in the text. What is found does not change: words match in their Catalan, Spanish and English
-  forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
-  Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
-  form of a word goes after those it scores.
-- **`pgvector`**: with search by meaning on, closeness is worked out by its operator.
-
-rsc-brain never installs them (its database role is no superuser). An administrator creates them in the
-database of rsc-brain, as a superuser:
+rsc-brain never installs it (its database role is no superuser). An administrator creates it in the database of
+rsc-brain, as a superuser:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pg_search;
 ```
 
-On its next start rsc-brain makes the index it needs, as its own role (no other grant is needed), and says in its
-log what search uses (`"event":"search","code":"bm25"`). If the index cannot be made, the log says
-`"event":"search_index_failed"` with the database's error code, rsc-brain starts anyway, and search keeps its own
-ranking.
+It is used from the next start, and the log says so: `"event":"search","code":"pgvector"`, or `no_pgvector` without it.
+
+Up to v0.17.0 rsc-brain also ordered results with `pg_search` when it was there. It no longer does. The update removes the
+two indexes rsc-brain made for it and leaves the extension: if nothing else uses it, an administrator can drop it
+(`DROP EXTENSION pg_search;`).
 
 ## People, keys and mail
 
@@ -549,8 +545,9 @@ ranking.
 ## Changes, undo and protected pages
 
 What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
-Two things wait for a person: a change to a protected page and a change against a person's correction (and the parts that
-need one that waits). A key with the wiki write permission writes to protected pages; against a correction, it waits too.
+Three things wait for a person: a change to a protected page, a change against a person's correction, and one that would
+take off what a person marked as fine (and the parts that need one that waits). A key with the wiki write
+permission writes to protected pages; the other two wait too.
 A correction goes with its page when it moves. If the page is taken away, a new page at that address, or one moved to it,
 waits as well.
 Each proposal answers with a receipt: `applied` (something applied, with `undo`, the change that undoes it), `held`
@@ -566,7 +563,7 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
   in the history. A key does not undo a page that a person's correction points at, nor a merge that moved the links of such
-  a page, whose links would move back, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
+  a page, whose links would move back, nor what would take off a mark of a person, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
   changes): a curator does it in the web. The log offers it no such undo (`undoable`). A comment becomes a correction for whoever made the change.
 - **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
   run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
@@ -658,8 +655,8 @@ Nothing ranks by these counts yet; they are gathered for the next releases.
 
 ## Writing to the wiki directly
 
-Without the permission, an agent proposes and its changes apply at once, but those on a protected page or against a
-person's correction wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
+Without the permission, an agent proposes and its changes apply at once, but those on a protected page, against a
+person's correction, or that would take off a mark of a person, wait. A curator can let one key write to the wiki of their brain directly: in the profile, on a token ("Can write to the wiki of …"),
 when making it or later. The permission is per key and per brain, only a curator of that brain gives it (in
 the web, never with a key), and any curator takes it back; it counts from the next request.
 
@@ -668,12 +665,61 @@ the web, never with a key), and any curator takes it back; it counts from the ne
   They apply at once, on protected pages too, each page with a new revision and the change with a line in the log that
   says which key wrote it. It is undone like any other change. Repeating a write with the same `requestKey` writes nothing
   twice.
-- What goes against a person's correction is not written: it waits for a person, with what needs it, and the rest applies.
+- What goes against a person's correction, or would take off what a person marked as fine, is not written: it waits for a person, with what needs it, and the rest applies.
   The answer says it: `held` (each operation that waits, the page and why), `proposalId` (the proposal that keeps them,
   which counts in «To review») and `message`. When all of it waits, `applied` is `false`. Do not send it again: a curator
   decides it in the web, or a key with the permission (`brain_decide`).
 - A key without it gets `403 wiki_write_not_allowed`, which says how to propose instead.
 - A short key of a service writes with the permission of the main key that made it.
+
+### Letting an agent care for the wiki
+
+Ask your agent to «care for the wiki», and it cares for the whole of it. The server fixes nothing on its own.
+
+Nobody has to ask for a little of it. When something is safe to fix and nobody has cleaned the wiki for 24 hours, the answer to
+an agent that saves something in its journal says so, in `care` (`mem_save` and `mem_update`). The agent finishes what you
+asked, does a few things in a change of their own (`brain_health` with `"small": true`, three problems at most), and ends with
+your whole answer and the care in one line. An agent that only looks something up for you is never asked, not even when it
+corrects an outdated page on the way or closes its session, so you never wait for it. They are always of the safe kinds:
+broken links, lone pages, pages behind the journal and sources that are gone. Merging pages, splitting them and settling
+contradictions is never offered: they show in **Health**, and an agent does them when you ask it to care for the wiki. It is
+looked at once in 24 hours for the keys that may mark what is fine and once for the others, so something new may be offered up
+to a day late; and an agent that reads the health is caring already, so it is not asked that day.
+
+- `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
+  with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
+  `offset` go on in one. Items with `waits: true` (a page a
+  person protected or corrected, a repair a person undid, or a change that waits) are for a person.
+- What a person undoes is not asked for again: the problems that come back with the undo wait for a person, with who undid it,
+  when and their comment (`undone`), until a person changes one of their pages or marks them. The undo of a key does not count. Only what the undo has a part in
+  waits: problems of its pages, or of one linked with them. A page behind the journal waits too, with the date of the text that
+  went back. A faithful copy keeps it.
+- A page is behind when the journal says something new about it: an entry with its address as topic, or that names it. An
+  address of one word counts only when written as a page (`[[team]]`, `page:team`, a link, or in code quotes), and the summary
+  of a session never does.
+- A page made out of another cites it by its `url`, which `brain_page` gives, when it has no sources to share.
+- Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
+  in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
+- The report says when it was made, in `checkedAt`. It goes back with a mark and with `brain_health_done`: they cover what was
+  there then. If what the mark is about changed since (how long the page is, a title, what a contradiction says, the link or
+  the source, or what the journal says), or a key marks what its report did not have, nothing is marked (`409 health_changed`,
+  with what there is now).
+- `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
+  `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
+  or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what
+  was marked. That of a stale page ends when the journal says more: a person's, only when a person writes it. A key's mark
+  never replaces a person's; it is kept beside it. A key gets `403 waits_for_person` for a
+  page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
+  does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
+  protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. Two pages a person said are different are not merged by a key even if a title changed since. The last marks
+  that went show in **Health**, with who and why; the last 500 of people and 100 of
+  agents are kept. A faithful copy brings its marks with who made them, person or agent, as it brings its other authors:
+  import only copies you trust.
+- `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. It covers what the
+  report of its `checkedAt` had for an agent to do; anything else is new, and is offered within a day. The last 20 reports of
+  a brain are remembered (`409 report_unknown` for another: read the health again). What
+  was left is offered again in 7 days, if it is safe to fix. After a small report only what it had is left, beside what was
+  left before: the next day brings others.
 
 ### Keeping a copy of the wiki
 
@@ -713,7 +759,7 @@ who sent it and when. It is for a curator, in the web or with a read + write key
 gets a `403`, and administering the installation gives nothing here. A brain you do not curate answers `404`, like one
 that does not exist.
 
-- `brain=` and `reason=` (`protected`, `correction` or `ask_first`) filter it, and `brains` and `reasons` say how many each
+- `brain=` and `reason=` (`protected`, `correction`, `marked` or `ask_first`) filter it, and `brains` and `reasons` say how many each
   one would leave. It goes by pages (`limit`, `cursor`).
 - `after=<proposal id>` gives what follows a proposal, and then what is before it: to go on after deciding one.
 - `GET /v1/proposals/events` is a stream that says `{ "total", "mark" }` on opening and when what waits changes, within a
@@ -732,10 +778,12 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 
 ### The daily cleanup
 
-A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
-last 24 hours, none waits for approval and its health has problems, an agent that starts work in the brain
-(`mem_context`) is asked to clean it, with the health report. The Health screen says when the last cleanup
-was.
+A cleanup is a proposal or a direct write marked `"maintenance": true`: what the health asked for, not a correction an agent
+makes on its own while it works, which goes without the mark. When nobody cleaned a wiki in the
+last 24 hours and its health has problems that are safe to fix, an agent that saves something in the journal
+is asked for a few of them, after its task (see «Letting an agent care for the wiki»). When all that is left is for a person,
+or for whoever asks for the cleaning, nobody is
+asked. The Health screen says when the last cleanup was.
 
 ## Connecting agents with the standard sign-in
 
@@ -764,20 +812,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 31 tools. A key sees only the ones it may use:
+- 33 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
-  - **10 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+  - **11 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
-    `mem_session_end`, `brain_propose`, `brain_withdraw`.
+    `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`.
   - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
-  - `brain_write`, `brain_undo`, `brain_review` and `brain_decide` only for a key a curator let write to
-    the wiki.
+  - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
+    curator let write to the wiki.
 
-  So a read key sees 15 (16 for a curator), a read + write key 25 (26 for a curator, 27 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 26 (27 for a curator, 28 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  31 only with the wiki write permission.
+  33 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by

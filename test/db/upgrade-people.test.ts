@@ -1,4 +1,4 @@
-// From v0.15.1, with data, to this version: migrations 0049 and 0052 one after the other (0049 drops a column of the pages
+// From v0.15.1, with data, to this version: migrations 0049 to 0052 one after the other (0049 drops a column of the pages
 // and leaves its notices; 0052 reads the invitations, the accounts and the audit). And what 0049 tells the curators of a
 // brain that asked first is on their home, in English and in Spanish: until the people manager no screen showed it.
 import assert from 'node:assert/strict'
@@ -11,7 +11,7 @@ import { skipPg } from '../helpers/pg.ts'
 import { AT, fill014, migrateTo014 } from '../helpers/v014.ts'
 import { type World, world } from '../helpers/world.ts'
 
-describe('the update from v0.15.1 to v0.17', { skip: skipPg }, () => {
+describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
   let w: World
   let applied: string[]
   before(async () => {
@@ -47,8 +47,13 @@ describe('the update from v0.15.1 to v0.17', { skip: skipPg }, () => {
     await w?.close()
   })
 
-  it('both are applied, in their order, and the data is there', async () => {
-    assert.deepEqual(applied, ['0049_trust_valid_keys', '0052_invitation_givers'])
+  it('all are applied, in their order, and the data is there', async () => {
+    assert.deepEqual(applied, [
+      '0049_trust_valid_keys',
+      '0050_one_ranking',
+      '0051_health_ok',
+      '0052_invitation_givers',
+    ])
     const n = await w.db.one(
       'SELECT (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM invitations) AS invitations',
     )

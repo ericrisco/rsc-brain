@@ -2,7 +2,7 @@
 // that of a proposal opened from it. The proposal keeps the filter in its own address, so what comes next, going back and
 // a reload all go on with the same list.
 export const QUEUE = '/review'
-export const REASONS = ['protected', 'correction', 'ask_first'] as const
+export const REASONS = ['protected', 'correction', 'marked', 'ask_first'] as const
 export type Reason = (typeof REASONS)[number]
 export type QueueFilter = { brain: string; reason: string }
 export const EVERYTHING: QueueFilter = { brain: '', reason: '' }

@@ -16,8 +16,12 @@ import { type InboxItem, inboxItemOf, PROPOSAL_KEY_NAME } from './proposals.ts'
 export const WAITS = "('pending', 'partially_applied')"
 
 // Why a proposal waits, as it is listed and filtered. A part that only needs another one that waits has no reason of its own.
-export const QUEUE_REASONS = ['protected', 'correction', 'ask_first'] as const
+export const QUEUE_REASONS = ['protected', 'correction', 'marked', 'ask_first'] as const
 export type QueueReason = (typeof QUEUE_REASONS)[number]
+// A new reason to wait has to be listed here too: this does not compile without it.
+type Unlisted = Exclude<HoldReason, QueueReason | 'depends'>
+const everyReason: [Unlisted] extends [never] ? true : never = true
+void everyReason
 
 // A part sent before the reasons were kept waited because everything did.
 const REASON = "coalesce(o.hold_reason, 'ask_first')"

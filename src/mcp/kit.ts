@@ -86,7 +86,7 @@ const INSTRUCTIONS_TEXT = (brain: string | null) =>
   [
     '## rsc-brain',
     '',
-    `- At the start of a task, call brain_resolve with the output of \`git remote get-url origin\`${brain ? ` (or use the brain "${brain}")` : ''}, then mem_context.`,
+    `- At the start of every session, even for one question, call brain_resolve with the output of \`git remote get-url origin\`${brain ? ` (or use the brain "${brain}")` : ''}, then mem_context.`,
     '- Search with mem_search before you decide. Save decisions, discoveries and corrections with mem_save as you work.',
     '- Before you finish, close your brain session with mem_session_summary: goal, done, discovered, decided, pending, and the lists (the lessons you take, what you used, what misled you; empty lists are fine).',
   ].join('\n')

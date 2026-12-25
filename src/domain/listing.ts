@@ -249,9 +249,13 @@ export async function listEntries(
       )
     params.push(f.about)
     const at = `$${params.length}`
-    where.push(`(topic = ${at} OR content ~ ('(^|[^a-z0-9/-])' || ${at} || '($|[^a-z0-9/-])'))`)
+    where.push(`(topic = ${at} OR brain_names_page(content, ${at}))`)
   }
-  if (f.since !== undefined) add('created_at > ?', f.since)
+  if (f.since !== undefined) {
+    add('created_at > ?', f.since)
+    // What is new about a page, as its health counts it.
+    if (f.about !== undefined) where.push("type <> 'summary'")
+  }
   const total = await ctx.db.one<{ n: number }>(
     `SELECT count(*)::int AS n FROM entries WHERE ${where.join(' AND ')}`,
     params,

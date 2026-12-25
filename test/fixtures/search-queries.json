@@ -1,5 +1,5 @@
 {
-  "about": "Spec v0.6: a fixed set of searches over a small wiki shaped like a real brain's, with the first results each must give when search ranks by BM25. Words that are everywhere (brain, wiki, graph, page) and words that are rare (louvain, rrf, bm25, totp) on purpose.",
+  "about": "Spec v0.6: a fixed set of searches over a small wiki shaped like a real brain's, with the first results each must give. Words that are everywhere (brain, wiki, graph, page) and words that are rare (louvain, rrf, bm25, totp) on purpose.",
   "pages": [
     {
       "address": "brain/overview",

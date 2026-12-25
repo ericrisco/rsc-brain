@@ -59,12 +59,15 @@ export async function oneLimit(db: Db): Promise<{ wait: Wait; turn: (brainId: st
 export async function inTurn<T extends { brain: Brain }>(
   ctx: Ctx,
   may: (lock: boolean) => Promise<T>,
+  // `notes`: what they send holds words of theirs, which may quote an entry too.
+  o: { notes?: boolean } = {},
 ): Promise<T & { purged: boolean }> {
   const { brain } = await may(false)
-  const before = await wikiPurges(ctx.db, brain.id)
+  const purges = () => (o.notes ? allPurges(ctx.db, brain.id) : wikiPurges(ctx.db, brain.id))
+  const before = await purges()
   await wikiTurn(ctx.db, brain.id)
   const at = await may(true)
-  return { ...at, purged: (await wikiPurges(ctx.db, brain.id)) !== before }
+  return { ...at, purged: (await purges()) !== before }
 }
 
 // The same for whoever shares the turn. `notes`: what they send holds words of theirs, which may quote what was purged
@@ -75,21 +78,23 @@ export async function sharedTurn<T extends { brain: Brain }>(
   o: { notes: boolean },
 ): Promise<T & { purged: boolean }> {
   const { brain } = await may(false)
-  const purges = async () =>
-    o.notes
-      ? (
-          await ctx.db.one<{ n: string }>(
-            `SELECT wiki_purges + (SELECT count(*) FROM entries WHERE brain_id = $1 AND state = 'purged') AS n
-               FROM brains WHERE id = $1`,
-            [brain.id],
-          )
-        )?.n
-      : null
+  const purges = async () => (o.notes ? allPurges(ctx.db, brain.id) : null)
   const before = await purges()
   await ctx.db.query("SELECT set_config('lock_timeout', $1, true)", [String(TURN.waitMs)])
   await ctx.db.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))', [`wiki:${brain.id}`])
   const at = await may(true)
   return { ...at, purged: (await purges()) !== before }
+}
+
+// The same with the entries purged from its journal.
+async function allPurges(db: Db, brainId: string): Promise<string | undefined> {
+  return (
+    await db.one<{ n: string }>(
+      `SELECT wiki_purges + (SELECT count(*) FROM entries WHERE brain_id = $1 AND state = 'purged') AS n
+         FROM brains WHERE id = $1`,
+      [brainId],
+    )
+  )?.n
 }
 
 // How many times text was purged from a brain's wiki, a page or a proposal: whoever wrote something before one of them

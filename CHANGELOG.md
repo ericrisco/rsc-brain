@@ -9,8 +9,8 @@ forward.
 Everything that waits for your decision is in one list, and more contrast is there on dark too.
 
 - **«To review in all» has what waits in every brain you curate**, what has waited longest first, with its brain, why it waits,
-  who sent it and when. Filter it by brain, or by reason: a protected page, a person's correction, or sent when the brain
-  asked first. When something waits in more than one brain, the counter at the foot of the side bar and the greeting of Home
+  who sent it and when. Filter it by brain, or by reason: a protected page, a person's correction, what a person
+  marked as fine, or sent when the brain asked first. When something waits in more than one brain, the counter at the foot of the side bar and the greeting of Home
   lead there; with one, to its own list, as before. `g q` goes there.
 - **After deciding one you go on to the next**, with its button or with `n`, without going back to the list. You can leave one
   for later. If somebody else decided it first, it says who, and goes on. When nothing is left, it says when the last one was
@@ -23,6 +23,79 @@ Everything that waits for your decision is in one list, and more contrast is the
   system that asks for dark and for more contrast sees it on dark now; before, it was always on white.
 - API: `GET /v1/proposals` lists what waits in the brains you curate, and `GET /v1/proposals/events` says when it changes. They
   answer a curator, in the web or with a read + write key; administering the installation gives nothing there.
+
+## v0.20.1
+
+- 🐛 fix: limit Stop reminders to sessions opened in this conversation (#103)
+
+## v0.20.0
+
+Your wiki stays healthy, and an agent can do the work. Ask one to «care for the wiki».
+
+- **Health is a new page.** At the top, how many things need a look, who can fix them (an agent alone, an agent that reads the
+  pages first, or you), and when the wiki was last cleaned, by whom. Below, one kind of problem at a time, the most
+  important first, ten at a time. Two titles almost the same are shown one over the other, with what differs marked.
+- **An agent knows what to do about each problem.** The health it reads says how to fix each kind, with which tool, and what
+  is safe without asking. Every fix is one change in the log of the wiki, with undo.
+- **A little care every day, without making you wait.** When nobody cleaned a wiki for a day, the next agent that saves something
+  in its journal finishes your task and then fixes three things at most, all of them safe, in a change of their own that you can
+  undo alone. An agent that only looks something up for you is not asked, not even when it corrects an outdated page on the way
+  or closes its session. It merges or splits pages and settles contradictions only when you ask for the cleaning.
+- **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
+  agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
+  quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and
+  the last marks that went, show in Health.
+- **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
+  take off what a person marked. A change of an agent that would take off your mark (it merges two
+  pages you said are different, or goes back to a longer page) waits in «To review», and the rest of it goes in.
+- **What you undo is not proposed again.** If you undo a repair of an agent, what it repaired waits for you in Health, with what
+  you said, until you change those pages or mark it as fine.
+- **A page is no longer behind because of an ordinary word.** The page `legal` is not called stale because somebody wrote «legal»:
+  only `[[legal]]`, `page:legal`, a link or code quotes name it. Nor because an agent named it in the summary of its session.
+- **A forgotten proposal no longer stops the care of a wiki.** What it is about is left out, and the rest is still offered.
+- **What an agent could not settle, it leaves to you**, with a note at the top of Health.
+- The health of a wiki of 78 000 pages is ready in about a second.
+- **A request that is refused before it is read whole gets its answer.** With a big file (a logo, an import) the
+  connection could be cut first, and the reason was lost. The server reads up to 8 MB more to let it arrive, for up to 50
+  connections at once.
+- **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that saves
+  something in the journal of each brain with problems may be asked for a little care.
+- API and MCP:
+  - `brain_health` and `GET /v1/brains/{slug}/wiki/health` answer more, and take nothing away: `counts` and `left` for each
+    kind, `todo` (what to do, in order), `waiting`, `marked`, `ended`, `longChars` and, in `maintenance`, `last` and `looked`.
+    `limit`, `kind` and `offset` go through a list in parts.
+  - `brain_health` with `"small": true` (`?small=1`) gives the few problems of that daily care. It is offered in `care`, in the
+    answers of `mem_save` and `mem_update`. If the offer fails, what was saved is answered as saved, and the log says
+    `afterwards_failed`. `mem_context` and `GET …/context` do not send `cleanup` any more.
+  - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
+    `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
+  - The health says when it was looked at, `checkedAt`. It goes back with a mark of a stale page and with
+    `brain_health_done`: what changed after it is not marked unread (`409 health_changed`), and what came after is
+    offered, not left for a person (`newer`).
+  - `"maintenance": true` in `brain_propose` and `brain_write` is only for what the health asked for, and the tools say so. A
+    correction an agent makes on its own goes without it, so it does not count as the cleanup of the day.
+  - `brain_not_found` tells an agent to use the address that `brain_list` gives. Over HTTP it says what it said.
+  - `undoable`, in the log, is false for a key when the undo would take off what a person marked, and the undo answers
+    `403 undo_needs_person`.
+  - A page says its `url`, which a page made out of it may cite.
+  - `held` may give a new reason, `marked`: the part would take off what a person marked as fine.
+
+## v0.19.0
+
+Every database orders its results the same way, with or without the `pg_search` extension.
+
+- **`pg_search` is no longer used.** Where it was installed, results were ranked by BM25, and DOCS said that was better. It no
+  longer was. Of 40 fixed searches of each kind, BM25 put the answer among the first five in 14 about long texts, 35 with
+  rare words, 37 with numbers and 32 questions; the ranking of rsc-brain itself finds at least 27, 37, 39 and 34. It also
+  took 10 seconds or more with some very long texts.
+- **Catalan is marked in what a result shows, on every server.** Where the database parts words at the «·», as in the
+  installation rsc-brain makes, «col·laboració» was found and not marked. And of a phrase in quotes only some words were:
+  «contractació pública» marked «pública» alone.
+- **When you update**, the two indexes rsc-brain made for it (`pages_bm25` and `entries_bm25`) are removed, so saving a page
+  costs less. The extension stays, because it is yours: if nothing else uses it, drop it with `DROP EXTENSION pg_search;`.
+  Without `pg_search`, results do not change.
+- `pgvector` is used as before, for search by meaning. In the log, `"event":"search"` now says `pgvector` or `no_pgvector`,
+  and `search_index_failed` is gone.
 
 ## v0.18.0
 
