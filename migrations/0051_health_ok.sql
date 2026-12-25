@@ -90,10 +90,19 @@ CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
   FOR EACH ROW WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.body IS DISTINCT FROM NEW.body)
   EXECUTE FUNCTION public.brain_health_ok_on_page();
 
+-- Whether a text of the journal names a page. An address of one word may be an ordinary one («equipo», «legal»), so it counts
+-- only when it is written as a page: [[equipo]], page:equipo, `equipo`, or a link to it. health.ts does the same, over many.
+CREATE FUNCTION public.brain_names_page(content text, address text) RETURNS boolean
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN address ~ '[/-]' THEN content ~ ('(^|[^a-z0-9/-])' || address || '($|[^a-z0-9/-])')
+              ELSE content ~ ('\[\[ *' || address || ' *(\||\]\])|`' || address || '`|(^|[^a-z0-9/-])page:' || address ||
+                              '($|[^a-z0-9/-])|/pages/' || address || '($|[^a-z0-9/-])|\]\([.]?/?' || address || '([.]md)?[)#]') END;
+$$;
+
 -- What a mark was when it went, so nobody undoes what somebody decided without leaving word: who marked it and why, and
 -- who took it off. `why`: 'unmarked' by somebody; 'changed', the page, while it stays so; 'again', it was marked
--- anew, as it no longer held or a person made an agent's theirs; 'link', the contradiction it was about is no longer linked; or 'merged', one of its pages went into another, which
--- takes the mark if the contradiction goes with it.
+-- anew, as it no longer held or a person made an agent's theirs; 'link', the contradiction it was about is no longer
+-- linked; or 'merged', one of its pages went into another, which takes the mark if the contradiction goes with it.
 CREATE TABLE wiki_health_ended (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   brain_id   text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,

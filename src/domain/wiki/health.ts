@@ -185,9 +185,20 @@ export const ORPHAN = `NOT EXISTS (SELECT 1 FROM page_links l WHERE l.from_page 
 // in "h/older".
 // Written when its text last changed: an entry with a topic is revised, not saved again.
 const WRITTEN_AT = `coalesce((SELECT r.created_at FROM entry_revisions r WHERE r.entry_id = e.id AND r.revision = e.revision), e.created_at)`
-export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.updated_at > p.updated_at
-        AND ${WRITTEN_AT} > p.updated_at
-        AND (e.topic = p.address OR e.content ~ ('(^|[^a-z0-9/-])' || p.address || '($|[^a-z0-9/-])'))`
+// The summary of a session says what was done, often to those very pages: it is no news about them.
+export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.type <> 'summary'
+        AND e.updated_at > p.updated_at AND ${WRITTEN_AT} > p.updated_at
+        AND (e.topic = p.address OR brain_names_page(e.content, p.address))`
+
+// The addresses a text names, as brain_names_page tells one (migration 0051): one of a single word, only written as a page.
+const NAMED =
+  /\[\[ *([a-z0-9]+) *(?:\||\]\])|`([a-z0-9]+)`|(?:^|[^a-z0-9/-])page:([a-z0-9]+)(?![a-z0-9/-])|\/pages\/([a-z0-9]+)(?![a-z0-9/-])|\]\([.]?\/?([a-z0-9]+)(?:[.]md)?[)#]/g
+function namedIn(content: string): string[] {
+  return [
+    ...content.split(/[^a-z0-9/-]+/).filter((x) => /[/-]/.test(x)),
+    ...[...content.matchAll(NAMED)].map((m) => m.slice(1).find((x) => x !== undefined) as string),
+  ]
+}
 
 // The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
 // too).
@@ -231,14 +242,14 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
                                 CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
                                                               WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
                   FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
-        WHERE e.brain_id = $1 AND e.state = 'active' AND e.id > $3
+        WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.id > $3
           AND e.updated_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
         ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
       [brainId, cutoff, after],
     )
     const named = new Map<string, Row[]>()
     for (const e of entries)
-      for (const word of new Set([e.topic, ...String(e.content).split(/[^a-z0-9/-]+/)] as string[])) {
+      for (const word of new Set([e.topic as string, ...namedIn(String(e.content))])) {
         const list = named.get(word)
         if (list) list.push(e)
         else if (word) named.set(word, [e])

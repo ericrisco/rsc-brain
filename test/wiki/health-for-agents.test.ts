@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Db } from '../../src/db/db.ts'
+import { type Counts, HEALTH_KINDS, todoOf } from '../../src/domain/wiki/health-todo.ts'
 import { MODERN } from '../../src/mcp/server.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -1087,13 +1088,9 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         )
         const stale = async () => (await health('guard')).stale.find((p) => p.address === x.page)
         assert.equal(await stale(), undefined, 'written before the page')
-        // The same entry says something new: the page is behind, and a change to it is warned of that.
+        // The same entry says something new: the page is behind.
         await topic('key', 'Something new.')
         assert.equal((await stale())?.newEntries, 1)
-        const checked = await send('brain_check', [
-          { op: 'link', address: x.page, kind: 'related', to: 'hub/first', reason: 'x' },
-        ])
-        assert.match(checked.text, /stale_page/)
         await mark(writer, about(x), 'I read it.')
         await topic('key', 'And something more.')
         assert.equal(await says(x), null)
@@ -1943,6 +1940,110 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(await suggested(), false)
       await protect(false)
       assert.equal(await suggested(), true, 'it is not a person’s any more')
+    })
+
+    it('an ordinary word is no news about the page whose address is that word: only what names it is', async () => {
+      const slug = 'words'
+      await brain(slug)
+      const one = ['equipo', 'legal', 'citas', 'turnos', 'sala', 'tutor']
+      for (const x of [...one, 'plan-caidas', 'infra/red']) await make(slug, x, `Page ${x}`, hung())
+      await w.db.query(
+        "UPDATE pages p SET updated_at = p.updated_at - interval '100 days' FROM brains b WHERE b.id = p.brain_id AND b.slug = $1 AND p.address NOT LIKE 'hub%'",
+        [slug],
+      )
+      await save(
+        slug,
+        'Said',
+        'Lo dijo el equipo de recepción; firma el tutor legal en la sala. Las citas y los turnos, igual.',
+      )
+      const stale = async () => (await health(slug)).stale.map((x) => x.address)
+      assert.deepEqual(await stale(), [])
+      const named = [
+        ['equipo', 'Ver page:equipo.'],
+        ['legal', 'Ver [[legal]].'],
+        ['citas', 'Ver [[citas|las citas]].'],
+        ['turnos', 'Ver [los turnos](/b/words/pages/turnos).'],
+        ['sala', 'Ver `sala`.'],
+        // With more than a word an address is no ordinary word: bare, it is enough.
+        ['plan-caidas', 'Ver plan-caidas.'],
+        ['infra/red', 'Ver infra/red.'],
+      ] as const
+      const seen: string[] = []
+      for (const [address, words] of named) {
+        await save(slug, `About ${address}`, words)
+        seen.push(address)
+        assert.deepEqual(await stale(), [...seen].sort(), words)
+        // The journal, opened from there, shows the same.
+        const list = await w.call(
+          writer,
+          'GET',
+          `/v1/brains/${slug}/entries?about=${encodeURIComponent(address)}`,
+        )
+        assert.deepEqual(
+          (list.body.items as Json[]).map((e) => e.title),
+          [`About ${address}`],
+          address,
+        )
+      }
+      // And the topic of an entry names it, as always.
+      await save(slug, 'By its topic', 'It is so.', 'tutor')
+      assert.ok((await stale()).includes('tutor'))
+    })
+
+    it('what an agent says it did, in the summary of its session, is no news about the pages it names', async () => {
+      const slug = 'closing'
+      await brain(slug)
+      await make(slug, 'infra/net', 'Net', hung())
+      await w.db.query(
+        "UPDATE pages SET updated_at = updated_at - interval '100 days' WHERE address = 'infra/net'",
+      )
+      const s = await mcp(writer, 'mem_session_start', { brain: slug, purpose: 'Care' })
+      const session = (s.body.session as Json).id
+      const closed = await mcp(writer, 'mem_session_summary', {
+        session,
+        content: 'Mended infra/net, [[infra/net]].',
+      })
+      assert.ok(closed.ok, closed.text)
+      assert.equal((await health(slug)).counts.stale, 0)
+      const about = `/v1/brains/${slug}/entries?about=infra%2Fnet`
+      const since = `&since=${encodeURIComponent(new Date(w.clock().getTime() - DAY).toISOString())}`
+      // Neither in the list Health opens; it is still found by who looks for all that names it.
+      assert.equal(((await w.call(writer, 'GET', about + since)).body.items as Json[]).length, 0)
+      assert.equal(((await w.call(writer, 'GET', about)).body.items as Json[]).length, 1)
+      await save(slug, 'News', 'infra/net is faster.')
+      assert.equal((await health(slug)).counts.stale, 1)
+    })
+
+    it('the answer to the change that brings a stale page up to date does not call it stale', async () => {
+      const slug = 'fresh'
+      await brain(slug)
+      await make(slug, 'infra/net', 'Net', hung())
+      await w.db.query(
+        "UPDATE pages p SET updated_at = p.updated_at - interval '100 days' FROM brains b WHERE b.id = p.brain_id AND b.slug = 'fresh'",
+      )
+      await save(slug, 'News', 'infra/net is faster.')
+      assert.equal((await health(slug)).counts.stale, 1)
+      const ops = [{ op: 'edit', address: 'infra/net', baseRevision: 1, body: 'It is faster.', reason: 'x' }]
+      const codes = (r: { body: Json }) => (r.body.coherence as Json[]).map((c) => c.code)
+      const checked = await mcp(writer, 'brain_check', { brain: slug, title: 'x', ops })
+      assert.deepEqual(codes(checked), [], checked.text)
+      const r = await mcp(writer, 'brain_propose', { brain: slug, title: 'x', ops })
+      assert.equal(r.body.status, 'applied', r.text)
+      assert.deepEqual(codes(r), [], r.text)
+      // One a curator marked stale still is, whatever was written in it.
+      await change(slug, { op: 'status', address: 'infra/net', status: 'stale' })
+      const again = await mcp(writer, 'brain_check', {
+        brain: slug,
+        title: 'x',
+        ops: [{ op: 'edit', address: 'infra/net', baseRevision: 3, body: 'It is.', reason: 'x' }],
+      })
+      assert.deepEqual(codes(again), ['stale_page'], again.text)
+    })
+
+    it('what to do says that an edit needs the revision read', () => {
+      const todo = todoOf(Object.fromEntries(HEALTH_KINDS.map((k) => [k, 1])) as Counts, true)
+      assert.equal(todo.length, HEALTH_KINDS.length)
+      for (const t of todo) assert.equal(/"baseRevision"/.test(t.how), t.ops.includes('edit'), t.kind)
     })
 
     it('S6: the look of the day is not spent while nothing is due', async () => {

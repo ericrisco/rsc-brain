@@ -566,7 +566,7 @@ describe('wiki by hand, health and purge', { skip: skipPg }, () => {
       stale: { address: string }[]
     }
     assert.ok(!h.stale.some((x) => x.address === 'sales'))
-    await save({ type: 'note', title: 'n2', content: 'About sales, today.' })
+    await save({ type: 'note', title: 'n2', content: 'About page:sales, today.' })
     const h2 = (await w.call(ana.key, 'GET', '/v1/brains/yt/wiki/health')).body as {
       stale: { address: string }[]
     }
