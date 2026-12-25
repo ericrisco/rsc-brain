@@ -50,7 +50,7 @@ const LINES: Record<HealthKind, Line> = {
     safe: true,
     ops: ['link'],
     what: 'No page links to it and it links to none.',
-    how: 'Find the page it belongs with (mem_search, brain_map) and link them: "part-of", "related" or whatever kind is true.',
+    how: 'Read the page first (brain_page). If it says that it stands alone, it is fine: do not link it. Otherwise find the page it belongs with (mem_search, brain_map) and link them: "part-of", "related" or whatever kind is true.',
     fine: 'If it is meant to stand alone',
   },
   stale: {

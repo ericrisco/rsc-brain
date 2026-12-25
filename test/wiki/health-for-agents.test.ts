@@ -2753,6 +2753,15 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     })
   })
 
+  it('a page that stands alone is read before it is linked: it may say that it is loose on purpose', () => {
+    const [line] = todoOf({ ...none, orphans: 1 }, true)
+    assert.match(
+      line?.how ?? '',
+      /^Read the page first \(brain_page\)\. If it says that it stands alone, it is fine: do not link it\. Otherwise/,
+    )
+    assert.match(line?.how ?? '', /mark it with brain_health_ok/)
+  })
+
   describe('the line that says that a wiki needs care', () => {
     const search = async (key: string, q = 'parking', more: Json = {}) =>
       (await mcp(key, 'mem_search', { q, brains: ['cared'], ...more })).body
