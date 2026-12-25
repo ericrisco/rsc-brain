@@ -4,7 +4,7 @@
 // and goes on; the counter and the list say the same while things come and go; and every state of the screen.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
 
 const LIST = 'Waiting for you, the oldest first'
 const TITLES = [
@@ -302,6 +302,7 @@ for (const [device, size, mode] of [
   ['a desktop', { width: 1440, height: 900 }, 'dark'],
   ['a phone', { width: 390, height: 844 }, 'dark'],
   ['a phone', { width: 390, height: 844 }, 'contrast'],
+  ['a phone', { width: 390, height: 844 }, 'contrast-dark'],
 ] as const)
   test(`on ${device}, ${mode}, in Spanish: axe finds nothing and nothing goes over the side`, async ({
     page,
@@ -310,7 +311,7 @@ for (const [device, size, mode] of [
   }) => {
     await page.setViewportSize(size)
     await page.addInitScript(() => localStorage.setItem('rscb.locale', 'es'))
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
     const audit = async () => {
       await noSideScroll(page)

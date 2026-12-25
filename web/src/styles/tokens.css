@@ -142,3 +142,112 @@
   --graph-space: #f2f2f2;
   --graph-quiet: #3d3d3d;
 }
+
+/* More contrast on dark: black ground, white text, and the same floors as on white: every text at 7:1 or more, every edge
+   at 4.5:1 or more, a 3px focus ring, states with an edge as well as a tint. shared.css has one version, on white, and is
+   the same file in both repositories; this one is Brain's, so it says every value and not only what differs. */
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --ground: #000000;
+    --surface: #000000;
+    --raised: #161616;
+    --active: #2a2a2a;
+    --border: #a3a3a3;
+    --rule: #8a8a8a;
+    --control: #a3a3a3;
+    --control-strong: #b8b8b8;
+    --node-edge: var(--border);
+    --text: #ffffff;
+    --muted: #d4d4d4;
+    --accent: #8adcf0;
+    --positive: #86e5b4;
+    --negative: #ffb3af;
+    --warning: #ffd08a;
+    --chart-1: #8adcf0;
+    --chart-2: #b0cfff;
+    --chart-3: #ffd08a;
+    --pill-positive-bg: #04301a;
+    --pill-positive-ink: #cdf8de;
+    --pill-negative-bg: #450d10;
+    --pill-negative-ink: #ffdedb;
+    --pill-warning-bg: #3a2600;
+    --pill-warning-ink: #ffe7bd;
+    --pill-neutral-bg: #2a2a2a;
+    --pill-neutral-ink: #f2f2f2;
+    --pill-line: currentColor;
+    --primary: #ffffff;
+    --primary-ink: #000000;
+    --focus: #ffffff;
+    --focus-w: 3px;
+    --plate: #ffffff;
+    --scrim: rgb(0 0 0 / 0.76);
+    --shadow-float: 0 8px 24px rgb(0 0 0 / 0.8);
+    --edge: #a3a3a3;
+    --graph-node: #d4d4d4;
+    --graph-lone: #a3a3a3;
+    --graph-ring: 4;
+    --graph-c0: #3b8bff;
+    --graph-c1: #ff6721;
+    --graph-c2: #2cffab;
+    --graph-c3: #f24ac2;
+    --graph-c4: #17d2f7;
+    --graph-c5: #fce40b;
+    --door-hot: #ffb84d;
+    --door-cool: #7fdcff;
+    --graph-space: #0a0a0a;
+    --graph-quiet: #7b828a;
+  }
+}
+
+:root[data-theme="contrast-dark"] {
+  color-scheme: dark;
+  --ground: #000000;
+  --surface: #000000;
+  --raised: #161616;
+  --active: #2a2a2a;
+  --border: #a3a3a3;
+  --rule: #8a8a8a;
+  --control: #a3a3a3;
+  --control-strong: #b8b8b8;
+  --node-edge: var(--border);
+  --text: #ffffff;
+  --muted: #d4d4d4;
+  --accent: #8adcf0;
+  --positive: #86e5b4;
+  --negative: #ffb3af;
+  --warning: #ffd08a;
+  --chart-1: #8adcf0;
+  --chart-2: #b0cfff;
+  --chart-3: #ffd08a;
+  --pill-positive-bg: #04301a;
+  --pill-positive-ink: #cdf8de;
+  --pill-negative-bg: #450d10;
+  --pill-negative-ink: #ffdedb;
+  --pill-warning-bg: #3a2600;
+  --pill-warning-ink: #ffe7bd;
+  --pill-neutral-bg: #2a2a2a;
+  --pill-neutral-ink: #f2f2f2;
+  --pill-line: currentColor;
+  --primary: #ffffff;
+  --primary-ink: #000000;
+  --focus: #ffffff;
+  --focus-w: 3px;
+  --plate: #ffffff;
+  --scrim: rgb(0 0 0 / 0.76);
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.8);
+  --edge: #a3a3a3;
+  --graph-node: #d4d4d4;
+  --graph-lone: #a3a3a3;
+  --graph-ring: 4;
+  --graph-c0: #3b8bff;
+  --graph-c1: #ff6721;
+  --graph-c2: #2cffab;
+  --graph-c3: #f24ac2;
+  --graph-c4: #17d2f7;
+  --graph-c5: #fce40b;
+  --door-hot: #ffb84d;
+  --door-cool: #7fdcff;
+  --graph-space: #0a0a0a;
+  --graph-quiet: #7b828a;
+}

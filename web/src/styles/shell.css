@@ -496,7 +496,7 @@ body {
 
 .mode-choices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -509,6 +509,15 @@ body {
   border-radius: var(--radius-control);
   font: inherit;
   font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.mode-contrast {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
   cursor: pointer;
 }
 

@@ -39,6 +39,9 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
   repositorios vinculados al cerebro, cuánto duran las entradas, importar
   y exportar, y archivar.
+- **Modo**, en el menú de tu cuenta, es claro, oscuro o el de tu sistema. **Más contraste** es un interruptor aparte, para
+  cualquiera de ellos: cada palabra a 7:1, cada borde dibujado y nada dicho solo con el color. Mientras no lo toques, es
+  como lo pida tu sistema.
 - **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
   cada agente. **Administración** es para quien gestiona la instalación.
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un

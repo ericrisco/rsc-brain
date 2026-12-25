@@ -397,6 +397,8 @@ mean**, in the menu of your account, says what each word is, in one screen.
   Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
   entries last, import and export, and archive.
+- **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
+  them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **Administration** is for those who run the installation.
 

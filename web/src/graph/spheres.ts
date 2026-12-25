@@ -198,14 +198,15 @@ function paintSphere(
   }
   ctx.save()
   if (contrast) {
-    // High contrast: a plain disc with a black edge, and a little light so that it is still round.
+    // High contrast: a plain disc with an edge, black on light and white on dark, and a little light so that it is still
+    // round.
     const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r)
     body.addColorStop(0, css(seen(mix(colour, WHITE, 0.3))))
     body.addColorStop(0.6, css(seen(colour)))
     body.addColorStop(1, css(seen(scaled(colour, 0.8))))
     disc(body)
     ctx.lineWidth = Math.max(1, r * 0.09)
-    ctx.strokeStyle = css(mix(ground, [0, 0, 0], 0.35 + 0.65 * dim))
+    ctx.strokeStyle = css(mix(ground, dark ? WHITE : [0, 0, 0], 0.35 + 0.65 * dim))
     ctx.beginPath()
     ctx.arc(x, y, r - ctx.lineWidth / 2, 0, 2 * Math.PI)
     ctx.stroke()

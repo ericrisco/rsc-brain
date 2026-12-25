@@ -6,7 +6,7 @@ forward.
 
 ## v0.21.0
 
-Everything that waits for your decision is in one list.
+Everything that waits for your decision is in one list, and more contrast is there on dark too.
 
 - **«To review in all» has what waits in every brain you curate**, what has waited longest first, with its brain, why it waits,
   who sent it and when. Filter it by brain, or by reason: a protected page, a person's correction, or sent when the brain
@@ -16,6 +16,11 @@ Everything that waits for your decision is in one list.
   for later. If somebody else decided it first, it says who, and goes on. When nothing is left, it says when the last one was
   decided.
 - The list and its counter change by themselves while it is open.
+- **More contrast is a switch apart from the mode**, in the menu of your account: on light, on dark, or on your system's. The
+  graph, the sign-in, the portraits of the brains and the charts have it too, and so has the page that connects an agent.
+  What cannot be used at that moment has a broken edge there, in place of paler words.
+- **When you update:** whoever had chosen high contrast stays as they were, on light with more contrast. Whoever follows a
+  system that asks for dark and for more contrast sees it on dark now; before, it was always on white.
 - API: `GET /v1/proposals` lists what waits in the brains you curate, and `GET /v1/proposals/events` says when it changes. They
   answer a curator, in the web or with a read + write key; administering the installation gives nothing there.
 

@@ -1,8 +1,8 @@
-// The three modes (spec web redesign, «Los tres modos»; CA10, CA10b–CA10e): light, dark and high contrast.
-// With no choice stored the web follows the system from its first frame; the mode picker in the account menu
-// changes it without a reload and it is remembered; an older stored light or dark is kept.
+// The modes (spec web redesign, «Los tres modos»; CA10, CA10b–CA10e): light and dark; and, apart, more contrast on either
+// (spec rsc-brain-one-queue, C7 and C8). With no choice stored the web follows the system from its first frame; the
+// picker in the account menu changes it without a reload and it is remembered; what an older version stored is kept.
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, noSideScroll, scenario, test } from './fixture.ts'
 import { contrast, DARK, LIGHT, luminance, parseRgb } from './look.ts'
 
 const READY = (p: Page) => p.getByRole('region', { name: "Today's sessions" })
@@ -18,20 +18,28 @@ async function firstFrame(page: Page) {
   })
 }
 
-async function pick(page: Page, name: 'System' | 'Light' | 'Dark' | 'High contrast') {
+const themeOf = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme)
+const HIGH = ['contrast', 'contrast-dark'] as const
+
+async function openMenu(page: Page) {
   if (!(await page.getByRole('group', { name: 'Mode' }).isVisible()))
     await page
       .locator('.rail')
       .getByRole('button', { name: /Account/ })
       .click()
+}
+async function pick(page: Page, name: 'System' | 'Light' | 'Dark') {
+  await openMenu(page)
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name, exact: true }).click()
 }
+const more = (page: Page) => page.getByRole('switch', { name: 'More contrast' })
 
 test.describe('CA10: the first visit follows the system, with no flash of the wrong mode', () => {
   for (const [scheme, contrastPref, mode, ground] of [
     ['light', null, 'light', LIGHT.ground],
     ['dark', null, 'dark', DARK.ground],
     ['light', 'more', 'contrast', 'rgb(255, 255, 255)'],
+    ['dark', 'more', 'contrast-dark', 'rgb(0, 0, 0)'],
   ] as const)
     test(`a system asking ${scheme}${contrastPref ? ' with more contrast' : ''} gets ${mode}`, async ({
       page,
@@ -70,29 +78,73 @@ test('CA10: the picker changes the mode without a reload; it stays; System follo
   await page.reload()
   await expect(READY(page)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
-  await pick(page, 'High contrast')
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('contrast')
   await pick(page, 'System')
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
 })
 
-for (const stored of ['light', 'dark'] as const)
-  test(`CA10: a ${stored} choice stored by an earlier version is kept, whatever the system`, async ({
+test('C7: more contrast is a switch apart: it stays on light and on dark, with the keyboard, and after a reload', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/b/growth')
+  await expect(READY(page)).toBeVisible()
+  await openMenu(page)
+  await expect(more(page)).not.toBeChecked()
+  await more(page).focus()
+  await page.keyboard.press('Space')
+  await expect(more(page)).toBeChecked()
+  expect(await themeOf(page)).toBe('contrast')
+  await pick(page, 'Dark')
+  expect(await themeOf(page)).toBe('contrast-dark')
+  await page.reload()
+  await expect(READY(page)).toBeVisible()
+  expect(await themeOf(page)).toBe('contrast-dark')
+  await openMenu(page)
+  await expect(more(page)).toBeChecked()
+  await more(page).click()
+  expect(await themeOf(page)).toBe('dark')
+  // With the system's: what it asks for is what the switch says.
+  await pick(page, 'System')
+  await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' })
+  await expect.poll(() => themeOf(page)).toBe('contrast-dark')
+  await expect(more(page)).toBeChecked()
+})
+
+for (const [stored, ground] of [
+  ['light', LIGHT.ground],
+  ['dark', DARK.ground],
+  ['contrast', 'rgb(255, 255, 255)'],
+] as const)
+  test(`C8, CA10: a ${stored} choice stored by an earlier version is kept from the first frame, whatever the system`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.emulateMedia({ colorScheme: stored === 'light' ? 'dark' : 'light' })
+    await page.emulateMedia({
+      colorScheme: stored === 'dark' ? 'light' : 'dark',
+      contrast: stored === 'contrast' ? null : 'more',
+    })
     await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), stored)
     await firstFrame(page)
     await page.goto('/b/growth')
     await expect(READY(page)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(stored)
     const first = await page.evaluate(() => (window as unknown as { __first: string }).__first)
-    expect(first.split('|')[1]).toBe(stored === 'light' ? LIGHT.ground : DARK.ground)
+    expect(first).toBe(`${stored}|${ground}`)
+    // The menu says it as it is now: high contrast is light, with more contrast.
+    await openMenu(page)
+    await expect(
+      page
+        .getByRole('group', { name: 'Mode' })
+        .getByRole('button', { name: stored === 'dark' ? 'Dark' : 'Light' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect(more(page)).toBeChecked({ checked: stored === 'contrast' })
   })
 
 test('Annex C 18: changing the mode keeps what was being typed', async ({ page, context, baseURL }) => {
@@ -127,15 +179,11 @@ for (const [name, path, ready] of [
   ],
   ['proposal', '/b/growth/proposals/prp_growth1', (p: Page) => p.getByRole('heading', { level: 1 })],
 ] as const)
-  test(`CA10b: ${name} has the same boxes and type in the three modes`, async ({
-    page,
-    context,
-    baseURL,
-  }) => {
+  test(`CA10b: ${name} has the same boxes and type in every mode`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     const shapes: string[][] = []
-    for (const mode of ['light', 'dark', 'contrast']) {
-      await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    for (const mode of MODES) {
+      await page.addInitScript(keepMode, mode)
       await page.goto(path)
       await expect(ready(page)).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
@@ -144,6 +192,7 @@ for (const [name, path, ready] of [
     }
     expect(shapes[1]).toEqual(shapes[0])
     expect(shapes[2]).toEqual(shapes[0])
+    expect(shapes[3]).toEqual(shapes[0])
   })
 
 test('CA10c: dark — the sheet a step lighter than the frame, no blue tint, the main button light', async ({
@@ -188,22 +237,19 @@ test('CA10c: dark — the sheet a step lighter than the frame, no blue tint, the
   expect(luminance(primary?.[1] as string)).toBeLessThan(0.05)
 })
 
-test('CA10d: high contrast — every word at 7:1, every control edged at 4.5:1, a 3px focus', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await scenario(context, baseURL as string, 'signed-in')
-  await page.addInitScript(() => localStorage.setItem('rscb.theme', 'contrast'))
-  await page.goto('/admin/limits')
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(page.locator('[data-state="loading"]')).toHaveCount(0)
-  await expect(page.locator('main input').first()).toBeVisible()
-  await page.evaluate(() => document.fonts.ready)
-  const v = await page.evaluate(() => {
+// Every word on the page with the ink it has as seen and the ground it lies on, and the edge of every control.
+const wordsAndControls = (page: Page) =>
+  page.evaluate(() => {
     const groundOf = (el: Element | null): string => {
       for (let p = el; p; p = p.parentElement) {
         const c = getComputedStyle(p).backgroundColor
+        // A mix of two colours comes as color(srgb …), from 0 to 1.
+        const mixed = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(c)
+        if (mixed)
+          return `rgb(${mixed
+            .slice(1)
+            .map((v) => Math.round(Number(v) * 255))
+            .join(', ')})`
         if (c !== 'rgba(0, 0, 0, 0)') return c
       }
       return 'rgb(255, 255, 255)'
@@ -239,6 +285,11 @@ test('CA10d: high contrast — every word at 7:1, every control edged at 4.5:1, 
       ...document.querySelectorAll('main input, main select, main textarea, main .button.secondary'),
     ]
       .filter((el) => el.getBoundingClientRect().width > 0)
+      // A box to tick that the system draws by itself has the edge of the system.
+      .filter(
+        (el) =>
+          !el.matches('[type="checkbox"], [type="radio"]') || getComputedStyle(el).borderTopWidth !== '0px',
+      )
       .map((el) => [
         getComputedStyle(el).borderTopColor,
         groundOf(el.parentElement),
@@ -246,18 +297,112 @@ test('CA10d: high contrast — every word at 7:1, every control edged at 4.5:1, 
       ])
     return { words, controls }
   })
-  for (const [ink, ground, what] of v.words)
-    expect(contrast(ink as string, ground as string), `«${what}» ${ink} on ${ground}`).toBeGreaterThanOrEqual(
-      7,
+
+for (const mode of HIGH)
+  for (const [path, seen] of [
+    ['/admin/limits', 'main input'],
+    ['/', '.brain-card, main article, main .portrait'],
+    ['/b/growth', '.tile-map a'],
+    ['/review', '#queue-brain'],
+    ['/b/growth/proposals/prp_growth3?queue=1', '#proposal-comment'],
+    ['/b/growth/health', 'main h2'],
+  ] as const)
+    test(`C7, CA10d: ${mode}, ${path}: every word at 7:1, every control edged at 4.5:1, a 3px focus`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+      await page.addInitScript(keepMode, mode)
+      await page.goto(path)
+      await expect(page.locator('[data-state="loading"]')).toHaveCount(0)
+      await expect(page.locator(seen).first()).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      await openMenu(page)
+      const v = await wordsAndControls(page)
+      expect(v.words.length).toBeGreaterThan(20)
+      const pale = v.words
+        .map(([ink, ground, what]) => ({ what, ink, ground, c: contrast(ink as string, ground as string) }))
+        .filter((x) => x.c < 7)
+      expect(pale).toEqual([])
+      if (path !== '/' && path !== '/b/growth' && path !== '/b/growth/health')
+        expect(v.controls.length).toBeGreaterThan(0)
+      for (const [edge, ground, width] of v.controls) {
+        expect(width).not.toBe('0px')
+        expect(contrast(edge as string, ground as string)).toBeGreaterThanOrEqual(4.5)
+      }
+      await page.keyboard.press('Tab')
+      const outline = await page.evaluate(
+        () => getComputedStyle(document.activeElement as Element).outlineWidth,
+      )
+      expect(outline).toBe('3px')
+    })
+
+// What is drawn and not written: how much of a picture stands out from its ground at 3:1 or more.
+async function standsOut(page: Page, selector: string): Promise<number> {
+  const shot = (await page.locator(selector).first().screenshot()).toString('base64')
+  return page.evaluate(async (src) => {
+    const img = new Image()
+    img.src = `data:image/png;base64,${src}`
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const ctx = c.getContext('2d') as CanvasRenderingContext2D
+    ctx.drawImage(img, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    const f = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+    const lum = (r: number, g: number, b: number) => 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    const ground =
+      getComputedStyle(document.documentElement).getPropertyValue('--ground').trim() === '#000' ? 0 : 1
+    let n = 0
+    for (let i = 0; i < d.length; i += 4) {
+      const l = lum(d[i] as number, d[i + 1] as number, d[i + 2] as number)
+      if ((Math.max(l, ground) + 0.05) / (Math.min(l, ground) + 0.05) >= 3) n += 1
+    }
+    return n / (d.length / 4)
+  }, shot)
+}
+for (const mode of HIGH) {
+  test(`C7: the portraits of the brains stand out from their ground, in ${mode}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.addInitScript(keepMode, mode)
+    await page.goto('/')
+    await expect(page.locator('.portrait canvas').first()).toBeVisible()
+    await expect.poll(() => standsOut(page, '.portrait canvas'), { timeout: 15_000 }).toBeGreaterThan(0.02)
+    // And they are drawn on it, not on a sheet of the other colour.
+    expect(await standsOut(page, '.portrait canvas')).toBeLessThan(0.6)
+  })
+  test(`C7: the scene of the sign-in stands out from its ground, in ${mode}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-out')
+    await page.addInitScript(keepMode, mode)
+    await page.goto('/sign-in')
+    await expect(page.locator('.door-scene canvas').first()).toBeVisible({ timeout: 15_000 })
+    await expect.poll(() => standsOut(page, '.door-stage'), { timeout: 15_000 }).toBeGreaterThan(0.05)
+    expect(await standsOut(page, '.door-stage')).toBeLessThan(0.8)
+  })
+}
+
+test('the menu fits a phone, in Spanish', async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem('rscb.locale', 'es'))
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/')
+  await page.locator('.account-button').click()
+  await expect(page.getByRole('switch', { name: 'Más contraste' })).toBeVisible()
+  for (const b of await page.locator('.mode-choices button').all())
+    expect(await b.evaluate((el) => el.scrollWidth <= el.clientWidth), (await b.textContent()) ?? '').toBe(
+      true,
     )
-  expect(v.controls.length).toBeGreaterThan(0)
-  for (const [edge, ground, width] of v.controls) {
-    expect(width).not.toBe('0px')
-    expect(contrast(edge as string, ground as string)).toBeGreaterThanOrEqual(4.5)
-  }
-  await page.keyboard.press('Tab')
-  const outline = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineWidth)
-  expect(outline).toBe('3px')
+  await noSideScroll(page)
 })
 
 test('CA10e: with forced colours, buttons and fields keep their outline', async ({

@@ -1,6 +1,6 @@
 // What a portrait is painted with (spec home-brains): bodies and the light around them, painted once on small sheets and
 // stamped from there. In the dark, a luminous core whose glow adds up with those near it; in the light, clear coloured
-// glass over a soft shadow of its colour; in high contrast, plain discs with an edge. Distance takes light away, never
+// glass over a soft shadow of its colour; with more contrast, plain discs with an edge, on either ground. Distance takes light away, never
 // the hue: the colours are those of the state of a page everywhere.
 import type { State } from '../lib/portrait.ts'
 
@@ -21,7 +21,7 @@ export const css = (c: Rgb, alpha = 1) =>
 export const WHITE: Rgb = [255, 255, 255]
 export const BLACK: Rgb = [0, 0, 0]
 
-export type Look = 'dark' | 'light' | 'contrast'
+export type Look = 'dark' | 'light' | 'contrast' | 'contrast-dark'
 const DEPTHS = 7
 // The radii the bodies are painted at, in device pixels.
 const SIZES = [7, 18, 56]
@@ -38,6 +38,7 @@ function sheet(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
 
 export class Lights {
   readonly look: Look
+  readonly contrast: boolean
   readonly ground: Rgb
   readonly text: Rgb
   readonly colours: Record<State, Rgb>
@@ -47,10 +48,11 @@ export class Lights {
 
   constructor(look: Look, token: (name: string) => string) {
     this.look = look
+    this.contrast = look === 'contrast' || look === 'contrast-dark'
     this.ground = rgbOf(token('--ground'))
     this.text = rgbOf(token('--text'))
     // In high contrast a state is never a pale one.
-    const contrast = look === 'contrast'
+    const contrast = this.contrast
     this.colours = {
       current: rgbOf(token('--viz-1')),
       stale: rgbOf(token(contrast ? '--viz-2' : '--viz-stale')),
@@ -106,8 +108,9 @@ export class Lights {
     // Sizes change as a window is dragged: the old ones go.
     if (this.spaces.size > 6) this.spaces.clear()
     const { canvas, ctx } = sheet(W, H)
-    const middle: Rgb = this.look === 'dark' ? [24, 27, 30] : WHITE
-    const edge: Rgb = this.look === 'dark' ? [7, 8, 9] : this.look === 'light' ? [236, 241, 245] : WHITE
+    const { look, contrast, ground } = this
+    const middle: Rgb = contrast ? ground : look === 'dark' ? [24, 27, 30] : WHITE
+    const edge: Rgb = contrast ? ground : look === 'dark' ? [7, 8, 9] : [236, 241, 245]
     const img = ctx.createImageData(W, H)
     let seed = 48291
     for (let y = 0, k = 0; y < H; y++)
@@ -132,9 +135,8 @@ export class Lights {
     const { canvas, ctx } = sheet(half * 2, half * 2)
     const m = r * ROOM
     ctx.scale(half / m, half / m)
-    const { look, ground } = this
-    const s =
-      look === 'contrast' ? 0.72 + 0.28 * near : look === 'dark' ? 0.5 + 0.5 * near : 0.42 + 0.58 * near
+    const { look, contrast, ground, text } = this
+    const s = contrast ? 0.72 + 0.28 * near : look === 'dark' ? 0.5 + 0.5 * near : 0.42 + 0.58 * near
     const at = (c: Rgb) => css(mix(ground, c, s))
     const disc = (fill: CanvasGradient) => {
       ctx.fillStyle = fill
@@ -149,13 +151,13 @@ export class Lights {
       ctx.arc(m, m, r - width / 2, 0, 2 * Math.PI)
       ctx.stroke()
     }
-    if (look === 'contrast') {
+    if (contrast) {
       const body = ctx.createRadialGradient(m - r * 0.3, m - r * 0.35, 0, m, m, r)
       body.addColorStop(0, at(mix(colour, WHITE, 0.32)))
       body.addColorStop(0.65, at(colour))
       body.addColorStop(1, at(mix(colour, BLACK, 0.2)))
       disc(body)
-      edge('#000000', Math.max(1, r * 0.09))
+      edge(css(text), Math.max(1, r * 0.09))
       return canvas
     }
     if (look === 'dark') {

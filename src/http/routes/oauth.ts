@@ -59,7 +59,7 @@ const sameText = (a: string, b: string) => {
 // The look of the web's doors, drawn by the server without JavaScript: the brain at the left, here a still drawing
 // (these pages give permissions, so they run no script and their policy allows none), the form at the right, IBM Plex served by this installation (/fonts, the same files as
 // the web's), sentence case, the one main action near black. With no script there is no choice to read, so the
-// page follows the system: light, dark, or high contrast when it asks for more contrast.
+// page follows the system: light or dark, with more contrast when it asks for it.
 const FONTS = [
   ['IBM Plex Sans', 400, 'ibm-plex-sans-latin1-400'],
   ['IBM Plex Sans', 500, 'ibm-plex-sans-latin1-500'],
@@ -72,10 +72,13 @@ const DARK =
   '--ground:#0a0b0c;--surface:#1a1b1d;--raised:#1e2022;--border:#45474b;--rule:#202224;--control:#868a90;--text:#f2f3f4;--muted:#b4b7bb;--focus:#5fb3c7;--accent:#5fb3c7;--warm:#f0a030;--negative:#f0787c;--warn-bg:#36260f;--warn-ink:#f3cd94;--primary:#f2f3f4;--primary-ink:#131416'
 const CONTRAST =
   '--ground:#ffffff;--surface:#ffffff;--raised:#f2f2f2;--border:#595959;--rule:#767676;--control:#595959;--text:#000000;--muted:#3d3d3d;--focus:#000000;--accent:#0b4f60;--warm:#8c2f00;--negative:#a3161b;--warn-bg:#fff6dd;--warn-ink:#4d2203;--primary:#000000;--primary-ink:#ffffff;--focus-w:3px'
+const CONTRAST_DARK =
+  '--ground:#000000;--surface:#000000;--raised:#161616;--border:#a3a3a3;--rule:#8a8a8a;--control:#b8b8b8;--text:#ffffff;--muted:#d4d4d4;--focus:#ffffff;--accent:#8adcf0;--warm:#ffb84d;--negative:#ffb3af;--warn-bg:#3a2600;--warn-ink:#ffe7bd;--primary:#ffffff;--primary-ink:#000000;--focus-w:3px'
 export const PAGE_STYLE = `${FONTS.map(([family, weight, file]) => `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${file}.woff2") format("woff2")}`).join('\n')}
 :root{color-scheme:light;${LIGHT}}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;${DARK}}}
 @media (prefers-contrast:more){:root{color-scheme:light;${CONTRAST}}fieldset,.warn{border-color:var(--border)}.stage{border-right:1px solid var(--border)}}
+@media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{color-scheme:dark;${CONTRAST_DARK}}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) clamp(420px,40vw,600px);background:var(--surface);color:var(--text);font:16px/24px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
 .stage{position:sticky;top:0;height:100vh;overflow:hidden;background:color-mix(in srgb,var(--accent) 7%,var(--ground))}.stage svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}.stage .cold{stroke:var(--accent)}.stage .warm{stroke:var(--warm)}.stage p{position:absolute;margin:0;left:32px}.stage .name{top:32px;right:32px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:18px}.stage .words{bottom:32px;max-width:22ch;font:500 24px/32px "IBM Plex Sans",system-ui,sans-serif;text-wrap:balance}
 main{display:grid;align-content:center;justify-items:center;padding:48px 32px}.card{width:100%;max-width:440px}

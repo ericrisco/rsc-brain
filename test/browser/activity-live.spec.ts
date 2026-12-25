@@ -4,7 +4,7 @@
 // others searched or read (C2, as the web shows it); and every state is said, without a false zero.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, noSideScroll, scenario, test } from './fixture.ts'
 
 const A = '/b/growth/activity'
 const feed = (page: Page) => page.getByRole('list', { name: 'Live feed' })
@@ -872,12 +872,12 @@ test('on a phone the drawing is bars that choose the same, and nothing scrolls s
   await noSideScroll(page)
 })
 
-for (const theme of ['dark', 'light', 'contrast'])
+for (const theme of MODES)
   for (const size of ['much', 'little', 'gone'] as const)
     test(`C7: axe finds nothing: ${theme}, ${size}`, async ({ page, context, baseURL }) => {
       const s = await scenario(context, baseURL as string, 'signed-in')
       await s.day('growth', size)
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       await page.goto(`${A}${size === 'much' ? '?who=acc_eric.claude-code' : ''}`)
       await expect(page.locator('.act-ribbon').first()).toBeVisible()
       await live(page)

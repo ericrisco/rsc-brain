@@ -5,7 +5,7 @@
 // much data; and nothing scrolls sideways at 320 px.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { CODE, expect, noSideScroll, PASSWORD, scenario, test } from './fixture.ts'
+import { CODE, expect, keepMode, MODES, noSideScroll, PASSWORD, scenario, test } from './fixture.ts'
 
 // CA13: the secret is nowhere the page keeps or shows: not in the DOM (text or the value of a field),
 // not in storage, not in the address, not in the history entry.
@@ -502,14 +502,14 @@ for (const width of [320, 375] as const) {
 
 // The two states are audited apart, each in view: with both open, the second factor's code field takes the
 // focus and scrolls the token under the sticky top bar, which is a layout of the test, not of a person.
-for (const theme of ['light', 'dark', 'contrast'] as const) {
+for (const theme of MODES) {
   test(`axe: profile with a token shown, then the second factor being set up, ${theme}`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/profile')
     const audit = async (where: string) => {
       const r = await new AxeBuilder({ page })

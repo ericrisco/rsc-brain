@@ -1,6 +1,6 @@
 // Checks that close the web redesign (CA17b, CA19 at 200%, Annex C 3, 4 and 13, the tab rows of a phone).
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, scenario, test } from './fixture.ts'
 import { contrast } from './look.ts'
 import { ROWS } from './screens.ts'
 
@@ -118,7 +118,7 @@ test('Annex C 4: no row, card or state holds two red marks', async ({ page, cont
   await scenario(context, baseURL as string, 'signed-in')
   for (const theme of ['light', 'dark'])
     for (const row of ROWS.filter((r) => !r.preset)) {
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       await page.goto(row.path)
       await expect(row.ready(page)).toBeVisible()
       await expect(page.locator('[data-state="loading"]')).toHaveCount(0)
@@ -217,14 +217,14 @@ function png(rgb: [number, number, number]): Buffer {
   ])
 }
 
-for (const theme of ['light', 'dark', 'contrast'] as const)
+for (const theme of MODES)
   for (const [kind, rgb] of [
     ['dark', [10, 10, 12]],
     ['light', [250, 250, 250]],
   ] as const)
     test(`Annex C 13: a ${kind} logo shows on the frame in ${theme}`, async ({ page, context, baseURL }) => {
       await scenario(context, baseURL as string, 'signed-in')
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       await page.route('**/v1/branding', async (route) => {
         const res = await route.fetch()
         const body = (await res.json()) as Record<string, unknown>

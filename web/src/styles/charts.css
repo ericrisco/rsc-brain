@@ -52,6 +52,10 @@
     --viz-3: #8a1c54;
     --viz-grid: var(--border);
     --viz-ink: #ffffff;
+    --shade-2: #a9d8e4;
+    --shade-3: #7cc5d6;
+    --shade-4: #4fb1c8;
+    --shade-ink: #000000;
   }
 }
 
@@ -61,6 +65,42 @@
   --viz-3: #8a1c54;
   --viz-grid: var(--border);
   --viz-ink: #ffffff;
+  --shade-2: #a9d8e4;
+  --shade-3: #7cc5d6;
+  --shade-4: #4fb1c8;
+  --shade-ink: #000000;
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --viz-1: #6fd3ea;
+    --viz-2: #ffb347;
+    --viz-3: #ff94c6;
+    --viz-grid: var(--border);
+    --viz-ink: #000000;
+    --viz-old: #a3a3a3;
+    --shade-0: #262626;
+    --shade-1: #1a3a44;
+    --shade-2: #164653;
+    --shade-3: #115161;
+    --shade-4: #0a5d70;
+    --shade-ink: #ffffff;
+  }
+}
+
+:root[data-theme="contrast-dark"] {
+  --viz-1: #6fd3ea;
+  --viz-2: #ffb347;
+  --viz-3: #ff94c6;
+  --viz-grid: var(--border);
+  --viz-ink: #000000;
+  --viz-old: #a3a3a3;
+  --shade-0: #262626;
+  --shade-1: #1a3a44;
+  --shade-2: #164653;
+  --shade-3: #115161;
+  --shade-4: #0a5d70;
+  --shade-ink: #ffffff;
 }
 
 .chart-card {
@@ -473,7 +513,7 @@
   box-shadow: inset 0 0 0 var(--line) var(--border);
 }
 
-:root[data-theme="dark"] .range button[aria-pressed="true"] {
+:root:is([data-theme="dark"], [data-theme="contrast-dark"]) .range button[aria-pressed="true"] {
   background: var(--active);
 }
 

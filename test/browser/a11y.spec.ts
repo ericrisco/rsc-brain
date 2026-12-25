@@ -2,7 +2,7 @@
 // critical, in the dark theme and in the light one. And the web answers with the headers of plan §0.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, INVITE, RESET, scenario, test } from './fixture.ts'
+import { expect, INVITE, keepMode, MODES, RESET, scenario, test } from './fixture.ts'
 
 // WCAG A and AA, and the best-practice rules (a dialog without a name, a page without one main landmark
 // or level-one heading, content outside a landmark): serious and critical ones fail the test.
@@ -16,10 +16,10 @@ async function audit(page: Page, where: string) {
   expect(bad).toEqual([])
 }
 
-for (const theme of ['light', 'dark', 'contrast'] as const) {
+for (const theme of MODES) {
   test(`signed-out screens, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-out')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     for (const path of [
       '/sign-in',
       '/reset',
@@ -42,7 +42,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
   // The graph (PR22): the canvas with its inspector and communities open, and the list, in both themes.
   test(`the graph and its list, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/b/growth/wiki/graph')
     await expect(page.locator('canvas.graph-canvas[data-settled]')).toHaveCount(1, { timeout: 20_000 })
     await page.locator('canvas.graph-canvas').focus()
@@ -59,7 +59,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
 
   test(`first run, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'fresh')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Set up rsc-brain' })).toBeVisible()
     await audit(page, `${theme} setup`)
@@ -67,7 +67,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
 
   test(`first run installed with rsc-factory, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'fresh', {}, { companion: true })
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Finish the setup in rsc-factory' })).toBeVisible()
     await audit(page, `${theme} setup waiting for rsc-factory`)
@@ -75,7 +75,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
 
   test(`signed-in screens and dialogs, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/')
     await expect(page.getByRole('link', { name: 'Growth' })).toBeVisible()
     await audit(page, `${theme} home`)
@@ -112,13 +112,13 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
 
 // The screens of PR18: home empty with its first steps, the overview of a new brain, people with a link
 // shown, «Connect your agent», and their dialogs (create a brain, withdraw an invitation).
-for (const theme of ['light', 'dark', 'contrast'] as const) {
+for (const theme of MODES) {
   test(`home, overview and people (PR18), ${theme}`, async ({ page, context, baseURL }) => {
     // Six full axe audits in one walk: about 3 s alone, but past 30 s when eight workers share the
     // machine (seen in --repeat-each runs). The budget, not the page, is what ran out.
     test.slow()
     await scenario(context, baseURL as string, 'alone', {}, { mail: false })
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible()
     await audit(page, `${theme} home get started`)
@@ -151,7 +151,7 @@ for (const theme of ['light', 'dark', 'contrast'] as const) {
 
   test(`home with brains and the overview at work, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/')
     await expect(page.getByRole('main').getByText('3 proposals to review')).toBeVisible()
     await audit(page, `${theme} home cards`)
@@ -177,11 +177,11 @@ test('the web carries the security headers of plan §0', async ({ request }) => 
 
 // The wiki (PR19): the map, a page with a source open, its history with a comparison, the editor with
 // the `[[` list open and an edit conflict, the decisions and the log.
-for (const theme of ['light', 'dark', 'contrast'] as const) {
+for (const theme of MODES) {
   test(`the wiki (PR19), ${theme}`, async ({ page, context, baseURL }) => {
     test.slow()
     const s = await scenario(context, baseURL as string, 'signed-in')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/b/growth/wiki')
     await expect(page.getByRole('link', { name: 'Retention', exact: true })).toBeVisible()
     await audit(page, `${theme} map`)

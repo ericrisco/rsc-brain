@@ -5,7 +5,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, PASSWORD, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, PASSWORD, scenario, test } from './fixture.ts'
 
 test.use({
   channel: 'chromium',
@@ -359,14 +359,14 @@ test('asking the system for less motion while the page is open stops it at once,
   expect(await during()).toBeGreaterThan(5)
 })
 
-for (const theme of ['light', 'dark', 'contrast'])
+for (const theme of MODES)
   test(`C7: no accessibility fault while it moves, with its button, ${theme}`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-out')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     // With motion, so the button that stops it is looked at too.
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/sign-in')

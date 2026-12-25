@@ -193,7 +193,9 @@ const english = {
     english: 'English',
     spanish: 'Spanish',
     mode: 'Mode',
-    modes: { system: 'System', light: 'Light', dark: 'Dark', contrast: 'High contrast' },
+    modes: { system: 'System', light: 'Light', dark: 'Dark' },
+    // A switch apart from the mode.
+    moreContrast: 'More contrast',
     whereYouAre: 'Where you are',
     signOut: 'Sign out',
     signingOut: 'Signing out…',

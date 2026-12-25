@@ -3,7 +3,7 @@
 // picked (and its links) in the accent, the rest dimmed; in high contrast the pick also has a thicker ring.
 // The picture is read from a screenshot of the canvas, pixel by pixel, in the page.
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, scenario, test } from './fixture.ts'
 
 const GRAPH = '/b/growth/wiki/graph'
 const settled = (page: Page) =>
@@ -81,7 +81,7 @@ async function hues(page: Page, accentHue: number) {
 // The accent's hue (192° for #1b6c80 and its lighter and darker kin).
 const ACCENT_HUE = 192
 
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`CA14 in ${mode}: flat ground without dots, coloured communities, the pick and its links in the accent`, async ({
     page,
     context,
@@ -89,7 +89,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
     await page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat'))
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     const ground = await page.evaluate(() => {
@@ -113,7 +113,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
     const sel = /selected:solid:[\d.]+:([\d.]+)/.exec(rings)
     expect(sel, rings).not.toBeNull()
     // The ring of the pick is thicker in high contrast: not by colour alone.
-    expect(Number(sel?.[1])).toBe(mode === 'contrast' ? 4 : 2.5)
+    expect(Number(sel?.[1])).toBe(mode.startsWith('contrast') ? 4 : 2.5)
   })
 
 test('CA14: the communities panel shows each cluster with the colour it has on the picture', async ({
@@ -165,14 +165,14 @@ test('CA14: a mode change repaints the graph at once, keeping the page picked', 
 
 // With the inspector open: the page chosen and its name stay in the clear, the help for the keys is not over the
 // drawing, the strike-through has its legend, and the focus ring of the picture is whole on four sides.
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`graph with the inspector open (${mode}): the chosen page and its name are clear of every panel`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     // The legend of the struck-through pages, and the help behind its button, not over the picture.
@@ -322,7 +322,7 @@ async function legibility(page: Page) {
 }
 
 // The flat picture, whose nodes are of one colour each; the cloud's are measured in graph-3d.spec.ts.
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`the picture is legible in ${mode}: pages at 3:1 or more, links visible against the ground`, async ({
     page,
     context,
@@ -330,7 +330,7 @@ for (const mode of ['light', 'dark', 'contrast'] as const)
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
     await page.addInitScript(() => localStorage.setItem('rscb.graphDepth', 'flat'))
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     const v = await legibility(page)

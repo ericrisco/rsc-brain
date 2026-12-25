@@ -3,7 +3,7 @@
 // the server's (test/accounts/people-manager.test.ts); here, that the screen offers it, says it, and keeps the keyboard.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, INVITE, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, INVITE, keepMode, MODES, noSideScroll, scenario, test } from './fixture.ts'
 
 const row = (page: Page, text: string) =>
   page.getByRole('table', { name: 'People' }).getByRole('row').filter({ hasText: text })
@@ -791,11 +791,11 @@ for (const [width, height] of [
     await noSideScroll(page)
   })
 
-for (const theme of ['light', 'dark', 'contrast'] as const)
+for (const theme of MODES)
   for (const width of [1440, 375])
     test(`axe: the notices of the home, ${theme}, ${width} px`, async ({ page, context, baseURL }) => {
       await scenario(context, baseURL as string, 'member', {}, { curator: true, told: true })
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/')
       await expect(page.getByRole('region', { name: 'Notices for you' }).getByRole('listitem')).toHaveCount(5)

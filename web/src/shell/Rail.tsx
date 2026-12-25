@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
-import { CHOICES, choice, chooseMode } from '../lib/mode.ts'
+import { choice, choose, GROUNDS, mode, withContrast, withGround } from '../lib/mode.ts'
 import { managesPeople } from '../lib/people.ts'
 import { QUEUE } from '../lib/queue.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
@@ -319,17 +319,29 @@ function AccountMenu({ me }: { me: Me }) {
           <fieldset class="mode-picker">
             <legend class="meta">{T.shell.mode}</legend>
             <div class="mode-choices">
-              {CHOICES.map((c) => (
+              {GROUNDS.map((g) => (
                 <button
-                  key={c}
+                  key={g}
                   type="button"
-                  aria-pressed={choice.value === c ? 'true' : 'false'}
-                  onClick={() => chooseMode(c)}
+                  aria-pressed={choice.value.ground === g ? 'true' : 'false'}
+                  onClick={() => choose(withGround(choice.value, g))}
                 >
-                  {T.shell.modes[c]}
+                  {T.shell.modes[g]}
                 </button>
               ))}
             </div>
+            {/* Apart from the mode: on light, on dark or on the system's (spec rsc-brain-one-queue, D2). */}
+            <label class="mode-contrast">
+              <span>{T.shell.moreContrast}</span>
+              <input
+                type="checkbox"
+                // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says whether it is on; aria-checked on it is an error
+                role="switch"
+                class="switch"
+                checked={mode.value.startsWith('contrast')}
+                onChange={(e) => choose(withContrast(choice.value, e.currentTarget.checked))}
+              />
+            </label>
           </fieldset>
           <button type="button" onClick={() => void signOut()} aria-busy={leaving ? 'true' : undefined}>
             <span>{leaving ? T.shell.signingOut : T.shell.signOut}</span>

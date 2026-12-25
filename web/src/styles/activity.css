@@ -27,6 +27,16 @@
   --viz-4: #078345;
 }
 
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --viz-4: #b4e85a;
+  }
+}
+
+:root[data-theme="contrast-dark"] {
+  --viz-4: #b4e85a;
+}
+
 :is(.swatch, .key, .parts-bar span).viz-4 {
   background: var(--viz-4);
 }
@@ -842,7 +852,7 @@ button.act-row {
 }
 
 /* High contrast: each ribbon has its edge, and what steps back is still there. */
-:root[data-theme="contrast"] .act-ribbon .ink {
+:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .act-ribbon .ink {
   stroke: var(--text);
   stroke-width: 0.75;
 }

@@ -5,7 +5,7 @@
 // graph-pass2.spec.ts and canvas-graph.spec.ts, which run on the cloud: it is the view by default). C6 is in
 // graph-perf.spec.ts.
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, scenario, test } from './fixture.ts'
 
 const GRAPH = '/b/growth/wiki/graph'
 const canvasOf = (page: Page) => page.locator('canvas.graph-canvas')
@@ -489,14 +489,14 @@ test.describe('C3: how many nodes are drawn, in a wiki of 2 352 groups', () => {
 })
 
 // The cloud's colours: the body of the spheres in front against the ground, in each mode.
-for (const mode of ['light', 'dark', 'contrast'] as const)
+for (const mode of MODES)
   test(`the spheres in front read at 3:1 or more against the ground in ${mode}`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     await upToDate(page)
@@ -659,14 +659,14 @@ const inkBetween = (page: Page, shot: Buffer, pairs: [Spot, Spot][]) =>
     { src: shot.toString('base64'), pairs },
   )
 
-for (const mode of ['dark', 'light', 'contrast'] as const)
+for (const mode of MODES)
   test(`at rest the links are seen: there is a line between two nodes that are linked, and none between two that are not, in ${mode}`, async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(`${GRAPH}?n=100`)
     await settled(page)
     await upToDate(page)
@@ -841,7 +841,7 @@ for (const mode of ['light', 'dark'] as const)
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 300 })
-    await page.addInitScript((m) => localStorage.setItem('rscb.theme', m), mode)
+    await page.addInitScript(keepMode, mode)
     await page.goto(GRAPH)
     await settled(page)
     const dots = () =>
