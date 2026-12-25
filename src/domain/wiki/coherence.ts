@@ -8,7 +8,7 @@ import type { Ctx } from '../context.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
 import { correctedPages } from './corrected.ts'
 import { debateHolds } from './debate-holds.ts'
-import { LIVE, ORPHAN, WRITTEN_ABOUT_SINCE } from './health.ts'
+import { LIVE, ORPHAN, TEXT_AT, UNDONE_TEXT, WRITTEN_ABOUT_SINCE } from './health.ts'
 import { type Op, shareWords, titleWords } from './model.ts'
 import { SEEN, settingsOf } from './pages.ts'
 import { addressesOf, knownAddresses } from './proposals.ts'
@@ -144,8 +144,8 @@ async function after(db: Db, brainId: string, b: Before, touched: string[], at: 
   }
   // One brought up to date by the change is not stale any more: marked so, or written about since it changed.
   const stale = await db.query(
-    `SELECT p.address FROM pages p WHERE p.id = ANY($1) AND ${LIVE}
-        AND (p.status = 'stale' OR (p.updated_at < $2 AND EXISTS (SELECT 1 FROM entries e WHERE ${WRITTEN_ABOUT_SINCE})))
+    `SELECT p.address FROM pages p ${UNDONE_TEXT} WHERE p.id = ANY($1) AND ${LIVE}
+        AND (p.status = 'stale' OR (${TEXT_AT} < $2 AND EXISTS (SELECT 1 FROM entries e WHERE ${WRITTEN_ABOUT_SINCE})))
       ORDER BY p.address`,
     [touched, cutoff],
   )

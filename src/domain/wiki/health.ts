@@ -182,14 +182,20 @@ export const ORPHAN = `NOT EXISTS (SELECT 1 FROM page_links l WHERE l.from_page 
                          ON a.brain_id = l.brain_id AND a.address = l.to_address
                         WHERE a.page_id = p.id AND l.from_page <> p.id)`
 
-// An active entry `e` of the page's brain written after the page last changed and about it: by its topic, by
+// How old the text of a page `p` is, with this join: when it last changed, or, put back by a person's undo, when it was
+// written.
+export const UNDONE_TEXT = `LEFT JOIN wiki_health_undone back
+  ON back.page_id = p.id AND back.kind = 'stale' AND p.updated_at <= back.undone_at`
+export const TEXT_AT = 'coalesce(back.since, p.updated_at)'
+
+// An active entry `e` of the page's brain written after the text of the page (UNDONE_TEXT) and about it: by its topic, by
 // [[address]] or by naming its address — the whole address as a word: "sales" is not in "presales", nor "h/old"
 // in "h/older".
 // Written when its text last changed: an entry with a topic is revised, not saved again.
 const WRITTEN_AT = `coalesce((SELECT r.created_at FROM entry_revisions r WHERE r.entry_id = e.id AND r.revision = e.revision), e.created_at)`
 // The summary of a session says what was done, often to those very pages: it is no news about them.
 export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.type <> 'summary'
-        AND e.updated_at > p.updated_at AND ${WRITTEN_AT} > p.updated_at
+        AND e.updated_at > ${TEXT_AT} AND ${WRITTEN_AT} > ${TEXT_AT}
         AND (e.topic = p.address OR brain_names_page(e.content, p.address))`
 
 // The addresses a text names, as brain_names_page tells one (migration 0051): one of a single word, only written as a page.
@@ -211,11 +217,6 @@ export const UNDONE_WAITS = `(NOT EXISTS (
      WHERE r.page_id IN (u.page_id, u.other_page) AND r.created_at > greatest(u.undone_at, b.imported_at)
        AND c.kind = 'web' AND r.kind <> 'undo')
   AND (u.kind <> 'stale' OR EXISTS (SELECT 1 FROM pages x WHERE x.id = u.page_id AND x.updated_at <= u.undone_at)))`
-// How old the text of a page `p` is: when it last changed, or, put back by a person's undo, when it was written.
-const UNDONE_TEXT = `LEFT JOIN (SELECT page_id, since, undone_at FROM wiki_health_undone WHERE brain_id = $1 AND kind = 'stale') back
-  ON back.page_id = p.id AND p.updated_at <= back.undone_at`
-const TEXT_AT = 'coalesce(back.since, p.updated_at)'
-
 // The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
 // too); and the problems a person's undo brought back (undone.ts), until a person changes a page of theirs. To undo
 // something else is not to change it.
@@ -668,6 +669,8 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const s = await settingsOf(db, brain.id)
   // Who may change the wiki is told what to do about it. A reader is told nothing they were not told before.
   const person = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
+  // Who repairs nothing has no use for a few: they are told what there is, as always.
+  const small = ask.small && person
   const o = { ...(await factsFor(ctx, brain.id, s)), person }
   const want = (kind: HealthKind | 'marked'): Want =>
     ask.kind !== undefined && ask.kind !== kind
@@ -680,7 +683,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const mayMark = person && (await hasPermission(db, brain.id, ctx.who.credential))
   const few = await aFew(ctx, brain.id, o, mayMark)
   for (const k of HEALTH_KINDS) {
-    if (ask.small) {
+    if (small) {
       rows[k] = few.rows[k]
       counts[k] = few.rows[k].length
       continue
@@ -692,7 +695,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     left[k] = Math.max(0, x.count - w.offset - x.rows.length)
     if (x.waiting > 0) waiting[k] = x.waiting
   }
-  const debates = ask.small
+  const debates = small
     ? []
     : (await look(db, brain.id, o.corrected, found.conflicts(o), 'x.k IS NOT NULL', false, want('conflicts')))
         .rows
@@ -724,21 +727,22 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   })
   const canDo = { ...counts }
   for (const [k, n] of Object.entries(waiting)) canDo[k as HealthKind] -= n
-  const looked = person ? await lookedAt(db, brain.id) : null
   // An agent may say that it leaves what this report has.
-  if (person && ctx.who.credential.kind !== 'web')
+  const agent = person && ctx.who.credential.kind !== 'web'
+  const last = person && !small ? await lastLooked(db, brain.id) : undefined
+  const now =
+    agent && !small ? await problemKeys(ctx, brain.id) : last ? await problemKeys(ctx, brain.id) : []
+  if (agent)
     await rememberShown(
       ctx,
       brain.id,
       checkedAt,
-      ask.small ? few.keys : await canActOn(ctx, brain.id),
-      ask.small,
+      small ? few.keys : now.filter((x) => !x.waits).map((x) => x.key),
+      small,
     )
   const h: Health = {
     // What to do goes first, apart from the words of the wiki.
-    ...(person
-      ? { todoNote: ask.small ? SMALL_NOTE : TODO_NOTE, todo: todoOf(canDo, mayMark), waiting }
-      : {}),
+    ...(person ? { todoNote: small ? SMALL_NOTE : TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
     checkedAt,
     orphans: rows.orphans.map((r) => ({ ...ref(r), ...waits(r) })),
     broken: rows.broken.map((r) => ({
@@ -768,7 +772,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     counts,
     left,
     longChars: s.longChars,
-    ...(atLeast(role, 'contributor') && !ask.small
+    ...(atLeast(role, 'contributor') && !small
       ? {
           marked: await marked(db, brain.id, o, want('marked')),
           ended: ask.kind === undefined ? await endedMarks(db, brain.id) : [],
@@ -779,7 +783,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
       lastAt: cleanup.lastAt?.toISOString() ?? null,
       last: cleanup.last,
       pending: cleanup.pending,
-      ...(person ? { looked } : {}),
+      ...(person && !small ? { looked: last ? stillFor(last, now) : null } : {}),
       approvalsSince: s.approvalsSince,
       every: s.maintenanceEvery,
     },
@@ -841,9 +845,11 @@ async function endedMarks(db: Db, brainId: string): Promise<Ended[]> {
   }))
 }
 
-async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
+// Who last left what for a person, and what everybody left.
+type LastLooked = Omit<Looked, 'left'> & { account: string; keys: Left }
+async function lastLooked(db: Db, brainId: string): Promise<LastLooked | undefined> {
   const r = await db.one(
-    `SELECT c.looked_at, c.key_name, c.note, (SELECT count(*) FROM jsonb_object_keys(c.left_keys)) AS n, a.name
+    `SELECT c.looked_at, c.looked_by, c.key_name, c.note, c.left_keys, a.name
        FROM wiki_cleanup c JOIN accounts a ON a.id = c.looked_by WHERE c.brain_id = $1`,
     [brainId],
   )
@@ -853,9 +859,16 @@ async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
         by: String(r.name),
         keyName: r.key_name == null ? null : String(r.key_name),
         note: String(r.note),
-        left: Number(r.n),
+        account: String(r.looked_by),
+        keys: r.left_keys as Left,
       }
-    : null
+    : undefined
+}
+
+// What of theirs is still there today; nothing to say when none is.
+function stillFor({ account, keys, ...last }: LastLooked, now: { key: string }[]): Looked | null {
+  const left = now.filter(({ key }) => keys[key]?.[2] === account).length
+  return left ? { ...last, left } : null
 }
 
 // One problem as a digest, to know it by. A stale page the journal says more about is another problem.
@@ -865,14 +878,14 @@ const keyOf = (kind: HealthKind, x: Case): string =>
     .digest('base64url')
     .slice(0, 16)
 
-// Every problem an agent can act on now.
-async function canActOn(ctx: Ctx, brainId: string): Promise<string[]> {
-  const keys: string[] = []
+// Every problem there is now that nobody marked, and whether it waits for a person.
+async function problemKeys(ctx: Ctx, brainId: string): Promise<{ key: string; waits: boolean }[]> {
+  const out: { key: string; waits: boolean }[] = []
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
-      if (!x.waits) keys.push(keyOf(kind, x))
-  return keys
+      out.push({ key: keyOf(kind, x), waits: Boolean(x.waits) })
+  return out
 }
 
 // The care nobody asked for: the first problems that are safe to fix, in order of importance, without those that wait
@@ -1072,8 +1085,8 @@ async function asMoved(db: Db, kind: HealthKind, these: Case[]): Promise<Moved[]
 // What was left is not left for ever: what is safe to fix is offered again in a week. The rest is never offered by itself.
 const LEFT_MS = 7 * 24 * 3_600_000
 
-// What agents left for a person, by the digest of each problem: when, and whether who left it could mark it as fine.
-type Left = Record<string, [at: number, mayMark: boolean]>
+// What agents left for a person, by the digest of each problem: when, whether who left it could mark it as fine, and who.
+type Left = Record<string, [at: number, mayMark: boolean, account: string]>
 const stillLeft = (left: Left, now: Date) =>
   Object.entries(left).filter(([, [at]]) => now.getTime() - at <= LEFT_MS)
 
@@ -1139,20 +1152,24 @@ export async function cleanupDone(
         'That report is not one of the last of this brain. Nothing was written down.',
         'Call brain_health again, look at what it has now, and send its "checkedAt".',
       )
-    const now = await canActOn(c, brain.id)
+    const there = await problemKeys(c, brain.id)
+    const now = there.filter((x) => !x.waits).map((x) => x.key)
     const shown = new Set(report.keys)
     const keys = now.filter((k) => shown.has(k))
     const before = await db.one<{ left_keys: Left; looked_by: string | null; note: string | null }>(
       'SELECT left_keys, looked_by, note FROM wiki_cleanup WHERE brain_id = $1 FOR UPDATE',
       [brain.id],
     )
-    const was = new Map(stillLeft(before?.left_keys ?? {}, ctx.clock()))
+    const all = before?.left_keys ?? {}
+    const was = new Map(stillLeft(all, ctx.clock()))
     const mayMark = await hasPermission(db, brain.id, ctx.who.credential)
     // A small report did not say all there was: what it had is left beside what was left before, and so is what they said.
-    const kept = report.small ? now.filter((k) => was.has(k)).map((k) => [k, was.get(k)] as const) : []
+    const kept = report.small ? there.flatMap(({ key }) => (all[key] ? [[key, all[key]] as const] : [])) : []
     const left = Object.fromEntries([
       ...kept,
-      ...keys.map((k) => [k, [ctx.clock().getTime(), mayMark || was.get(k)?.[1] === true]] as const),
+      ...keys.map(
+        (k) => [k, [ctx.clock().getTime(), mayMark || was.get(k)?.[1] === true, ctx.who.accountId]] as const,
+      ),
     ])
     const notes = [said]
     if (kept.length && before?.note && before.looked_by === ctx.who.accountId)

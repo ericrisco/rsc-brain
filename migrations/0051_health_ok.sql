@@ -201,7 +201,7 @@ CREATE TABLE wiki_cleanup (
   looked_by  text REFERENCES accounts(id),
   key_name   text,
   note       text CHECK (length(note) <= 1000),
-  -- {digest: [when, in milliseconds, whether its key could mark what is fine]}: what one that could not left is still for one
+  -- {digest: [when, in milliseconds, whether its key could mark what is fine, the account]}: what one that could not left is still for one
   -- that can, and each is offered again in a week.
   left_keys  jsonb NOT NULL DEFAULT '{}',
   CHECK ((looked_at IS NULL) = (looked_by IS NULL) AND (looked_at IS NULL) = (note IS NULL))

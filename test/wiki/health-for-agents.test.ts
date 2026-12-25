@@ -3038,17 +3038,17 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.deepEqual((m.body.counts as Json).orphans, 2)
       for (const q of ['small=1&kind=orphans', 'small=1&kind=orphans&offset=2'])
         assert.equal((await w.call(writer, 'GET', `/v1/brains/${slug}/wiki/health?${q}`)).status, 400, q)
-      // Who only reads is told what is there, and not what to do.
+      // Who repairs nothing is told what is there, as without it: not which of it waits for a person.
       const r = await few(rita.key)
-      assert.deepEqual([total(r), 'todo' in r, 'waiting' in r], [3, false, false])
-      assert.deepEqual(
-        [r.broken, r.orphans.length],
-        [[{ from: 'points', fromTitle: 'Points', area: null, to: 'gone' }], 2],
-      )
+      assert.deepEqual({ ...r, checkedAt: '' }, { ...(await health(slug, rita.key)), checkedAt: '' })
+      assert.deepEqual([total(r), 'todo' in r, 'waiting' in r], [9, false, false])
     })
 
     it('whoever only asks is not made to wait: context, search and the start of a session offer nothing and spend nothing (A20)', async () => {
       await day()
+      // One who has no other brain, so that whatever they do is about this one.
+      const solo = await w.person('Solo')
+      await w.member(slug, solo.id, 'contributor')
       for (const [name, args] of [
         ['mem_context', { brain: slug }],
         ['mem_search', { q: 'boats', brains: [slug] }],
@@ -3063,10 +3063,12 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           },
         ],
       ] as const) {
-        const r = await mcp(writer, name, args)
-        assert.ok(r.ok, r.text)
-        assert.deepEqual(['care' in r.body, 'cleanup' in r.body], [false, false], name)
-        assert.doesNotMatch(r.text, /needs a little care|cleanup suggested/, name)
+        for (const key of [writer, solo.key]) {
+          const r = await mcp(key, name, args)
+          assert.ok(r.ok, r.text)
+          assert.deepEqual(['care' in r.body, 'cleanup' in r.body], [false, false], name)
+          assert.doesNotMatch(r.text, /needs a little care|cleanup suggested/, name)
+        }
       }
       assert.ok(await offer(), 'the day was not spent')
       assert.equal(await offer(), undefined)
@@ -3184,6 +3186,23 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(await offer(), undefined)
     })
 
+    it('a care sent again days later, with its request key, is still the care: nothing is offered with it (A20)', async () => {
+      const slug = 'again'
+      await brain(slug)
+      await make(slug, 'one', 'Boats')
+      await make(slug, 'two', 'Cellar')
+      const ops = [{ op: 'link', address: 'one', kind: 'part-of', to: 'hub', reason: 'x' }]
+      const send_ = () =>
+        mcp(writer, 'brain_propose', { brain: slug, title: 'x', maintenance: true, requestKey: 'care-1', ops })
+      for (let i = 0; i < 2; i += 1) {
+        const r = await send_()
+        assert.equal(r.body.status, 'applied', r.text)
+        assert.equal('care' in r.body, false)
+        await day(2)
+      }
+      assert.ok(await offered(writer, slug))
+    })
+
     it('what is left of a small report is only what it had: the next day brings others, and what was left comes back in a week', async () => {
       await day()
       const first = await few()
@@ -3219,7 +3238,40 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await leave(await health(slug), 'All of it.')
       const all = (await health(slug)).maintenance as unknown as { suggested: boolean; looked: Json }
       assert.deepEqual([all.suggested, all.looked.left, all.looked.note], [false, 8, 'All of it.'])
+      assert.equal('looked' in (await few()).maintenance, false, 'the small one says nothing of the rest')
       assert.deepEqual(inTodo(await few()), [])
+    })
+
+    it('what a person reads that was left for them is true today: what is still there, of who left it', async () => {
+      const slug = 'truly'
+      await brain(slug)
+      for (const [x, title] of Object.entries({ a: 'Boats', b: 'Cellar', c: 'Dunes', d: 'Ember' }))
+        await make(slug, x, title)
+      await make(slug, 'big', 'Big', hung({ body: WORDS.repeat(500) }))
+      const looked = async () => (await health(slug)).maintenance as unknown as { looked: Json | null }
+      const goodbye = async (key: string, query: string, note: string) => {
+        const { checkedAt } = await health(slug, key, query)
+        const r = await mcp(key, 'brain_health_done', { brain: slug, note, checkedAt })
+        assert.ok(r.ok, r.text)
+      }
+      await goodbye(writer, '', 'Theirs to say.')
+      assert.equal((await looked()).looked?.left, 5)
+      // One of them is mended, and another is marked.
+      await change(slug, { op: 'link', address: 'a', kind: 'part-of', to: 'hub' })
+      const items = [{ address: 'b' }]
+      assert.equal((await ok(null, slug, { kind: 'orphans', items, ok: true, reason: 'x' })).status, 200)
+      assert.equal((await looked()).looked?.left, 3)
+      // Offered again after a week, they are still what was left for a person.
+      await day(8)
+      assert.equal((await looked()).looked?.left, 3)
+      // Another person says it of a few: those are theirs, and the others are not counted as such.
+      eric.key = await w.token(eric.id)
+      w.advance(1000)
+      await goodbye(eric.key, '?small=1', 'Two of them.')
+      const now = (await looked()).looked
+      assert.deepEqual([now?.by, now?.left, now?.note], ['Eric', 2, 'Two of them.'])
+      for (const x of ['c', 'd']) await change(slug, { op: 'link', address: x, kind: 'part-of', to: 'hub' })
+      assert.equal((await looked()).looked, null, 'nothing of theirs is left')
     })
 
     it('one change with "maintenance": true is the care of the day, and the next day the rest is offered', async () => {

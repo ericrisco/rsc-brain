@@ -1108,7 +1108,7 @@ const HAND: Record<string, Op> = {
       kind: `Only this list, to go on in it: ${HEALTH_KINDS.join(', ')} or marked. The others come empty; the counts are of all.`,
       offset: 'With "kind": how many to skip.',
       small:
-        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. Not with "kind".',
+        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. Not with "kind". Who may not change the wiki gets the whole report.',
     },
     reply: (() => {
       const waits = {
@@ -1252,7 +1252,7 @@ const HAND: Record<string, Op> = {
                   by: s('Who.'),
                   keyName: nul(s('The key; null for a person in the web.')),
                   note: s('What was left for a person, and why.'),
-                  left: n('How many problems were left.'),
+                  left: n('How many of the problems they left are still there.'),
                 }),
               ),
               approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
