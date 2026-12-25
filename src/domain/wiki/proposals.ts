@@ -919,6 +919,14 @@ export async function getProposal(
 
 export type InboxItem = NamedProposal & { opCount: number }
 
+// A line of a list of proposals, from a row with author_name, decider_name and op_count beside its columns.
+export const inboxItemOf = (r: Row, now: Date): InboxItem => ({
+  ...proposalOf(r, now),
+  authorName: r.author_name == null ? '' : String(r.author_name),
+  decidedByName: r.decider_name == null ? null : String(r.decider_name),
+  opCount: Number(r.op_count),
+})
+
 // `counts`: how many proposals of the brain are in each status (mine=1: of mine), on the first page only.
 export async function listProposals(
   ctx: Ctx,
@@ -974,12 +982,7 @@ export async function listProposals(
   const last = page.at(-1)
   const now = ctx.clock()
   const out: PageOf<InboxItem> & { counts?: Record<ProposalStatus, number> } = {
-    items: page.map((r) => ({
-      ...proposalOf(r, now),
-      authorName: r.author_name == null ? '' : String(r.author_name),
-      decidedByName: r.decider_name == null ? null : String(r.decider_name),
-      opCount: Number(r.op_count),
-    })),
+    items: page.map((r) => inboxItemOf(r, now)),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.created_at as Date, String(last.id)) : null,
   }

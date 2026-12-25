@@ -84,6 +84,8 @@ export const V1 = [
   'GET /v1/me/tokens',
   'GET /v1/openapi.json',
   'GET /v1/people',
+  'GET /v1/proposals',
+  'GET /v1/proposals/events',
   'GET /v1/proposals/{id}',
   'GET /v1/proposals/{id}/review',
   'GET /v1/search',

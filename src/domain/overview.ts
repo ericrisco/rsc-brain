@@ -14,6 +14,7 @@ import { OPEN_CONFLICT } from './relations.ts'
 import { dayText } from './sessions.ts'
 import { wikiHealth } from './wiki/health.ts'
 import { PROPOSAL_KEY_NAME, proposalOf } from './wiki/proposals.ts'
+import { WAITS } from './wiki/waiting.ts'
 
 export type BrainStats = {
   pages: number
@@ -43,7 +44,7 @@ async function statsOf(
                 AND NOT e.compiled AND e.type <> 'summary') AS uncompiled,
             (SELECT count(*)::int FROM relations r WHERE r.brain_id = b.id AND ${OPEN_CONFLICT}) AS conflicts,
             (SELECT count(*)::int FROM proposals p WHERE p.brain_id = b.id
-                AND p.status IN ('pending', 'partially_applied')) AS pending_proposals,
+                AND p.status IN ${WAITS}) AS pending_proposals,
             greatest((SELECT max(s.last_activity_at) FROM sessions s WHERE s.brain_id = b.id),
                      (SELECT max(p.created_at) FROM proposals p WHERE p.brain_id = b.id),
                      (SELECT max(l.at) FROM wiki_log l WHERE l.brain_id = b.id)) AS last_activity_at,

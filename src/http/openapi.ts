@@ -615,6 +615,43 @@ const INBOX = obj(
   },
   ['counts'],
 )
+// What waits in all the brains the caller curates (spec rsc-brain-one-queue).
+const QUEUE_REASON = {
+  enum: ['protected', 'correction', 'ask_first'],
+}
+const QUEUE = obj({
+  items: list(
+    {
+      ...PROPOSAL_NAMED,
+      properties: {
+        ...(PROPOSAL.properties as Schema),
+        opCount: n('Its operations.'),
+        waiting: n('How many of them wait; the others applied at once.'),
+        reasons: list(
+          s('protected, correction or ask_first (sent before v0.16).', QUEUE_REASON),
+          'Why it waits; none when all that is left only needs another part that waits.',
+        ),
+        brain: obj({ slug: s('Its brain.'), name: s('The name of the brain.') }),
+      },
+      required: [...PROPOSAL_NAMED.required, 'opCount', 'waiting', 'reasons', 'brain'],
+    },
+    'The oldest first.',
+  ),
+  total: n('How many wait, with the filters asked for.'),
+  next: NEXT,
+  brains: list(
+    obj({ slug: s('The brain.'), name: s('Its name.'), count: n('How many wait in it.') }),
+    'The brains with something waiting, for the reason asked for.',
+  ),
+  reasons: list(
+    obj({ reason: s('protected, correction or ask_first.', QUEUE_REASON), count: n('How many.') }),
+    'Why they wait, in the brain asked for. One may wait for several reasons.',
+  ),
+  lastDecisionAt: nul(
+    s('When nothing waits in any brain: when the last one was decided.', { format: 'date-time' }),
+  ),
+  mark: s('Changes when what waits changes, whatever the filters. The live feed gives the same one.'),
+})
 const WARNING = obj({
   op: nul(n('The operation it is about; null for the whole proposal.')),
   code: s('A stable code.'),
@@ -2677,6 +2714,25 @@ const HAND: Record<string, Op> = {
         obj({ alreadyUndone: b('It was undone already; nothing changed.') }),
       ],
     },
+  },
+  'GET /v1/proposals': {
+    summary:
+      'What waits for a decision in all the brains you curate, the oldest first: changes to a protected page or against a person’s correction. For whoever curates a brain, in the web or with a read + write key that reaches it (403 otherwise; administering the installation gives nothing here). A brain you do not curate answers 404, like one that does not exist.',
+    query: {
+      brain: 'Only of this brain (its slug).',
+      reason:
+        'Only what waits for this: protected (a protected page), correction (a person’s correction) or ask_first (sent before v0.16, when the brain asked first).',
+      after:
+        'The id of a proposal: what follows it in the list, and then what is before it, never itself. To go on after deciding one. Not with cursor, and "next" is null.',
+      cursor: 'The next page.',
+      limit: 'How many (1–200).',
+    },
+    reply: QUEUE,
+  },
+  'GET /v1/proposals/events': {
+    summary:
+      'Says when what waits in the brains you curate changes (Server-Sent Events): { "total", "mark" } on opening and after each change, within a few seconds. Ask for GET /v1/proposals again when "mark" is not the one you have. It ends with a "closed" event when the key does. For whoever may ask for the list.',
+    stream: true,
   },
   'GET /v1/proposals/{id}/review': {
     summary:

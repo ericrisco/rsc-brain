@@ -702,6 +702,21 @@ The same permission lets a key decide the proposals of that brain, as a curator 
 - A key without the permission gets `403 web_only`. The permission is checked on every request, so taking it
   back between reading and deciding refuses the decision.
 
+### What waits in all your brains
+
+`GET /v1/proposals` lists what waits for a decision in every brain you curate, the oldest first: its brain, why it waits,
+who sent it and when. It is for a curator, in the web or with a read + write key that reaches those brains; anybody else
+gets a `403`, and administering the installation gives nothing here. A brain you do not curate answers `404`, like one
+that does not exist.
+
+- `brain=` and `reason=` (`protected`, `correction` or `ask_first`) filter it, and `brains` and `reasons` say how many each
+  one would leave. It goes by pages (`limit`, `cursor`).
+- `after=<proposal id>` gives what follows a proposal, and then what is before it: to go on after deciding one.
+- `GET /v1/proposals/events` is a stream that says `{ "total", "mark" }` on opening and when what waits changes, within a
+  few seconds. When `mark` is not the one of the list you have, ask for the list again.
+
+Agents have the proposals of their brain in `brain_proposals`; there is no tool for all of them at once.
+
 ### Warnings before and after a change
 
 A proposal, a direct write, and a check that writes nothing (`brain_check`, or

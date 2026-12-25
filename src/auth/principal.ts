@@ -235,6 +235,17 @@ export async function memberRole(db: Db, brainId: string, accountId: string): Pr
   return r && r.status === 'active' ? r.role : null
 }
 
+// The brains where this key lets its owner decide, before asking whether they curate them: all, those it names, or none
+// (null). It is the half of roleIn that is about the key, for the queries that go over all the brains at once
+// (wiki/waiting.ts); a test holds the two together.
+export function curates(p: Principal): { all: boolean; brainIds: string[] } | null {
+  const c = p.credential
+  if (c.kind === 'web') return { all: true, brainIds: [] }
+  if ((c.kind === 'token' || c.kind === 'app') && c.perm === 'write')
+    return { all: c.allBrains, brainIds: c.brainIds }
+  return null
+}
+
 // The role the caller has in a brain through this key: the membership, narrowed by what the key
 // allows. A short key reads its read-only brains only while the person it speaks for can read them
 // too (no reading a brain through a service that the launcher could not read: pack rule 5).
