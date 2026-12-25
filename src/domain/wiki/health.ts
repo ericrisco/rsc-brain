@@ -315,9 +315,8 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
     params: [],
     order: 'address, other',
   }),
-  // It is linked from another page, so its being protected does not matter.
   orphans: () => ({
-    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, 0 AS n, ${held('p')} AS waits, ${MARK}
+    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, 0 AS n, ${locked('p')} AS waits, ${MARK}
             FROM pages p ${marks('orphans', 'm.page_id = p.id')}
            WHERE p.brain_id = $1 AND ${LIVE} AND ${ORPHAN}`,
     params: [],

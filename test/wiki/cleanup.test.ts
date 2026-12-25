@@ -173,18 +173,18 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
         body,
       })
     for (const a of ['paper', 'stone']) await page(a, `About ${a}.`)
-    // Two broken links in a page a person keeps: no agent settles them.
+    // Two broken links in a page a person keeps, which stands alone: no agent settles them.
     await page('kept', 'See [[nowhere]], and [[gone]].')
     await w.callWeb(ericWeb, 'PUT', '/v1/brains/theirs/protection/kept', { protected: true })
     const c = await context(eric.key, 'theirs')
     assert.ok(c.cleanup, JSON.stringify(c))
-    assert.equal(c.cleanup.problems, 3)
-    assert.deepEqual([c.cleanup.counts.orphans, c.cleanup.counts.broken], [3, 0])
-    assert.equal(c.cleanup.waiting, 2)
+    assert.equal(c.cleanup.problems, 2)
+    assert.deepEqual([c.cleanup.counts.orphans, c.cleanup.counts.broken], [2, 0])
+    assert.equal(c.cleanup.waiting, 3)
     const [has, clean] = c.cleanup.suggestion.split(' Clean it') as [string, string]
-    assert.match(has, /has 3 problems you can work on \(3 orphan pages\)/)
+    assert.match(has, /has 2 problems you can work on \(2 orphan pages\)/)
     assert.doesNotMatch(has, /broken/)
-    assert.match(clean, /2 more wait for a person: leave them/)
+    assert.match(clean, /3 more wait for a person: leave them/)
     // The report has them all, and says which wait.
     assert.equal((c.cleanup.health.counts as Json).broken, 2)
   })
