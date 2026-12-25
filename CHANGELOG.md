@@ -4,6 +4,10 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.20.1
+
+- 🐛 fix: limit Stop reminders to sessions opened in this conversation (#103)
+
 ## v0.20.0
 
 Your wiki stays healthy, and an agent can do the work. Ask one to «care for the wiki».
