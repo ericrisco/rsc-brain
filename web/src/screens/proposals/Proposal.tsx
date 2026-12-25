@@ -7,7 +7,9 @@
 // it) nothing applies, the new version shows and the person's choices and comment stay. Another
 // curator's decision arrives from the live feed («approved by Eva just now») and the view turns read-only.
 // One column at every width; `a` approves and `r` returns (never while typing).
+import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useLocation } from 'preact-iso'
 import type { ApiError } from '../../api/client.ts'
 import { draft } from '../../api/draft.ts'
 import { useFresh } from '../../api/fresh.ts'
@@ -40,6 +42,7 @@ import {
   type ReviewOp,
   togetherWhy,
 } from '../../lib/proposals.ts'
+import { queueOf } from '../../lib/queue.ts'
 import { focusOnArrival } from '../../lib/screen.ts'
 import { sourceKey, wordDiff } from '../../lib/wiki.ts'
 import { useLive } from '../../live/follow.ts'
@@ -50,6 +53,8 @@ import { Dash } from '../../ui/Dash.tsx'
 import { Field } from '../../ui/Field.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { TextArea } from '../../ui/TextArea.tsx'
+import { brainResource } from '../Brain.tsx'
+import { Onward, QueueBar } from '../queue/Onward.tsx'
 import { Unseen } from '../review/Unseen.tsx'
 import { blockedNow, logHref, pageHref, useBrain, WikiHead } from '../wiki/common.tsx'
 import { BodyDiff, BodyLines, ListDiff, Words } from '../wiki/History.tsx'
@@ -590,7 +595,18 @@ function Card({
 }
 
 // What a decision did, with a link to each page it changed, and the way on to the next one waiting.
-function Result({ slug, d, next }: { slug: string; d: Decision; next: string | null }) {
+// `onward`: opened from the list of all the brains, the next one is of that list.
+function Result({
+  slug,
+  d,
+  next,
+  onward,
+}: {
+  slug: string
+  d: Decision
+  next: string | null
+  onward: ComponentChildren
+}) {
   const w = T.proposals
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => focusOnArrival(ref.current), [d])
@@ -613,7 +629,9 @@ function Result({ slug, d, next }: { slug: string; d: Decision; next: string | n
         ) : (
           <p class="muted">{w.noPages}</p>
         )}
-        {next ? (
+        {onward ? (
+          onward
+        ) : next ? (
           <p class="next-link">
             <a href={proposalHref(slug, next)}>{w.nextPending}</a>
           </p>
@@ -651,6 +669,8 @@ export const HOLD_EVENT = 'rscb-shortcut-hold'
 
 export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   const { brain, gate } = useBrain(slug)
+  // Opened from the list of what waits in all the brains: its filter, to go on and to go back.
+  const queue = queueOf(useLocation().query)
   const r = reviewResource(slug, id)
   useFresh(r)
   // Only the proposal on screen stays in the cache: a change in the wiki reloads it, and none other.
@@ -695,13 +715,24 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       setFocusOp(null)
     }
   }, [review, focusOp])
-  if (!brain) return gate
   const w = T.proposals
-  if (!review) {
-    return r.error.value ? (
+  if (!brain || !review) {
+    const failed = brain ? r.error.value : brainResource(slug).error.value
+    const shown = !brain ? (
+      gate
+    ) : r.error.value ? (
       <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
     ) : (
       <Skeleton rows={5} />
+    )
+    if (!queue) return shown
+    // It is no longer there, or no longer mine to see: the list goes on without it.
+    return (
+      <div class="proposal-view">
+        <QueueBar id={id} f={queue} skip={false} />
+        {shown}
+        {failed ? <Onward id={id} f={queue} /> : null}
+      </div>
     )
   }
   const p = review.proposal
@@ -805,13 +836,19 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       : p.status === 'withdrawn'
         ? w.withdrawnMeanwhile
         : (decidedMsg ?? w.decidedAlready(w.statuses[p.status] ?? p.status, '—', '—'))
-  const decided = decidedMeanwhile && decidedLine
+  // The feed may have said it already.
+  const decided = decidedMeanwhile && !(queue && notice) && decidedLine
+  const onward = queue ? <Onward id={id} f={queue} /> : null
 
   return (
     <div class="proposal-view">
-      <p class="back-link">
-        <a href={backHref}>{w.back}</a>
-      </p>
+      {queue ? (
+        <QueueBar id={id} f={queue} skip={waits && !notice && !result} mine={review.canDecide} />
+      ) : (
+        <p class="back-link">
+          <a href={backHref}>{w.back}</a>
+        </p>
+      )}
       <WikiHead title={inSight(p.title)}>
         <span class={`tag${PROPOSAL_TONE[p.status] ?? ''}`}>{w.statusWord[p.status] ?? p.status}</span>
         {p.old && p.status === 'pending' ? (
@@ -828,6 +865,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
           <span class="kind">{T.kind.warning}</span>
           <span>{notice}</span>
           <NotSent comment={choices.comment} />
+          {onward}
         </div>
       ) : null}
       {decided ? (
@@ -838,16 +876,26 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
             {w.seeLog} <a href={logHref(slug)}>{w.brainLog}</a>.
           </span>
           <NotSent comment={choices.comment} />
+          {onward}
         </div>
       ) : null}
-      {result ? <Result slug={slug} d={result} next={waiting[0]?.id ?? null} /> : null}
+      {queue && !waits && !result && !notice && !decided ? (
+        <div class="alert warn" role="status">
+          <span class="kind">{T.kind.warning}</span>
+          <span>
+            {p.decidedByName ? <DecidedLine p={p} /> : (w.statuses[p.status] ?? p.status)}. {T.queue.already}
+          </span>
+          {onward}
+        </div>
+      ) : null}
+      {result ? <Result slug={slug} d={result} next={waiting[0]?.id ?? null} onward={onward} /> : null}
       {said ? (
         <p class="alert warn" role="status">
           <span class="kind">{T.kind.warning}</span>
           <span>{said}</span>
         </p>
       ) : null}
-      {p.decidedByName && !result && !decided ? (
+      {p.decidedByName && !result && !decided && !(queue && !notice) ? (
         <p class="meta decided-line">
           <DecidedLine p={p} />
         </p>

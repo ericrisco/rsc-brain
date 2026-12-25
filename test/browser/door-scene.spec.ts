@@ -4,7 +4,7 @@
 // accessibility fault with the scene there (C7). What moves is in door-motion.spec.ts, on a graphics card.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, PASSWORD, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, PASSWORD, scenario, test } from './fixture.ts'
 
 const canvas = (page: Page) => page.locator('canvas.door-canvas')
 const stage = (page: Page) => page.locator('.door-stage')
@@ -53,7 +53,7 @@ for (const theme of ['light', 'dark'])
       baseURL,
     }) => {
       await scenario(context, baseURL as string, 'signed-out')
-      await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+      await page.addInitScript(keepMode, theme)
       await page.setViewportSize({ width, height })
       await page.goto('/sign-in')
       await settled(page)
@@ -245,10 +245,10 @@ test('C6: a person with a session never asks for the files of the scene', async 
   expect(asked.filter((p) => /\/assets\/(scene|brain|prepare)-/.test(p))).toEqual([])
 })
 
-for (const theme of ['light', 'dark', 'contrast'])
+for (const theme of MODES)
   test(`C7: no accessibility fault with the scene there, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-out')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/sign-in')
     await settled(page)
     const r = await new AxeBuilder({ page })

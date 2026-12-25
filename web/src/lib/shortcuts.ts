@@ -14,6 +14,8 @@ export type Shortcut = {
     | 'go-members'
     | 'go-people'
     | 'go-proposals'
+    | 'go-queue'
+    | 'next'
     | 'edit'
     | 'approve'
     | 'parts'
@@ -28,6 +30,8 @@ export type Shortcut = {
   inBrain?: true
   // Only for whoever may invite people.
   invite?: true
+  // Only for whoever curates a brain.
+  curates?: true
 }
 
 export const SHORTCUTS: Shortcut[] = [
@@ -106,6 +110,20 @@ export const SHORTCUTS: Shortcut[] = [
     inBrain: true,
   },
   {
+    id: 'go-queue',
+    keys: ['g', 'q'],
+    label: 'Go to what waits for you in all your brains',
+    control: '"To review in all" in the side bar, when it waits in more than one',
+    curates: true,
+  },
+  {
+    id: 'next',
+    keys: ['n'],
+    label: 'Go to the next proposal, when you opened this one from what waits in all your brains',
+    control: 'The link to the next one, on the proposal',
+    inBrain: true,
+  },
+  {
     id: 'approve',
     keys: ['a'],
     label: 'Go to «Approve all» of the proposal you are reading; Enter approves (curators)',
@@ -162,6 +180,7 @@ const GO: Record<string, Shortcut['id']> = {
   m: 'go-members',
   p: 'go-people',
   r: 'go-proposals',
+  q: 'go-queue',
 }
 
 export function createKeymap(now: () => number) {
@@ -186,6 +205,7 @@ export function createKeymap(now: () => number) {
       if (k === 'e' && e.key === 'e') return 'edit'
       if (k === 'a' && e.key === 'a') return 'approve'
       if (k === 'r' && e.key === 'r') return 'return'
+      if (k === 'n' && e.key === 'n') return 'next'
       return null
     },
   }

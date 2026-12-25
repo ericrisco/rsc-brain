@@ -28,12 +28,20 @@ import {
   withdrawProposal,
 } from '../../domain/wiki/proposals.ts'
 import { readPages, SYNC, wikiIndex } from '../../domain/wiki/sync.ts'
+import {
+  followsQueue,
+  QUEUE_REASONS,
+  type QueueReason,
+  waitingFor,
+  waitingMark,
+} from '../../domain/wiki/waiting.ts'
 import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
 import { chunkedReply } from '../chunked-reply.ts'
 import { bool, compact, flag, int, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
+import { whileKeyLasts } from '../state-feed.ts'
 import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
 
@@ -403,6 +411,34 @@ export const wikiRoutes: Route[] = [
   route('DELETE /v1/brains/:slug/wiki/writers/:keyId', async (r) => {
     await revokeWriter(ctxOf(r), r.params.slug as string, r.params.keyId as string)
     return { body: { removed: r.params.keyId } }
+  }),
+  // What waits in all the brains the caller curates (spec rsc-brain-one-queue), and the feed that says when it changes.
+  // Before «:id», which would take the word for a proposal.
+  route('GET /v1/proposals', async (r) => ({
+    body: await waitingFor(
+      ctxOf(r),
+      compact({
+        brain: q(r.query.get('brain')),
+        reason: oneOf({ reason: q(r.query.get('reason')) }, 'reason', QUEUE_REASONS) as
+          | QueueReason
+          | undefined,
+        cursor: q(r.query.get('cursor')),
+        after: q(r.query.get('after')),
+        limit: limitOf(r.query.get('limit')),
+      }),
+    ),
+  })),
+  route('GET /v1/proposals/events', async (r) => {
+    await followsQueue(ctxOf(r))
+    const release = r.hub.admit(r.who.credential.id)
+    return {
+      body: null,
+      stream: (out) =>
+        whileKeyLasts(r, out, release, async (who) => {
+          const { total, mark } = await waitingMark({ ...ctxOf(r), who })
+          return { total, mark }
+        }),
+    }
   }),
   route('GET /v1/proposals/:id', async (r) => ({ body: await getProposal(ctxOf(r), r.params.id as string) })),
   route('POST /v1/proposals/:id/withdraw', async (r) => ({

@@ -7,8 +7,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
-import { CHOICES, choice, chooseMode } from '../lib/mode.ts'
+import { choice, choose, GROUNDS, mode, withContrast, withGround } from '../lib/mode.ts'
 import { managesPeople } from '../lib/people.ts'
+import { QUEUE } from '../lib/queue.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
 import { brainsResource, type Stats } from '../screens/Home.tsx'
 import type { Me } from '../session.ts'
@@ -318,17 +319,29 @@ function AccountMenu({ me }: { me: Me }) {
           <fieldset class="mode-picker">
             <legend class="meta">{T.shell.mode}</legend>
             <div class="mode-choices">
-              {CHOICES.map((c) => (
+              {GROUNDS.map((g) => (
                 <button
-                  key={c}
+                  key={g}
                   type="button"
-                  aria-pressed={choice.value === c ? 'true' : 'false'}
-                  onClick={() => chooseMode(c)}
+                  aria-pressed={choice.value.ground === g ? 'true' : 'false'}
+                  onClick={() => choose(withGround(choice.value, g))}
                 >
-                  {T.shell.modes[c]}
+                  {T.shell.modes[g]}
                 </button>
               ))}
             </div>
+            {/* Apart from the mode: on light, on dark or on the system's (spec rsc-brain-one-queue, D2). */}
+            <label class="mode-contrast">
+              <span>{T.shell.moreContrast}</span>
+              <input
+                type="checkbox"
+                // biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox says whether it is on; aria-checked on it is an error
+                role="switch"
+                class="switch"
+                checked={mode.value.startsWith('contrast')}
+                onChange={(e) => choose(withContrast(choice.value, e.currentTarget.checked))}
+              />
+            </label>
           </fieldset>
           <button type="button" onClick={() => void signOut()} aria-busy={leaving ? 'true' : undefined}>
             <span>{leaving ? T.shell.signingOut : T.shell.signOut}</span>
@@ -344,8 +357,8 @@ function AccountMenu({ me }: { me: Me }) {
   )
 }
 
-// What waits for me to review: the proposals of the brains I curate; with one brain waiting it leads to
-// its inbox, with more to home, where each card says how many.
+// What waits for me to review: the proposals of the brains I curate. With one brain waiting it leads to its inbox; with
+// more, to the list of all of it, and says so: inside a brain, the section of that name is another place.
 function ToReview({ brain }: { brain: BrainNav | null }) {
   const { path } = useLocation()
   const brains = brainsResource().data.value?.brains
@@ -356,10 +369,15 @@ function ToReview({ brain }: { brain: BrainNav | null }) {
   const here = brain && brains.find((b) => b.slug === brain.slug)
   if (here && waitingIn(here).count === count) return null
   return (
-    <a class="rail-item to-review" href={href} aria-current={path === href ? 'page' : undefined}>
+    <a
+      class="rail-item to-review"
+      href={href}
+      aria-current={path === href ? 'page' : undefined}
+      aria-keyshortcuts={href === QUEUE ? 'g q' : undefined}
+    >
       <Icon name="review" />
       <span class="rail-label">
-        {T.shell.review}
+        {href === QUEUE ? T.shell.reviewAll : T.shell.review}
         <span class="sr-only">
           {' '}
           {count} {T.shell.pending}

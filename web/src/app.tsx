@@ -31,6 +31,7 @@ import { People } from './screens/People.tsx'
 import { Profile } from './screens/Profile.tsx'
 import { ProposalsInbox } from './screens/proposals/Inbox.tsx'
 import { ProposalScreen } from './screens/proposals/Proposal.tsx'
+import { Queue } from './screens/queue/Queue.tsx'
 import { Reset } from './screens/Reset.tsx'
 import { ChangeScreen } from './screens/review/Change.tsx'
 import { changeHref } from './screens/review/data.ts'
@@ -275,6 +276,7 @@ function SignedIn() {
           <Route path="/b/:slug/settings/health" component={SettingsHealthPage} />
           <Route path="/b/:slug/settings/import" component={SettingsImportPage} />
           <Route path="/b/:slug/settings/archive" component={SettingsArchivePage} />
+          <Route path="/review" component={Queue} />
           <Route path="/people" component={People} />
           <Route path="/admin" component={AdminHome} />
           <Route path="/admin/people" component={OldPeople} />

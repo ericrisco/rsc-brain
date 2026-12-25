@@ -89,6 +89,7 @@ export type Screen =
   | 'members'
   | 'proposals'
   | 'proposal'
+  | 'queue'
   | 'health'
   | 'memory'
   | 'evidence'
@@ -184,6 +185,8 @@ type Scen = {
   invitations: Invitation[]
   // Live event streams open in this scenario, by brain, with who follows (pack rule 7).
   streams: Set<Follower>
+  // Those that follow what waits in all their brains, with what each was told last.
+  queueStreams: Set<{ who: Account; res: ServerResponse; told: string }>
   // The server is down for the live events (a lost connection): open streams were cut, new ones refused.
   streamsDown: boolean
   // The address of RSC Factory the administration set (G4, PR25); null when none.
@@ -579,6 +582,7 @@ function freshScenario(id: string, preset: Preset): Scen {
       },
     ],
     streams: new Set(),
+    queueStreams: new Set(),
     streamsDown: false,
     factoryUrl: null,
     seq: 100,
@@ -2899,6 +2903,27 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return P.listOf(inboxOf(c.s, b.slug, st === 'much-data'), c.query, st === 'empty')
     },
   },
+  'GET /v1/proposals': {
+    screen: 'queue',
+    run: (c) => {
+      const mine = curatedBy(c.s, c.who)
+      if (!mine.length) return NOT_CURATING
+      const st = c.s.states.get('queue')
+      return P.queueOf(
+        mine
+          .filter((b) => b.status === 'active')
+          .map((b) => ({
+            slug: b.slug,
+            name: b.name,
+            inbox:
+              st === 'empty'
+                ? { brain: b.slug, proposals: [] }
+                : inboxOf(c.s, b.slug, st === 'much-data' && b.slug === 'growth'),
+          })),
+        c.query,
+      )
+    },
+  },
   'GET /v1/proposals/{id}/review': {
     screen: 'proposal',
     // A session of the fixture is always the web's (a program's key would get 403 web_only).
@@ -3394,12 +3419,41 @@ const PRIVATE = new Set([
   'POST /v1/brains/{slug}/proposals',
   'POST /v1/brains/{slug}/wiki/check',
   'GET /v1/brains/{slug}/proposals',
+  'GET /v1/proposals',
   'GET /v1/proposals/{id}/review',
   'POST /v1/proposals/{id}/approve',
   'POST /v1/proposals/{id}/return',
 ])
 
 const NOW = () => new Date().toISOString()
+const NOT_CURATING = err(
+  403,
+  'forbidden',
+  'With this session or key you curate no brain, so nothing waits for your decision.',
+  'Ask a curator of a brain for the curator role.',
+)
+const curatedBy = (s: Scen, who: Account | null) => brainsOf(s, who).filter((b) => b.role === 'curator')
+// What waits changed: whoever follows it hears so, if it is of their brains.
+function tellQueue(s: Scen): void {
+  for (const f of s.queueStreams) {
+    if (!curatedBy(s, f.who).length) {
+      f.res.end(
+        `event: closed\ndata: ${JSON.stringify({ reason: 'forbidden', message: 'You curate no brain.' })}\n\n`,
+      )
+      continue
+    }
+    const now = JSON.stringify(
+      P.queueMark(
+        curatedBy(s, f.who)
+          .filter((b) => b.status === 'active')
+          .map((b) => inboxOf(s, b.slug)),
+      ),
+    )
+    if (now === f.told) continue
+    f.told = now
+    f.res.write(`data: ${now}\n\n`)
+  }
+}
 const whoOf = (c: Ctx) => ({ id: c.who?.id ?? '', name: c.who?.name ?? '' })
 
 function wikiOf(s: Scen, slug: string): Wiki {
@@ -3470,6 +3524,7 @@ function decision(c: Ctx, b: Brain, p: P.FxProposal, d: P.Decided): Answer {
     if (brain)
       brain.stats = { ...brain.stats, pendingProposals: Math.max(0, brain.stats.pendingProposals - 1) }
     emit(c.s, b.slug, 'proposal.decided', { who: d.event.who, target: { id: p.id, label: d.event.status } })
+    tellQueue(c.s)
   }
   return d.answer
 }
@@ -3708,6 +3763,9 @@ const ENTRY_LIFETIMES = {
 export function settingsBehind(s: Scen, slug: string, change: Partial<FxSettings>): void {
   const x = settingsOf(s, slug)
   Object.assign(x, change)
+  const name = (change as { name?: unknown }).name
+  const b = s.brains.find((y) => y.slug === slug)
+  if (b && typeof name === 'string') b.name = name
 }
 
 // A curator archives or unarchives a brain (B4: archiving is a curator's; deleting the administration's).
@@ -4280,6 +4338,20 @@ export async function startFixture(
           for (const x of s.brains) if (x.slug !== 'growth') s.roleChanges.set(`acc_ana:${x.slug}`, null)
         }
         if (typeof b.crew === 'number') hire(s, b.crew)
+        // Something waits in three of the brains the person curates, nothing in a fourth, and two in one they only read.
+        if (b.queue === true)
+          s.brains = [
+            ...s.brains.map((x) => (x.slug === 'support' ? { ...x, role: 'curator' } : x)),
+            brain('sales', 'Sales', 'What closes a sale.', 'curator', 'active', {
+              pages: 12,
+              pendingProposals: 1,
+            }),
+            brain('finance', 'Finance', 'The numbers of the year.', 'curator', 'active', { pages: 9 }),
+            brain('payroll', 'Payroll', 'Who is paid what.', 'reader', 'active', {
+              pages: 4,
+              pendingProposals: 2,
+            }),
+          ]
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
         return send(res, { status: 201, body: { id: s.id } })
       }
@@ -4340,11 +4412,24 @@ export async function startFixture(
         const s = scenarios.get(closing[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
+        const said = `event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`
+        // Without a brain, the feed of what waits in all of them.
+        if (b.brain === undefined) for (const f of s.queueStreams) f.res.end(said)
         for (const st of [...s.streams])
           if (st.brain === String(b.brain)) {
-            st.res.end(`event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`)
+            st.res.end(said)
             s.streams.delete(st)
           }
+        return send(res, { status: 200, body: {} })
+      }
+      // The role of the person changes in a brain while the web is open (null: they are out of it).
+      const demoting = /^\/__fixture\/scenarios\/([\w]+)\/role$/.exec(url.pathname)
+      if (demoting && method === 'POST') {
+        const s = scenarios.get(demoting[1] as string)
+        if (!s) return send(res, { status: 404, body: {} })
+        const b = await bodyOf(req)
+        s.roleChanges.set(`acc_eric:${b.brain}`, b.role === null ? null : String(b.role))
+        tellQueue(s)
         return send(res, { status: 200, body: {} })
       }
       // The live events go down (open streams are cut and new ones refused) or come back: a lost connection.
@@ -4353,7 +4438,7 @@ export async function startFixture(
         const s = scenarios.get(down[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         s.streamsDown = (await bodyOf(req)).down === true
-        if (s.streamsDown) for (const st of [...s.streams]) st.res.destroy()
+        if (s.streamsDown) for (const st of [...s.streams, ...s.queueStreams]) st.res.destroy()
         return send(res, { status: 200, body: {} })
       }
       // Another curator edits a page of the wiki meanwhile (an edit conflict, CA10).
@@ -4413,7 +4498,7 @@ export async function startFixture(
         return send(res, { status: 200, body: {} })
       }
       // Another curator decides a proposal meanwhile, or its author sends a new version of it.
-      const behindProposal = /^\/__fixture\/scenarios\/([\w]+)\/proposal-(decided|changed)$/.exec(
+      const behindProposal = /^\/__fixture\/scenarios\/([\w]+)\/proposal-(decided|changed|sent)$/.exec(
         url.pathname,
       )
       if (behindProposal && method === 'POST') {
@@ -4421,6 +4506,16 @@ export async function startFixture(
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
         const brain = String(b.brain ?? 'growth')
+        // An agent sends one more, which waits.
+        if (behindProposal[2] === 'sent') {
+          P.send(inboxOf(s, brain), String(b.id), String(b.title), NOW(), {
+            ...(b.agent ? { agent: String(b.agent) } : {}),
+            ...(b.author ? { author: String(b.author) } : {}),
+          })
+          emit(s, brain, 'proposal.submitted', { target: { id: String(b.id), label: String(b.title) } })
+          tellQueue(s)
+          return send(res, { status: 200, body: {} })
+        }
         const p = inboxOf(s, brain).proposals.find((x) => x.id === b.id)
         if (!p) return send(res, { status: 404, body: {} })
         if (behindProposal[2] === 'changed') P.changeBehind(p)
@@ -4428,9 +4523,11 @@ export async function startFixture(
           const by = { id: 'acc_eva', name: String(b.by ?? 'Eva') }
           const status = (b.status as 'approved' | 'returned' | 'withdrawn' | undefined) ?? 'approved'
           P.decideBehind(p, by, status, NOW())
+          if (typeof b.comment === 'string') p.comment = b.comment
           const br = s.brains.find((x) => x.slug === brain)
           if (br) br.stats = { ...br.stats, pendingProposals: Math.max(0, br.stats.pendingProposals - 1) }
           emit(s, brain, 'proposal.decided', { who: by, target: { id: p.id, label: status } })
+          tellQueue(s)
         }
         return send(res, { status: 200, body: {} })
       }
@@ -4564,6 +4661,26 @@ export async function startFixture(
         req.on('close', () => s.streams.delete(stream))
         return
       }
+      // What waits in all the brains of the person, live.
+      if (url.pathname === '/v1/proposals/events' && method === 'GET') {
+        const session = c.rscb_session && s.sessions.has(c.rscb_session) ? c.rscb_session : null
+        const who = session ? (s.accounts.find((a) => `fx.${a.id}` === session) ?? null) : null
+        if (!who) return send(res, UNAUTHORIZED)
+        if (!curatedBy(s, who).length) return send(res, NOT_CURATING)
+        if (s.streamsDown) return send(res, err(503, 'busy', 'The installation is restarting.', 'Try again.'))
+        // The states that force what the list holds have no feed of their own.
+        if (s.states.has('queue')) return send(res, err(503, 'busy', 'No feed here.', 'Read the list.'))
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.write(': following\n\n')
+        const f = { who, res, told: '' }
+        s.queueStreams.add(f)
+        req.on('close', () => s.queueStreams.delete(f))
+        tellQueue(s)
+        return
+      }
       const m = match(method, url.pathname)
       if (!m) {
         if (web) {
@@ -4622,7 +4739,8 @@ export async function startFixture(
     scenario: (preset = 'signed-out') => handle(make(preset)),
     close: () =>
       new Promise<void>((r) => {
-        for (const sc of scenarios.values()) for (const st of sc.streams) st.res.end()
+        for (const sc of scenarios.values())
+          for (const st of [...sc.streams, ...sc.queueStreams]) st.res.end()
         server.closeAllConnections()
         server.close(() => r())
       }),

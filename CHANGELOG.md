@@ -4,6 +4,26 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.21.0
+
+Everything that waits for your decision is in one list, and more contrast is there on dark too.
+
+- **«To review in all» has what waits in every brain you curate**, what has waited longest first, with its brain, why it waits,
+  who sent it and when. Filter it by brain, or by reason: a protected page, a person's correction, what a person
+  marked as fine, or sent when the brain asked first. When something waits in more than one brain, the counter at the foot of the side bar and the greeting of Home
+  lead there; with one, to its own list, as before. `g q` goes there.
+- **After deciding one you go on to the next**, with its button or with `n`, without going back to the list. You can leave one
+  for later. If somebody else decided it first, it says who, and goes on. When nothing is left, it says when the last one was
+  decided.
+- The list and its counter change by themselves while it is open.
+- **More contrast is a switch apart from the mode**, in the menu of your account: on light, on dark, or on your system's. The
+  graph, the sign-in, the portraits of the brains and the charts have it too, and so has the page that connects an agent.
+  What cannot be used at that moment has a broken edge there, in place of paler words.
+- **When you update:** whoever had chosen high contrast stays as they were, on light with more contrast. Whoever follows a
+  system that asks for dark and for more contrast sees it on dark now; before, it was always on white.
+- API: `GET /v1/proposals` lists what waits in the brains you curate, and `GET /v1/proposals/events` says when it changes. They
+  answer a curator, in the web or with a read + write key; administering the installation gives nothing there.
+
 ## v0.20.1
 
 - 🐛 fix: limit Stop reminders to sessions opened in this conversation (#103)

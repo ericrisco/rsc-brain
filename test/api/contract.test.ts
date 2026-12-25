@@ -336,6 +336,28 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/brains/{slug}/proposals': {
     '': ['items', 'next'],
   },
+  // What waits in all the brains one curates (spec rsc-brain-one-queue).
+  'GET /v1/proposals': {
+    '': ['items', 'total', 'next', 'brains', 'reasons', 'lastDecisionAt', 'mark'],
+    'items[]': [
+      'id',
+      'title',
+      'reason',
+      'status',
+      'old',
+      'agent',
+      'authorId',
+      'authorName',
+      'createdAt',
+      'opCount',
+      'waiting',
+      'reasons',
+      'brain',
+    ],
+    'items[].brain': ['slug', 'name'],
+    'brains[]': ['slug', 'name', 'count'],
+    'reasons[]': ['reason', 'count'],
+  },
   // The inbox of the web (PR21): a page of proposals with who proposed and decided, and the count of each
   // status on the first page; the review a person reads before deciding; what a decision answers.
   'GET /v1/brains/{slug}/proposals +inbox': {
@@ -1554,6 +1576,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['GET /v1/brains/{slug}/proposals +inbox'] = (
       await w.callWeb(web, 'GET', '/v1/brains/contract/proposals')
     ).body
+    out['GET /v1/proposals'] = (await w.callWeb(web, 'GET', '/v1/proposals')).body
     const review = await w.callWeb(web, 'GET', `/v1/proposals/${three}/review`)
     assert.equal(review.status, 200, review.text)
     out['GET /v1/proposals/{id}/review'] = review.body

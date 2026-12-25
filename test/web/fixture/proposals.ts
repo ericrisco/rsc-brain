@@ -39,6 +39,8 @@ export type FxProposal = {
   // Changes when the proposal changes: the fingerprint is made from it.
   version: number
   ops: Array<{ op: Op; status: OpStatus; dependsOn: number[]; corrected: boolean }>
+  // Why it waits, in the list of all the brains.
+  reasons: string[]
 }
 // purges: how many times text was purged from this brain's wiki (a correction echoes it).
 export type Inbox = { brain: string; proposals: FxProposal[]; purges?: number }
@@ -90,6 +92,7 @@ function proposal(p: Partial<FxProposal> & Pick<FxProposal, 'id' | 'title' | 'op
     decidedAt: null,
     createdAt: '2026-10-28T10:00:00.000Z',
     version: 1,
+    reasons: ['protected'],
     ...p,
   }
 }
@@ -108,6 +111,7 @@ export function freshInbox(brain: string): Inbox {
         proposal({
           id: 'prp_support1',
           title: 'Refunds: answer within a day',
+          reasons: ['correction'],
           reason: 'Three sessions this week say so.',
           ops: [
             op({
@@ -127,6 +131,22 @@ export function freshInbox(brain: string): Inbox {
       ],
     }
   }
+  // The brains of the list of all of them (scenario option `queue`): one waits in Sales since before v0.16, two in Payroll,
+  // which the person only reads.
+  if (brain === 'sales' || brain === 'payroll')
+    return {
+      brain,
+      proposals: (brain === 'sales' ? ['Discounts end in March'] : ['Raises of the year', 'Bonuses']).map(
+        (title, i) =>
+          proposal({
+            id: `prp_${brain}${i + 1}`,
+            title,
+            reasons: ['ask_first'],
+            createdAt: '2026-10-01T10:00:00.000Z',
+            ops: [op({ op: 'status', address: 'product/pricing', status: 'stale', reason: 'It changed.' })],
+          }),
+      ),
+    }
   if (brain !== 'growth') return { brain, proposals: [] }
   return {
     brain,
@@ -171,6 +191,7 @@ export function freshInbox(brain: string): Inbox {
         id: 'prp_growth2',
         title: 'Merge the two retention pages',
         reason: 'Retention is told twice.',
+        reasons: ['correction'],
         agent: 'Codex',
         ops: [
           op({
@@ -379,6 +400,89 @@ export function listOf(inbox: Inbox, query: URLSearchParams, empty: boolean): An
           }),
     },
   }
+}
+
+// What waits in all the brains the person curates, as the server lists it.
+export function queueOf(
+  all: Array<{ slug: string; name: string; inbox: Inbox }>,
+  query: URLSearchParams,
+): Answer {
+  const brain = query.get('brain')
+  const reason = query.get('reason')
+  const after = query.get('after')
+  if (brain && !all.some((b) => b.slug === brain)) return NO_SUCH_BRAIN
+  const waits = all
+    .flatMap((b) => b.inbox.proposals.filter((p) => p.status === 'pending').map((p) => ({ b, p })))
+    .sort((x, y) => keyOf(x.p).localeCompare(keyOf(y.p)))
+  const why = (p: FxProposal, r: string | null) => !r || p.reasons.includes(r)
+  const listed = waits.filter((x) => (!brain || x.b.slug === brain) && why(x.p, reason))
+  const at = after ? all.flatMap((b) => b.inbox.proposals).find((p) => p.id === after) : undefined
+  const rest = listed.filter((x) => x.p.id !== after)
+  const ordered = at
+    ? [...rest.filter((x) => keyOf(x.p) > keyOf(at)), ...rest.filter((x) => keyOf(x.p) <= keyOf(at))]
+    : rest
+  const limit = Math.min(200, Math.max(1, Number(query.get('limit') ?? 50) || 50))
+  const from = Number(query.get('cursor') ?? 0)
+  const decided = all.flatMap((b) => b.inbox.proposals.flatMap((p) => p.decidedAt ?? [])).sort()
+  return {
+    status: 200,
+    body: {
+      items: ordered.slice(from, from + limit).map(({ b, p }) => ({
+        ...plain(p),
+        opCount: p.ops.length,
+        waiting: p.ops.length,
+        reasons: p.reasons,
+        brain: { slug: b.slug, name: b.name },
+      })),
+      total: listed.length,
+      next: !after && from + limit < ordered.length ? String(from + limit) : null,
+      brains: all
+        .map((b) => ({
+          slug: b.slug,
+          name: b.name,
+          count: waits.filter((x) => x.b === b && why(x.p, reason)).length,
+        }))
+        .filter((b) => b.count > 0),
+      reasons: ['protected', 'correction', 'marked', 'ask_first']
+        .map((r) => ({
+          reason: r,
+          count: waits.filter((x) => (!brain || x.b.slug === brain) && x.p.reasons.includes(r)).length,
+        }))
+        .filter((r) => r.count > 0),
+      lastDecisionAt: waits.length ? null : (decided.at(-1) ?? null),
+      mark: queueMark(all.map((b) => b.inbox)).mark,
+    },
+  }
+}
+const keyOf = (p: FxProposal) => `${p.createdAt} ${p.id}`
+const NO_SUCH_BRAIN = err(
+  404,
+  'brain_not_found',
+  'No brain with that address or name is available to you.',
+  'Check the address with GET /v1/brains.',
+)
+export function queueMark(inboxes: Inbox[]): { total: number; mark: string } {
+  const ids = inboxes.flatMap((i) => i.proposals.filter((p) => p.status === 'pending').map((p) => p.id))
+  return { total: ids.length, mark: ids.length ? ids.sort().join('.') : '0' }
+}
+// An agent sends one more.
+export const send = (
+  inbox: Inbox,
+  id: string,
+  title: string,
+  createdAt: string,
+  by: { agent?: string; author?: string } = {},
+): void => {
+  inbox.proposals.push(
+    proposal({
+      id,
+      title,
+      createdAt,
+      ...(by.agent ? { agent: by.agent } : {}),
+      ...(by.author ? { author: { id: 'acc_other', name: by.author } } : {}),
+      ops: [op({ op: 'status', address: 'product/pricing', status: 'stale', reason: 'It changed.' })],
+    }),
+  )
 }
 
 function afterOf(o: Op, before: ReturnType<typeof pageState>) {

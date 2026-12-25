@@ -4,13 +4,13 @@
 // allows is offered: superseding an entry, or dismissing a correction, is for its author or a curator. Forgotten (curators): who forgot each entry and
 // why, and «Recover». To review: entries past their review date, and «Mark reviewed». Each comes by pages.
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
+import { usePages } from '../../api/pages.ts'
 import { byline, conflictActions, entryPowers } from '../../lib/journal.ts'
 import { plainText } from '../../lib/markdown.ts'
-import { rememberRows, rowsBefore } from '../../lib/place.ts'
 import { me, online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -40,59 +40,6 @@ import {
   membersResource,
   toReviewResource,
 } from './data.ts'
-
-// The first page from a shared resource (it reloads with the journal); later pages kept here.
-export function usePages<T>(
-  first: { items: T[]; next: string | null; total: number } | undefined,
-  more: (next: string) => Promise<{ items: T[]; next: string | null }>,
-  idOf: (x: T) => string,
-) {
-  const [extra, setExtra] = useState<T[]>([])
-  const [next, setNext] = useState<string | null | undefined>(undefined)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<ApiError | null>(null)
-  const alive = useRef(true)
-  useEffect(
-    () => () => {
-      alive.current = false
-    },
-    [],
-  )
-  // A fresh first page starts the list again (something was decided: what follows moved).
-  useEffect(() => {
-    setExtra([])
-    setNext(undefined)
-  }, [first])
-  const seen = new Set((first?.items ?? []).map(idOf))
-  const items = first ? [...first.items, ...extra.filter((x) => !seen.has(idOf(x)))] : []
-  const nextPage = next === undefined ? first?.next : next
-  // Going back, or a list read again while it is on the screen, shows as many as before.
-  const want = useRef({ at: location.search, n: rowsBefore() })
-  if (want.current.at !== location.search) want.current = { at: location.search, n: rowsBefore() }
-  useEffect(() => {
-    if (!first) return
-    if (items.length >= want.current.n || !nextPage) {
-      want.current.n = items.length
-      rememberRows(items.length)
-    } else if (!loading && !error) void load()
-  })
-  const load = async () => {
-    if (!nextPage) return
-    setLoading(true)
-    setError(null)
-    try {
-      const p = await more(nextPage)
-      if (!alive.current) return
-      setExtra((x) => [...x, ...p.items])
-      setNext(p.next)
-    } catch (e) {
-      if (alive.current) setError(e as ApiError)
-    } finally {
-      if (alive.current) setLoading(false)
-    }
-  }
-  return { first, items, nextPage, loading, error, load }
-}
 
 export function More({
   p,

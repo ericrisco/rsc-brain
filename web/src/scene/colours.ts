@@ -20,7 +20,8 @@ export function bright(c: Rgb): Rgb {
 }
 
 export function palette(theme: string | undefined, token: (name: string) => string): Palette {
-  const look: Look = theme === 'dark' || theme === 'contrast' ? theme : 'light'
+  // More contrast is one look, line on ground, whichever of the two is the light one.
+  const look: Look = theme === 'dark' ? 'dark' : theme?.startsWith('contrast') ? 'contrast' : 'light'
   return {
     look,
     ground: rgb(token('--ground')),

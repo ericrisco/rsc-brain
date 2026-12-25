@@ -1,23 +1,23 @@
 // Runs in <head>, before the styles are applied and before the first frame: the mode the person chose (or the
-// system's) is on <html> from the start, so the web never shows a frame in the wrong mode. A plain script of its
-// own file (the CSP allows no inline script); lib/mode.ts keeps the mode current afterwards.
+// system's), with more contrast or not, is on <html> from the start, so the web never shows a frame in the wrong mode. A
+// plain script of its own file (the CSP allows no inline script); lib/mode.ts keeps the mode current afterwards, reads
+// what is kept by the same rules, and says why they are so.
 ;(() => {
-  let choice = 'system'
+  let ground = null
+  let contrast = null
   try {
-    const v = localStorage.getItem('rscb.theme')
-    if (v === 'light' || v === 'dark' || v === 'contrast') choice = v
+    ground = localStorage.getItem('rscb.theme')
+    contrast = localStorage.getItem('rscb.contrast')
   } catch {
     // A blocked storage: the system's mode.
   }
-  const mm = (q) => window.matchMedia?.(q)
-  const mode =
-    choice !== 'system'
-      ? choice
-      : mm('(prefers-contrast: more)')?.matches
-        ? 'contrast'
-        : mm('(prefers-color-scheme: dark)')?.matches
-          ? 'dark'
-          : 'light'
+  const asks = (q) => window.matchMedia?.(q)?.matches === true
+  const old = ground === 'contrast'
+  const chosen = old || ground === 'light' || ground === 'dark'
+  const dark = chosen ? ground === 'dark' : asks('(prefers-color-scheme: dark)')
+  const kept = contrast === 'more' || contrast === 'less' || contrast === 'system'
+  const what = old ? 'more' : kept ? contrast : chosen ? 'less' : 'system'
+  const more = what === 'system' ? asks('(prefers-contrast: more)') : what === 'more'
+  const mode = more ? (dark ? 'contrast-dark' : 'contrast') : dark ? 'dark' : 'light'
   document.documentElement.setAttribute('data-theme', mode)
-  document.documentElement.setAttribute('data-mode-choice', choice)
 })()

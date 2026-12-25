@@ -129,6 +129,7 @@ export function Shell({
   }, [path])
   // Who may open People: the same question the rail asks.
   const people = managesPeople(me, brainsResource().data.value?.brains)
+  const curates = (brainsResource().data.value?.brains ?? []).some((b) => b.role === 'curator')
   return (
     <div class="frame" data-rail={rail.value} data-mode={canvas ? 'canvas' : undefined}>
       <a class="skip" href="#main">
@@ -156,8 +157,8 @@ export function Shell({
         <VersionLink me={me} />
       </Dialog>
       {/* Keyed: the brain's menu appearing above them must not remount an open dialog. */}
-      <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={people} />
-      <HelpDialog key="help" signedIn inBrain={Boolean(brain)} canInvite={people} />
+      <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={people} curates={curates} />
+      <HelpDialog key="help" signedIn inBrain={Boolean(brain)} canInvite={people} curates={curates} />
       <SearchDialog key="search" brain={brain ? { slug: brain.slug, name: brain.name } : null} />
       <CreateBrainDialog key="create" />
     </div>

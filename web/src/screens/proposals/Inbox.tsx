@@ -7,12 +7,14 @@ import { useMemo } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
+import { usePages } from '../../api/pages.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { useLive } from '../../live/follow.ts'
 import { T } from '../../text.ts'
 import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { curatorNames, membersResource } from '../journal/data.ts'
-import { More, usePages } from '../journal/Lists.tsx'
+import { More } from '../journal/Lists.tsx'
 import { useBrain, WikiHead } from '../wiki/common.tsx'
 import {
   type InboxItem,
@@ -28,7 +30,7 @@ import {
 
 // Who proposed, in words: «Claude Code of Eric», or the account alone.
 export const proposer = (p: { agent: string | null; authorName: string }) =>
-  T.proposals.byline(p.agent, p.authorName || '—')
+  T.proposals.byline(p.agent && inSight(p.agent), inSight(p.authorName || '—'))
 
 // The status of a proposal, and who decided it when (never colour alone).
 export function DecidedLine({
@@ -58,7 +60,9 @@ function Line({ slug, p }: { slug: string; p: InboxItem }) {
   return (
     <li>
       <p class="list-title">
-        <a href={proposalHref(slug, p.id)}>{p.title}</a>
+        <a href={proposalHref(slug, p.id)}>
+          <bdi>{inSight(p.title)}</bdi>
+        </a>
         {p.old ? (
           <>
             {' '}
@@ -76,7 +80,7 @@ function Line({ slug, p }: { slug: string; p: InboxItem }) {
           <DecidedLine p={p} />
         </p>
       ) : null}
-      {p.comment ? <p class="summary">“{p.comment}”</p> : null}
+      {p.comment ? <p class="summary">“{inSight(p.comment)}”</p> : null}
     </li>
   )
 }

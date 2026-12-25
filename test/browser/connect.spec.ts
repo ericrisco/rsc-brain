@@ -3,7 +3,7 @@
 // with it, shown once; the optional reminder; how to check it works; and the live check, which turns
 // green on the first request of that key (or when a new connected app appears).
 import AxeBuilder from '@axe-core/playwright'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, keepMode, MODES, noSideScroll, scenario, test } from './fixture.ts'
 
 const agent = (baseURL: string, id: string, body: Record<string, unknown>) =>
   fetch(`${baseURL}/__fixture/scenarios/${id}/agent`, { method: 'POST', body: JSON.stringify(body) })
@@ -306,10 +306,10 @@ test('at 320 px nothing scrolls sideways outside the code blocks', async ({ page
 
 // The page before the token, and the token's region after: once the focus goes to the new token, what is
 // above has scrolled under the sticky top bar, a layout of the test that axe would read as overlapping.
-for (const theme of ['light', 'dark', 'contrast'] as const) {
+for (const theme of MODES) {
   test(`axe: connect your agent, then with a token shown, ${theme}`, async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.addInitScript((t) => localStorage.setItem('rscb.theme', t), theme)
+    await page.addInitScript(keepMode, theme)
     await page.goto('/connect')
     await expect(page.getByRole('tabpanel', { name: 'Claude Code' })).toBeVisible()
     const audit = async (where: string, include?: string) => {

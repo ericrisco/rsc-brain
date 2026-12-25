@@ -898,6 +898,42 @@ describe('the fixture API', () => {
     assert.equal((await go('GET', `/v1/brains/growth/proposals?limit=20&cursor=${big.next}`)).status, 200)
   })
 
+  it('answers what waits in all the brains like the server: only where I decide, in order, by filters, and what follows', async () => {
+    const made = await fetch(`${fx.url}/__fixture/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'signed-in', queue: true }),
+    })
+    const { id } = (await made.json()) as { id: string }
+    const eric = { scenario: id, cookie: 'rscb_session=fx.acc_eric' }
+    type Page = {
+      items: Array<{ id: string }>
+      total: number
+      next: string | null
+      lastDecisionAt: string | null
+    }
+    const list = async (q = '') => (await call('GET', `/v1/proposals${q}`, eric)).body as Page
+    const ids = async (q = '') => (await list(q)).items.map((p) => p.id)
+    const all = ['prp_growth3', 'prp_sales1', 'prp_growth1', 'prp_growth2', 'prp_support1']
+    assert.deepEqual(await ids(), all)
+    assert.deepEqual(await ids('?reason=correction'), ['prp_growth2', 'prp_support1'])
+    assert.deepEqual(await ids('?brain=growth&reason=protected'), ['prp_growth3', 'prp_growth1'])
+    assert.deepEqual(await ids('?after=prp_growth1&limit=3'), ['prp_growth2', 'prp_support1', 'prp_growth3'])
+    const first = await list('?limit=2')
+    assert.deepEqual([first.items.length, first.total], [2, 5])
+    assert.deepEqual(
+      (await list(`?limit=2&cursor=${first.next}`)).items.map((p) => p.id),
+      all.slice(2, 4),
+    )
+    for (const slug of ['payroll', 'no-such'])
+      assert.equal((await call('GET', `/v1/proposals?brain=${slug}`, eric)).status, 404)
+    // Ana curates none here.
+    const s = fx.scenario('member')
+    const hers = { scenario: s.id, cookie: 'rscb_session=fx.acc_ana' }
+    assert.equal((await call('GET', '/v1/proposals', hers)).status, 403)
+    s.set('queue', 'empty')
+  })
+
   it('the graph and the full list (G9, G10): hand-made, 300 and 5 000 seeded pages, as the server answers', async () => {
     type Graph = {
       mode: string

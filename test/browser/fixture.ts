@@ -1,6 +1,6 @@
 // Each browser test gets its own scenario of the fixture API (its own sign-ins, setup and forced states),
 // named in a header the fixture reads, so tests run in parallel without sharing anything.
-import { type BrowserContext, test as base, expect, type Page } from '@playwright/test'
+import { type BrowserContext, test as base, expect, type Page, type Request } from '@playwright/test'
 
 // alone: the administrator the setup made, the only person in the installation.
 export type Preset = 'signed-out' | 'signed-in' | 'member' | 'fresh' | 'insecure' | 'alone'
@@ -66,6 +66,8 @@ export async function scenario(
     curatorsInvite?: boolean
     // This many more people, in nine brains (the people manager).
     crew?: number
+    // Six brains: Eric curates four, something waits in three of them, and in one he only reads.
+    queue?: boolean
     told?: boolean
     less?: boolean
   } = {},
@@ -84,6 +86,7 @@ export async function scenario(
       ...(o.curator ? { curator: true } : {}),
       ...(o.curatorsInvite ? { curatorsInvite: true } : {}),
       ...(o.crew ? { crew: o.crew } : {}),
+      ...(o.queue ? { queue: true } : {}),
       ...(o.told ? { told: true } : {}),
       ...(o.less ? { less: true } : {}),
     }),
@@ -165,6 +168,16 @@ export const test = base.extend<{ watch: string[] }>({
 })
 export { expect }
 
+// The four modes, by the name the page has for each.
+export const MODES = ['light', 'dark', 'contrast', 'contrast-dark'] as const
+// What a browser keeps for a mode, set before the page runs (page.addInitScript(keepMode, mode)). `contrast` is kept as
+// the versions before v0.21 kept it.
+export const keepMode = (mode: string): void => {
+  const both = mode === 'contrast-dark'
+  localStorage.setItem('rscb.theme', both ? 'dark' : mode)
+  if (both) localStorage.setItem('rscb.contrast', 'more')
+}
+
 // The document is no wider than the window: nothing scrolls sideways (spec B6 CA15).
 export async function noSideScroll(page: Page): Promise<void> {
   const r = await page.evaluate(() => ({
@@ -181,3 +194,7 @@ export async function keepTheKey(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
   await page.getByRole('button', { name: 'Not now' }).click()
 }
+
+// A request that is over, whoever ended it: the server, or the page, which lets go of a stream when it is told to.
+export const ended = (page: Page, which: (r: Request) => boolean): Promise<Request> =>
+  Promise.race([page.waitForEvent('requestfinished', which), page.waitForEvent('requestfailed', which)])

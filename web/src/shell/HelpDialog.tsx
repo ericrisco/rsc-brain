@@ -8,13 +8,19 @@ export function HelpDialog({
   signedIn,
   inBrain,
   canInvite = false,
+  curates = false,
 }: {
   signedIn: boolean
   inBrain: boolean
   canInvite?: boolean
+  curates?: boolean
 }) {
   const shown = SHORTCUTS.filter(
-    (s) => (s.id === 'help' || signedIn) && (!s.inBrain || inBrain) && (!s.invite || canInvite),
+    (s) =>
+      (s.id === 'help' || signedIn) &&
+      (!s.inBrain || inBrain) &&
+      (!s.invite || canInvite) &&
+      (!s.curates || curates),
   )
   return (
     <Dialog open={helpOpen.value} title={T.help.title} onClose={() => (helpOpen.value = false)}>

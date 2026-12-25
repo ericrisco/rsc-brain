@@ -8,7 +8,7 @@
     "System": "Sistema",
     "Light": "Claro",
     "Dark": "Oscuro",
-    "High contrast": "Alto contraste",
+    "More contrast": "Más contraste",
     "Where you are": "Dónde estás",
     "Keys and gestures": "Teclas y gestos",
     "Struck through and paler: superseded": "Tachado y más tenue: sustituido",
@@ -1082,6 +1082,39 @@
     "Sessions": "Sesiones",
     "Conflicts": "Conflictos",
     "To review": "Por revisar",
+    "To review in all": "Todo por revisar",
+    "To review in all your brains": "Por revisar en todos tus cerebros",
+    "What waits for your decision in the brains you curate, what has waited longest first.": "Lo que espera tu decisión en los cerebros que curas, lo más antiguo primero.",
+    "Waiting for you": "Te esperan",
+    "Waiting for you, the oldest first": "Te esperan, de más antigua a más nueva",
+    "Protected page": "Página protegida",
+    "A person’s correction": "Corrección de una persona",
+    "A person marked it as fine": "Una persona lo marcó «está bien así»",
+    "Sent when the brain asked first": "Enviada cuando el cerebro preguntaba antes",
+    "Filter what waits": "Filtrar lo que espera",
+    "Which brain": "Qué cerebro",
+    "All your brains": "Todos tus cerebros",
+    "Why it waits": "Por qué espera",
+    "Any reason": "Cualquier motivo",
+    "Nothing waits for you": "No te espera nada",
+    "Nothing has had to wait for a decision yet.": "Todavía no ha tenido que esperar nada.",
+    "What agents write is in the wiki at once. Only a change to a protected page, against a person’s correction, or that would take off what a person marked as fine comes here.": "Lo que escriben los agentes entra en la wiki al momento. Aquí solo llega un cambio en una página protegida, contra la corrección de una persona o que quitaría lo que una persona marcó «está bien así».",
+    "You do not curate that brain, or it is not there any more.": "No curas ese cerebro, o ya no existe.",
+    "You do not curate any brain": "No curas ningún cerebro",
+    "What waits is decided by the curators of each brain. If you should decide too, ask one of them for the curator role.": "Lo que espera lo deciden los curadores de cada cerebro. Si tú también deberías decidir, pide a uno de ellos el rol de curador.",
+    "← To review in all": "← Todo por revisar",
+    "Leave it for later, next →": "Dejarla para luego, siguiente →",
+    "Next proposal →": "Siguiente propuesta →",
+    "Looking for the next one…": "Buscando la siguiente…",
+    "Back to the list": "Volver a la lista",
+    "That was the last one: nothing else waits for you.": "Era la última: no te espera nada más.",
+    "That was the last one with this filter.": "Era la última con este filtro.",
+    "It no longer waits.": "Ya no espera.",
+    "This list may be old: it could not be read again. It is tried again by itself.": "Puede que esta lista no esté al día: no se ha podido volver a leer. Se intenta de nuevo sola.",
+    "Go to what waits for you in all your brains": "Ir a lo que te espera en todos tus cerebros",
+    "\"To review in all\" in the side bar, when it waits in more than one": "«Todo por revisar» en la barra lateral, cuando espera en más de uno",
+    "Go to the next proposal, when you opened this one from what waits in all your brains": "Ir a la siguiente propuesta, si abriste esta desde lo que espera en todos tus cerebros",
+    "The link to the next one, on the proposal": "El enlace a la siguiente, en la propuesta",
     "Forgotten": "Olvidadas",
     "Every entry that names this page or has it as its topic. Newest last.": "Todas las entradas que nombran esta página o la tienen como tema. Las más nuevas, al final.",
     "No entries about this page since then.": "No hay entradas sobre esta página desde entonces.",
@@ -6076,6 +6109,50 @@
         {
           "from": "⟦a0⟧ proposals",
           "to": "⟦a0⟧ propuestas"
+        }
+      ]
+    },
+    "queue.parts": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 change waits",
+          "to": "1 cambio espera"
+        },
+        {
+          "from": "⟦a0⟧ changes wait",
+          "to": "⟦a0⟧ cambios esperan"
+        }
+      ]
+    },
+    "queue.choice": {
+      "args": ["name", "n"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ (⟦a1⟧)",
+          "to": "⟦a0⟧ (⟦a1⟧)"
+        }
+      ]
+    },
+    "queue.since": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "The last one was decided on ⟦a0⟧.",
+          "to": "La última se decidió el ⟦a0⟧."
+        }
+      ]
+    },
+    "queue.left": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 waits",
+          "to": "1 en espera"
+        },
+        {
+          "from": "⟦a0⟧ wait",
+          "to": "⟦a0⟧ en espera"
         }
       ]
     },

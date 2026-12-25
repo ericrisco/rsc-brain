@@ -381,7 +381,9 @@ mean**, in the menu of your account, says what each word is, in one screen.
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
   correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
-  Everything else agents send is in the wiki already and waits for nobody.
+  Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
+  curate, **To review in all**, at the foot of the side bar (`g q`), has it in one list, what has waited longest first, to
+  filter by brain and by why it waits. Each one you decide leads to the next (`n`), and you can leave one for later.
 - **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
   pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
   contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to
@@ -398,6 +400,8 @@ mean**, in the menu of your account, says what each word is, in one screen.
   Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
   entries last, import and export, and archive.
+- **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
+  them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
   agent. **Administration** is for those who run the installation.
 
@@ -747,6 +751,22 @@ The same permission lets a key decide the proposals of that brain, as a curator 
   correction. Repeating a decision with the same `requestKey` decides once and returns the same result.
 - A key without the permission gets `403 web_only`. The permission is checked on every request, so taking it
   back between reading and deciding refuses the decision.
+
+### What waits in all your brains
+
+`GET /v1/proposals` lists what waits for a decision in every brain you curate, the oldest first: its brain, why it waits,
+who sent it and when. It is for a curator, in the web or with a read + write key that reaches those brains; anybody else
+gets a `403`, and administering the installation gives nothing here. A brain you do not curate answers `404`, like one
+that does not exist.
+
+- `brain=` and `reason=` (`protected`, `correction`, `marked` or `ask_first`) filter it, and `brains` and `reasons` say how many each
+  one would leave. It goes by pages (`limit`, `cursor`).
+- `after=<proposal id>` gives what follows a proposal, and then what is before it: to go on after deciding one.
+- `GET /v1/proposals/events` is a stream that says `{ "total", "mark" }` on opening and when what waits changes, within a
+  few seconds. When `mark` is not the one of the list you have, ask for the list again. It ends with a
+  `closed` event when the key does, or when it curates no brain any more; with any other `reason`, connect again.
+
+Agents have the proposals of their brain in `brain_proposals`; there is no tool for all of them at once.
 
 ### Warnings before and after a change
 

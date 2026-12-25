@@ -3,7 +3,7 @@
 // brains list is asked again every 30 seconds and when the tab comes back; and the top bar's counter of
 // proposals to review leads to the inbox (it came back with the Proposals screen, PR21).
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { ended, expect, scenario, test } from './fixture.ts'
 
 // The tab hidden or shown, as the browser tells the page.
 async function tab(page: Page, hidden: boolean) {
@@ -132,4 +132,31 @@ test('L6: a hidden tab does not ask for the overview while step 1 waits', async 
   await page.clock.fastForward(15_000)
   await page.waitForTimeout(200)
   await expect(items.nth(0)).toContainText('To do')
+})
+
+test('the feed of a brain ended for a passing reason comes back by itself; ended by a change of role, it does not', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  let feeds = 0
+  const isFeed = (url: string) => url.includes('/v1/brains/growth/events')
+  // Answered: from then on the server knows that somebody listens.
+  page.on('response', (r) => {
+    if (isFeed(r.url())) feeds += 1
+  })
+  await page.clock.install()
+  await page.goto('/b/growth/proposals')
+  await expect.poll(() => feeds).toBe(1)
+  for (const [reason, then] of [
+    ['internal', 2],
+    ['role_changed', 2],
+  ] as const) {
+    const over = ended(page, (r) => isFeed(r.url()))
+    await s.close('growth', reason, 'Over.')
+    await over
+    await page.clock.runFor(31_000)
+    await expect.poll(() => feeds).toBe(then)
+  }
 })

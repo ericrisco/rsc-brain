@@ -838,3 +838,55 @@ section + section:has(> .section-title) {
     scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
   }
 }
+
+/* A proposal opened from the list of all the brains: the way back, how many are left, and on without deciding it. */
+.queue-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.queue-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* A line of that list: what it is and why it waits, and under it where, whose and since when. */
+.queue-list .list-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  align-items: center;
+}
+
+.queue-list .list-title .tag {
+  margin-left: 0;
+}
+
+.queue-list time {
+  white-space: nowrap;
+}
+
+/* What happened to a proposal does not touch what is around it. */
+.proposal-view > .alert {
+  margin-block: var(--space-3);
+}
+
+.onward {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+
+.onward p {
+  overflow-wrap: anywhere;
+}
+
+/* On the tint of the message, in the ink of the message: the muted one does not read there in dark. */
+.onward-what {
+  font-size: var(--fs-small);
+}

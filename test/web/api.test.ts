@@ -269,6 +269,23 @@ describe('resources', () => {
     assert.equal(n, 2)
   })
 
+  it('what happens to a proposal of a brain reloads the list of all of them, and what comes next in it', async () => {
+    resetResources()
+    let n = 0
+    const list = resource('queue:list::', async () => ({ n: ++n }))
+    const next = resource('queue:next:prp_1::', async () => ({ n: ++n }))
+    await Promise.all([list.settled(), next.settled()])
+    for (const [kind, then] of [
+      ['proposal.submitted', 4],
+      ['proposal.decided', 6],
+      ['entry.saved', 6],
+    ] as const) {
+      invalidateByEvent(kind, 'growth')
+      await Promise.all([list.settled(), next.settled()])
+      assert.equal(n, then, kind)
+    }
+  })
+
   it('a screen that just made a resource does not ask again, even once its first answer is in', async () => {
     resetResources()
     let n = 0

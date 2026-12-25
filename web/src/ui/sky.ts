@@ -345,7 +345,7 @@ export class Sky {
     const spots = project(stars, pose, this.fitAt(now), width, height)
     this.spots = spots
     const dark = l.look === 'dark'
-    const contrast = l.look === 'contrast'
+    const contrast = l.contrast
     // Asleep, only its shape is left; the more it is used, the brighter it burns.
     const light = ([0.4, 0.74, 0.9, 1][shown.bright] ?? 1) * grown
     const add = dark ? 'lighter' : 'source-over'
@@ -556,7 +556,7 @@ export class Sky {
     const { width, height, still } = this
     this.spots = []
     const dark = l.look === 'dark'
-    const contrast = l.look === 'contrast'
+    const contrast = l.contrast
     const unit = Math.min(width * 0.36, height * 0.5)
     const beat = still ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1100)
     const x0 = width / 2
