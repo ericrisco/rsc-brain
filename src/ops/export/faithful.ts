@@ -99,7 +99,8 @@ export const KINDS: readonly Kind[] = [
   },
   {
     name: 'wiki_health_ok',
-    sql: `SELECT kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by, marked_at, key_name
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by, marked_at, covers,
+                 key_name
             FROM wiki_health_ok WHERE brain_id = $1 AND ${kept('entry_id')}
            ORDER BY kind, page_id, other_page, to_address COLLATE "C", entry_id, key_name IS NOT NULL`,
     people: ['marked_by'],

@@ -19,6 +19,8 @@ CREATE TABLE wiki_health_ok (
   reason     text NOT NULL CHECK (length(reason) BETWEEN 1 AND 1000),
   marked_by  text NOT NULL REFERENCES accounts(id),
   marked_at  timestamptz NOT NULL,
+  -- Up to when what the journal says was read: when the report they looked at was made (a stale page).
+  covers     timestamptz NOT NULL,
   -- The key it was marked with, by its name then; null for a person in the web.
   key_name   text,
   CHECK ((kind = 'similarTitles') = (other_page IS NOT NULL)),

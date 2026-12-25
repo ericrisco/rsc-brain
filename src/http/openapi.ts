@@ -1146,6 +1146,10 @@ const HAND: Record<string, Op> = {
       }
       return obj(
         {
+          checkedAt: s(
+            'When this report was made. Send it back when you mark a stale page as fine, or say that you leave the rest: they cover what was there then.',
+            { format: 'date-time' },
+          ),
           orphans: list(ref),
           broken: list(
             item({
@@ -1164,6 +1168,7 @@ const HAND: Record<string, Op> = {
               area,
               updatedAt: s('When it last changed.', { format: 'date-time' }),
               newEntries: n('Entries about it written since.'),
+              lastEntryAt: s('When the last of them was written.', { format: 'date-time' }),
             }),
           ),
           unavailableSources: list(
@@ -1273,8 +1278,12 @@ const HAND: Record<string, Op> = {
         all: b('The whole kind instead of "items".'),
         count: n('With "all": how many there were when you looked.'),
         reason: s(`Why they are fine, in up to ${OK_REASON_MAX} characters. Needed to mark.`),
+        checkedAt: s(
+          'The "checkedAt" of the health you looked at. Needed to mark "stale": if the journal says something newer about one of the pages, nothing is marked (409 health_changed, with those pages in "current").',
+          { format: 'date-time' },
+        ),
       },
-      ['items', 'all', 'count', 'reason'],
+      ['items', 'all', 'count', 'reason', 'checkedAt'],
     ),
     reply: obj({ kind: s('The kind.'), ok: b('Marked, or unmarked.'), changed: n('How many changed.') }),
   },

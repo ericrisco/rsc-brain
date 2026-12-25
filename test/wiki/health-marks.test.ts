@@ -71,7 +71,13 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
   const mark = (kind: Kind, page: string) =>
     web_(
       'wiki/health/ok',
-      { kind, ok: true, reason: reasonOf(page), items: [{ address: page, ...other(kind, page) }] },
+      {
+        kind,
+        ok: true,
+        reason: reasonOf(page),
+        checkedAt: w.clock().toISOString(),
+        items: [{ address: page, ...other(kind, page) }],
+      },
       200,
     )
   const linked = { links: [{ kind: 'part-of', to: 'hub' }] }

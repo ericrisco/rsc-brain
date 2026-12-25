@@ -80,12 +80,15 @@ export type LastCleanup = {
 }
 
 export type Health = {
+  // When this report was made: it goes back with a mark or a goodbye, which cover what was there then and nothing newer.
+  checkedAt: string
   orphans: (Ref & Waits)[]
   broken: ({ from: string; fromTitle: string; area: string | null; to: string } & Waits)[]
   conflicts: (Pair & Waits)[]
   // Contradictions a curator marked as a known debate: not problems, listed so they can be seen and unmarked.
   debates: Pair[]
-  stale: (Ref & { updatedAt: string; newEntries: number } & Waits)[]
+  // `lastEntryAt`: when the last of them was written.
+  stale: (Ref & { updatedAt: string; newEntries: number; lastEntryAt: string } & Waits)[]
   unavailableSources: (Ref & {
     entryId: string
     state: 'forgotten' | 'purged'
@@ -323,11 +326,11 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
   // something more; a person's, until a person does.
   stale: ({ said }) => ({
     with: 'since AS (SELECT * FROM unnest($2::text[], $3::int[], $4::timestamptz[], $5::timestamptz[]) s(id, n, last, person))',
-    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${locked('p')} AS waits, p.updated_at, ${MARK}
+    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${locked('p')} AS waits, p.updated_at, s.last AS said_at, ${MARK}
             FROM since s JOIN pages p ON p.id = s.id
             ${marks(
               'stale',
-              'm.page_id = p.id AND (m.marked_at >= s.last OR (m.key_name IS NULL AND (s.person IS NULL OR m.marked_at >= s.person)))',
+              'm.page_id = p.id AND (m.covers >= s.last OR (m.key_name IS NULL AND (s.person IS NULL OR m.covers >= s.person)))',
             )}`,
     params: [said.map((x) => x.id), said.map((x) => x.n), said.map((x) => x.last), said.map((x) => x.person)],
     order: 'address',
@@ -413,6 +416,8 @@ export type Case = {
   waits?: boolean
   n?: number
   person?: boolean
+  // When the journal last said something about it (a stale page).
+  saidAt?: Date
 }
 export async function casesOf(
   ctx: Ctx,
@@ -443,6 +448,7 @@ export async function casesOf(
     waits: Boolean(r.waits),
     n: Number(r.n ?? 0),
     person: o.marked && r.key_name == null,
+    ...(r.said_at == null ? {} : { saidAt: r.said_at as Date }),
     other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
   }))
 }
@@ -593,6 +599,8 @@ export async function healthCounts(ctx: Ctx, brainId: string): Promise<Counts> {
 
 async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Promise<Health> {
   const db = ctx.db
+  // Before anything is read: what comes meanwhile is newer than the report.
+  const checkedAt = ctx.clock().toISOString()
   const s = await settingsOf(db, brain.id)
   // Who may change the wiki is told what to do about it. A reader is told nothing they were not told before.
   const person = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
@@ -642,6 +650,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const h: Health = {
     // What to do goes first, apart from the words of the wiki.
     ...(person ? { todoNote: TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
+    checkedAt,
     orphans: rows.orphans.map((r) => ({ ...ref(r), ...waits(r) })),
     broken: rows.broken.map((r) => ({
       from: String(r.address),
@@ -656,6 +665,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
       ...ref(r),
       updatedAt: (r.updated_at as Date).toISOString(),
       newEntries: Number(r.n),
+      lastEntryAt: (r.said_at as Date).toISOString(),
       ...waits(r),
     })),
     unavailableSources: rows.unavailableSources.map((r) => ({

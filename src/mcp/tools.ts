@@ -47,6 +47,8 @@ const BRAIN = str(
     maxLength: 64,
   },
 )
+// The report a mark or a goodbye is about: they cover what was there then.
+const CHECKED_AT = { type: 'string', maxLength: 40, description: '"checkedAt" of the brain_health you read.' }
 const SESSION = str('A session id from mem_session_start; its brain becomes the default.', { maxLength: 40 })
 const obj = (properties: Json, required: string[] = []) => ({
   type: 'object',
@@ -592,7 +594,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_health_ok',
     title: 'Fine as it is',
     description:
-      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
+      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; send back "checkedAt" of the report (needed for "stale": what was written after it is not covered); "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
     inputSchema: obj(
       {
         brain: BRAIN,
@@ -613,6 +615,7 @@ export const TOOLS: Tool[] = [
         },
         ok: { type: 'boolean', description: 'false takes the mark off. true if left out.' },
         reason: str('Why they are fine: what you read that shows it.', { maxLength: OK_REASON_MAX }),
+        checkedAt: CHECKED_AT,
       },
       ['kind', 'items'],
     ),
@@ -622,7 +625,7 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/ok`,
-      body: { ok: true, ...pick(a, ['kind', 'items', 'ok', 'reason']) },
+      body: { ok: true, ...pick(a, ['kind', 'items', 'ok', 'reason', 'checkedAt']) },
     }),
   },
   // What an agent leaves for a person is not asked again until there is something new.

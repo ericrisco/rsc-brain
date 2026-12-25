@@ -93,7 +93,7 @@ export function todoOf(open: Counts, mayMark: boolean): Todo[] {
   return HEALTH_KINDS.filter((k) => open[k] > 0).map((kind) => {
     const { fine, how, ...line } = LINES[kind]
     const mark = mayMark
-      ? `${fine}, mark it with brain_health_ok and why.`
+      ? `${fine}, mark it with brain_health_ok and why${kind === 'stale' ? ', and the "checkedAt" of this report' : ''}.`
       : `${fine}, leave it and tell the person: a curator marks it as fine in Health.`
     return { kind, count: open[kind], tool: 'brain_propose', ...line, how: `${how} ${mark}` }
   })

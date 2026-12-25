@@ -26,6 +26,8 @@ export type OkInput = {
   all?: boolean | undefined
   count?: number | undefined
   reason?: string | undefined
+  // The `checkedAt` of the report they looked at. Needed to mark a stale page: the mark covers what was written by then.
+  checkedAt?: string | undefined
 }
 export type OkDone = { kind: HealthKind; ok: boolean; changed: number }
 
@@ -37,7 +39,7 @@ const OTHER: Partial<Record<HealthKind, 'page' | 'value'>> = {
   unavailableSources: 'value',
 }
 
-function read(input: OkInput): { kind: HealthKind; reason: string } {
+function read(input: OkInput, now: Date): { kind: HealthKind; reason: string; covers: Date } {
   const kind = HEALTH_KINDS.find((k) => k === input.kind)
   if (!kind) throw invalid(`"kind" is one of: ${HEALTH_KINDS.join(', ')}.`, 'Fix "kind".')
   if (input.all ? input.items !== undefined || input.count === undefined : !input.items?.length)
@@ -58,11 +60,24 @@ function read(input: OkInput): { kind: HealthKind; reason: string } {
     throw invalid('Say why it is fine as it is.', 'Add "reason": what you read that shows it is no problem.')
   if (reason.length > OK_REASON_MAX)
     throw invalid(`"reason" is longer than ${OK_REASON_MAX} characters.`, 'Say it shorter.')
-  return { kind, reason }
+  if (kind === 'stale' && input.ok && input.checkedAt === undefined)
+    throw invalid(
+      'Say up to when you read the journal: a mark of a stale page covers what was written by then.',
+      'Add "checkedAt", as the report you read gives it.',
+    )
+  return { kind, reason, covers: kind === 'stale' && input.ok ? lookedAtOf(input.checkedAt, now) : now }
+}
+
+// When the report they looked at was made, as it gave it.
+export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
+  const at = Date.parse(checkedAt ?? '')
+  if (Number.isNaN(at) || !/^\d{4}-\d\d-\d\dT/.test(checkedAt as string))
+    throw invalid('"checkedAt" is not an instant.', 'Send it as the report you read gives it.')
+  return new Date(Math.min(at, now.getTime()))
 }
 
 export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<OkDone> {
-  const { kind, reason } = read(input)
+  const { kind, reason, covers } = read(input, ctx.clock())
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const inWeb = ctx.who.credential.kind === 'web'
@@ -95,13 +110,14 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
           'Look at the list again, then do it with the number there is now.',
         )
     } else cases = await named(c, brain.id, kind, input)
+    if (input.ok) nothingSince(cases, covers)
     const key = inWeb ? null : await keyName(db, c)
     if (key !== null)
       await (input.ok ? forAnAgent(c, brain.id, cases) : notAPersons(c, brain.id, kind, cases))
     const pages = cases.map((x) => x.id)
     const others = cases.map((x) => x.other)
     const changed = input.ok
-      ? await mark(c, brain.id, kind, pages, others, reason, key)
+      ? await mark(c, brain.id, kind, pages, others, reason, key, covers)
       : await unmark(c, brain.id, kind, pages, others, 'unmarked', key)
     if (changed > 0) {
       const names = [...new Set(cases.map((x) => x.address))]
@@ -114,6 +130,26 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
     }
     return { kind, ok: input.ok, changed }
   })
+}
+
+// What was written after they looked, they did not read.
+function nothingSince(cases: Case[], covers: Date): void {
+  const newer = cases.filter((x) => x.saidAt !== undefined && x.saidAt > covers)
+  if (newer.length === 0) return
+  const err = conflict(
+    'health_changed',
+    `The journal has said more since you looked about ${newer
+      .slice(0, 5)
+      .map((x) => `"${x.address}"`)
+      .join(', ')}${newer.length > 5 ? ` and ${newer.length - 5} more` : ''}. Nothing was marked.`,
+    'Read what is new about each, look at the health again, and mark it with the "checkedAt" it gives.',
+  )
+  err.current = {
+    items: newer
+      .slice(0, OK_ITEMS_MAX)
+      .map((x) => ({ address: x.address, newEntries: x.n ?? 0, lastEntryAt: x.saidAt?.toISOString() })),
+  }
+  throw err
 }
 
 // The problems named, by any address their pages have had. To mark them, each has to be a problem now, all or none; one
@@ -222,6 +258,7 @@ async function mark(
   others: (string | null)[],
   reason: string,
   key: string | null,
+  covers: Date,
 ): Promise<number> {
   const by = [reason, c.who.accountId, c.clock(), key]
   // One that no longer held (the journal said more, or an agent's on a page that is a person's now) is made anew. A key
@@ -238,15 +275,15 @@ async function mark(
         )
       : await c.db.query(
           `INSERT INTO wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by,
-                                       marked_at, key_name)
+                                       marked_at, key_name, covers)
            SELECT $1, $8, CASE WHEN $8 = 'similarTitles' THEN least(x.p, x.o) ELSE x.p END,
                   CASE WHEN $8 = 'similarTitles' THEN greatest(x.p, x.o) END,
                   CASE WHEN $8 = 'broken' THEN x.o END, CASE WHEN $8 = 'unavailableSources' THEN x.o END,
                   length(p.body), CASE WHEN $8 = 'similarTitles' THEN brain_title_pair(p.title, q.title) ELSE '' END,
-                  $4, $5, $6, $7
+                  $4, $5, $6, $7, $9
              FROM unnest($2::text[], $3::text[]) x(p, o) JOIN pages p ON p.id = x.p LEFT JOIN pages q ON q.id = x.o
            ON CONFLICT DO NOTHING RETURNING 1`,
-          [brainId, pages, others, ...by, kind],
+          [brainId, pages, others, ...by, kind, covers],
         )
   return rows.length
 }

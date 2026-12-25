@@ -29,11 +29,12 @@ type Mark = {
 }
 type Pair = { a: string; b: string; waits?: true }
 type Health = {
+  checkedAt: string
   orphans: { address: string; waits?: true }[]
   broken: { from: string; to: string }[]
   conflicts: Pair[]
   debates: Pair[]
-  stale: { address: string; updatedAt: string; newEntries: number }[]
+  stale: { address: string; updatedAt: string; newEntries: number; lastEntryAt: string }[]
   unavailableSources: { address: string; entryId: string }[]
   long: { address: string; chars: number; waits?: true }[]
   similarTitles: Pair[]
@@ -120,10 +121,12 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       body: `About ${title}.`,
       ...extra,
     })
-  const ok = (key: string | null, slug: string, body: Json) =>
-    key === null
-      ? w.callWeb(web, 'POST', `/v1/brains/${slug}/wiki/health/ok`, body)
-      : w.call(key, 'POST', `/v1/brains/${slug}/wiki/health/ok`, body)
+  // As who has just looked, unless it says when.
+  const ok = (key: string | null, slug: string, x: Json) => {
+    const path = `/v1/brains/${slug}/wiki/health/ok`
+    const body = { ...(x.kind === 'stale' && x.ok ? { checkedAt: w.clock().toISOString() } : {}), ...x }
+    return key === null ? w.callWeb(web, 'POST', path, body) : w.call(key, 'POST', path, body)
+  }
   const brain = async (slug: string) => {
     assert.equal((await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'x' })).status, 201)
     await w.member(slug, ana.id, 'contributor')
@@ -415,6 +418,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           kind,
           items,
           reason: 'It is meant so.',
+          checkedAt: was.checkedAt,
         })
         assert.ok(r.ok, r.text)
         assert.deepEqual(r.body, { kind, ok: true, changed: 1 })
@@ -948,6 +952,59 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         // A key's own ends with what anybody writes.
         await mark(writer, about(x), 'I read it.')
         await note('key', 'A third thing.')
+        assert.equal(await says(x), null)
+      })
+
+      it('stale: a mark covers what was written when they looked, and nothing newer', async () => {
+        const [a, b] = ['s-seen', 's-seen-too']
+        const x = { kind: 'stale', page: a }
+        const note = async (page: string, content: string) => {
+          w.advance(1000)
+          const body = { type: 'note', title: content, content: `${content} See [[${page}]].` }
+          assert.equal((await w.call(writer, 'POST', '/v1/brains/guard/entries', body)).status, 201)
+          return w.clock().toISOString()
+        }
+        for (const page of [a, b]) await make('guard', page, page, hung())
+        await w.db.query(
+          "UPDATE pages SET updated_at = updated_at - interval '100 days' WHERE address IN ('s-seen', 's-seen-too')",
+        )
+        await note(a, 'It moved.')
+        await note(b, 'It moved too.')
+        const seen = await health('guard')
+        const at = await note(a, 'And it closed.')
+        const send_ = (key: string | null, more: Json) =>
+          ok(key, 'guard', { kind: 'stale', ok: true, reason: 'x', checkedAt: seen.checkedAt, ...more })
+        const both = { items: [{ address: a }, { address: b }] }
+        const all = { all: true, count: seen.counts.stale }
+        for (const [key, more] of [
+          [writer, both],
+          [null, both],
+          [null, all],
+        ] as const) {
+          const r = await send_(key, more)
+          assert.deepEqual(code(r), [409, 'health_changed'], r.text)
+          assert.match(r.text, /"s-seen\\"/)
+          // What there is now, to go on from.
+          assert.deepEqual((r.body.error as unknown as { current: Json }).current, {
+            items: [{ address: a, newEntries: 2, lastEntryAt: at }],
+          })
+          assert.equal(await says(x), null)
+        }
+        const h = await health('guard')
+        assert.equal(h.stale.find((p) => p.address === a)?.lastEntryAt, at)
+        // Who does not say it is asked for it; a moment to come covers no more than now.
+        const without = await w.call(writer, 'POST', '/v1/brains/guard/wiki/health/ok', {
+          kind: 'stale',
+          ok: true,
+          reason: 'x',
+          ...both,
+        })
+        assert.deepEqual(code(without), [400, 'invalid_request'])
+        assert.match(without.text, /checkedAt/)
+        assert.equal((await send_(writer, { ...both, checkedAt: 'today' })).status, 400)
+        assert.equal((await send_(writer, { ...both, checkedAt: '2999-01-01T00:00:00Z' })).status, 200)
+        assert.equal(await says(x), 'x')
+        await note(a, 'And it opened.')
         assert.equal(await says(x), null)
       })
 

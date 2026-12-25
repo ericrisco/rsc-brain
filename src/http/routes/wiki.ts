@@ -225,6 +225,7 @@ export const wikiRoutes: Route[] = [
         all: bool(b, 'all'),
         count: int(b, 'count', { min: 0, max: 1_000_000 }),
         reason: str(b, 'reason', { max: 4000 }),
+        checkedAt: str(b, 'checkedAt', { max: 40 }),
       }),
     }
   }),

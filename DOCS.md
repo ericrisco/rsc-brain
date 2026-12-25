@@ -687,6 +687,8 @@ for the keys that may mark what is fine and once for the others, so something ne
   person protected or corrected, or a change that waits) are for a person.
 - Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
   in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
+- The report says when it was made, in `checkedAt`. It goes back with a mark and with `brain_health_done`: they cover what was
+  there then. A stale page the journal has said more about since is not marked (`409 health_changed`, with what is new).
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
   or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what

@@ -856,7 +856,11 @@ export function HealthScreen({ slug }: { slug: string }) {
     history.replaceState(history.state, '', `${pathname}${search}${to === 'none' ? '' : `#health-${to}`}`)
   }
   const send = (body: Record<string, unknown>) =>
-    api.call<{ changed: number }>('healthOk', { path: { slug }, body })
+    // What they looked at goes with it: nothing written since is marked unseen.
+    api.call<{ changed: number }>('healthOk', {
+      path: { slug },
+      body: { ...body, ...(data ? { checkedAt: data.checkedAt } : {}) },
+    })
   const undoable = (kind: SectionId, item: Problem['item'], reason: string | null) => async () => {
     await send({ kind, items: [item], ok: reason !== null, ...(reason === null ? {} : { reason }) })
   }

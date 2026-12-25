@@ -171,7 +171,7 @@ export const FILES: Record<string, Spec> = {
   wiki_health_ok: {
     table: 'wiki_health_ok',
     columns:
-      'kind page_id other_page to_address entry_id chars titles reason marked_by marked_at key_name'.split(
+      'kind page_id other_page to_address entry_id chars titles reason marked_by marked_at covers key_name'.split(
         ' ',
       ),
     people: people('marked_by'),

@@ -35,12 +35,13 @@ export type Lists = {
   orphans: Ref[]
   broken: ({ from: string; fromTitle?: string; to: string } & Extra)[]
   conflicts: Pair[]
-  stale: (Ref & { updatedAt: string; newEntries: number })[]
+  stale: (Ref & { updatedAt: string; newEntries: number; lastEntryAt?: string })[]
   unavailableSources: (Ref & { entryId: string; state: 'forgotten' | 'purged' })[]
   long: (Ref & { chars: number })[]
   similarTitles: Pair[]
 }
 export type Health = Lists & {
+  checkedAt: string
   counts: Record<SectionId, number>
   longChars: number
   // How many of each kind wait for a person; for who may change the wiki.

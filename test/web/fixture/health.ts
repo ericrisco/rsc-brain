@@ -42,6 +42,7 @@ const FEW: Lists = {
       area: null,
       updatedAt: '2026-06-01T10:00:00.000Z',
       newEntries: 4,
+      lastEntryAt: '2026-10-28T09:00:00.000Z',
     },
   ],
   unavailableSources: [],
@@ -234,6 +235,7 @@ export function healthOf(
   const total = Object.values(counts).reduce((x, y) => x + y, 0)
   const lastAt = lists === FEW ? null : '2026-10-28T18:00:00.000Z'
   return {
+    checkedAt: new Date().toISOString(),
     ...shown,
     debates,
     counts,
