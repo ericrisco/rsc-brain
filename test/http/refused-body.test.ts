@@ -152,8 +152,16 @@ describe('a body refused before it is read', { skip: skipPg }, () => {
   })
 
   it('what comes after the refused body on the same connection is not answered', async () => {
-    const more = 'GET /v1/health HTTP/1.1\r\nHost: x\r\n\r\n'
-    const r = await slowReader(w.base, { bytes: 200_000, readsAfter: 100, more })
-    assert.equal(r.got.match(/HTTP\/1\.1 /g)?.length, 1, r.got)
+    const { key } = await w.person('Second')
+    // One that writes, with a good key: that nobody answers it says nothing, that nothing was written does.
+    for (const bytes of [70_000, 200_000, 600_000]) {
+      const body = JSON.stringify({ slug: `after-${bytes}`, purpose: 'x' })
+      const more = `POST /v1/brains HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${key}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`
+      const r = await slowReader(w.base, { bytes, readsAfter: 100, more })
+      assert.equal(r.got.match(/HTTP\/1\.1 /g)?.length, 1, r.got)
+    }
+    await new Promise((r) => setTimeout(r, 200))
+    assert.deepEqual(await w.db.query("SELECT slug FROM brains WHERE slug LIKE 'after-%'"), [])
+    assert.equal((await w.call(key, 'POST', '/v1/brains', { slug: 'after-all', purpose: 'x' })).status, 201)
   })
 })
