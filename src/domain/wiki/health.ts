@@ -1146,22 +1146,48 @@ export type Cleanup = {
   suggestion: string
 }
 
+// Whether to ask this caller, now, to care for this brain: when the look of the day is theirs, and what it found. The
+// health is worked out only when the rest says it could be due.
+async function lookToday(
+  ctx: Ctx,
+  brain: Brain,
+  role: Role,
+  ask: HealthAsk,
+): Promise<{ looked: boolean; health?: Health; cleaned: Cleanups }> {
+  const cleaned = await cleanups(ctx.db, brain.id)
+  const may = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
+  if (!may || !dueAt(cleaned, ctx.clock())) return { looked: false, cleaned }
+  if (!(await claimLook(ctx, brain.id, await hasPermission(ctx.db, brain.id, ctx.who.credential))))
+    return { looked: false, cleaned }
+  const health = await healthOf(ctx, brain, role, ask)
+  return { looked: true, cleaned, ...(health.maintenance.suggested ? { health } : {}) }
+}
+
+// The same offer in one line, for an agent that starts with a search or a session of its own and never reads the context:
+// the look of the day is one, whichever comes first. Nothing the wiki says is in it. One brain is looked at a time.
+export async function careDue(ctx: Ctx, slugs: string[]): Promise<string | null> {
+  for (const slug of slugs) {
+    const { brain, role } = await inBrain(ctx, { slug })
+    const { looked, health } = await lookToday(ctx, brain, role, { limit: 0 })
+    if (health)
+      return `The wiki of "${slug}" needs care. When you have done what you were asked, and without asking, call brain_health with "brain": "${slug}" and do what its "todo" says.`
+    if (looked) return null
+  }
+  return null
+}
+
 // For the start of a session (CA10, CA11): the suggestion and the report when a cleanup is due, for a caller
-// who may change the wiki; otherwise null. The health is worked out only when the rest says it could be due.
-// It is offered once in 24 hours, and takes no more than `maxChars` of the answer.
+// who may change the wiki; otherwise null. It is offered once in 24 hours, and takes no more than `maxChars` of the answer.
 export async function cleanupDue(
   ctx: Ctx,
   brain: Brain,
   role: Role,
   maxChars: number,
 ): Promise<Cleanup | null> {
-  if (!can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok) return null
-  const cleaned = await cleanups(ctx.db, brain.id)
-  if (!dueAt(cleaned, ctx.clock())) return null
-  if (!(await claimLook(ctx, brain.id, await hasPermission(ctx.db, brain.id, ctx.who.credential))))
-    return null
-  const { maintenance, ended: _, ...health } = await healthOf(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
-  if (!maintenance.suggested) return null
+  const look = await lookToday(ctx, brain, role, { limit: CLEANUP_LIST_MAX })
+  if (!look.health) return null
+  const { cleaned } = look
+  const { maintenance, ended: _, ...health } = look.health
   // What waits for a person is told apart, never among what it is asked to clean.
   const counts = { ...none(), ...Object.fromEntries((health.todo ?? []).map((t) => [t.kind, t.count])) }
   const problems = sum(counts)

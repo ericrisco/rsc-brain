@@ -94,8 +94,13 @@ describe('E2: the types an agent may save', () => {
   it('spec rsc-brain-health-for-agents: a cleanup is done without asking, and asked for, until nothing is left', () => {
     assert.match(
       INSTRUCTIONS,
-      /When mem_context brings a cleanup, do it without asking: "todo" of brain_health/,
+      /^1\. Start every session with mem_context, even for one question or with no repository/m,
     )
+    assert.match(
+      INSTRUCTIONS,
+      /When an answer says the wiki needs care, do it after what you were asked, without asking: "todo" of brain_health/,
+    )
+    assert.match(INSTRUCTIONS, /A page that a newer decision contradicts: correct it and say so, do not ask/)
     assert.match(INSTRUCTIONS, /in batches with "maintenance": true/)
     assert.match(INSTRUCTIONS, /asked to care for it, repeat until "todo" is empty/)
     assert.match(INSTRUCTIONS, /brain_health_done/)

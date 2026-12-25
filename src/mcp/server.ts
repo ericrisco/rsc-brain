@@ -6,7 +6,9 @@
 import { bearer, resolveKey } from '../auth/principal.ts'
 import { AppError, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
+import type { Ctx } from '../domain/context.ts'
 import { installation } from '../domain/installation.ts'
+import { careDue } from '../domain/wiki/health.ts'
 import { CUT_HOW, head, MAX_REPLY_CHARS, shortLinks, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
 import { match, type PublicReq, type Reply, type Route } from '../http/router.ts'
@@ -430,7 +432,8 @@ async function callTool(
       viaMcp: true,
     })
     const body = reply.body as Json
-    return toolResult(body, idChars)
+    const care = CARE.has(tool.name) ? await careOf({ db: r.db, who, clock: r.clock }, args, body) : null
+    return toolResult(care ? { care, ...body } : body, idChars)
   } catch (err) {
     if (err instanceof AppError) {
       const e = err.body()
@@ -438,6 +441,22 @@ async function callTool(
       const current = e.current === undefined ? '' : currentOf(e.current)
       return toolError(`${e.code}: ${e.message} How to proceed: ${e.howToProceed}${problems}${current}`)
     }
+    throw err
+  }
+}
+
+// Where an agent starts that did not call mem_context: the care of the wiki is offered there too, in a line (health.ts).
+const CARE = new Set(['mem_search', 'mem_session_start'])
+// Of the brains the answer is about: the one of the session, those of what was found, or those it looked in.
+async function careOf(ctx: Ctx, args: Json, body: Json): Promise<string | null> {
+  const found = ((body.items as { brain?: string }[] | undefined) ?? []).flatMap((x) => x.brain ?? [])
+  const asked = (args.brains as string[] | undefined) ?? (typeof args.brain === 'string' ? [args.brain] : [])
+  const slugs = [...new Set([...found, ...asked])]
+  try {
+    return await careDue(ctx, slugs.length ? slugs : [await defaultBrain(ctx.db, ctx.who, args)])
+  } catch (err) {
+    // What was asked for is done: no brain to speak of is no reason to say it failed.
+    if (err instanceof AppError) return null
     throw err
   }
 }
