@@ -145,10 +145,10 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await expect(wiki).toBeFocused()
   // The next item shows its own.
   await page.keyboard.press('Tab')
-  const journal = nav.getByRole('link', { name: 'Journal' })
-  await expect(journal).toBeFocused()
+  const graph = nav.getByRole('link', { name: 'Graph' })
+  await expect(graph).toBeFocused()
   await expect
-    .poll(async () => ((await journal.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
+    .poll(async () => ((await graph.locator('.rail-label').boundingBox())?.width ?? 0) > 20)
     .toBe(true)
   // Hover.
   await page.locator('main').click({ position: { x: 600, y: 600 } })

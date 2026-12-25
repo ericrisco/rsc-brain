@@ -770,6 +770,16 @@ const PAGE_TYPE = s('topic, entity, decision, guide, agent, source or overview.'
 const PAGE_STATUS = s('current, stale, superseded or retired.', {
   enum: ['current', 'stale', 'superseded', 'retired'],
 })
+const MAP_AREA = obj({
+  area: s('First part of the address.'),
+  title: nul(s('The title of the page at that address, when there is one.')),
+  count: n('Its pages.'),
+  types: list(PAGE_TYPE, 'The types it holds.'),
+  byType: counts('Its pages of that type.'),
+  unreviewed: n('Always 0. It stays for older clients.'),
+  updatedAt: s('When one of them last changed.'),
+})
+
 const WIKI_PAGE = obj(
   {
     id: s('Page id.'),
@@ -1107,23 +1117,16 @@ const HAND: Record<string, Op> = {
           {
             intro: s('The curators’ introduction.'),
             count: n('Pages of the wiki, whatever their status.'),
-            areas: list(
-              obj({
-                area: s('First part of the address.'),
-                title: nul(s('The title of the page at that address, when there is one.')),
-                count: n('Its pages.'),
-                types: list(PAGE_TYPE, 'The types it holds.'),
-                byType: counts('Its pages of that type.'),
-                unreviewed: n('Always 0. It stays for older clients.'),
-                updatedAt: s('When one of them last changed.'),
-              }),
-              'The last to change first; with top or all, the largest first.',
-            ),
+            areas: list(MAP_AREA, 'The last to change first; with top or all, the largest first.'),
             changedToday: n('Pages that changed since the day began in «tz».'),
             byType: counts('Pages of that type.'),
             areasLeft: {
               ...obj({ areas: n('Areas that are not in this answer.'), pages: n('Their pages.') }),
               description: 'With top or all.',
+            },
+            recent: {
+              ...list(MAP_AREA, 'The last to change first.'),
+              description: 'With top, when some areas are left: the 14 of all of them that changed last.',
             },
             loose: {
               ...obj({
@@ -1134,7 +1137,7 @@ const HAND: Record<string, Op> = {
               description: 'With top or all.',
             },
           },
-          ['areasLeft', 'loose'],
+          ['areasLeft', 'recent', 'loose'],
         ),
         obj({
           intro: s('The curators’ introduction.'),

@@ -10,7 +10,7 @@ import { forget } from '../../api/resource.ts'
 import { ago } from '../../lib/brains.ts'
 import { clip } from '../../lib/clip.ts'
 import { inSight } from '../../lib/invisible.ts'
-import { type Asked, nameOfPart, pagesAsked, pieces, SORTS, sortOf } from '../../lib/library.ts'
+import { type Asked, exploring, nameOfPart, pagesAsked, pieces, SORTS, sortOf } from '../../lib/library.ts'
 import { cameBack } from '../../lib/place.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../../lib/wiki.ts'
 import { formatNumber } from '../../locale.ts'
@@ -41,6 +41,7 @@ function Row({
   words,
   area,
   looked,
+  start,
   tab,
   onLook,
 }: {
@@ -50,6 +51,8 @@ function Row({
   // The area it is in, when the list is of more than one.
   area: string | null
   looked: boolean
+  // Where the keyboard goes when the screen is come back to (lib/screen.ts).
+  start: boolean
   tab: boolean
   onLook: () => void
 }) {
@@ -62,6 +65,7 @@ function Row({
         href={pageHref(slug, p.address)}
         data-address={p.address}
         aria-current={looked ? 'true' : undefined}
+        data-start={start ? '' : undefined}
         tabIndex={tab ? 0 : -1}
         onClick={(e) => {
           // A click looks at it; on the one looked at, it opens. Enter, and what a screen reader presses, open it always.
@@ -118,7 +122,11 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
   const l = T.library
   const w = T.wiki
   const [open, setOpen] = useState(false)
-  const put = (k: 'type' | 'status' | 'tag', x: string) => go({ [k]: v[k] === x ? '' : x }, { push: true })
+  // The last filter taken off leaves the whole list, and not the front page.
+  const put = (k: 'type' | 'status' | 'tag', x: string) => {
+    const next = { ...v, [k]: v[k] === x ? '' : x }
+    go(exploring({ ...next, peek: '' }) ? next : { ...next, sort: 'title' }, { push: true })
+  }
   const types = PAGE_TYPES.filter((t) => facets?.types[t] || v.type === t)
   // A page is current unless something says otherwise: that is no filter to offer.
   const statuses = PAGE_STATUSES.filter((s) => (s !== 'current' && facets?.statuses[s]) || v.status === s)
@@ -401,7 +409,13 @@ export function Explorer({
     // The list of everything is still the list: with nothing asked, the address would be the front page's.
     else go({ peek: '', ...(without === mapHref(slug) ? { sort: 'title' } : {}) })
     under = null
-    requestAnimationFrame(() => requestAnimationFrame(() => rowOf(back)?.focus()))
+    // Its row takes the keyboard when the panel goes with it; whoever is on a row already, or moved on meanwhile, keeps it.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = document.activeElement
+        if (!el || el === document.body || el.matches('h1') || el.closest('.lib-peek')) rowOf(back)?.focus()
+      }),
+    )
   }
 
   const moveTo = (i: number) => {
@@ -416,7 +430,7 @@ export function Explorer({
   const at = items.findIndex((x) => x.address === peek)
   const step = (by: 1 | -1, from: number) => {
     if (stale || !first) {
-      finder.current.wants = 'first'
+      finder.current.wants = 0
       return
     }
     if (by < 0 && from <= 0) {
@@ -425,7 +439,7 @@ export function Explorer({
     }
     if (from + by >= items.length) {
       if (p.nextPage) {
-        finder.current.wants = 'next'
+        finder.current.wants = from + 1
         void p.load()
       }
       return
@@ -433,14 +447,12 @@ export function Explorer({
     moveTo(from + by)
   }
   useLayoutEffect(() => {
-    if (!finder.current.wants || !first) return
     const want = finder.current.wants
-    if (want === 'next' && at + 1 >= items.length) return
+    if (want === null || !first || (want > 0 && want >= items.length)) return
     finder.current.wants = null
     // Whoever went on to something else meanwhile keeps the keyboard.
     const el = document.activeElement
-    if (el === finder.current.input.current || el?.classList.contains('lib-row'))
-      moveTo(want === 'first' ? 0 : at + 1)
+    if (el === finder.current.input.current || el?.classList.contains('lib-row')) moveTo(want)
   }, [first, items.length])
   const now = useRef({ step, close, at, peek, items })
   now.current = { step, close, at, peek, items }
@@ -449,7 +461,7 @@ export function Explorer({
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       if (finder.current.flush()) {
-        finder.current.wants = 'first'
+        finder.current.wants = 0
         return
       }
       // From the box, the first one, or the one looked at when the list already shows one.
@@ -487,7 +499,8 @@ export function Explorer({
   }, [])
 
   // Back from the page that was opened: the keyboard is on its row, and the arrows go on.
-  const returned = useRef(cameBack() && Boolean(peek))
+  const [came] = useState(() => cameBack() && Boolean(peek))
+  const returned = useRef(came)
   useEffect(() => {
     if (!returned.current || at < 0) return
     returned.current = false
@@ -533,11 +546,12 @@ export function Explorer({
         <section class="lib-list" aria-label={l.results} data-stale={stale ? '' : undefined}>
           <header class="lib-list-head">
             <h2 class="sec-title">
-              <span role="status">
-                {answer ? T.wiki.pages(answer.total) : ' '}
-                {place ? <span class="muted"> {l.inPlace(place)}</span> : null}
-              </span>
+              {answer ? T.wiki.pages(answer.total) : ' '}
+              {place ? <span class="muted"> {l.inPlace(place)}</span> : null}
             </h2>
+            <p class="sr-only" role="status">
+              {answer && !stale ? `${T.wiki.pages(answer.total)} ${place ? l.inPlace(place) : ''}` : null}
+            </p>
             <button type="button" class="button secondary lib-areas-toggle" onClick={() => setZone('areas')}>
               <Icon name="layers" size={16} />
               {l.chooseArea}
@@ -565,6 +579,7 @@ export function Explorer({
                     words={v.q}
                     area={v.area || v.loose ? null : placeOf(x.address, titles)}
                     looked={x.address === peek}
+                    start={came && x.address === peek}
                     tab={i === stop}
                     onLook={() => {
                       byArrow.current = false

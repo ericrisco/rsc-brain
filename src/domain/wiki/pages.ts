@@ -420,6 +420,8 @@ export type MapAreas = {
   byType: Partial<Record<PageType, number>>
   // Of the largest alone: how many areas are not in the answer, and their pages.
   areasLeft?: { areas: number; pages: number }
+  // When some are left: the 14 of all of them that changed last.
+  recent?: MapArea[]
   // The pages at the top with nothing under them: no areas of one page.
   loose?: { count: number; byType: Partial<Record<PageType, number>>; updatedAt: string | null }
 }
@@ -498,10 +500,13 @@ export async function wikiAreas(
   }
   const areas = every.filter((a) => !single(a)).sort((x, y) => y.count - x.count || byName(x, y))
   const left = o.show === 'top' ? areas.slice(TOP_AREAS) : []
+  const byChange = (x: MapArea, y: MapArea) =>
+    x.updatedAt === y.updatedAt ? byName(x, y) : x.updatedAt < y.updatedAt ? 1 : -1
   return {
     ...whole,
     areas: left.length ? areas.slice(0, TOP_AREAS) : areas,
     areasLeft: { areas: left.length, pages: left.reduce((n, a) => n + a.count, 0) },
+    ...(left.length ? { recent: [...areas].sort(byChange).slice(0, 14) } : {}),
     loose,
   }
 }

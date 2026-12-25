@@ -1,23 +1,25 @@
-// The front page of a wiki (spec rsc-brain-wiki-library): in a sentence, what it holds and what changed today; its areas,
-// drawn; and under them what changed last and the pages most others lead to. Each part comes by itself, and says so when
-// it cannot.
-import { useMemo, useState } from 'preact/hooks'
+// The front page of a wiki (spec rsc-brain-wiki-library): in a sentence, what it holds and what changed today; what changed
+// last; its areas, as its size asks for (lib/library.ts, shapeOf); and the pages most others lead to. Each part comes by
+// itself, and says so when it cannot.
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { useFresh } from '../../api/fresh.ts'
 import type { Resource } from '../../api/resource.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { clip } from '../../lib/clip.ts'
 import { inSight } from '../../lib/invisible.ts'
-import { alike, type Drawn, drawnAreas, nameOfPart, sideFor, squaresOf } from '../../lib/library.ts'
+import { holds, logTells, nameOfPart, type Shape, shapeOf, shownOf } from '../../lib/library.ts'
 import { PAGE_TYPES } from '../../lib/wiki.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
-import { type Part, PartsBar, useWidth } from '../../ui/charts.tsx'
+import { type Part, PartsBar } from '../../ui/charts.tsx'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { changeHref } from '../review/data.ts'
 import { logHref, mapHref, pageHref, StatusTag } from './common.tsx'
 import {
   allAreasResource,
+  changedResource,
+  everyPageResource,
   type LogLine,
   latestResource,
   linkedResource,
@@ -87,126 +89,173 @@ export function FrontHead({ slug, map }: { slug: string; map: TopAreas | undefin
 
 export const areaName = (a: Pick<MapArea, 'title' | 'area'>) => inSight(a.title ?? nameOfPart(a.area))
 
-// The room an area has for its squares, under its name and over its figures.
-const PAD = 14
-// How tall the drawing is: a few areas, the least that gives all of them room and their squares the best size.
-function sized(map: TopAreas, width: number) {
-  const even = alike(map.areas)
-  const some = even ? map.areas.slice(0, 12) : map.areas
-  const narrow = width < 560
-  const few = some.length <= 9
-  const heights = !few
-    ? [narrow ? 420 : even ? 300 : 430]
-    : narrow
-      ? [340, 400, 460, 520]
-      : [220, 260, 300, 340]
-  const tries = heights.map((height) => {
-    const drawn = drawnAreas(some, width, height).map((b) => ({ b, at: layout(b) }))
-    return { height, drawn, ...sideFor(drawn.map(({ b, at }) => ({ ...at.room, count: b.of.count }))) }
-  })
-  const whole = tries.filter((t) => t.drawn.length === some.length)
-  const among = few && whole.length ? whole : tries.slice(-1)
-  return among.reduce((best, t) => (t.side > best.side ? t : best))
-}
-type Box = Drawn<MapArea>
-function layout(b: Box) {
-  const w = b.w - 4
-  const h = b.h - 4
-  const big = w > 230 && h > 170
-  const small = w < 130 || h < 96
-  const line = big ? 28 : small ? 18 : 24
-  const pad = small ? 10 : PAD
-  // Its name takes the lines it needs, by about how wide a letter is, up to three, and leaves room for its squares.
-  const letters = (w - 2 * pad) / (big ? 11 : small ? 7.4 : 8.8)
-  const foot = pad + 18 + (small ? 2 : 8)
-  const over = small ? 4 : 10
-  const most = Math.max(1, Math.min(3, Math.floor((h - pad - over - foot - 20) / line)))
-  const lines = Math.min(most, Math.max(1, Math.ceil(areaName(b.of).length / Math.max(1, letters - 1.5))))
-  const top = pad + lines * line + over
-  return { big, small, pad, lines, line, top, room: { w: w - 2 * pad, h: h - top - foot } }
+const since = (at: string) => ago(at) ?? T.date(at)
+
+// ── A small wiki: its pages, each under its area ──
+
+function Group({
+  slug,
+  name,
+  open,
+  count,
+  updatedAt,
+  pages,
+  most,
+}: {
+  slug: string
+  name: string
+  // What the list asks for to show it.
+  open: Record<string, string>
+  count: number
+  updatedAt: string | null
+  pages: PageRow[]
+  most: number
+}) {
+  const l = T.library
+  // The page an area is named after is its heading, with its dot like the rest: the dots are as many as the count says.
+  const head = pages.find((p) => p.address === open.area)
+  const under = pages.filter((p) => p !== head)
+  const shown = shownOf(under, most)
+  return (
+    <li>
+      <h3>
+        {head ? <i class={`dot t-${head.type}`} aria-hidden="true" /> : null}
+        <a href={listHref(slug, head ? { ...open, peek: head.address } : open)} {...clip(name)}>
+          {name}
+          <span class="sr-only">, {head ? l.headPage : l.headArea}</span>
+        </a>
+        <span class="n">{formatNumber(count)}</span>
+        {updatedAt ? <span class="when">{since(updatedAt)}</span> : null}
+      </h3>
+      <ul>
+        {shown.map((p) => (
+          <li key={p.address}>
+            <i class={`dot t-${p.type}`} aria-hidden="true" />
+            <a href={listHref(slug, { ...open, peek: p.address })} {...clip(inSight(p.title))}>
+              {inSight(p.title)}
+            </a>
+            {p.status === 'current' ? null : <StatusTag status={p.status} />}
+          </li>
+        ))}
+        {under.length > shown.length ? (
+          <li class="more">
+            <a href={listHref(slug, open)}>{T.home.andMore(under.length - shown.length)}</a>
+          </li>
+        ) : null}
+      </ul>
+    </li>
+  )
 }
 
-// The areas as a map: the size of each is how many pages it has; its squares, of which types they are.
-function Drawing({ slug, map, onList }: { slug: string; map: TopAreas; onList: () => void }) {
-  const l = T.library
-  const { box, width } = useWidth<HTMLDivElement>()
-  const all = map.areas.length + map.areasLeft.areas
-  const { height, drawn, side, each } = useMemo(() => sized(map, width), [map, width])
+function Contents({ slug, map }: { slug: string; map: TopAreas }) {
+  const r = everyPageResource(slug)
+  useFresh(r)
+  // With a few dozen pages, all of them; with more, the ones that matter most of each area.
+  const most = map.count <= 60 ? 12 : 6
   return (
-    <div ref={box} class="lib-drawing">
-      <ul style={{ height: `${height}px` }} aria-label={l.byArea}>
-        {drawn.map(({ b, at }) => {
-          const a = b.of
-          const name = areaName(a)
-          const when = ago(a.updatedAt) ?? T.date(a.updatedAt)
-          const parts = partsOf(a.byType)
-          const squares = squaresOf(typesOf(a.byType), at.room, side)
-          return (
-            <li
-              key={a.area}
-              style={{ left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` }}
-              data-size={at.big ? 'big' : at.small ? 'small' : undefined}
-            >
-              <a
-                href={listHref(slug, { area: a.area })}
-                style={{ padding: `${at.pad - 4}px ${at.pad}px ${at.pad - 2}px` }}
-                title={`${name}\n${parts.map((p) => `${formatNumber(p.n)} ${p.label.toLowerCase()}`).join(' · ')}\n${l.changed(when)}`}
+    <Coming r={r} rows={8}>
+      {(d) => {
+        const by = new Map<string, PageRow[]>()
+        for (const p of d.items) {
+          const a = p.address.split('/')[0] as string
+          by.set(a, [...(by.get(a) ?? []), p])
+        }
+        const known = new Set(map.areas.map((a) => a.area))
+        const loose = d.items.filter((p) => !known.has(p.address.split('/')[0] as string))
+        return (
+          <ul class="lib-contents" aria-label={T.library.byArea}>
+            {map.areas.map((a) => (
+              <Group
+                key={a.area}
+                slug={slug}
+                name={areaName(a)}
+                open={{ area: a.area }}
+                count={a.count}
+                updatedAt={a.updatedAt}
+                pages={by.get(a.area) ?? []}
+                most={most}
+              />
+            ))}
+            {loose.length ? (
+              <Group
+                slug={slug}
+                name={T.library.loose}
+                open={{ loose: '1' }}
+                count={map.loose.count}
+                updatedAt={map.loose.updatedAt}
+                pages={loose}
+                most={most}
+              />
+            ) : null}
+          </ul>
+        )
+      }}
+    </Coming>
+  )
+}
+
+// ── A large one: some of its areas, each with a bar of its types ──
+
+const SOME = 14
+// `largest`: the bar is as long as the area is big beside the largest one. `recent`: they are all about as big, so the bars
+// are whole and say only the types.
+function Some({ slug, map, shape }: { slug: string; map: TopAreas; shape: Shape }) {
+  const areas =
+    shape === 'largest'
+      ? map.areas.slice(0, SOME)
+      : (map.recent ??
+        [...map.areas]
+          .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+          .slice(0, SOME))
+  const most = Math.max(1, ...areas.map((a) => a.count))
+  return (
+    <ul class="lib-some" data-shape={shape} aria-label={T.library.byArea}>
+      {areas.map((a) => (
+        <li key={a.area}>
+          <p class="top">
+            <a href={listHref(slug, { area: a.area })} title={areaName(a)}>
+              {areaName(a)}
+            </a>
+            <span class="n">
+              {formatNumber(a.count)}
+              <span class="sr-only"> {T.library.count.toLowerCase()}</span>
+            </span>
+          </p>
+          <div class="line">
+            <div class="track">
+              <div
+                style={{ width: shape === 'largest' ? `${Math.max(3, (a.count / most) * 100)}%` : '100%' }}
               >
-                <span class="name" style={{ '-webkit-line-clamp': String(at.lines) }}>
-                  {name}
-                </span>
-                <svg width={at.room.w} height={Math.max(0, at.room.h)} aria-hidden="true">
-                  {typesOf(a.byType).map(([t]) => (
-                    <path
-                      key={t}
-                      class={`t-${t}`}
-                      d={squares
-                        .filter((x) => x.of === t)
-                        .map((x) => `M${x.x} ${x.y}h${side}v${side}h${-side}z`)
-                        .join('')}
-                    />
-                  ))}
-                </svg>
-                <span class="facts">
-                  <span>{at.small ? formatNumber(a.count) : T.wiki.pages(a.count)}</span>
-                  {b.w >= 270 && !at.small ? <span class="when">{when}</span> : null}
-                </span>
-                <span class="sr-only">
-                  , {parts.map((p) => `${formatNumber(p.n)} ${p.label.toLowerCase()}`).join(', ')}
-                </span>
-              </a>
-            </li>
-          )
-        })}
-      </ul>
-      <p class="lib-foot">
-        <span>{each ? l.eachSquare : l.squares}</span>
-        {map.loose.count ? (
-          <a href={listHref(slug, { loose: '1' })}>
-            {l.loose}: {formatNumber(map.loose.count)}
-          </a>
-        ) : null}
-        {drawn.length < all ? (
-          <span>
-            {l.largest(drawn.length, all)}{' '}
-            <button type="button" class="linkish" onClick={onList}>
-              {l.seeAreas(all)}
-            </button>
-          </span>
-        ) : null}
-      </p>
-    </div>
+                <PartsBar parts={partsOf(a.byType)} />
+              </div>
+            </div>
+            <time dateTime={a.updatedAt} title={T.library.changed(since(a.updatedAt))}>
+              {since(a.updatedAt)}
+            </time>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 const ROWS = 100
 
 // The same as a list, for who reads better than looks, and the way to every area when there are more than fit drawn.
-function AreaTable({ slug, map }: { slug: string; map: TopAreas }) {
+function AreaTable({ slug, map, name }: { slug: string; map: TopAreas; name: string }) {
   const l = T.library
   const [shown, setShown] = useState(ROWS)
   const rest = map.areasLeft.areas > 0 ? allAreasResource(slug) : undefined
-  const areas = rest?.data.value?.areas ?? map.areas
+  const every = rest?.data.value?.areas ?? map.areas
+  const areas = name ? every.filter((a) => holds(`${areaName(a)} ${a.area}`, name)) : every
+  // What is looked for may be among the ones on their way.
+  if (name && !areas.length && rest && !rest.data.value && !rest.error.value) return <Skeleton rows={4} />
+  if (name && !areas.length && !rest?.error.value)
+    return (
+      <p class="lib-no-area" role="status">
+        {l.noArea(inSight(name))}
+      </p>
+    )
   const most = Math.max(1, areas[0]?.count ?? 1)
   return (
     <>
@@ -256,19 +305,72 @@ function AreaTable({ slug, map }: { slug: string; map: TopAreas }) {
   )
 }
 
-function Areas({ slug, map }: { slug: string; map: TopAreas }) {
+// What finds an area by its name, when there are more than one sees at once. In the address, like the rest; it waits for a pause.
+function AreaFinder({ name, onName }: { name: string; onName: (x: string) => void }) {
+  const [words, setWords] = useState(name)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const sent = useRef(name)
+  useLayoutEffect(() => {
+    if (name === sent.current) return
+    clearTimeout(timer.current)
+    sent.current = name
+    setWords(name)
+  }, [name])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return (
+    <input
+      class="lib-area-find"
+      type="search"
+      value={words}
+      autocomplete="off"
+      spellcheck={false}
+      maxLength={200}
+      aria-label={T.library.findAreaName}
+      placeholder={T.library.findAreaName}
+      onInput={(e) => {
+        const x = (e.currentTarget as HTMLInputElement).value
+        setWords(x)
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => {
+          sent.current = x.trim()
+          onName(sent.current)
+        }, 200)
+      }}
+    />
+  )
+}
+
+function Areas({ slug, map, shape }: { slug: string; map: TopAreas; shape: Shape }) {
   const l = T.library
   // In the address, so a reload and «Back» show the same.
   const { query, route } = useLocation()
-  const as = query.view === 'list' ? 'list' : 'map'
-  const setAs = (x: 'map' | 'list') =>
-    x !== as && route(x === 'list' ? listHref(slug, { view: 'list' }) : mapHref(slug))
+  const name = (query.name ?? '').trim()
+  const list = query.view === 'list'
+  const all = map.areas.length + map.areasLeft.areas
+  const more = !list && all > SOME && shape !== 'pages'
   return (
-    <section class="lib-section" aria-labelledby="lib-areas">
+    <section class="lib-section lib-by-area" aria-labelledby="lib-areas">
       <header class="lib-section-head">
         <h2 id="lib-areas" class="sec-title">
-          {l.byArea}
+          {more ? (shape === 'largest' ? l.largestAreas : l.recentAreas) : l.byArea}
         </h2>
+        {list ? (
+          <a href={mapHref(slug)}>{l.toFront}</a>
+        ) : more ? (
+          <a href={listHref(slug, { view: 'list' })}>{l.seeAreas(all)}</a>
+        ) : null}
+        {list && all > SOME ? (
+          <AreaFinder
+            name={name}
+            onName={(x) =>
+              route(
+                listHref(slug, { view: 'list', ...(x ? { name: x } : {}) }),
+                // The first letters are a step «Back» undoes; the rest, the same step.
+                Boolean(name),
+              )
+            }
+          />
+        ) : null}
         <ul class="lib-types" aria-label={l.typesOf}>
           {typesOf(map.byType).map(([t, n]) => (
             <li key={t}>
@@ -279,19 +381,21 @@ function Areas({ slug, map }: { slug: string; map: TopAreas }) {
             </li>
           ))}
         </ul>
-        <fieldset class="range lib-as" aria-label={l.byArea}>
-          {(['map', 'list'] as const).map((x) => (
-            <button key={x} type="button" aria-pressed={as === x ? 'true' : 'false'} onClick={() => setAs(x)}>
-              {x === 'map' ? l.drawing : l.list}
-            </button>
-          ))}
-        </fieldset>
       </header>
-      {as === 'map' ? (
-        <Drawing slug={slug} map={map} onList={() => setAs('list')} />
+      {list ? (
+        <AreaTable slug={slug} map={map} name={name} />
+      ) : shape === 'pages' ? (
+        <Contents slug={slug} map={map} />
       ) : (
-        <AreaTable slug={slug} map={map} />
+        <Some slug={slug} map={map} shape={shape} />
       )}
+      {map.loose.count && shape !== 'pages' ? (
+        <p class="lib-foot">
+          <a href={listHref(slug, { loose: '1' })}>
+            {l.loose}: {formatNumber(map.loose.count)}
+          </a>
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -301,7 +405,7 @@ function Sample({ slug, map }: { slug: string; map: TopAreas }) {
   const r = samplePagesResource(slug)
   useFresh(r)
   return (
-    <section class="lib-section" aria-labelledby="lib-sample">
+    <section class="lib-section lib-by-area" aria-labelledby="lib-sample">
       <header class="lib-section-head">
         <h2 id="lib-sample" class="sec-title">
           {map.areas[0] && !map.loose.count ? areaName(map.areas[0]) : T.shell.pages}
@@ -363,30 +467,35 @@ function Coming<D>({
 
 function LatestLine({ slug, line }: { slug: string; line: LogLine }) {
   const l = T.library
-  const named = line.named ?? []
-  const first = named[0]
+  const first = line.named?.[0]
   const more = line.pages.length - 1
   const client = line.kind === 'write' ? clientLabel(line.keyName) : null
-  const rest = first ? T.home.andMore(more) : null
+  const rest = first && more > 0 ? T.home.andMore(more) : null
   return (
     <li>
-      <time dateTime={line.at}>{ago(line.at) ?? T.date(line.at)}</time>
-      <p>
-        <strong>{inSight(line.actorName) || T.wiki.someone}</strong>{' '}
-        {client ? <span class="muted">{T.activity.by(inSight(client))} </span> : null}
-        {l.did[line.kind] ?? l.did.write}{' '}
+      <p class="who">
+        <span>
+          <strong>{inSight(line.actorName) || T.wiki.someone}</strong>{' '}
+          {client ? `${T.activity.by(inSight(client))} ` : null}
+          {l.did[line.kind] ?? l.did.write}
+        </span>
+        <time dateTime={line.at}>{since(line.at)}</time>
+      </p>
+      <p class="what">
         {first ? (
-          <a class="what" href={pageHref(slug, first.address)} {...clip(inSight(first.title))}>
+          <a href={pageHref(slug, first.address)} {...clip(inSight(first.title))}>
             {inSight(first.title)}
           </a>
         ) : (
           <span class="muted">{l.goneNow}</span>
         )}
-        {rest && more > 0 ? (
+        {rest ? (
           <>
             {' '}
             {line.change ? (
-              <a href={changeHref(slug, line.change)}>{rest}</a>
+              <a class="muted" href={changeHref(slug, line.change)}>
+                {rest}
+              </a>
             ) : (
               <span class="muted">{rest}</span>
             )}
@@ -397,7 +506,34 @@ function LatestLine({ slug, line }: { slug: string; line: LogLine }) {
   )
 }
 
-function Latest({ slug }: { slug: string }) {
+// The pages that changed last, for a wiki whose log does not say it: what they are is known, and who did it is not.
+function LatestPages({ slug }: { slug: string }) {
+  const r = changedResource(slug)
+  useFresh(r)
+  return (
+    <Coming r={r} rows={6}>
+      {(d) => (
+        <ol>
+          {d.items.map((p) => (
+            <li key={p.address}>
+              <p class="who">
+                <span>{typeName(p.type)}</span>
+                <time dateTime={p.updatedAt}>{since(p.updatedAt)}</time>
+              </p>
+              <p class="what">
+                <a href={pageHref(slug, p.address)} {...clip(inSight(p.title))}>
+                  {inSight(p.title)}
+                </a>
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Coming>
+  )
+}
+
+function Latest({ slug, map }: { slug: string; map: TopAreas | undefined }) {
   const l = T.library
   const r = latestResource(slug)
   useFresh(r)
@@ -409,16 +545,18 @@ function Latest({ slug }: { slug: string }) {
         </h2>
         <a href={logHref(slug)}>{l.wholeLog}</a>
       </header>
-      <Coming r={r} rows={4}>
+      <Coming r={r} rows={6}>
         {(d) =>
-          d.items.length ? (
+          !map ? (
+            <Skeleton rows={6} />
+          ) : logTells(d.items[0]?.at, map.changedToday, new Date()) ? (
             <ol>
               {d.items.map((x) => (
                 <LatestLine key={x.id} slug={slug} line={x} />
               ))}
             </ol>
           ) : (
-            <p class="muted">{l.noChanges}</p>
+            <LatestPages slug={slug} />
           )
         }
       </Coming>
@@ -472,19 +610,20 @@ function Linked({ slug }: { slug: string }) {
 }
 
 export function Front({ slug, map }: { slug: string; map: TopAreas | undefined }) {
+  const shape = map ? shapeOf(map.count, map.areas, map.areasLeft.areas) : undefined
   return (
-    <>
-      {!map ? (
-        <Skeleton rows={4} />
+    <div class="lib-front" data-shape={shape}>
+      <Latest slug={slug} map={map} />
+      {!map || !shape ? (
+        <section class="lib-section lib-by-area">
+          <Skeleton rows={6} />
+        </section>
       ) : map.areas.length > 1 ? (
-        <Areas slug={slug} map={map} />
+        <Areas slug={slug} map={map} shape={shape} />
       ) : (
         <Sample slug={slug} map={map} />
       )}
-      <div class="lib-two">
-        <Latest slug={slug} />
-        <Linked slug={slug} />
-      </div>
-    </>
+      <Linked slug={slug} />
+    </div>
   )
 }

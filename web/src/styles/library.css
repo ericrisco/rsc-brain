@@ -287,101 +287,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.lib-drawing ul {
-  position: relative;
-}
-
-.lib-drawing li {
-  position: absolute;
-  padding: 2px;
-}
-
-.lib-drawing a {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: var(--raised);
-  color: var(--text);
-  border: var(--line) solid transparent;
-  border-radius: var(--radius-card);
-  text-decoration: none;
-  transition: background var(--t) var(--ease);
-}
-
-.lib-drawing a:hover {
-  background: var(--active);
-}
-
-:root:is([data-theme="contrast"], [data-theme="contrast-dark"]) .lib-drawing a {
-  border-color: var(--border);
-}
-
-@media (prefers-contrast: more) {
-  .lib-drawing a {
-    border-color: var(--border);
-  }
-}
-
-.lib-drawing svg {
-  flex: none;
-  margin-top: 10px;
-  margin-bottom: auto;
-  overflow: visible;
-}
-
-.lib-drawing path {
-  fill: var(--c);
-}
-.lib-drawing a:focus-visible {
-  outline: var(--focus-w) solid var(--focus);
-  outline-offset: 1px;
-}
-
-.lib-drawing :is(.name, .facts) {
-  position: relative;
-}
-
-.lib-drawing .name {
-  display: -webkit-box;
-  overflow: hidden;
-  font: 600 var(--fs-body) / 24px var(--font-sans);
-  hyphens: auto;
-  hyphenate-limit-chars: 14 5 5;
-  overflow-wrap: break-word;
-  -webkit-box-orient: vertical;
-}
-
-.lib-drawing [data-size="big"] .name {
-  font-size: 20px;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-}
-
-.lib-drawing [data-size="small"] svg {
-  margin-top: 4px;
-}
-
-.lib-drawing [data-size="small"] .name {
-  hyphenate-limit-chars: 9 4 3;
-  font-size: var(--fs-small);
-  line-height: 18px;
-}
-
-.lib-drawing .facts {
-  display: flex;
-  color: var(--muted);
-  gap: var(--space-3);
-  justify-content: space-between;
-  font-size: var(--fs-small);
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .lib-foot {
   display: flex;
   flex-wrap: wrap;
@@ -419,6 +324,7 @@
 }
 
 .lib-areas thead th {
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--fs-small);
 }
@@ -454,19 +360,235 @@
   text-decoration: underline;
 }
 
-.lib-two {
+/* What changed last is beside the areas where there is room, and before them where there is not: it is why one comes back. */
+.lib-front {
   display: grid;
-  gap: 0 var(--space-12);
 }
 
-@container lib (min-width: 860px) {
-  .lib-two {
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+@container lib (min-width: 940px) {
+  .lib-front {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 29%, 380px);
+    column-gap: var(--space-12);
   }
 
-  .lib-two > :only-child {
-    grid-column: 1 / -1;
+  .lib-latest {
+    grid-row: 1 / span 2;
+    grid-column: 2;
   }
+
+  .lib-by-area {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .lib-linked {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  /* A small wiki is a long column of titles: what it leads to most goes under what changed. */
+  .lib-front[data-shape="pages"] > .lib-latest {
+    grid-row: 1;
+  }
+
+  .lib-front[data-shape="pages"] > .lib-by-area {
+    grid-row: 1 / span 2;
+  }
+
+  .lib-front[data-shape="pages"] > .lib-linked {
+    grid-column: 2;
+  }
+
+  .lib-front .lib-section {
+    margin-top: var(--space-6);
+  }
+
+  .lib-front > .lib-linked {
+    margin-top: var(--space-8);
+  }
+}
+
+@container lib (max-width: 939.98px) {
+  .lib-latest li:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@container lib (max-width: 599.98px) {
+  .lib-some > li:nth-child(n + 9) {
+    display: none;
+  }
+}
+
+/* A small wiki: its pages, each under its area, in columns that end where their pages do. */
+.lib-contents {
+  column-width: 300px;
+  column-gap: var(--space-10);
+}
+
+.lib-contents > li {
+  break-inside: avoid;
+  padding-bottom: var(--space-5);
+}
+
+.lib-contents h3 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: var(--line) solid var(--rule);
+  font: 600 17px / 26px var(--font-sans);
+}
+
+.lib-contents h3 .dot {
+  align-self: center;
+}
+
+.lib-contents h3 a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.lib-contents h3 :is(.n, .when) {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-contents h3 .when {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.lib-contents li li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.lib-contents li li > a {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.lib-contents a:hover {
+  text-decoration: underline;
+}
+
+.lib-contents .more > a {
+  grid-column: 2;
+  color: var(--muted);
+}
+
+/* Some areas of a large wiki: the name whole, how many pages, and a bar of their types. */
+.lib-some {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 0 var(--space-10);
+}
+
+.lib-some > li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: var(--line) solid var(--rule);
+}
+
+.lib-some .top {
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.lib-some .top a {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  overflow-wrap: break-word;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.lib-some .top a:hover {
+  text-decoration: underline;
+}
+
+.lib-some .n {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-some .line {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  margin-top: auto;
+}
+
+/* One width for all of them: the bars are measured against each other. */
+.lib-some time {
+  flex: none;
+  width: 7.5rem;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lib-some .track {
+  flex: 1;
+  min-width: 0;
+  background: var(--active);
+  border-radius: 2px;
+}
+
+.lib-some[data-shape="recent"] .track {
+  background: none;
+}
+
+.lib-some .parts-bar {
+  height: 5px;
+}
+
+.lib-some[data-shape="largest"] .parts-bar {
+  height: 10px;
+  gap: 1px;
+}
+
+/* A short bar is still as long as its area is big: the least of its types do not stretch it. */
+.lib-some[data-shape="largest"] .parts-bar span {
+  min-width: 1px;
+}
+
+.lib-section-head > .lib-area-find {
+  flex: 1 1 200px;
+  order: 1;
+  width: auto;
+  max-width: 300px;
+}
+
+.lib-section-head > .lib-types {
+  order: 2;
+  flex: 1 0 100%;
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.lib-no-area {
+  padding: var(--space-6) 0;
+  color: var(--muted);
 }
 
 .lib-latest ol,
@@ -476,29 +598,40 @@
 }
 
 .lib-latest li {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-  gap: 0 var(--space-4);
-  align-items: baseline;
-  padding: 11px 0;
+  padding: 12px 0;
   border-bottom: var(--line) solid var(--rule);
 }
 
-.lib-latest time {
+.lib-latest .who {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
   color: var(--muted);
   font-size: var(--fs-small);
+  line-height: var(--lh-small);
 }
 
-.lib-latest :is(strong, .what) {
+.lib-latest .who strong {
+  color: var(--text);
   font-weight: 500;
 }
 
-.lib-latest p {
+.lib-latest .who time {
+  white-space: nowrap;
+}
+
+.lib-latest .what {
+  margin-top: 2px;
   overflow-wrap: anywhere;
 }
 
-.lib-latest .what.clip {
-  display: inline;
+.lib-latest .what > a:first-child {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.lib-latest .what > a:hover {
+  text-decoration: underline;
 }
 
 .lib-linked li {
@@ -1116,24 +1249,8 @@
     margin-left: calc(-1 * var(--space-2));
   }
 
-  .lib-as {
-    flex: none;
-    width: auto;
-    margin-left: auto;
-  }
-
-  .lib-as button {
-    flex: none;
-    padding: 0 var(--space-3);
-    white-space: nowrap;
-  }
-
   .lib-sort > .icon {
     display: none;
-  }
-
-  .lib-latest li {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .lib-areas :is(.bar, .when) {
@@ -1146,5 +1263,20 @@
 
   .lib-sample .meta {
     display: none;
+  }
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .lib-chip,
+  .lib-pick select,
+  .lib-areas-nav button,
+  .lib-types a,
+  .lib-area-find {
+    min-height: var(--touch);
+  }
+
+  .lib-contents li li > a {
+    padding: 8px 0;
   }
 }

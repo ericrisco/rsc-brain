@@ -2350,13 +2350,11 @@
     "None has changed today.": "Hoy no ha cambiado ninguna.",
     "Read it all": "Leer todo",
     "By area": "Por áreas",
-    "Map": "Mapa",
     "Types of page": "Tipos de página",
     "Pages with no area": "Páginas sin área",
     "All the pages": "Todas las páginas",
     "Last change": "Último cambio",
     "See the log": "Ver el registro",
-    "Nothing has changed yet.": "Todavía no ha cambiado nada.",
     "changed": "cambió",
     "approved a change to": "aprobó un cambio en",
     "brought back a version of": "recuperó una versión de",
@@ -2382,9 +2380,13 @@
     "No page has all of these filters.": "Ninguna página cumple todos estos filtros.",
     "Look inside the text of the pages": "Buscar dentro del texto de las páginas",
     "Find a page by its title, its address or its summary": "Busca una página por su título, su dirección o su resumen",
-    "Each square is a page, in the colour of its type.": "Cada cuadro es una página, con el color de su tipo.",
-    "The bigger, the more pages. The squares show their types.": "Cuanto más grande, más páginas. Los cuadros enseñan de qué tipo son.",
-    "Overview page": "Visión general"
+    "Overview page": "Visión general",
+    "Find an area by its name": "Busca un área por su nombre",
+    "Areas with recent changes": "Áreas con cambios recientes",
+    "The largest areas": "Las áreas más grandes",
+    "Back to the front page": "Volver a la portada",
+    "the page about this area": "la página sobre esta área",
+    "the pages of this area": "las páginas de esta área"
   },
   "functions": {
     "shell.yourRole": {
@@ -9340,19 +9342,6 @@
         }
       ]
     },
-    "library.largest": {
-      "args": ["n", "all"],
-      "entries": [
-        {
-          "from": "The 1 largest of ⟦a1⟧ areas.",
-          "to": "La más grande de ⟦a1⟧ áreas."
-        },
-        {
-          "from": "The ⟦a0⟧ largest of ⟦a1⟧ areas.",
-          "to": "Las ⟦a0⟧ más grandes de ⟦a1⟧ áreas."
-        }
-      ]
-    },
     "library.seeAreas": {
       "args": ["n"],
       "entries": [
@@ -9447,6 +9436,15 @@
         {
           "from": "changed ⟦a0⟧",
           "to": "cambió ⟦a0⟧"
+        }
+      ]
+    },
+    "library.noArea": {
+      "args": ["q"],
+      "entries": [
+        {
+          "from": "No area has «⟦a0⟧» in its name.",
+          "to": "Ningún área tiene «⟦a0⟧» en su nombre."
         }
       ]
     }

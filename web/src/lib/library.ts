@@ -1,6 +1,5 @@
 // The library of a wiki, free of the DOM (spec rsc-brain-wiki-library): what its address says, what is asked of the
 // server for it, which areas are drawn and how big, and the words found in a title.
-import { squarify } from './charts.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from './wiki.ts'
 
 // What the address of the pages holds: a search, a place (an area, or the pages with none), what kind of page, the order,
@@ -53,88 +52,27 @@ export function pagesAsked(v: Asked, limit: number): Record<string, string> {
   return Object.fromEntries(Object.entries(q).filter(([, x]) => x))
 }
 
-export type Drawn<A> = { of: A; x: number; y: number; w: number; h: number }
-
-// The areas to draw, the largest first, each with its share of w × h among those drawn: as many as leave every one with
-// room for its name. The rest are a click away, in the list.
-const ROOM = 18_000
-const LEAST = { w: 96, h: 64 }
-export function drawnAreas<A extends { count: number }>(
-  areas: readonly A[],
-  w: number,
-  h: number,
-): Drawn<A>[] {
-  if (w <= 0 || h <= 0) return []
-  let n = Math.min(areas.length, Math.max(9, Math.floor((w * h) / ROOM)))
-  for (; n > 0; n--) {
-    const some = areas.slice(0, n)
-    const boxes = squarify(
-      some.map((a) => a.count),
-      w,
-      h,
-    )
-    if (n === 1 || boxes.every((b) => b.w >= LEAST.w && b.h >= LEAST.h))
-      return boxes.map((b, i) => ({ of: some[i] as A, ...b }))
-  }
-  return []
+// How the front page shows the areas. `pages`: a wiki with few pages shows them, each under its area. `largest`: with many, the
+// largest ones, each with a bar as long as it is big, when some weigh much more than others. `recent`: when they are all about
+// as big their size says nothing, and the ones that changed last are what to show.
+export type Shape = 'pages' | 'largest' | 'recent'
+// As many pages as one answer of the server holds.
+export const WHOLE = 200
+export function shapeOf(count: number, areas: readonly { count: number }[], left: number): Shape {
+  if (count <= WHOLE && areas.length + left <= 30) return 'pages'
+  if (areas.length < 5) return 'recent'
+  const some = areas.slice(0, 24)
+  const middle = some[Math.floor(some.length / 2)]?.count ?? 0
+  const top = areas.slice(0, 12).reduce((n, a) => n + a.count, 0)
+  return (areas[0]?.count ?? 0) >= 3 * middle && top >= count * 0.4 ? 'largest' : 'recent'
 }
 
-// Whether many areas are all about as big: a drawing of them says little, so it is a small one.
-export const alike = (areas: readonly { count: number }[]): boolean =>
-  areas.length > 12 &&
-  (areas[0]?.count ?? 0) < 2 * (areas[23] ?? areas[areas.length - 1] ?? { count: 0 }).count
-
-// The squares inside an area: a page each while they fit in every area drawn, all of one size; when they do not, as many
-// as fit, shared among its types as its pages are.
-export const GAP = 3
-const SIDES = [44, 36, 30, 26, 22, 18, 15, 12, 10, 8]
-const fit = (r: { w: number; h: number }, side: number) => ({
-  cols: Math.max(0, Math.floor((r.w + GAP) / (side + GAP))),
-  rows: Math.max(0, Math.floor((r.h + GAP) / (side + GAP))),
-})
-export function sideFor(rooms: readonly { w: number; h: number; count: number }[]): {
-  side: number
-  each: boolean
-} {
-  for (const side of SIDES) {
-    const all = rooms.every((r) => {
-      const { cols, rows } = fit(r, side)
-      return cols * rows >= r.count
-    })
-    if (all) return { side, each: true }
-  }
-  return { side: 8, each: false }
-}
-
-// The squares of one area: how many of each type there are, by its share of the pages, and where each one goes. In rows
-// when each is a page; else column by column, so a type is a stretch from the left.
-export function squaresOf<K>(
-  parts: readonly (readonly [K, number])[],
-  room: { w: number; h: number },
-  side: number,
-): { of: K; x: number; y: number }[] {
-  const { cols, rows } = fit(room, side)
-  const whole = parts.reduce((n, [, x]) => n + x, 0)
-  const n = Math.min(whole, cols * rows)
-  if (!n) return []
-  const exact = parts.map(([, x]) => (x / whole) * n)
-  const share = exact.map(Math.floor)
-  // What the rounding left goes to those that lost most by it.
-  let left = n - share.reduce((x, y) => x + y, 0)
-  for (const i of exact
-    .map((_, i) => i)
-    .sort((x, y) => ((exact[y] as number) % 1) - ((exact[x] as number) % 1))) {
-    if (left-- <= 0) break
-    share[i] = (share[i] as number) + 1
-  }
-  const byRow = n === whole
-  return parts
-    .flatMap(([of], i) => Array.from({ length: share[i] as number }, () => of))
-    .map((of, at) => ({
-      of,
-      x: (byRow ? at % cols : Math.floor(at / rows)) * (side + GAP),
-      y: (byRow ? Math.floor(at / cols) : at % rows) * (side + GAP),
-    }))
+// The pages of an area to show, by their title, when only `most` fit: the ones most others lead to. One alone is never
+// left out: saying so takes the room of showing it.
+export function shownOf<P extends { in: number }>(pages: readonly P[], most: number): P[] {
+  if (pages.length <= most + 1) return [...pages]
+  const kept = new Set([...pages].sort((a, b) => b.in - a.in).slice(0, most))
+  return pages.filter((p) => kept.has(p))
 }
 
 // The part of the addresses that names an area with no page of its own, as a name.
@@ -145,6 +83,22 @@ export const nameOfPart = (area: string): string => {
 
 // A letter as it is looked for: with no accent and no case. One letter may be written with several.
 const fold = (c: string) => c.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
+// Whether a name holds every word looked for.
+export const holds = (name: string, words: string): boolean => {
+  const n = fold(name)
+  return words
+    .trim()
+    .split(/\s+/)
+    .every((w) => n.includes(fold(w)))
+}
+
+// Whether the log tells what changed last. It does not when it has nothing yet (pages that came in with no line of their own),
+// nor when pages changed today and its last line is of another day.
+export function logTells(newest: string | undefined, changedToday: number, now: Date): boolean {
+  if (!newest) return false
+  return !changedToday || new Date(newest).toDateString() === now.toDateString()
+}
 
 export type Piece = { text: string; hit: boolean }
 // A title in pieces, those that hold a word looked for marked.

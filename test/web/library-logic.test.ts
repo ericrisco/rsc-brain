@@ -2,15 +2,15 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  alike,
-  drawnAreas,
   exploring,
+  holds,
+  logTells,
   pagesAsked,
   pieces,
   readAsked,
-  sideFor,
+  shapeOf,
+  shownOf,
   sortOf,
-  squaresOf,
   startOf,
 } from '../../web/src/lib/library.ts'
 
@@ -48,102 +48,50 @@ describe('what the address of the pages says', () => {
   })
 })
 
-describe('the drawing of the areas', () => {
-  const areas = (counts: number[]) => counts.map((count, i) => ({ count, i }))
-  const fits = (d: ReturnType<typeof drawnAreas>, w: number, h: number) => {
-    for (const b of d) {
-      assert.ok(b.x >= -0.01 && b.y >= -0.01 && b.x + b.w <= w + 0.01 && b.y + b.h <= h + 0.01)
-      if (d.length > 1) assert.ok(b.w >= 96 && b.h >= 64, `${b.w} × ${b.h}`)
-    }
-    const all = d.reduce((n, b) => n + b.w * b.h, 0)
-    if (d.length) assert.ok(Math.abs(all - w * h) < 1, 'it fills its place')
-  }
+const sizes = (counts: number[]) => counts.map((count, i) => ({ count, i }))
+const uneven = sizes(Array.from({ length: 40 }, (_, i) => Math.round(18_000 / (i + 1.2))))
+const even = sizes(Array.from({ length: 200 }, (_, i) => 180 - Math.floor(i / 14)))
+const pagesOf = (a: { count: number }[]) => a.reduce((n, x) => n + x.count, 0)
 
-  it('gives every one drawn room for its name, from the largest, whatever their sizes', () => {
-    const cases = [
-      areas([1]),
-      areas([9, 9, 8, 6, 5, 4, 3]),
-      areas(Array.from({ length: 40 }, (_, i) => Math.round(18_000 / (i + 1.2)))),
-      areas(Array.from({ length: 2400 }, (_, i) => 180 - Math.floor(i / 14))),
-      areas([70_000, 5, 4, 3, 2, 2]),
-    ]
-    for (const a of cases)
-      for (const [w, h] of [
-        [1156, 420],
-        [700, 380],
-        [350, 420],
-        [272, 420],
-      ] as const) {
-        const d = drawnAreas(a, w, h)
-        assert.ok(d.length > 0)
-        assert.deepEqual(
-          d.map((x) => (x.of as { i: number }).i),
-          d.map((_, i) => i),
-        )
-        fits(d, w, h)
-      }
-    assert.equal(drawnAreas(areas([9, 9, 8, 6, 5, 4, 3]), 1156, 320).length, 7, 'a small wiki, whole')
+describe('how the front page shows the areas', () => {
+  it('a small wiki shows its pages; one of uneven areas, the largest; one of areas alike, what changed last', () => {
+    assert.equal(shapeOf(37, sizes([7, 6, 5, 5, 4]), 0), 'pages')
+    assert.equal(shapeOf(200, sizes([150, 50]), 0), 'pages')
+    assert.equal(shapeOf(pagesOf(uneven), uneven, 0), 'largest')
+    assert.equal(shapeOf(77_786, even, 2198), 'recent')
+    assert.equal(shapeOf(3390, sizes([458, 438, 433, 430, 423, 421, 414, 404]), 0), 'recent')
+    // Few pages in as many areas: no list of titles.
+    assert.equal(shapeOf(120, sizes(Array.from({ length: 60 }, () => 2)), 0), 'recent')
   })
 
-  it('draws nothing where there is no room or no area', () => {
-    assert.deepEqual(drawnAreas([], 900, 400), [])
-    assert.deepEqual(drawnAreas(areas([3]), 0, 400), [])
+  it('of an area with more pages than fit, shows those most led to, in their order; one alone is not left out', () => {
+    const pages = [3, 9, 1, 4, 0, 7].map((n, i) => ({ in: n, i }))
+    assert.deepEqual(
+      shownOf(pages, 3).map((p) => p.in),
+      [9, 4, 7],
+    )
+    assert.equal(shownOf(pages, 5).length, 6)
+    assert.equal(shownOf([], 3).length, 0)
   })
 })
 
-describe('the squares of an area', () => {
-  const count = (s: { of: string }[]) =>
-    s.reduce<Record<string, number>>((n, x) => ({ ...n, [x.of]: (n[x.of] ?? 0) + 1 }), {})
-  const inside = (s: { x: number; y: number }[], w: number, h: number, side: number) => {
-    assert.equal(new Set(s.map((x) => `${x.x},${x.y}`)).size, s.length, 'one over another')
-    for (const x of s) assert.ok(x.x >= 0 && x.y >= 0 && x.x + side <= w && x.y + side <= h)
-  }
-  it('are a page each, and of one size in every area, while they fit', () => {
-    const rooms = [
-      { w: 186, h: 190, count: 7 },
-      { w: 186, h: 60, count: 3 },
-    ]
-    const { side, each } = sideFor(rooms)
-    assert.equal(each, true)
-    const s = squaresOf(
-      [
-        ['topic', 4],
-        ['guide', 3],
-      ] as const,
-      rooms[0] as { w: number; h: number },
-      side,
-    )
-    assert.deepEqual(count(s), { topic: 4, guide: 3 })
-    inside(s, 186, 190, side)
+describe('what changed last', () => {
+  const now = new Date(2026, 11, 25, 18)
+  const at = (h: number) => new Date(+now - h * 3_600_000).toISOString()
+  it('is told by the log, unless it has nothing or pages changed today and it knows nothing of today', () => {
+    assert.equal(logTells(at(1), 3, now), true)
+    assert.equal(logTells(at(90), 0, now), true)
+    assert.equal(logTells(undefined, 0, now), false)
+    assert.equal(logTells(at(90), 3, now), false)
   })
-  it('are shared among the types as the pages are when they do not fit', () => {
-    const { side, each } = sideFor([{ w: 200, h: 90, count: 17_000 }])
-    assert.equal(each, false)
-    const s = squaresOf(
-      [
-        ['topic', 15_000],
-        ['source', 1_500],
-        ['decision', 500],
-      ] as const,
-      { w: 200, h: 90 },
-      side,
-    )
-    const c = count(s)
-    assert.ok(Math.abs((c.topic as number) / s.length - 15 / 17) < 0.02, JSON.stringify(c))
-    assert.ok((c.decision as number) >= 1)
-    inside(s, 200, 90, side)
-  })
-  it('are none where there is no room', () => {
-    assert.deepEqual(squaresOf([['topic', 4]] as const, { w: 200, h: -3 }, 8), [])
-    assert.deepEqual(squaresOf([], { w: 200, h: 50 }, 8), [])
-  })
-  it('a wiki of many areas all as big has a small drawing', () => {
-    assert.equal(alike(Array.from({ length: 2400 }, (_, i) => ({ count: 146 - Math.floor(i / 20) }))), true)
-    assert.equal(
-      alike(Array.from({ length: 40 }, (_, i) => ({ count: Math.round(18_000 / (i + 1)) }))),
-      false,
-    )
-    assert.equal(alike(Array.from({ length: 9 }, () => ({ count: 4 }))), false)
+})
+
+describe('a name looked for among the areas', () => {
+  it('holds every word, whatever the accents and the case', () => {
+    assert.equal(holds('Medio ambiente, aguas y residuos', 'AGUAS medio'), true)
+    assert.equal(holds('Código penal', 'codigo'), true)
+    assert.equal(holds('Código penal', 'codigo civil'), false)
+    assert.equal(holds('Código penal', ' '), true)
   })
 })
 

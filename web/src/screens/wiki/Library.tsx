@@ -40,8 +40,8 @@ export type Finder = {
   input: RefObject<HTMLInputElement>
   // Asks for what is typed now, without waiting for the pause; whether there was anything to ask.
   flush: () => boolean
-  // A move of the arrows asked for before the row it leads to came: done when it does.
-  wants: 'first' | 'next' | null
+  // The row an arrow leads to, asked for before it came: gone to when it does.
+  wants: number | null
 }
 
 function Find({
@@ -85,7 +85,7 @@ function Find({
   useEffect(() => () => clearTimeout(timer.current), [])
   finder.current.flush = () => ask(words)
   return (
-    <search aria-label={l.find}>
+    <search>
       <form
         class="lib-find"
         onSubmit={(e) => {
@@ -195,7 +195,7 @@ function Screen({
     keys.current = (e) => {
       if (e.key !== 'ArrowDown' || !finder.current.flush()) return
       e.preventDefault()
-      finder.current.wants = 'first'
+      finder.current.wants = 0
     }
   const title = (
     <h1 class="sr-only title" tabIndex={-1}>

@@ -33,7 +33,7 @@ test.describe('the map', () => {
     await expect(rows.getByRole('listitem').filter({ hasText: 'Old intros' }).locator('.tag')).toHaveText(
       'Superseded',
     )
-    await retention.dblclick()
+    await retention.press('Enter')
     await expect(page).toHaveURL(new RegExp(`${RETENTION}$`))
     await expect(page.getByRole('heading', { level: 1, name: 'Retention' })).toBeFocused()
   })
@@ -57,8 +57,8 @@ test.describe('the map', () => {
     await page.reload()
     await expect(chips.getByRole('button', { name: /^Decision/ })).toHaveAttribute('aria-pressed', 'true')
     await expect(rows.filter({ hasText: 'Annual plans' })).toBeVisible()
-    await page.getByLabel('Tag', { exact: true }).selectOption('metric')
     await chips.getByRole('button', { name: /^Decision/ }).click()
+    await page.getByLabel('Tag', { exact: true }).selectOption('metric')
     await expect(rows.filter({ hasText: 'What keeps viewers watching.' })).toBeVisible()
     await expect(rows.filter({ hasText: 'Annual plans' })).toHaveCount(0)
     await chips.getByRole('button', { name: /^Tag: metric/ }).click()
@@ -88,7 +88,7 @@ test.describe('the map', () => {
     await page.goto('/b/growth/wiki')
     await expect(page.locator('[data-state="loading"]').first()).toBeVisible()
     await expect(
-      page.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
+      page.getByRole('list', { name: 'By area' }).getByRole('heading', { name: /^Audience/ }),
     ).toBeVisible({ timeout: 10_000 })
     await s.state('map', 'error')
     await page.reload()
@@ -97,7 +97,7 @@ test.describe('the map', () => {
     await s.state('map', 'normal')
     await alert.getByRole('button', { name: 'Try again' }).click()
     await expect(
-      page.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
+      page.getByRole('list', { name: 'By area' }).getByRole('heading', { name: /^Audience/ }),
     ).toBeVisible()
   })
 

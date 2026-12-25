@@ -29,6 +29,7 @@ async function audit(page: Page, where: string) {
   ).toEqual([])
 }
 
+type Box = { x: number; y: number; width: number; height: number }
 type Item = { address: string; title: string; summary: string } & Record<string, unknown>
 const item = (address: string, title: string, o: Record<string, unknown> = {}): Item => ({
   address,
@@ -62,7 +63,10 @@ async function wikiOf(page: Page, items: Item[], total = items.length) {
       types: ['topic'],
       byType: { topic: some.length },
       unreviewed: 0,
-      updatedAt: '2026-10-01T10:00:00.000Z',
+      updatedAt: some
+        .map((p) => String(p.updatedAt))
+        .sort()
+        .at(-1),
     }))
   const loose = [...by].filter(single).length
   await page.route('**/v1/brains/growth/wiki/map*', (r) =>
@@ -208,8 +212,18 @@ test.describe('the front page', () => {
     await expect(latest.getByRole('link', { name: 'See the log' })).toHaveAttribute('href', `${WIKI}/log`)
     const linked = page.getByRole('region', { name: 'Most linked' })
     await expect(linked.getByRole('listitem').first().getByRole('link')).toHaveText('Retention')
+    // A small wiki shows its pages themselves, each under its area: all of them are on the front page.
     const areas = page.getByRole('list', { name: 'By area' })
-    await areas.getByRole('link', { name: /^Audience/ }).click()
+    const all = Number(((await page.locator('.lib-says').textContent()) ?? '').match(/^\d+/)?.[0])
+    await expect(areas.locator('.dot')).toHaveCount(all)
+    await areas.getByRole('link', { name: 'Writing intros' }).click()
+    await expect(page).toHaveURL(/\?area=audience&peek=audience%2Fintros$/)
+    await expect(peek(page).getByRole('heading', { level: 2, name: 'Writing intros' })).toBeVisible()
+    await page.goBack()
+    await areas
+      .getByRole('heading', { name: /^Audience/ })
+      .getByRole('link')
+      .click()
     await expect(page).toHaveURL(/\?area=audience$/)
     await expect(page.getByRole('heading', { level: 2, name: /pages? in Audience$/ })).toBeVisible()
     for (const a of await rows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-address'))))
@@ -218,22 +232,111 @@ test.describe('the front page', () => {
     await expect(areas).toBeVisible()
   })
 
-  test('the areas read as a list too, in the address; Back undoes it', async ({ page, context, baseURL }) => {
-    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
+  test('every area is a click away, the largest first, and one is found by its name; the address keeps it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await wikiOf(
+      page,
+      Array.from({ length: 40 }, (_, i) =>
+        Array.from({ length: 1 + Math.floor(240 / (i + 1)) }, (_, k) => item(`zona-${i}/p-${k}`, `P ${k}`)),
+      ).flat(),
+    )
     await page.goto(WIKI)
-    await page.getByRole('button', { name: 'List', exact: true }).click()
+    const some = page.getByRole('list', { name: 'By area' }).getByRole('listitem')
+    await expect(page.getByRole('heading', { level: 2, name: 'The largest areas' })).toBeVisible()
+    await expect(some).toHaveCount(14)
+    // One box to search on the front page: the one of areas is with all of them.
+    await expect(page.getByRole('main').getByRole('searchbox')).toHaveCount(1)
+    // As long as it is big: the first fills its place, the second about half of it.
+    const long = (i: number) =>
+      some
+        .nth(i)
+        .locator('.parts-bar')
+        .evaluate((e) => e.getBoundingClientRect().width)
+    expect((await long(1)) / (await long(0))).toBeCloseTo(121 / 241, 1)
+    await page.getByRole('link', { name: 'See all 40 areas' }).click()
     await expect(page).toHaveURL(/\?view=list$/)
-    const table = page.getByRole('table')
-    await expect(table.getByRole('row').nth(1)).toBeVisible()
-    // The largest first.
-    const counts = await table
-      .locator('tbody td.num')
+    const rowsOf = page.getByRole('table').locator('tbody tr')
+    await expect(rowsOf).toHaveCount(40)
+    const counts = await rowsOf
+      .locator('td.num')
       .evaluateAll((els) => els.map((e) => Number((e.textContent ?? '').replace(/\D/g, ''))))
     expect(counts).toEqual([...counts].sort((a, b) => b - a))
+    const find = page.getByRole('searchbox', { name: 'Find an area by its name' })
+    await find.pressSequentially('ZÓNA 39', { delay: 40 })
+    await expect(rowsOf).toHaveCount(1)
+    await expect(rowsOf).toContainText('Zona 39')
+    await expect(find).toBeFocused()
     await page.reload()
-    await expect(table).toBeVisible()
-    await page.goBack()
-    await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+    await expect(rowsOf).toHaveCount(1)
+    await expect(find).toHaveValue('ZÓNA 39')
+    await find.fill('nowhere')
+    await expect(page.getByText('No area has «nowhere» in its name.')).toBeVisible()
+    await page.getByRole('link', { name: 'Back to the front page' }).click()
+    await expect(some).toHaveCount(14)
+    await expect(find).toHaveCount(0)
+  })
+
+  test('areas all about as big: the ones that changed last, and not a drawing of their sizes', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await wikiOf(
+      page,
+      Array.from({ length: 60 }, (_, i) =>
+        Array.from({ length: 5 }, (_, k) =>
+          item(`llei-${i}/art-${k}`, `Art ${k}`, {
+            updatedAt: `2026-10-01T10:${String((i * 7) % 60).padStart(2, '0')}:00.000Z`,
+          }),
+        ),
+      ).flat(),
+    )
+    await page.goto(WIKI)
+    await expect(page.getByRole('heading', { level: 2, name: 'Areas with recent changes' })).toBeVisible()
+    const names = page.getByRole('list', { name: 'By area' }).getByRole('link')
+    await expect(names).toHaveCount(14)
+    const minute = (t: string | null) => (Number(/\d+/.exec(t ?? '')?.[0]) * 7) % 60
+    expect((await names.allTextContents()).map(minute)).toEqual(Array.from({ length: 14 }, (_, i) => 59 - i))
+  })
+
+  test('what changed last never contradicts how many changed today, with a log that tells nothing', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', { log: 'empty' })
+    await page.goto(WIKI)
+    const latest = page.getByRole('region', { name: 'The latest' })
+    await expect(latest.getByRole('listitem').first().getByRole('link')).toBeVisible()
+    await expect(latest.locator('time').first()).toBeVisible()
+  })
+
+  test('what changed last is beside the areas, in sight at 1440 by 900, and before them on a phone', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(WIKI)
+    const latest = page.getByRole('region', { name: 'The latest' })
+    const areas = page.getByRole('region', { name: 'By area' })
+    await expect(latest.getByRole('listitem').nth(2)).toBeInViewport({ ratio: 1 })
+    const at = async () => [(await latest.boundingBox()) as Box, (await areas.boundingBox()) as Box] as const
+    const [l, a] = await at()
+    expect(l.x).toBeGreaterThan(a.x + a.width - 1)
+    expect(Math.abs(l.y - a.y)).toBeLessThan(4)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect
+      .poll(async () => {
+        const [x, y] = await at()
+        return x.y + x.height <= y.y
+      })
+      .toBe(true)
   })
 
   test('C3: a wiki of thousands opens with small answers: never its whole map, nor a page of every one', async ({
@@ -282,6 +385,7 @@ test.describe('finding and looking (C4)', () => {
     })
     await page.goto('/b/growth')
     await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
+    await expect(sections(page)).toBeVisible()
     await page.keyboard.press('g')
     await page.keyboard.press('w')
     await expect(page).toHaveURL(/\/wiki$/)
@@ -320,6 +424,8 @@ test.describe('finding and looking (C4)', () => {
     await page.keyboard.press('ArrowDown')
     await expect(at(3)).toBeFocused()
     await page.keyboard.press('Escape')
+    await expect(peek(page)).toHaveCount(0)
+    await expect(at(3)).toBeFocused()
     // From the first row, up is the box again.
     await at(0).focus()
     await page.keyboard.press('ArrowUp')
@@ -512,7 +618,7 @@ test.describe('any size (C6)', () => {
     }
   })
 
-  test('a wiki of one page shows the page, and no drawing of nothing', async ({ page, context, baseURL }) => {
+  test('a wiki of one page shows the page, and no areas of nothing', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await wikiOf(page, [item('cuaderno', 'Cuaderno', { summary: 'Lo que voy apuntando.' })])
     for (const width of WIDTHS) {
@@ -522,7 +628,7 @@ test.describe('any size (C6)', () => {
       await expect(
         page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: 'Cuaderno' }),
       ).toBeVisible()
-      await expect(page.locator('.lib-drawing')).toHaveCount(0)
+      await expect(page.getByRole('list', { name: 'By area' })).toHaveCount(0)
       await noSideScroll(page)
     }
   })
@@ -569,7 +675,7 @@ test.describe('any size (C6)', () => {
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 800 })
         await page.goto(WIKI + view)
-        await expect(page.locator(view ? '.lib-panes' : '.lib-drawing li').first()).toBeVisible()
+        await expect(page.locator(view ? '.lib-panes' : '.lib-contents li').first()).toBeVisible()
         if (view.includes('peek')) await expect(peek(page).locator('.prose')).toBeVisible()
         await expect(page.locator('main [data-state="loading"]')).toHaveCount(0)
         await noSideScroll(page)
@@ -577,7 +683,7 @@ test.describe('any size (C6)', () => {
       }
     })
 
-  test('thousands of pages: areas drawn and the rest said, a list that goes on, and no side scroll', async ({
+  test('thousands of pages: some of the areas, a list that goes on, and no side scroll', async ({
     page,
     context,
     baseURL,
@@ -587,21 +693,7 @@ test.describe('any size (C6)', () => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(WIKI)
-      const tiles = page.getByRole('list', { name: 'By area' }).getByRole('listitem')
-      await expect(tiles.first()).toBeVisible()
-      // Every tile inside the drawing, none over another.
-      const boxes = await tiles.evaluateAll((els) =>
-        els.map((e) => {
-          const b = e.getBoundingClientRect()
-          return [b.left, b.top, b.right, b.bottom] as const
-        }),
-      )
-      for (const [i, a] of boxes.entries())
-        for (const b of boxes.slice(i + 1))
-          expect(
-            a[2] <= b[0] + 1 || b[2] <= a[0] + 1 || a[3] <= b[1] + 1 || b[3] <= a[1] + 1,
-            `tiles over each other at ${width}`,
-          ).toBe(true)
+      await expect(page.getByRole('list', { name: 'By area' }).getByRole('listitem').first()).toBeVisible()
       await noSideScroll(page)
       expect(await cut(page), `at ${width}`).toEqual([])
     }
@@ -631,7 +723,7 @@ test.describe('any size (C6)', () => {
     ])
     for (const view of ['', '?view=list', '?sort=title', '?sort=title&peek=audience/retention']) {
       await page.goto(WIKI + view)
-      await expect(page.locator('.lib-drawing li, .lib-areas tbody tr, .lib-row').first()).toBeVisible()
+      await expect(page.locator('.lib-contents li, .lib-areas tbody tr, .lib-row').first()).toBeVisible()
       await page.waitForLoadState('networkidle')
       const main = page.getByRole('main')
       expect(await main.innerHTML()).not.toMatch(/[\u200B\u202E]/)

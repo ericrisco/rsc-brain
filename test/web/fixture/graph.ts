@@ -229,6 +229,13 @@ export function topAreasOf(d: GraphData, intro: string, all: boolean) {
     byType: types(d.pages),
     areas: all ? areas : areas.slice(0, 200),
     areasLeft: { areas: left.length, pages: left.reduce((n, a) => n + a.count, 0) },
+    ...(left.length
+      ? {
+          recent: [...areas]
+            .sort((a, b) => ((a.updatedAt ?? '') < (b.updatedAt ?? '') ? 1 : -1))
+            .slice(0, 14),
+        }
+      : {}),
     loose: { count: loose.length, byType: types(loose), updatedAt: last(loose) },
   }
 }

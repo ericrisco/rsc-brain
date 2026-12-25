@@ -141,6 +141,8 @@ export type TopAreas = {
   byType: Record<string, number>
   areas: MapArea[]
   areasLeft: { areas: number; pages: number }
+  // When some are left: the ones of all of them that changed last.
+  recent?: MapArea[]
   loose: { count: number; byType: Record<string, number>; updatedAt: string | null }
 }
 // Today is the person's own.
@@ -155,13 +157,24 @@ export const allAreasResource = (slug: string) =>
   )
 
 const FEW = 6
+const LATEST = 8
 export const latestResource = (slug: string) =>
   resource(key(slug, 'latest'), () =>
-    api.call<Listing<LogLine>>('wikiLog', { path: { slug }, query: { limit: FEW } }),
+    api.call<Listing<LogLine>>('wikiLog', { path: { slug }, query: { limit: LATEST } }),
   )
 export const linkedResource = (slug: string) =>
   resource(key(slug, 'linked'), () =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-in', limit: FEW } }),
+  )
+// What changed last of the pages themselves, for a wiki whose log does not tell it.
+export const changedResource = (slug: string) =>
+  resource(key(slug, 'changed'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-updatedAt', limit: LATEST } }),
+  )
+// Every page of a wiki small enough to show them all (lib/library.ts, WHOLE).
+export const everyPageResource = (slug: string) =>
+  resource(key(slug, 'every'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 200 } }),
   )
 export const samplePagesResource = (slug: string) =>
   resource(key(slug, 'sample'), () =>

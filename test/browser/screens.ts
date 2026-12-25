@@ -77,13 +77,13 @@ export const ROWS: Row[] = [
     path: '/b/growth/wiki',
     route: '/b/:slug/wiki',
     key: 'map',
-    // Its areas, drawn (spec rsc-brain-wiki-library): the pages are the row under this one.
-    ready: (p) => p.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
+    // Its areas (spec rsc-brain-wiki-library): the list of its pages is the row under this one.
+    ready: (p) => p.getByRole('list', { name: 'By area' }).getByRole('heading', { name: /^Audience/ }),
     empty: true,
     filtered: { path: '/b/growth/wiki?q=zzzz-nothing' },
     much: true,
-    // Hundreds of pages: a square is no longer one of them, and it says so; never every page.
-    muchShows: (p) => p.getByText('The bigger, the more pages.'),
+    // Hundreds of pages: some areas with how big each is, and never every page.
+    muchShows: (p) => p.locator('.lib-some'),
   },
   {
     name: 'wiki pages',

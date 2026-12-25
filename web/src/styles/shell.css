@@ -681,20 +681,9 @@ body {
     pointer-events: auto;
   }
 
-  /* More below: they fade out over the foot, and a line says where it starts. */
+  /* More below: a line says where the foot starts. */
   .rail > .rail-nav[data-more] + .rail-foot {
     border-top: var(--line) solid var(--border);
-  }
-
-  .rail > .rail-nav[data-more] + .rail-foot::before {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 100%;
-    left: 0;
-    height: 28px;
-    background: linear-gradient(to top, var(--ground), transparent);
-    pointer-events: none;
   }
 
   /* Folded there is no room for the name of a group: a line sets it apart. */
@@ -859,7 +848,7 @@ body {
 
 /* A window that is not tall (a laptop): the rail tightens in two steps so that all of it is in view. */
 @media (max-height: 939px) and (min-width: 768px) {
-  .rail .rail-item {
+  .rail .rail-item:not(.searchbox) {
     min-height: 32px;
   }
 

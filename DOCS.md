@@ -371,9 +371,10 @@ mean**, in the menu of your account, says what each word is, in one screen.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
 - **Wiki**, in the side bar, is the compiled knowledge, in four entries of their own:
-  - **Pages** (`g w`) opens with what the wiki holds and what changed today, its areas drawn by how many pages each has, what
-    changed last, and the pages most others lead to. An area is the first part of an address; `Map` and `List` show the same
-    areas. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
+  - **Pages** (`g w`) opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
+    others lead to. An area is the first part of an address. Up to 200 pages, each area shows its own; with more, the
+    largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
+    name. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
     each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
     What you see is in the address, to come back to or to send.
   - **Graph** (`g g`) is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
@@ -817,7 +818,8 @@ return `mapChunk` when the map exceeds the response limit. Keep the same brain a
 every part. On `409 map_changed`, request the first part again. With `areas=1` a wiki of more than 1500 pages answers instead with
 its areas, in one short answer: how many pages each has and when it was last written. `areas=top` answers so for a
 wiki of any size, the largest areas first (up to 200, and how many are left), with how many pages there are of each type, how
-many changed today (`tz` says where today is) and how many are in no area; `areas=all` gives every area.
+many changed today (`tz` says where today is) and how many are in no area; when some areas are left, `recent` has the 14
+of all of them that changed last. `areas=all` gives every area.
 
 `GET /v1/brains/:slug/wiki/pages` lists the pages by parts, each with its summary. With `words=1` every word of `q` is looked
 for, in any order, in the title, the address and the summary; `sort=best` puts the best match first; `facets=1` adds how many

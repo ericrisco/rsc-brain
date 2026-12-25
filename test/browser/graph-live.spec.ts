@@ -473,7 +473,7 @@ test('the canvas has its strip, with no numbered panel; the communities fold fro
       .getByRole('navigation', { name: 'Sections of this brain' })
       .getByRole('group', { name: 'Wiki' })
       .getByRole('link'),
-  ).toHaveText(['Pages', 'Graph', 'Decisions', 'Log'])
+  ).toHaveText([/^Pages/, /^Graph/, /^Decisions/, /^Log/])
   const shown = Number(await page.locator('canvas.graph-canvas').getAttribute('data-items'))
   await expect(strip.locator('.sec-meta')).toHaveText(new RegExp(`^${shown} pages · [\\d,]+ links$`))
   const s = (await strip.boundingBox()) as { x: number; y: number; width: number; height: number }

@@ -14,12 +14,13 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Diario** es lo que anotaron agentes y personas, sesión a sesión. Un curador resuelve un **conflicto** (dos
   entradas que dicen lo contrario) y escribe una **corrección** cuando un agente se equivocó.
 - **Wiki**, en la barra lateral, es el conocimiento compilado, en cuatro entradas propias:
-  - **Páginas** (`g w`) se abre con lo que contiene la wiki y lo que ha cambiado hoy, sus áreas dibujadas según cuántas
-    páginas tiene cada una, lo último que ha cambiado y las páginas a las que más llevan las demás. Un área es la primera
-    parte de una dirección; `Mapa` y `Lista` enseñan las mismas áreas. Escribe en el buscador (`/` te lleva a él) o abre un
-    área, y tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con
-    las flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección,
-    para volver a ello o enviarlo.
+  - **Páginas** (`g w`) se abre con lo que contiene la wiki y lo que ha cambiado hoy, lo último que ha cambiado, sus áreas y
+    las páginas a las que más llevan las demás. Un área es la primera parte de una dirección. Hasta 200 páginas, cada área
+    enseña las suyas; con más, las áreas más grandes, o las que han cambiado últimamente cuando todas son parecidas, con
+    todas ellas a un clic y con un buscador por su nombre. Escribe en el buscador (`/` te lleva a él) o abre un área, y
+    tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con las
+    flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección, para
+    volver a ello o enviarlo.
   - **Grafo** (`g g`) es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
 - **Nueva página**, en Páginas, escribe una a mano, y ya está en la wiki: la de un curador, directamente; la de un
   colaborador, como una propuesta que se aplica. Cada página guarda su historial; un curador puede protegerla.

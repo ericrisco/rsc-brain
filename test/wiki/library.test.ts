@@ -19,6 +19,7 @@ type Areas = {
   changedToday: number
   areas: Area[]
   areasLeft: { areas: number; pages: number }
+  recent?: { area: string; count: number }[]
   byType: Record<string, number>
   loose: { count: number; byType: Record<string, number>; updatedAt: string | null }
 }
@@ -126,9 +127,13 @@ describe('the library of a wiki', { skip: skipPg }, () => {
       assert.equal(m.areas[0]?.area, 'taxes')
       assert.deepEqual(m.areasLeft, { areas: 62, pages: 124 })
       assert.equal(m.count, 7 + 520)
+      // And, of all of them, the ones written last: with sizes that say little, they are what to show.
+      assert.equal(m.recent?.length, 14)
+      assert.ok(m.recent?.every((a) => a.area.startsWith('law-') && a.count === 2))
       const all = await get<Areas>('map?areas=all')
       assert.equal(all.areas.length, 262)
       assert.deepEqual(all.areasLeft, { areas: 0, pages: 0 })
+      assert.equal(all.recent, undefined)
     } finally {
       await w.db.query("DELETE FROM pages WHERE id LIKE 'many%'")
     }

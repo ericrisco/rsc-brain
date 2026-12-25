@@ -10,9 +10,9 @@ The wiki has its place in the side bar, and its pages are a library.
 
 - **Pages, Graph, Decisions and Log each have their own entry in the side bar**, under Wiki, one click away from any screen of
   a brain. The row of tabs is gone. `g g` goes to the graph. On a low screen the entries scroll and the foot of the bar stays.
-- **The pages open with a front page**: how many there are and what changed today, the areas drawn by their size and by the
-  types of their pages, what changed last, and the pages most others lead to. It is the same for a wiki of twenty pages and
-  for one of eighty thousand.
+- **The pages open with a front page**: how many there are and what changed today, what changed last beside it, and the areas.
+  A wiki of up to 200 pages shows the pages themselves, each under its area; a larger one, its largest areas, or the ones
+  that changed last when they are all about as big, and every area is a click away and found by its name.
 - **Find as you type**, with `/` from anywhere on the screen: every word, in any order, with or without its accents, in the
   title, the address and the summary, the best match first. Filters say how many pages each would leave.
 - **Look at a page without leaving the list.** The arrows go from one to the next with its text beside them, `Enter` opens it,
