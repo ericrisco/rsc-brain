@@ -28,6 +28,7 @@ const FATES: Record<string, Record<Kind, Fate>> = {
 }
 const BIG = 'word '.repeat(9000)
 const LONG = 'word '.repeat(5000)
+const FORTY_MORE = 'word '.repeat(7000)
 
 describe('what a change of a key does to what a person marked', { skip: skipPg }, () => {
   let w: World
@@ -63,7 +64,7 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
   const row = async (address: string) =>
     w.db.one(
       `SELECT EXISTS (SELECT 1 FROM wiki_health_ok WHERE reason = $1) OR EXISTS (SELECT 1 FROM wiki_debates WHERE reason = $1) AS there,
-              EXISTS (SELECT 1 FROM wiki_health_ended WHERE reason = $1) AS gone`,
+              (SELECT max(why) FROM wiki_health_ended WHERE reason = $1) AS gone`,
       [reasonOf(address)],
     )
   const other = (kind: Kind, page: string) =>
@@ -127,7 +128,7 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
             ...at,
             baseRevision,
             ...(kind === 'long'
-              ? { body: BIG }
+              ? { body: FORTY_MORE }
               : kind === 'orphans'
                 ? { body: 'x'.repeat(100) }
                 : kind === 'similarTitles'
@@ -199,12 +200,15 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
             )
           }
           assert.equal(await counts(page), true)
-          assert.deepEqual({ ...(await row(page)) }, { there: true, gone: false })
+          assert.deepEqual({ ...(await row(page)) }, { there: true, gone: null })
           return
         }
         const r = await send('proposals', ops)
         assert.equal(r.status, 'applied', JSON.stringify(r))
-        assert.deepEqual({ ...(await row(page)) }, { there: true, gone: fates[kind] === 'lapses' })
+        assert.deepEqual(
+          { ...(await row(page)) },
+          { there: true, gone: fates[kind] === 'lapses' ? 'changed' : null },
+        )
         if (fates[kind] === 'lapses') assert.equal(await counts(page), false)
         // And undone, it is all as it was.
         const back = await w.call(key, 'POST', `/v1/wiki/changes/${r.undo}/undo`, {})
@@ -212,7 +216,7 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
         // Unlinked, the page stands alone; linked again, it does not, marked or not. And a page just written is not stale.
         if (kind !== 'stale' && !(op === 'unlink' && kind === 'orphans'))
           assert.equal(await counts(page), true, 'it counts again')
-        assert.deepEqual({ ...(await row(page)) }, { there: true, gone: false })
+        assert.deepEqual({ ...(await row(page)) }, { there: true, gone: null })
       })
 
   describe('an undo', () => {

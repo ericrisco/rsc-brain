@@ -2,6 +2,7 @@
 // links that lead nowhere, a journal that goes on about them — the health answers in under 2 seconds and in one answer.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import type { Params } from '../../src/db/db.ts'
 import { MAX_REPLY_CHARS } from '../../src/http/bounds.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
@@ -117,7 +118,8 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
       if (p.endsWith('/context')) assert.ok(r.body.cleanup)
     }
     // An agent left it all for a person: the same is looked for again, and only something new is asked about.
-    const done = await w.call(key, 'POST', `${path}/done`, { note: 'Laws.' })
+    const { checkedAt } = (await w.call(key, 'GET', `${path}?limit=1`)).body
+    const done = await w.call(key, 'POST', `${path}/done`, { note: 'Laws.', checkedAt })
     assert.ok((done.body.left as number) > 3000, done.text)
     const r = await timed('/v1/brains/laws/context', () =>
       w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL'),
@@ -125,10 +127,23 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
     t.diagnostic(`context, all of it left: ${Math.round(r.ms)} ms`)
     assert.equal(r.body.cleanup, undefined)
     // And looked for once a day: the rest of the sessions do not pay for it (R8).
-    const next = await timed('/v1/brains/laws/context')
-    t.diagnostic(`context, looked at today: ${Math.round(next.ms)} ms`)
-    assert.equal(next.body.cleanup, undefined)
-    assert.ok(next.ms < r.ms / 2, `${next.ms} of ${r.ms} ms`)
+    // Counted, not timed: what the health asks the database, by the pages it sets aside.
+    const { query } = w.db
+    let looks = 0
+    w.db.query = ((sql: string, params?: Params) => {
+      if (sql.includes('held AS MATERIALIZED')) looks += 1
+      return query(sql, params)
+    }) as typeof query
+    try {
+      const next = await w.call(key, 'GET', '/v1/brains/laws/context')
+      assert.equal(next.body.cleanup, undefined)
+      assert.equal(looks, 0)
+      await w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL')
+      await w.call(key, 'GET', '/v1/brains/laws/context')
+      assert.ok(looks > 0, 'the count sees them')
+    } finally {
+      w.db.query = query
+    }
     assert.ok(r.ms < 2 * LIMIT_MS, `${r.ms} ms`)
   })
 })
