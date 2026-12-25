@@ -63,7 +63,7 @@ CREATE FUNCTION public.brain_mark_holds(m public.wiki_health_ok, title text, bod
 $$;
 
 -- When a change of the page makes a mark lapse, it is written down, with who changed it; when it holds again, that line
--- goes. Done in the database, so every path that changes a page does it. A title purged leaves no digest.
+-- goes. Done in the database, so every path that changes a page does it.
 CREATE FUNCTION public.brain_health_ok_on_page() RETURNS trigger
   LANGUAGE plpgsql AS $$
 BEGIN
@@ -84,9 +84,6 @@ BEGIN
   SELECT brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, 'changed',
          w.who, w.key, w.at
     FROM marks, public.brain_wiki_writer() w WHERE held AND NOT holds;
-  IF NEW.title = '[purged]' THEN
-    UPDATE public.wiki_health_ok SET titles = '' WHERE (page_id = NEW.id OR other_page = NEW.id) AND titles <> '';
-  END IF;
   RETURN NULL;
 END $$;
 CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
@@ -94,8 +91,8 @@ CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
   EXECUTE FUNCTION public.brain_health_ok_on_page();
 
 -- What a mark was when it went, so nobody undoes what somebody decided without leaving word: who marked it and why, and
--- who took it off. `why`: 'unmarked' by somebody; 'changed', the page, while it stays so; 'again', it no longer held and was marked anew;
--- 'link', the contradiction it was about is no longer linked; or 'merged', one of its pages went into another, which
+-- who took it off. `why`: 'unmarked' by somebody; 'changed', the page, while it stays so; 'again', it was marked
+-- anew, as it no longer held or a person made an agent's theirs; 'link', the contradiction it was about is no longer linked; or 'merged', one of its pages went into another, which
 -- takes the mark if the contradiction goes with it.
 CREATE TABLE wiki_health_ended (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),

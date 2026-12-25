@@ -75,7 +75,15 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
       { kind: 'orphans', ok: true, items, reason: 'Fine, says Quimeta (orphans).' },
     ])
       assert.equal((await w.callWeb(web, 'POST', `${path}/ok`, body)).body.changed, 1)
-    assert.equal((await w.call(key, 'POST', `${path}/done`, { note: 'Ask Quimeta.' })).status, 200)
+    assert.equal(
+      (
+        await w.call(key, 'POST', `${path}/done`, {
+          note: 'Ask Quimeta.',
+          checkedAt: w.clock().toISOString(),
+        })
+      ).status,
+      200,
+    )
   })
   const ended = async (slug: string) =>
     (
@@ -157,5 +165,47 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     assert.match(String((await ended('out'))[0]?.reason), /^Fine, says \[purged\] \(/)
     const left = await w.db.one('SELECT note FROM wiki_cleanup WHERE looked_at IS NOT NULL')
     assert.equal(left?.note, 'Ask [purged].')
+  })
+
+  it('titles that were purged leave nothing of themselves in the mark of their pair; one that is still kept does', async () => {
+    const ada = await w.web((await w.person('Bea', { isAdmin: true })).id)
+    const path = '/v1/brains/out/wiki'
+    const edit = async (address: string, title: string, baseRevision: number) => {
+      const r = await w.callWeb(web, 'POST', `${path}/changes`, { op: 'edit', address, title, baseRevision })
+      assert.equal(r.status, 201, r.text)
+    }
+    const digest = async (address: string) =>
+      (
+        await w.db.query(
+          `SELECT m.titles FROM wiki_health_ok m JOIN pages p ON p.id IN (m.page_id, m.other_page)
+            WHERE p.address = $1 AND m.kind = 'similarTitles'`,
+          [address],
+        )
+      ).map((r) => String(r.titles))
+    for (const [a, b, title] of [
+      ['rent/a', 'rent/b', 'Rent of Ferran Mascarell for the year'],
+      ['tax/a', 'tax/b', 'Tax of the country for the year'],
+    ] as const) {
+      for (const x of [a, b]) await make(x, title)
+      const r = await w.callWeb(web, 'POST', `${path}/health/ok`, {
+        kind: 'similarTitles',
+        ok: true,
+        items: [{ address: a, other: b }],
+        reason: 'Two of them.',
+      })
+      assert.equal(r.body.changed, 1, r.text)
+      // The titles moved on: what the mark judged is in the history only.
+      await edit(a, `Another thing, ${a.slice(0, 3)}`, 1)
+    }
+    assert.match(String(await digest('rent/a')), /^[0-9a-f]{32}$/)
+    const r = await w.callWeb(ada, 'POST', `${path}/purge`, {
+      address: 'rent/a',
+      revision: 1,
+      text: ['Ferran Mascarell'],
+      reason: 'A private name.',
+    })
+    assert.equal(r.status, 200, r.text)
+    assert.deepEqual(await digest('rent/a'), [''])
+    assert.match(String(await digest('tax/a')), /^[0-9a-f]{32}$/)
   })
 })

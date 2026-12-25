@@ -660,6 +660,13 @@ export async function purgePageRevisions(
         'Tell the administration of this installation; this should not happen.',
       )
     }
+    // The mark of two titles keeps a digest of them (migration 0051): of titles that are nowhere any more, it goes.
+    await db.query(
+      `UPDATE wiki_health_ok m SET titles = '' WHERE m.brain_id = $1 AND m.titles <> ''
+          AND NOT EXISTS (SELECT 1 FROM page_revisions a JOIN page_revisions b ON b.page_id = m.other_page
+                           WHERE a.page_id = m.page_id AND brain_title_pair(a.title, b.title) = m.titles)`,
+      [brainId],
+    )
     // Open reviews hear it (B5 events).
     await emit(db, c, {
       brainId,
