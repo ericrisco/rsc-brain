@@ -206,16 +206,20 @@ function endAfterAnswer(req: IncomingMessage): void {
       clearTimeout(idle)
       idle = setTimeout(close, LINGER.idleMs).unref()
     }
-    // From here on what comes is counted and forgotten: it goes no further, to be read as a body or as another request.
-    s.removeAllListeners('data')
-    s.on('data', (chunk) => {
-      left -= chunk.length
-      if (left < 0) close()
-      else wait()
-    })
     wait()
     s.end()
-    s.resume()
+    // Node had stopped reading a body nobody read, and only a body that goes on starts it again: a turn first for that.
+    req.resume()
+    setImmediate(() => {
+      // From here on what comes is counted and forgotten: it goes no further, to be read as a body or as another request.
+      s.removeAllListeners('data')
+      s.on('data', (chunk) => {
+        left -= chunk.length
+        if (left < 0) close()
+        else wait()
+      })
+      s.resume()
+    })
   }
 }
 

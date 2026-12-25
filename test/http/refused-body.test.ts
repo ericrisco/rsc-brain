@@ -12,10 +12,18 @@ import { type World, world } from '../helpers/world.ts'
 const MB = 1_048_576
 
 // Sends all the body, and reads only `readsAfter` ms later, as a busy program does. `stays`: it does not close when the
-// server ends; `more`: something after the body.
+// server ends; `more`: something after the body; `key`: signed in; `chunked`: without saying how long it is.
 function slowReader(
   base: string,
-  o: { bytes: number; readsAfter: number; stays?: boolean; tickFor?: number; more?: string },
+  o: {
+    bytes: number
+    readsAfter: number
+    stays?: boolean
+    tickFor?: number
+    more?: string
+    key?: string
+    chunked?: boolean
+  },
 ): Promise<{ got: string; error: string | null; ms: number }> {
   const u = new URL(base)
   return new Promise((resolve) => {
@@ -27,9 +35,12 @@ function slowReader(
     s.on('connect', () => {
       s.write(
         // Who stays says a longer body than it ends up sending.
-        `POST /v1/brains HTTP/1.1\r\nHost: ${u.host}\r\nContent-Type: application/json\r\nContent-Length: ${o.stays ? 40 * MB : o.bytes}\r\n\r\n`,
+        `POST /v1/brains HTTP/1.1\r\nHost: ${u.host}\r\nContent-Type: application/json\r\n${o.key ? `Authorization: Bearer ${o.key}\r\n` : ''}${
+          o.chunked ? 'Transfer-Encoding: chunked' : `Content-Length: ${o.stays ? 40 * MB : o.bytes}`
+        }\r\n\r\n${o.chunked ? `${o.bytes.toString(16)}\r\n` : ''}`,
       )
       s.write(Buffer.alloc(o.bytes, 0x20))
+      if (o.chunked) s.write('\r\n0\r\n\r\n')
       if (o.more) s.write(o.more)
       if (o.stays) {
         // With `tickFor`, it stops for a while then, and a last word finds the connection closed.
@@ -63,12 +74,16 @@ describe('a body refused before it is read', { skip: skipPg }, () => {
   })
 
   it('the client that reads late gets the whole answer, and the connection ends', async () => {
-    for (const [bytes, status] of [
-      [600_000, 401],
-      [5 * MB, 401],
+    const { key } = await w.person('Eric')
+    for (const [bytes, status, how] of [
+      [600_000, 401, {}],
+      [5 * MB, 401, {}],
+      [5 * MB, 413, { key }],
+      [5 * MB, 401, { chunked: true }],
+      [5 * MB, 413, { key, chunked: true }],
     ] as const) {
-      const r = await slowReader(w.base, { bytes, readsAfter: 400 })
-      assert.equal(r.error, null, `${bytes}: ${r.error}`)
+      const r = await slowReader(w.base, { bytes, readsAfter: 400, ...how })
+      assert.equal(r.error, null, `${bytes}, ${status}, ${JSON.stringify(Object.keys(how))}: ${r.error}`)
       assert.match(r.got, new RegExp(`^HTTP/1\\.1 ${status} `))
       assert.match(r.got, /connection: close/i)
       assert.match(r.got, /howToProceed/)
