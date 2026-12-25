@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { hashSecret } from '../../src/auth/secrets.ts'
 import type { Db } from '../../src/db/db.ts'
+import { maintenance } from '../../src/domain/maintenance.ts'
 import { type Counts, HEALTH_KINDS, todoOf } from '../../src/domain/wiki/health-todo.ts'
 import { MODERN } from '../../src/mcp/server.ts'
 import { skipPg } from '../helpers/pg.ts'
@@ -3276,6 +3277,34 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       const r = await mcp(writer, 'brain_health_done', { brain: 'east', note: 'x', checkedAt: c.checkedAt })
       assert.deepEqual([r.ok, r.body.left], [true, 1], r.text)
     })
+  })
+
+  it('during maintenance, reads write nothing: no report is remembered, no look is spent and nothing is offered', async () => {
+    const slug = 'closed'
+    writer = ana.key = await w.token(ana.id)
+    web = await w.web(eric.id)
+    eric.key = await w.token(eric.id)
+    await brain(slug)
+    await make(slug, 'lone', 'Lone')
+    const written = async () =>
+      w.db.query(
+        `SELECT c.checked_at::text AS at FROM wiki_cleanup c JOIN brains b ON b.id = c.brain_id WHERE b.slug = $1
+         UNION ALL SELECT s.shown_at::text FROM wiki_health_shown s JOIN brains b ON b.id = s.brain_id WHERE b.slug = $1`,
+        [slug],
+      )
+    const reads = async () => {
+      const c = await mcp(writer, 'mem_context', { brain: slug })
+      const s = await mcp(writer, 'mem_search', { q: 'lone', brains: [slug] })
+      assert.equal((await health(slug)).counts.orphans, 1)
+      assert.ok(c.ok && s.ok, c.text)
+      return ['cleanup' in c.body, 'care' in s.body]
+    }
+    await maintenance.on(w.db, w.clock(), { reason: 'update' })
+    assert.deepEqual(await reads(), [false, false])
+    assert.deepEqual(await written(), [])
+    await maintenance.off(w.db)
+    assert.deepEqual(await reads(), [true, false])
+    assert.equal((await written()).length, 2)
   })
 
   describe('a wiki with many problems (D4)', () => {

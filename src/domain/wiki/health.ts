@@ -918,6 +918,8 @@ async function rememberShown(
   keys: string[],
   small = false,
 ): Promise<void> {
+  // During maintenance reads write nothing (spec B7 C12).
+  if (ctx.who.maintenance) return
   await ctx.db.query(
     `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small) VALUES ($1, $2, $3, $4)
      ON CONFLICT (brain_id, shown_at) DO UPDATE SET small = wiki_health_shown.small AND excluded.small,
@@ -1211,7 +1213,8 @@ async function lookToday(
 ): Promise<{ looked: boolean; health?: Health; cleaned: Cleanups }> {
   const cleaned = await cleanups(ctx.db, brain.id)
   const may = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
-  if (!may || !dueAt(cleaned, ctx.clock())) return { looked: false, cleaned }
+  // During maintenance nothing is written: neither this look, nor what an agent would do.
+  if (!may || ctx.who.maintenance || !dueAt(cleaned, ctx.clock())) return { looked: false, cleaned }
   if (!(await claimLook(ctx, brain.id, await hasPermission(ctx.db, brain.id, ctx.who.credential))))
     return { looked: false, cleaned }
   const health = await healthOf(ctx, brain, role, { small: true })
