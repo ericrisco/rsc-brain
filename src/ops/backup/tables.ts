@@ -19,12 +19,13 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'installation',
     `id name public_url setup_done_at key_epoch curators_invite mail rate_limit logo logo_type logo_sha256
-     logo_updated_at factory_url mail_password_version maintenance_until maintenance_reason memory_since`,
+     logo_updated_at factory_url mail_password_version maintenance_until maintenance_reason memory_since
+     mail_server_by mail_server_at`,
   ),
   t(
     'accounts',
     `id kind email name is_admin can_create_brains can_invite status created_at password_hash totp_secret
-     totp_pending totp_last_step removed_at`,
+     totp_pending totp_last_step removed_at away_from away_until admin_until`,
   ),
   t(
     'brains',
@@ -103,7 +104,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'invitations',
     `id email token_hash grants is_admin can_create_brains invited_by created_at expires_at used_at revoked_at
-     account_id resent_at`,
+     account_id resent_at admin_by create_by left_out link_by`,
   ),
   t('password_resets', 'token_hash account_id created_by created_at expires_at used_at', 'token_hash'),
   t('oauth_used_refresh', 'hash grant_id used_at', 'hash'),

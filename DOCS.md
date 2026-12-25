@@ -388,10 +388,15 @@ mean**, in the menu of your account, says what each word is, in one screen.
   correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
+- **People** is everyone you may manage, in one list. An administrator sees the whole installation; a curator, only the people
+  of the brains they curate, and only those brains. Pick a person to see what they and their agents reach, change a role
+  or add them to a brain; an administrator also sets their rights, gives a link for a new password, revokes one of
+  their agents and deactivates. A change of role and a removal can be undone for some seconds.
+  Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
   entries last, import and export, and archive.
 - **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
-  agent. **People** and **Administration** are for those who invite and run the installation.
+  agent. **Administration** is for those who run the installation.
 
 ## Searching, and listing
 
@@ -492,6 +497,37 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
 
 - The administration invites people by email to brains, each with a role: curator, contributor or
   reader. The link works once, for 72 hours. Without mail, the administration copies it from the web.
+- `GET /v1/people` (a web session) is what the People page reads. An administrator may name a
+  curator of any brain, themselves included, and change or remove one. It is audited, and every curator of that brain is
+  told: on their home until they read it, for 30 days, and by mail when it is set up. A curator who was deactivated finds, on
+  coming back, who curates, which administrators joined and which service accounts were added meanwhile: those notices have
+  their 30 days from the day they came back, and so does what they had not read of their last 30 days here.
+- Each thing an invitation gives (a brain at a role, administering, creating brains) stands on whoever gave it, and is given
+  only while they still could: an administrator, anything; a curator, the brains they curate; a service, the brains it made
+  and is in. It is checked when the link is opened and when it is accepted. What falls does not come back by inviting again
+  to something else, and whoever joins is told what was left out and whom to ask. The open invitations it touches are
+  trimmed (`invitation.trim` in the audit) or withdrawn (`invitation.revoke`). When a service raises a role someone else
+  gave, theirs stays underneath: if the service goes, the role goes back to it.
+- The link of an invitation belongs to whoever was handed it last, by inviting, sending it again or taking it over; each time
+  it is a new one. When that person or service is demoted, deactivated or loses what let them have it, the link stops working
+  at once (`invitation.link_ended`) and the invitation stays: People says it has to be sent again (`linkEnded` in `GET
+  /v1/invitations`), and whoever gave what is in it is told: to send it again, or to ask an administrator when they gave only part.
+- Who becomes an administrator, stops being one, or is deactivated or reactivated as one, is told: to that person and to every
+  other active administrator, with who did it, on their home and by mail.
+- A demotion or a deactivation counts for what was already asked: a change that person had sent as an administrator and that
+  was waiting for another one is refused, and nothing of it is done.
+- A change of the outgoing mail is told to every other active administrator: on their home, and by the mail server there was
+  before, if there was one. Whoever runs that server can read every link for a new password. Whoever was an administrator in
+  the last 30 days finds it too if they are one again, and whoever becomes one is told of the last change of the server in use.
+  Before an administrator is demoted or deactivated, the web says whether they were the last to change that server, and names the services that work with a key
+  they made (`GET /v1/admin/accounts/{id}/to-check`). Nothing of it is changed or revoked by itself.
+- A link for a new password that an administrator makes for someone else ends in the same way with whoever made it: one who is
+  demoted or deactivated leaves none that works.
+- The update that brings this (migration 0052) finds no record of who gave the rights in the invitations open at that moment:
+  they lose administering and creating brains, and keep each brain only if whoever holds the invitation could give it.
+  Give those rights in People once the person is in, or invite them again. One that had been sent again has to be sent once
+  more: nobody knows who has its link.
+- `PUT /v1/brains/{slug}/members/{account}` takes `was`, the role you saw: if it is another by now, `409 role_changed`.
 - People make their own tokens for agents in their profile: read, or read + write, for 30, 90 or 365
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
 import { CHOICES, choice, chooseMode } from '../lib/mode.ts'
+import { managesPeople } from '../lib/people.ts'
 import { foldRail, isTablet, rail, startRail, TABLET, toggleRail } from '../lib/rail.ts'
 import { brainsResource, type Stats } from '../screens/Home.tsx'
 import type { Me } from '../session.ts'
@@ -152,7 +153,7 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
         <li>
           <RailLink item={home} />
         </li>
-        {!brain && me?.account.canInvite ? (
+        {!brain && me && managesPeople(me, brainsResource().data.value?.brains) ? (
           <li>
             <RailLink
               item={{ href: '/people', label: T.shell.people, icon: 'people', here: path === '/people' }}
@@ -163,7 +164,7 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
           <li>
             <RailLink
               item={{
-                href: '/admin/people',
+                href: '/admin/services',
                 label: T.shell.admin,
                 icon: 'admin',
                 here: path.startsWith('/admin'),
@@ -288,13 +289,13 @@ function AccountMenu({ me }: { me: Me }) {
           <a href="/connect" onClick={() => setOpen(false)}>
             <span>{T.shell.connect}</span>
           </a>
-          {me.account.canInvite ? (
+          {managesPeople(me, brainsResource().data.value?.brains) ? (
             <a href="/people" onClick={() => setOpen(false)}>
               <span>{T.shell.people}</span>
             </a>
           ) : null}
           {me.account.isAdmin ? (
-            <a href="/admin/people" onClick={() => setOpen(false)}>
+            <a href="/admin/services" onClick={() => setOpen(false)}>
               <span>{T.shell.admin}</span>
             </a>
           ) : null}
@@ -480,7 +481,7 @@ export function Rail({
       <BrainLinks brain={brain} />
       <div class="rail-foot">
         <ToReview brain={brain} />
-        {me.account.canInvite ? (
+        {managesPeople(me, brainsResource().data.value?.brains) ? (
           <a
             class="rail-item"
             href="/people"

@@ -84,15 +84,10 @@ test('the last administrator stays: the screen says why, and the server refuses'
   const admins = accounts.accounts.filter((a) => a.kind === 'person' && a.isAdmin && a.status === 'active')
   test.skip(admins.length !== 1, 'another e2e file made a second administrator')
   const me = admins[0]?.id as string
-  await page.goto('/admin/people')
-  const eric = region(page, 'People in this installation')
-    .getByRole('listitem')
-    .filter({ hasText: ADMIN.email })
-  await expect(eric).toContainText('Only administrator')
-  await expect(eric.getByRole('button', { name: 'Remove administrator rights from Eric' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
+  await page.goto(`/people?who=${me}`)
+  const right = page.getByRole('switch', { name: 'Administrator' })
+  await expect(right).toHaveAttribute('aria-disabled', 'true')
+  await expect(right).toHaveAccessibleDescription(/always keeps an administrator/)
   const step = await page.request.patch(`/v1/admin/accounts/${me}`, {
     headers: WEB,
     data: { isAdmin: false },

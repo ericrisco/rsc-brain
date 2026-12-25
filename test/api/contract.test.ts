@@ -112,13 +112,29 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/invitations': {
     '': ['invitations', 'next'],
-    'invitations[]': ['id', 'email', 'status', 'brains', 'isAdmin', 'invitedBy', 'createdAt', 'expiresAt'],
+    'invitations[]': [
+      'id',
+      'email',
+      'status',
+      'brains',
+      'isAdmin',
+      'canCreateBrains',
+      'invitedBy',
+      'createdAt',
+      'expiresAt',
+      'linkEnded',
+    ],
   },
   'POST /v1/invitations/{id}/resend': {
     invitation: ['id', 'email', 'link', 'expiresAt', 'mailed', 'mailError'],
   },
   'DELETE /v1/invitations/{id}': {
     '': ['revoked'],
+  },
+  'GET /v1/people': {
+    '': ['scope', 'brains', 'people'],
+    'brains[]': ['slug', 'name', 'status', 'yourRole'],
+    'people[]': ['id', 'kind', 'name', 'email', 'status', 'brains', 'lastSeenAt', 'rights'],
   },
   'GET /v1/admin/accounts': {
     'accounts[]': [
@@ -151,6 +167,11 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'PUT /v1/brains/{slug}/wiki/settings': {
     '': ['guide', 'customGuide', 'usageNote', 'meaningExcluded'],
+  },
+  'GET /v1/admin/accounts/{id}/to-check': {
+    '': ['mail', 'services'],
+    mail: ['at', 'host'],
+    'services[]': ['id', 'name'],
   },
   'GET /v1/admin/accounts/{id}/keys': {
     'keys[]': ['id', 'kind', 'name', 'last4', 'createdAt', 'lastUsedAt', 'status'],
@@ -1295,6 +1316,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
       await w.callWeb(web, 'POST', `/v1/invitations/${id}/resend`)
     ).body
     out['DELETE /v1/invitations/{id}'] = (await w.callWeb(web, 'DELETE', `/v1/invitations/${id}`)).body
+    out['GET /v1/people'] = (await w.callWeb(web, 'GET', '/v1/people')).body
     out['GET /v1/admin/accounts'] = (await w.callWeb(web, 'GET', '/v1/admin/accounts')).body
     const link = await w.callWeb(web, 'POST', `/v1/admin/accounts/${eric.id}/reset-link`)
     assert.equal(link.status, 201, link.text)
@@ -1323,6 +1345,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
       fromAddress: 'brain@example.com',
       password: 'contract-pass',
     })
+    out['GET /v1/admin/accounts/{id}/to-check'] = (
+      await w.callWeb(web, 'GET', `/v1/admin/accounts/${admin.id}/to-check`)
+    ).body
     out['GET /v1/admin/mail'] = (await w.callWeb(web, 'GET', '/v1/admin/mail')).body
     out['GET /v1/admin/meaning'] = (await w.callWeb(web, 'GET', '/v1/admin/meaning')).body
     out['GET /v1/admin/system'] = (await w.callWeb(web, 'GET', '/v1/admin/system')).body

@@ -18,6 +18,7 @@ import { openPool } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
 import { accountByEmail, createAccount } from '../domain/accounts.ts'
+import { tellLateOfMail } from '../domain/admin-notices.ts'
 import { companionSetup, setupDone } from '../domain/installation.ts'
 import { mintMainKey, mintPersonToken } from '../domain/keys.ts'
 import { newReset, resetLink } from '../domain/login.ts'
@@ -404,6 +405,7 @@ async function main(argv: string[]): Promise<number> {
           canCreateBrains: true,
           canInvite: true,
         })
+        await tellLateOfMail(db, systemClock, id)
         const k = await mintPersonToken(db, systemClock, {
           accountId: id,
           name: 'bootstrap',

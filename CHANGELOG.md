@@ -4,7 +4,7 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
-## Unreleased
+## v0.19.0
 
 Every database orders its results the same way, with or without the `pg_search` extension.
 
@@ -20,6 +20,35 @@ Every database orders its results the same way, with or without the `pg_search` 
   Without `pg_search`, results do not change.
 - `pgvector` is used as before, for search by meaning. In the log, `"event":"search"` now says `pgvector` or `no_pgvector`,
   and `search_index_failed` is gone.
+
+## v0.18.0
+
+- **People is a manager**: everyone you may manage in one list, in which brains and with which role, and the panel of each
+  person to change it. A curator sees only the people of the brains they curate. Inviting happens there too, and open
+  invitations wait in the same list.
+- **Every change to who curates a brain is told** to its curators, on their home for 30 days, and by mail when it is set up. A
+  curator who was deactivated has those 30 days from the day they come back.
+- **An invitation gives only what whoever gave it could still give** when it is accepted, and its link lasts only while whoever
+  was handed it may have it. If they are demoted or deactivated, the link stops working, the invitation stays, and People says
+  it has to be sent again.
+- **After this update, open invitations to be an administrator, or to create brains, lose that right**: nothing recorded who had
+  given it. They still open the brains they name, when whoever sent them can still give those. Give the right again: invite the
+  same email again from People, or change it once the person is in.
+- **Open invitations that had been sent again have to be sent once more** after this update: nothing recorded who had their link.
+- **A change of the outgoing mail is told to the other administrators**, on their home and by the mail server there was. Before
+  an administrator goes, People says whether they were the last to change it, and which services work with a key they made.
+  Whoever was an administrator in the last 30 days, or becomes one later, is told too.
+- **Every change to who administers is told** to that person and to the other administrators, with who did it.
+- **Security:** what an administrator had asked for and was still waiting no longer goes ahead once they are demoted or
+  deactivated. Administrators' changes that wait too long for others answer that the server is busy, and change nothing: try
+  again.
+- **Screens keep up with an agent that writes faster than the server answers**, and an old answer no longer replaces a newer one.
+- **In the live panel of Activity**, whoever only reads or contributes no longer sees the name somebody else gave their key: it
+  says "unknown program". Curators see it. The log of the wiki goes on naming the key that made each change.
+- A new password no longer lets in someone who was signing in with the old one at that moment, and its page says that agents
+  and connected apps go on working, and where to revoke them.
+- API: `GET /v1/people` lists who you may manage, and `GET /v1/invitations` answers `linkEnded`, whether an invitation has to be
+  sent again, and `canCreateBrains`, whether it gives that right.
 
 ## v0.17.0
 

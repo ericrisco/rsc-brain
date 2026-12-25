@@ -135,7 +135,9 @@ type Invitation = {
   status: 'pending' | 'expired' | 'used' | 'revoked'
   brains: Array<{ slug: string; role: string }>
   isAdmin: boolean
+  canCreateBrains: boolean
   invitedBy: string
+  linkEnded: boolean
   createdAt: string
   expiresAt: string
 }
@@ -147,7 +149,9 @@ const manyInvitations = (): Invitation[] =>
     status: 'used' as const,
     brains: [{ slug: 'growth', role: 'reader' }],
     isAdmin: false,
+    canCreateBrains: false,
     invitedBy: 'Eric',
+    linkEnded: false,
     createdAt: '2026-09-01T10:00:00.000Z',
     expiresAt: '2026-09-04T10:00:00.000Z',
   }))
@@ -199,6 +203,8 @@ type Scen = {
   wikis: Map<string, Wiki>
   // The journal of each brain, made when first read ("<slug>#big" for the much-data state).
   journals: Map<string, J.Journal>
+  // Connected apps the administration ended.
+  endedApps: Set<string>
   // The proposals of each brain, made when first read ("<slug>#big" for the much-data state).
   inboxes: Map<string, P.Inbox>
   // The wiki of every brain is a seeded one of this many pages (the graph's load tests, CA5 and CA6).
@@ -221,6 +227,12 @@ type Scen = {
   settings: Map<string, FxSettings>
   services: FxService[]
   keys: FxKey[]
+  // Curators may invite new people to their brains (a setting of the installation).
+  curatorsInvite?: boolean
+  // What there is to tell on the home: the ids not read yet.
+  told?: string[]
+  // The invitation's sender can no longer give all of it.
+  less?: boolean
   // When each invitation last got a new link (one a minute).
   resent: Map<string, number>
 }
@@ -534,7 +546,9 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'pending',
         brains: [{ slug: 'growth', role: 'reader' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-28T10:00:00.000Z',
         expiresAt: '2026-10-31T10:00:00.000Z',
       },
@@ -544,7 +558,9 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'expired',
         brains: [],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-21T10:00:00.000Z',
         expiresAt: '2026-10-24T10:00:00.000Z',
       },
@@ -554,7 +570,9 @@ function freshScenario(id: string, preset: Preset): Scen {
         status: 'used',
         brains: [{ slug: 'support', role: 'contributor' }],
         isAdmin: false,
+        canCreateBrains: false,
         invitedBy: 'Eric',
+        linkEnded: false,
         createdAt: '2026-10-20T10:00:00.000Z',
         expiresAt: '2026-10-23T10:00:00.000Z',
       },
@@ -566,6 +584,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     log: [],
     wikis: new Map(),
     journals: new Map(),
+    endedApps: new Set<string>(),
     inboxes: new Map(),
     debates: new Set<string>(),
     tokens: [
@@ -977,6 +996,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             { slug: 'growth', name: 'Growth', role: 'contributor' },
             { slug: 'support', name: 'Support', role: 'reader' },
           ],
+          notGiven: s.less
+            ? { brains: ['Research'], isAdmin: true, canCreateBrains: false, ask: ['Eric'] }
+            : null,
         },
         headers: { 'set-cookie': sessionCookie(a) },
       }
@@ -1022,7 +1044,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
                 ...account(who),
                 kind: 'person',
                 canCreateBrains: who.isAdmin || Boolean(who.canCreate),
-                canInvite: who.isAdmin,
+                canInvite: mayInvite(s, who),
                 totp: who.totp,
               },
               key: { id: `crd_web_${who.id}`, kind: 'web', perm: 'write', ref: null, agent: null },
@@ -1212,10 +1234,12 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     screen: 'people',
     // By pages, as the server: `status`, `cursor` (an offset here) and `limit` (default 50).
     run: ({ s, who, query }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who) return ONLY_ADMIN_INVITES
       const st = s.states.get('people')
-      const all =
+      const every =
         st === 'empty' ? [] : st === 'much-data' ? [...s.invitations, ...manyInvitations()] : s.invitations
+      // A curator sees the ones they sent.
+      const all = who.isAdmin ? every : every.filter((i) => i.invitedBy === who.name)
       const status = query.get('status')
       if (status && !['pending', 'expired', 'used', 'revoked'].includes(status))
         return err(
@@ -1234,12 +1258,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'POST /v1/invitations': {
     run: ({ s, who, body }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who || !mayInvite(s, who)) return ONLY_ADMIN_INVITES
       const raw = Array.isArray(body.emails) ? body.emails : [body.emails]
       if (raw.length === 0 || raw.length > 50)
         return err(400, 'invalid_request', 'Invite 1 to 50 emails at a time.', 'Send "emails" as a list.')
       const brains = Array.isArray(body.brains) ? (body.brains as Array<{ slug: string; role: string }>) : []
-      for (const g of brains) if (!s.brains.some((b) => b.slug === g.slug)) return NO_BRAIN
+      const mine = who.isAdmin ? s.brains : brainsOf(s, who).filter((b) => b.role === 'curator')
+      for (const g of brains) if (!mine.some((b) => b.slug === g.slug)) return NO_BRAIN
       const out = []
       for (const v of raw) {
         const email = String(v).trim().toLowerCase()
@@ -1264,7 +1289,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           status: 'pending',
           brains: brains.map((g) => ({ slug: g.slug, role: g.role })),
           isAdmin: body.isAdmin === true,
+          canCreateBrains: body.isAdmin === true || body.canCreateBrains === true,
           invitedBy: who.name,
+          linkEnded: false,
           createdAt: AT,
           expiresAt: '2026-11-01T10:00:00.000Z',
         }
@@ -1276,7 +1303,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'POST /v1/invitations/{id}/resend': {
     run: ({ s, who, params }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
+      if (!who || !mayInvite(s, who)) return ONLY_ADMIN_INVITES
       const inv = s.invitations.find((x) => x.id === params.id)
       if (!inv)
         return err(
@@ -1308,6 +1335,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         }
       s.resent.set(inv.id, Date.now())
       inv.status = 'pending'
+      inv.linkEnded = false
       inv.expiresAt = '2026-11-01T10:00:00.000Z'
       return { status: 200, body: { invitation: invited(s, inv) } }
     },
@@ -1454,6 +1482,32 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: { removed: t.id } }
     },
   },
+  'GET /v1/me/notices': {
+    run: ({ s, who }) => {
+      if (!who) return UNAUTHORIZED
+      const notices = TOLD.map(([kind, text], i) => ({
+        id: String(i + 1),
+        at: '2026-10-29T09:00:00.000Z',
+        kind,
+        brain: 'growth',
+        text,
+        read: !(s.told ?? []).includes(String(i + 1)),
+      }))
+      return {
+        status: 200,
+        body: { expiringTokens: [], unread: (s.told ?? []).length, notices: s.told ? notices : [] },
+      }
+    },
+  },
+  'POST /v1/me/notices/read': {
+    run: ({ s, who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const ids = Array.isArray(body.ids) ? body.ids : null
+      const had = s.told ?? []
+      if (s.told) s.told = ids ? had.filter((x) => !ids.includes(x)) : []
+      return { status: 200, body: { read: had.length - (s.told ?? []).length } }
+    },
+  },
   'GET /v1/me/apps': {
     screen: 'apps',
     run: ({ s, who }) => {
@@ -1595,9 +1649,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'DELETE /v1/invitations/{id}': {
     run: ({ s, who, params }) => {
-      if (!who?.isAdmin) return ONLY_ADMIN_INVITES
       const inv = s.invitations.find((x) => x.id === params.id)
-      if (!inv)
+      if (!inv || !(who?.isAdmin || inv.invitedBy === who?.name))
         return err(
           404,
           'not_found',
@@ -1614,6 +1667,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inv.status = 'revoked'
       return { status: 200, body: { revoked: inv.id } }
     },
+  },
+  'GET /v1/people': {
+    screen: 'people',
+    run: ({ s, who }) => managedPeople(s, who as Account),
   },
   'GET /v1/admin/accounts': {
     screen: 'people',
@@ -1976,7 +2033,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       c.s.roleChanges.set(`${id}:${slug}`, role)
       return {
         status: 201,
-        body: { member: { accountId: id, name: (person?.name ?? service?.name) as string, role } },
+        body: {
+          member: {
+            accountId: id,
+            name: (person?.name ?? service?.name) as string,
+            role,
+            invitationsWithdrawn: 0,
+          },
+        },
       }
     },
   },
@@ -1995,6 +2059,17 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         )
       const list = membersOf(c.s, slug)
       const had = list.find((x) => x.accountId === c.params.account)
+      if (c.body.was !== undefined && c.body.was !== had?.role) {
+        const name = c.s.accounts.find((x) => x.id === c.params.account)?.name ?? 'Someone'
+        return err(
+          409,
+          'role_changed',
+          had
+            ? `The role of ${name} in "${slug}" changed meanwhile: now ${had.role}.`
+            : `${name} is no longer in "${slug}".`,
+          'Look at the list again, then decide.',
+        )
+      }
       if (!had)
         return err(
           400,
@@ -2015,9 +2090,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         list.filter((x) => x.role === 'curator').length === 1
       )
         return LAST_CURATOR(slug)
+      const invitationsWithdrawn =
+        had.role === 'curator' && role !== 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
       had.role = role
       c.s.roleChanges.set(`${had.accountId}:${slug}`, role)
-      return { status: 200, body: { member: { accountId: had.accountId, name: had.name, role } } }
+      return {
+        status: 200,
+        body: { member: { accountId: had.accountId, name: had.name, role, invitationsWithdrawn } },
+      }
     },
   },
   'DELETE /v1/brains/{slug}/members/{account}': {
@@ -2036,7 +2116,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return LAST_CURATOR(slug)
       list.splice(i, 1)
       c.s.roleChanges.set(`${had.accountId}:${slug}`, null)
-      return { status: 200, body: { removed: had.accountId } }
+      const invitationsWithdrawn = had.role === 'curator' ? withdrawSent(c.s, had.accountId, slug) : 0
+      return { status: 200, body: { removed: had.accountId, invitationsWithdrawn } }
     },
   },
   'GET /v1/brains/{slug}/repos': {
@@ -2158,7 +2239,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         if (typeof body.canCreateBrains === 'boolean') v.canCreate = body.canCreateBrains
         return {
           status: 200,
-          body: { account: { id: v.id, isAdmin: false, canCreateBrains: v.canCreate, canInvite: false } },
+          body: {
+            account: {
+              id: v.id,
+              isAdmin: false,
+              canCreateBrains: v.canCreate,
+              canInvite: false,
+              invitationsWithdrawn: 0,
+            },
+          },
         }
       }
       const p = a as Account
@@ -2174,6 +2263,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             isAdmin: p.isAdmin,
             canCreateBrains: p.isAdmin || Boolean(p.canCreate),
             canInvite: false,
+            invitationsWithdrawn: 0,
           },
         },
       }
@@ -2221,7 +2311,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           }
         v.removed = true
       }
-      return { status: 200, body: { removed: true, keysRevoked, brainsWithoutCurator: orphan } }
+      return {
+        status: 200,
+        body: {
+          removed: true,
+          keysRevoked,
+          brainsWithoutCurator: orphan,
+          invitationsWithdrawn: a ? withdrawSent(s, a.id, null) : 0,
+        },
+      }
     },
   },
   'POST /v1/admin/accounts/{id}/restore': {
@@ -2246,24 +2344,68 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return {
         status: 200,
         body: {
-          keys: s.keys
-            .filter((k) => k.account === params.id)
-            .map((k) => ({
-              id: k.id,
-              kind: 'main',
-              name: k.name,
-              last4: k.last4,
-              perm: 'write',
-              createdAt: k.createdAt,
-              expiresAt: null,
-              lastUsedAt: k.lastUsedAt,
-              lastClient: k.lastClient,
-              status: k.revoked ? 'revoked' : 'active',
-              liveShortKeys: k.liveShortKeys,
-              liveShortRefs: k.liveShortRefs,
-            })),
+          keys: [
+            ...s.tokens
+              .filter((t) => t.account === params.id)
+              .map((t) => ({
+                id: t.id,
+                kind: 'token',
+                name: t.name,
+                last4: t.last4,
+                perm: t.perm,
+                createdAt: t.createdAt,
+                expiresAt: t.expiresAt,
+                lastUsedAt: t.lastUsedAt,
+                lastClient: t.lastClient,
+                status: t.expired ? 'expired' : 'active',
+                allBrains: t.allBrains,
+                brains: t.brains ?? [],
+              })),
+            ...s.keys
+              .filter((k) => k.account === params.id)
+              .map((k) => ({
+                id: k.id,
+                kind: 'main',
+                name: k.name,
+                last4: k.last4,
+                perm: 'write',
+                createdAt: k.createdAt,
+                expiresAt: null,
+                lastUsedAt: k.lastUsedAt,
+                lastClient: k.lastClient,
+                status: k.revoked ? 'revoked' : 'active',
+                liveShortKeys: k.liveShortKeys,
+                liveShortRefs: k.liveShortRefs,
+                allBrains: true,
+                brains: [],
+              })),
+          ],
         },
       }
+    },
+  },
+  'GET /v1/admin/accounts/{id}/apps': {
+    screen: 'keys',
+    run: ({ s, who, params }) => {
+      if (!who?.isAdmin) return ADMIN_ONLY
+      const a = s.accounts.find((x) => x.id === params.id)
+      const apps = a && a.id !== 'acc_eric' && !a.alone ? [appOf(s, a)] : []
+      return { status: 200, body: { apps: apps.filter((x) => !s.endedApps.has(x.id)) } }
+    },
+  },
+  'DELETE /v1/admin/apps/{id}': {
+    run: ({ s, who, params, web }) => {
+      if (!web) return WEB_ONLY('Revoking a connected app')
+      const id = String(params.id)
+      if (!who?.isAdmin || s.endedApps.has(id) || !s.accounts.some((a) => `app_${a.id}` === id))
+        return err(
+          404,
+          'not_found',
+          'No connected app with that id is available to you.',
+          'Check the connected app id.',
+        )
+      s.endedApps.add(id)
+      return { status: 200, body: { revoked: id } }
     },
   },
   'POST /v1/admin/services': {
@@ -2370,6 +2512,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   },
   'DELETE /v1/keys/{id}': {
     run: ({ s, who, params }) => {
+      const t = s.tokens.find((x) => x.id === params.id && (who?.isAdmin || x.account === who?.id))
+      if (t) {
+        s.tokens = s.tokens.filter((x) => x !== t)
+        return { status: 200, body: { revoked: t.id } }
+      }
       const k = s.keys.find((x) => x.id === params.id)
       if (!k || !who?.isAdmin)
         return err(404, 'not_found', 'No key with that id is available to you.', 'Check the key id.')
@@ -3221,6 +3368,10 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',
   'GET /v1/brains/{slug}/items/{id}/evidence',
+  'GET /v1/people',
+  'GET /v1/admin/accounts/{id}/apps',
+  'GET /v1/admin/accounts/{id}/to-check',
+  'DELETE /v1/admin/apps/{id}',
   'GET /v1/invitations',
   'POST /v1/invitations',
   'POST /v1/invitations/{id}/resend',
@@ -3231,6 +3382,8 @@ const PRIVATE = new Set([
   'PUT /v1/brains/{slug}/wiki/writers/{keyId}',
   'PUT /v1/brains/{slug}/wiki/debates',
   'DELETE /v1/brains/{slug}/wiki/writers/{keyId}',
+  'GET /v1/me/notices',
+  'POST /v1/me/notices/read',
   'GET /v1/me/apps',
   'DELETE /v1/me/apps/{id}',
   'PUT /v1/brains/{slug}/notify',
@@ -3605,6 +3758,188 @@ function archiving(c: Ctx, archived: boolean): Answer {
   return { status: 200, body: { brain } }
 }
 
+const mayInvite = (s: Scen, who: Account) =>
+  who.isAdmin || (Boolean(s.curatorsInvite) && brainsOf(s, who).some((b) => b.role === 'curator'))
+
+const appOf = (s: Scen, a: Account) => ({
+  id: `app_${a.id}`,
+  name: 'Claude Code',
+  nameNote: 'The name the app gave itself.',
+  returnsTo: '127.0.0.1',
+  brains: s.brains.filter((b) => membersOf(s, b.slug).some((m) => m.accountId === a.id)).map((b) => b.slug),
+  allBrains: false,
+  perm: 'write',
+  createdAt: '2026-10-05T10:00:00.000Z',
+  lastUsedAt: '2026-10-29T09:00:00.000Z',
+  lastRequestAt: '2026-10-29T09:00:00.000Z',
+  endsAt: '2027-01-27T09:00:00.000Z',
+  ended: false,
+})
+
+// One of each kind of notice, in the server's words.
+const TOLD: Array<[string, string]> = [
+  ['curators.changed', 'The administration (Eric) made Bo curator of "growth".'],
+  ['admin.joined', 'Eric (administration) joined "growth" as a reader.'],
+  ['service.added', 'The administration (Eric) added the service account "Bot" to "growth" as reader.'],
+  ['service.invited', 'The service account "Bot" brought into "growth": cy@example.test (curator).'],
+  // What the update to v0.16 left to the curators of a brain that asked first.
+  [
+    'wiki_mode',
+    'The wiki of "growth" no longer asks before it applies what agents change: it applies at once, with undo. What was already waiting still waits for a curator. To make a page wait, protect it.',
+  ],
+  [
+    'invitation.taken_over',
+    'The service account "Bot" took over your invitation of cy@example.test: it mailed them a new link, and the one you had no longer works. The administration of rsc-brain can still see and withdraw it.',
+  ],
+  [
+    'memory_silence',
+    'Sessions in "growth" kept closing for 7 days, and none said what it used or what misled it, so the brain cannot learn what helps. Check that your agents close with the lists: /b/growth/memory',
+  ],
+  ['curators.changed', 'Ana, a curator, left "growth".'],
+]
+
+// The open invitations of whoever no longer curates this brain (or any, deactivated) are withdrawn; an administrator's stay.
+function withdrawSent(s: Scen, id: string, slug: string | null): number {
+  const a = s.accounts.find((x) => x.id === id)
+  if (!a || (slug && a.isAdmin)) return 0
+  let n = 0
+  for (const i of s.invitations) {
+    if (i.invitedBy !== a.name || i.status !== 'pending') continue
+    if (slug && !i.brains.some((b) => b.slug === slug)) continue
+    i.brains = slug ? i.brains.filter((b) => b.slug !== slug) : []
+    if (!i.brains.length) i.status = 'revoked'
+    n += 1
+  }
+  return n
+}
+
+// A company of `n` more people for the people manager, in six more brains, each person always the same.
+const FIRST =
+  'Marta Bruno Inés Jordi Laia Pol Nora Hugo Vera Iker Alma Teo Clara Dídac Olga Rubén Sara Unai'.split(' ')
+const LAST = 'Vidal Ferrer Soler Rius Costa Prat Roca Serra Mas Bosch Pons Vila Camps Font Gil Riera'.split(
+  ' ',
+)
+function hire(s: Scen, n: number): void {
+  for (const [slug, name] of [
+    ['product', 'Product'],
+    ['sales-playbook', 'Sales playbook'],
+    ['research', 'Research'],
+    ['people-ops', 'People ops'],
+    ['infrastructure', 'Infrastructure'],
+    ['brand', 'Brand'],
+  ] as const)
+    s.brains.push(brain(slug, name, '', 'curator', 'active', { pages: 40, entries: 200 }))
+  const extra = s.brains.slice(3).map((b) => b.slug)
+  for (const slug of extra) s.roleChanges.set(`acc_ana:${slug}`, null)
+  for (let i = 0; i < n; i++) {
+    const first = FIRST[i % FIRST.length] as string
+    const last = LAST[(i * 7 + Math.floor(i / FIRST.length)) % LAST.length] as string
+    const id = `acc_crew${i}`
+    const plain = `${first}.${last}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    s.accounts.push({
+      id,
+      name: `${first} ${last}`,
+      email: `${plain.toLowerCase()}${i >= FIRST.length ? i : ''}@example.test`,
+      isAdmin: i === 7,
+      canCreate: i % 9 === 4,
+      totp: false,
+      password: PASSWORD,
+    })
+    for (const [j, b] of s.brains.entries()) {
+      const hit = b.slug !== 'legal-archive' && (i * 5 + j * 3) % 11 < 1 + (i % 5)
+      const role = ['contributor', 'reader', 'contributor', 'curator', 'reader'][(i + j) % 5] as string
+      s.roleChanges.set(`${id}:${b.slug}`, hit ? role : null)
+    }
+  }
+  // Some no longer work here: they keep their places, and cannot sign in.
+  for (const b of s.brains) membersOf(s, b.slug)
+  for (let i = 11; i < n; i += 17) (s.accounts.find((a) => a.id === `acc_crew${i}`) as Account).removed = true
+}
+
+// GET /v1/people, by the server's rule: everyone for the administration; for a curator, the members of the brains they
+// curate, with nothing of any other.
+function managedPeople(s: Scen, who: Account): Answer {
+  const mine = brainsOf(s, who)
+  const brains = who.isAdmin ? (who.alone ? mine : s.brains) : mine.filter((b) => b.role === 'curator')
+  if (!who.isAdmin && !brains.length)
+    return err(
+      403,
+      'forbidden',
+      'Only the administration, and the curators of a brain in theirs, manage people.',
+      'Ask a curator of your brain, or an administrator.',
+    )
+  const st = s.states.get('people')
+  const placesOf = (id: string) =>
+    brains.flatMap((b) => {
+      const m = membersOf(s, b.slug).find((x) => x.accountId === id)
+      return m ? [{ slug: b.slug, role: m.role }] : []
+    })
+  const hash = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7)
+  const seen = (id: string) =>
+    id === who.id
+      ? new Date(Date.now() - 60_000).toISOString()
+      : hash(id) % 8 === 0
+        ? null
+        : new Date(Date.now() - (hash(id) % 700) * 3_600_000).toISOString()
+  const accounts = who.alone
+    ? s.accounts.filter((a) => a === who || a.joined)
+    : s.accounts.filter((a) => !a.alone)
+  const people = accounts.map((a) => ({
+    id: a.id,
+    kind: 'person',
+    name: a.name,
+    email: who.isAdmin || !a.removed ? a.email : null,
+    status: a.removed ? 'removed' : 'active',
+    brains: a.alone ? mine.map((b) => ({ slug: b.slug, role: b.role })) : placesOf(a.id),
+    lastSeenAt: seen(a.id),
+    rights: who.isAdmin ? { isAdmin: a.isAdmin, canCreateBrains: a.isAdmin || Boolean(a.canCreate) } : null,
+  }))
+  const services = who.alone
+    ? []
+    : s.services.map((v) => ({
+        id: v.id,
+        kind: 'service',
+        name: v.name,
+        email: null as string | null,
+        status: v.removed ? 'removed' : 'active',
+        brains: placesOf(v.id),
+        lastSeenAt: v.lastSeenAt,
+        rights: who.isAdmin ? { isAdmin: false, canCreateBrains: v.canCreate } : null,
+      }))
+  const many =
+    st === 'much-data'
+      ? Array.from({ length: 90 }, (_, i) => ({
+          id: `acc_many${i + 1}`,
+          kind: 'person',
+          name: `Person ${String(i + 1).padStart(2, '0')}`,
+          email: `person${i + 1}@example.test`,
+          status: 'active',
+          brains: brains[0] ? [{ slug: brains[0].slug, role: 'reader' }] : [],
+          lastSeenAt: null,
+          rights: who.isAdmin ? { isAdmin: false, canCreateBrains: false } : null,
+        }))
+      : []
+  const all = [...people, ...services, ...many]
+  return {
+    status: 200,
+    body: {
+      scope: who.isAdmin ? 'installation' : 'brains',
+      brains: brains.map((b) => ({
+        slug: b.slug,
+        name: b.name,
+        status: b.status,
+        yourRole: mine.find((x) => x.slug === b.slug)?.role ?? null,
+      })),
+      people:
+        st === 'empty'
+          ? all.filter((p) => p.id === who.id)
+          : who.isAdmin
+            ? all
+            : all.filter((p) => p.brains.length),
+    },
+  }
+}
+
 // The accounts as the administration lists them: people with their role in each brain, then services.
 function adminAccounts(s: Scen, who: Account) {
   const seen = who.alone ? s.accounts.filter((a) => a === who || a.joined) : s.accounts
@@ -3967,6 +4302,15 @@ export async function startFixture(
           s.seeded = b.seeded
         if (typeof b.factoryUrl === 'string') s.factoryUrl = b.factoryUrl
         if (b.companion === true) s.companion = true
+        if (b.curatorsInvite === true) s.curatorsInvite = true
+        if (b.told === true) s.told = TOLD.map((_, i) => String(i + 1))
+        if (b.less === true) s.less = true
+        // Ana cures Growth and is in nothing else.
+        if (b.curator === true) {
+          s.roleChanges.set('acc_ana:growth', 'curator')
+          for (const x of s.brains) if (x.slug !== 'growth') s.roleChanges.set(`acc_ana:${x.slug}`, null)
+        }
+        if (typeof b.crew === 'number') hire(s, b.crew)
         if (typeof b.publicUrl === 'string') s.publicUrl = b.publicUrl
         return send(res, { status: 201, body: { id: s.id } })
       }

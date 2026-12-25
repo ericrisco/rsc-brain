@@ -7,12 +7,22 @@
 // people until someone joins or they close it.
 import { Fragment } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ApiError } from '../api/client.ts'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { browserStore, type HomeData, type Kept, keep, readKept } from '../lib/home.ts'
 import { firstPersonAlone } from '../lib/people.ts'
-import { branding, justDeleted, justJoined, justSetUp, type Me, me, online } from '../session.ts'
+import {
+  branding,
+  justDeleted,
+  justJoined,
+  justNotGiven,
+  justSetUp,
+  type Me,
+  me,
+  online,
+} from '../session.ts'
 import { connectHref, createOpen } from '../shell/dialogs.ts'
 import { useSignOut } from '../shell/signOut.ts'
 import { localizeMessage, T } from '../text.ts'
@@ -22,6 +32,7 @@ import { LocalOnly } from '../ui/LocalOnly.tsx'
 import { Newborn } from '../ui/Portrait.tsx'
 import { viewState, writeBlocked } from '../ui/state.ts'
 import { ErrorState, Skeleton } from '../ui/states.tsx'
+import { Told } from '../ui/Told.tsx'
 import { type Meaning, meaningResource } from './admin/Meaning.tsx'
 import { Brains, Greeting } from './home/Brains.tsx'
 
@@ -123,7 +134,7 @@ function GetStarted({ who }: { who: Me }) {
         {who.account.canInvite ? (
           <li>
             <p>{T.home.startInvite(branding().data.value?.canSendMail !== false)}</p>
-            <a class="button" href="/people">
+            <a class="button" href="/people?invite=1">
               {T.home.invite}
             </a>
             {branding().data.value?.localOnly ? <LocalOnly /> : null}
@@ -166,11 +177,18 @@ function NotInAny({ who }: { who: Me }) {
   )
 }
 
+// What had the keyboard went with its panel: it goes to the title, unless the person is already at something else.
+const keepKeyboard = () =>
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('h1')?.focus()
+  })
+
 // Shown to an administrator until somebody decides about search by meaning: the installations made before the setup asked for
 // it, and those that rsc-factory set up (spec learning-memory D4). It never goes on by itself.
 function MeaningPanel() {
   const r = meaningResource()
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ApiError | null>(null)
   const m = r.data.value
   if (!m || m.enabled || m.decided !== false) return null
   const later = async () => {
@@ -180,16 +198,31 @@ function MeaningPanel() {
       // Another administrator may have turned it on since this was loaded: then this is no answer, and must not turn it off.
       const now = await api.call<Meaning>('meaning')
       r.data.value = now.decided === false ? await api.call<Meaning>('meaningOff') : now
-    } catch {
-      // Still not decided: the panel stays, and says so by being there.
+      setError(null)
+      keepKeyboard()
+    } catch (e) {
+      // Still not decided: the panel stays, and says why.
+      setError(e as ApiError)
     }
     setPending(false)
   }
   return (
-    <section class="callout" aria-label={T.home.meaningTitle}>
+    <section class="callout home-offer" aria-label={T.home.meaningTitle}>
       <div>
         <h2>{T.home.meaningTitle}</h2>
         <p class="muted">{T.home.meaningLead}</p>
+        {error ? (
+          <div class="alert" role="alert">
+            <span class="kind">{T.kind.problem}</span>
+            <span>{error.message}</span>
+            <span class="muted">{error.howToProceed}</span>
+            <div class="actions">
+              <Button pending={pending} pendingLabel={T.states.pending} onClick={() => void later()}>
+                {T.states.tryAgain}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </div>
       <div class="actions">
         <a class="button" href="/admin/meaning">
@@ -217,14 +250,14 @@ function InvitePanel({ onClose }: { onClose: () => void }) {
   const accounts = r.data.value?.accounts
   if (!accounts || !firstPersonAlone(accounts)) return null
   return (
-    <section class="callout home-invite" aria-label={T.home.inviteTitle}>
+    <section class="callout home-offer" aria-label={T.home.inviteTitle}>
       <div>
         <h2>{T.home.inviteTitle}</h2>
         <p class="muted">{T.home.inviteLead(branding().data.value?.canSendMail !== false)}</p>
         {branding().data.value?.localOnly ? <LocalOnly /> : null}
       </div>
       <div class="actions">
-        <a class="button" href="/people">
+        <a class="button" href="/people?invite=1">
           {T.home.invite}
         </a>
         <Button kind="quiet" onClick={onClose}>
@@ -243,11 +276,13 @@ export function Home() {
   const [setUp] = useState(() => justSetUp.value)
   // "Welcome — you joined …" is said once, on the first home after accepting an invitation.
   const [joined] = useState(() => justJoined.value)
+  const [notGiven] = useState(() => justNotGiven.value)
   // "Growth was deleted." is said once, on the home the settings lead to after deleting it.
   const [deleted] = useState(() => justDeleted.value)
   useEffect(() => {
     justSetUp.value = false
     justJoined.value = null
+    justNotGiven.value = null
     justDeleted.value = null
   }, [])
   const state = viewState({
@@ -315,6 +350,22 @@ export function Home() {
           <span>{T.home.welcome(joined)}</span>
         </p>
       ) : null}
+      {notGiven ? (
+        <p class="alert warn" role="alert">
+          <span class="kind">{T.kind.warning}</span>
+          <span>
+            {T.home.notGiven(
+              [
+                ...(notGiven.isAdmin ? [T.home.givesAdmin] : []),
+                ...(notGiven.canCreateBrains ? [T.home.givesCreate] : []),
+                ...notGiven.brains,
+              ].join(', '),
+            )}{' '}
+            {notGiven.ask.length ? T.home.notGivenAsk(notGiven.ask.join(', ')) : T.home.notGivenAskAny}
+          </span>
+        </p>
+      ) : null}
+      {who ? <Told /> : null}
       {state === 'loading' ? <Skeleton rows={3} /> : null}
       {state === 'error' || state === 'offline' || state === 'forbidden' ? (
         r.error.value ? (
@@ -342,7 +393,12 @@ export function Home() {
             onPin={pin}
           />
           {who?.account.isAdmin && !kept.inviteClosed ? (
-            <InvitePanel onClose={() => save({ ...kept, inviteClosed: true })} />
+            <InvitePanel
+              onClose={() => {
+                save({ ...kept, inviteClosed: true })
+                keepKeyboard()
+              }}
+            />
           ) : null}
           {who?.account.isAdmin ? <MeaningPanel /> : null}
         </>

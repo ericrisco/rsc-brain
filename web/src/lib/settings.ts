@@ -41,7 +41,9 @@ export function repoKey(v: unknown): string | null {
   return s
 }
 
-export const ROLES = ['reader', 'contributor', 'curator'] as const
+import { ROLES } from './roles.ts'
+
+export { ROLES }
 
 export type Member = { accountId: string; kind: string; name: string; email: string | null; role: string }
 export type MemberRow = Member & {
@@ -205,22 +207,9 @@ export type AdminAccount = {
   createdAt: string
   mainKeys?: number
 }
-export type PersonRow = AdminAccount & {
-  // The only active administrator: the installation always keeps one (B4).
-  lastAdmin: boolean
-}
-
 const byStatusThenName = (a: AdminAccount, b: AdminAccount) =>
   Number(a.status !== 'active') - Number(b.status !== 'active') ||
   a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
-
-export function peopleRows(accounts: readonly AdminAccount[]): PersonRow[] {
-  const people = accounts.filter((a) => a.kind === 'person')
-  const admins = people.filter((a) => a.isAdmin && a.status === 'active').length
-  return [...people]
-    .sort(byStatusThenName)
-    .map((a) => ({ ...a, lastAdmin: a.isAdmin && a.status === 'active' && admins === 1 }))
-}
 
 export function serviceRows(accounts: readonly AdminAccount[]): AdminAccount[] {
   return accounts.filter((a) => a.kind === 'service').sort(byStatusThenName)

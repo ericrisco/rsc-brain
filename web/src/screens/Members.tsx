@@ -61,7 +61,7 @@ function MemberItem({
     try {
       await api.call('setMemberRole', {
         path: { slug: brain.slug, account: m.accountId },
-        body: { role: pick },
+        body: { role: pick, was: m.role },
       })
       await onSaved(S.nowRole(m.name, pick), m.you)
     } catch (e) {
@@ -220,7 +220,17 @@ function MemberLine({ m }: { m: MemberRow }) {
 
 // The list and, for a curator, the form that adds to it: one thing, since adding someone already there leads to
 // their role in the list. Whoever is not a curator reads the names and the roles, and who can change them.
-function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; curator: boolean }) {
+function Members({
+  brain,
+  me: myId,
+  curator,
+  admin,
+}: {
+  brain: BrainInfo
+  me: string
+  curator: boolean
+  admin: boolean
+}) {
   const r = membersResource(brain.slug)
   // It may have changed while one was elsewhere in the web.
   useFresh(r)
@@ -314,6 +324,11 @@ function Members({ brain, me: myId, curator }: { brain: BrainInfo; me: string; c
             )}
           </ul>
         )}
+        {curator || admin ? (
+          <p>
+            <a href={`/people?brain=${encodeURIComponent(brain.slug)}`}>{T.people.manageHere}</a>
+          </p>
+        ) : null}
         {curator ? null : (
           <p class="muted">
             {S.membersCannot(
@@ -392,6 +407,7 @@ export function MembersScreen({ slug }: { slug: string }) {
             brain={{ slug: brain.slug, name: brain.name }}
             me={who.account.id}
             curator={brain.role === 'curator'}
+            admin={who.account.isAdmin}
           />
         </div>
       ) : b.error.value ? (

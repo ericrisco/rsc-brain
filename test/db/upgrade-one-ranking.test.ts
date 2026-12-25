@@ -39,7 +39,7 @@ describe('the update to one ranking (migration 0050)', { skip: skipPg }, () => {
       // An ordinary index with the name is enough: what goes is found by its name.
       await t.db.query(`CREATE INDEX pages_bm25 ON pages (md5(${PAGE_TEXT}))`)
       await t.db.query(`CREATE INDEX entries_bm25 ON entries (md5(${ENTRY_TEXT}))`)
-      assert.deepEqual(await migrate(t.db), ['0050_one_ranking'])
+      assert.ok((await migrate(t.db)).includes('0050_one_ranking'))
       assert.deepEqual(await left(t.db), NOTHING)
       await addPage(t.db, 'after')
       assert.deepEqual(await migrate(t.db), [], 'once')
@@ -52,7 +52,7 @@ describe('the update to one ranking (migration 0050)', { skip: skipPg }, () => {
     const t = await freshDatabase()
     try {
       await at017(t.db)
-      assert.deepEqual(await migrate(t.db), ['0050_one_ranking'])
+      assert.ok((await migrate(t.db)).includes('0050_one_ranking'))
       assert.deepEqual(await left(t.db), NOTHING)
     } finally {
       await t.drop()
@@ -65,7 +65,7 @@ describe('the update to one ranking (migration 0050)', { skip: skipPg }, () => {
       await at017(t.db)
       await t.db.query(`CREATE INDEX pages_bm25 ON pages (md5(${PAGE_TEXT}))`)
       await t.db.query(`CREATE INDEX of_the_administrator ON pages (md5(${PAGE_TEXT}))`)
-      assert.deepEqual(await migrate(t.db), ['0050_one_ranking'])
+      assert.ok((await migrate(t.db)).includes('0050_one_ranking'))
       const { page_text, ...rest } = await left(t.db)
       assert.ok(page_text)
       assert.deepEqual(rest, { pages: null, entries: null, entry_text: null })
@@ -133,7 +133,7 @@ describe('the same update with the real indexes of pg_search', { skip: skipPg },
       await db.query(`CREATE INDEX pages_bm25 ON pages USING bm25 (id, ${fields(PAGE_TEXT).join(', ')})`)
       await db.query(`CREATE INDEX entries_bm25 ON entries USING bm25 (id, ${fields(ENTRY_TEXT).join(', ')})`)
       await addPage(db, 'indexed')
-      assert.deepEqual(await migrate(db), ['0050_one_ranking'])
+      assert.ok((await migrate(db)).includes('0050_one_ranking'))
       assert.deepEqual(await left(db), NOTHING)
       await addPage(db, 'after')
       assert.ok(await db.one("SELECT 1 AS there FROM pg_extension WHERE extname = 'pg_search'"))

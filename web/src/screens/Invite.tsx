@@ -11,7 +11,7 @@ import { draft } from '../api/draft.ts'
 import { api } from '../api/index.ts'
 import { resetResources } from '../api/resource.ts'
 import { useLinkToken } from '../lib/linkToken.ts'
-import { branding, type Joined, justJoined, me, online } from '../session.ts'
+import { branding, type Joined, justJoined, justNotGiven, me, type NotGiven, online } from '../session.ts'
 import { Door } from '../shell/Door.tsx'
 import { LinkProblem } from '../shell/LinkProblem.tsx'
 import { T } from '../text.ts'
@@ -133,11 +133,14 @@ function InvitationPage({
     setPending(true)
     setError(null)
     try {
-      const r = await api.call<{ brains?: Joined }>('inviteAccept', { body: { token, name, password } })
+      const r = await api.call<{ brains?: Joined; notGiven?: NotGiven | null }>('inviteAccept', {
+        body: { token, name, password },
+      })
       nameDraft.clear()
       spent()
       resetResources()
       justJoined.value = r.brains ?? []
+      justNotGiven.value = r.notGiven ?? null
       route('/', true)
     } catch (err) {
       setError(err as ApiError)

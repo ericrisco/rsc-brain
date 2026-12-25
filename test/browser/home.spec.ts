@@ -421,8 +421,8 @@ test.describe('invite people from home', () => {
     await page.goto('/')
     // The setup made only them.
     await page.getByRole('link', { name: 'Invite people' }).first().click()
-    await expect(page).toHaveURL(/\/people$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'People' })).toBeVisible()
+    await expect(page).toHaveURL(/\/people\?invite=1$/)
+    await expect(page.getByLabel('Emails')).toBeFocused()
   })
 
   test('B05: on the first start at localhost, the step that invites people says the links reach nobody else', async ({

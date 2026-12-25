@@ -127,6 +127,15 @@ describe('invitations by pages', { skip: skipPg }, () => {
     }
   })
 
+  it('the administration sees which ones let their person create brains', async () => {
+    for (const canCreateBrains of [true, false]) {
+      const email = `makes-${canCreateBrains}@example.com`
+      await w.callWeb(adminWeb, 'POST', '/v1/invitations', { emails: [email], canCreateBrains })
+      const row = (await get(adminWeb)).invitations.find((i) => i.email === email)
+      assert.equal((row as unknown as { canCreateBrains: boolean }).canCreateBrains, canCreateBrains)
+      await w.db.query('DELETE FROM invitations WHERE email = $1', [email])
+    }
+  })
   it('a page of 50 is read in a fixed number of queries, not one or two per invitation', async () => {
     const count = async (limit: number) => {
       const q = w.db.query.bind(w.db)

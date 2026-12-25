@@ -36,7 +36,12 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
     await pendingWords(t.db)
     const rows = await versions(t.db)
     const applied = await migrate(t.db)
-    assert.deepEqual(applied, ['0048_pieces', '0049_trust_valid_keys', '0050_one_ranking'])
+    assert.deepEqual(applied, [
+      '0048_pieces',
+      '0049_trust_valid_keys',
+      '0050_one_ranking',
+      '0052_invitation_givers',
+    ])
     assert.deepEqual(
       (await t.db.query('SELECT state FROM wiki_changes ORDER BY id')).map((r) => r.state),
       ['accepted', ...OLD_STATES.slice(1)],
@@ -116,7 +121,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
     }
   })
 
-  it('from v0.15.1 0048 is not applied again; the vectors of the pieces of a long text stay as they are', async () => {
+  it('from v0.15.1, 0049 and what came later are applied, after 0048; the vectors of the pieces of a long text stay as they are', async () => {
     const from = await freshDatabase()
     try {
       await migrateTo014(from.db, '0049')
@@ -128,7 +133,11 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       )
       const vectors = () => from.db.query('SELECT * FROM meaning_vectors ORDER BY kind, target_id, piece')
       const had = await vectors()
-      assert.deepEqual(await migrate(from.db), ['0049_trust_valid_keys', '0050_one_ranking'])
+      assert.deepEqual(await migrate(from.db), [
+        '0049_trust_valid_keys',
+        '0050_one_ranking',
+        '0052_invitation_givers',
+      ])
       assert.equal(had.length, 3)
       assert.deepEqual(await vectors(), had)
       const left = await from.db.one(

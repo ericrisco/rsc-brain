@@ -1,5 +1,6 @@
 // Keys: a person's token, a service account's main key, and the short keys a service account mints
 // for one job (spec B4, minimum for B1). The secret is returned once and stored only as its hash.
+
 import { atLeast, type Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { hashSecret, newSecret } from '../auth/secrets.ts'
@@ -8,6 +9,7 @@ import { brainNotFound, denied, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
+import { asAdmin } from './admin-turn.ts'
 import { allow, type Ctx, ok } from './context.ts'
 
 export type Minted = { id: string; secret: string; expiresAt: string | null }
@@ -253,9 +255,14 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
 // The owner of a key, or the administration, revokes it. Revoking a main key revokes every short key
 // it minted, at once.
 export async function revokeKey(ctx: Ctx, id: string): Promise<void> {
-  const k = await ctx.db.one<{ account_id: string; parent_id: string | null; parent_account: string | null }>(
-    `SELECT c.account_id, c.parent_id, p.account_id AS parent_account
-       FROM credentials c LEFT JOIN credentials p ON p.id = c.parent_id WHERE c.id = $1`,
+  const k = await ctx.db.one<{
+    account_id: string
+    parent_id: string | null
+    parent_account: string | null
+    name: string
+  }>(
+    `SELECT c.account_id, c.parent_id, p.account_id AS parent_account, a.name
+       FROM credentials c JOIN accounts a ON a.id = c.account_id LEFT JOIN credentials p ON p.id = c.parent_id WHERE c.id = $1`,
     [id],
   )
   // A short key only revokes itself; other keys of its service are out of its reach.
@@ -272,10 +279,17 @@ export async function revokeKey(ctx: Ctx, id: string): Promise<void> {
   }
   const now = ctx.clock()
   await ctx.db.tx(async (db) => {
+    if (!(self || mine)) await asAdmin(db, ctx.who)
     await db.query(
       'UPDATE credentials SET revoked_at = $2 WHERE (id = $1 OR parent_id = $1) AND revoked_at IS NULL',
       [id, now],
     )
-    await ok({ ...ctx, db }, 'key.revoke', null, id)
+    await ok(
+      { ...ctx, db },
+      'key.revoke',
+      null,
+      id,
+      `of ${k.name} (${k.account_id})${self || mine ? '' : ', by the administration'}`,
+    )
   })
 }

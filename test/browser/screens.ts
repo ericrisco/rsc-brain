@@ -40,8 +40,6 @@ const DETAIL =
   'one thing by its address: a missing one is «no access» (it reads like one that does not exist)'
 const NO_FILTERS = 'the screen has no filters'
 const ONE_THING = 'one thing, drawn whole: no list to page'
-const INVITE_FORM =
-  'the invitation form is for new people: its box starts empty by nature; only the list loads'
 const DOOR = 'a door before a session: it shows a form and reads nothing to list'
 
 const named = (re: RegExp | string) => (page: Page) => page.getByRole('main').getByText(re).first()
@@ -364,42 +362,34 @@ export const ROWS: Row[] = [
     path: '/people',
     route: '/people',
     key: 'people',
-    ready: heading('Invitations'),
-    write: button('Send invitations'),
-    typing: INVITE_FORM,
+    ready: (p) => p.getByRole('table', { name: 'People' }),
+    write: button('Invite people'),
     empty: true,
-    filtered: { na: NO_FILTERS },
-    much: true,
-  },
-  {
-    name: 'admin · people',
-    path: '/admin/people',
-    route: '/admin/people',
-    key: 'people',
-    ready: heading('People in this installation'),
-    empty: { na: 'the administration looking is always in the list' },
     filtered: {
-      path: '/admin/people',
+      path: '/people',
       act: async (p) => p.getByLabel('Find by name or email').fill('zzzz-nobody'),
     },
     much: true,
   },
   {
-    name: 'admin · invitations',
-    path: '/admin/invitations',
-    route: '/admin/invitations',
-    key: 'people',
-    ready: heading('Invitations'),
-    write: button('Send invitations'),
-    typing: INVITE_FORM,
-    empty: true,
-    filtered: {
-      path: '/admin/invitations',
-      act: async (p) => {
-        await p.getByLabel('Show').selectOption('revoked')
-      },
-    },
-    much: true,
+    name: 'people · one person',
+    path: '/people?who=acc_ana',
+    route: '/people',
+    key: { na: 'the same answer as the list beside it, whose states are the ones of «people»' },
+    ready: (p) => p.getByRole('dialog', { name: 'Ana' }),
+    empty: { na: DETAIL },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'one person: their brains are the whole list' },
+  },
+  {
+    name: 'people · inviting',
+    path: '/people?invite=1',
+    route: '/people',
+    key: { na: 'the same answer as the list beside it, whose states are the ones of «people»' },
+    ready: (p) => p.getByRole('form', { name: 'Invite people' }),
+    empty: { na: 'a form for something new, empty by nature' },
+    filtered: { na: NO_FILTERS },
+    much: { na: 'a form: nothing to page' },
   },
   {
     name: 'admin · service accounts',
@@ -577,6 +567,9 @@ export const ROWS: Row[] = [
 export const REDIRECTS = new Set([
   '/admin',
   '/profile/tokens',
+  // The people and the invitations of the administration are in the people manager.
+  '/admin/people',
+  '/admin/invitations',
   // The first tab of the settings, by its short address.
   '/b/:slug/settings',
   // Who is in the brain is its own section now.

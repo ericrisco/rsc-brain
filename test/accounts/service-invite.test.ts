@@ -30,11 +30,11 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
     w.call(key, 'POST', `/v1/brains/${slug}/invitations`, { people })
   const openGrants = async (email: string) =>
     ((
-      await w.db.one<{ grants: Array<{ brainId: string; role: string }> }>(
+      await w.db.one<{ grants: Array<{ brainId: string; role: string; by: string }> }>(
         'SELECT grants FROM invitations WHERE email = $1 AND used_at IS NULL AND revoked_at IS NULL',
         [email],
       )
-    )?.grants ?? null) as Array<{ brainId: string; role: string }> | null
+    )?.grants ?? null) as Array<{ brainId: string; role: string; by: string }> | null
   const tokenOf = (v: unknown) => /#token=([A-Za-z0-9_-]+)/.exec(String(v))?.[1] ?? ''
   const accept = (token: string, name: string) =>
     w.raw('POST', '/v1/invitations/accept', {
@@ -86,7 +86,7 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
     })
     assert.equal(await roleOf('made', ana.id), 'curator')
     assert.deepEqual(await openGrants('new.person@example.com'), [
-      { brainId: await brainId('made'), role: 'reader' },
+      { brainId: await brainId('made'), role: 'reader', by: factory.id },
     ])
     const mail = await w.mailTo('new.person@example.com', /invited you/)
     assert.match(mail.subject, /^rsc-factory invited you/)
@@ -119,14 +119,16 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
     const r = await invite('awaits', [{ email, role: 'reader' }])
     assert.equal(r.status, 201, r.text)
     assert.deepEqual(r.body.invited, [{ email, status: 'already' }])
-    assert.deepEqual(await openGrants(email), [{ brainId: await brainId('awaits'), role: 'curator' }])
+    assert.deepEqual(await openGrants(email), [
+      { brainId: await brainId('awaits'), role: 'curator', by: factory.id },
+    ])
     assert.equal(mailsTo(), before, 'no new mail')
     // Invited to a second brain of the service: the open invitation gains it and keeps its link.
     const again = await invite('made', [{ email, role: 'reader' }])
     assert.deepEqual(again.body.invited, [{ email, status: 'invited' }])
     assert.deepEqual(await openGrants(email), [
-      { brainId: await brainId('awaits'), role: 'curator' },
-      { brainId: await brainId('made'), role: 'reader' },
+      { brainId: await brainId('awaits'), role: 'curator', by: factory.id },
+      { brainId: await brainId('made'), role: 'reader', by: factory.id },
     ])
     assert.equal(mailsTo(), before, 'the link already sent still works: nothing new is mailed')
   })
@@ -194,7 +196,7 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
       { email: gone.email, status: 'refused', reason: 'account_removed' },
     ])
     assert.deepEqual(await openGrants('first@example.com'), [
-      { brainId: await brainId('made'), role: 'reader' },
+      { brainId: await brainId('made'), role: 'reader', by: factory.id },
     ])
     assert.equal(await roleOf('made', gone.id), null)
     assert.equal(await openGrants(gone.email), null)
@@ -573,7 +575,9 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
     const noticed = await w.db.one<{ id: string }>('SELECT coalesce(max(id), 0) AS id FROM notices')
     const r = await invite('other-made', [{ email, role: 'curator' }])
     assert.deepEqual(r.body.invited, [{ email, status: 'raised' }])
-    assert.deepEqual(await openGrants(email), [{ brainId: await brainId('other-made'), role: 'curator' }])
+    assert.deepEqual(await openGrants(email), [
+      { brainId: await brainId('other-made'), role: 'curator', by: factory.id },
+    ])
     assert.equal(mailsTo(), before, 'the link already mailed still works')
     const told = await w.db.query('SELECT text FROM notices WHERE id > $1', [noticed?.id])
     assert.ok(told.length > 0, 'the curators are told')
@@ -581,7 +585,9 @@ describe('a service invites people to the brains it created', { skip: skipPg }, 
     // Asked as reader again: never lowered.
     const down = await invite('other-made', [{ email, role: 'reader' }])
     assert.deepEqual(down.body.invited, [{ email, status: 'already' }])
-    assert.deepEqual(await openGrants(email), [{ brainId: await brainId('other-made'), role: 'curator' }])
+    assert.deepEqual(await openGrants(email), [
+      { brainId: await brainId('other-made'), role: 'curator', by: factory.id },
+    ])
   })
 
   it('nothing to tell when nobody new came in', async () => {
