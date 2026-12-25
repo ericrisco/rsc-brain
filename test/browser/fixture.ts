@@ -1,6 +1,6 @@
 // Each browser test gets its own scenario of the fixture API (its own sign-ins, setup and forced states),
 // named in a header the fixture reads, so tests run in parallel without sharing anything.
-import { type BrowserContext, test as base, expect, type Page } from '@playwright/test'
+import { type BrowserContext, test as base, expect, type Page, type Request } from '@playwright/test'
 
 // alone: the administrator the setup made, the only person in the installation.
 export type Preset = 'signed-out' | 'signed-in' | 'member' | 'fresh' | 'insecure' | 'alone'
@@ -194,3 +194,7 @@ export async function keepTheKey(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue to rsc-brain' }).click()
   await page.getByRole('button', { name: 'Not now' }).click()
 }
+
+// A request that is over, whoever ended it: the server, or the page, which lets go of a stream when it is told to.
+export const ended = (page: Page, which: (r: Request) => boolean): Promise<Request> =>
+  Promise.race([page.waitForEvent('requestfinished', which), page.waitForEvent('requestfailed', which)])

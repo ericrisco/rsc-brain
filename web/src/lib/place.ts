@@ -25,6 +25,25 @@ export const rememberRows = (n: number): void => {
   rows.set(here(), n)
 }
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]'
+
+// The row of a list that has the focus, before the list is drawn again. Afterwards: if that row went, the focus is on the
+// one that took its place, or else on the one before, on the same thing of it; it never falls out of the list.
+export function holdRow(): () => void {
+  const on = document.activeElement
+  const row = on?.closest('main li')
+  if (!on || !row?.parentElement) return () => {}
+  const all = [...row.parentElement.children]
+  const at = all.indexOf(row)
+  const nth = [...row.querySelectorAll(FOCUSABLE)].indexOf(on)
+  return () => {
+    if (row.isConnected || (document.activeElement && document.activeElement !== document.body)) return
+    const near = [...all.slice(at + 1), ...all.slice(0, at).reverse()].find((x) => x.isConnected)
+    const things = near?.querySelectorAll<HTMLElement>(FOCUSABLE)
+    ;(things?.[nth] ?? things?.[0])?.focus({ preventScroll: true })
+  }
+}
+
 function restore(want: number) {
   stop?.()
   const until = performance.now() + LONGEST

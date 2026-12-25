@@ -3794,6 +3794,9 @@ const ENTRY_LIFETIMES = {
 export function settingsBehind(s: Scen, slug: string, change: Partial<FxSettings>): void {
   const x = settingsOf(s, slug)
   Object.assign(x, change)
+  const name = (change as { name?: unknown }).name
+  const b = s.brains.find((y) => y.slug === slug)
+  if (b && typeof name === 'string') b.name = name
 }
 
 // A curator archives or unarchives a brain (B4: archiving is a curator's; deleting the administration's).
@@ -4536,7 +4539,10 @@ export async function startFixture(
         const brain = String(b.brain ?? 'growth')
         // An agent sends one more, which waits.
         if (behindProposal[2] === 'sent') {
-          P.send(inboxOf(s, brain), String(b.id), String(b.title), NOW())
+          P.send(inboxOf(s, brain), String(b.id), String(b.title), NOW(), {
+            ...(b.agent ? { agent: String(b.agent) } : {}),
+            ...(b.author ? { author: String(b.author) } : {}),
+          })
           emit(s, brain, 'proposal.submitted', { target: { id: String(b.id), label: String(b.title) } })
           tellQueue(s)
           return send(res, { status: 200, body: {} })
@@ -4548,6 +4554,7 @@ export async function startFixture(
           const by = { id: 'acc_eva', name: String(b.by ?? 'Eva') }
           const status = (b.status as 'approved' | 'returned' | 'withdrawn' | undefined) ?? 'approved'
           P.decideBehind(p, by, status, NOW())
+          if (typeof b.comment === 'string') p.comment = b.comment
           const br = s.brains.find((x) => x.slug === brain)
           if (br) br.stats = { ...br.stats, pendingProposals: Math.max(0, br.stats.pendingProposals - 1) }
           emit(s, brain, 'proposal.decided', { who: by, target: { id: p.id, label: status } })

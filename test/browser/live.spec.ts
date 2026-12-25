@@ -3,7 +3,7 @@
 // brains list is asked again every 30 seconds and when the tab comes back; and the top bar's counter of
 // proposals to review leads to the inbox (it came back with the Proposals screen, PR21).
 import type { Page } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { ended, expect, scenario, test } from './fixture.ts'
 
 // The tab hidden or shown, as the browser tells the page.
 async function tab(page: Page, hidden: boolean) {
@@ -142,7 +142,8 @@ test('the feed of a brain ended for a passing reason comes back by itself; ended
   const s = await scenario(context, baseURL as string, 'signed-in')
   let feeds = 0
   const isFeed = (url: string) => url.includes('/v1/brains/growth/events')
-  page.on('request', (r) => {
+  // Answered: from then on the server knows that somebody listens.
+  page.on('response', (r) => {
     if (isFeed(r.url())) feeds += 1
   })
   await page.clock.install()
@@ -152,7 +153,7 @@ test('the feed of a brain ended for a passing reason comes back by itself; ended
     ['internal', 2],
     ['role_changed', 2],
   ] as const) {
-    const over = page.waitForEvent('requestfinished', (r) => isFeed(r.url()))
+    const over = ended(page, (r) => isFeed(r.url()))
     await s.close('growth', reason, 'Over.')
     await over
     await page.clock.runFor(31_000)
