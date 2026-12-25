@@ -1212,7 +1212,7 @@ const HAND: Record<string, Op> = {
             obj({
               ...mark,
               why: s(
-                'Why it went: unmarked (somebody took it off), changed (its page did), again (it no longer held and was marked anew), link (the contradiction is no longer linked) or merged (one of its pages went into another).',
+                'Why it went: unmarked (somebody took it off), changed (its page did), again (it was marked anew: it no longer held, or a person made an agent’s theirs), link (the contradiction is no longer linked) or merged (one of its pages went into another).',
                 { enum: ['unmarked', 'changed', 'again', 'link', 'merged'] },
               ),
               endedBy: nul(s('Who took it off, or changed the page.')),

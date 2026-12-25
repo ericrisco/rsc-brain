@@ -391,9 +391,10 @@ export async function scrubBrainUse(db: Db, brainId: string): Promise<void> {
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE brain_id = $1`, [brainId])
 }
 
-// Every misleading note of the brain, and every reason of a mark of its health, that quotes what was purged is emptied, as a wiki purge does (review round 2, G5):
-// six words in a row of its text, or its whole title when long enough; never a shared word (round 3, H-2). The notes are
-// gone through once for all the texts: a proposal can take thousands of corrections with it.
+// Every misleading note of the brain, and every reason of a mark of its health, that quotes what was purged is emptied,
+// as a wiki purge does (review round 2, G5): six words in a row of its text, or its whole title when long enough; never a
+// shared word (round 3, H-2). The notes are gone through once for all the texts: a proposal can take thousands of
+// corrections with it.
 export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promise<void> {
   const quoted = quoter(texts)
   // Why a problem of the health was fine, now or before, and what an agent left for a person. They cannot be empty.

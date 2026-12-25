@@ -1,8 +1,9 @@
 // «Fine as it is» (spec rsc-brain-health-for-agents, D1–D3): a problem of the health that is not one — a law that is
 // long because it is long — is marked, with who, when and why, and leaves the problems until the mark is taken off or
-// lapses by itself (migration 0051; a stale page, when the journal says more). It holds again when the page is back to what
-// was judged. A key's mark never replaces a person's: they are kept side by side, and a person's counts first. A curator does it in the web, or a key a
-// curator let write to the wiki. A contradiction that is fine is a known debate, and lives with them (debates.ts).
+// lapses by itself (migration 0051; a stale page, when the journal says more). It holds again when the page is back to
+// what was judged. A key's mark never replaces a person's: they are kept side by side, and a person's counts first. A
+// curator does it in the web, or a key a curator let write to the wiki. A contradiction that is fine is a known debate,
+// and lives with them (debates.ts).
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'

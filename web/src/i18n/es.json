@@ -7101,8 +7101,8 @@
       "args": ["who", "when"],
       "entries": [
         {
-          "from": "It no longer held and was marked anew: ⟦a0⟧, ⟦a1⟧.",
-          "to": "Ya no valía y se marcó de nuevo: ⟦a0⟧, ⟦a1⟧."
+          "from": "It was marked anew: ⟦a0⟧, ⟦a1⟧.",
+          "to": "Se marcó de nuevo: ⟦a0⟧, ⟦a1⟧."
         }
       ]
     },

@@ -16,7 +16,7 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   asked to. Every fix is one change in the log of the wiki, with undo.
 - **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
   agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
-  quarter more, or when one of two alike titles changes. What was marked, and the last marks that went, show in Health.
+  quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and the last marks that went, show in Health.
 - **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
   take off what a person marked. A change of an agent that would take off your mark (it merges two
   pages you said are different, or goes back to a longer page) waits in «To review», and the rest of it goes in.
@@ -24,7 +24,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
 - The health of a wiki of 78 000 pages is ready in about a second.
 - **A request that is refused before it is read whole always gets its answer.** With a big file (a logo, an import) the
-  connection could be cut first, and the reason was lost.
+  connection could be cut first, and the reason was lost. The server reads up to 8 MB more to let it arrive, for up to 50
+  connections at once.
 - **When you update:** the contradictions you had marked as known debates stay as they are. The first agent that starts work
   in each brain with problems may be asked to clean it.
 - API and MCP:
@@ -33,6 +34,9 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
     `limit`, `kind` and `offset` go through a list in parts.
   - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
     `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
+  - The health says when it was looked at, `checkedAt`. It goes back with a mark of a stale page and with
+    `brain_health_done`: what the journal said after it is not marked unread (`409 health_changed`), and what came after is
+    offered, not left for a person (`newer`).
   - `undoable`, in the log, is false for a key when the undo would take off what a person marked, and the undo answers
     `403 undo_needs_person`.
   - `held` may give a new reason, `marked`: the part would take off what a person marked as fine.

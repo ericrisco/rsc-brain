@@ -3364,7 +3364,7 @@ const english = {
     endedWhy: {
       unmarked: (who: string, when: string) => `Taken off by ${who}, ${when}.`,
       changed: (who: string, when: string) => `It went when the page changed: ${who}, ${when}.`,
-      again: (who: string, when: string) => `It no longer held and was marked anew: ${who}, ${when}.`,
+      again: (who: string, when: string) => `It was marked anew: ${who}, ${when}.`,
       link: (who: string, when: string) => `It went with the link between the pages: ${who}, ${when}.`,
       merged: (who: string, when: string) => `It went when a page was merged into another: ${who}, ${when}.`,
     } as Record<string, (who: string, when: string) => string>,
