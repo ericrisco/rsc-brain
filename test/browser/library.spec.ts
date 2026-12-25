@@ -847,6 +847,92 @@ test.describe('what changes meanwhile', () => {
   })
 })
 
+test.describe('somebody is taken out of the brain while it is open', () => {
+  const none = {
+    status: 404,
+    json: { error: { code: 'brain_not_found', message: 'No.', howToProceed: 'Ask.' } },
+  }
+  const PLACES = [
+    '/b/growth',
+    WIKI,
+    `${WIKI}?sort=title&peek=audience/retention`,
+    `${WIKI}?view=list`,
+    `${WIKI}/graph`,
+    `${WIKI}/decisions`,
+    `${WIKI}/log`,
+    '/b/growth/pages/audience/retention',
+    '/b/growth/health',
+    '/b/growth/journal',
+    '/b/growth/activity',
+    '/b/growth/proposals',
+    '/b/growth/members',
+    '/b/growth/settings/agents',
+  ]
+  for (const place of PLACES)
+    test(`${place}: it says so, and nothing of it stays`, async ({ page, context, baseURL }) => {
+      const s = await scenario(context, baseURL as string, 'signed-in')
+      const refused = page.locator('main [data-state="forbidden"]')
+      const on = page.waitForRequest(/\/growth\/events/, { timeout: 2500 }).catch(() => null)
+      await page.goto(place)
+      const listens = await on
+      await page.waitForLoadState('networkidle').catch(() => {})
+      await expect(refused).toHaveCount(0)
+      await page.route(/\/v1\/brains\/growth(\/(?!events)|\?|$)/, (r) => r.fulfill(none))
+      if (listens) await s.close('growth', 'forbidden', 'You are no longer in this brain.')
+      else {
+        // A screen that listens to nothing knows it with the next thing that is asked: another entry, and back.
+        await sections(page)
+          .getByRole('link', { name: place.endsWith('/log') ? 'Decisions' : 'Log', exact: true })
+          .click()
+        await expect(refused.first()).toBeVisible()
+        await page.goBack()
+        await expect(page).toHaveURL(new RegExp(`${place}$`))
+      }
+      await expect(refused.first()).toBeVisible()
+      await expect(page.locator('main')).not.toContainText(/Retention|Intros|Viewers/i)
+      await expect(page.locator('.lib-row, .lib-peek, .lib-latest li')).toHaveCount(0)
+      // Let in again, opening it from elsewhere shows it.
+      await page.getByRole('link', { name: 'Go to your brains' }).first().click()
+      await expect(page).toHaveURL(/\/$/)
+      await page.unroute(/\/v1\/brains\/growth(\/(?!events)|\?|$)/)
+      await page.goBack()
+      await expect(refused).toHaveCount(0)
+    })
+
+  for (const how of ['a server that fails', 'no network'] as const)
+    test(`${how} keeps what is on screen`, async ({ page, context, baseURL }) => {
+      const s = await scenario(context, baseURL as string, 'signed-in')
+      const on = page.waitForRequest(/\/growth\/events/)
+      await page.goto(`${WIKI}?sort=title&peek=audience/retention`)
+      await on
+      await expect(peek(page).locator('.prose')).toBeVisible()
+      const n = await rows(page).count()
+      let asked = 0
+      await page.route(/\/v1\/brains\/growth(\/(?!events)|\?|$)/, (r) => {
+        asked += 1
+        return how === 'no network'
+          ? r.abort()
+          : r.fulfill({
+              status: 503,
+              json: { error: { code: 'busy', message: 'No.', howToProceed: 'Wait.' } },
+            })
+      })
+      await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'A page' } })
+      await expect.poll(() => asked).toBeGreaterThan(1)
+      await page.waitForTimeout(300)
+      await expect(rows(page)).toHaveCount(n)
+      await expect(peek(page).locator('.prose')).toBeVisible()
+      // When it answers again it catches up by itself.
+      await page.unroute(/\/v1\/brains\/growth(\/(?!events)|\?|$)/)
+      await fetch(`${baseURL}/__fixture/scenarios/${s.id}/wiki-edit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ brain: 'growth', address: 'audience/retention', title: 'Back again' }),
+      })
+      await expect(row(page, 'audience/retention')).toContainText('Back again', { timeout: 8000 })
+    })
+})
+
 test('what is done just after Escape is done over the list, and not lost', async ({
   page,
   context,

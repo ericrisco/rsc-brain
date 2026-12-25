@@ -19,6 +19,9 @@ The wiki has its place in the side bar, and its pages are a library.
   and on return the list is where it was. The address keeps all of it.
 - **It follows what agents write while it is open**, with your place in the list kept. In a wiki of thousands of pages what is
   counted over all of it comes at most twice a minute.
+- **When you are no longer in a brain, nothing of it stays on screen**: whichever screen of it is open says so as soon as it
+  knows. A server that fails, or no network, still leaves what you were looking at.
+- The graph, the health and the index of a wiki take turns too when one person or key asks for many at once.
 - API: `areas=top` and `areas=all` in the map of a wiki; `words`, `facets` and `sort=best` in its pages, whose rows bring the
   summary; and the log says the titles of the first pages each change touched.
 

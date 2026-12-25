@@ -262,9 +262,13 @@ export function createClient(o: {
   here: () => string
   // A request refused because the server is under maintenance (an update or a restore), with the seconds to wait.
   onMaintenance?: (retryAfter: number | undefined) => void
+  // The person may no longer be in this brain (or it is gone): the server says the same of both.
+  onBrainGone?: (slug: string, why: ApiError) => void
 }): Client {
-  const refused = (err: ApiError) => {
+  const refused = (err: ApiError, op: OpName, c: CallOptions) => {
     if (err.code === 'under_maintenance') o.onMaintenance?.(err.retryAfter)
+    const own = op === 'brain' && (err.status === 403 || err.status === 404)
+    if (c.path?.slug && (own || err.code === 'brain_not_found')) o.onBrainGone?.(c.path.slug, err)
     return err
   }
   const offline = () =>
@@ -307,7 +311,7 @@ export function createClient(o: {
       }
       const text = await res.text()
       if (res.status >= 200 && res.status < 300) return answerOf(text) as T
-      const err = refused(errorOf(res.status, text))
+      const err = refused(errorOf(res.status, text), op, c)
       if (res.status === 401 && !c.quiet) o.onSignedOut(signInPath(o.here()))
       throw err
     },
@@ -321,7 +325,7 @@ export function createClient(o: {
         throw offline()
       }
       if (res.status < 200 || res.status >= 300) {
-        const err = refused(errorOf(res.status, await res.text()))
+        const err = refused(errorOf(res.status, await res.text()), op, c)
         if (res.status === 401 && !c.quiet) o.onSignedOut(signInPath(o.here()))
         throw err
       }
@@ -396,7 +400,7 @@ export function createClient(o: {
           }
         }
       }
-      const err = refused(errorOf(res.status, text))
+      const err = refused(errorOf(res.status, text), op, c)
       if (res.status === 401 && !('public' in def) && !c.quiet) o.onSignedOut(signInPath(o.here()))
       throw err
     },

@@ -11,6 +11,8 @@ export type Resource<T> = {
   loading: Signal<boolean>
   stale: Signal<boolean>
   reload(): Promise<void>
+  // Forgets what it holds and what is on its way, for a reason: it may not be seen any more.
+  drop(why: ApiError): void
   // Settles when the load in flight (if any) is done.
   settled(): Promise<void>
 }
@@ -81,6 +83,12 @@ export function resource<T>(key: string, loader: () => Promise<T>): Resource<T> 
       )
       return inFlight
     },
+    drop(why) {
+      came = asked
+      r.data.value = undefined
+      r.error.value = why
+      r.loading.value = false
+    },
     settled: () => inFlight,
   }
   cache.set(key, r as Resource<unknown>)
@@ -120,6 +128,11 @@ const BY_EVENT: Array<[RegExp, (brain: string) => string[]]> = [
 
 export function invalidateByEvent(kind: string, brain: string): void {
   for (const [re, prefixes] of BY_EVENT) if (re.test(kind)) for (const p of prefixes(brain)) invalidate(p)
+}
+
+// What there is under `prefix` may no longer be seen: nothing of it stays, and every screen that shows it says why.
+export function lose(prefix: string, why: ApiError): void {
+  for (const [k, r] of cache) if (k.startsWith(prefix)) r.drop(why)
 }
 
 export function forget(prefix: string): void {

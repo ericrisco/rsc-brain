@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import { api, goTo } from './api/index.ts'
+import { invalidate } from './api/resource.ts'
 import { signInPath } from './lib/nav.ts'
 import { useScreenTitle } from './lib/screen.ts'
 import { Activity } from './screens/Activity.tsx'
@@ -215,6 +216,12 @@ function SignedIn() {
       arrived.current = false
       return
     }
+    // A brain that was refused may be open to the person now: then all of it is asked for again.
+    const of = slug ? brainResource(slug) : undefined
+    if (of?.error.value && !of.loading.value)
+      void of.reload().then(() => {
+        if (!of.error.value) invalidate(`brain:${slug}:`)
+      })
     api.call<Me>('me').then(
       (m) => {
         who.data.value = m
