@@ -46,7 +46,7 @@ function NoPage({ slug, address }: { slug: string; address: string }) {
   )
 }
 
-function Notice({ slug, reading }: { slug: string; reading: Reading }) {
+export function Notice({ slug, reading }: { slug: string; reading: Reading }) {
   const w = T.wiki
   const { page } = reading
   if (page.status === 'superseded') {
@@ -403,7 +403,7 @@ function Head({ slug, reading, view }: { slug: string; reading: Reading; view: s
   return (
     <>
       <nav class="crumbs" aria-label={T.wiki.crumbs}>
-        <a href={mapHref(slug)}>{T.wiki.map}</a>
+        <a href={mapHref(slug)}>{T.shell.pages}</a>
         <span aria-hidden="true"> / </span>
         <span class="mono">{area}</span>
       </nav>

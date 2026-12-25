@@ -1884,43 +1884,6 @@ select:disabled {
   margin: 32px 0 0;
 }
 
-/* The map reads like a newspaper: its types and areas flow into as many columns as the width holds. */
-/* One band per type across the whole width; inside it, its areas flow in as many columns as fit. */
-.map {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.map-type {
-  margin-bottom: var(--gap);
-}
-
-.type-title {
-  margin-bottom: 12px;
-  font: 600 var(--fs-section) / var(--lh-section) var(--font-sans);
-}
-
-/* An area is read as one column of pages, never cut between two columns. */
-.map-groups {
-  column-width: 340px;
-  column-gap: var(--gap);
-}
-
-.map-group {
-  break-inside: avoid;
-  margin-bottom: var(--gap);
-}
-
-.map-group .area {
-  margin: 0 0 6px;
-  font: 400 var(--fs-small) / var(--lh-small) var(--font-mono);
-  color: var(--muted);
-}
-
-.map-group > .button {
-  margin-top: 8px;
-}
-
 .crumbs {
   margin-bottom: 8px;
   color: var(--muted);
@@ -5170,12 +5133,6 @@ input[type="file"]:focus-visible {
     justify-content: flex-end;
     max-width: 640px;
   }
-
-  .map-type {
-    padding: 16px 20px 4px;
-    background: var(--surface);
-    border-radius: var(--r-card);
-  }
 }
 
 /* A section of a screen that holds its own block: a card (the third level), white with a hairline edge and 8px
@@ -5224,10 +5181,6 @@ input[type="file"]:focus-visible {
   background: transparent;
   border: 0;
   border-radius: 0;
-}
-
-.map-type.card {
-  margin-bottom: var(--gap);
 }
 
 .page-main.card > .sec-head + * {
@@ -5301,21 +5254,6 @@ input[type="file"]:focus-visible {
 
 .graph-left {
   top: 60px;
-}
-
-/* The map's bands: a type's panel never reaches into the one beside it (its corners sit on its border,
-   not outside it), and a page's address goes under its title, the monospaced address being too wide to sit
-   beside it. */
-@media (min-width: 1100px) {
-  .map .map-pages > li:not(.with-actions):has(> .meta:last-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .map .map-pages > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
-    grid-column: 1;
-    grid-row: auto;
-    text-align: left;
-  }
 }
 
 /* ── The graph's communities and its tooltip (v0.5.0) ─────────────────────

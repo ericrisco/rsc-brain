@@ -183,6 +183,87 @@ const PAGE_TYPES = ['topic', 'entity', 'decision', 'guide', 'agent', 'source', '
 const PAGE_STATUSES = ['current', 'stale', 'superseded', 'retired']
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
 
+// As the server looks for words: with no accent and no case (domain/wiki/pages.ts, FOLDED).
+const folded = (x: string) => x.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
+// A wiki by its areas, the largest first, as the server answers it (wikiAreas with «show»).
+export function topAreasOf(d: GraphData, intro: string, all: boolean) {
+  const midnight = new Date()
+  midnight.setUTCHours(0, 0, 0, 0)
+  const by = new Map<string, DataPage[]>()
+  for (const p of d.pages) {
+    const a = p.address.split('/')[0] as string
+    const some = by.get(a)
+    if (some) some.push(p)
+    else by.set(a, [p])
+  }
+  const types = (pages: DataPage[]) => {
+    const n: Record<string, number> = {}
+    for (const p of pages) n[p.type] = (n[p.type] ?? 0) + 1
+    return n
+  }
+  const last = (pages: DataPage[]) =>
+    pages
+      .map((p) => p.updatedAt)
+      .sort()
+      .at(-1) ?? null
+  const single = ([area, pages]: [string, DataPage[]]) => pages.length === 1 && pages[0]?.address === area
+  const loose = [...by].filter(single).flatMap(([, pages]) => pages)
+  const areas = [...by]
+    .filter((x) => !single(x))
+    .map(([area, pages]) => ({
+      area,
+      title: pages.find((p) => p.address === area)?.title ?? null,
+      count: pages.length,
+      types: Object.keys(types(pages)).sort(),
+      byType: types(pages),
+      unreviewed: 0,
+      updatedAt: last(pages),
+    }))
+    .sort((a, b) => b.count - a.count || (a.area < b.area ? -1 : 1))
+  const left = all ? [] : areas.slice(200)
+  return {
+    intro,
+    count: d.pages.length,
+    changedToday: d.pages.filter((p) => p.updatedAt >= midnight.toISOString()).length,
+    byType: types(d.pages),
+    areas: all ? areas : areas.slice(0, 200),
+    areasLeft: { areas: left.length, pages: left.reduce((n, a) => n + a.count, 0) },
+    loose: { count: loose.length, byType: types(loose), updatedAt: last(loose) },
+  }
+}
+
+function facetsOf(d: GraphData, base: DataPage[], here: (p: DataPage) => boolean, q: Q) {
+  const typed = (p: DataPage) => !q.get('type') || p.type === q.get('type')
+  const stated = (p: DataPage) =>
+    !q.get('status') || (q.get('status') as string).split(',').includes(p.status)
+  const tagged = (p: DataPage) => !q.get('tag') || p.tags.includes(q.get('tag') as string)
+  const count = (keys: string[]) => {
+    const n = new Map<string, number>()
+    for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1)
+    return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  }
+  const areas = count(
+    base.filter((p) => tagged(p) && typed(p) && stated(p)).map((p) => p.address.split('/')[0] as string),
+  )
+  const open = q.get('prefix')?.split('/')[0]
+  const shown = areas.filter(([a], i) => i < 100 || a === open)
+  const titles = new Map(d.pages.filter((p) => !p.address.includes('/')).map((p) => [p.address, p.title]))
+  return {
+    areas: shown.map(([area, n]) => ({ area, title: titles.get(area) ?? null, count: n })),
+    areasLeft: areas.length - shown.length,
+    types: Object.fromEntries(
+      count(base.filter((p) => tagged(p) && here(p) && stated(p)).map((p) => p.type)),
+    ),
+    statuses: Object.fromEntries(
+      count(base.filter((p) => tagged(p) && here(p) && typed(p)).map((p) => p.status)),
+    ),
+    tags: count(base.filter((p) => here(p) && typed(p) && stated(p)).flatMap((p) => p.tags))
+      .slice(0, 40)
+      .map(([tag, n]) => ({ tag, count: n })),
+  }
+}
+
 // G9: by pages, filtered and sorted as the server does (an address order goes by the last address; any
 // other order by how many came before).
 export function listPagesOf(d: GraphData, q: Q): Answer {
@@ -190,14 +271,15 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const status = q.get('status')
   const linkKind = q.get('linkKind')
   const sort = q.get('sort') ?? 'address'
-  const column = sort.replace(/^-/, '') as (typeof SORTS)[number]
+  const best = sort === 'best'
+  const column = (best ? 'title' : sort.replace(/^-/, '')) as (typeof SORTS)[number]
   if (type && !PAGE_TYPES.includes(type))
     return invalid(`"type" is one of: ${PAGE_TYPES.join(', ')}.`, 'Fix "type".')
   const bad = badFilters(q)
   if (bad) return bad
   if (!SORTS.includes(column))
     return invalid(
-      `"sort" is one of: ${SORTS.join(', ')}, with "-" before it for the other way.`,
+      `"sort" is one of: ${SORTS.join(', ')}, with "-" before it for the other way, or best.`,
       'Fix "sort".',
     )
   const limit = Number(q.get('limit') ?? 50)
@@ -212,7 +294,14 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
         kinded.add(l.from)
         kinded.add(l.to)
       }
-  const words = (q.get('q') ?? '').trim().toLowerCase()
+  const words = folded((q.get('q') ?? '').trim())
+  // With «words», each of them, in the summary too.
+  const each = q.get('words') === '1'
+  const wanted = each ? words.split(/\s+/).filter(Boolean) : words ? [words] : []
+  const found = (p: DataPage) =>
+    wanted.every(
+      (x) => p.address.includes(x) || folded(each ? `${p.title} ${p.summary}` : p.title).includes(x),
+    )
   const prefix = q.get('prefix')
   const tag = q.get('tag')
   const loose = q.get('loose')
@@ -231,20 +320,21 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   )
   const depth = prefix ? prefix.split('/').length : 0
   const isLoose = (a: string) => a === prefix || (a.split('/').length === depth + 1 && !parents.has(a))
-  const rows = d.pages
+  const base = d.pages.filter((p) => found(p) && (!linkKind || kinded.has(p.address)))
+  const here = (p: DataPage) =>
+    (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) && (!loose || isLoose(p.address))
+  const rows = base
     .filter(
       (p) =>
-        (!words || p.address.includes(words) || p.title.toLowerCase().includes(words)) &&
         (!type || p.type === type) &&
         (!status || status.split(',').includes(p.status)) &&
         (!tag || p.tags.includes(tag)) &&
-        (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) &&
-        (!loose || isLoose(p.address)) &&
-        (!linkKind || kinded.has(p.address)),
+        here(p),
     )
     .map((p) => ({
       address: p.address,
       title: p.title,
+      summary: p.summary,
       type: p.type,
       status: p.status,
       tags: p.tags,
@@ -257,9 +347,18 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
     }))
   const desc = sort.startsWith('-')
   const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0)
+  const match = (title: string) => {
+    const t = folded(title)
+    if (t === words) return 0
+    if (t.startsWith(words)) return /[a-z0-9]/.test(t.charAt(words.length)) ? 2 : 1
+    return ` ${t}`.includes(` ${words}`) ? 3 : t.includes(words) ? 4 : 5
+  }
+  const value = (x: (typeof rows)[number]) => (column === 'title' ? folded(x.title) : x[column])
   rows.sort(
     (a, b) =>
-      (desc ? -1 : 1) * cmp(a[column], b[column]) || (column === 'address' ? 0 : cmp(a.address, b.address)),
+      (best && words ? match(a.title) - match(b.title) || a.title.length - b.title.length : 0) ||
+      (desc ? -1 : 1) * cmp(value(a), value(b)) ||
+      (column === 'address' ? 0 : cmp(a.address, b.address)),
   )
   const raw = q.get('cursor') ? Buffer.from(q.get('cursor') as string, 'base64url').toString() : null
   const byAddress = column === 'address' && !desc
@@ -278,6 +377,7 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
       items,
       next: !more ? null : byAddress ? b64(items.at(-1)?.address ?? '') : b64(`#${from + limit}`),
       total: rows.length,
+      ...(q.get('facets') === '1' ? { facets: facetsOf(d, base, here, q) } : {}),
     },
   }
 }

@@ -22,7 +22,7 @@ import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 import { ErrorState } from '../ui/states.tsx'
-import { searchOpen } from './keys.ts'
+import { searchFor, searchOpen } from './keys.ts'
 
 type Hit = {
   kind: string
@@ -115,6 +115,12 @@ export function SearchDialog({ brain }: { brain: { slug: string; name: string } 
         clear()
       }
       setPending(false)
+      const words = searchFor.value
+      searchFor.value = ''
+      if (words) {
+        setQ(words)
+        void ask({ q: words, scope: place, brain: here, ...filters })
+      }
       return () => {
         clearTimeout(timer.current)
         seq.current += 1

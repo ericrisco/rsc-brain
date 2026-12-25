@@ -51,7 +51,7 @@ import { Icon } from '../../ui/icons.tsx'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { AmountControl, CanvasSkeleton, CommunitiesPanel, hiddenKey, KINDS } from './CanvasChrome.tsx'
-import { useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
+import { useBrain, useFilters, WikiHead } from './common.tsx'
 import { graphResource, pagesResource } from './data.ts'
 import { GraphList } from './GraphList.tsx'
 import { groupName, Inspector, type Target } from './Inspector.tsx'
@@ -691,7 +691,6 @@ function GraphScreen({ slug }: { slug: string }) {
   const head = list ? (
     <>
       <WikiHead title={g.title} lead={g.lead} />
-      <WikiNav slug={slug} at="graph" />
       <div class="graph-bar">
         <div class="graph-center in-page">
           {viewsToggle}
@@ -710,8 +709,7 @@ function GraphScreen({ slug }: { slug: string }) {
       {/* The strip along the top of the canvas: its name and what it is about, and how much it holds;
           Graph | List, the filters and the inspector's switch sit in it. */}
       <div class="graph-strip sec-head">
-        <h1 class="title sec-title sr-only">{g.title}</h1>
-        <WikiNav slug={slug} at="graph" />
+        <h1 class="title sec-title">{g.title}</h1>
         {vis && model ? <span class="sec-meta">{g.stripMeta(vis.pages, linksDrawn)}</span> : null}
       </div>
       <div class="graph-left">

@@ -43,8 +43,8 @@ import { Words } from './screens/Words.tsx'
 import { logHref } from './screens/wiki/common.tsx'
 import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
+import { WikiLibrary } from './screens/wiki/Library.tsx'
 import { WikiLog } from './screens/wiki/Log.tsx'
-import { WikiMap } from './screens/wiki/Map.tsx'
 import { WikiNewPage } from './screens/wiki/NewPage.tsx'
 import { screenKey, WikiPage } from './screens/wiki/Page.tsx'
 import { branding, installationName, isSignedOut, keyPending, type Me, me } from './session.ts'
@@ -83,7 +83,7 @@ function BrainPage({ slug }: { slug?: string }) {
 // Each screen of a brain is drawn again from scratch when its brain or page changes (its state belongs
 // to the one it shows).
 function MapPage({ slug }: { slug?: string }) {
-  return <WikiMap key={slug} slug={slug ?? ''} />
+  return <WikiLibrary key={slug} slug={slug ?? ''} />
 }
 function NewWikiPage({ slug }: { slug?: string }) {
   return <WikiNewPage key={slug} slug={slug ?? ''} />

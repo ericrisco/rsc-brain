@@ -2535,6 +2535,20 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) =>
       inWiki(c, (w) => {
         const st = c.s.states.get('map')
+        const by = c.query.get('areas')
+        if (by === 'top' || by === 'all') {
+          const d =
+            st === 'empty'
+              ? { pages: [], links: [] }
+              : c.s.seeded
+                ? wikiData(c, w)
+                : W.graphDataOf(w, st === 'much-data' ? BIG.pages : [])
+          const intro =
+            st === 'empty'
+              ? ''
+              : 'The audience, the product and how we decide. Start with the overview pages.'
+          return { status: 200, body: G.topAreasOf(d, intro, by === 'all') }
+        }
         if (st === 'empty') return { status: 200, body: { intro: '', groups: [], count: 0 } }
         if (st === 'much-data' && c.query.get('areas') === '1')
           return { status: 200, body: W.areasOf(w, BIG.pages) }

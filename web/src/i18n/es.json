@@ -818,14 +818,11 @@
     "Remove the logo?": "¿Quitar el logotipo?",
     "The header shows the RSC mark again, and emails show the name only.": "La cabecera vuelve a mostrar la marca RSC y los correos, solo el nombre.",
     "Logo removed. The header shows the RSC mark; emails show the name only.": "Logotipo quitado. La cabecera muestra la marca RSC; los correos, solo el nombre.",
-    "Pages grouped by type and by the first part of their address.": "Páginas agrupadas por tipo y por la primera parte de su dirección.",
     "Filter the wiki": "Filtrar la wiki",
     "Filter by words": "Filtrar por palabras",
-    "In the title, the address or the summary.": "En el título, la dirección o el resumen.",
     "Type": "Tipo",
     "All types": "Todos los tipos",
     "Tag": "Etiqueta",
-    "All tags": "Todas las etiquetas",
     "All statuses": "Todos los estados",
     "Show fewer": "Mostrar menos",
     "This wiki has no pages yet": "Esta wiki todavía no tiene páginas",
@@ -2139,10 +2136,7 @@
     "Details for tools, from the original file": "Datos para herramientas, del archivo original",
     "\"To review\" in the side bar": "«Por revisar» en la barra lateral",
     "Areas": "Áreas",
-    "the one written last comes first": "primero, la que se ha escrito más tarde",
-    "All areas": "Todas las áreas",
     "Pages found": "Páginas encontradas",
-    "In the title or the address of every page of the wiki.": "En el título o la dirección de todas las páginas de la wiki.",
     "See them all in the list": "Verlos todos en la lista",
     "Run": "Ejecución",
     "not in the wiki yet": "todavía no están en la wiki",
@@ -2352,7 +2346,45 @@
     "Look for a page, in the pages of the wiki": "Buscar una página, en las páginas de la wiki",
     "The search box above the pages": "El buscador que hay sobre las páginas",
     "Go to the graph of this brain’s wiki": "Ir al grafo de la wiki de este cerebro",
-    "\"Graph\" in the side bar": "«Grafo» en la barra lateral"
+    "\"Graph\" in the side bar": "«Grafo» en la barra lateral",
+    "None has changed today.": "Hoy no ha cambiado ninguna.",
+    "Read it all": "Leer todo",
+    "By area": "Por áreas",
+    "Map": "Mapa",
+    "Types of page": "Tipos de página",
+    "Pages with no area": "Páginas sin área",
+    "All the pages": "Todas las páginas",
+    "Last change": "Último cambio",
+    "See the log": "Ver el registro",
+    "Nothing has changed yet.": "Todavía no ha cambiado nada.",
+    "changed": "cambió",
+    "approved a change to": "aprobó un cambio en",
+    "brought back a version of": "recuperó una versión de",
+    "undid a change to": "deshizo un cambio en",
+    "purged text of": "borró texto de",
+    "changed the protection of": "cambió la protección de",
+    "pages that are no longer here": "páginas que ya no están",
+    "Most linked": "Las más enlazadas",
+    "Front page of the wiki": "Portada de la wiki",
+    "Order": "Orden",
+    "Best match": "Mejor resultado",
+    "Last changed": "Último cambio",
+    "Choose an area": "Elegir un área",
+    "Find them by their name in the box above.": "Búscalas por su nombre en el buscador de arriba.",
+    "to look at a page": "para ojear una página",
+    "to open it": "para abrirla",
+    "Enter": "Intro",
+    "Preview of the page": "Vista previa de la página",
+    "Go on reading in the page": "Seguir leyendo en la página",
+    "This page has no text yet.": "Esta página todavía no tiene texto.",
+    "This page is no longer here": "Esta página ya no está",
+    "It was removed since the list was read, or the address is of a page that never was.": "Se quitó después de leer la lista, o la dirección es de una página que no existió.",
+    "No page has all of these filters.": "Ninguna página cumple todos estos filtros.",
+    "Look inside the text of the pages": "Buscar dentro del texto de las páginas",
+    "Find a page by its title, its address or its summary": "Busca una página por su título, su dirección o su resumen",
+    "Each square is a page, in the colour of its type.": "Cada cuadro es una página, con el color de su tipo.",
+    "The bigger, the more pages. The squares show their types.": "Cuanto más grande, más páginas. Los cuadros enseñan de qué tipo son.",
+    "Overview page": "Visión general"
   },
   "functions": {
     "shell.yourRole": {
@@ -8874,24 +8906,6 @@
         }
       ]
     },
-    "wiki.showAllAreas": {
-      "args": ["n"],
-      "entries": [
-        {
-          "from": "Show all ⟦a0⟧ areas",
-          "to": "Ver todas las áreas (⟦a0⟧)"
-        }
-      ]
-    },
-    "wiki.filterInArea": {
-      "args": ["area"],
-      "entries": [
-        {
-          "from": "In the title or the address of the pages of ⟦a0⟧.",
-          "to": "En el título o la dirección de las páginas de ⟦a0⟧."
-        }
-      ]
-    },
     "graph.largestListed": {
       "args": ["shown", "all"],
       "entries": [
@@ -9293,6 +9307,146 @@
         {
           "from": "and ⟦a0⟧ more brains",
           "to": "y ⟦a0⟧ cerebros más"
+        }
+      ]
+    },
+    "library.pagesIn": {
+      "args": ["n", "areas"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ pages in ⟦a1⟧ areas.",
+          "to": "⟦a0⟧ páginas en ⟦a1⟧ áreas."
+        },
+        {
+          "from": "1 page.",
+          "to": "1 página."
+        },
+        {
+          "from": "⟦a0⟧ pages.",
+          "to": "⟦a0⟧ páginas."
+        }
+      ]
+    },
+    "library.changedToday": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 changed today.",
+          "to": "Hoy ha cambiado 1."
+        },
+        {
+          "from": "⟦a0⟧ changed today.",
+          "to": "Hoy han cambiado ⟦a0⟧."
+        }
+      ]
+    },
+    "library.largest": {
+      "args": ["n", "all"],
+      "entries": [
+        {
+          "from": "The 1 largest of ⟦a1⟧ areas.",
+          "to": "La más grande de ⟦a1⟧ áreas."
+        },
+        {
+          "from": "The ⟦a0⟧ largest of ⟦a1⟧ areas.",
+          "to": "Las ⟦a0⟧ más grandes de ⟦a1⟧ áreas."
+        }
+      ]
+    },
+    "library.seeAreas": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "See all ⟦a0⟧ areas",
+          "to": "Ver las ⟦a0⟧ áreas"
+        }
+      ]
+    },
+    "library.moreAreas": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Show 1 more area",
+          "to": "Mostrar 1 área más"
+        },
+        {
+          "from": "Show ⟦a0⟧ more areas",
+          "to": "Mostrar ⟦a0⟧ áreas más"
+        }
+      ]
+    },
+    "library.seePages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "See all ⟦a0⟧ pages",
+          "to": "Ver las ⟦a0⟧ páginas"
+        }
+      ]
+    },
+    "library.links": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 link",
+          "to": "1 enlace"
+        },
+        {
+          "from": "⟦a0⟧ links",
+          "to": "⟦a0⟧ enlaces"
+        }
+      ]
+    },
+    "library.linksIn": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page links here",
+          "to": "1 página enlaza aquí"
+        },
+        {
+          "from": "⟦a0⟧ pages link here",
+          "to": "⟦a0⟧ páginas enlazan aquí"
+        }
+      ]
+    },
+    "library.inPlace": {
+      "args": ["place"],
+      "entries": [
+        {
+          "from": "in ⟦a0⟧",
+          "to": "en ⟦a0⟧"
+        }
+      ]
+    },
+    "library.areasLeft": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 area more",
+          "to": "1 área más"
+        },
+        {
+          "from": "⟦a0⟧ areas more",
+          "to": "⟦a0⟧ áreas más"
+        }
+      ]
+    },
+    "library.noneWith": {
+      "args": ["q"],
+      "entries": [
+        {
+          "from": "No page has «⟦a0⟧» in its title, its address or its summary.",
+          "to": "Ninguna página tiene «⟦a0⟧» en su título, su dirección o su resumen."
+        }
+      ]
+    },
+    "library.changed": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "changed ⟦a0⟧",
+          "to": "cambió ⟦a0⟧"
         }
       ]
     }

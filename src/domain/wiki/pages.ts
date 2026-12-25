@@ -962,8 +962,17 @@ function matchOf(o: PageListQuery, p: (v: unknown) => string): string {
 
 type Linked = { id: string; out_n: number; in_n: number }
 
-// How many pages link to each of these and how many each links to, as the graph draws them.
-async function linksAt(db: Db, brainId: string, rows: readonly Row[]): Promise<Map<string, Linked>> {
+// How many pages link to each of these and how many each links to, as the graph draws them. `hubs`: the ones most linked to,
+// tens of thousands of links each; there the retired ones are looked for once, and not one by one.
+async function linksAt(
+  db: Db,
+  brainId: string,
+  rows: readonly Row[],
+  hubs = false,
+): Promise<Map<string, Linked>> {
+  const inForce = hubs
+    ? `WHERE l.from_page NOT IN (SELECT id FROM pages WHERE brain_id = $1 AND status = 'retired') AND`
+    : `JOIN pages f ON f.id = l.from_page AND f.status <> 'retired' WHERE`
   const found = await db.query<Linked>(
     `WITH x AS (SELECT unnest($2::text[]) AS id)
      SELECT x.id,
@@ -972,14 +981,13 @@ async function linksAt(db: Db, brainId: string, rows: readonly Row[]): Promise<M
                LEFT JOIN page_addresses a ON l.to_page IS NULL AND a.brain_id = l.brain_id AND a.address = l.to_address
                JOIN pages t ON t.id = coalesce(l.to_page, a.page_id) AND t.status <> 'retired'
               WHERE l.from_page = p.id AND l.brain_id = $1 AND t.id <> p.id) AS out_n,
-            (SELECT count(DISTINCT f.id)::int
+            (SELECT count(*)::int
                FROM (SELECT l.from_page FROM page_links l WHERE l.to_page = p.id AND l.brain_id = $1
                      UNION
                      SELECT l.from_page FROM page_addresses a
                        JOIN page_links l ON l.brain_id = a.brain_id AND l.to_address = a.address AND l.to_page IS NULL
                       WHERE a.page_id = p.id AND a.brain_id = $1) l
-               JOIN pages f ON f.id = l.from_page AND f.status <> 'retired'
-              WHERE f.id <> p.id) AS in_n
+               ${inForce} l.from_page <> p.id) AS in_n
        FROM x JOIN pages p ON p.id = x.id AND p.status <> 'retired'`,
     [brainId, rows.map((r) => r.id)],
   )
@@ -1004,7 +1012,7 @@ async function mostLinked(
   params: unknown[],
   filtered: string,
   want: number,
-  some = want * 2 + 60,
+  some = want + 6,
 ): Promise<Row[] | null> {
   const rows = await db.query(
     `WITH n AS MATERIALIZED (
@@ -1021,11 +1029,12 @@ async function mostLinked(
     params,
   )
   const left = rows.length > some ? Number(rows.pop()?.written) : -1
-  countInto(rows, await linksAt(db, String(params[0]), rows))
+  countInto(rows, await linksAt(db, String(params[0]), rows, true))
   rows.sort((x, y) => Number(y.in_n) - Number(x.in_n) || (String(x.address) < String(y.address) ? -1 : 1))
   const last = rows[want - 1]
   if (left < 0 || (last && Number(last.in_n) > left)) return rows.slice(0, want)
-  return some < MOST_COUNTED ? mostLinked(db, params, filtered, want, MOST_COUNTED) : null
+  const more = some < want + 60 ? want + 60 : MOST_COUNTED
+  return some < MOST_COUNTED ? mostLinked(db, params, filtered, want, more) : null
 }
 
 // The rows of a part of the list, how many there are in all, and the cursor after the first `n` of them. `links`: with

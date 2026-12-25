@@ -4,7 +4,7 @@ import { api } from '../../api/index.ts'
 import { invalidate, resource } from '../../api/resource.ts'
 import type { Answer } from '../../graph/model.ts'
 import type { MentionState } from '../../lib/markdown.ts'
-import type { MapGroup, Source } from '../../lib/wiki.ts'
+import type { Source } from '../../lib/wiki.ts'
 
 export type WikiPage = {
   id: string
@@ -91,6 +91,8 @@ export type LogLine = {
   summary: string
   reason?: string | null
   pages: string[]
+  // The first of them that are still there, as they are now.
+  named?: { address: string; title: string }[]
   // Written directly by a key with the permission (kind "write", v0.6): the key's name; and a cleanup.
   keyName?: string | null
   maintenance?: boolean
@@ -122,20 +124,48 @@ export type Changed = {
 
 const key = (slug: string, rest: string) => `brain:${slug}:wiki:${rest}`
 
-// Every page whatever its status (the web's map filters by status; B2's map lists current pages only).
-// A wiki of thousands of pages answers with its areas instead of every page (spec web-decidir-brain-factory, B2).
+// What a wiki holds, by its areas (the first part of each address), the largest first: the 200 largest and how much is
+// left, whatever its size (spec rsc-brain-wiki-library).
 export type MapArea = {
   area: string
   title: string | null
   count: number
   types: string[]
+  byType: Record<string, number>
   updatedAt: string
 }
-export type MapAreas = { intro: string; count: number; areas: MapArea[] }
-export type WholeMap = { intro: string; groups: MapGroup[]; count: number }
-export const mapResource = (slug: string) =>
-  resource(key(slug, 'map'), () =>
-    api.call<WholeMap | MapAreas>('wikiMap', { path: { slug }, query: { status: 'all', areas: '1' } }),
+export type TopAreas = {
+  intro: string
+  count: number
+  changedToday: number
+  byType: Record<string, number>
+  areas: MapArea[]
+  areasLeft: { areas: number; pages: number }
+  loose: { count: number; byType: Record<string, number>; updatedAt: string | null }
+}
+// Today is the person's own.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+export const topAreasResource = (slug: string) =>
+  resource(key(slug, 'areas'), () =>
+    api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'top', tz: zone } }),
+  )
+export const allAreasResource = (slug: string) =>
+  resource(key(slug, 'areas:all'), () =>
+    api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'all', tz: zone } }),
+  )
+
+const FEW = 6
+export const latestResource = (slug: string) =>
+  resource(key(slug, 'latest'), () =>
+    api.call<Listing<LogLine>>('wikiLog', { path: { slug }, query: { limit: FEW } }),
+  )
+export const linkedResource = (slug: string) =>
+  resource(key(slug, 'linked'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-in', limit: FEW } }),
+  )
+export const samplePagesResource = (slug: string) =>
+  resource(key(slug, 'sample'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 8 } }),
   )
 
 // The page with its history: one request, so one visit is one read in «Who read this».
@@ -216,6 +246,7 @@ export const peekResource = (slug: string, address: string) =>
 export type PageRow = {
   address: string
   title: string
+  summary: string
   type: string
   status: string
   tags: string[]
@@ -224,10 +255,19 @@ export type PageRow = {
   updatedAt: string
 }
 
+// How the pages that match spread: what else there is to choose.
+export type PageFacets = {
+  areas: { area: string; title: string | null; count: number }[]
+  areasLeft: number
+  types: Record<string, number>
+  statuses: Record<string, number>
+  tags: { tag: string; count: number }[]
+}
+
 // The full list beside the graph (G9), by pages, filtered and sorted.
 export const pagesResource = (slug: string, query: Record<string, string>) => {
   const q = Object.fromEntries(Object.entries(query).filter(([, v]) => v))
   return resource(key(slug, `pages:${JSON.stringify(q)}`), () =>
-    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: q }),
+    api.call<Listing<PageRow> & { facets?: PageFacets }>('wikiPages', { path: { slug }, query: q }),
   )
 }

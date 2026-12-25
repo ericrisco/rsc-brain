@@ -14,7 +14,6 @@ import {
   completionAt,
   conflictBody,
   draftKeyOf,
-  filterMap,
   groupReaders,
   merge3,
   mergeList,
@@ -164,30 +163,6 @@ describe('completing [[ inside a link already there', () => {
     const out = completeAt(text, at.start, caret, 'audience/intros')
     assert.equal(out.text, 'See [[audience/intros]] now.')
     assert.equal(out.caret, 'See [[audience/intros]]'.length)
-  })
-})
-
-describe('the map by status', () => {
-  const groups = [
-    {
-      type: 'topic',
-      area: 'a',
-      pages: [
-        { address: 'a/one', title: 'One', summary: '', tags: [], status: 'current' },
-        { address: 'a/two', title: 'Two', summary: '', tags: [], status: 'stale' },
-      ],
-    },
-  ]
-  it('keeps every status unless one is asked for', () => {
-    assert.equal(filterMap(groups, {})[0]?.pages.length, 2)
-    assert.deepEqual(
-      filterMap(groups, { status: 'stale' })[0]?.pages.map((p) => p.address),
-      ['a/two'],
-    )
-    assert.deepEqual(
-      filterMap(groups, { q: 'two' })[0]?.pages.map((p) => p.address),
-      ['a/two'],
-    )
   })
 })
 
