@@ -3332,7 +3332,7 @@ const english = {
       long: 'If a page grows a quarter more, it comes back.',
       orphans: 'If a page grows a quarter more, it comes back.',
       similarTitles: 'If one of the two titles changes, they come back.',
-      stale: 'If the journal says something more about a page, it comes back.',
+      stale: 'If a person writes something more about a page in the journal, it comes back.',
     } as Record<string, string>,
     why: 'Why it is fine',
     whyHint: 'People and agents see it.',

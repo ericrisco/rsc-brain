@@ -688,8 +688,10 @@ for the keys that may mark what is fine and once for the others, so something ne
 - Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
   in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
-  `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark falls by itself when a long
-  page grows a quarter more, or when one of two alike titles changes. A key gets `403 waits_for_person` for a
+  `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
+  or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what
+  was marked. That of a stale page ends when the journal says more: a person's, only when a person writes it. A key's mark
+  never replaces a person's; it is kept beside it. A key gets `403 waits_for_person` for a
   page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
   does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
   protected later. A change of an agent that would take off what a person marked waits for a person. The last marks

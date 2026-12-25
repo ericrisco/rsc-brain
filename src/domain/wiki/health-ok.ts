@@ -1,6 +1,7 @@
 // «Fine as it is» (spec rsc-brain-health-for-agents, D1–D3): a problem of the health that is not one — a law that is
 // long because it is long — is marked, with who, when and why, and leaves the problems until the mark is taken off or
-// falls by itself (migration 0051; a stale page, when the journal says more). A curator does it in the web, or a key a
+// lapses by itself (migration 0051; a stale page, when the journal says more). It holds again when the page is back to what
+// was judged. A key's mark never replaces a person's: they are kept side by side, and a person's counts first. A curator does it in the web, or a key a
 // curator let write to the wiki. A contradiction that is fine is a known debate, and lives with them (debates.ts).
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
@@ -183,7 +184,7 @@ async function forAnAgent(c: Ctx, brainId: string, cases: Case[]): Promise<void>
     )
 }
 
-const PAIRED = "ARRAY['conflicts', 'similarTitles']"
+const PAIRED = new Set<HealthKind>(['conflicts', 'similarTitles'])
 
 // The marks of both tables, the same way: `p` the page, `o` the rest.
 const MARKS = {
@@ -195,18 +196,20 @@ const MARKS = {
 // $1 the brain, $2 the kind, $3 the pages, $4 the rest.
 const marksOf = (kind: HealthKind) =>
   `${kind === 'conflicts' ? MARKS.conflicts : MARKS.others} m JOIN unnest($3::text[], $4::text[]) x(p, o)
-      ON (m.p = x.p AND m.o IS NOT DISTINCT FROM x.o) OR ($2 = ANY(${PAIRED}) AND m.p = x.o AND m.o = x.p)
+      ON (m.p = x.p AND m.o IS NOT DISTINCT FROM x.o) OR ($2 IN ('conflicts', 'similarTitles') AND m.p = x.o AND m.o = x.p)
    WHERE m.brain_id = $1 AND m.kind = $2`
 
-// A key takes off what a key marked. What a person decided, a person takes back.
+// A key takes off what a key marked. What a person decided, a person takes back: while it holds, the key is told.
 async function notAPersons(c: Ctx, brainId: string, kind: HealthKind, cases: Case[]): Promise<void> {
-  const theirs = await c.db.query(
-    `SELECT DISTINCT p.address FROM ${marksOf(kind).replace('WHERE', 'JOIN pages p ON p.id = m.p WHERE')} AND m.key_name IS NULL`,
-    [brainId, kind, cases.map((x) => x.id), cases.map((x) => x.other)],
+  const pages = [...new Set(cases.flatMap((x) => (PAIRED.has(kind) ? [x.id, x.other ?? ''] : [x.id])))]
+  const key = (x: Case) => (PAIRED.has(kind) ? [x.id, x.other].sort() : [x.id, x.other ?? '']).join(' ')
+  const wanted = new Set(cases.map(key))
+  const theirs = (await casesOf(c, brainId, kind, { marked: true, pages })).filter(
+    (x) => x.person && wanted.has(key(x)),
   )
   if (theirs.length)
     throw waitsForPerson(
-      `A person marked ${theirs.map((r) => `"${r.address}"`).join(', ')} as fine, so a person takes the mark off. Nothing was changed.`,
+      `A person marked ${[...new Set(theirs.map((x) => `"${x.address}"`))].join(', ')} as fine, so a person takes the mark off. Nothing was changed.`,
       'Leave it, and tell the person why you think it is a problem: a curator takes the mark off in Health, in the web.',
     )
 }
@@ -221,7 +224,8 @@ async function mark(
   key: string | null,
 ): Promise<number> {
   const by = [reason, c.who.accountId, c.clock(), key]
-  // One that no longer held (the journal said more, or an agent's on a page that is a person's now) is made anew.
+  // One that no longer held (the journal said more, or an agent's on a page that is a person's now) is made anew. A key
+  // leaves a person's where it is.
   await unmark(c, brainId, kind, pages, others, 'again', key)
   // The pair is kept smaller id first, as the database orders them (its collation, not the program's).
   const rows =
@@ -233,20 +237,21 @@ async function mark(
           [brainId, pages, others, ...by],
         )
       : await c.db.query(
-          `INSERT INTO wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id, chars, reason, marked_by,
+          `INSERT INTO wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by,
                                        marked_at, key_name)
            SELECT $1, $8, CASE WHEN $8 = 'similarTitles' THEN least(x.p, x.o) ELSE x.p END,
                   CASE WHEN $8 = 'similarTitles' THEN greatest(x.p, x.o) END,
                   CASE WHEN $8 = 'broken' THEN x.o END, CASE WHEN $8 = 'unavailableSources' THEN x.o END,
-                  length(p.body), $4, $5, $6, $7
-             FROM unnest($2::text[], $3::text[]) x(p, o) JOIN pages p ON p.id = x.p
+                  length(p.body), CASE WHEN $8 = 'similarTitles' THEN brain_title_pair(p.title, q.title) ELSE '' END,
+                  $4, $5, $6, $7
+             FROM unnest($2::text[], $3::text[]) x(p, o) JOIN pages p ON p.id = x.p LEFT JOIN pages q ON q.id = x.o
            ON CONFLICT DO NOTHING RETURNING 1`,
           [brainId, pages, others, ...by, kind],
         )
   return rows.length
 }
 
-// Takes marks off, and keeps what they were and who did it (wiki_health_ended).
+// Takes marks off, and keeps what they were and who did it (wiki_health_ended). A key takes only those of keys.
 export async function unmark(
   c: Ctx,
   brainId: string,
@@ -266,12 +271,23 @@ export async function unmark(
           'wiki_health_ok',
           'kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name',
         ]
+  // One that had lapsed when the page changed is written down already.
   const rows = await c.db.query(
-    `WITH gone AS (DELETE FROM ${table} WHERE ctid IN (SELECT m.ctid FROM ${marksOf(kind)}) RETURNING *)
-     INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by,
-                                    marked_at, key_name, why, ended_by, ended_key, ended_at)
-     SELECT brain_id, ${was}, $5, $6, $7, $8 FROM gone RETURNING 1`,
+    `WITH gone AS (DELETE FROM ${table} WHERE ctid IN (SELECT m.ctid FROM ${marksOf(kind)})
+                      AND ($7::text IS NULL OR key_name IS NOT NULL) RETURNING *),
+          said(brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name) AS (
+            SELECT brain_id, ${was} FROM gone),
+          kept AS (
+            INSERT INTO wiki_health_ended (brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by,
+                                           marked_at, key_name, why, ended_by, ended_key, ended_at)
+            SELECT s.*, $5, $6, $7, $8 FROM said s
+             WHERE NOT EXISTS (SELECT 1 FROM wiki_health_ended e
+                                WHERE e.brain_id = s.brain_id AND e.kind = s.kind AND e.page_id = s.page_id AND e.why = 'changed'
+                                  AND e.other_page IS NOT DISTINCT FROM s.other_page AND e.marked_by = s.marked_by
+                                  AND e.marked_at = s.marked_at AND e.key_name IS NOT DISTINCT FROM s.key_name))
+     SELECT DISTINCT page_id, other_page, to_address, entry_id FROM said`,
     [brainId, kind, pages, others, why, c.who.accountId, key, c.clock()],
   )
+  // How many problems, not marks: a person's and a key's may be side by side.
   return rows.length
 }

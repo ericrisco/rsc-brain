@@ -170,9 +170,10 @@ export const FILES: Record<string, Spec> = {
   },
   wiki_health_ok: {
     table: 'wiki_health_ok',
-    columns: 'kind page_id other_page to_address entry_id chars reason marked_by marked_at key_name'.split(
-      ' ',
-    ),
+    columns:
+      'kind page_id other_page to_address entry_id chars titles reason marked_by marked_at key_name'.split(
+        ' ',
+      ),
     people: people('marked_by'),
     refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
   },

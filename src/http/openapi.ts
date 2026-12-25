@@ -1255,7 +1255,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/health/ok': {
     summary:
-      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or falls: the page grows a quarter more, one of two titles changes, or the journal says more about a stale page. "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a page a person protected or corrected, one a change waits on, and taking off what a person marked. Every mark that goes is kept with who marked it, who took it off and why.',
+      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or lapses: while the page has grown a quarter more, while one of two titles is another, or when the journal says more about a stale page (for the mark of a person, when a person writes it). "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a page a person protected or corrected, one a change waits on, and taking off what a person marked. Every mark that goes is kept with who marked it, who took it off and why.',
     body: obj(
       {
         kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),

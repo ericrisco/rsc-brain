@@ -14,6 +14,8 @@ CREATE TABLE wiki_health_ok (
   entry_id   text REFERENCES entries(id) ON DELETE CASCADE,
   -- How long the page was when it was marked: one that grows a quarter more is looked at again.
   chars      integer NOT NULL CHECK (chars >= 0),
+  -- What the two titles were, as a digest: with other titles it is another question. Empty for the other kinds.
+  titles     text NOT NULL DEFAULT '',
   reason     text NOT NULL CHECK (length(reason) BETWEEN 1 AND 1000),
   marked_by  text NOT NULL REFERENCES accounts(id),
   marked_at  timestamptz NOT NULL,
@@ -24,8 +26,9 @@ CREATE TABLE wiki_health_ok (
   CHECK ((kind = 'broken') = (to_address IS NOT NULL)),
   CHECK ((kind = 'unavailableSources') = (entry_id IS NOT NULL))
 );
-CREATE UNIQUE INDEX wiki_health_ok_one ON wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id)
-  NULLS NOT DISTINCT;
+-- One of a person and one of a key, side by side: a key never replaces what a person said.
+CREATE UNIQUE INDEX wiki_health_ok_one
+  ON wiki_health_ok (brain_id, kind, page_id, other_page, to_address, entry_id, (key_name IS NULL)) NULLS NOT DISTINCT;
 CREATE INDEX wiki_health_ok_page ON wiki_health_ok (page_id);
 CREATE INDEX wiki_health_ok_other ON wiki_health_ok (other_page) WHERE other_page IS NOT NULL;
 CREATE INDEX wiki_health_ok_entry ON wiki_health_ok (entry_id) WHERE entry_id IS NOT NULL;
@@ -42,22 +45,46 @@ CREATE FUNCTION public.brain_wiki_writer(OUT who text, OUT key text, OUT at time
          coalesce(current_setting('rsc.wiki_merging', true), '') = 'on';
 $$;
 
--- A mark falls by itself when what was judged is no longer what is there: the title of one of the two changes, or the
--- page grows a quarter more. Done in the database, so every path that changes a page does it.
+-- Two titles as one digest, whichever comes first: the same pair under other ids is the same pair.
+CREATE FUNCTION public.brain_title_pair(a text, b text) RETURNS text
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT md5(least(a COLLATE "C", b COLLATE "C") || chr(10) || greatest(a COLLATE "C", b COLLATE "C"));
+$$;
+
+-- Whether what a mark judged is what there is: the same two titles, or a page that did not grow more than a quarter since.
+-- It is asked of what there is now, so a mark that lapsed because the page changed holds again when the page is back.
+CREATE FUNCTION public.brain_mark_holds(m public.wiki_health_ok, title text, body text, other_title text) RETURNS boolean
+  LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN m.kind = 'similarTitles' THEN m.titles = public.brain_title_pair(title, other_title)
+              WHEN m.kind IN ('long', 'orphans') THEN length(body) <= m.chars * 1.25
+              ELSE true END;
+$$;
+
+-- When a change of the page makes a mark lapse, it is written down, with who changed it; when it holds again, that line
+-- goes. Done in the database, so every path that changes a page does it. A title purged leaves no digest.
 CREATE FUNCTION public.brain_health_ok_on_page() RETURNS trigger
   LANGUAGE plpgsql AS $$
 BEGIN
-  WITH gone AS (
-    DELETE FROM public.wiki_health_ok m
-     WHERE (m.page_id = NEW.id OR m.other_page = NEW.id)
-       AND ((m.kind = 'similarTitles' AND NEW.title IS DISTINCT FROM OLD.title)
-         OR (m.kind IN ('long', 'orphans') AND length(NEW.body) > m.chars * 1.25)) RETURNING *)
+  WITH marks AS (
+    SELECT m.*, public.brain_mark_holds(m, OLD.title, OLD.body, o.title) AS held,
+           public.brain_mark_holds(m, NEW.title, NEW.body, o.title) AS holds
+      FROM public.wiki_health_ok m
+           LEFT JOIN public.pages o ON o.id = CASE WHEN m.page_id = NEW.id THEN m.other_page ELSE m.page_id END
+     WHERE m.page_id = NEW.id OR m.other_page = NEW.id),
+  back AS (
+    DELETE FROM public.wiki_health_ended e USING marks m
+     WHERE m.holds AND NOT m.held AND e.why = 'changed' AND e.brain_id = m.brain_id AND e.kind = m.kind
+       AND e.page_id = m.page_id AND e.other_page IS NOT DISTINCT FROM m.other_page AND e.marked_by = m.marked_by
+       AND e.marked_at = m.marked_at AND e.key_name IS NOT DISTINCT FROM m.key_name)
   INSERT INTO public.wiki_health_ended
          (brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, why,
           ended_by, ended_key, ended_at)
   SELECT brain_id, kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, 'changed',
          w.who, w.key, w.at
-    FROM gone, public.brain_wiki_writer() w;
+    FROM marks, public.brain_wiki_writer() w WHERE held AND NOT holds;
+  IF NEW.title = '[purged]' THEN
+    UPDATE public.wiki_health_ok SET titles = '' WHERE (page_id = NEW.id OR other_page = NEW.id) AND titles <> '';
+  END IF;
   RETURN NULL;
 END $$;
 CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
@@ -65,7 +92,7 @@ CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
   EXECUTE FUNCTION public.brain_health_ok_on_page();
 
 -- What a mark was when it went, so nobody undoes what somebody decided without leaving word: who marked it and why, and
--- who took it off. `why`: 'unmarked' by somebody; 'changed', the page; 'again', it no longer held and was marked anew;
+-- who took it off. `why`: 'unmarked' by somebody; 'changed', the page, while it stays so; 'again', it no longer held and was marked anew;
 -- 'link', the contradiction it was about is no longer linked; or 'merged', one of its pages went into another, which
 -- takes the mark if the contradiction goes with it.
 CREATE TABLE wiki_health_ended (

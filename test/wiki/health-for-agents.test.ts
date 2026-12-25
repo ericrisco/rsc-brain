@@ -529,7 +529,12 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       )
       assert.equal((await health('fine')).counts.stale, 0)
       w.advance(1000)
+      // What a key saves does not take back what a person said; what a person writes does.
       await save('fine', 'Hours again', 'And we close at six. See [[opening]].')
+      assert.equal((await health('fine')).counts.stale, 0)
+      const note = { type: 'note', title: 'Hours', content: 'We close at five. See [[opening]].' }
+      const wrote = await w.callWeb(web, 'POST', '/v1/brains/fine/entries', note)
+      assert.equal(wrote.status, 201, wrote.text)
       const h = await health('fine')
       assert.equal(h.counts.stale, 1)
       assert.equal(
@@ -807,6 +812,144 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.deepEqual(code(await off(writer, both)), theirs)
       assert.equal((await marks()).length, 2)
       assert.equal((await off(null, both)).body.changed, 2)
+    })
+
+    // What a person marked counts while what they judged is what there is, whatever a key does meanwhile.
+    describe('what a person marked, when a key changes the page', () => {
+      const edit = async (address: string, x: Json) => {
+        const p = (await w.call(writer, 'GET', `/v1/brains/guard/pages/${address}`)).body.page as Json
+        const r = await mcp(writer, 'brain_write', {
+          brain: 'guard',
+          title: 'x',
+          ops: [{ op: 'edit', address, baseRevision: p.revision, reason: 'x', ...x }],
+        })
+        assert.equal(r.body.applied, true, r.text)
+        return String(r.body.undo)
+      }
+      const cases = [
+        { kind: 'long', page: 's-long', body: LONG, change: { body: LONG.repeat(2) } },
+        { kind: 'orphans', page: 's-lone', body: 'Short.', change: { body: 'Short. And so on.' } },
+        { kind: 'similarTitles', page: 's-law', body: 'x', change: { title: 'Law 9/2013 of the coasts' } },
+      ]
+      const item = (x: { kind: string; page: string }) => ({
+        address: x.page,
+        ...(x.kind === 'similarTitles' ? { other: 's-law-two' } : {}),
+      })
+      const about = (x: { kind: string; page: string }) => ({ kind: x.kind, items: [item(x)] })
+      // Who marked it, as it counts now; null when it is a problem.
+      const says = async (x: { kind: string; page: string }) => {
+        const h = await health('guard')
+        const m = h.marked?.items.filter((i) => i.kind === x.kind && i.address === x.page) ?? []
+        assert.ok(m.length <= 1, JSON.stringify(m))
+        const list = h[x.kind as 'long'] as unknown as { address?: string; a?: string }[]
+        assert.equal(
+          list.some((p) => (p.address ?? p.a) === x.page),
+          m.length === 0,
+          'a problem or marked, one of them',
+        )
+        return m[0]?.reason ?? null
+      }
+      before(async () => {
+        for (const x of cases)
+          await make('guard', x.page, x.kind === 'similarTitles' ? 'Law 8/2013 of the mountains' : x.page, {
+            body: x.body,
+            ...(x.kind === 'orphans' ? {} : hung()),
+          })
+        await make('guard', 's-law-two', 'Law 9/2013 of the mountains', hung())
+      })
+
+      for (const x of cases) {
+        const fresh = async () => {
+          await w.db.query('DELETE FROM wiki_health_ended')
+          await off(null, about(x))
+          await w.db.query('DELETE FROM wiki_health_ended')
+          await mark(null, about(x), 'I decided.')
+          assert.equal(await says(x), 'I decided.')
+        }
+        const was = async () => {
+          const p = (await w.call(writer, 'GET', `/v1/brains/guard/pages/${x.page}`)).body.page as Json
+          return { title: p.title, body: p.body }
+        }
+
+        it(`${x.kind}: it lapses with the change, and counts again when the page is back, undone or written again`, async () => {
+          for (const back of ['undo', 'again', 'revert'] as const) {
+            await fresh()
+            const before_ = await was()
+            const undo = await edit(x.page, x.change)
+            assert.equal(await says(x), null, back)
+            const gone = await trace()
+            assert.deepEqual(
+              gone.map((t) => [t.why, t.reason, t.by, t.ended_by, t.ended_with_key]),
+              [['changed', 'I decided.', 'Eric', 'Ana', true]],
+            )
+            if (back === 'undo') assert.ok((await mcp(writer, 'brain_undo', { id: undo })).ok)
+            else if (back === 'again') await edit(x.page, before_)
+            else {
+              const p = (await w.call(writer, 'GET', `/v1/brains/guard/pages/${x.page}`)).body.page as Json
+              const ops = [{ op: 'revert', address: x.page, toRevision: Number(p.revision) - 1, reason: 'x' }]
+              const r = await mcp(writer, 'brain_write', { brain: 'guard', title: 'x', ops })
+              assert.equal(r.body.applied, true, r.text)
+            }
+            assert.equal(await says(x), 'I decided.', back)
+            assert.deepEqual(await trace(), [], 'it did not go')
+          }
+        })
+
+        it(`${x.kind}: a key leaves its own beside it, and when that goes all is as before`, async () => {
+          await fresh()
+          const undo = await edit(x.page, x.change)
+          await mark(writer, about(x), 'I read it.')
+          assert.equal(await says(x), 'I read it.')
+          assert.equal((await off(writer, about(x))).body.changed, 1)
+          assert.equal(await says(x), null)
+          assert.equal((await off(writer, about(x))).body.changed, 0, 'only its own')
+          // And with its own still there, the person's goes first when the page is back.
+          await mark(writer, about(x), 'I read it.')
+          assert.ok((await mcp(writer, 'brain_undo', { id: undo })).ok)
+          assert.equal(await says(x), 'I decided.')
+          assert.deepEqual(code(await off(writer, about(x))), theirs)
+          assert.equal((await off(null, about(x))).body.changed, 1, 'one problem, both marks')
+          assert.equal(await says(x), null)
+        })
+      }
+
+      it('stale: a note of a key does not end it, and that of a person does; a key leaves its own beside it', async () => {
+        const x = { kind: 'stale', page: 's-stale' }
+        const set = (days: number) =>
+          w.db.query("UPDATE pages SET updated_at = $1 WHERE address = 's-stale'", [
+            new Date(w.clock().getTime() - days * DAY),
+          ])
+        const note = async (how: 'key' | 'web', content: string) => {
+          w.advance(1000)
+          const body = { type: 'note', title: content, content: `${content} See [[s-stale]].` }
+          const r = await (how === 'key'
+            ? w.call(writer, 'POST', '/v1/brains/guard/entries', body)
+            : w.callWeb(web, 'POST', '/v1/brains/guard/entries', body))
+          assert.equal(r.status, 201, r.text)
+        }
+        await make('guard', x.page, 'Stale', hung())
+        await set(120)
+        await note('key', 'The first of all.')
+        assert.equal(await says(x), null)
+        await mark(null, about(x), 'I decided.')
+        await note('key', 'A second thing.')
+        assert.equal(await says(x), 'I decided.')
+        assert.deepEqual(code(await off(writer, about(x))), theirs)
+        await note('web', 'What Eric saw.')
+        assert.equal(await says(x), null)
+        await mark(writer, about(x), 'I read it.')
+        assert.equal(await says(x), 'I read it.')
+        assert.equal((await off(writer, about(x))).body.changed, 1)
+        assert.equal(await says(x), null)
+        const kept = await w.db.query(
+          "SELECT reason FROM wiki_health_ok WHERE kind = 'stale' AND key_name IS NULL",
+        )
+        assert.ok(kept.some((k) => k.reason === 'I decided.'))
+        // A key's own ends with what anybody writes.
+        await mark(writer, about(x), 'I read it.')
+        await note('key', 'A third thing.')
+        assert.equal(await says(x), null)
+      })
     })
 
     it('S2: no kind of problem of a page a person protected or corrected is marked by a key', async () => {

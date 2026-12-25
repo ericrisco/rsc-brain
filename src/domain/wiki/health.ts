@@ -197,22 +197,26 @@ const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${isCorrected(p)
 
 // The marks of one kind, as columns every list shares (`k`: null when the problem is not marked).
 const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason, m.key_name`
+// A person's goes before a key's. One counts while it holds: what it judged is what there is (migration 0051).
 const marks = (kind: HealthKind, on: string) =>
-  `LEFT JOIN wiki_health_ok m ON m.brain_id = $1 AND m.kind = '${kind}' AND ${on}`
+  `LEFT JOIN LATERAL (SELECT * FROM wiki_health_ok m WHERE m.brain_id = $1 AND m.kind = '${kind}' AND ${on}
+                         AND brain_mark_holds(m, p.title, p.body, NULL) ORDER BY m.key_name IS NOT NULL LIMIT 1) m ON true`
 
 // The old pages the journal has written about since they changed, with how many entries and the last one: the same as
 // WRITTEN_ABOUT_SINCE, read the other way round. An address is a run of its own letters between others, so the runs of
 // each entry are looked up among the pages, once, instead of every page in every entry. The texts are cut here: a regular
 // expression in the database takes a thousandth of a second an entry, and a brain has thousands.
-type Said = { id: string; n: number; last: string }
+// `person`: the last one a person wrote, in the web.
+type Said = { id: string; n: number; last: string; person: string | null }
 const ENTRIES_AT_ONCE = 1000
 async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said[]> {
-  const out = new Map<string, Said & { us: number }>()
+  const out = new Map<string, Said & { us: number; personUs: number }>()
   let after = ''
   for (;;) {
     // Moments in millionths of a second, as the database keeps them.
     const entries = await db.query(
-      `SELECT e.id, e.topic, e.content, e.created_at::text AS at, (extract(epoch FROM e.created_at) * 1000000)::bigint AS us
+      `SELECT e.id, e.topic, e.content, e.created_at::text AS at, (extract(epoch FROM e.created_at) * 1000000)::bigint AS us,
+              EXISTS (SELECT 1 FROM credentials c WHERE c.id = e.credential_id AND c.kind = 'web') AS person
          FROM entries e
         WHERE e.brain_id = $1 AND e.state = 'active' AND e.id > $3
           AND e.created_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
@@ -237,8 +241,20 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
       for (const e of named.get(String(p.address)) ?? []) {
         const us = Number(e.us)
         if (us <= Number(p.us)) continue
-        const x = out.get(String(p.id)) ?? { id: String(p.id), n: 0, last: '', us: 0 }
-        out.set(x.id, { ...x, n: x.n + 1, ...(us > x.us ? { us, last: String(e.at) } : {}) })
+        const x = out.get(String(p.id)) ?? {
+          id: String(p.id),
+          n: 0,
+          last: '',
+          us: 0,
+          person: null,
+          personUs: 0,
+        }
+        out.set(x.id, {
+          ...x,
+          n: x.n + 1,
+          ...(us > x.us ? { us, last: String(e.at) } : {}),
+          ...(e.person && us > x.personUs ? { personUs: us, person: String(e.at) } : {}),
+        })
       }
     if (entries.length < ENTRIES_AT_ONCE) return [...out.values()]
     after = String(entries.at(-1)?.id)
@@ -292,13 +308,17 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
     params: [],
     order: 'address',
   }),
-  // Untouched for `staleDays`, and the journal has written about it since. A mark holds until it says something more.
+  // Untouched for `staleDays`, and the journal has written about it since. A key's mark holds until it says
+  // something more; a person's, until a person does.
   stale: ({ said }) => ({
-    with: 'since AS (SELECT * FROM unnest($2::text[], $3::int[], $4::timestamptz[]) s(id, n, last))',
+    with: 'since AS (SELECT * FROM unnest($2::text[], $3::int[], $4::timestamptz[], $5::timestamptz[]) s(id, n, last, person))',
     sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${locked('p')} AS waits, p.updated_at, ${MARK}
             FROM since s JOIN pages p ON p.id = s.id
-            ${marks('stale', 'm.page_id = p.id AND m.marked_at >= s.last')}`,
-    params: [said.map((x) => x.id), said.map((x) => x.n), said.map((x) => x.last)],
+            ${marks(
+              'stale',
+              'm.page_id = p.id AND (m.marked_at >= s.last OR (m.key_name IS NULL AND (s.person IS NULL OR m.marked_at >= s.person)))',
+            )}`,
+    params: [said.map((x) => x.id), said.map((x) => x.n), said.map((x) => x.last), said.map((x) => x.person)],
     order: 'address',
   }),
   unavailableSources: () => ({
@@ -326,7 +346,11 @@ const SIMILAR_MARKED = `SELECT p.id, p.address, p.title, q.id AS other_id, q.add
        ${locked('p')} OR ${locked('q')} AS waits, ${MARK}
   FROM wiki_health_ok m JOIN pages x ON x.id = m.page_id JOIN pages y ON y.id = m.other_page
   JOIN pages p ON p.id IN (x.id, y.id) JOIN pages q ON q.id IN (x.id, y.id) AND p.address < q.address
- WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND ${LIVE} AND q.status IN ('current', 'stale')`
+ WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND ${LIVE} AND q.status IN ('current', 'stale')
+   AND brain_mark_holds(m, x.title, NULL, y.title)
+   AND (m.key_name IS NULL OR NOT EXISTS (
+         SELECT 1 FROM wiki_health_ok o WHERE o.brain_id = m.brain_id AND o.kind = m.kind AND o.page_id = m.page_id
+            AND o.other_page = m.other_page AND o.key_name IS NULL AND brain_mark_holds(o, x.title, NULL, y.title)))`
 
 const pairKey = (x: string, y: string) => (x < y ? `${x} ${y}` : `${y} ${x}`)
 
@@ -340,7 +364,8 @@ async function similarTitles(db: Db, brainId: string, corrected: string[], only?
   const fine = new Set(
     (
       await db.query(
-        "SELECT page_id, other_page FROM wiki_health_ok WHERE brain_id = $1 AND kind = 'similarTitles'",
+        `SELECT m.page_id, m.other_page FROM wiki_health_ok m JOIN pages x ON x.id = m.page_id JOIN pages y ON y.id = m.other_page
+          WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND brain_mark_holds(m, x.title, NULL, y.title)`,
         [brainId],
       )
     ).map((r) => pairKey(String(r.page_id), String(r.other_page))),
@@ -369,7 +394,15 @@ async function similarTitles(db: Db, brainId: string, corrected: string[], only?
 
 // Every problem of a kind that is not marked, or every one that is, of the whole wiki or of these pages: for marking them.
 // `n`: how much of it there is, for the kinds that count it.
-export type Case = { id: string; other: string | null; address: string; waits?: boolean; n?: number }
+// `person`: a person marked it.
+export type Case = {
+  id: string
+  other: string | null
+  address: string
+  waits?: boolean
+  n?: number
+  person?: boolean
+}
 export async function casesOf(
   ctx: Ctx,
   brainId: string,
@@ -398,6 +431,7 @@ export async function casesOf(
     address: String(r.address),
     waits: Boolean(r.waits),
     n: Number(r.n ?? 0),
+    person: o.marked && r.key_name == null,
     other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
   }))
 }
