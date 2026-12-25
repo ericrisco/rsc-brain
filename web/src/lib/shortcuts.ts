@@ -5,9 +5,11 @@ export type Shortcut = {
   id:
     | 'search'
     | 'help'
+    | 'find'
     | 'go-home'
     | 'go-overview'
     | 'go-wiki'
+    | 'go-graph'
     | 'go-decisions'
     | 'go-log'
     | 'go-journal'
@@ -70,22 +72,36 @@ export const SHORTCUTS: Shortcut[] = [
   {
     id: 'go-wiki',
     keys: ['g', 'w'],
-    label: 'Go to the wiki of this brain',
-    control: '"Wiki" in the side bar',
+    label: 'Go to the pages of this brain’s wiki',
+    control: '"Pages" in the side bar',
+    inBrain: true,
+  },
+  {
+    id: 'find',
+    keys: ['/'],
+    label: 'Look for a page, in the pages of the wiki',
+    control: 'The search box above the pages',
+    inBrain: true,
+  },
+  {
+    id: 'go-graph',
+    keys: ['g', 'g'],
+    label: 'Go to the graph of this brain’s wiki',
+    control: '"Graph" in the side bar',
     inBrain: true,
   },
   {
     id: 'go-decisions',
     keys: ['g', 'd'],
     label: 'Go to the decisions of this brain',
-    control: 'The "Decisions" tab of the wiki',
+    control: '"Decisions" in the side bar',
     inBrain: true,
   },
   {
     id: 'go-log',
     keys: ['g', 'l'],
     label: 'Go to the log of this brain’s wiki',
-    control: 'The "Log" tab of the wiki',
+    control: '"Log" in the side bar',
     inBrain: true,
   },
   {
@@ -174,6 +190,7 @@ const GO: Record<string, Shortcut['id']> = {
   h: 'go-home',
   o: 'go-overview',
   w: 'go-wiki',
+  g: 'go-graph',
   d: 'go-decisions',
   l: 'go-log',
   j: 'go-journal',
@@ -202,6 +219,7 @@ export function createKeymap(now: () => number) {
       }
       leader = k === 'g' ? now() : null
       if (e.key === '?') return 'help'
+      if (e.key === '/') return 'find'
       if (k === 'e' && e.key === 'e') return 'edit'
       if (k === 'a' && e.key === 'a') return 'approve'
       if (k === 'r' && e.key === 'r') return 'return'

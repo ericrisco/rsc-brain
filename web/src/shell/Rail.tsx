@@ -4,7 +4,7 @@
 // in the page, hidden to the eye and shown as a tooltip on hover or focus (Esc hides it). The search is in the
 // top bar. On a phone it is the bar across the top, with the search as an icon, and the sections fold into a
 // menu.
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { toReview, waitingIn } from '../lib/brains.ts'
 import { choice, choose, GROUNDS, mode, withContrast, withGround } from '../lib/mode.ts'
@@ -34,12 +34,12 @@ type Item = {
   count?: number
 }
 
-// Eight places at most: what belongs together is one entry here and tabs inside. They were seven (spec
-// web-decidir-brain-factory, B5) until Eric took Members out of the settings (spec rsc-brain-members-and-days,
-// 2026-12-24): who is in a brain is looked at and changed often, and is not a setting. The proposals a curator
-// decides on are «To review»; decisions, the graph and the log are the wiki's; memory use is part of how healthy the
-// brain is.
-function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Item[] {
+type Group = { label?: string; items: Item[] }
+
+// The four parts of the wiki have an entry each, under its name (spec rsc-brain-wiki-library, D1): one click from any
+// screen, never behind another. The proposals a curator decides on are «To review»; memory use is part of how healthy
+// the brain is, a tab inside.
+function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, status?: string): Group[] {
   const base = `/b/${encodeURIComponent(brain.slug)}`
   const curator = brain.role === 'curator'
   const under = (p: string): boolean | 'inside' =>
@@ -53,7 +53,7 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
     ...(status ? { status } : {}),
     stats: { pendingProposals: 0, ...stats },
   })
-  return [
+  const first: Item[] = [
     { href: base, label: T.shell.overview, icon: 'overview', here: path === base, keys: 'g o' },
     {
       href: waiting.href,
@@ -63,14 +63,43 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
       keys: 'g r',
       count: curator ? waiting.count : (stats?.pendingProposals ?? 0),
     },
-    // A page of the wiki is in the wiki.
+  ]
+  const wiki: Item[] = [
+    // Reading a page, or writing a new one, is being in the pages.
     {
       href: `${base}/wiki`,
-      label: T.shell.wiki,
+      label: T.shell.pages,
       icon: 'wiki',
-      here: either(under(`${base}/wiki`), inside(path.startsWith(`${base}/pages/`))),
+      here: either(
+        path === `${base}/wiki`,
+        inside(path === `${base}/wiki/new` || path.startsWith(`${base}/pages/`)),
+      ),
       keys: 'g w',
     },
+    {
+      href: `${base}/wiki/graph`,
+      label: T.shell.graph,
+      icon: 'graph',
+      here: under(`${base}/wiki/graph`),
+      keys: 'g g',
+    },
+    {
+      href: `${base}/wiki/decisions`,
+      label: T.shell.decisions,
+      icon: 'decisions',
+      here: under(`${base}/wiki/decisions`),
+      keys: 'g d',
+    },
+    // A change of the wiki is a line of the log.
+    {
+      href: `${base}/wiki/log`,
+      label: T.shell.log,
+      icon: 'log',
+      here: under(`${base}/wiki/log`),
+      keys: 'g l',
+    },
+  ]
+  const rest: Item[] = [
     // Every screen of the journal is in the journal.
     {
       href: `${base}/journal`,
@@ -111,6 +140,7 @@ function itemsOf(brain: BrainNav, path: string, stats: Stats | undefined, status
         ]
       : []),
   ]
+  return [{ items: first }, { label: T.shell.wiki, items: wiki }, { items: rest }]
 }
 
 function RailLink({ item }: { item: Item }) {
@@ -135,9 +165,66 @@ function RailLink({ item }: { item: Item }) {
         <span class="rail-badge" aria-hidden="true">
           {item.count}
         </span>
+      ) : item.keys ? (
+        // Its keys, while it is pointed at: a faster way learnt in passing.
+        <span class="rail-end rail-keys keyboard-only" aria-hidden="true">
+          {item.keys.split(' ').map((k, i) => (
+            <kbd key={i}>{k}</kbd>
+          ))}
+        </span>
       ) : null}
     </a>
   )
+}
+
+function RailGroup({ group }: { group: Group }) {
+  const id = useId()
+  const list = (
+    <ul class="rail-group">
+      {group.items.map((i) => (
+        <li key={i.href}>
+          <RailLink item={i} />
+        </li>
+      ))}
+    </ul>
+  )
+  if (!group.label) return list
+  return (
+    // A group of links inside the navigation, named by its label; not a form, so not a fieldset.
+    // biome-ignore lint/a11y/useSemanticElements: see above
+    <div role="group" class="rail-part" aria-labelledby={id}>
+      <p class="rail-heading" id={id}>
+        <span>{group.label}</span>
+      </p>
+      {list}
+    </div>
+  )
+}
+
+// A window too short for every entry scrolls them, with the foot in view: the one of this screen is brought into view, and
+// data-more says there are more below.
+function useRoom(path: string, slug: string | undefined) {
+  const box = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const look = () => {
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 2) el.setAttribute('data-more', '')
+      else el.removeAttribute('data-more')
+    }
+    look()
+    el.addEventListener('scroll', look, { passive: true })
+    const o = new ResizeObserver(look)
+    o.observe(el)
+    return () => {
+      el.removeEventListener('scroll', look)
+      o.disconnect()
+    }
+  }, [slug])
+  useLayoutEffect(() => {
+    box.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+  }, [path, slug])
+  return box
 }
 
 // The sections of the brain, and the way back to all brains. Also the content of the menu on a phone.
@@ -147,9 +234,10 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
   const { path } = useLocation()
   // How much waits in this brain, beside its section (from the brains and their numbers).
   const card = brain ? brainsResource().data.value?.brains.find((b) => b.slug === brain.slug) : undefined
+  const box = useRoom(path, brain?.slug)
   const home: Item = { href: '/', label: T.shell.allBrains, icon: 'home', here: path === '/' }
   return (
-    <nav class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
+    <nav ref={box} class="rail-nav" aria-label={brain ? T.shell.brainNav : T.shell.mainNav}>
       <ul>
         <li>
           <RailLink item={home} />
@@ -174,15 +262,9 @@ export function BrainLinks({ brain, me }: { brain: BrainNav | null; me?: Me }) {
           </li>
         ) : null}
       </ul>
-      {brain ? (
-        <ul class="rail-group">
-          {itemsOf(brain, path, card?.stats, card?.status).map((i) => (
-            <li key={i.href}>
-              <RailLink item={i} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {brain
+        ? groupsOf(brain, path, card?.stats, card?.status).map((g, i) => <RailGroup key={i} group={g} />)
+        : null}
     </nav>
   )
 }

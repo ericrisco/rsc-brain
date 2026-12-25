@@ -1587,8 +1587,6 @@
     "\"People\" in the side bar or the account menu": "«Personas» en la barra lateral o en el menú de cuenta",
     "Go to the overview of this brain": "Ir a la descripción general de este cerebro",
     "\"Overview\" in the side bar": "«Descripción general» en la barra lateral",
-    "Go to the wiki of this brain": "Ir a la wiki de este cerebro",
-    "\"Wiki\" in the side bar": "«Wiki» en la barra lateral",
     "Go to the decisions of this brain": "Ir a las decisiones de este cerebro",
     "\"Decisions\" in the side bar": "«Decisiones» en la barra lateral",
     "Go to the log of this brain’s wiki": "Ir al registro de la wiki de este cerebro",
@@ -2139,8 +2137,6 @@
     "As it reads": "Como se lee",
     "As it was written": "Como se escribió",
     "Details for tools, from the original file": "Datos para herramientas, del archivo original",
-    "The \"Decisions\" tab of the wiki": "La pestaña «Decisiones» de la wiki",
-    "The \"Log\" tab of the wiki": "La pestaña «Registro» de la wiki",
     "\"To review\" in the side bar": "«Por revisar» en la barra lateral",
     "Areas": "Áreas",
     "the one written last comes first": "primero, la que se ha escrito más tarde",
@@ -2350,7 +2346,13 @@
     "waits: when it was sent, this brain asked first": "espera: cuando se envió, este cerebro pedía aprobación antes",
     "Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, undoes changes and changes the settings of the brain.": "Lector: lee. Colaborador: además escribe en el diario y propone cambios. Curador: además aprueba propuestas, deshace cambios y cambia los ajustes del cerebro.",
     "The changes of the wiki are for the curators of the brain and the keys they let write to it.": "Los cambios de la wiki son para los curadores del cerebro y las claves a las que dejan escribir en ella.",
-    "Ask a curator of the brain to look at it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo mire o que dé a tu clave permiso para escribir en la wiki."
+    "Ask a curator of the brain to look at it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo mire o que dé a tu clave permiso para escribir en la wiki.",
+    "Go to the pages of this brain’s wiki": "Ir a las páginas de la wiki de este cerebro",
+    "\"Pages\" in the side bar": "«Páginas» en la barra lateral",
+    "Look for a page, in the pages of the wiki": "Buscar una página, en las páginas de la wiki",
+    "The search box above the pages": "El buscador que hay sobre las páginas",
+    "Go to the graph of this brain’s wiki": "Ir al grafo de la wiki de este cerebro",
+    "\"Graph\" in the side bar": "«Grafo» en la barra lateral"
   },
   "functions": {
     "shell.yourRole": {

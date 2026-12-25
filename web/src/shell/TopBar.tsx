@@ -11,14 +11,14 @@ type Crumb = { label: string; href?: string }
 function sectionOf(path: string, base: string): Crumb[] {
   const s = T.shell
   const rest = path.slice(base.length)
-  const wiki: Crumb = { label: s.wiki, href: `${base}/wiki` }
   if (rest === '' || rest === '/') return [{ label: s.overview }]
   if (rest.startsWith('/proposals')) return [{ label: s.proposals, href: `${base}/proposals` }]
-  if (rest === '/wiki/decisions') return [wiki, { label: s.decisions }]
+  if (rest === '/wiki/decisions') return [{ label: s.decisions }]
   // A change of the wiki is in the log it is opened from.
-  if (rest.startsWith('/wiki/log')) return [wiki, { label: s.log, href: `${base}/wiki/log` }]
-  if (rest.startsWith('/wiki/graph')) return [wiki, { label: s.graph }]
-  if (rest.startsWith('/wiki') || rest.startsWith('/pages/')) return [wiki]
+  if (rest.startsWith('/wiki/log')) return [{ label: s.log, href: `${base}/wiki/log` }]
+  if (rest.startsWith('/wiki/graph')) return [{ label: s.graph }]
+  if (rest.startsWith('/wiki') || rest.startsWith('/pages/'))
+    return [{ label: s.pages, href: `${base}/wiki` }]
   if (rest.startsWith('/journal')) return [{ label: s.journal, href: `${base}/journal` }]
   if (rest.startsWith('/activity')) return [{ label: s.activity }]
   if (rest.startsWith('/health')) return [{ label: s.health }]

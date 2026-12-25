@@ -174,7 +174,33 @@ body {
   gap: 2px;
 }
 
+/* The name of a group of entries: a word, never an entry. */
+.rail-heading {
+  padding: 0 10px 4px;
+  color: var(--muted);
+  font: 500 var(--fs-small) / var(--lh-small) var(--font-sans);
+}
+
+.rail-keys {
+  display: none;
+  gap: 3px;
+}
+
+.rail-keys kbd {
+  min-width: 20px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@media (min-width: 768px) {
+  .frame[data-rail="open"] .rail .rail-item:is(:hover, :focus-visible) > .rail-keys {
+    display: flex;
+  }
+}
+
 .rail-foot {
+  position: relative;
   margin-top: auto;
   padding-top: var(--space-2);
 }
@@ -636,11 +662,11 @@ body {
   }
 }
 
-/* A short window: the sections scroll, the head and foot stay. A box that scrolls cuts off what leaves it
-   sideways, so the scroll box reaches past the rail on the right by the room a tooltip needs; that room lets
+/* A window too short for every section: they scroll, the head and foot stay. A box that scrolls cuts off what leaves
+   it sideways, so the scroll box reaches past the rail on the right by the room a tooltip needs; that room lets
    the pointer through to the screen under it. */
-@media (max-height: 759px) and (min-width: 768px) {
-  .rail-nav {
+@media (min-width: 768px) {
+  .rail > .rail-nav {
     --nav-out: 300px;
     min-height: 0;
     margin: 0 calc(-1 * var(--nav-out)) 0 calc(-1 * var(--space-2));
@@ -653,6 +679,38 @@ body {
 
   .rail-nav > * {
     pointer-events: auto;
+  }
+
+  /* More below: they fade out over the foot, and a line says where it starts. */
+  .rail > .rail-nav[data-more] + .rail-foot {
+    border-top: var(--line) solid var(--border);
+  }
+
+  .rail > .rail-nav[data-more] + .rail-foot::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 28px;
+    background: linear-gradient(to top, var(--ground), transparent);
+    pointer-events: none;
+  }
+
+  /* Folded there is no room for the name of a group: a line sets it apart. */
+  .frame[data-rail="folded"] .rail-heading {
+    height: 1px;
+    margin: 0 var(--space-2) var(--space-2);
+    padding: 0;
+    background: var(--border);
+  }
+
+  .frame[data-rail="folded"] .rail-heading > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -799,14 +857,32 @@ body {
   min-height: var(--touch);
 }
 
-/* A window under 820px tall (a 1366×768 laptop): the rail tightens so its foot stays in view. */
+/* A window that is not tall (a laptop): the rail tightens in two steps so that all of it is in view. */
+@media (max-height: 939px) and (min-width: 768px) {
+  .rail .rail-item {
+    min-height: 32px;
+  }
+
+  .rail > .rail-nav {
+    gap: var(--space-3);
+  }
+}
+
 @media (max-height: 819px) and (min-width: 768px) {
   .rail .rail-item {
-    min-height: 30px;
+    min-height: 28px;
   }
 
   .rail .switcher-button {
     min-height: 36px;
+  }
+
+  .rail > .rail-nav {
+    gap: var(--space-2);
+  }
+
+  .rail-heading {
+    padding-bottom: 0;
   }
 
   .rail-tools,

@@ -62,6 +62,16 @@ export function Keyboard({
         route(`/b/${encodeURIComponent(brain)}`)
       } else if (id === 'go-wiki' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/wiki`)
+      } else if (id === 'find') {
+        // The box of the screen that has one, with what it holds selected: typing starts again.
+        const box = document.querySelector<HTMLInputElement>('main input[data-find]')
+        if (box) {
+          e.preventDefault()
+          box.focus()
+          box.select()
+        }
+      } else if (id === 'go-graph' && signedIn && brain) {
+        route(`/b/${encodeURIComponent(brain)}/wiki/graph`)
       } else if (id === 'go-decisions' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/wiki/decisions`)
       } else if (id === 'go-log' && signedIn && brain) {
