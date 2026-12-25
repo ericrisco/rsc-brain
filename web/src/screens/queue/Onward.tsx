@@ -1,0 +1,56 @@
+// A proposal opened from the list of what waits in all the brains (spec rsc-brain-one-queue, C3 and C4): the way back to
+// that list as it was, and on to the next one without going back. What comes next is asked again after each decision, of
+// anyone: it is always something that waits at that moment.
+import { useEffect } from 'preact/hooks'
+import { forget } from '../../api/resource.ts'
+import { type QueueFilter, queuedHref, queueHref } from '../../lib/queue.ts'
+import { T } from '../../text.ts'
+import { nextKey, nextResource } from './data.ts'
+
+// `skip`: this one still waits, and the person may leave it for later.
+export function QueueBar({ id, f, skip }: { id: string; f: QueueFilter; skip: boolean }) {
+  useEffect(() => () => forget(nextKey(id, f)), [id])
+  const page = nextResource(id, f).data.value
+  const next = page?.items[0]
+  const w = T.queue
+  return (
+    <nav class="queue-bar" aria-label={w.title}>
+      <a href={queueHref(f)}>{w.back}</a>
+      {page && skip && page.total > 0 ? <span class="meta">{w.left(page.total)}</span> : null}
+      {skip && next ? (
+        <a href={queuedHref(next, f)} data-shortcut="next" aria-keyshortcuts="n">
+          {w.skip}
+        </a>
+      ) : null}
+    </nav>
+  )
+}
+
+// Once this one waits no more: the next, by its name and its brain, or that there is none left.
+export function Onward({ id, f }: { id: string; f: QueueFilter }) {
+  const r = nextResource(id, f)
+  const next = r.data.value?.items[0]
+  const w = T.queue
+  if (!r.data.value && !r.error.value) return <p class="onward-what">{w.looking}</p>
+  return (
+    <div class="onward">
+      <p>
+        <a
+          class="button primary"
+          href={next ? queuedHref(next, f) : queueHref(f)}
+          data-shortcut="next"
+          aria-keyshortcuts="n"
+        >
+          {next ? w.next : w.finish}
+        </a>
+      </p>
+      {next ? (
+        <p class="onward-what">
+          {next.title} · {next.brain.name}
+        </p>
+      ) : r.data.value ? (
+        <p class="onward-what">{f.brain || f.reason ? w.lastOfFilter : w.last}</p>
+      ) : null}
+    </div>
+  )
+}

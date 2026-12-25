@@ -2,6 +2,7 @@
 // when something last happened, in words.
 import { locale } from '../locale.ts'
 import { localizeMessage, T } from '../text.ts'
+import { queueHref } from './queue.ts'
 
 // The address (slug) the server accepts: 2 to 64 lowercase letters, digits and single hyphens.
 export function slugOf(name: string): string {
@@ -36,10 +37,14 @@ export function waitingIn(b: Waiting): { count: number; href: string } {
   }
 }
 
-// The same over all my brains: the count leads to the first one with something waiting (each card on home names its own).
+// The same over all my brains: with something waiting in more than one, the count leads to the list of all of it; in one,
+// to the inbox of that brain (spec rsc-brain-one-queue).
 export function toReview(brains: readonly Waiting[]): { count: number; href: string } {
   const mine = brains.map(waitingIn).filter((w) => w.count > 0)
-  return { count: mine.reduce((n, w) => n + w.count, 0), href: mine[0]?.href ?? '/' }
+  return {
+    count: mine.reduce((n, w) => n + w.count, 0),
+    href: mine.length > 1 ? queueHref() : (mine[0]?.href ?? '/'),
+  }
 }
 
 // The figures on home across the brains in use (review R4): an archived brain counts in none of them.

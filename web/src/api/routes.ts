@@ -95,6 +95,9 @@ export const ROUTE_TABLE = {
   addCorrection: { route: 'POST /v1/brains/{slug}/corrections' },
   // The proposals inbox (PR21).
   proposals: { route: 'GET /v1/brains/{slug}/proposals' },
+  // What waits in all the brains I curate, and its feed (followed with EventSource: live/queue.ts).
+  queue: { route: 'GET /v1/proposals' },
+  queueEvents: { route: 'GET /v1/proposals/events' },
   proposalReview: { route: 'GET /v1/proposals/{id}/review' },
   approveProposal: { route: 'POST /v1/proposals/{id}/approve' },
   returnProposal: { route: 'POST /v1/proposals/{id}/return' },

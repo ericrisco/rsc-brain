@@ -1,6 +1,7 @@
 // The first screen, free of the DOM (spec home-brains): in what order the brains go, what the greeting says, how bright
 // each one is, and what a person pins or closes, kept in their browser.
 import { T } from '../text.ts'
+import { toReview } from './brains.ts'
 import { sum } from './charts.ts'
 import type { Area, Between } from './portrait.ts'
 
@@ -86,7 +87,7 @@ export function newsOf(all: readonly Listed[], homes: readonly HomeBrain[] | und
     ? {
         text: h.waits(sum(where, (b) => b.stats.pendingProposals)),
         where: `${h.inBrain(where.length === 1 ? first.name : h.inBrains(where.length))}.`,
-        href: `/b/${encodeURIComponent(first.slug)}/proposals`,
+        href: toReview(mine).href,
       }
     : null
   let used: string | null = null

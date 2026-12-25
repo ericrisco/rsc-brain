@@ -26,7 +26,10 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   Deshacer; ninguna tecla deshace).
 - **Por revisar** guarda las propuestas, que son lo que espera a una persona: cambios en una página protegida o contra la
   corrección de una persona. Aún no están en la wiki. Un curador las aprueba, enteras o por partes, o las devuelve con un
-  comentario. Todo lo demás que envían los agentes ya está en la wiki y no espera a nadie.
+  comentario. Todo lo demás que envían los agentes ya está en la wiki y no espera a nadie. Cuando espera algo en más de un
+  cerebro de los que curas, **Todo por revisar**, al pie de la barra lateral (`g q`), lo reúne en una lista, lo más antiguo
+  primero, que se filtra por cerebro y por el motivo de la espera. Cada una que decides lleva a la siguiente (`n`), y
+  puedes dejar alguna para luego.
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas
   discrepan a propósito.

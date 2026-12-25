@@ -1,6 +1,7 @@
 // The bar across the top of every signed-in screen, on the frame's ground with the rail (no line between
 // them): where the person is (the brain and its section). On a phone the rail is that bar.
 import { useLocation } from 'preact-iso'
+import { QUEUE } from '../lib/queue.ts'
 import { T } from '../text.ts'
 import type { BrainNav } from './Rail.tsx'
 
@@ -37,6 +38,7 @@ export function whereOf(path: string, brain: BrainNav | null): Crumb[] {
   }
   if (path === '/') return [{ label: s.allBrains }]
   if (path === '/people') return [{ label: s.people }]
+  if (path === QUEUE) return [{ label: s.reviewAll }]
   if (path.startsWith('/admin')) return [{ label: s.admin }]
   if (path === '/profile') return [{ label: s.profile }]
   if (path === '/version') return [{ label: T.version.title }]

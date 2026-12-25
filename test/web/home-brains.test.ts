@@ -245,7 +245,7 @@ describe('what the greeting says', () => {
     assert.deepEqual(newsOf(two, []).waits, {
       text: '3 proposals wait for your decision',
       where: 'in 2 brains.',
-      href: '/b/a/proposals',
+      href: '/review',
     })
     const older = { ...waiting(0), pendingReview: 12 }
     const n = newsOf([brain('b', { stats: older })], [])

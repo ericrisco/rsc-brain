@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import { queueHref } from '../lib/queue.ts'
 import { createKeymap } from '../lib/shortcuts.ts'
 import { helpOpen, isTyping, searchOpen } from './keys.ts'
 
@@ -9,16 +10,18 @@ export function Keyboard({
   signedIn,
   brain,
   canInvite = false,
+  curates = false,
 }: {
   signedIn: boolean
   brain: string | null
   canInvite?: boolean
+  curates?: boolean
 }) {
   const { route } = useLocation()
   // Read when a key is pressed, not when the listener was set: the brain arrives with its data, and a
   // shortcut pressed the moment its side bar shows must already know it.
-  const now = useRef({ signedIn, brain, route, canInvite })
-  now.current = { signedIn, brain, route, canInvite }
+  const now = useRef({ signedIn, brain, route, canInvite, curates })
+  now.current = { signedIn, brain, route, canInvite, curates }
   // Before the paint, not after: once the shell shows, its shortcuts already listen.
   useLayoutEffect(() => {
     const map = createKeymap(() => Date.now())
@@ -43,7 +46,7 @@ export function Keyboard({
         typing: isTyping(e.target),
       })
       if (!id) return
-      const { signedIn, brain, route, canInvite } = now.current
+      const { signedIn, brain, route, canInvite, curates } = now.current
       if (id === 'help') {
         e.preventDefault()
         helpOpen.value = true
@@ -69,6 +72,15 @@ export function Keyboard({
         route(`/b/${encodeURIComponent(brain)}/members`)
       } else if (id === 'go-proposals' && signedIn && brain) {
         route(`/b/${encodeURIComponent(brain)}/proposals`)
+      } else if (id === 'go-queue' && signedIn && curates) {
+        route(queueHref())
+      } else if (id === 'next' && signedIn) {
+        // The next one of the list this proposal was opened from; anywhere else, nothing.
+        const next = document.querySelector<HTMLAnchorElement>('main a[data-shortcut="next"]')
+        if (next) {
+          e.preventDefault()
+          route(next.getAttribute('href') ?? '')
+        }
       } else if ((id === 'approve' || id === 'return') && signedIn) {
         // `a` goes to «Approve all», which Enter presses, or to what the person chose or wrote, and says why. `r` never sends: it goes to the comment it needs,
         // or to «Return», which Enter presses.

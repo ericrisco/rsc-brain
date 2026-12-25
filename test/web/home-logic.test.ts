@@ -51,10 +51,10 @@ describe('what waits for me', () => {
       count: 2,
       href: '/b/a/proposals',
     })
-    // The final review of B6: with several waiting, the count leads to the first brain with proposals.
+    // The final review of B6: with several waiting, the count leads to the list of all of it (before, to the first brain).
     assert.deepEqual(toReview([b('a', 'curator', 2), b('c', 'curator', 1)]), {
       count: 3,
-      href: '/b/a/proposals',
+      href: '/review',
     })
     assert.deepEqual(toReview([b('a', 'contributor', 4)]), { count: 0, href: '/' })
     assert.deepEqual(toReview([]), { count: 0, href: '/' })
@@ -154,7 +154,7 @@ describe('the figures across your brains', () => {
       { brains: t.brains, pages: t.pages, entries: t.entries, review: t.review.count },
       { brains: 2, pages: 15, entries: 150, review: 3 },
     )
-    assert.equal(t.review.href, '/b/growth/proposals')
+    assert.equal(t.review.href, '/review')
   })
   it('nothing in use is all zeros', () => {
     const t = homeTotals([brain('legal', 'archived', 3, 3, 3)])

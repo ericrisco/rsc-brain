@@ -100,7 +100,7 @@ export function invalidate(prefix: string): void {
 
 // What an event of the live feed (B5) makes stale, by its kind.
 const BY_EVENT: Array<[RegExp, (brain: string) => string[]]> = [
-  [/^proposal\./, (b) => [`brain:${b}:proposals`, `brain:${b}:overview`, 'brains']],
+  [/^proposal\./, (b) => [`brain:${b}:proposals`, `brain:${b}:overview`, 'brains', 'queue']],
   // A page that changed may be one an open proposal edits: its review shows the new base at once.
   // A change to the wiki may be one that is open on the screen (spec learning-memory A2).
   [

@@ -92,4 +92,5 @@ export function proposalsChanged(slug: string): void {
   invalidate(`brain:${slug}:basic`)
   invalidate(`brain:${slug}:wiki`)
   invalidate('brains')
+  invalidate('queue')
 }

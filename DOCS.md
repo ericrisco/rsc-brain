@@ -381,7 +381,9 @@ mean**, in the menu of your account, says what each word is, in one screen.
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, or against a person's
   correction. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
-  Everything else agents send is in the wiki already and waits for nobody.
+  Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
+  curate, **To review in all**, at the foot of the side bar (`g q`), has it in one list, what has waited longest first, to
+  filter by brain and by why it waits. Each one you decide leads to the next (`n`), and you can leave one for later.
 - **Health** lists what the wiki needs: broken links, orphan pages, stale or long pages, contradictions. A
   curator can mark a contradiction as a **known debate** when two pages disagree on purpose.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to

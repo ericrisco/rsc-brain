@@ -203,6 +203,8 @@ const english = {
     overview: 'Overview',
     // The proposals, for whoever decides on them.
     review: 'To review',
+    // The list of all of it, when it waits in more than one brain.
+    reviewAll: 'To review in all',
     wiki: 'Wiki',
     pages: 'Pages',
     decisions: 'Decisions',
@@ -2774,6 +2776,46 @@ const english = {
     undoneWhy: (comment: string) => `Why it was undone: ${comment}`,
     viewCorrection: 'View the correction',
   },
+  // What waits in all the brains one curates (spec rsc-brain-one-queue).
+  queue: {
+    title: 'To review in all your brains',
+    lead: 'What waits for your decision in the brains you curate, what has waited longest first.',
+    waiting: 'Waiting for you',
+    list: 'Waiting for you, the oldest first',
+    // Why it waits: a mark beside it, and a filter.
+    why: {
+      protected: 'Protected page',
+      correction: 'A person’s correction',
+      ask_first: 'Sent when the brain asked first',
+    } as Record<string, string>,
+    parts: (n: number) => (n === 1 ? '1 change waits' : `${n} changes wait`),
+    filters: 'Filter what waits',
+    brain: 'Brain',
+    anyBrain: 'All your brains',
+    reason: 'Why it waits',
+    anyReason: 'Any reason',
+    choice: (name: string, n: number) => `${name} (${n})`,
+    noneTitle: 'Nothing waits for you',
+    since: (when: string) => `The last one was decided on ${when}.`,
+    never: 'Nothing has had to wait for a decision yet.',
+    noneLead:
+      'What agents write is in the wiki at once. Only a change to a protected page, or against a person’s correction, comes here.',
+    brainGone: 'You do not curate that brain, or it is not there any more.',
+    notYoursTitle: 'You do not curate any brain',
+    notYoursLead:
+      'What waits is decided by the curators of each brain. If you should decide too, ask one of them for the curator role.',
+    // On a proposal opened from the list.
+    back: '← To review in all',
+    left: (n: number) => (n === 1 ? '1 waits' : `${n} wait`),
+    skip: 'Leave it for later, next →',
+    next: 'Next proposal →',
+    looking: 'Looking for the next one…',
+    finish: 'Back to the list',
+    last: 'That was the last one: nothing else waits for you.',
+    lastOfFilter: 'That was the last one with this filter.',
+    already: 'It no longer waits.',
+  },
+
   proposals: {
     title: 'Proposals',
     lead: 'What waits for a curator: changes to a protected page, or against a person’s correction. A curator approves them, in full or in part, or returns them with a comment the agent learns from.',

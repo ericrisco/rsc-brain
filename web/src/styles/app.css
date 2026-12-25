@@ -5144,16 +5144,16 @@ input[type="file"]:focus-visible {
    where) at the right edge; a person's actions at the right of their row. The wiki's map draws each type
    as a card in its column. */
 @media (min-width: 1100px) {
-  .list > li:not(.with-actions):has(> .meta:last-child) {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 40px;
   }
 
-  .list > li:not(.with-actions):has(> .meta:last-child) > * {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) > * {
     grid-column: 1;
   }
 
-  .list > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
+  .list:not(.queue-list) > li:not(.with-actions):has(> .meta:last-child) > .meta:last-child {
     grid-column: 2;
     grid-row: 1 / span 2;
     align-self: start;
