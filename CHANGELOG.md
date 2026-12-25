@@ -16,7 +16,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   asked to. Every fix is one change in the log of the wiki, with undo.
 - **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
   agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
-  quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and the last marks that went, show in Health.
+  quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and
+  the last marks that went, show in Health.
 - **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
   take off what a person marked. A change of an agent that would take off your mark (it merges two
   pages you said are different, or goes back to a longer page) waits in «To review», and the rest of it goes in.
