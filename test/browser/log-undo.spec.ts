@@ -134,7 +134,8 @@ test.describe('what is gone', () => {
       ['/b/growth/activity', 'Fix the onboarding emails'],
       ['/b/growth/members', 'ana@example.test'],
       ['/b/growth/proposals', 'New page: hooks that work'],
-      ['/b/growth/wiki', 'What keeps viewers watching.'],
+      ['/b/growth/wiki', 'Most linked'],
+      ['/b/growth/wiki?sort=title', 'What keeps viewers watching.'],
       ['/b/growth/wiki/graph', '11 pages · 9 links'],
       ['/b/growth/memory', '9 of 25 items'],
     ] as const) {

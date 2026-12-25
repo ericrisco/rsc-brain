@@ -523,53 +523,6 @@
   }
 }
 
-/* ── A big wiki, by its areas ─────────────────────────────────────────── */
-
-.area-list > li {
-  padding: 0;
-}
-
-.area-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px var(--space-4);
-  min-height: 52px;
-  padding: var(--space-2);
-  margin: 0 calc(-1 * var(--space-2));
-  border-radius: var(--radius-control);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.area-row:hover {
-  background: var(--raised);
-}
-
-.area-name {
-  display: grid;
-  flex: 1 1 24ch;
-  min-width: 0;
-}
-
-.area-title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.area-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px var(--space-4);
-  font-variant-numeric: tabular-nums;
-}
-
-.area-open {
-  margin-bottom: var(--space-3);
-}
-
 /* ── Reading ──────────────────────────────────────────────────────────── */
 
 /* Metadata a tool wrote at the start of a page: there, folded, and never read as its first title. */
@@ -615,13 +568,6 @@
 /* A long mark in the narrow column of a page wraps instead of leaving it. */
 .page-aside .tag {
   white-space: normal;
-}
-
-/* The tabs of the wiki over the canvas: in the strip, without a rule of their own. */
-.graph-strip .tabs {
-  flex: none;
-  margin: 0;
-  border-bottom: 0;
 }
 
 /* On a phone the choices stay on one line and slide. */

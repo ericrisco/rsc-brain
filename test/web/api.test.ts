@@ -9,6 +9,7 @@ import { draft } from '../../web/src/api/draft.ts'
 import {
   invalidate,
   invalidateByEvent,
+  lose,
   resetResources,
   resource,
   wantsFresh,
@@ -323,6 +324,55 @@ describe('resources', () => {
     answers[3]?.(3)
     await old
     assert.equal(r.data.value, 4)
+  })
+
+  it('a brain one is no longer in keeps nothing, not even what was on its way; another one keeps all', async () => {
+    resetResources()
+    const answers: Array<(n: number) => void> = []
+    const load = () => new Promise<number>((go) => answers.push(go))
+    const page = resource('brain:growth:library:every', load)
+    const other = resource('brain:growth-2:library:every', load)
+    answers[0]?.(1)
+    answers[1]?.(2)
+    await Promise.all([page.settled(), other.settled()])
+    const late = page.reload()
+    const no = new ApiError(404, 'brain_not_found', 'No.', 'Ask.')
+    lose('brain:growth:', no)
+    assert.deepEqual([page.data.value, page.error.value, page.loading.value], [undefined, no, false])
+    answers[2]?.(3)
+    await late
+    assert.equal(page.data.value, undefined)
+    assert.equal(other.data.value, 2)
+    // Back in it, it is asked for again.
+    const again = page.reload()
+    answers[3]?.(4)
+    await again
+    assert.deepEqual([page.data.value, page.error.value], [4, undefined])
+  })
+
+  it('says which brain is gone: when it answers so, or refuses itself; not for a page that is not there, nor a failure', async () => {
+    const said: string[] = []
+    let answer = { status: 404, code: 'brain_not_found' }
+    const client = createClient({
+      transport: async () => ({
+        status: answer.status,
+        text: async () =>
+          JSON.stringify({ error: { code: answer.code, message: 'No.', howToProceed: 'Ask.' } }),
+      }),
+      onSignedOut: () => {},
+      onBrainGone: (slug) => said.push(slug),
+      here: () => '/',
+    })
+    const ask = async (op: 'page' | 'brain', status: number, code: string) => {
+      answer = { status, code }
+      await client.call(op, { path: { slug: 'growth', address: 'a' } }).catch(() => {})
+      return said.splice(0)
+    }
+    assert.deepEqual(await ask('page', 404, 'brain_not_found'), ['growth'])
+    assert.deepEqual(await ask('brain', 403, 'forbidden'), ['growth'])
+    assert.deepEqual(await ask('page', 404, 'page_not_found'), [])
+    assert.deepEqual(await ask('page', 403, 'forbidden'), [])
+    assert.deepEqual(await ask('brain', 500, 'internal'), [])
   })
 
   it('asked again faster than it answers, it goes on showing what comes', async (t) => {

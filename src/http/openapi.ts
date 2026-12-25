@@ -40,6 +40,12 @@ const obj = (properties: Record<string, Schema>, optional: string[] = []): Schem
   properties,
   required: Object.keys(properties).filter((k) => !optional.includes(k)),
 })
+// How many of each, by its name; one with none is left out.
+const counts = (description: string): Schema => ({
+  type: 'object',
+  additionalProperties: { type: 'integer' },
+  description,
+})
 const NEXT = nul(s('The value to ask for the next page with; null on the last page.'))
 const DATE = s('When.', { format: 'date-time' })
 // Every page is seen as it is (spec rsc-brain-trust-valid-keys): what these said is no more, and they stay for older clients.
@@ -778,6 +784,16 @@ const PAGE_TYPE = s('topic, entity, decision, guide, agent, source or overview.'
 const PAGE_STATUS = s('current, stale, superseded or retired.', {
   enum: ['current', 'stale', 'superseded', 'retired'],
 })
+const MAP_AREA = obj({
+  area: s('First part of the address.'),
+  title: nul(s('The title of the page at that address, when there is one.')),
+  count: n('Its pages.'),
+  types: list(PAGE_TYPE, 'The types it holds.'),
+  byType: counts('Its pages of that type.'),
+  unreviewed: n('Always 0. It stays for older clients.'),
+  updatedAt: s('When one of them last changed.'),
+})
+
 const WIKI_PAGE = obj(
   {
     id: s('Page id.'),
@@ -919,37 +935,65 @@ const HAND: Record<string, Op> = {
       'The pages of a wiki by pages, in address order or as sorted, with how many pages link in and out.',
     query: {
       q: 'Part of the address or the title, whatever its case, accents and apostrophes.',
+      words:
+        '1: each word of q, in any order, in the title, the address or the summary, instead of q as it is written.',
+      facets: '1: also how the pages that match spread by area, type, status and tag.',
       prefix: 'Only pages under this first part of the address.',
       loose:
-        '1: only the pages at the level of prefix (the top without one) with no deeper part, as the graph gathers them.',
+        '1: only the pages at the level of prefix (the top without one) with no deeper part, as the graph gathers them. all: only the pages in no area, the ones at the top with nothing under them, whatever its status.',
       type: 'Only this page type.',
       status:
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
       tag: 'Only pages with this tag.',
       linkKind:
         'Only pages with a link of this kind, either way: mentions, related, depends-on, contradicts, supersedes, part-of or example-of.',
-      sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way.',
+      sort: 'address (the default), title, type, status, in, out or updatedAt; "-" before it for the other way. Or best: the titles that answer q best come first.',
       cursor: 'The "next" of the previous page.',
       limit: 'Pages per answer.',
     },
-    reply: obj({
-      items: list(
-        obj({
-          address: s('Address.'),
-          title: s('Title.'),
-          type: PAGE_TYPE,
-          status: PAGE_STATUS,
-          tags: list(s('Tag.')),
-          in: n('Pages linking to it.'),
-          out: n('Pages it links to.'),
-          updatedAt: s('When it last changed.', { format: 'date-time' }),
-          unreviewed: UNREVIEWED,
-          reviewedByAgent: BY_AGENT,
-        }),
-      ),
-      next: NEXT,
-      total: n('Pages that match, on every page of the answer.'),
-    }),
+    reply: obj(
+      {
+        items: list(
+          obj({
+            address: s('Address.'),
+            title: s('Title.'),
+            summary: s('Summary.'),
+            type: PAGE_TYPE,
+            status: PAGE_STATUS,
+            tags: list(s('Tag.')),
+            in: n('Pages linking to it.'),
+            out: n('Pages it links to.'),
+            updatedAt: s('When it last changed.', { format: 'date-time' }),
+            unreviewed: UNREVIEWED,
+            reviewedByAgent: BY_AGENT,
+          }),
+        ),
+        next: NEXT,
+        total: n('Pages that match, on every page of the answer.'),
+        facets: {
+          ...obj({
+            areas: list(
+              obj({
+                area: s('First part of the address.'),
+                title: nul(s('The title of the page at that address, when there is one.')),
+                count: n('Its pages that match, whatever «prefix» says.'),
+              }),
+              'The one with most first: 100, and the one of «prefix». An area is a first part of the addresses with some page under it, whatever its status.',
+            ),
+            areasLeft: n('How many areas more have pages that match.'),
+            loose: n('Pages that match and are in no area: loose=all lists them.'),
+            types: counts('Pages that match, whatever «type» says.'),
+            statuses: counts('Pages that match, whatever «status» says.'),
+            tags: list(
+              obj({ tag: s('Tag.'), count: n('Pages that match and have it.') }),
+              'The 40 most used.',
+            ),
+          }),
+          description: 'With facets=1.',
+        },
+      },
+      ['facets'],
+    ),
   },
   'GET /v1/brains/{slug}/wiki/list': {
     summary:
@@ -1079,26 +1123,38 @@ const HAND: Record<string, Op> = {
     query: {
       status: '"all" for every status; left out, current pages only.',
       areas:
-        '1 to get a wiki of more than 1 500 pages by areas (the first part of the address) in one short answer; a smaller one comes whole. The pages of an area: GET /v1/brains/{slug}/wiki/pages?prefix=…',
+        '1 to get a wiki of more than 1 500 pages by areas (the first part of the address) in one short answer; a smaller one comes whole. top or all to get any wiki by areas, whatever its size, the largest first: the 200 largest, or every one. The pages of an area: GET /v1/brains/{slug}/wiki/pages?prefix=…',
+      tz: 'With areas: the time zone «changedToday» is counted in, such as Europe/Madrid.',
       ...chunkQuery('map'),
     },
     reply: {
       oneOf: [
-        obj({
-          intro: s('The curators’ introduction.'),
-          count: n('Pages of the wiki, whatever their status.'),
-          areas: list(
-            obj({
-              area: s('First part of the address.'),
-              title: nul(s('The title of the page at that address, when there is one.')),
-              count: n('Its pages.'),
-              types: list(PAGE_TYPE, 'The types it holds.'),
-              unreviewed: n('Always 0. It stays for older clients.'),
-              updatedAt: s('When one of them last changed.'),
-            }),
-            'The last to change first.',
-          ),
-        }),
+        obj(
+          {
+            intro: s('The curators’ introduction.'),
+            count: n('Pages of the wiki, whatever their status.'),
+            areas: list(MAP_AREA, 'The last to change first; with top or all, the largest first.'),
+            changedToday: n('Pages that changed since the day began in «tz».'),
+            byType: counts('Pages of that type.'),
+            areasLeft: {
+              ...obj({ areas: n('Areas that are not in this answer.'), pages: n('Their pages.') }),
+              description: 'With top or all.',
+            },
+            recent: {
+              ...list(MAP_AREA, 'The last to change first.'),
+              description: 'With top, when some areas are left: the 14 of all of them that changed last.',
+            },
+            loose: {
+              ...obj({
+                count: n('Pages at the top with nothing under them. They are not in «areas».'),
+                byType: counts('Those of that type.'),
+                updatedAt: nul(s('When one of them last changed.')),
+              }),
+              description: 'With top or all.',
+            },
+          },
+          ['areasLeft', 'recent', 'loose'],
+        ),
         obj({
           intro: s('The curators’ introduction.'),
           groups: list(
@@ -1374,6 +1430,10 @@ const HAND: Record<string, Op> = {
           summary: s('What changed.'),
           reason: nul(s('Why: the curator’s reason, or the proposal’s.')),
           pages: list(s('Address.')),
+          named: list(
+            obj({ address: s('Its address now.'), title: s('Its title now.') }),
+            'The first three of those pages that are still there.',
+          ),
           keyName: nul(s('For a write: the key that wrote it, by its name then.')),
           maintenance: b('A maintenance pass: an approved maintenance proposal or a write marked as one.'),
           change: nul(

@@ -213,6 +213,8 @@ type Scen = {
   inboxes: Map<string, P.Inbox>
   // The wiki of every brain is a seeded one of this many pages (the graph's load tests, CA5 and CA6).
   seeded?: Seeded
+  // That wiki as this scenario left it, once a page of it was changed.
+  edited?: G.GraphData
   // The profile (PR24): personal tokens and connected apps by account, email notices by "account:brain",
   // and a second factor being set up.
   tokens: FxToken[]
@@ -502,7 +504,7 @@ function seededWiki(pages: Seeded): G.GraphData {
 }
 // What the graph and the list of a brain hold: its seeded wiki, or its hand-made one.
 const wikiData = (c: Ctx, w: Wiki, extra: GenPage[] = []) =>
-  c.s.seeded ? seededWiki(c.s.seeded) : graphDataOf(w, extra)
+  c.s.edited ?? (c.s.seeded ? seededWiki(c.s.seeded) : graphDataOf(w, extra))
 
 function freshScenario(id: string, preset: Preset): Scen {
   const s: Scen = {
@@ -2574,6 +2576,20 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     run: (c) =>
       inWiki(c, (w) => {
         const st = c.s.states.get('map')
+        const by = c.query.get('areas')
+        if (by === 'top' || by === 'all') {
+          const d =
+            st === 'empty'
+              ? { pages: [], links: [] }
+              : c.s.seeded
+                ? wikiData(c, w)
+                : W.graphDataOf(w, st === 'much-data' ? BIG.pages : [])
+          const intro =
+            st === 'empty'
+              ? ''
+              : 'The audience, the product and how we decide. Start with the overview pages.'
+          return { status: 200, body: G.topAreasOf(d, intro, by === 'all') }
+        }
         if (st === 'empty') return { status: 200, body: { intro: '', groups: [], count: 0 } }
         if (st === 'much-data' && c.query.get('areas') === '1')
           return { status: 200, body: W.areasOf(w, BIG.pages) }
@@ -4447,6 +4463,15 @@ export async function startFixture(
         const s = scenarios.get(behind[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
+        if (s.seeded) {
+          s.edited ??= structuredClone(seededWiki(s.seeded))
+          const p = s.edited.pages.find((x) => x.address === b.address)
+          if (p) p.updatedAt = new Date().toISOString()
+          if (p && typeof b.title === 'string') p.title = b.title
+          if (p && typeof b.to === 'string') p.address = b.to
+          if (p && typeof b.body === 'string') p.summary = b.body
+          return send(res, { status: p ? 200 : 404, body: {} })
+        }
         const brain = String(b.brain)
         if (!s.wikis.has(brain)) s.wikis.set(brain, freshWiki())
         editBehind(
@@ -4456,6 +4481,7 @@ export async function startFixture(
           {
             ...(Array.isArray(b.tags) ? { tags: b.tags as string[] } : {}),
             ...(typeof b.to === 'string' ? { address: b.to } : {}),
+            ...(typeof b.title === 'string' ? { title: b.title } : {}),
           },
         )
         return send(res, { status: 200, body: {} })

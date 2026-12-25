@@ -688,6 +688,12 @@ export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
     keyName: null,
     maintenance: false,
     ...l,
+    named: l.pages
+      .flatMap((a) => {
+        const p = find(w, a)
+        return p ? [{ address: addressOf(p), title: last(p).title }] : []
+      })
+      .slice(0, 3),
     change: curator ? (l.change ?? null) : null,
     undoable:
       curator &&

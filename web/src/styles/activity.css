@@ -3,38 +3,7 @@
    as they are from one another (worst pair of the four: ΔE 9.0 light, 6.9 dark, 5.8 high contrast), and 3:1 on its
    sheet. Never alone: the legend, the words under the pointer and the table say the same, and high contrast adds edges. */
 :root {
-  --viz-4: #3f6b1f;
   --comet-core: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --viz-4: #5f7d22;
-  }
-}
-
-:root[data-theme="dark"] {
-  --viz-4: #5f7d22;
-}
-
-@media (prefers-contrast: more) {
-  :root:not([data-theme]) {
-    --viz-4: #078345;
-  }
-}
-
-:root[data-theme="contrast"] {
-  --viz-4: #078345;
-}
-
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --viz-4: #b4e85a;
-  }
-}
-
-:root[data-theme="contrast-dark"] {
-  --viz-4: #b4e85a;
 }
 
 :is(.swatch, .key, .parts-bar span).viz-4 {

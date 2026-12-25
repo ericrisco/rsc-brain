@@ -370,12 +370,17 @@ mean**, in the menu of your account, says what each word is, in one screen.
   health of the wiki. A new brain shows three first steps: connect your agent, ask it to save its first entry, import a documentation folder.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
-- **Wiki** is the compiled knowledge, in four tabs: the pages, the decisions, the graph and the log. A wiki of more
-  than 1500 pages opens by its areas (the first part of each address), the one written last first, and its filter
-  looks through every title and address. **New page**
-  writes a page by hand, and it is in the wiki at once: a curator's directly, a contributor's as a proposal that applies.
-  Each page keeps its history; a curator can protect it.
-- **The log**, a tab of Wiki, has a line for each change, newest first. **Undo** (curators), on the line of a change an
+- **Wiki**, in the side bar, is the compiled knowledge, in four entries of their own:
+  - **Pages** (`g w`) opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
+    others lead to. An area is the first part of an address. Up to 200 pages, each area shows its own; with more, the
+    largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
+    name. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
+    each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
+    What you see is in the address, to come back to or to send, and it follows what changes in the wiki while it is open.
+  - **Graph** (`g g`) is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
+- **New page**, in Pages, writes one by hand, and it is in the wiki at once: a curator's directly, a contributor's as a
+  proposal that applies. Each page keeps its history; a curator can protect it.
+- **The log** has a line for each change, newest first. **Undo** (curators), on the line of a change an
   agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
@@ -858,9 +863,16 @@ return `changeChunk` with the same paging parameters. On `409 change_changed`, s
 
 Large wiki maps use the same paging parameters. `brain_map` and `GET /v1/brains/:slug/wiki/map`
 return `mapChunk` when the map exceeds the response limit. Keep the same brain and status filter for
-every part. On `409 map_changed`, request the first part again. The web loads the complete map
-automatically, including page summaries and tags. With `areas=1` a wiki of more than 1500 pages answers instead with
-its areas, in one short answer: how many pages each has and when it was last written.
+every part. On `409 map_changed`, request the first part again. With `areas=1` a wiki of more than 1500 pages answers instead with
+its areas, in one short answer: how many pages each has and when it was last written. `areas=top` answers so for a
+wiki of any size, the largest areas first (up to 200, and how many are left), with how many pages there are of each type, how
+many changed today (`tz` says where today is) and how many are in no area; when some areas are left, `recent` has the 14
+of all of them that changed last. `areas=all` gives every area.
+
+`GET /v1/brains/:slug/wiki/pages` lists the pages by parts, each with its summary. With `words=1` every word of `q` is looked
+for, in any order, in the title, the address and the summary; `sort=best` puts the best match first; `facets=1` adds how many
+pages there are by area, type, status and tag. An area is a first part of the addresses with some page under it, whatever its
+status; the pages at the top with nothing under them are in none, and `loose=all` lists them.
 
 ## Connect your agent
 

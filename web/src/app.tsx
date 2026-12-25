@@ -2,9 +2,10 @@
 // reset. With one: the shell around home and each brain. Until the first-time setup is done, everything
 // leads to it.
 
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
-import { api, goTo } from './api/index.ts'
+import { api, forgetSession, goTo } from './api/index.ts'
+import { invalidate } from './api/resource.ts'
 import { signInPath } from './lib/nav.ts'
 import { useScreenTitle } from './lib/screen.ts'
 import { Activity } from './screens/Activity.tsx'
@@ -43,8 +44,8 @@ import { Words } from './screens/Words.tsx'
 import { logHref } from './screens/wiki/common.tsx'
 import { WikiDecisions } from './screens/wiki/Decisions.tsx'
 import { WikiGraph } from './screens/wiki/Graph.tsx'
+import { WikiLibrary } from './screens/wiki/Library.tsx'
 import { WikiLog } from './screens/wiki/Log.tsx'
-import { WikiMap } from './screens/wiki/Map.tsx'
 import { WikiNewPage } from './screens/wiki/NewPage.tsx'
 import { screenKey, WikiPage } from './screens/wiki/Page.tsx'
 import { branding, installationName, isSignedOut, keyPending, type Me, me } from './session.ts'
@@ -83,7 +84,7 @@ function BrainPage({ slug }: { slug?: string }) {
 // Each screen of a brain is drawn again from scratch when its brain or page changes (its state belongs
 // to the one it shows).
 function MapPage({ slug }: { slug?: string }) {
-  return <WikiMap key={slug} slug={slug ?? ''} />
+  return <WikiLibrary key={slug} slug={slug ?? ''} />
 }
 function NewWikiPage({ slug }: { slug?: string }) {
   return <WikiNewPage key={slug} slug={slug ?? ''} />
@@ -215,6 +216,12 @@ function SignedIn() {
       arrived.current = false
       return
     }
+    // A brain that was refused may be open to the person now: then all of it is asked for again.
+    const of = slug ? brainResource(slug) : undefined
+    if (of?.error.value && !of.loading.value)
+      void of.reload().then(() => {
+        if (!of.error.value) invalidate(`brain:${slug}:`)
+      })
     api.call<Me>('me').then(
       (m) => {
         who.data.value = m
@@ -224,6 +231,18 @@ function SignedIn() {
     )
   }, [path])
   const m = who.data.value
+  // Somebody else signed in, in another tab: nothing of the person before is for them, on screen nor kept.
+  const id = m?.account.id
+  const last = useRef(id)
+  const [, again] = useState(0)
+  useLayoutEffect(() => {
+    if (!id) return
+    if (last.current && last.current !== id) {
+      forgetSession()
+      again((n) => n + 1)
+    }
+    last.current = id
+  }, [id])
   if (!m) {
     if (who.error.value && !isSignedOut(who.error.value)) {
       return (

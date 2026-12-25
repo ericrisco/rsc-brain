@@ -4,6 +4,28 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.22.0
+
+The wiki has its place in the side bar, and its pages are a library.
+
+- **Pages, Graph, Decisions and Log each have their own entry in the side bar**, under Wiki, one click away from any screen of
+  a brain. The row of tabs is gone. `g g` goes to the graph. On a low screen the entries scroll and the foot of the bar stays.
+- **The pages open with a front page**: how many there are and what changed today, what changed last beside it, and the areas.
+  A wiki of up to 200 pages shows the pages themselves, each under its area; a larger one, its largest areas, or the ones
+  that changed last when they are all about as big, and every area is a click away and found by its name.
+- **Find as you type**, with `/` from anywhere on the screen: every word, in any order, with or without its accents, in the
+  title, the address and the summary, the best match first. Filters say how many pages each would leave.
+- **Look at a page without leaving the list.** The arrows go from one to the next with its text beside them, `Enter` opens it,
+  and on return the list is where it was. The address keeps all of it.
+- **It follows what agents write while it is open**, with your place in the list kept. In a wiki of thousands of pages what is
+  counted over all of it comes at most twice a minute.
+- **When you are no longer in a brain, nothing of it stays on screen**: whichever screen of it is open says so as soon as it
+  knows. A server that fails, or no network, still leaves what you were looking at.
+  The same when somebody else signs in from another tab: the page becomes theirs, with nothing of yours.
+- The graph, the health and the index of a wiki take turns too when one person or key asks for many at once.
+- API: `areas=top` and `areas=all` in the map of a wiki; `words`, `facets` and `sort=best` in its pages, whose rows bring the
+  summary; and the log says the titles of the first pages each change touched.
+
 ## v0.21.0
 
 Everything that waits for your decision is in one list, and more contrast is there on dark too.

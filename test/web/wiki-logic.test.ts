@@ -1,4 +1,4 @@
-// The logic behind the wiki screens (spec B6 «Wiki», PR19), free of the DOM: filters of the map and the
+// The logic behind the wiki screens (spec B6 «Wiki», PR19), free of the DOM: the filter of the
 // decisions, links grouped by kind, the difference between two revisions, the `[[` autocomplete of the
 // editor, and what an edit sends (only what changed, against the revision read).
 import assert from 'node:assert/strict'
@@ -10,10 +10,7 @@ import {
   draftKeyOf,
   editChanges,
   filterDecisions,
-  filterMap,
   groupLinks,
-  mapTags,
-  mapTypes,
   parseTags,
   pickPair,
   sourceKey,
@@ -21,46 +18,6 @@ import {
   withoutRedundantMentions,
   wordDiff,
 } from '../../web/src/lib/wiki.ts'
-
-const GROUPS = [
-  {
-    type: 'topic',
-    area: 'audience',
-    pages: [
-      { address: 'audience/retention', title: 'Retention', summary: 'What keeps viewers.', tags: ['metric'] },
-      { address: 'audience/intros', title: 'Intros', summary: 'Short ones work.', tags: ['q4', 'metric'] },
-    ],
-  },
-  {
-    type: 'decision',
-    area: 'pricing',
-    pages: [{ address: 'pricing/annual', title: 'Annual plans', summary: 'Two months free.', tags: ['q4'] }],
-  },
-]
-
-describe('the map', () => {
-  it('filters by type, tag and words, keeping only groups with pages left', () => {
-    assert.deepEqual(
-      filterMap(GROUPS, { type: 'decision' }).map((g) => g.area),
-      ['pricing'],
-    )
-    assert.deepEqual(
-      filterMap(GROUPS, { tag: 'q4' }).flatMap((g) => g.pages.map((p) => p.address)),
-      ['audience/intros', 'pricing/annual'],
-    )
-    assert.deepEqual(
-      filterMap(GROUPS, { q: 'VIEWERS' }).flatMap((g) => g.pages.map((p) => p.address)),
-      ['audience/retention'],
-    )
-    assert.deepEqual(filterMap(GROUPS, { q: 'nothing like it' }), [])
-    assert.equal(filterMap(GROUPS, {}), GROUPS)
-  })
-
-  it('offers the tags and types that are there, in a stable order', () => {
-    assert.deepEqual(mapTags(GROUPS), ['metric', 'q4'])
-    assert.deepEqual(mapTypes(GROUPS), ['topic', 'decision'])
-  })
-})
 
 describe('the decisions', () => {
   const list = [

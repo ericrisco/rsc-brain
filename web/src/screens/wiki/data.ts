@@ -1,10 +1,11 @@
 // What the wiki screens read (spec B2 through v1), as shared resources: a change to the wiki (an edit, the
 // live feed's wiki.changed) reloads everything under `brain:<slug>:wiki`.
+import { type Signal, signal } from '@preact/signals'
 import { api } from '../../api/index.ts'
-import { invalidate, resource } from '../../api/resource.ts'
+import { forget, invalidate, type Resource, resource } from '../../api/resource.ts'
 import type { Answer } from '../../graph/model.ts'
 import type { MentionState } from '../../lib/markdown.ts'
-import type { MapGroup, Source } from '../../lib/wiki.ts'
+import type { Source } from '../../lib/wiki.ts'
 
 export type WikiPage = {
   id: string
@@ -91,6 +92,8 @@ export type LogLine = {
   summary: string
   reason?: string | null
   pages: string[]
+  // The first of them that are still there, as they are now.
+  named?: { address: string; title: string }[]
   // Written directly by a key with the permission (kind "write", v0.6): the key's name; and a cleanup.
   keyName?: string | null
   maintenance?: boolean
@@ -122,21 +125,134 @@ export type Changed = {
 
 const key = (slug: string, rest: string) => `brain:${slug}:wiki:${rest}`
 
-// Every page whatever its status (the web's map filters by status; B2's map lists current pages only).
-// A wiki of thousands of pages answers with its areas instead of every page (spec web-decidir-brain-factory, B2).
+// What a wiki holds, by its areas (the first part of each address), the largest first: the 200 largest and how much is
+// left, whatever its size (spec rsc-brain-wiki-library).
 export type MapArea = {
   area: string
   title: string | null
   count: number
   types: string[]
+  byType: Record<string, number>
   updatedAt: string
 }
-export type MapAreas = { intro: string; count: number; areas: MapArea[] }
-export type WholeMap = { intro: string; groups: MapGroup[]; count: number }
-export const mapResource = (slug: string) =>
-  resource(key(slug, 'map'), () =>
-    api.call<WholeMap | MapAreas>('wikiMap', { path: { slug }, query: { status: 'all', areas: '1' } }),
+export type TopAreas = {
+  intro: string
+  count: number
+  changedToday: number
+  byType: Record<string, number>
+  areas: MapArea[]
+  areasLeft: { areas: number; pages: number }
+  // When some are left: the ones of all of them that changed last.
+  recent?: MapArea[]
+  loose: { count: number; byType: Record<string, number>; updatedAt: string | null }
+}
+// Apart from the rest of the wiki: the library asks for each part again at its own pace (live/library.ts), and not for all of
+// them at every change.
+const shelf = (slug: string, rest: string) => `brain:${slug}:library:${rest}`
+// Today is the person's own.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+export const topAreasResource = (slug: string) =>
+  resource(shelf(slug, 'areas'), () =>
+    api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'top', tz: zone } }),
   )
+export const allAreasResource = (slug: string) =>
+  resource(shelf(slug, 'areas:all'), () =>
+    api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'all', tz: zone } }),
+  )
+
+const FEW = 6
+const LATEST = 8
+export const latestResource = (slug: string) =>
+  resource(shelf(slug, 'latest'), () =>
+    api.call<Listing<LogLine>>('wikiLog', { path: { slug }, query: { limit: LATEST } }),
+  )
+export const linkedResource = (slug: string) =>
+  resource(shelf(slug, 'linked'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-in', limit: FEW } }),
+  )
+// What changed last of the pages themselves, for a wiki whose log does not tell it.
+export const changedResource = (slug: string) =>
+  resource(shelf(slug, 'changed'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-updatedAt', limit: LATEST } }),
+  )
+// Every page of a wiki small enough to show them all (lib/library.ts, WHOLE).
+export const everyPageResource = (slug: string) =>
+  resource(shelf(slug, 'every'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 200 } }),
+  )
+export const samplePagesResource = (slug: string) =>
+  resource(shelf(slug, 'sample'), () =>
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 8 } }),
+  )
+
+// The first part of a list of the pages, and how it spreads. They come together the first time; after it each is asked for at
+// its own pace (live/library.ts), so what it spreads into is kept apart from the rows, with an order of its own: neither puts
+// back what the other brought, whichever answers last. A list nobody waits for any more is given up.
+type Listed = Listing<PageRow> & { facets?: PageFacets }
+type Spread = { now: Signal<PageFacets | undefined>; asked: number; came: number }
+type Shelved = { slug: string; query: Record<string, string>; spread: Spread }
+const shelved = new WeakMap<Resource<unknown>, Shelved>()
+const lightly = new Set<string>()
+const asking = new Map<string, Set<AbortController>>()
+
+const askPart = async (k: string, slug: string, query: Record<string, string>): Promise<Listed> => {
+  const stop = new AbortController()
+  const all = asking.get(k) ?? new Set()
+  asking.set(k, all.add(stop))
+  try {
+    return await api.call<Listed>('wikiPages', { path: { slug }, query, signal: stop.signal })
+  } finally {
+    all.delete(stop)
+    if (!all.size) asking.delete(k)
+  }
+}
+// Asks with the counts, and keeps them unless some asked for later came before.
+const askSpread = async (k: string, { slug, query, spread }: Shelved, limit?: string): Promise<Listed> => {
+  const mine = ++spread.asked
+  const a = await askPart(k, slug, limit ? { ...query, limit } : query)
+  if (mine > spread.came) {
+    spread.came = mine
+    spread.now.value = a.facets
+  }
+  return a
+}
+
+export const listedResource = (slug: string, query: Record<string, string>): Resource<Listed> => {
+  const k = shelf(slug, `list:${new URLSearchParams(query).toString()}`)
+  const its: Shelved = { slug, query, spread: { now: signal(undefined), asked: 0, came: 0 } }
+  const r = resource<Listed>(k, () => {
+    const { facets: _, ...rows } = query
+    return lightly.delete(k) ? askPart(k, slug, rows) : askSpread(k, its)
+  })
+  if (!shelved.has(r)) shelved.set(r, its)
+  return r
+}
+export const spreadOf = (r: Resource<unknown>): Signal<PageFacets | undefined> =>
+  (shelved.get(r) as Shelved).spread.now
+// Each says whether it was answered.
+export const askRows = async (r: Resource<unknown>): Promise<boolean> => {
+  // Only its rows, when how it spreads is known.
+  if (r.data.peek() !== undefined && spreadOf(r).peek()) lightly.add(r.key)
+  await r.reload()
+  return !r.error.value
+}
+export const askCounts = (r: Resource<unknown>): Promise<boolean> =>
+  askSpread(r.key, shelved.get(r) as Shelved, '1').then(
+    () => true,
+    () => false,
+  )
+export const dropList = (r: Resource<unknown>): void => {
+  for (const stop of asking.get(r.key) ?? []) stop.abort()
+  forget(r.key)
+}
+// When a page changed last, without reading it (reading is said in «Who read this»); null when it is not at that address.
+export const changedAt = async (slug: string, address: string): Promise<string | null> => {
+  const a = await api.call<Listing<PageRow>>('wikiPages', {
+    path: { slug },
+    query: { prefix: address, limit: 1 },
+  })
+  return a.items[0]?.address === address ? a.items[0].updatedAt : null
+}
 
 // The page with its history: one request, so one visit is one read in «Who read this».
 export const pageResource = (slug: string, address: string) =>
@@ -216,12 +332,24 @@ export const peekResource = (slug: string, address: string) =>
 export type PageRow = {
   address: string
   title: string
+  summary: string
   type: string
   status: string
   tags: string[]
   in: number
   out: number
   updatedAt: string
+}
+
+// How the pages that match spread: what else there is to choose.
+export type PageFacets = {
+  areas: { area: string; title: string | null; count: number }[]
+  areasLeft: number
+  // Those in no area.
+  loose: number
+  types: Record<string, number>
+  statuses: Record<string, number>
+  tags: { tag: string; count: number }[]
 }
 
 // The full list beside the graph (G9), by pages, filtered and sorted.

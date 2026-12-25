@@ -8,7 +8,7 @@ import { online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { viewState } from '../../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
-import { pageHref, StatusTag, useBrain, useFilters, WikiHead, WikiNav } from './common.tsx'
+import { pageHref, StatusTag, useBrain, useFilters, WikiHead } from './common.tsx'
 import { decisionsResource } from './data.ts'
 
 export function WikiDecisions({ slug }: { slug: string }) {
@@ -33,7 +33,6 @@ export function WikiDecisions({ slug }: { slug: string }) {
       <WikiHead title={w.decisionsTitle} lead={w.decisionsLead}>
         {all?.length ? <span class="tag">{w.decisions(f.active ? shown.length : all.length)}</span> : null}
       </WikiHead>
-      <WikiNav slug={slug} at="decisions" />
       {all?.length ? (
         <search aria-label={w.filters}>
           <form class="filters" onSubmit={(e) => e.preventDefault()}>

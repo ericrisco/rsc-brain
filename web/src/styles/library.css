@@ -1,0 +1,1282 @@
+/* The pages of a wiki, as a library (spec rsc-brain-wiki-library): the box that finds, the areas drawn, and the list with
+   the page looked at beside it. Each type of page has one colour wherever it is, and its word is always there too. */
+:root {
+  --t-topic: var(--viz-1);
+  --t-source: var(--viz-2);
+  --t-decision: var(--viz-3);
+  --t-guide: var(--viz-4);
+  --t-entity: #3f6fd1;
+  --t-agent: #6b7280;
+  --t-overview: #94603f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --t-entity: #6a93f0;
+    --t-agent: #98a1ae;
+    --t-overview: #b9856a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --t-entity: #6a93f0;
+  --t-agent: #98a1ae;
+  --t-overview: #b9856a;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme]) {
+    --t-entity: #1d3fa0;
+    --t-agent: #3d3d3d;
+    --t-overview: #5a2f15;
+  }
+}
+
+:root[data-theme="contrast"] {
+  --t-entity: #1d3fa0;
+  --t-agent: #3d3d3d;
+  --t-overview: #5a2f15;
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --t-entity: #a9c4ff;
+    --t-agent: #d4d4d4;
+    --t-overview: #ffb89a;
+  }
+}
+
+:root[data-theme="contrast-dark"] {
+  --t-entity: #a9c4ff;
+  --t-agent: #d4d4d4;
+  --t-overview: #ffb89a;
+}
+
+.t-topic {
+  --c: var(--t-topic);
+}
+.t-source {
+  --c: var(--t-source);
+}
+.t-decision {
+  --c: var(--t-decision);
+}
+.t-guide {
+  --c: var(--t-guide);
+}
+.t-entity {
+  --c: var(--t-entity);
+}
+.t-agent {
+  --c: var(--t-agent);
+}
+.t-overview {
+  --c: var(--t-overview);
+}
+
+.lib .dot,
+.lib-types i {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--c, var(--control));
+  border-radius: 3px;
+}
+
+.lib .parts-bar span {
+  background: var(--c);
+}
+
+.lib {
+  container: lib / inline-size;
+}
+
+/* ── What it holds, in a sentence ─────────────────────────────────────── */
+
+.lib-head {
+  margin-bottom: var(--space-5);
+}
+
+.lib-head[data-awaits] {
+  height: 38px;
+}
+
+.lib-says {
+  max-width: 60ch;
+  font: 500 28px / 38px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+
+.lib-says :is(span, a) {
+  display: inline-block;
+}
+
+.lib-says a {
+  color: var(--muted);
+  text-decoration-color: var(--border);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 7px;
+}
+
+.lib-says a:hover {
+  color: var(--text);
+}
+
+.lib-intro {
+  max-width: 88ch;
+  margin-top: var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.lib-intro[data-folded] > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ── The box that finds ───────────────────────────────────────────────── */
+
+.lib-bar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.lib-bar > search {
+  flex: 1;
+  min-width: 0;
+}
+
+.lib-bar .button {
+  flex: none;
+}
+
+.lib-back .icon,
+.lib-to-list .icon {
+  rotate: 180deg;
+}
+
+.lib-back {
+  width: 40px;
+  padding: 0;
+}
+
+.lib-find {
+  position: relative;
+}
+
+.lib-find > .icon {
+  position: absolute;
+  top: 50%;
+  left: 18px;
+  color: var(--muted);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.lib-find input {
+  height: 48px;
+  padding: 0 52px 0 50px;
+  border-radius: var(--radius-card);
+  font-size: 18px;
+  text-overflow: ellipsis;
+}
+
+.lib-find input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.lib-find > .keyboard-only {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.lib-find input:not(:placeholder-shown) ~ .keyboard-only {
+  display: none;
+}
+
+.lib-find input:not(:placeholder-shown) {
+  padding-right: 14px;
+}
+
+.lib[data-view="front"] .lib-find input {
+  height: 60px;
+  padding-left: 56px;
+  background: var(--raised);
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+.lib[data-view="front"] .lib-find > .icon {
+  left: 20px;
+}
+
+.lib[data-view="front"] .lib-bar .button {
+  min-height: 60px;
+  padding: 0 var(--space-5);
+  border-radius: 12px;
+}
+
+@media (any-hover: none) {
+  .lib-find .keyboard-only,
+  .lib-keys {
+    display: none;
+  }
+}
+
+/* ── The front page ───────────────────────────────────────────────────── */
+
+.lib-section {
+  min-width: 0;
+  margin-top: var(--space-8);
+}
+
+.lib-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
+.lib-section-head > a {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.lib-section-head > a:hover {
+  color: var(--text);
+}
+
+.lib-types {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+
+.lib-types a {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  color: var(--muted);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+}
+
+.lib-types a:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.lib-types strong {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-6);
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.lib-foot > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.lib-foot:empty {
+  display: none;
+}
+
+.lib-section > .button {
+  margin-top: var(--space-3);
+}
+
+/* The areas in a list. */
+.lib-areas {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.lib-areas :is(th, td) {
+  padding: 10px var(--space-4) 10px 0;
+  border-bottom: var(--line) solid var(--rule);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.lib-areas thead th {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.lib-areas .num {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.lib-areas tbody .num {
+  font-weight: 600;
+}
+
+.lib-areas .bar {
+  width: 34%;
+  padding-left: var(--space-3);
+}
+
+.lib-areas .when {
+  padding-right: 0;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lib-areas th a {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.lib-areas th a:hover {
+  text-decoration: underline;
+}
+
+/* What changed last is beside the areas where there is room, and before them where there is not: it is why one comes back. */
+.lib-front {
+  display: grid;
+}
+
+@container lib (min-width: 940px) {
+  .lib-front {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 29%, 380px);
+    column-gap: var(--space-12);
+  }
+
+  .lib-latest {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .lib-by-area {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .lib-linked {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  /* A small wiki is a long column of titles: what it leads to most goes under what changed. */
+  .lib-front[data-shape="pages"] > .lib-latest {
+    grid-row: 1;
+  }
+
+  .lib-front[data-shape="pages"] > .lib-by-area {
+    grid-row: 1 / span 2;
+  }
+
+  .lib-front[data-shape="pages"] > .lib-linked {
+    grid-column: 2;
+  }
+
+  .lib-front .lib-section {
+    margin-top: var(--space-6);
+  }
+
+  .lib-front > .lib-linked {
+    margin-top: var(--space-8);
+  }
+}
+
+@container lib (max-width: 939.98px) {
+  .lib-latest li:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@container lib (max-width: 599.98px) {
+  .lib-some > li:nth-child(n + 9) {
+    display: none;
+  }
+}
+
+/* A small wiki: its pages, each under its area, in columns that end where their pages do. */
+.lib-contents {
+  column-width: 300px;
+  column-gap: var(--space-10);
+}
+
+.lib-contents > li {
+  break-inside: avoid;
+  padding-bottom: var(--space-5);
+}
+
+.lib-contents h3 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: var(--line) solid var(--rule);
+  font: 600 17px / 26px var(--font-sans);
+}
+
+.lib-contents h3 .dot {
+  align-self: center;
+}
+
+.lib-contents h3 a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.lib-contents h3 :is(.n, .when) {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-contents h3 .when {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.lib-contents li li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.lib-contents li li > a {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.lib-contents a:hover {
+  text-decoration: underline;
+}
+
+.lib-contents .more > a {
+  grid-column: 2;
+  color: var(--muted);
+}
+
+/* Some areas of a large wiki: the name whole, how many pages, and a bar of their types. */
+.lib-some {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 0 var(--space-10);
+}
+
+.lib-some > li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: var(--line) solid var(--rule);
+}
+
+.lib-some .top {
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.lib-some .top a {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  overflow-wrap: break-word;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.lib-some .top a:hover {
+  text-decoration: underline;
+}
+
+.lib-some .n {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-some .line {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  margin-top: auto;
+}
+
+/* One width for all of them: the bars are measured against each other. */
+.lib-some time {
+  flex: none;
+  width: 7.5rem;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lib-some .track {
+  flex: 1;
+  min-width: 0;
+  background: var(--active);
+  border-radius: 2px;
+}
+
+.lib-some[data-shape="recent"] .track {
+  background: none;
+}
+
+.lib-some .parts-bar {
+  height: 5px;
+}
+
+.lib-some[data-shape="largest"] .parts-bar {
+  height: 10px;
+  gap: 1px;
+}
+
+/* A short bar is still as long as its area is big: the least of its types do not stretch it. */
+.lib-some[data-shape="largest"] .parts-bar span {
+  min-width: 1px;
+}
+
+.lib-section-head > .lib-area-find {
+  flex: 1 1 200px;
+  order: 1;
+  width: auto;
+  max-width: 300px;
+}
+
+.lib-section-head > .lib-types {
+  order: 2;
+  flex: 1 0 100%;
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.lib-no-area {
+  padding: var(--space-6) 0;
+  color: var(--muted);
+}
+
+.lib-latest ol,
+.lib-linked ol,
+.lib-sample {
+  border-top: var(--line) solid var(--rule);
+}
+
+.lib-latest li {
+  padding: 12px 0;
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.lib-latest .who {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.lib-latest .who strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.lib-latest .who time {
+  white-space: nowrap;
+}
+
+.lib-latest .what {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.lib-latest .what > a:first-child {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.lib-latest .what > a:hover {
+  text-decoration: underline;
+}
+
+.lib-linked li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px var(--space-4);
+  padding: 11px 0 10px;
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.lib-linked li a {
+  overflow: hidden;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-linked li a:hover {
+  text-decoration: underline;
+}
+
+.lib-linked .n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-linked .meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  background: var(--active);
+  border-radius: 2px;
+}
+
+.lib-linked .meter i {
+  display: block;
+  height: 100%;
+  background: var(--c);
+  border-radius: 2px;
+}
+
+.lib-sample li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  padding: 12px 0;
+  border-bottom: var(--line) solid var(--rule);
+}
+
+/* ── The list ─────────────────────────────────────────────────────────── */
+
+.lib[data-view="list"] .lib-bar {
+  position: sticky;
+  top: calc(-1 * var(--pad));
+  z-index: 6;
+  margin: calc(-1 * var(--space-3)) 0 0;
+  padding: var(--space-3) 0;
+  background: var(--surface);
+}
+
+.lib-filters {
+  display: flex;
+  gap: var(--space-2) var(--space-5);
+  align-items: flex-start;
+  margin-bottom: var(--space-5);
+}
+
+.lib-chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.lib-chips .split {
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--space-1);
+  background: var(--border);
+}
+
+.lib-chip {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  background: none;
+  color: var(--text);
+  border: var(--line) solid var(--control);
+  border-radius: var(--radius-pill);
+  font: 400 var(--fs-body) / 1.2 var(--font-sans);
+  cursor: pointer;
+}
+
+.lib-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-chip .n {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-chip:hover {
+  background: var(--active);
+}
+
+.lib-chip[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+  font-weight: 500;
+}
+
+.lib-chip[aria-pressed="true"] .n {
+  color: inherit;
+}
+
+.lib-pick {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--muted);
+}
+
+.lib-picks {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+}
+
+.lib-pick select {
+  width: auto;
+  max-width: 220px;
+  field-sizing: content;
+  height: 34px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-color: var(--control-strong);
+  border-radius: var(--radius-pill);
+}
+
+.lib-filters-toggle,
+.lib-areas-toggle,
+.lib-to-list {
+  display: none;
+}
+
+.lib-panes {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.lib-panes[data-peek] {
+  grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--space-6);
+}
+
+/* At both sides of the list, in view while it goes by. */
+.lib-areas-nav,
+.lib-peek {
+  position: sticky;
+  top: 52px;
+  max-height: var(--side-h, 70dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.lib-areas-nav {
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.lib-areas-nav button {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px var(--space-3);
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--radius-control);
+  font: 400 var(--fs-body) / 22px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-areas-nav button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.lib-areas-nav button[aria-current] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.lib-areas-nav button:focus-visible {
+  outline-offset: -2px;
+}
+
+.lib-areas-nav .name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lib-areas-nav .n {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-areas-nav .meta {
+  padding: var(--space-3);
+}
+
+.lib-list {
+  container: found / inline-size;
+  min-width: 0;
+}
+
+.lib-list[data-stale] {
+  opacity: 0.55;
+}
+
+.lib-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  margin-bottom: var(--space-2);
+}
+
+.lib-list-head .sec-title .muted {
+  font-weight: 400;
+}
+
+.lib-keys {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.lib-rows {
+  border-top: var(--line) solid var(--rule);
+}
+
+.lib-rows > li {
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.lib-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 12px var(--space-3);
+  color: var(--text);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  scroll-margin: 84px 0 24px;
+}
+
+.lib-row:hover {
+  background: var(--raised);
+}
+
+.lib-row[aria-current] {
+  background: var(--active);
+}
+
+.lib-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.lib-row > .dot {
+  margin-top: 7px;
+}
+
+.lib-row > :not(.dot) {
+  grid-column: 2;
+}
+
+.lib-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  font: 500 var(--fs-body) / var(--lh-body) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.lib-title > span:first-child {
+  min-width: 0;
+}
+
+.lib-summary {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-facts {
+  display: flex;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.lib-facts > span:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px;
+}
+
+.lib-row mark {
+  background: color-mix(in srgb, var(--warning) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+@container found (max-width: 599px) {
+  .lib-keys {
+    display: none;
+  }
+}
+
+/* With room, what goes with a page is at the right, in line from row to row. */
+@container found (min-width: 720px) {
+  .lib-row {
+    grid-template-columns: 10px minmax(0, 1fr) 230px;
+    column-gap: var(--space-4);
+  }
+
+  .lib-row > .dot {
+    grid-column: 1;
+  }
+
+  .lib-facts {
+    grid-row: 1 / span 2;
+    grid-column: 3;
+    align-content: flex-start;
+    justify-content: flex-end;
+    padding-top: 2px;
+    text-align: right;
+  }
+
+  .lib-row > .lib-facts {
+    grid-column: 3;
+  }
+
+  .lib-facts > .where {
+    flex-basis: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lib-row > .lib-facts > .where::after {
+    content: none;
+  }
+}
+
+.lib-nothing {
+  justify-items: start;
+  margin-top: var(--space-4);
+}
+
+/* ── The page looked at ───────────────────────────────────────────────── */
+
+.lib-peek {
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.lib-peek-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  background: var(--surface);
+  border-bottom: var(--line) solid var(--rule);
+}
+
+.lib-close {
+  width: 36px;
+  padding: 0;
+}
+
+.lib-peek article,
+.lib-peek > .state {
+  padding: var(--space-5);
+}
+
+.lib-peek > .state {
+  border: 0;
+}
+
+.lib-peek article > * + * {
+  margin-top: var(--space-3);
+}
+
+.lib-type .dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.lib-peek-title {
+  font: 600 22px / 30px var(--font-sans);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.lib-peek :is(h2, .lib-peek-title):focus {
+  outline: none;
+}
+
+.lib-peek .lead {
+  margin-bottom: 0;
+}
+
+.lib-peek-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.lib-peek .prose {
+  padding-top: var(--space-3);
+  border-top: var(--line) solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.lib-links {
+  padding-top: var(--space-3);
+  border-top: var(--line) solid var(--rule);
+}
+
+.lib-links h3 {
+  margin-bottom: var(--space-1);
+  font: 600 var(--fs-body) / var(--lh-body) var(--font-sans);
+}
+
+.lib-links h3 .muted {
+  font-weight: 400;
+}
+
+.lib-links li {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Less room: the areas wait behind their button; and on a phone, one part at a time ── */
+
+@container lib (max-width: 959px) {
+  .lib-areas-toggle {
+    display: inline-flex;
+  }
+
+  .lib-panes,
+  .lib-panes[data-peek] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lib-panes:not([data-zone="areas"]) > .lib-areas-nav,
+  .lib-panes[data-zone="areas"] > .lib-list {
+    display: none;
+  }
+
+  .lib-areas-nav {
+    position: static;
+    max-height: none;
+    margin-right: calc(-1 * var(--space-3));
+  }
+
+  .lib-areas-nav button {
+    min-height: var(--touch);
+    align-items: center;
+  }
+}
+
+@container lib (min-width: 700px) and (max-width: 959px) {
+  .lib-panes[data-peek] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+}
+
+@container lib (max-width: 699px) {
+  .lib-says {
+    font-size: 23px;
+    line-height: 32px;
+  }
+
+  .lib[data-view] .lib-find input {
+    height: 52px;
+    padding-left: 46px;
+    font-size: 17px;
+  }
+
+  .lib[data-view] .lib-find > .icon {
+    left: 14px;
+  }
+
+  /* A page more is one button of the bar: its sign. */
+  .lib[data-view] .lib-bar .new-page-link {
+    width: 52px;
+    min-height: 52px;
+    padding: 0;
+  }
+
+  .new-page-link > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .lib-bar {
+    gap: var(--space-2);
+  }
+
+  .lib-peek {
+    position: static;
+    max-height: none;
+    border: 0;
+  }
+
+  /* The page looked at is all there is to see. */
+  .lib:has(> .lib-panes[data-peek]) > :is(.lib-bar, .lib-filters) {
+    display: none;
+  }
+
+  .lib-filters:not([data-open]) .lib-tag {
+    display: none;
+  }
+
+  .lib-panes[data-peek] > .lib-list {
+    display: none;
+  }
+
+  .lib-peek article,
+  .lib-peek > .state {
+    padding: var(--space-4) 0;
+  }
+
+  .lib-peek-bar {
+    position: static;
+    padding: 0 0 var(--space-3);
+  }
+
+  .lib-to-list {
+    display: inline-flex;
+    margin-left: calc(-1 * var(--space-2));
+  }
+
+  .lib-close {
+    display: none;
+  }
+
+  .lib-filters {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .lib-filters-toggle {
+    display: inline-flex;
+  }
+
+  .lib-filters:not([data-open]) .lib-chips {
+    display: none;
+  }
+
+  .lib-chips {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .lib-section-head {
+    align-items: flex-start;
+  }
+
+  .lib-types {
+    flex-basis: 100%;
+    order: 3;
+    margin-left: calc(-1 * var(--space-2));
+  }
+
+  .lib-sort > .icon {
+    display: none;
+  }
+
+  .lib-areas :is(.bar, .when) {
+    display: none;
+  }
+
+  .lib-areas .num {
+    padding-right: 0;
+  }
+
+  .lib-sample .meta {
+    display: none;
+  }
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .lib-chip,
+  .lib-pick select,
+  .lib-areas-nav button,
+  .lib-types a,
+  .lib-area-find {
+    min-height: var(--touch);
+  }
+
+  .lib-contents li li > a {
+    padding: 8px 0;
+  }
+}

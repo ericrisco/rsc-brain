@@ -1,5 +1,5 @@
 // The logic of the wiki screens (spec B6 «Wiki», PR19), kept free of the DOM so it is tested on its own:
-// filters of the map and the decisions, links grouped by kind, the words that changed between two
+// the filter of the decisions, links grouped by kind, the words that changed between two
 // revisions, the `[[` autocomplete of the editor, and what an edit sends.
 import { diffArrays, diffWordsWithSpace } from 'diff'
 import { T } from '../text.ts'
@@ -26,36 +26,7 @@ export type MapPage = {
   status?: string
 }
 export type MapGroup = { type: string; area: string; pages: MapPage[] }
-export type MapFilter = {
-  type?: string | undefined
-  tag?: string | undefined
-  q?: string | undefined
-  status?: string | undefined
-}
-
 const has = (text: string, q: string) => text.toLowerCase().includes(q)
-
-export function filterMap(groups: MapGroup[], f: MapFilter): MapGroup[] {
-  const q = f.q?.trim().toLowerCase()
-  if (!f.type && !f.tag && !q && !f.status) return groups
-  const out: MapGroup[] = []
-  for (const g of groups) {
-    if (f.type && g.type !== f.type) continue
-    const pages = g.pages.filter(
-      (p) =>
-        (!f.tag || p.tags.includes(f.tag)) &&
-        (!f.status || (p.status ?? 'current') === f.status) &&
-        (!q || has(p.title, q) || has(p.address, q) || has(p.summary, q)),
-    )
-    if (pages.length) out.push({ ...g, pages })
-  }
-  return out
-}
-
-export const mapTags = (groups: MapGroup[]) =>
-  [...new Set(groups.flatMap((g) => g.pages.flatMap((p) => p.tags)))].sort()
-
-export const mapTypes = (groups: MapGroup[]) => [...new Set(groups.map((g) => g.type))]
 
 export type DecisionLike = { address: string; title: string; summary: string; status: string }
 

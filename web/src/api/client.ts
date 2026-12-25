@@ -77,7 +77,13 @@ export class ApiError extends Error {
 // The subset of fetch the client uses, so tests can stand in for the network.
 export type Transport = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string; credentials: 'same-origin' },
+  init: {
+    method: string
+    headers: Record<string, string>
+    body?: string
+    credentials: 'same-origin'
+    signal?: AbortSignal
+  },
 ) => Promise<{
   status: number
   text(): Promise<string>
@@ -90,6 +96,8 @@ export type CallOptions = {
   path?: Record<string, string>
   query?: Record<string, string | number | boolean | undefined | null>
   body?: unknown
+  // Whoever asked no longer wants it: the request is given up, and with it its turn on the server.
+  signal?: AbortSignal
   // A 401 is reported to the caller without leading to sign-in (asking "who am I" at start).
   quiet?: boolean
 }
@@ -254,9 +262,13 @@ export function createClient(o: {
   here: () => string
   // A request refused because the server is under maintenance (an update or a restore), with the seconds to wait.
   onMaintenance?: (retryAfter: number | undefined) => void
+  // The person may no longer be in this brain (or it is gone): the server says the same of both.
+  onBrainGone?: (slug: string, why: ApiError) => void
 }): Client {
-  const refused = (err: ApiError) => {
+  const refused = (err: ApiError, op: OpName, c: CallOptions) => {
     if (err.code === 'under_maintenance') o.onMaintenance?.(err.retryAfter)
+    const own = op === 'brain' && (err.status === 403 || err.status === 404)
+    if (c.path?.slug && (own || err.code === 'brain_not_found')) o.onBrainGone?.(c.path.slug, err)
     return err
   }
   const offline = () =>
@@ -299,7 +311,7 @@ export function createClient(o: {
       }
       const text = await res.text()
       if (res.status >= 200 && res.status < 300) return answerOf(text) as T
-      const err = refused(errorOf(res.status, text))
+      const err = refused(errorOf(res.status, text), op, c)
       if (res.status === 401 && !c.quiet) o.onSignedOut(signInPath(o.here()))
       throw err
     },
@@ -313,7 +325,7 @@ export function createClient(o: {
         throw offline()
       }
       if (res.status < 200 || res.status >= 300) {
-        const err = refused(errorOf(res.status, await res.text()))
+        const err = refused(errorOf(res.status, await res.text()), op, c)
         if (res.status === 401 && !c.quiet) o.onSignedOut(signInPath(o.here()))
         throw err
       }
@@ -357,6 +369,7 @@ export function createClient(o: {
       const write = method !== 'GET' && method !== 'HEAD'
       if (write) headers['x-requested-with'] = WEB_HEADER
       const init: Parameters<Transport>[1] = { method, headers, credentials: 'same-origin' }
+      if (c.signal) init.signal = c.signal
       if (c.body !== undefined) {
         headers['content-type'] = 'application/json'
         init.body = JSON.stringify(c.body)
@@ -387,7 +400,7 @@ export function createClient(o: {
           }
         }
       }
-      const err = refused(errorOf(res.status, text))
+      const err = refused(errorOf(res.status, text), op, c)
       if (res.status === 401 && !('public' in def) && !c.quiet) o.onSignedOut(signInPath(o.here()))
       throw err
     },

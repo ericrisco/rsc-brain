@@ -263,12 +263,12 @@ test.describe('members of a brain', () => {
     await page.waitForLoadState('networkidle')
     await change('reader')
     await sections(page).getByRole('link', { name: 'Members' }).click()
-    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('reader')
+    await expect(member(page, 'Ana').getByLabel('Role of Ana', { exact: true })).toHaveValue('reader')
     await sections(page).getByRole('link', { name: 'Overview' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
     await change('curator')
     await sections(page).getByRole('link', { name: 'Members' }).click()
-    await expect(member(page, 'Ana').getByLabel('Role of Ana')).toHaveValue('curator')
+    await expect(member(page, 'Ana').getByLabel('Role of Ana', { exact: true })).toHaveValue('curator')
   })
 
   for (const width of [320, 375] as const) {

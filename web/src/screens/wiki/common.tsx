@@ -94,21 +94,6 @@ export function Tabs({ label, items }: { label: string; items: Tab[] }) {
   )
 }
 
-export function WikiNav({ slug, at }: { slug: string; at: 'pages' | 'decisions' | 'graph' | 'log' }) {
-  const s = T.shell
-  return (
-    <Tabs
-      label={s.wiki}
-      items={[
-        { href: mapHref(slug), label: s.pages, here: at === 'pages' },
-        { href: decisionsHref(slug), label: s.decisions, here: at === 'decisions' },
-        { href: `${mapHref(slug)}/graph`, label: s.graph, here: at === 'graph' },
-        { href: logHref(slug), label: s.log, here: at === 'log' },
-      ]}
-    />
-  )
-}
-
 // Memory use is for curators (spec learning-memory E3); anyone else has the health of the wiki alone.
 export function HealthNav({ brain, at }: { brain: BrainOne | undefined; at: 'wiki' | 'memory' }) {
   if (brain?.role !== 'curator') return null

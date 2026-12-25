@@ -1,6 +1,6 @@
 // Deciding, and getting around, with real sizes (spec web-decidir-brain-factory, B1 to B13): a change of fifty parts in
 // less than six screens, with its index, what was looked at and Undo always at hand; a wiki of thousands of pages by its
-// areas; eight entries in the side bar; a session by
+// areas; an entry in the side bar for each part of the wiki; a session by
 // what it did. Axe on each, dark, and a phone of 390 and 320 px.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
@@ -212,12 +212,13 @@ test('B2: Back gives the search box the words of the list it goes back to', asyn
 }) => {
   await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
   await page.goto('/b/growth/wiki')
-  await page.locator('.area-row').first().click()
-  const box = page.getByLabel('Filter by words')
+  await page.getByRole('list', { name: 'By area' }).getByRole('link').first().click()
+  await expect(page).toHaveURL(/area=/)
+  const box = page.getByLabel('Find a page')
   await box.fill('retention')
   await expect(page).toHaveURL(/q=retention/)
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Areas' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
   await expect(box).toHaveValue('')
 })
 
@@ -232,27 +233,28 @@ test('B2: a wiki of thousands of pages opens by its areas with one question, and
     if (/\/wiki\/map/.test(r.url())) maps.push(r.url())
   })
   await page.goto('/b/growth/wiki')
-  await expect(page.getByRole('heading', { name: 'Areas' })).toBeVisible()
+  const areas = page.getByRole('list', { name: 'By area' })
+  await expect(areas).toBeVisible()
   expect(maps).toHaveLength(1)
   await audit(page, 'areas')
-  await page.locator('.area-row').first().click()
+  await areas.getByRole('link').first().click()
   await expect(page).toHaveURL(/area=/)
-  const rows = page.locator('.flat-pages > li')
+  const rows = page.locator('.lib-rows > li')
   await expect(rows).toHaveCount(50)
   await page.getByRole('button', { name: 'Show more' }).click()
   await expect(rows).toHaveCount(100)
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Areas' })).toBeVisible()
-  await page.getByLabel('Filter by words').fill('retention')
-  await expect(page.getByRole('heading', { name: 'Pages found' })).toBeVisible()
+  await expect(areas).toBeVisible()
+  await page.getByLabel('Find a page').fill('retention')
+  await expect(page.getByRole('region', { name: 'Pages found' })).toBeVisible()
   await expect(rows.first()).toContainText(/retention/i)
-  await page.getByLabel('Filter by words').fill('no such page at all')
+  await page.getByLabel('Find a page').fill('no such page at all')
   await page.getByRole('button', { name: /clear/i }).click()
-  await expect(page.getByRole('heading', { name: 'Areas' })).toBeVisible()
-  await expect(page.getByLabel('Filter by words')).toHaveValue('')
+  await expect(areas).toBeVisible()
+  await expect(page.getByLabel('Find a page')).toHaveValue('')
 })
 
-test('B4 and B5: eight entries, one count of all that waits, and the rest as tabs of its place', async ({
+test('B4 and B5: one count of all that waits, the four parts of the wiki with their entries, and the rest as tabs of its place', async ({
   page,
   context,
   baseURL,
@@ -262,20 +264,20 @@ test('B4 and B5: eight entries, one count of all that waits, and the rest as tab
   await expect(page.locator('.rail .to-review')).toContainText('3')
   await page.goto('/b/growth')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  // Seven until Members came out of the settings (spec rsc-brain-members-and-days).
-  await expect(nav.locator('.rail-group a')).toHaveCount(8)
+  // Seven until Members came out of the settings (spec rsc-brain-members-and-days); eight until the parts of the wiki had an
+  // entry each (spec rsc-brain-wiki-library).
+  await expect(nav.locator('.rail-group a')).toHaveCount(11)
   await nav.getByRole('link', { name: /To review/ }).click()
   await expect(page).toHaveURL(/\/proposals$/)
-  await nav.getByRole('link', { name: 'Wiki' }).click()
-  for (const [tab, url] of [
+  for (const [part, url] of [
     ['Decisions', /decisions$/],
     ['Log', /log$/],
     ['Graph', /graph$/],
     ['Pages', /wiki$/],
   ] as const) {
-    await page.getByRole('navigation', { name: 'Wiki', exact: true }).getByRole('link', { name: tab }).click()
+    await nav.getByRole('link', { name: part }).click()
     await expect(page).toHaveURL(url)
-    await expect(nav.getByRole('link', { name: 'Wiki' })).toHaveAttribute('aria-current', /.+/)
+    await expect(nav.getByRole('link', { name: part })).toHaveAttribute('aria-current', /.+/)
   }
   await nav.getByRole('link', { name: 'Health' }).click()
   await page.getByRole('navigation', { name: 'Health' }).getByRole('link', { name: 'Memory use' }).click()
@@ -411,16 +413,7 @@ test('B9 and B10: 24 px under the explanation of a page, and lines of 60 to 85 c
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
-  for (const at of [
-    'proposals',
-    'wiki',
-    'wiki/decisions',
-    'wiki/log',
-    'journal',
-    'activity',
-    'health',
-    'memory',
-  ]) {
+  for (const at of ['proposals', 'wiki/decisions', 'wiki/log', 'journal', 'activity', 'health', 'memory']) {
     await page.goto(`/b/growth/${at}`)
     const lead = page.locator('main .lead').first()
     await expect(lead).toBeVisible()
