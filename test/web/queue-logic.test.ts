@@ -6,7 +6,15 @@ import { toReview } from '../../web/src/lib/brains.ts'
 import { newsOf } from '../../web/src/lib/home.ts'
 import { filterOf, queryOf, queuedHref, queueHref, queueOf } from '../../web/src/lib/queue.ts'
 import { createKeymap } from '../../web/src/lib/shortcuts.ts'
-import { AGAIN_MS, followWaiting, forGood, keepUp, type Now, RETRY_MS } from '../../web/src/live/queue.ts'
+import {
+  AGAIN_MS,
+  CHECK_MS,
+  followWaiting,
+  forGood,
+  keepUp,
+  type Now,
+  RETRY_MS,
+} from '../../web/src/live/queue.ts'
 
 const brain = (slug: string, role: string, n: number, status = 'active') => ({
   slug,
@@ -77,11 +85,50 @@ describe('keeping the list up to what its feed says', () => {
     k.see(at({ said: 'b' }))
     assert.equal(asked, 1)
     k.see(at({ said: 'b', loading: true }))
-    // The list has come newer still: not again and again.
+    // The list has come newer still: the feed is given time to say the same, and it does.
     k.see(at({ said: 'b', shown: 'c' }))
     k.see(at({ said: 'b', shown: 'c' }))
+    mock.timers.tick(CHECK_MS[0] - 1)
+    k.see(at({ said: 'c', shown: 'c' }))
+    mock.timers.tick(120_000)
     assert.equal(asked, 1)
-    k.see(at({ said: 'd', shown: 'c' }))
+    // Back to what was heard, and asked for, before: it is another change.
+    k.see(at({ said: 'b', shown: 'c' }))
+    assert.equal(asked, 2)
+  })
+
+  it('an answer newer than the feed, undone before the feed looked: asked for again after a while, never in a row', () => {
+    let asked = 0
+    const k = keepUp(() => {
+      asked += 1
+    })
+    k.see(at({ said: 'b' }))
+    // The answer had one more, which was decided before the feed looked: it says «b» all the time.
+    for (const [i, wait] of [...CHECK_MS, CHECK_MS.at(-1) as number].entries()) {
+      k.see(at({ said: 'b', loading: true }))
+      k.see(at({ said: 'b', shown: 'c' }))
+      k.see(at({ said: 'b', shown: 'c' }))
+      mock.timers.tick(wait - 1)
+      assert.equal(asked, i + 1)
+      mock.timers.tick(1)
+      assert.equal(asked, i + 2)
+    }
+    k.see(at({ said: 'b', loading: true }))
+    k.see(at({ said: 'b', shown: 'b' }))
+    mock.timers.tick(120_000)
+    assert.equal(asked, 5)
+  })
+
+  it('refused, it is asked for only when something else is heard', () => {
+    let asked = 0
+    const k = keepUp(() => {
+      asked += 1
+    })
+    k.see(at({ said: 'b', refused: true }))
+    k.see(at({ said: 'b', refused: true }))
+    mock.timers.tick(120_000)
+    assert.equal(asked, 1)
+    k.see(at({ said: 'c', refused: true }))
     assert.equal(asked, 2)
   })
 
@@ -138,7 +185,8 @@ describe('the live feed of the list', () => {
       },
     }
     const said: string[] = []
-    const stop = followWaiting(
+    let heardNothing = 0
+    const { stop, reopen } = followWaiting(
       {
         doc,
         open: () => {
@@ -160,7 +208,10 @@ describe('the live feed of the list', () => {
         },
       },
       {
-        hear: (h) => said.push(`${h.total} ${h.mark}`),
+        hear: (h) => {
+          if (h) said.push(`${h.total} ${h.mark}`)
+          else heardNothing += 1
+        },
         again: () => said.push('again'),
         ended: () => said.push('ended'),
       },
@@ -169,6 +220,8 @@ describe('the live feed of the list', () => {
       sources,
       said,
       stop,
+      reopen,
+      silences: () => heardNothing,
       last: () => sources.at(-1) as Fake,
       ends: (reason: string) => sources.at(-1)?.closed({ data: JSON.stringify({ reason, message: '' }) }),
       show: (hidden: boolean) => {
@@ -228,6 +281,35 @@ describe('the live feed of the list', () => {
     f.stop()
     mock.timers.tick(AGAIN_MS)
     assert.equal(f.sources.length, 2)
+  })
+
+  it('ended for good, it opens again when it is mine to listen again; ended at once again, only after a while', () => {
+    const f = feed()
+    f.reopen()
+    assert.equal(f.sources.length, 1, 'it was open')
+    f.ends('forbidden')
+    f.reopen()
+    f.reopen()
+    assert.equal(f.sources.length, 2)
+    f.ends('forbidden')
+    f.reopen()
+    assert.equal(f.sources.length, 2)
+    mock.timers.tick(AGAIN_MS)
+    assert.equal(f.sources.length, 3)
+    // It said something: the next end is another one.
+    f.last().onmessage?.({ data: '{"total":2,"mark":"2.7"}' })
+    f.ends('forbidden')
+    f.reopen()
+    assert.equal(f.sources.length, 4)
+  })
+
+  it('while it is down, nothing is known of what waits', () => {
+    const f = feed()
+    f.last().readyState = 0
+    f.last().onerror?.()
+    assert.equal(f.silences(), 1)
+    f.show(true)
+    assert.equal(f.silences(), 2)
   })
 
   it('an end that says no reason is one that passes', () => {

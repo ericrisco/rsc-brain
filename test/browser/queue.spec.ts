@@ -329,6 +329,66 @@ test('the feed ended for a passing reason comes back; ended because I curate not
   expect(feeds).toBe(2)
 })
 
+test('what waits goes back to what it was a moment ago: the list and the counter do too', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  const both = async (n: number) => {
+    await expect(items(page)).toHaveCount(n)
+    await expect(counter(page)).toHaveAccessibleName(new RegExp(`${n} pending`))
+  }
+  await page.goto('/review')
+  await both(5)
+  // The first arrival could not be read; what comes after the second one has both.
+  await s.state('queue', 'error')
+  const failed = page.waitForResponse((r) => r.url().includes('/v1/proposals?') && r.status() >= 500)
+  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new1', title: 'A new budget' })
+  await failed
+  await s.state('queue', 'normal')
+  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new2', title: 'Another budget' })
+  await both(7)
+  await behind(baseURL as string, s.id, 'decided', { brain: 'finance', id: 'prp_new2' })
+  await both(6)
+})
+
+test('a long list read again while it is on screen goes on as long as it was, with no row missing', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  const all = Array.from({ length: 100 }, (_, i) => `Z${String(i + 1).padStart(3, '0')}`)
+  for (const z of all)
+    await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: `prp_${z}`, title: z })
+  await page.goto('/review?brain=finance')
+  for (const n of [20, 40, 60]) {
+    await expect(items(page)).toHaveCount(n)
+    if (n < 60) await page.getByRole('button', { name: 'Show more' }).click()
+  }
+  const titles = () => items(page).getByRole('link').allTextContents()
+  expect(await titles()).toEqual(all.slice(0, 60))
+  await behind(baseURL as string, s.id, 'decided', { brain: 'finance', id: 'prp_Z003' })
+  await expect(page.locator('main .sec-meta')).toHaveText('99 proposals')
+  await expect.poll(titles).toEqual(all.filter((z) => z !== 'Z003').slice(0, 60))
+})
+
+test('the feed ended as if nothing was mine, and the list came: it is listened to again', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  await page.goto('/review')
+  await expect(items(page)).toHaveCount(5)
+  const again = page.waitForRequest((r) => r.url().endsWith('/v1/proposals/events'))
+  await behind(baseURL as string, s.id, 'close', { reason: 'forbidden', message: 'You curate no brain.' })
+  await again
+  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new1', title: 'A new budget' })
+  await expect(items(page)).toHaveCount(6)
+})
+
 test('more of a list asked for just before changing the filter does not mix with the new one', async ({
   page,
   context,

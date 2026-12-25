@@ -4,6 +4,7 @@
 // next; the filter is in the address, so it is there on coming back. Only what waits is here.
 import { useMemo, useRef } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
+import { usePages } from '../../api/pages.ts'
 import type { Resource } from '../../api/resource.ts'
 import { ago, toReview } from '../../lib/brains.ts'
 import { inSight } from '../../lib/invisible.ts'
@@ -15,7 +16,7 @@ import { Button } from '../../ui/Button.tsx'
 import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { brainsResource } from '../Home.tsx'
-import { More, usePages } from '../journal/Lists.tsx'
+import { More } from '../journal/Lists.tsx'
 import { proposer } from '../proposals/Inbox.tsx'
 import { useFilters, WikiHead } from '../wiki/common.tsx'
 import { askQueue, type QueueItem, type QueuePage, queueResource } from './data.ts'
@@ -104,7 +105,7 @@ function List({
   const r = queueResource(f)
   useFresh(r)
   const d = r.data.value
-  const { behind } = useQueueFeed(r, brains, counted)
+  const { behind, also } = useQueueFeed(r, brains, counted)
   const error = r.error.value
   // Whoever stopped curating the brain picked, or curates none any more, sees nothing of before.
   const lost = error && NO_ACCESS.has(error.status)
@@ -115,7 +116,7 @@ function List({
   const first = useMemo(() => d, [d])
   const p = usePages<QueueItem>(
     first,
-    (cursor) => askQueue(f, { cursor }),
+    (cursor) => askQueue(f, { cursor }).then(also),
     (x) => x.id,
   )
   const on = Boolean(f.brain || f.reason)
