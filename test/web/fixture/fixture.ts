@@ -1493,6 +1493,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       )
       if ('reason' in done)
         return err(400, 'invalid_request', 'Say why it is fine as it is.', 'Add "reason".')
+      if ('unread' in done)
+        return err(
+          400,
+          'invalid_request',
+          'Say up to when you read the journal: a mark of a stale page covers what was written by then.',
+          'Add "checkedAt", as the report you read gives it.',
+        )
       if ('conflict' in done)
         return err(
           409,

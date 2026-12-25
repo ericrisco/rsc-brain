@@ -4,7 +4,7 @@
 import { HEALTH_KINDS, type HealthKind, TODO_NOTE, todoOf } from '../../../src/domain/wiki/health-todo.ts'
 
 type Row = Record<string, unknown>
-export type FineMark = { by: string; at: string; reason: string }
+export type FineMark = { keyName?: string; by: string; at: string; reason: string }
 // "kind|address|other" → who, when and why.
 export type FineMarks = Map<string, FineMark>
 type Lists = Record<HealthKind, Row[]>
@@ -137,7 +137,15 @@ const SETTLED_MARKS: FineMarks = new Map([
     'conflicts|papers/awq|papers/gptq',
     { by: 'Eric', at: '2026-10-21T09:00:00.000Z', reason: 'Two papers that disagree on purpose.' },
   ],
-  ['long|rules/fees|', { by: 'Ana', at: '2026-10-20T09:00:00.000Z', reason: 'It is the whole regulation.' }],
+  [
+    'long|rules/fees|',
+    {
+      by: 'Ana',
+      keyName: 'Claude Code',
+      at: '2026-10-20T09:00:00.000Z',
+      reason: 'It is the whole regulation.',
+    },
+  ],
 ])
 
 const NONE = Object.fromEntries(HEALTH_KINDS.map((k) => [k, []])) as unknown as Lists
@@ -310,7 +318,7 @@ export function markFine(
   marks: FineMarks,
   mark: FineMark,
   body: unknown,
-): { changed: number } | { conflict: number } | { reason: true } {
+): { changed: number } | { conflict: number } | { reason: true } | { unread: true } {
   const b = (body ?? {}) as {
     kind: HealthKind
     ok: boolean
@@ -318,8 +326,10 @@ export function markFine(
     all?: boolean
     count?: number
     reason?: string
+    checkedAt?: string
   }
   if (b.ok && !b.reason?.trim()) return { reason: true }
+  if (b.ok && b.kind === 'stale' && !b.checkedAt) return { unread: true }
   const lists = listsOf(slug, st)
   const keys = b.all
     ? lists[b.kind]

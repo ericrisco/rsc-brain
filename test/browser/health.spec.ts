@@ -219,7 +219,62 @@ test('with nothing left to fix, what is fine as it is stays in sight, folded (D3
   await open(page, 'Fine as they are')
   await expect(fine.getByRole('listitem')).toHaveCount(2)
   await expect(fine).toContainText('It is the whole regulation.')
+  await expect(fine).toContainText('Ana with the key Claude Code')
   await expect(fine).toContainText('Two papers that disagree on purpose.')
+})
+
+test('a stale page is marked as of the report that was read', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(`${H}#health-stale`)
+  await kind(page, 'Stale pages')
+    .getByRole('button', { name: /^Fine as it is/ })
+    .press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Fine as it is' })
+  await dialog.getByLabel('Why it is fine').fill('Still so.')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('12 things to look at')).toBeVisible()
+})
+
+test('all of a kind marked when some were already: there is no undo that would take off those too', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(H)
+  const broken = kind(page, 'Broken links')
+  await broken
+    .getByRole('listitem')
+    .first()
+    .getByRole('button', { name: /^Fine as it is/ })
+    .press('Enter')
+  await page.getByRole('dialog').getByLabel('Why it is fine').fill('It will be written.')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await broken.getByRole('button', { name: 'Mark all 2 as fine' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark 2 as fine' }).click()
+  await expect(page.getByText('10 things to look at')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
+test('the open kind closes with another press; beside the list, there is always one open', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  for (const [width, left] of [
+    [1699, 0],
+    [1700, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(H)
+    await expect(page.locator('.hk.open')).toHaveCount(1)
+    await open(page, 'Broken links')
+    await expect(page.locator('.hk.open')).toHaveCount(left)
+  }
 })
 
 test('a cleanup that waits for a curator is said beside the last one', async ({ page, context, baseURL }) => {

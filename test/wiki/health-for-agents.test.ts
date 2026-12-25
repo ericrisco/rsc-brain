@@ -707,6 +707,21 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           ['kept', true],
         ],
       )
+      // Of two pairs with titles alike, the one that waits goes last, though its addresses come first.
+      await make('lone', 'k-a', 'Law 8/2013 of the marshes', hung())
+      await make('lone', 'k-b', 'Law 9/2013 of the marshes', hung())
+      await make('lone', 'y-a', 'Rules about parking bicycles', hung())
+      await make('lone', 'y-b', 'Rules about parking bicycles', hung())
+      assert.equal(
+        (await w.callWeb(web, 'PUT', '/v1/brains/lone/protection/k-a', { protected: true })).status,
+        200,
+      )
+      assert.deepEqual(
+        ((await health('lone')).similarTitles as unknown as Pair[]).map((p) => p.a),
+        ['y-a', 'k-a'],
+      )
+      const pairs = { kind: 'similarTitles', all: true, count: 2, ok: true, reason: 'x' }
+      assert.equal((await ok(null, 'lone', pairs)).body.changed, 2)
       const said = { title: 'Said', content: 'It is so.', page: 'said' }
       assert.equal((await w.callWeb(web, 'POST', '/v1/brains/lone/corrections', said)).status, 201)
       const now = await health('lone')
@@ -1102,6 +1117,10 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         await topic('web', 'I say so.')
         await topic('key', 'And I tidied it.')
         assert.equal(await says(x), null)
+        // Marked after what they wrote, what a key writes later does not end it.
+        await mark(null, about(x), 'I decided it so.')
+        await topic('key', 'Once more.')
+        assert.equal(await says(x), 'I decided it so.')
       })
     })
 
@@ -1550,6 +1569,70 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       const offered = (id: string) => items.find((l) => l.change === id)?.undoable
       assert.deepEqual([offered(then), offered(now)], [false, true])
       await w.db.query("DELETE FROM entries WHERE title = 'About hub/first'")
+    })
+
+    it('S5: of two changes to one page, the one that said the contradiction is not offered, and the other is', async () => {
+      await make('guard', 'k-one', 'Kappa', hung())
+      await make('guard', 'k-two', 'Kappa the second', hung())
+      const wrote = async (op: Json) =>
+        String((await send('brain_write', [{ reason: 'x', ...op }])).body.undo)
+      const link = await wrote({ op: 'link', address: 'k-one', kind: 'contradicts', to: 'k-two' })
+      const stays = await settled('k-one', 'k-two')
+      const text = await wrote({ op: 'edit', address: 'k-one', baseRevision: 2, body: 'Another.' })
+      const items = (await w.call(writer, 'GET', '/v1/brains/guard/wiki/log?limit=200')).body.items as Json[]
+      const offered = (id: string) => items.find((l) => l.change === id)?.undoable
+      assert.deepEqual([offered(link), offered(text)], [false, true])
+      assert.equal(await stays(), true)
+    })
+
+    it('an undo to a page a tenth longer than the one marked goes through, and the mark stays', async () => {
+      await make('guard', 'tenth', 'Tenth', hung({ body: 'x'.repeat(23_100) }))
+      const op = { op: 'edit', address: 'tenth', baseRevision: 1, body: 'x'.repeat(21_000), reason: 'x' }
+      const id = String((await send('brain_write', [op])).body.undo)
+      await mark(null, { kind: 'long', items: [{ address: 'tenth' }] }, 'A tenth.')
+      const r = await mcp(writer, 'brain_undo', { id })
+      assert.ok(r.ok, r.text)
+      assert.ok((await marks()).some((m) => m[2] === 'A tenth.'))
+    })
+
+    it('of two broken links of a page, a key takes off the mark it put, though a person marked the other', async () => {
+      await make('guard', 'two-links', 'Two links', hung({ body: 'See [[none-a]] and [[none-b]].' }))
+      const of_ = (other: string) => ({ kind: 'broken', items: [{ address: 'two-links', other }] })
+      await mark(null, of_('none-a'), 'Mine.')
+      await mark(writer, of_('none-b'), 'Its own.')
+      assert.equal((await off(writer, of_('none-b'))).body.changed, 1)
+      assert.deepEqual(code(await off(writer, of_('none-a'))), theirs)
+    })
+
+    it('one mark leaves one line when it goes, and a page that is back takes only the line of the mark that holds again', async () => {
+      await w.db.query('DELETE FROM wiki_health_ended')
+      const x = { kind: 'long', items: [{ address: 'grows' }] }
+      const size = async (chars: number) => {
+        w.advance(1000)
+        const p = (await w.call(writer, 'GET', '/v1/brains/guard/pages/grows')).body.page as Json
+        await change('guard', {
+          op: 'edit',
+          address: 'grows',
+          baseRevision: p.revision,
+          body: 'x'.repeat(chars),
+        })
+      }
+      const lines = async () => (await trace()).map((t) => [t.reason, t.why]).sort()
+      await make('guard', 'grows', 'Grows', hung({ body: 'x'.repeat(21_000) }))
+      await mark(null, x, 'First.')
+      await size(30_000)
+      assert.deepEqual(await lines(), [['First.', 'changed']])
+      await mark(null, x, 'Second.')
+      assert.deepEqual(await lines(), [['First.', 'changed']], 'it had gone already')
+      await size(50_000)
+      assert.deepEqual(await lines(), [
+        ['First.', 'changed'],
+        ['Second.', 'changed'],
+      ])
+      await size(30_000)
+      assert.deepEqual(await lines(), [['First.', 'changed']])
+      await off(null, x)
+      await w.db.query('DELETE FROM wiki_health_ended')
     })
 
     it('T4: when a merge joins what a person marked and what an agent did, the person’s stays', async () => {
