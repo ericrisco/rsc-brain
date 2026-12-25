@@ -41,6 +41,18 @@ describe('what the address of the pages says', () => {
     assert.equal(readAsked({ area: 'a', loose: '1' }).loose, '', 'the pages with no area are not in one')
   })
 
+  it('the pages with no area are asked for as the ones in no area, whatever their depth', () => {
+    const v = readAsked({ loose: '1', type: 'topic' })
+    assert.deepEqual(pagesAsked(v, 50), {
+      loose: 'all',
+      type: 'topic',
+      sort: 'title',
+      facets: '1',
+      limit: '50',
+    })
+    assert.equal('loose' in pagesAsked(readAsked({ sort: 'title' }), 50), false)
+  })
+
   it('the best match first when there are words, by title when there are none', () => {
     assert.equal(sortOf({ q: 'iva', sort: '' }), 'best')
     assert.equal(sortOf({ q: ' ', sort: '' }), 'title')

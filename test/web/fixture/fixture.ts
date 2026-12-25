@@ -4468,6 +4468,7 @@ export async function startFixture(
           const p = s.edited.pages.find((x) => x.address === b.address)
           if (p) p.updatedAt = new Date().toISOString()
           if (p && typeof b.title === 'string') p.title = b.title
+          if (p && typeof b.to === 'string') p.address = b.to
           if (p && typeof b.body === 'string') p.summary = b.body
           return send(res, { status: p ? 200 : 404, body: {} })
         }

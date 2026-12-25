@@ -71,18 +71,25 @@ export function pacer(o: { gap: (p: Part) => number; run: (p: Part) => void }, c
 // What is on screen now, how each is asked again (whether it was answered), and how many rows it has.
 type Followed = { ask: () => Promise<boolean>; rows: () => number }
 const followed: Record<Part, Set<Followed>> = { rows: new Set(), counts: new Set() }
+let again: ((p: Part) => void) | null = null
 export function useFollowed(
   part: Part,
   r: Resource<unknown> | undefined,
-  again?: () => Promise<boolean>,
+  how?: () => Promise<boolean>,
   rows = 0,
 ): void {
-  const f = useRef({ again, rows })
-  f.current = { again, rows }
+  const f = useRef({ how, rows })
+  f.current = { how, rows }
+  // What was there stays when it could not be asked for again, whoever asked (coming back to it, too), and nothing says that it
+  // is old: so it is asked for once more, at its pace.
+  const failed = r?.data.value === undefined ? undefined : r.error.value
+  useEffect(() => {
+    if (failed) again?.(part)
+  }, [failed])
   useEffect(() => {
     if (!r) return
     const it: Followed = {
-      ask: () => f.current.again?.() ?? r.reload().then(() => !r.error.value),
+      ask: () => f.current.how?.() ?? r.reload().then(() => !r.error.value),
       rows: () => f.current.rows,
     }
     followed[part].add(it)
@@ -114,6 +121,7 @@ export function useLibraryLive(slug: string, pages: number | undefined): void {
     })
     let here = true
     pace.current = p
+    again = p.again
     // What was said while the tab was hidden may be lost.
     const seen = () => {
       if (!document.hidden) p.hear(true)
@@ -122,6 +130,7 @@ export function useLibraryLive(slug: string, pages: number | undefined): void {
     return () => {
       document.removeEventListener('visibilitychange', seen)
       here = false
+      if (again === p.again) again = null
       p.stop()
     }
   }, [slug])

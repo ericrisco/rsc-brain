@@ -43,6 +43,8 @@ import { type Finder, type Go, isOver } from './Library.tsx'
 import { Peek } from './Peek.tsx'
 
 const PER = 50
+// Where the keyboard starts in the list: its one stop, or what there is to do when it has no rows.
+const START = '.lib-row[tabindex="0"], .lib-list .state button'
 // How far under the top of the sheet the sides stay: the height of the bar that finds.
 const STUCK = 76
 type Answer = Listing<PageRow>
@@ -452,9 +454,7 @@ export function Explorer({
     const nowhere = !document.activeElement || document.activeElement === document.body
     if (!nowhere) owed.current = false
     if (!nowhere || !(held || owed.current)) return
-    const to = held?.isConnected
-      ? held
-      : panes.current?.querySelector<HTMLElement>('.lib-row[tabindex="0"], .lib-list .state button')
+    const to = held?.isConnected ? held : panes.current?.querySelector<HTMLElement>(START)
     owed.current = !to
     to?.focus({ preventScroll: true })
   })
@@ -476,8 +476,35 @@ export function Explorer({
       closing.current = null
       c?.after?.()
     }
+    // A link pressed meanwhile would be undone by that step; a click that looks at a row waits by itself.
+    const press = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest<HTMLElement>('a[href]')
+      const c = closing.current
+      if (
+        !a ||
+        !c ||
+        (e.detail && a.matches('.lib-row')) ||
+        e.button ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      )
+        return
+      e.preventDefault()
+      e.stopPropagation()
+      const before = c.after
+      c.after = () => {
+        before?.()
+        a.click()
+      }
+    }
     window.addEventListener('popstate', back)
-    return () => window.removeEventListener('popstate', back)
+    document.addEventListener('click', press, true)
+    return () => {
+      window.removeEventListener('popstate', back)
+      document.removeEventListener('click', press, true)
+    }
   }, [])
   // What is done before that step is back is done after it, in its order.
   const later = (what: () => void): boolean => {
@@ -505,6 +532,8 @@ export function Explorer({
   }
   const close = () => {
     const back = looked.current
+    // One Escape takes one step back; another is for what was opened after it, if anything was.
+    if (closing.current?.after && later(close)) return
     if (!back || closing.current) return
     if (isOver()) {
       closing.current = {}
@@ -519,7 +548,10 @@ export function Explorer({
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const el = document.activeElement
-        if (!el || el === document.body || el.matches('h1') || el.closest('.lib-peek')) rowOf(back)?.focus()
+        if (el && el !== document.body && !el.matches('h1') && !el.closest('.lib-peek')) return
+        // It may be of a list that was there before: then the one the keyboard would start at.
+        const to = rowOf(back) ?? panes.current?.querySelector<HTMLElement>(START)
+        to?.focus()
       }),
     )
   }
