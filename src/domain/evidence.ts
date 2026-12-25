@@ -3,6 +3,7 @@
 // the same transaction, so «for = 1 + Σ for» and «against = 1 + Σ against» hold for every item (CA-C14). Weights are exact
 // decimals: two facts at once give the same in any order. Items are locked pages first, then entries, each in the order of
 // their ids (no deadlocks: wiki/turn.ts).
+// The facts of a person (personUndid, personBroughtBack) come from the wiki, not from a session: they enter here too.
 // recount() reads the register and says where a count, or a slot, parts from it; it fixes nothing (plan §11.0).
 import { conflict } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
@@ -431,6 +432,106 @@ export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise
     at = end
   }
   return out
+}
+
+// The error a person says by undoing a change of the wiki (spec C2, A2; CA-A15): 1 against, of error, for each entry the
+// parts undone had added as a source of their pages. Once for each entry and change, however many pages cited it and
+// however many times the change is undone by parts. What a page of the change cited before it (a merge, a page split in
+// two) was not added by it. The undo of an undo puts the change back, and says nothing of its sources.
+export async function personUndid(
+  db: Db,
+  ctx: Ctx,
+  u: { brainId: string; changeId: string; parts: number[] },
+): Promise<void> {
+  const rows = await db.query<{ id: string; part: number }>(
+    `SELECT s.id, min(x.part)::int AS part
+       FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id AND l.kind <> 'undo'
+       JOIN wiki_change_parts x ON x.change_id = c.id AND x.part = ANY($2::int[])
+      CROSS JOIN LATERAL jsonb_array_elements_text(x.sources_added) s(id)
+      WHERE c.id = $1
+        AND NOT EXISTS (SELECT 1 FROM wiki_change_parts y
+                          JOIN page_revisions r ON r.page_id = y.page_id AND r.revision = y.revision_before
+                         WHERE y.change_id = c.id
+                           AND r.sources @> jsonb_build_array(jsonb_build_object('entryId', s.id)))
+        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = s.id AND e.fact = 'person_error'
+                           AND starts_with(e.cause, $3) AND NOT ${takenBack('e')})
+      GROUP BY s.id`,
+    [u.changeId, u.parts, causeOf(u.changeId)],
+  )
+  const live = await lockItems(
+    db,
+    u.brainId,
+    rows.map((r) => r.id),
+  )
+  const all = rows.filter((r) => live.has(r.id))
+  if (all.length === 0) return
+  await db.query(
+    `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,
+       day, cause, at)
+     SELECT $1, 'entry', x.id, 'person_error', 'against', 1, true, $2, $3, $4, $5, $6 || x.part, $7
+       FROM unnest($8::text[], $9::int[]) AS x(id, part) ORDER BY x.id`,
+    [
+      u.brainId,
+      `change:${u.changeId}`,
+      ctx.who.accountId,
+      ctx.who.credential.id,
+      dayIn(ctx.tz ?? 'UTC', ctx.clock()),
+      causeOf(u.changeId),
+      ctx.clock(),
+      all.map((r) => r.id),
+      all.map((r) => r.part),
+    ],
+  )
+  await db.query(
+    `UPDATE entries SET ev_against = ev_against + 1, ev_against_error = ev_against_error + 1 WHERE id = ANY($1::text[])`,
+    [all.map((r) => r.id)],
+  )
+}
+const causeOf = (changeId: string) => `undo:${changeId}:`
+const takenBack = (e: string) => `EXISTS (SELECT 1 FROM evidence t WHERE t.retracts = ${e}.id)`
+
+// A person brought back what they undid (CA-A15): a page, or one at its address, cites again by their hand an entry that
+// the undone change had added there, so what the undo said of it is taken back. `before`: the pages they wrote and the
+// revision each was at, null when it was not in force.
+export async function personBroughtBack(
+  db: Db,
+  ctx: Ctx,
+  brainId: string,
+  before: { pageId: string; revision: number | null }[],
+): Promise<void> {
+  const rows = await db.query<{ id: string; item_id: string }>(
+    `SELECT DISTINCT l.id, l.item_id
+       FROM unnest($2::text[], $3::int[]) AS b(page, rev)
+       JOIN pages p ON p.id = b.page AND p.status IN ('current', 'stale')
+       JOIN page_sources s ON s.page_id = p.id
+       JOIN evidence l ON l.brain_id = $1 AND l.item_id = s.entry_id AND l.fact = 'person_error' AND NOT ${takenBack('l')}
+       JOIN wiki_change_parts x ON x.change_id = split_part(l.cause, ':', 2) AND x.undone_by_person
+        AND x.sources_added ? s.entry_id
+        AND (x.page_id = p.id OR EXISTS (SELECT 1 FROM page_addresses a WHERE a.page_id = p.id AND a.address = x.address_after))
+      WHERE NOT EXISTS (SELECT 1 FROM page_revisions r WHERE r.page_id = b.page AND r.revision = b.rev
+                           AND r.sources @> jsonb_build_array(jsonb_build_object('entryId', s.entry_id)))`,
+    [brainId, before.map((b) => b.pageId), before.map((b) => b.revision)],
+  )
+  if (rows.length === 0) return
+  await lockItems(
+    db,
+    brainId,
+    rows.map((r) => r.item_id),
+  )
+  // On the day and under the key of the line it takes back, as every retraction.
+  await db.query(
+    `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,
+       day, cause, retracts, at)
+     SELECT brain_id, item_kind, item_id, 'person_error_retracted', side, -weight, true, evidence_key, $2, $3, day,
+            cause || ':retracts:' || id, id, $4
+       FROM evidence WHERE id = ANY($1::bigint[]) ORDER BY id`,
+    [rows.map((r) => r.id), ctx.who.accountId, ctx.who.credential.id, ctx.clock()],
+  )
+  await db.query(
+    `UPDATE entries e SET ev_against = e.ev_against - x.n, ev_against_error = e.ev_against_error - x.n
+       FROM (SELECT i AS id, count(*) AS n FROM unnest($1::text[]) i GROUP BY i) x WHERE e.id = x.id`,
+    [rows.map((r) => r.item_id)],
+  )
 }
 
 export type Difference = { itemId: string; field: string; stored: string; ledger: string }

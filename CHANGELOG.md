@@ -4,6 +4,30 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## Unreleased
+
+What agents keep using earns a page in the wiki, and what you undo counts.
+
+- **Candidates to a page.** An entry of the journal that three sessions or more have used, and that has proved useful (1.5 or
+  more), is a candidate. It does not lapse, and it is the first thing an agent is given to compile, even if it was
+  collected before and reached no page. Nobody has to approve it: the agent writes the page, it applies at once and you can
+  undo it. When a page cites the entry, it is a candidate no more. Summaries and corrections never are.
+- **The candidates never keep the rest out.** While other entries wait to be compiled, they take half of the room at most.
+- **What you undo teaches the memory.** When a curator undoes a change of the wiki, the entries that change had added as
+  sources count one error each, and go lower in searches. If you bring the change back, the error is taken back. What an
+  agent undoes says nothing against them. A merge or a split you undo says nothing of what its pages cited before.
+- **What was undone does not come back on its own.** Its sources are not given to compile again, unless they earn it anew:
+  three more sessions, after the undo, that used them.
+- **When you update:** nothing starts as an error. What was undone before the update counts nothing against its sources.
+  Entries that agents already use a lot may be candidates from the first day.
+- API and MCP:
+  - `brain_compile_pack` and `GET /v1/brains/{slug}/wiki/compile` give the candidates first in `entries`, their ids in
+    `candidates`, and how many did not fit in `remainingCandidates`.
+  - `GET /v1/brains/{slug}/memory/health` fills `candidates`, which was `null`: `count`, and up to 20 `items` with their
+    usefulness and the sessions that used them. `mostUseful` is new. `availableFrom` only has `sleep` now.
+  - The evidence of an entry may have two new facts, `person_error` and `person_error_retracted`. Their `session` is
+    `change:` and the id of the change that was undone.
+
 ## v0.22.0
 
 The wiki has its place in the side bar, and its pages are a library.

@@ -670,7 +670,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_compile_pack',
     title: 'Pack to compile',
     description:
-      'What to compile into the wiki: pending entries, corrections, the map, related pages and the guide.',
+      'What to compile into the wiki: pending entries, corrections, the map, related pages and the guide. The entries whose ids are in "candidates" go first: agents keep using them and no page cites them, so give each a page or cite it in one, even if it was collected before.',
     inputSchema: obj({
       brain: BRAIN,
       session: SESSION,

@@ -30,6 +30,8 @@ function sentence(s: ReturnType<typeof summary>): string {
 function Session({ slug, k }: { slug: string; k: string }) {
   const e = T.evidence
   if (k.startsWith('run:')) return <span class="mono">{e.run(k.split(':').slice(2).join(':'))}</span>
+  // What a person undid in the wiki has no session.
+  if (k.startsWith('change:')) return <span>{e.change}</span>
   return (
     <a class="mono" href={sessionHref(slug, k)}>
       {k}

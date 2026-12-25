@@ -168,3 +168,6 @@ The figures above stay as they were counted. Where the product now does another 
 - **0.14.0 (learning-memory D2).** Only one's own last summary goes into a context by rule; those of others go in by what
   they are worth. So the summary of another account that the count has as shown by `priority` is shown by `recent`: 19 and 0,
   not 18 and 1. Every total is the same.
+- **Tranche 3c (learning-memory A5, E7).** `candidates` is no longer null: nothing is one, as no entry reaches 1.5 of
+  usefulness (2 × for ÷ (for + against)). `mostUseful` is new; from the counts above: E4 and E7 4 ÷ 3.25 = 1.231, P1
+  3 ÷ 2.5 = 1.2, then E1, E2 and E10 3 ÷ 2.75 = 1.091. E8 is 1. `availableFrom` has only `sleep`.

@@ -32,7 +32,7 @@ export const PROMPTS: PromptDef[] = [
       [
         `Compile the brain${a.brain ? ` "${a.brain}"` : ''} into its wiki.`,
         '1. Call brain_compile_pack to get the pending entries, corrections, map, related pages and the guide.',
-        '2. Follow the guide. Group entries into pages: create, update, link, move or retire. Cite the entries each change comes from. Do not invent anything the entries do not say.',
+        '2. Start with the entries in "candidates": agents keep using them and no page cites them yet. Follow the guide. Group entries into pages: create, update, link, move or retire. Cite the entries each change comes from. Do not invent anything the entries do not say.',
         '3. Entries that change nothing go in "collected".',
         '4. Send it with brain_propose. Fix the problems it reports and send again.',
         '5. Tell the person what applied (it can be undone from the log of the wiki), what waits for a curator and why, and redo what came back on the current page.',

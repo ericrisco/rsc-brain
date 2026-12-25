@@ -5,8 +5,9 @@
 import { AppError } from '../../core/errors.ts'
 import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
-import type { Ctx } from '../context.ts'
+import { type Ctx, curatorInWeb } from '../context.ts'
 import { emit } from '../events.ts'
+import { personBroughtBack } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
@@ -944,6 +945,17 @@ export async function applyOps(
     label: meta.summary,
     at: now,
   })
+  // What a person undid and now brings back is no longer an error (spec learning-memory A2, CA-A15).
+  if (!meta.check && (await curatorInWeb(db, ctx, brainId)))
+    await personBroughtBack(
+      db,
+      ctx,
+      brainId,
+      before.map((b) => ({
+        pageId: b.pageId,
+        revision: b.status === 'current' || b.status === 'stale' ? b.revision : null,
+      })),
+    )
   // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
   await noteWikiWrite(
     db,

@@ -3634,6 +3634,7 @@ const english = {
     lines: 'What each session said',
     linesFrame: 'Figures of what each session said',
     run: (r: string) => `run ${r}`,
+    change: 'A change of the wiki',
     cols: { when: 'When', session: 'Session or run', what: 'What happened', weight: 'Weight' },
     facts: {
       used: 'Used',
@@ -3642,6 +3643,8 @@ const english = {
       unused_retracted: 'Counted as unused, then used in the same run',
       misleading: 'Flagged misleading',
       reinforced: 'Repeated by an agent',
+      person_error: 'A person undid the change that cited it',
+      person_error_retracted: 'A person brought that change back',
     } as Record<string, string>,
   },
 

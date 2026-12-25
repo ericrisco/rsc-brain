@@ -2536,12 +2536,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/memory/health': {
     summary:
-      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, what misled and what lapses soon. Later figures are null, with the tranche they arrive in.',
+      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, the most useful, the candidates to a page of the wiki, what misled and what lapses soon. The last Sleep is null, with the tranche it arrives in.',
     query: { weeks: 'The last this many ISO weeks, the current one included (1–52, 12 by default).' },
     reply: {
       type: 'object',
       description:
-        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview (always 0: it stays for older clients); candidates and sleep null; availableFrom; silence {lastFactAt, alert}.',
+        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; mostUseful[] (up to 10, each with its usefulness, from 1 to 2); misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview (always 0: it stays for older clients); candidates {count, items[] (up to 20, the most useful first: id, title, type, for, against, usefulness and the sessions that used it)}: entries whose use has earned them a page that no page in force cites yet; they wait for nobody; sleep null; availableFrom {sleep}; silence {lastFactAt, alert}.',
     },
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {
@@ -2552,12 +2552,19 @@ const HAND: Record<string, Op> = {
       facts: list(
         obj(
           {
-            fact: s('used, useful, unused, unused_retracted, misleading or reinforced.'),
+            fact: s(
+              'used, useful, unused, unused_retracted, misleading, reinforced, person_error (a person undid the change of the wiki that cited it) or person_error_retracted (they brought it back).',
+            ),
             side: s('for or against.'),
             weight: s('The weight, as a decimal.'),
-            error: { type: 'boolean', description: 'Whether it counts as an error (misleading).' },
+            error: {
+              type: 'boolean',
+              description: 'Whether it counts as an error (misleading, or a person undid it).',
+            },
             at: DATE,
-            session: s('The evidence key: the session, or run:<account>:<run> for a run of a service.'),
+            session: s(
+              'The evidence key: the session, run:<account>:<run> for a run of a service, or change:<id> for the change of the wiki a person undid.',
+            ),
             note: s('The note of a misleading line, redacted.'),
           },
           ['note'],

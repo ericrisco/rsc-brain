@@ -16,12 +16,14 @@
 //   - An address another page took since is a conflict too, which «overwrite» does not force: it stays with that page.
 //   - Parts of the proposal still waiting that need an undone part are discarded with it ("discarded").
 //   - Twice: 200 {alreadyUndone: true}, nothing changes (CA-A21); a request key returns the same answer.
+//   - A person's undo speaks against the entries the undone parts had added as sources (CA-A15); a key's does not (CA-A16).
 //   - A comment becomes a correction for whoever made the change (CA-A25), redacted, as when a proposal is returned.
 import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
+import { personUndid } from '../evidence.ts'
 import { type ApplyItem, applyOps, type RestoreOp, settledWords } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
@@ -533,6 +535,8 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         applied.logId,
       ],
     )
+    if (!byKey)
+      await personUndid(db, c, { brainId: brain.id, changeId: id, parts: restore.map((r) => r.part) })
     // The log line of the undo belongs to this change; a key's undo is itself a change, which can be undone (plan §2.4).
     if (byKey)
       await recordChange(db, c, {

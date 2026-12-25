@@ -8,7 +8,7 @@ import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
-import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
+import { keptByUse, lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
 import { MIN_SIMILARITY, meaningMatches, NOTHING_CLOSE } from './meaning.ts'
 import { piecesOf } from './pieces.ts'
 import {
@@ -791,7 +791,13 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       ctx.db,
       targets.map((t) => t.id),
     )
-    current.expired = notLapsedIn('e', ctx.clock(), lifetimes, p)
+    current.expired = notLapsedIn(
+      'e',
+      ctx.clock(),
+      lifetimes,
+      await keptByUse(ctx.db, ctx.clock(), lifetimes),
+      p,
+    )
   }
   const inForce = Object.values(current)
   if (!o.leftOut) conditions.push(...inForce)

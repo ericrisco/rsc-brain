@@ -7,7 +7,7 @@ import type { Row } from '../db/db.ts'
 import { MAX_REPLY_CHARS } from '../http/bounds.ts'
 import { redact } from '../privacy/redact.ts'
 import { type Ctx, inBrain } from './context.ts'
-import { lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
+import { keptByUse, lifetimesByBrain, notLapsedIn, sqlLiteral } from './lapse.ts'
 import {
   broughtBy,
   type Candidate,
@@ -153,10 +153,12 @@ export async function startContext(
   const p = [brain.id, now]
   // Active, not superseded, not lapsed (spec learning-memory B2); $1 is the brain, $2 the time of the request. The
   // limit of each type goes into the SQL as a date, so the queries keep their parameters.
+  const lifetimes = await lifetimesByBrain(ctx.db, [brain.id])
   const VIGENT = `e.state = 'active' AND e.superseded_by IS NULL AND ${notLapsedIn(
     'e',
     now,
-    await lifetimesByBrain(ctx.db, [brain.id]),
+    lifetimes,
+    await keptByUse(ctx.db, now, lifetimes),
     (v) => (v === now ? '$2' : sqlLiteral(v)),
     'ARRAY[$1]',
   )}`
