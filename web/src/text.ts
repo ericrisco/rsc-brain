@@ -3289,7 +3289,9 @@ const english = {
     longText: (chars: number) => `${fmt(chars)} characters`,
     limit: (chars: number) => `The mark on each bar is the limit: ${fmt(chars)} characters.`,
     waits: 'Waits for a person',
-    waitsWhy: 'The page is protected, a person corrected it, or a change to it waits for a curator.',
+    waitsWhy:
+      'The page is protected, a person corrected it or undid what an agent did, or a change to it waits for a curator.',
+    undone: (who: string, when: string) => `${who} undid what an agent did about this, ${when}`,
     entry: 'the entry',
     ask: 'Ask an agent',
     askThese: 'Ask an agent to fix these',

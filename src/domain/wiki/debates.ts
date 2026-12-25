@@ -8,6 +8,7 @@ import { emit } from '../events.ts'
 import { unmark } from './health-ok.ts'
 import { webOnly } from './review.ts'
 import { inTurn } from './turn.ts'
+import { forgetUndone } from './undone.ts'
 
 export async function setDebate(
   ctx: Ctx,
@@ -54,6 +55,7 @@ export async function setDebate(
       pair,
     )
     if (o.known && agents) await unmark(c, brain.id, 'conflicts', [first.id], [second.id], 'again', null)
+    if (o.known) await forgetUndone(c, brain.id, 'conflicts', [first.id], [second.id])
     const changed = o.known
       ? await db.one(
           `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at)

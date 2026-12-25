@@ -90,6 +90,24 @@ CREATE TRIGGER pages_health_ok AFTER UPDATE OF title, body ON pages
   FOR EACH ROW WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.body IS DISTINCT FROM NEW.body)
   EXECUTE FUNCTION public.brain_health_ok_on_page();
 
+-- The problems a person's undo brought back: they did not want the repair, so they wait for a person, with what was said.
+CREATE TABLE wiki_health_undone (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  brain_id   text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  kind       text NOT NULL,
+  page_id    text NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  other_page text REFERENCES pages(id) ON DELETE CASCADE,
+  to_address text,
+  entry_id   text REFERENCES entries(id) ON DELETE CASCADE,
+  comment    text NOT NULL DEFAULT '' CHECK (length(comment) <= 5200),
+  undone_by  text NOT NULL REFERENCES accounts(id),
+  undone_at  timestamptz NOT NULL
+);
+CREATE INDEX wiki_health_undone_brain ON wiki_health_undone (brain_id, kind);
+CREATE INDEX wiki_health_undone_page ON wiki_health_undone (page_id);
+CREATE INDEX wiki_health_undone_other ON wiki_health_undone (other_page) WHERE other_page IS NOT NULL;
+CREATE INDEX wiki_health_undone_entry ON wiki_health_undone (entry_id) WHERE entry_id IS NOT NULL;
+
 -- Whether a text of the journal names a page. An address of one word may be an ordinary one («equipo», «legal»), so it counts
 -- only when it is written as a page: [[equipo]], page:equipo, `equipo`, or a link to it. health.ts does the same, over many.
 CREATE FUNCTION public.brain_names_page(content text, address text) RETURNS boolean

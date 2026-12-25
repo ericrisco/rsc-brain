@@ -27,7 +27,11 @@ const FEW: Lists = {
   conflicts: [
     pair('audience/intros', 'Writing intros', 'audience/old-intros', 'Old intros'),
     // Pricing is a page a curator protected.
-    { ...pair('audience/retention', 'Retention', 'product/pricing', 'Pricing'), waits: true },
+    {
+      ...pair('audience/retention', 'Retention', 'product/pricing', 'Pricing'),
+      waits: true,
+      undone: { by: 'Eric', at: '2026-10-27T09:00:00.000Z', comment: 'They are two offers.' },
+    },
   ],
   orphans: [
     { address: 'misc/naming', title: 'Naming videos', area: null },
@@ -231,7 +235,7 @@ export function healthOf(
     if (held > 0) waiting[kind] = held
     canDo[kind] = open.length - held
     // What waits is told only to who may change the wiki.
-    const told = writes ? open : open.map(({ waits: _, ...x }) => x)
+    const told = writes ? open : open.map(({ waits: _, undone: __, ...x }) => x)
     shown[kind] = cut(kind, told)
     left[kind] = Math.max(0, open.length - offset - shown[kind].length)
     const done = lists[kind].filter(markOf)

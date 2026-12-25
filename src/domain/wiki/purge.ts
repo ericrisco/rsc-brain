@@ -132,6 +132,14 @@ const TARGETS: Target[] = [
     json: [],
   },
   {
+    table: 'wiki_health_undone',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { comment: 5200 },
+    arrays: [],
+    json: [],
+  },
+  {
     table: 'wiki_cleanup',
     scope: 'brain_id = $1',
     key: ['brain_id'],

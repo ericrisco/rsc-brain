@@ -1453,7 +1453,7 @@
     "Split the ones that cover several subjects. A law that is long because it is long is fine as it is.": "Divide las que tratan de varios temas. Una ley que es larga porque es larga está bien así.",
     "Merge them only if they are about the same thing. Two different laws are fine as they are.": "Fusiónalas solo si tratan de lo mismo. Dos leyes distintas están bien así.",
     "Waits for a person": "Espera a una persona",
-    "The page is protected, a person corrected it, or a change to it waits for a curator.": "La página está protegida, la corrigió una persona o tiene un cambio que espera a un curador.",
+    "The page is protected, a person corrected it or undid what an agent did, or a change to it waits for a curator.": "La página está protegida, una persona la corrigió o deshizo lo que hizo un agente, o tiene un cambio que espera a un curador.",
     "Ask an agent": "Pedir a un agente",
     "Ask an agent to fix these": "Pedir a un agente que arregle esto",
     "Ask an agent to fix it": "Pedir a un agente que lo arregle",
@@ -7085,6 +7085,15 @@
         {
           "from": "Taken off by ⟦a0⟧, ⟦a1⟧.",
           "to": "La quitó ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "health.undone": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ undid what an agent did about this, ⟦a1⟧",
+          "to": "⟦a0⟧ deshizo lo que un agente había hecho con esto, ⟦a1⟧"
         }
       ]
     },

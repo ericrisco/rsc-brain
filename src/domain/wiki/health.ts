@@ -35,8 +35,8 @@ import { hasPermission, keyName } from './writers.ts'
 // `area`: the title of the page the address hangs from (the law an article is of); null when there is none.
 type Ref = { address: string; title: string; area: string | null }
 // Only when true, and only for who may change the wiki: it is for a person (a page a person protected or corrected, or a
-// change to it waits).
-type Waits = { waits?: true }
+// change to it waits). `undone`: a person undid what had repaired it, who, when and what they said.
+type Waits = { waits?: true; undone?: { by: string; at: string; comment: string } }
 type Pair = {
   a: string
   aTitle: string
@@ -200,18 +200,34 @@ function namedIn(content: string): string[] {
   ]
 }
 
+const COMMENT_SHOWN = 500
 // The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
-// too).
+// too); and the problems a person's undo brought back (undone.ts), until a person changes a page of theirs. To undo
+// something else is not to change it.
 const aside = (corrected: string[]) => `held AS MATERIALIZED (
   SELECT DISTINCT a.page_id FROM proposals pr
     JOIN proposal_ops o ON o.proposal_id = pr.id AND o.status = 'pending'
     CROSS JOIN LATERAL (VALUES (o.op ->> 'address'), (o.op ->> 'to'), (o.op ->> 'from')) x(address)
     JOIN page_addresses a ON a.brain_id = pr.brain_id AND a.address = x.address
    WHERE pr.brain_id = $1 AND pr.status IN ('pending', 'partially_applied')),
-  corrected AS MATERIALIZED (SELECT unnest(${sqlLiteral(corrected)}) AS page_id)`
+  corrected AS MATERIALIZED (SELECT unnest(${sqlLiteral(corrected)}) AS page_id),
+  undone AS MATERIALIZED (
+    SELECT u.kind, u.page_id, coalesce(u.other_page, u.to_address, u.entry_id) AS other, a.name AS by, u.undone_at AS at,
+           left(u.comment, ${COMMENT_SHOWN}) AS comment
+      FROM wiki_health_undone u JOIN accounts a ON a.id = u.undone_by
+     WHERE u.brain_id = $1 AND NOT EXISTS (
+             SELECT 1 FROM page_revisions r JOIN credentials c ON c.id = r.credential_id
+              WHERE r.page_id IN (u.page_id, u.other_page) AND r.created_at > u.undone_at AND c.kind = 'web' AND r.kind <> 'undo'))`
 const isCorrected = (p: string) => `${p}.id IN (SELECT page_id FROM corrected)`
 const held = (p: string) => `${p}.id IN (SELECT page_id FROM held)`
 const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${isCorrected(p)})`
+
+// What a person undid of one kind, joined as `u`: the page and the rest of what the problem is about.
+const UNDONE = 'u.by AS undone_by, u.at AS undone_at, u.comment AS undone_comment'
+const undone = (kind: HealthKind, page: string, other = 'NULL') =>
+  `LEFT JOIN undone u ON u.kind = '${kind}' AND u.page_id = ${page} AND u.other IS NOT DISTINCT FROM ${other}`
+const waits = (...pages: string[]) =>
+  `(${[...pages.map(locked), 'u.page_id IS NOT NULL'].join(' OR ')}) AS waits, ${UNDONE}`
 
 // The marks of one kind, as columns every list shares (`k`: null when the problem is not marked).
 const MARK = `m.page_id AS k, m.marked_by AS by_id, m.marked_at AS at, m.reason, m.key_name`
@@ -304,8 +320,8 @@ async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings, journal = tr
 type Found = { sql: string; with?: string; params: unknown[]; order: string }
 const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> = {
   broken: () => ({
-    sql: `SELECT p.id, p.address, p.title, l.to_address AS other, NULL AS other_title, 0 AS n, ${locked('p')} AS waits, ${MARK}
-            FROM page_links l JOIN pages p ON p.id = l.from_page
+    sql: `SELECT p.id, p.address, p.title, l.to_address AS other, NULL AS other_title, 0 AS n, ${waits('p')}, ${MARK}
+            FROM page_links l JOIN pages p ON p.id = l.from_page ${undone('broken', 'p.id', 'l.to_address')}
             ${marks('broken', 'm.page_id = p.id AND m.to_address = l.to_address')}
            WHERE l.brain_id = $1 AND ${LIVE} AND l.to_address IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM page_addresses a WHERE a.brain_id = l.brain_id AND a.address = l.to_address)`,
@@ -315,11 +331,12 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
   // One conflict per pair of pages, whichever way the links go. Its marks are the known debates that hold.
   conflicts: () => ({
     sql: `SELECT p.id, p.address, p.title, q.id AS other_id, q.address AS other, q.title AS other_title, 0 AS n,
-                 ${locked('p')} OR ${locked('q')} AS waits,
+                 ${waits('p', 'q')},
                  m.page_a AS k, m.acknowledged_by AS by_id, m.acknowledged_at AS at, m.reason, m.key_name
             FROM (SELECT DISTINCT least(from_page, to_page) AS x, greatest(from_page, to_page) AS y FROM page_links
                    WHERE brain_id = $1 AND kind = 'contradicts' AND to_page IS NOT NULL) z
             JOIN pages p ON p.id IN (z.x, z.y) JOIN pages q ON q.id IN (z.x, z.y) AND p.address < q.address
+            ${undone('conflicts', 'z.x', 'z.y')}
             LEFT JOIN wiki_debates m ON m.brain_id = $1 AND m.page_a = z.x AND m.page_b = z.y
                  AND ${debateHolds('m', 'p', 'q', isCorrected)}
            WHERE ${LIVE} AND q.status IN ('current', 'stale')`,
@@ -327,8 +344,8 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
     order: 'address, other',
   }),
   orphans: () => ({
-    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, 0 AS n, ${locked('p')} AS waits, ${MARK}
-            FROM pages p ${marks('orphans', 'm.page_id = p.id')}
+    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, 0 AS n, ${waits('p')}, ${MARK}
+            FROM pages p ${undone('orphans', 'p.id')} ${marks('orphans', 'm.page_id = p.id')}
            WHERE p.brain_id = $1 AND ${LIVE} AND ${ORPHAN}`,
     params: [],
     order: 'address',
@@ -347,8 +364,9 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
     order: 'address',
   }),
   unavailableSources: () => ({
-    sql: `SELECT p.id, p.address, p.title, e.id AS other, NULL AS other_title, 0 AS n, ${locked('p')} AS waits, e.state, ${MARK}
+    sql: `SELECT p.id, p.address, p.title, e.id AS other, NULL AS other_title, 0 AS n, ${waits('p')}, e.state, ${MARK}
             FROM page_sources s JOIN pages p ON p.id = s.page_id JOIN entries e ON e.id = s.entry_id
+            ${undone('unavailableSources', 'p.id', 'e.id')}
             ${marks('unavailableSources', 'm.page_id = p.id AND m.entry_id = e.id')}
            WHERE p.brain_id = $1 AND ${LIVE} AND e.state <> 'active'`,
     params: [],
@@ -356,8 +374,8 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
   }),
   // The bytes are known without reading the text, and a text never has more characters than bytes.
   long: ({ longChars }) => ({
-    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, length(p.body) AS n, ${locked('p')} AS waits, ${MARK}
-            FROM pages p ${marks('long', 'm.page_id = p.id')}
+    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, length(p.body) AS n, ${waits('p')}, ${MARK}
+            FROM pages p ${undone('long', 'p.id')} ${marks('long', 'm.page_id = p.id')}
            WHERE p.brain_id = $1 AND ${LIVE} AND octet_length(p.body) > $2 AND length(p.body) > $2`,
     params: [longChars],
     order: 'n DESC, address',
@@ -395,6 +413,14 @@ async function similarTitles(db: Db, brainId: string, corrected: string[], only?
       )
     ).map((r) => pairKey(String(r.page_id), String(r.other_page))),
   )
+  const back = new Map(
+    (
+      await db.query(
+        `WITH ${aside(corrected)} SELECT u.page_id, u.other, ${UNDONE} FROM undone u WHERE u.kind = 'similarTitles'`,
+        [brainId],
+      )
+    ).map((r) => [pairKey(String(r.page_id), String(r.other)), r]),
+  )
   const words = titles.map((t) => titleWords(String(t.title)))
   const out: Row[] = []
   for (let i = 0; i < titles.length && out.length < SIMILAR_MAX; i += 1) {
@@ -402,15 +428,18 @@ async function similarTitles(db: Db, brainId: string, corrected: string[], only?
       if (!shareWords(words[i] as Set<string>, words[j] as Set<string>)) continue
       const x = titles[i] as Row
       const y = titles[j] as Row
-      if (fine.has(pairKey(String(x.id), String(y.id)))) continue
+      const key = pairKey(String(x.id), String(y.id))
+      if (fine.has(key)) continue
+      const undid = back.get(key)
       out.push({
+        ...undid,
         id: x.id,
         address: x.address,
         title: x.title,
         other_id: y.id,
         other: y.address,
         other_title: y.title,
-        waits: x.waits || y.waits,
+        waits: x.waits || y.waits || undid !== undefined,
       })
     }
   }
@@ -642,7 +671,21 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     want('conflicts'),
   )
   const cleanup = await cleanups(db, brain.id)
-  const waits = (r: Row): Waits => (person && r.waits ? { waits: true } : {})
+  const waits = (r: Row): Waits =>
+    person && r.waits
+      ? {
+          waits: true,
+          ...(r.undone_at == null
+            ? {}
+            : {
+                undone: {
+                  by: String(r.undone_by),
+                  at: (r.undone_at as Date).toISOString(),
+                  comment: String(r.undone_comment),
+                },
+              }),
+        }
+      : {}
   const area = await areasOf(db, brain.id, [...Object.values(rows).flat(), ...debates.rows])
   const ref = (r: Row) => ({ address: String(r.address), title: String(r.title), area: area(r.address) })
   const pairOf = (r: Row): Pair => ({

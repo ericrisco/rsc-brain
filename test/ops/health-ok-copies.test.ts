@@ -84,7 +84,22 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
       ).status,
       200,
     )
+    await w.db.query(
+      `INSERT INTO wiki_health_undone (brain_id, kind, page_id, other_page, comment, undone_by, undone_at)
+       SELECT brain_id, kind, page_id, other_page, 'Not so, says Quimeta.', marked_by, marked_at FROM wiki_health_ok
+        WHERE kind IN ('long', 'similarTitles')`,
+    )
   })
+  // What a person undid, on a page alone and on a pair.
+  const undone = async (slug: string) =>
+    (
+      await w.db.query(
+        `SELECT t.kind, least(p.address, q.address) AS a, greatest(p.address, q.address) AS b, t.comment, t.undone_at, a.name AS by
+           FROM wiki_health_undone t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
+           JOIN brains x ON x.id = t.brain_id JOIN accounts a ON a.id = t.undone_by WHERE x.slug = $1 ORDER BY 1, 2, 3`,
+        [slug],
+      )
+    ).map((r) => ({ ...r }))
   const ended = async (slug: string) =>
     (
       await w.db.query(
@@ -116,6 +131,13 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     assert.deepEqual(now.counts, was.counts)
     assert.equal((await ended('out')).length, 1)
     assert.deepEqual(await ended('in'), await ended('out'))
+    assert.equal((await undone('out')).length, 7)
+    assert.deepEqual(await undone('in'), await undone('out'))
+    // A pair is kept as this database orders its new ids: the health looks for it that way.
+    const turned = await w.db.query(
+      'SELECT 1 FROM wiki_health_undone WHERE other_page IS NOT NULL AND page_id > other_page',
+    )
+    assert.deepEqual(turned, [])
     assert.equal(
       Object.values(now.counts).reduce((x, y) => x + y, 0),
       0,
@@ -135,7 +157,13 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
           keepKeys: false,
           clock: w.clock,
         })
-        for (const table of ['wiki_health_ok', 'wiki_debates', 'wiki_health_ended', 'wiki_cleanup']) {
+        for (const table of [
+          'wiki_health_ok',
+          'wiki_debates',
+          'wiki_health_ended',
+          'wiki_health_undone',
+          'wiki_cleanup',
+        ]) {
           const rows = (db: typeof w.db) =>
             db.query(`SELECT to_jsonb(x) AS r FROM ${table} x ORDER BY to_jsonb(x)::text`)
           assert.ok((await rows(w.db)).length)
@@ -163,6 +191,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     assert.ok(items.length >= 9)
     for (const m of items) assert.match(m.reason, /^Fine, says \[purged\] \(/)
     assert.match(String((await ended('out'))[0]?.reason), /^Fine, says \[purged\] \(/)
+    for (const u of await undone('out')) assert.equal(u.comment, 'Not so, says [purged].')
     const left = await w.db.one('SELECT note FROM wiki_cleanup WHERE looked_at IS NOT NULL')
     assert.equal(left?.note, 'Ask [purged].')
   })
@@ -214,6 +243,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     const far = new Date(w.clock().getTime() + 400 * 86_400_000)
     await w.db.query('UPDATE wiki_health_ok SET covers = $1, marked_at = $1', [far])
     await w.db.query('UPDATE wiki_debates SET acknowledged_at = $1', [far])
+    await w.db.query('UPDATE wiki_health_undone SET undone_at = $1', [far])
     await w.db.query('UPDATE wiki_health_ended SET ended_at = $1, marked_at = $1', [far])
     const d = await download(w, { session: web }, '/v1/brains/out/export?format=faithful')
     const who = await principalOfSession(w, web)
@@ -223,6 +253,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
          SELECT covers AS at FROM wiki_health_ok WHERE brain_id = b.id
          UNION ALL SELECT marked_at FROM wiki_health_ok WHERE brain_id = b.id
          UNION ALL SELECT acknowledged_at FROM wiki_debates WHERE brain_id = b.id
+         UNION ALL SELECT undone_at FROM wiki_health_undone WHERE brain_id = b.id
          UNION ALL SELECT greatest(marked_at, ended_at) FROM wiki_health_ended WHERE brain_id = b.id) x
         WHERE b.slug = 'ahead'`,
     )

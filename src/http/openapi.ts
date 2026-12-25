@@ -1111,10 +1111,15 @@ const HAND: Record<string, Op> = {
     reply: (() => {
       const waits = {
         waits: b(
-          'Only when true, for who may change the wiki: it is for a person (a page a person protected or corrected, or a change to it that waits).',
+          'Only when true, for who may change the wiki: it is for a person (a page a person protected or corrected, what a person undid, or a change to it that waits).',
         ),
+        undone: obj({
+          by: s('Who undid it.'),
+          at: s('When.', { format: 'date-time' }),
+          comment: s('What they said, up to 500 characters; empty when nothing.'),
+        }),
       }
-      const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits'])
+      const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits', 'undone'])
       const area = nul(
         s(
           'The title of the page its address hangs from (the law an article is of); null when there is none.',

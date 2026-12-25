@@ -187,6 +187,25 @@ test('empty says «Nothing to fix», with the last cleanup and nothing to ask', 
   await expect(page.getByRole('button', { name: /Ask an agent/ })).toHaveCount(0)
 })
 
+test('what a person undid waits, and says who undid it, when and what they said', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(H)
+  await open(page, 'Conflicts')
+  const row = kind(page, 'Conflicts').getByRole('listitem').filter({ hasText: 'Waits for a person' })
+  await expect(row).toContainText(
+    'Eric undid what an agent did about this, 27 Oct 2026: They are two offers.',
+  )
+  await page.getByRole('button', { name: /Account/ }).click()
+  await page.getByRole('button', { name: 'Spanish' }).click()
+  await expect(kind(page, 'Conflictos').getByRole('listitem').nth(1)).toContainText(
+    'Eric deshizo lo que un agente había hecho con esto, 27 oct 2026: They are two offers.',
+  )
+})
+
 test('with nothing left to fix, what is fine as it is stays in sight, folded (D3)', async ({
   page,
   context,

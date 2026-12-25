@@ -14,6 +14,7 @@ import { type Case, casesOf, lookedAtOf } from './health.ts'
 import { HEALTH_KINDS, type HealthKind, ITEMS } from './health-todo.ts'
 import { factsOf } from './proposals.ts'
 import { inTurn } from './turn.ts'
+import { forgetUndone } from './undone.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export const OK_ITEMS_MAX = 100
@@ -208,7 +209,7 @@ async function forAnAgent(c: Ctx, brainId: string, cases: Case[]): Promise<void>
   ])
   if (theirs.size)
     throw waitsForPerson(
-      `A person protected or corrected ${[...theirs].map((a) => `"${a}"`).join(', ')}, or a change to it waits, so a person says whether it is fine. Nothing was marked.`,
+      `A person protected or corrected ${[...theirs].map((a) => `"${a}"`).join(', ')}, or undid what had repaired it, or a change to it waits, so a person says whether it is fine. Nothing was marked.`,
       'Leave it, and tell the person: a curator marks it in Health, in the web.',
     )
 }
@@ -254,6 +255,7 @@ async function mark(
   covers: Date,
 ): Promise<number> {
   const by = [reason, c.who.accountId, c.clock(), key]
+  if (key === null) await forgetUndone(c, brainId, kind, pages, others)
   // One that no longer held (the journal said more, or an agent's on a page that is a person's now) is made anew. A key
   // leaves a person's where it is.
   await unmark(c, brainId, kind, pages, others, 'again', key)

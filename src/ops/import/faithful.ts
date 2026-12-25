@@ -186,6 +186,12 @@ export const FILES: Record<string, Spec> = {
     people: people('marked_by', 'ended_by'),
     refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
   },
+  wiki_health_undone: {
+    table: 'wiki_health_undone',
+    columns: 'kind page_id other_page to_address entry_id comment undone_by undone_at'.split(' '),
+    people: people('undone_by'),
+    refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
+  },
   wiki_settings: {
     table: 'wiki_settings',
     columns:
@@ -220,6 +226,7 @@ const ORDER = [
   'wiki_debates',
   'wiki_health_ok',
   'wiki_health_ended',
+  'wiki_health_undone',
   'wiki_settings',
   'wiki_log',
 ]
@@ -228,6 +235,9 @@ const ORDER = [
 const PAIR_SORTED: Record<string, string> = {
   'wiki_debates.page_a': 'least(page_a, page_b)',
   'wiki_debates.page_b': 'greatest(page_a, page_b)',
+  'wiki_health_undone.page_id':
+    'CASE WHEN other_page IS NULL THEN page_id ELSE least(page_id, other_page) END',
+  'wiki_health_undone.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
   'wiki_health_ok.page_id': 'least(page_id, other_page)',
   'wiki_health_ok.other_page': 'CASE WHEN other_page IS NOT NULL THEN greatest(page_id, other_page) END',
 }
@@ -236,6 +246,7 @@ const SAID_BY_NOW: Record<string, string[]> = {
   wiki_debates: ['acknowledged_at'],
   wiki_health_ok: ['marked_at', 'covers'],
   wiki_health_ended: ['marked_at', 'ended_at'],
+  wiki_health_undone: ['undone_at'],
 }
 // Tables that need a key of this installation: the importer's.
 const KEYED = new Set(['sessions', 'page_revisions', 'proposals'])

@@ -277,6 +277,12 @@ function Row({
             </span>
           </span>
         ) : null}
+        {p.undone ? (
+          <p class="muted hp-undone">
+            {h.undone(p.undone.by, T.date(p.undone.at))}
+            {p.undone.comment ? `: ${p.undone.comment}` : '.'}
+          </p>
+        ) : null}
       </div>
       {can ? (
         <div class="hp-acts">

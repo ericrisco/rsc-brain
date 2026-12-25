@@ -402,6 +402,7 @@ export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promis
     ['wiki_health_ok', 'reason'],
     ['wiki_debates', 'reason'],
     ['wiki_health_ended', 'reason'],
+    ['wiki_health_undone', 'comment'],
     ['wiki_cleanup', 'note'],
   ] as const) {
     const at = (

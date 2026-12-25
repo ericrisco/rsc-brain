@@ -1566,6 +1566,11 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           })
         ).ok,
       )
+      await w.db.query(
+        `INSERT INTO wiki_health_undone (brain_id, kind, page_id, comment, undone_by, undone_at)
+         SELECT p.brain_id, 'long', p.id, $1, $2, $3 FROM pages p JOIN brains b ON b.id = p.brain_id AND b.slug = 'guard' LIMIT 1`,
+        [quote, eric.id, w.clock()],
+      )
       const admin = await w.web((await w.person('Dora', { isAdmin: true })).id)
       const r = await w.callWeb(admin, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' })
       assert.equal(r.status, 200, r.text)
@@ -1575,12 +1580,14 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
             `SELECT 'ok' AS t FROM wiki_health_ok WHERE reason LIKE $1 UNION ALL
              SELECT 'debates' FROM wiki_debates WHERE reason LIKE $1 UNION ALL
              SELECT 'ended' FROM wiki_health_ended WHERE reason LIKE $1 UNION ALL
+             SELECT 'undone' FROM wiki_health_undone WHERE comment LIKE $1 UNION ALL
              SELECT 'cleanup' FROM wiki_cleanup WHERE note LIKE $1`,
             [word],
           )
         ).map((x) => x.t)
       assert.deepEqual(await left('%Quimeta%'), [])
-      assert.deepEqual((await left('[purged]')).sort(), ['cleanup', 'debates', 'ended', 'ok'])
+      assert.deepEqual((await left('[purged]')).sort(), ['cleanup', 'debates', 'ended', 'ok', 'undone'])
+      await w.db.query('DELETE FROM wiki_health_undone')
     })
 
     it('a brain with marks, of a person and of an agent, is deleted whole', async () => {
@@ -2041,6 +2048,144 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.deepEqual(codes(again), ['stale_page'], again.text)
     })
 
+    it('what a person undid is not asked of an agent again: it waits, with who, when and why, until a person does something', async () => {
+      const slug = 'undone'
+      await brain(slug)
+      const body = WORDS.repeat(500)
+      await make(slug, 'notes', 'Notes', hung({ body }))
+      await make(slug, 'leave-a', 'How a patient leaves the clinic', hung())
+      await make(slug, 'leave-b', 'How a patient leaves the clinic', hung())
+      await make(slug, 'typo', 'Spelling', hung({ body: 'See [[nowhere]].' }))
+      await make(slug, 'lone', 'Parking')
+      await make(slug, 'yes', 'It is ten', hung())
+      await make(
+        slug,
+        'no',
+        'It is twelve',
+        hung({
+          links: [
+            { kind: 'part-of', to: 'hub' },
+            { kind: 'contradicts', to: 'yes' },
+          ],
+        }),
+      )
+      // One nobody repaired: it goes on being an agent's.
+      await make(slug, 'free', 'Another spelling', hung({ body: 'See [[elsewhere]].' }))
+      const kinds = ['long', 'similarTitles', 'broken', 'orphans', 'conflicts']
+      const has = (h: Health) => Object.fromEntries(kinds.map((k) => [k, h.counts[k]]))
+      const all: Record<string, number> = { ...Object.fromEntries(kinds.map((k) => [k, 1])), broken: 2 }
+      assert.deepEqual(has(await health(slug)), all)
+      const repair = async (ops: Json[]) => {
+        const r = await mcp(writer, 'brain_write', {
+          brain: slug,
+          title: 'Tidy',
+          maintenance: true,
+          ops: ops.map((o) => ({ reason: 'x', ...o })),
+        })
+        assert.equal(r.body.applied, true, r.text)
+        return String(r.body.undo)
+      }
+      const half = body.slice(0, body.length / 2)
+      const split = [
+        {
+          op: 'create',
+          address: 'notes/two',
+          type: 'topic',
+          title: 'The second half',
+          body: half,
+          sources: [{ url: 'http://localhost/b/undone/pages/notes' }],
+          links: [{ kind: 'part-of', to: 'notes' }],
+        },
+        { op: 'edit', address: 'notes', baseRevision: 1, body: `${half} [[notes/two]]` },
+      ]
+      const repairs: [string, Json[]][] = [
+        ['long', split],
+        ['similarTitles', [{ op: 'merge', address: 'leave-a', from: 'leave-b', body: 'Both.' }]],
+        // Mended from the other page: the lone one is not a part of the change.
+        ['orphans', [{ op: 'link', address: 'hub/first', kind: 'related', to: 'lone' }]],
+        [
+          'broken',
+          [
+            { op: 'edit', address: 'typo', baseRevision: 1, body: 'See nothing.' },
+            { op: 'unlink', address: 'no', kind: 'contradicts', to: 'yes' },
+          ],
+        ],
+      ]
+      const changes: string[] = []
+      for (const [kind, ops] of repairs) {
+        changes.push(await repair(ops))
+        assert.equal((await health(slug)).counts[kind], (all[kind] as number) - 1, kind)
+      }
+      // A key that undoes its own says nothing about what a person wants.
+      w.advance(1000)
+      assert.ok((await mcp(writer, 'brain_undo', { id: changes[0] as string })).ok)
+      assert.ok((await health(slug)).todo?.some((t) => t.kind === 'long'))
+      const again = split.map((o) =>
+        o.op === 'edit' ? { ...o, baseRevision: 3 } : { ...o, address: 'notes/three' },
+      )
+      again[1] = { ...again[1], body: `${half} [[notes/three]]` } as (typeof again)[1]
+      changes[0] = await repair(again)
+
+      w.advance(1000)
+      for (const id of changes) {
+        const r = await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, {
+          comment: 'I do not want it so.',
+        })
+        assert.equal(r.status, 200, r.text)
+      }
+      const at = w.clock().toISOString()
+      let h = await health(slug)
+      assert.deepEqual(has(h), all)
+      assert.deepEqual(
+        [h.todo?.map((t) => [t.kind, t.count]), h.waiting, h.maintenance.suggested],
+        [[['broken', 1]], { ...all, broken: 1 }, false],
+      )
+      for (const k of kinds) {
+        const item = (h as unknown as Record<string, Json[]>)[k]?.find((x) => x.waits)
+        assert.ok(item, k)
+        assert.deepEqual(item?.undone, { by: 'Eric', at, comment: 'I do not want it so.' }, k)
+      }
+      assert.equal(
+        'undone' in ((await health(slug, rita.key)).long[0] as object),
+        false,
+        'a reader is not told',
+      )
+      w.advance(DAY + 1000)
+      web = await w.web(eric.id)
+      const offer = (await w.call(writer, 'GET', `/v1/brains/${slug}/context`)).body.cleanup as Json
+      assert.deepEqual([offer.problems, offer.waiting], [1, 5])
+      const items: [string, Json][] = [
+        ['long', { address: 'notes' }],
+        ['similarTitles', { address: 'leave-a', other: 'leave-b' }],
+        ['broken', { address: 'typo', other: 'nowhere' }],
+        ['orphans', { address: 'lone' }],
+        ['conflicts', { address: 'no', other: 'yes' }],
+      ]
+      for (const [kind, item] of items) {
+        const r = await ok(writer, slug, { kind, ok: true, reason: 'x', items: [item] })
+        assert.deepEqual([r.status, r.body.error?.code], [403, 'waits_for_person'], kind)
+      }
+      // What a key writes there changes nothing of it; another undo of a person, neither.
+      const other = await repair([{ op: 'edit', address: 'notes', baseRevision: 5, summary: 'All of it.' }])
+      assert.equal((await health(slug)).waiting?.long, 1)
+      assert.equal((await w.callWeb(web, 'POST', `/v1/wiki/changes/${other}/undo`, {})).status, 200)
+      assert.equal((await health(slug)).waiting?.long, 1)
+      // It ends when a person changes one of its pages, or marks it, also when the mark is taken off later.
+      w.advance(1000)
+      await change(slug, { op: 'edit', address: 'leave-b', baseRevision: 3, summary: 'The other way.' })
+      h = await health(slug)
+      assert.deepEqual(
+        [h.waiting?.similarTitles, h.todo?.map((t) => t.kind)],
+        [undefined, ['broken', 'similarTitles']],
+      )
+      for (const [kind, item] of items.filter(([k]) => k !== 'similarTitles')) {
+        for (const x of [{ ok: true, reason: 'It is so.' }, { ok: false }])
+          assert.equal((await ok(null, slug, { kind, items: [item], ...x })).body.changed, 1, kind)
+      }
+      h = await health(slug)
+      assert.deepEqual([h.waiting, h.todo?.length], [{}, 5])
+    })
+
     it('a page made out of another that has no sources cites that page, by the address it is read with', async () => {
       const slug = 'parts'
       await brain(slug)
@@ -2063,7 +2208,13 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
             links: [{ kind: 'part-of', to: 'notes/start' }],
             reason: 'x',
           },
-          { op: 'edit', address: 'notes/start', baseRevision: 1, body: 'Printing. [[notes/paying]]', reason: 'x' },
+          {
+            op: 'edit',
+            address: 'notes/start',
+            baseRevision: 1,
+            body: 'Printing. [[notes/paying]]',
+            reason: 'x',
+          },
         ],
       })
       assert.equal(r.body.status, 'applied', r.text)

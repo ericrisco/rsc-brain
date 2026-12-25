@@ -5,7 +5,9 @@ import { T } from '../text.ts'
 import { isAddress, pageHref } from './markdown.ts'
 import { wordDiff } from './wiki.ts'
 
-type Extra = { area?: string | null; waits?: true }
+// `undone`: a person undid what an agent had done about it.
+type Undone = { by: string; at: string; comment: string }
+type Extra = { area?: string | null; waits?: true; undone?: Undone }
 type Ref = { address: string; title?: string } & Extra
 type Pair = {
   a: string
@@ -15,6 +17,7 @@ type Pair = {
   bTitle?: string
   bArea?: string | null
   waits?: true
+  undone?: Undone
 }
 export type Mark = {
   kind: SectionId
@@ -123,6 +126,7 @@ export type Problem = {
   // As the server names it, to mark it as fine.
   item: { address: string; other?: string }
   waits: boolean
+  undone: Undone | null
   text: string | null
   // Where to read more: the entries written since, or the entry that is gone.
   more: { label: string; href: string } | null
@@ -167,6 +171,7 @@ export function problemsOf(slug: string, kind: SectionId, h: Partial<Lists>): Pr
       pages,
       item: { address, ...(o.other === undefined ? {} : { other: o.other }) },
       waits: x.waits === true,
+      undone: x.undone ?? null,
       text: o.text ?? null,
       more: o.more ?? null,
       chars: o.chars ?? null,
