@@ -20,7 +20,7 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
     todas ellas a un clic y con un buscador por su nombre. Escribe en el buscador (`/` te lleva a él) o abre un área, y
     tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con las
     flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección, para
-    volver a ello o enviarlo.
+    volver a ello o enviarlo, y se pone al día solo mientras lo tienes abierto.
   - **Grafo** (`g g`) es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
 - **Nueva página**, en Páginas, escribe una a mano, y ya está en la wiki: la de un curador, directamente; la de un
   colaborador, como una propuesta que se aplica. Cada página guarda su historial; un curador puede protegerla.

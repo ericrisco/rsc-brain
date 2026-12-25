@@ -2,27 +2,35 @@
 // (spec rsc-brain-wiki-library, D3): the list stays alive while a page is looked at. The arrows move the page looked at,
 // Enter opens it, Escape closes it. In a narrow place one of the three shows at a time.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { useLocation } from 'preact-iso'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { usePages } from '../../api/pages.ts'
-import { forget } from '../../api/resource.ts'
 import { ago } from '../../lib/brains.ts'
 import { clip } from '../../lib/clip.ts'
 import { inSight } from '../../lib/invisible.ts'
-import { type Asked, exploring, nameOfPart, pagesAsked, pieces, SORTS, sortOf } from '../../lib/library.ts'
+import {
+  type Asked,
+  exploring,
+  nameOfPart,
+  pagesAsked,
+  pieces,
+  readAsked,
+  SORTS,
+  sortOf,
+} from '../../lib/library.ts'
 import { cameBack } from '../../lib/place.ts'
 import { PAGE_STATUSES, PAGE_TYPES } from '../../lib/wiki.ts'
+import { useFollowed } from '../../live/library.ts'
 import { formatNumber } from '../../locale.ts'
 import { searchFor, searchOpen } from '../../shell/keys.ts'
 import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { More } from '../journal/Lists.tsx'
-import { mapHref, pageHref, StatusTag } from './common.tsx'
-import { type Listing, type PageFacets, type PageRow, pagesResource } from './data.ts'
+import { pageHref, StatusTag } from './common.tsx'
+import { askRows, dropList, type Listing, listedResource, type PageFacets, type PageRow } from './data.ts'
 import { areaName, typeName, typesName } from './Front.tsx'
-import type { Finder, Go } from './Library.tsx'
+import { type Finder, type Go, isOver } from './Library.tsx'
 import { Peek } from './Peek.tsx'
 
 const PER = 50
@@ -100,16 +108,18 @@ function Chip({
   label,
   n,
   dot,
+  class: also = '',
   onClick,
 }: {
   on: boolean
   label: string
   n?: number | undefined
   dot?: string
+  class?: string
   onClick: () => void
 }) {
   return (
-    <button type="button" class="lib-chip" aria-pressed={on ? 'true' : 'false'} onClick={onClick}>
+    <button type="button" class={`lib-chip ${also}`} aria-pressed={on ? 'true' : 'false'} onClick={onClick}>
       {dot ? <i class={`dot ${dot}`} aria-hidden="true" /> : null}
       <span>{label}</span>
       {n === undefined ? null : <span class="n">{formatNumber(n)}</span>}
@@ -125,8 +135,22 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
   // The last filter taken off leaves the whole list, and not the front page.
   const put = (k: 'type' | 'status' | 'tag', x: string) => {
     const next = { ...v, [k]: v[k] === x ? '' : x }
-    go(exploring({ ...next, peek: '' }) ? next : { ...next, sort: 'title' }, { push: true })
+    go({ [k]: next[k], ...(exploring({ ...next, peek: '' }) ? {} : { sort: 'title' }) }, { push: true })
   }
+  // A filter that goes with the keyboard on it (a tag is chosen in a box and taken off with a button; one that no page has
+  // any more) leaves it to what took its place, or to the first one there is to see.
+  const box = useRef<HTMLDivElement>(null)
+  const held = box.current?.contains(document.activeElement) ? document.activeElement : null
+  const tagged = Boolean(held?.closest('.lib-tag, .lib-tag-on'))
+  useLayoutEffect(() => {
+    if (!held || held.isConnected || (document.activeElement && document.activeElement !== document.body))
+      return
+    const to =
+      (tagged && box.current?.querySelector<HTMLElement>('.lib-tag-on, .lib-tag select')) ||
+      // The button that unfolds them is only on a narrow screen.
+      [...(box.current?.querySelectorAll<HTMLElement>('button, select') ?? [])].find((e) => e.offsetParent)
+    to?.focus()
+  })
   const types = PAGE_TYPES.filter((t) => facets?.types[t] || v.type === t)
   // A page is current unless something says otherwise: that is no filter to offer.
   const statuses = PAGE_STATUSES.filter((s) => (s !== 'current' && facets?.statuses[s]) || v.status === s)
@@ -134,7 +158,7 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
   const on = [v.type, v.status, v.tag].filter(Boolean).length
   const words = Boolean(v.q.trim())
   return (
-    <div class="lib-filters" data-open={open ? '' : undefined}>
+    <div ref={box} class="lib-filters" data-open={open ? '' : undefined}>
       <button
         type="button"
         class="button secondary lib-filters-toggle"
@@ -171,7 +195,12 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
         {v.tag ? (
           <>
             <span class="split" aria-hidden="true" />
-            <Chip on label={`${w.tag}: ${inSight(v.tag)}`} onClick={() => put('tag', v.tag)} />
+            <Chip
+              on
+              class="lib-tag-on"
+              label={`${w.tag}: ${inSight(v.tag)}`}
+              onClick={() => put('tag', v.tag)}
+            />
           </>
         ) : null}
       </div>
@@ -227,11 +256,31 @@ function AreaNav({
 }) {
   const l = T.library
   const box = useRef<HTMLElement>(null)
+  // The areas change places as they are counted, and one that moves lets go of the keyboard.
+  const on = document.activeElement
+  const held = on instanceof HTMLElement && box.current?.contains(on) ? on : null
+  useLayoutEffect(() => {
+    if (!held || (document.activeElement && document.activeElement !== document.body)) return
+    const to = held.isConnected ? held : box.current?.querySelector<HTMLElement>('[aria-current]')
+    to?.focus({ preventScroll: true })
+  })
   // An area is a top part of the addresses; an old address may name one deeper, which is inside it.
   const at = v.area.split('/')[0]
-  const total = (facets?.areas ?? []).reduce((n, a) => n + a.count, 0)
-  const pick = (area: string) => {
-    go({ area, loose: '', peek: '', ...(area ? {} : { sort: v.sort || sortOf(v) }) }, { push: true })
+  // The one chosen is there with none too, by the name it had.
+  const names = useRef(new Map<string, string | null>())
+  for (const a of facets?.areas ?? []) names.current.set(a.area, a.title)
+  const areas = facets?.areas ?? []
+  const shown =
+    facets && at && !areas.some((a) => a.area === at)
+      ? [...areas, { area: at, title: names.current.get(at) ?? null, count: 0 }]
+      : areas
+  const total = (facets?.areas ?? []).reduce((n, a) => n + a.count, facets?.loose ?? 0)
+  const pick = (area: string, loose = false) => {
+    const some = area || loose
+    go(
+      { area, loose: loose ? '1' : '', peek: '', ...(some ? {} : { sort: v.sort || sortOf(v) }) },
+      { push: true },
+    )
     onPick()
   }
   useEffect(() => {
@@ -257,7 +306,7 @@ function AreaNav({
             {facets && !facets.areasLeft ? <span class="n">{formatNumber(total)}</span> : null}
           </button>
         </li>
-        {facets?.areas.map((a) => (
+        {shown.map((a) => (
           <li key={a.area}>
             <button
               type="button"
@@ -270,6 +319,14 @@ function AreaNav({
             </button>
           </li>
         ))}
+        {facets?.loose || v.loose ? (
+          <li>
+            <button type="button" aria-current={v.loose ? 'true' : undefined} onClick={() => pick('', true)}>
+              <span class="name">{l.loose}</span>
+              <span class="n">{formatNumber(facets?.loose ?? 0)}</span>
+            </button>
+          </li>
+        ) : null}
       </ul>
       {facets?.areasLeft ? (
         <p class="meta">
@@ -333,14 +390,10 @@ function placeOf(address: string, titles: Map<string, string>): string | null {
 const rowOf = (address: string) =>
   document.querySelector<HTMLElement>(`.lib-row[data-address="${CSS.escape(address)}"]`)
 
-// The list a page looked at was opened over, while it is the step under it in the history: closing the page takes that
-// step back. It outlives the screen, for who opens the page and comes back.
-let under: string | null = null
-
 export function Explorer({
   slug,
   v,
-  go,
+  go: goNow,
   finder,
   keys,
 }: {
@@ -351,11 +404,12 @@ export function Explorer({
   keys: { current: (e: KeyboardEvent) => void }
 }) {
   const l = T.library
-  const { url } = useLocation()
   const { peek, ...rest } = v
   const query = useMemo(() => pagesAsked(v, PER), [JSON.stringify(rest)])
-  const r = pagesResource(slug, query)
+  const r = listedResource(slug, query)
   useFresh(r)
+  useFollowed('rows', r, () => askRows(r))
+  useFollowed('counts', r)
   const first = r.data.value as Answer | undefined
   const p = usePages<PageRow>(
     first,
@@ -372,39 +426,80 @@ export function Explorer({
   const items = first ? p.items : (last.current?.items ?? [])
   const answer = first ?? last.current?.answer
   const stale = !first && Boolean(answer)
-  // What was typed on the way to these words is not kept: it would be read again at every change of the wiki.
-  useEffect(() => {
-    const k = r.key
-    return () => {
-      if (query.q) forget(k)
-    }
-  }, [r.key])
+  // What was typed on the way to these words is given up, and not kept: each search has its turn on the server.
+  useEffect(
+    () => () => {
+      if (query.q) dropList(r)
+    },
+    [r.key],
+  )
+  // Another order moves the row with the keyboard on it, which lets go of it, and another list may have none of the rows there
+  // were: the keyboard that was in the list stays in it.
+  const held = document.activeElement?.closest<HTMLElement>('.lib-list *') ?? null
+  useLayoutEffect(() => {
+    if (!held || (document.activeElement && document.activeElement !== document.body)) return
+    const to = held.isConnected
+      ? held
+      : panes.current?.querySelector<HTMLElement>('.lib-row[tabindex="0"], .lib-nothing button')
+    to?.focus({ preventScroll: true })
+  })
+  const panes = useRef<HTMLDivElement>(null)
   const [zone, setZone] = useState<'list' | 'areas'>('list')
   const facets = answer?.facets
 
   // The page looked at: a step in the history when it opens, the same step as the arrows move it, and closing it takes
-  // the step back when nothing else changed meanwhile.
-  const without = (() => {
-    const u = new URL(url, 'http://x')
-    u.searchParams.delete('peek')
-    return u.pathname + u.search
-  })()
-  useState(() => {
-    if (!cameBack()) under = null
-  })
+  // the step back when it is the one that opened it.
   const byArrow = useRef(false)
+  // The one looked at now, before the screen is drawn again: several keys may come at once.
+  const looked = useRef(peek)
+  looked.current = peek
+  // A step on its way back: what is done meanwhile waits for it, and no key takes a second one.
+  const closing = useRef<{ after?: () => void } | null>(null)
+  useEffect(() => {
+    const back = () => {
+      const c = closing.current
+      closing.current = null
+      c?.after?.()
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
+  // What is done before that step is back is done after it, in its order.
+  const later = (what: () => void): boolean => {
+    const c = closing.current
+    if (!c) return false
+    const before = c.after
+    c.after = () => {
+      before?.()
+      what()
+    }
+    return true
+  }
+  const go: Go = (next, o) => {
+    if (!later(() => goNow(next, o))) goNow(next, o)
+  }
   const look = (address: string) => {
-    if (address === peek) return
-    if (!peek) under = without
-    go({ peek: address }, { push: !peek })
+    if (later(() => look(address))) return
+    // Words typed and not asked for yet are asked for first, as the pause would: the page opens over their list.
+    const q = finder.current.take()
+    if (q !== null) go({ q, peek: '' })
+    if (address === looked.current && q === null) return
+    const over = !looked.current || q !== null
+    looked.current = address
+    go({ peek: address }, { push: over, over })
   }
   const close = () => {
-    const back = peek
-    if (!back) return
-    if (under !== null && under === without) history.back()
-    // The list of everything is still the list: with nothing asked, the address would be the front page's.
-    else go({ peek: '', ...(without === mapHref(slug) ? { sort: 'title' } : {}) })
-    under = null
+    const back = looked.current
+    if (!back || closing.current) return
+    if (isOver()) {
+      closing.current = {}
+      history.back()
+    } else {
+      // The list of everything is still the list: with nothing asked, the address would be the front page's.
+      const { peek: _, ...left } = readAsked(Object.fromEntries(new URLSearchParams(location.search)))
+      looked.current = ''
+      go({ peek: '', ...(exploring({ ...left, peek: '' }) ? {} : { sort: 'title' }) })
+    }
     // Its row takes the keyboard when the panel goes with it; whoever is on a row already, or moved on meanwhile, keeps it.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -512,7 +607,6 @@ export function Explorer({
   }, [at])
 
   // What is at the sides of the list reaches down to the edge of the window, wherever the list is scrolled to.
-  const panes = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = panes.current
     const main = document.getElementById('main')

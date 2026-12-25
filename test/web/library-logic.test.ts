@@ -13,6 +13,7 @@ import {
   sortOf,
   startOf,
 } from '../../web/src/lib/library.ts'
+import { gapOf, type Part, pacer } from '../../web/src/live/library.ts'
 
 describe('what the address of the pages says', () => {
   it('alone it is the front page; with any of its parts, the list', () => {
@@ -72,6 +73,84 @@ describe('how the front page shows the areas', () => {
     )
     assert.equal(shownOf(pages, 5).length, 6)
     assert.equal(shownOf([], 3).length, 0)
+  })
+})
+
+describe('the page looked at, in the address', () => {
+  it('is one a page may have, or nothing', () => {
+    for (const a of ['taxes', 'taxes/vat-2024', 'a/b/c']) assert.equal(readAsked({ peek: a }).peek, a)
+    for (const a of [
+      '../export',
+      'a/../b',
+      '/a',
+      'a//b',
+      'A',
+      'a b',
+      'a?x=1',
+      '%2e%2e',
+      'a/',
+      '\u202Ea',
+      'x'.repeat(201),
+    ])
+      assert.equal(readAsked({ peek: a }).peek, '', a)
+  })
+})
+
+describe('how often the library asks again', () => {
+  const play = (pages: number, every: number, whole: number) => {
+    let at = 0
+    let timers: { t: number; f: () => void }[] = []
+    const runs: Record<Part, number[]> = { rows: [], counts: [] }
+    const p = pacer(
+      { gap: (part) => gapOf(part, pages), run: (part) => runs[part].push(at) },
+      {
+        now: () => at,
+        after: (ms, f) => {
+          const x = { t: at + ms, f }
+          timers.push(x)
+          return x
+        },
+        cancel: (x) => {
+          timers = timers.filter((y) => y !== x)
+        },
+      },
+    )
+    let heard = 0
+    for (; at <= whole + 60_000; at += 100) {
+      for (const x of timers.filter((y) => y.t <= at)) {
+        timers = timers.filter((y) => y !== x)
+        x.f()
+      }
+      if (at <= whole && at % every === 0) {
+        p.hear()
+        heard = at
+      }
+    }
+    return { runs, heard, p, timers: () => timers.length }
+  }
+  it('an agent that writes for ten minutes: a large wiki is counted about twice a minute, and nothing is left unheard', () => {
+    const { runs, heard, timers } = play(77_786, 500, 600_000)
+    assert.ok(runs.counts.length <= 22, `${runs.counts.length} counts`)
+    assert.ok(runs.rows.length >= 100 && runs.rows.length <= 125, `${runs.rows.length} rows`)
+    for (const part of ['rows', 'counts'] as const) assert.ok((runs[part].at(-1) as number) > heard)
+    assert.equal(timers(), 0)
+  })
+  it('one change is there at once, whatever the size', () => {
+    for (const n of [12, 77_786]) {
+      const { runs } = play(n, 1_000_000, 0)
+      assert.deepEqual([runs.rows, runs.counts], [[300], [300]])
+    }
+  })
+  it('what cannot wait does not', () => {
+    const ran: string[] = []
+    const p = pacer(
+      { gap: () => 30_000, run: (x) => ran.push(x) },
+      { now: () => 5, after: () => 1, cancel: () => {} },
+    )
+    p.hear()
+    assert.deepEqual(ran, [])
+    p.hear(true)
+    assert.deepEqual(ran, ['rows', 'counts'])
   })
 })
 

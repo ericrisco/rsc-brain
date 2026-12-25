@@ -10,6 +10,11 @@ export type Asked = Record<(typeof ASKED)[number], string>
 export const SORTS = ['best', 'title', '-updatedAt', '-in'] as const
 export type Sort = (typeof SORTS)[number]
 
+// An address a page may have (domain/wiki/model.ts). Anything else in the address of the screen leads to no page, and is never
+// asked for.
+const PAGE = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/
+export const isPage = (a: string): boolean => a.length <= 200 && PAGE.test(a)
+
 const one = (list: readonly string[], v: string) => (list.includes(v) ? v : '')
 
 // What it says that means something: a type that does not exist filters nothing.
@@ -23,7 +28,7 @@ export function readAsked(query: Partial<Record<string, string>>): Asked {
     status: one(PAGE_STATUSES, v('status')),
     tag: v('tag'),
     sort: one(SORTS, v('sort')),
-    peek: v('peek'),
+    peek: isPage(v('peek')) ? v('peek') : '',
   }
 }
 
@@ -41,7 +46,8 @@ export function pagesAsked(v: Asked, limit: number): Record<string, string> {
     q: v.q.trim(),
     words: v.q.trim() ? '1' : '',
     prefix: v.area,
-    loose: v.loose,
+    // The pages in no area, by the server's own account of what an area is.
+    loose: v.loose ? 'all' : '',
     type: v.type,
     status: v.status,
     tag: v.tag,

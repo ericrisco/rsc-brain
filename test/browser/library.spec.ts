@@ -629,6 +629,357 @@ test('C5: a reload, Back and the address pasted in another window give the same 
   await expect(box(page)).toHaveValue('')
 })
 
+test.describe('one thing after another (review of v0.22.0)', () => {
+  test('Escape closes the page looked at, whatever was filtered since it was opened', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await row(page, 'audience/retention').click()
+    await expect(peek(page)).toBeVisible()
+    await chip(page, /^Topics?/).click()
+    await expect(page).toHaveURL(/type=topic/)
+    await chip(page, /^Topics?/).click()
+    await expect(page).not.toHaveURL(/type=/)
+    await page.keyboard.press('Escape')
+    await expect(peek(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\?sort=title$/)
+    await expect(chip(page, /^Topics?/)).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('two Escapes at once close one page, and leave the list', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(WIKI)
+    await page.goto(`${WIKI}?area=audience`)
+    await row(page, 'audience/retention').click()
+    await expect(peek(page)).toBeVisible()
+    await page.evaluate(() => {
+      for (let i = 0; i < 2; i++)
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        )
+    })
+    await expect(peek(page)).toHaveCount(0)
+    await page.waitForTimeout(150)
+    await expect(page).toHaveURL(/\?area=audience$/)
+  })
+
+  test('several arrows at once are one step of the history', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page).first()).toBeVisible()
+    await rows(page).first().focus()
+    const before = await page.evaluate(() => history.length)
+    await page.evaluate(() => {
+      for (let i = 0; i < 4; i++)
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+        )
+    })
+    await expect(rows(page).nth(4)).toBeFocused()
+    await expect(rows(page).nth(4)).toHaveAttribute('aria-current', 'true')
+    expect(await page.evaluate(() => history.length)).toBe(before + 1)
+    await page.goBack()
+    await expect(peek(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\?sort=title$/)
+  })
+
+  test('a click on a row just after typing looks at it, over the list of those words', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page).first()).toBeVisible()
+    await page.evaluate(() => {
+      const box = document.querySelector('#lib-q') as HTMLInputElement
+      box.value = 'viewers'
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      ;(document.querySelector('[data-address="audience/retention"]') as HTMLElement).dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+      )
+    })
+    await expect(peek(page).getByRole('heading', { level: 2, name: 'Retention' })).toBeVisible()
+    await page.waitForTimeout(400)
+    await expect(peek(page)).toBeVisible()
+    await expect(page).toHaveURL(/q=viewers/)
+    await expect(box(page)).toHaveValue('viewers')
+    await page.keyboard.press('Escape')
+    await expect(peek(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/q=viewers/)
+  })
+
+  test('choosing a tag and taking it off keep the keyboard on the filters', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    const tag = page.getByLabel('Tag', { exact: true })
+    await tag.focus()
+    await tag.selectOption('metric')
+    await expect(chip(page, /^Tag: metric/)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(tag).toBeFocused()
+  })
+
+  test('an address that is of no page is never asked for', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    const asked: string[] = []
+    page.on('request', (r) => asked.push(new URL(r.url()).pathname))
+    for (const x of [
+      '../export',
+      '..%2Fexport',
+      'a%2F..%2F..%2Fmembers',
+      '%252e%252e%2Fexport',
+      '%E2%80%AEevil',
+    ]) {
+      await page.goto(`${WIKI}?sort=title&peek=${x}`)
+      await expect(rows(page).first()).toBeVisible()
+      await expect(peek(page)).toHaveCount(0)
+    }
+    expect(asked.filter((a) => /export|members|evil/.test(a))).toEqual([])
+  })
+
+  test('typing fast gives up the searches of the words on the way', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page).first()).toBeVisible()
+    let under = 0
+    let most = 0
+    const gone: string[] = []
+    page.on('requestfailed', (r) => {
+      if (/wiki\/pages\?/.test(r.url())) gone.push(new URL(r.url()).searchParams.get('q') ?? '')
+      under -= 1
+    })
+    page.on('requestfinished', (r) => {
+      if (/wiki\/pages\?/.test(r.url())) under -= 1
+    })
+    await page.route('**/v1/brains/growth/wiki/pages?*', async (r) => {
+      under += 1
+      most = Math.max(most, under)
+      await new Promise((done) => setTimeout(done, 1500))
+      await r.continue().catch(() => {})
+    })
+    for (const w of ['r', 're', 'ret', 'rete', 'reten', 'retent']) {
+      await box(page).fill(w)
+      await page.waitForTimeout(260)
+    }
+    await expect(rows(page).first()).toHaveAttribute('data-address', /retent/, { timeout: 8000 })
+    await expect(rows(page)).toHaveCount(2)
+    expect(gone.length).toBeGreaterThanOrEqual(4)
+    expect(most).toBeLessThanOrEqual(2)
+  })
+})
+
+test.describe('what changes meanwhile', () => {
+  const edit = (baseURL: string, id: string, change: Record<string, unknown>) =>
+    fetch(`${baseURL}/__fixture/scenarios/${id}/wiki-edit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ brain: 'growth', address: 'audience/retention', ...change }),
+    })
+  const live = (page: Page) => page.waitForRequest(/\/v1\/brains\/growth\/events/)
+
+  test('the front page: a change is there by itself, in what changed last and under its area', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    const on = live(page)
+    await page.goto(WIKI)
+    await on
+    const latest = page.getByRole('region', { name: 'The latest' }).getByRole('listitem')
+    await expect(latest.first()).toBeVisible()
+    await edit(baseURL as string, s.id, { title: 'Retention, by hand' })
+    await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'Retention' } })
+    await expect(latest.first()).toContainText('Retention, by hand')
+    await expect(
+      page.getByRole('list', { name: 'By area' }).getByRole('link', { name: 'Retention, by hand' }),
+    ).toBeVisible()
+  })
+
+  test('the list and the page looked at: new words are there, with the place and the keyboard kept', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    const on = live(page)
+    await page.goto(`${WIKI}?sort=title`)
+    await on
+    await row(page, 'audience/retention').click()
+    await expect(peek(page).locator('.prose')).toBeVisible()
+    await row(page, 'audience/retention').focus()
+    await edit(baseURL as string, s.id, { title: 'Retention, by hand', body: 'New words of it.' })
+    await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'Retention' } })
+    await expect(row(page, 'audience/retention')).toContainText('Retention, by hand')
+    await expect(peek(page).locator('.prose')).toContainText('New words of it.')
+    await expect(row(page, 'audience/retention')).toBeFocused()
+  })
+
+  test('a page looked at that is not among the rows is read again only when it is the one that changed', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in')
+    const on = live(page)
+    let reads = 0
+    page.on('request', (r) => {
+      if (/\/growth\/pages\/audience\/retention$/.test(r.url())) reads += 1
+    })
+    await page.goto(`${WIKI}?area=people&peek=audience/retention`)
+    await on
+    await expect(peek(page).locator('.prose')).toBeVisible()
+    await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'Another' } })
+    await page.waitForTimeout(900)
+    expect(reads, 'another page changed').toBe(1)
+    await edit(baseURL as string, s.id, { body: 'Nothing of what it said is left.' })
+    await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'purge' } })
+    await expect(peek(page).locator('.prose')).toHaveText('Nothing of what it said is left.')
+    expect(reads).toBe(2)
+  })
+})
+
+test('what is done just after Escape is done over the list, and not lost', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(`${WIKI}?sort=title`)
+  await row(page, 'audience/retention').click()
+  await expect(peek(page)).toBeVisible()
+  await page.evaluate(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    ;(document.querySelector('#lib-chips button') as HTMLElement).click()
+  })
+  await expect(page).toHaveURL(/\?type=\w+&sort=title$/)
+  await page.waitForTimeout(150)
+  await expect(page).toHaveURL(/\?type=\w+&sort=title$/)
+  await expect(peek(page)).toHaveCount(0)
+})
+
+test('the keyboard stays on what it is on: a row that changes place, a filter that goes with no page left', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(`${WIKI}?sort=title`)
+  // The last by title is not the last by links: the row moves under the keyboard, as when somebody writes in the wiki.
+  const last = rows(page).last()
+  await expect(last).toBeVisible()
+  const address = (await last.getAttribute('data-address')) as string
+  await page.evaluate((a) => {
+    const order = document.querySelector('.lib-sort select') as HTMLSelectElement
+    order.value = '-updatedAt'
+    order.dispatchEvent(new Event('change', { bubbles: true }))
+    ;(document.querySelector(`[data-address="${a}"]`) as HTMLElement).focus()
+  }, address)
+  await expect(page).toHaveURL(/updatedAt/)
+  await expect(rows(page).last()).not.toHaveAttribute('data-address', address)
+  await expect(row(page, address)).toBeFocused()
+  // A type no page of these words has.
+  await page.goto(`${WIKI}?q=zzz&type=guide`)
+  const on = page.locator('#lib-chips [aria-pressed="true"]')
+  await on.focus()
+  await page.keyboard.press('Enter')
+  await expect(on).toHaveCount(0)
+  await expect(page.locator('.lib-filters :focus')).toHaveCount(1)
+  // An area with none keeps its place in the column, marked.
+  await page.goto(`${WIKI}?q=zzz&area=audience`)
+  await expect(page.locator('.lib-areas-nav [aria-current]')).toHaveText(/^Audience/)
+})
+
+test('a page looked at that is moved meanwhile is read again, and the arrows still read only where they rest', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  const on = page.waitForRequest(/\/v1\/brains\/growth\/events/)
+  await page.goto(`${WIKI}?sort=title`)
+  await on
+  await row(page, 'audience/retention').click()
+  await expect(peek(page).locator('.prose')).toBeVisible()
+  await fetch(`${baseURL}/__fixture/scenarios/${s.id}/wiki-edit`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      brain: 'growth',
+      address: 'audience/retention',
+      to: 'audience/a-moved',
+      title: 'AA moved',
+      body: 'After the move.',
+    }),
+  })
+  await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'Retention' } })
+  await expect(peek(page).locator('.prose')).toHaveText('After the move.')
+  await expect(peek(page).getByRole('heading', { level: 2 }).first()).toHaveText('AA moved')
+  let reads = 0
+  page.on('request', (r) => {
+    if (/\/v1\/brains\/growth\/pages\//.test(r.url())) reads += 1
+  })
+  await rows(page).first().focus()
+  // In the page itself, so that a slow machine does not make them rest.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 5; i++) {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+      )
+      await new Promise((done) => setTimeout(done, 45))
+    }
+  })
+  await expect(rows(page).nth(5)).toHaveAttribute('aria-current', 'true')
+  await expect(peek(page).locator('.prose')).toBeVisible()
+  await page.waitForTimeout(250)
+  expect(reads).toBeLessThanOrEqual(2)
+})
+
+test('a wiki of thousands follows its rows soon, and counts over the whole of it far less often', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { seeded: 5000 })
+  const asked: string[] = []
+  page.on('request', (r) => {
+    if (/\/growth\/wiki(\/pages\?|\?)/.test(r.url()))
+      asked.push(/facets=1|areas=/.test(r.url()) ? 'counts' : 'rows')
+  })
+  const on = page.waitForRequest(/\/v1\/brains\/growth\/events/)
+  await page.goto(`${WIKI}?sort=title`)
+  await on
+  await expect(rows(page).first()).toBeVisible()
+  const address = (await rows(page).first().getAttribute('data-address')) as string
+  const chips = await page.locator('#lib-chips button').count()
+  const change = async (title: string) => {
+    await fetch(`${baseURL}/__fixture/scenarios/${s.id}/wiki-edit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ brain: 'growth', address, title }),
+    })
+    await s.emit('growth', 'wiki.changed', { target: { id: 'x', label: 'A page' } })
+  }
+  await change('0 first by hand')
+  await expect(row(page, address)).toContainText('0 first by hand')
+  asked.length = 0
+  await change('0 second by hand')
+  await expect(row(page, address)).toContainText('0 second by hand', { timeout: 9000 })
+  expect(asked).toEqual(['rows'])
+  // What was counted stays on screen meanwhile.
+  await expect(page.locator('#lib-chips button')).toHaveCount(chips)
+})
+
 test.describe('any size (C6)', () => {
   const LONG = `Reglament de règim intern ${'de la comissió nacional de salut i seguretat '.repeat(5)}`.trim()
   const WIDTHS = [320, 390, 768, 1024, 1280, 1920]

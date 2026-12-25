@@ -17,6 +17,8 @@ The wiki has its place in the side bar, and its pages are a library.
   title, the address and the summary, the best match first. Filters say how many pages each would leave.
 - **Look at a page without leaving the list.** The arrows go from one to the next with its text beside them, `Enter` opens it,
   and on return the list is where it was. The address keeps all of it.
+- **It follows what agents write while it is open**, with your place in the list kept. In a wiki of thousands of pages what is
+  counted over all of it comes at most twice a minute.
 - API: `areas=top` and `areas=all` in the map of a wiki; `words`, `facets` and `sort=best` in its pages, whose rows bring the
   summary; and the log says the titles of the first pages each change touched.
 

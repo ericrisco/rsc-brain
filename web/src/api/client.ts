@@ -77,7 +77,13 @@ export class ApiError extends Error {
 // The subset of fetch the client uses, so tests can stand in for the network.
 export type Transport = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string; credentials: 'same-origin' },
+  init: {
+    method: string
+    headers: Record<string, string>
+    body?: string
+    credentials: 'same-origin'
+    signal?: AbortSignal
+  },
 ) => Promise<{
   status: number
   text(): Promise<string>
@@ -90,6 +96,8 @@ export type CallOptions = {
   path?: Record<string, string>
   query?: Record<string, string | number | boolean | undefined | null>
   body?: unknown
+  // Whoever asked no longer wants it: the request is given up, and with it its turn on the server.
+  signal?: AbortSignal
   // A 401 is reported to the caller without leading to sign-in (asking "who am I" at start).
   quiet?: boolean
 }
@@ -357,6 +365,7 @@ export function createClient(o: {
       const write = method !== 'GET' && method !== 'HEAD'
       if (write) headers['x-requested-with'] = WEB_HEADER
       const init: Parameters<Transport>[1] = { method, headers, credentials: 'same-origin' }
+      if (c.signal) init.signal = c.signal
       if (c.body !== undefined) {
         headers['content-type'] = 'application/json'
         init.body = JSON.stringify(c.body)

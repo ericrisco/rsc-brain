@@ -240,6 +240,12 @@ export function topAreasOf(d: GraphData, intro: string, all: boolean) {
   }
 }
 
+// An area is a first part of the addresses with some page under it, whatever its status (domain/wiki/pages.ts, IN_AREA).
+function areaful(d: GraphData): (address: string) => boolean {
+  const with_ = new Set(d.pages.filter((p) => p.address.includes('/')).map((p) => p.address.split('/')[0]))
+  return (a) => with_.has(a.split('/')[0])
+}
+
 function facetsOf(d: GraphData, base: DataPage[], here: (p: DataPage) => boolean, q: Q) {
   const typed = (p: DataPage) => !q.get('type') || p.type === q.get('type')
   const stated = (p: DataPage) =>
@@ -250,8 +256,11 @@ function facetsOf(d: GraphData, base: DataPage[], here: (p: DataPage) => boolean
     for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1)
     return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   }
+  const inArea = areaful(d)
   const areas = count(
-    base.filter((p) => tagged(p) && typed(p) && stated(p)).map((p) => p.address.split('/')[0] as string),
+    base
+      .filter((p) => tagged(p) && typed(p) && stated(p) && inArea(p.address))
+      .map((p) => p.address.split('/')[0] as string),
   )
   const open = q.get('prefix')?.split('/')[0]
   const shown = areas.filter(([a], i) => i < 100 || a === open)
@@ -259,6 +268,7 @@ function facetsOf(d: GraphData, base: DataPage[], here: (p: DataPage) => boolean
   return {
     areas: shown.map(([area, n]) => ({ area, title: titles.get(area) ?? null, count: n })),
     areasLeft: areas.length - shown.length,
+    loose: base.filter((p) => tagged(p) && typed(p) && stated(p) && !inArea(p.address)).length,
     types: Object.fromEntries(
       count(base.filter((p) => tagged(p) && here(p) && stated(p)).map((p) => p.type)),
     ),
@@ -278,8 +288,10 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const status = q.get('status')
   const linkKind = q.get('linkKind')
   const sort = q.get('sort') ?? 'address'
-  const best = sort === 'best'
-  const column = (best ? 'title' : sort.replace(/^-/, '')) as (typeof SORTS)[number]
+  const best = sort === 'best' && Boolean((q.get('q') ?? '').trim())
+  const column = (
+    best ? 'title' : sort === 'best' ? 'address' : sort.replace(/^-/, '')
+  ) as (typeof SORTS)[number]
   if (type && !PAGE_TYPES.includes(type))
     return invalid(`"type" is one of: ${PAGE_TYPES.join(', ')}.`, 'Fix "type".')
   const bad = badFilters(q)
@@ -312,8 +324,9 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const prefix = q.get('prefix')
   const tag = q.get('tag')
   const loose = q.get('loose')
-  if (loose !== null && loose !== '1')
-    return invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
+  if (loose !== null && loose !== '1' && loose !== 'all')
+    return invalid('"loose" is "1", "all" or left out.', 'Send loose=1 or loose=all.')
+  const inArea = areaful(d)
   // Addresses with a page that is not retired under them: not loose.
   const parents = new Set(
     drawn.size
@@ -329,7 +342,8 @@ export function listPagesOf(d: GraphData, q: Q): Answer {
   const isLoose = (a: string) => a === prefix || (a.split('/').length === depth + 1 && !parents.has(a))
   const base = d.pages.filter((p) => found(p) && (!linkKind || kinded.has(p.address)))
   const here = (p: DataPage) =>
-    (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) && (!loose || isLoose(p.address))
+    (!prefix || p.address === prefix || p.address.startsWith(`${prefix}/`)) &&
+    (!loose || (loose === 'all' ? !inArea(p.address) : isLoose(p.address)))
   const rows = base
     .filter(
       (p) =>

@@ -10,6 +10,7 @@ import { clip } from '../../lib/clip.ts'
 import { inSight } from '../../lib/invisible.ts'
 import { holds, logTells, nameOfPart, type Shape, shapeOf, shownOf } from '../../lib/library.ts'
 import { PAGE_TYPES } from '../../lib/wiki.ts'
+import { useFollowed } from '../../live/library.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { type Part, PartsBar } from '../../ui/charts.tsx'
@@ -150,6 +151,7 @@ function Group({
 function Contents({ slug, map }: { slug: string; map: TopAreas }) {
   const r = everyPageResource(slug)
   useFresh(r)
+  useFollowed('counts', r)
   // With a few dozen pages, all of them; with more, the ones that matter most of each area.
   const most = map.count <= 60 ? 12 : 6
   return (
@@ -246,6 +248,7 @@ function AreaTable({ slug, map, name }: { slug: string; map: TopAreas; name: str
   const l = T.library
   const [shown, setShown] = useState(ROWS)
   const rest = map.areasLeft.areas > 0 ? allAreasResource(slug) : undefined
+  useFollowed('counts', rest)
   const every = rest?.data.value?.areas ?? map.areas
   const areas = name ? every.filter((a) => holds(`${areaName(a)} ${a.area}`, name)) : every
   // What is looked for may be among the ones on their way.
@@ -404,6 +407,7 @@ function Areas({ slug, map, shape }: { slug: string; map: TopAreas; shape: Shape
 function Sample({ slug, map }: { slug: string; map: TopAreas }) {
   const r = samplePagesResource(slug)
   useFresh(r)
+  useFollowed('rows', r)
   return (
     <section class="lib-section lib-by-area" aria-labelledby="lib-sample">
       <header class="lib-section-head">
@@ -510,6 +514,7 @@ function LatestLine({ slug, line }: { slug: string; line: LogLine }) {
 function LatestPages({ slug }: { slug: string }) {
   const r = changedResource(slug)
   useFresh(r)
+  useFollowed('rows', r)
   return (
     <Coming r={r} rows={6}>
       {(d) => (
@@ -537,6 +542,7 @@ function Latest({ slug, map }: { slug: string; map: TopAreas | undefined }) {
   const l = T.library
   const r = latestResource(slug)
   useFresh(r)
+  useFollowed('rows', r)
   return (
     <section class="lib-section lib-latest" aria-labelledby="lib-latest">
       <header class="lib-section-head">
@@ -568,6 +574,7 @@ function Linked({ slug }: { slug: string }) {
   const l = T.library
   const r = linkedResource(slug)
   useFresh(r)
+  useFollowed('counts', r)
   const some = r.data.value?.items.filter((p) => p.in > 0)
   // No page leads to another: there is nothing to say.
   if (some && !some.length) return null

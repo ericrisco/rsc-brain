@@ -409,3 +409,45 @@ test('a contributor makes a page with a title of 700 characters from the form; o
     expect(JSON.stringify(await read(path))).not.toMatch(/Rule on|Quint/)
   await lena.close()
 })
+
+test('the pages follow what is written while they are open: the front page, the list and the page looked at', async ({
+  page,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const change = async (data: Record<string, unknown>) => {
+    const r = await page.request.post(`/v1/brains/${SLUG}/wiki/changes`, {
+      headers: WEB,
+      data: { reason: 'Meanwhile.', ...data },
+    })
+    expect(r.status(), await r.text()).toBe(201)
+  }
+  const on = () => page.waitForResponse((r) => /\/events/.test(r.url()) && r.ok())
+  let live = on()
+  await page.goto(`/b/${SLUG}/wiki`)
+  await live
+  await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+  await change({
+    op: 'create',
+    address: 'audience/meanwhile',
+    type: 'topic',
+    title: 'Written meanwhile',
+    summary: 'It was not there.',
+    body: 'The first words.',
+  })
+  await expect(
+    page.getByRole('list', { name: 'By area' }).getByRole('link', { name: 'Written meanwhile' }),
+  ).toBeVisible()
+  live = on()
+  await page.goto(`/b/${SLUG}/wiki?q=meanwhile&peek=audience/meanwhile`)
+  await live
+  const beside = page.getByRole('complementary', { name: 'Preview of the page' })
+  await expect(beside.locator('.prose')).toHaveText('The first words.')
+  const r = await page.request.patch(`/v1/brains/${SLUG}/pages/audience/meanwhile`, {
+    headers: WEB,
+    data: { baseRevision: 1, body: 'Other words.', title: 'Changed meanwhile' },
+  })
+  expect(r.status(), await r.text()).toBe(200)
+  await expect(beside.locator('.prose')).toHaveText('Other words.')
+  await expect(page.locator('.lib-row')).toHaveText(/Changed meanwhile/)
+})

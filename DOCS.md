@@ -376,7 +376,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
     largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
     name. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
     each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
-    What you see is in the address, to come back to or to send.
+    What you see is in the address, to come back to or to send, and it follows what changes in the wiki while it is open.
   - **Graph** (`g g`) is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
 - **New page**, in Pages, writes one by hand, and it is in the wiki at once: a curator's directly, a contributor's as a
   proposal that applies. Each page keeps its history; a curator can protect it.

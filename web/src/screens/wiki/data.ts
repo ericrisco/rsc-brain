@@ -1,7 +1,7 @@
 // What the wiki screens read (spec B2 through v1), as shared resources: a change to the wiki (an edit, the
 // live feed's wiki.changed) reloads everything under `brain:<slug>:wiki`.
 import { api } from '../../api/index.ts'
-import { invalidate, resource } from '../../api/resource.ts'
+import { forget, invalidate, type Resource, resource } from '../../api/resource.ts'
 import type { Answer } from '../../graph/model.ts'
 import type { MentionState } from '../../lib/markdown.ts'
 import type { Source } from '../../lib/wiki.ts'
@@ -145,41 +145,89 @@ export type TopAreas = {
   recent?: MapArea[]
   loose: { count: number; byType: Record<string, number>; updatedAt: string | null }
 }
+// Apart from the rest of the wiki: the library asks for each part again at its own pace (live/library.ts), and not for all of
+// them at every change.
+const shelf = (slug: string, rest: string) => `brain:${slug}:library:${rest}`
 // Today is the person's own.
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const topAreasResource = (slug: string) =>
-  resource(key(slug, 'areas'), () =>
+  resource(shelf(slug, 'areas'), () =>
     api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'top', tz: zone } }),
   )
 export const allAreasResource = (slug: string) =>
-  resource(key(slug, 'areas:all'), () =>
+  resource(shelf(slug, 'areas:all'), () =>
     api.call<TopAreas>('wikiMap', { path: { slug }, query: { areas: 'all', tz: zone } }),
   )
 
 const FEW = 6
 const LATEST = 8
 export const latestResource = (slug: string) =>
-  resource(key(slug, 'latest'), () =>
+  resource(shelf(slug, 'latest'), () =>
     api.call<Listing<LogLine>>('wikiLog', { path: { slug }, query: { limit: LATEST } }),
   )
 export const linkedResource = (slug: string) =>
-  resource(key(slug, 'linked'), () =>
+  resource(shelf(slug, 'linked'), () =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-in', limit: FEW } }),
   )
 // What changed last of the pages themselves, for a wiki whose log does not tell it.
 export const changedResource = (slug: string) =>
-  resource(key(slug, 'changed'), () =>
+  resource(shelf(slug, 'changed'), () =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: '-updatedAt', limit: LATEST } }),
   )
 // Every page of a wiki small enough to show them all (lib/library.ts, WHOLE).
 export const everyPageResource = (slug: string) =>
-  resource(key(slug, 'every'), () =>
+  resource(shelf(slug, 'every'), () =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 200 } }),
   )
 export const samplePagesResource = (slug: string) =>
-  resource(key(slug, 'sample'), () =>
+  resource(shelf(slug, 'sample'), () =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 8 } }),
   )
+
+// A part of the list of pages with how it spreads. Asked again only for its rows (`light`), what is counted stays as it was;
+// one nobody waits for any more is given up.
+type Listed = Listing<PageRow> & { facets?: PageFacets }
+const lightly = new Set<string>()
+const asking = new Map<string, Set<AbortController>>()
+export const listedResource = (slug: string, query: Record<string, string>): Resource<Listed> => {
+  const k = shelf(slug, `list:${new URLSearchParams(query).toString()}`)
+  const r: Resource<Listed> = resource<Listed>(k, async () => {
+    const light = lightly.delete(k)
+    const { facets: _, ...rows } = query
+    const stop = new AbortController()
+    const all = asking.get(k) ?? new Set()
+    asking.set(k, all.add(stop))
+    try {
+      const a = await api.call<Listed>('wikiPages', {
+        path: { slug },
+        query: light ? rows : query,
+        signal: stop.signal,
+      })
+      const before = light ? r.data.peek()?.facets : undefined
+      return before ? { ...a, facets: before } : a
+    } finally {
+      all.delete(stop)
+      if (!all.size) asking.delete(k)
+    }
+  })
+  return r
+}
+export const askRows = (r: Resource<unknown>): void => {
+  lightly.add(r.key)
+  void r.reload()
+}
+export const dropList = (r: Resource<unknown>): void => {
+  for (const stop of asking.get(r.key) ?? []) stop.abort()
+  forget(r.key)
+}
+// When a page changed last, without reading it (reading is said in «Who read this»); null when it is not at that address.
+export const changedAt = async (slug: string, address: string): Promise<string | null> => {
+  const a = await api.call<Listing<PageRow>>('wikiPages', {
+    path: { slug },
+    query: { prefix: address, limit: 1 },
+  })
+  return a.items[0]?.address === address ? a.items[0].updatedAt : null
+}
 
 // The page with its history: one request, so one visit is one read in «Who read this».
 export const pageResource = (slug: string, address: string) =>
@@ -272,6 +320,8 @@ export type PageRow = {
 export type PageFacets = {
   areas: { area: string; title: string | null; count: number }[]
   areasLeft: number
+  // Those in no area.
+  loose: number
   types: Record<string, number>
   statuses: Record<string, number>
   tags: { tag: string; count: number }[]
@@ -281,6 +331,6 @@ export type PageFacets = {
 export const pagesResource = (slug: string, query: Record<string, string>) => {
   const q = Object.fromEntries(Object.entries(query).filter(([, v]) => v))
   return resource(key(slug, `pages:${JSON.stringify(q)}`), () =>
-    api.call<Listing<PageRow> & { facets?: PageFacets }>('wikiPages', { path: { slug }, query: q }),
+    api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: q }),
   )
 }

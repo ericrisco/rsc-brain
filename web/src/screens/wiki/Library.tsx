@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { useFresh } from '../../api/fresh.ts'
 import { ASKED, type Asked, exploring, readAsked } from '../../lib/library.ts'
+import { useFollowed, useLibraryLive } from '../../live/library.ts'
 import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
 import { Empty, ErrorState } from '../../ui/states.tsx'
@@ -18,20 +19,26 @@ import { Explorer } from './Explorer.tsx'
 import { Front, FrontHead } from './Front.tsx'
 import { newPageHref, newPageWay } from './NewPage.tsx'
 
-const PAUSE = 200
+const PAUSE = 150
 
 // The address, read and written. `push`: a step «Back» undoes (a filter, an area); without it, the words as they are
-// typed and the page looked at as the arrows move.
-export type Go = (next: Partial<Asked>, o?: { push?: boolean }) => void
+// typed and the page looked at as the arrows move. `over`: the step opens a page over the list that is the step under it.
+export type Go = (next: Partial<Asked>, o?: { push?: boolean; over?: boolean }) => void
+// Whether this step of the history opened the page looked at over its list: it is kept in the step itself, so it is right
+// however one came to it.
+export const isOver = (): boolean => Boolean((history.state as { over?: unknown } | null)?.over)
 function useAsked(slug: string): { v: Asked; go: Go } {
   const { query, route } = useLocation()
   const v = readAsked(query)
   const go: Go = (next, o = {}) => {
-    const now = { ...v, ...next }
+    // From the address as it is now, and not as it was when this was drawn: two moves at once are both there.
+    const now = { ...readAsked(Object.fromEntries(new URLSearchParams(location.search))), ...next }
     const q = new URLSearchParams()
     for (const k of ASKED) if (now[k]) q.set(k, now[k])
     const qs = q.toString()
+    const over = Boolean(now.peek) && (o.over || (!o.push && isOver()))
     route(qs ? `${mapHref(slug)}?${qs}` : mapHref(slug), !o.push)
+    if (over) history.replaceState({ over: true }, '')
   }
   return { v, go }
 }
@@ -40,6 +47,8 @@ export type Finder = {
   input: RefObject<HTMLInputElement>
   // Asks for what is typed now, without waiting for the pause; whether there was anything to ask.
   flush: () => boolean
+  // The words typed and not asked for yet, for who goes on before the pause: they are asked for with what that one does.
+  take: () => string | null
   // The row an arrow leads to, asked for before it came: gone to when it does.
   wants: number | null
 }
@@ -58,6 +67,8 @@ function Find({
   const l = T.library
   // The words wait for a pause, so each letter is not a question to the server.
   const [words, setWords] = useState(v.q)
+  // The same, for who needs them before the box is drawn again.
+  const typed = useRef(v.q)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const now = useRef({ v, go })
   now.current = { v, go }
@@ -73,6 +84,7 @@ function Find({
   }
   const type = (q: string) => {
     setWords(q)
+    typed.current = q
     clearTimeout(timer.current)
     timer.current = setTimeout(() => ask(q), PAUSE)
   }
@@ -80,17 +92,25 @@ function Find({
     if (v.q === sent.current) return
     clearTimeout(timer.current)
     sent.current = v.q
+    typed.current = v.q
     setWords(v.q)
   }, [v.q])
   useEffect(() => () => clearTimeout(timer.current), [])
-  finder.current.flush = () => ask(words)
+  finder.current.flush = () => ask(typed.current)
+  finder.current.take = () => {
+    clearTimeout(timer.current)
+    const q = typed.current.trim()
+    if (q === now.current.v.q) return null
+    sent.current = q
+    return q
+  }
   return (
     <search>
       <form
         class="lib-find"
         onSubmit={(e) => {
           e.preventDefault()
-          ask(words)
+          ask(typed.current)
         }}
       >
         <Icon name="search" size={22} />
@@ -149,7 +169,7 @@ export function WikiLibrary({ slug }: { slug: string }) {
   const { v, go } = useAsked(slug)
   const asked = exploring(v)
   const input = useRef<HTMLInputElement>(null)
-  const finder = useRef<Finder>({ input, flush: () => false, wants: null })
+  const finder = useRef<Finder>({ input, flush: () => false, take: () => null, wants: null })
   // What the arrows do from the box belongs to the list, when there is one.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   if (!brain) return gate
@@ -188,8 +208,19 @@ function Screen({
 }) {
   const r = topAreasResource(slug)
   useFresh(r)
+  useFollowed('counts', r)
+  useLibraryLive(slug, r.data.value?.count)
   const map = r.data.value
   const l = T.library
+  // Back on the front page by a way that went with the list: the keyboard starts at its top, as on any screen.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const was = useRef(asked)
+  useLayoutEffect(() => {
+    const left = was.current && !asked
+    was.current = asked
+    if (left && (!document.activeElement || document.activeElement === document.body))
+      heading.current?.focus({ preventScroll: true })
+  }, [asked])
   // From the front page, words and an arrow: the first page they find.
   if (!asked)
     keys.current = (e) => {
@@ -198,7 +229,7 @@ function Screen({
       finder.current.wants = 0
     }
   const title = (
-    <h1 class="sr-only title" tabIndex={-1}>
+    <h1 ref={heading} class="sr-only title" tabIndex={-1}>
       {T.shell.pages}
     </h1>
   )

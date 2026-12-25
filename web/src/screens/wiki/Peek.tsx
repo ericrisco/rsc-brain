@@ -10,12 +10,13 @@ import { inSight } from '../../lib/invisible.ts'
 import { startOf } from '../../lib/library.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import { withoutRedundantMentions } from '../../lib/wiki.ts'
+import { heard } from '../../live/library.ts'
 import { formatNumber } from '../../locale.ts'
 import { T } from '../../text.ts'
 import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { pageHref, StatusTag } from './common.tsx'
-import type { LinkView, PageRow, Reading } from './data.ts'
+import { changedAt, type LinkView, type PageRow, type Reading } from './data.ts'
 import { typeName } from './Front.tsx'
 import { Notice } from './Page.tsx'
 
@@ -25,14 +26,20 @@ const LINKS = 6
 
 type Seen = { address: string; reading?: Reading; error?: ApiError }
 
-// The page at the address looked at, and nothing of another: an answer that comes late is dropped. `version`: read again
-// when the page changes while it is on screen.
-function useReading(slug: string, address: string, version: string, wait: { current: boolean }) {
+// The page at the address looked at, and nothing of another: an answer that comes late is dropped. `at`: when its row says it
+// changed last; one that is not among the rows is asked for when something changes in the wiki. It is read again only when
+// it changed after it was read, since each reading is a line of «Who read this».
+function useReading(slug: string, address: string, at: string | undefined, wait: { current: boolean }) {
   const [seen, setSeen] = useState<Seen>({ address })
-  const [tries, setTries] = useState(0)
+  const [again, setAgain] = useState('')
+  // The last one asked for: only another one waits for the arrows to rest.
+  const asked = useRef('')
+  const mine: Seen = seen.address === address ? seen : { address }
+  const read = mine.reading?.page
+  const news = at && read && at > read.updatedAt ? at : ''
   useEffect(() => {
     let live = true
-    const read = () =>
+    const ask = () =>
       api.call<Reading>('page', { path: { slug, address } }).then(
         (reading) => live && setSeen({ address, reading }),
         (error: ApiError) =>
@@ -41,14 +48,42 @@ function useReading(slug: string, address: string, version: string, wait: { curr
             s.address === address && s.reading && error.status !== 404 ? s : { address, error },
           ),
       )
-    const t = setTimeout(() => void read(), wait.current ? REST : 0)
+    const t = setTimeout(
+      () => {
+        asked.current = address
+        void ask()
+      },
+      wait.current && asked.current !== address ? REST : 0,
+    )
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [slug, address, version, tries])
-  const mine: Seen = seen.address === address ? seen : { address }
-  return { ...mine, again: () => setTries((n) => n + 1) }
+  }, [slug, address, news, again])
+  // Something changed in the wiki, and no row says whether it was this page.
+  const tick = heard.value
+  const last = useRef(tick)
+  const now = read?.address ?? address
+  // Nor once its row went, as it does when the page is moved.
+  const alone = at === undefined
+  const was = useRef(alone)
+  useEffect(() => {
+    if (last.current === tick && was.current === alone) return
+    last.current = tick
+    was.current = alone
+    if (at !== undefined || !read) return
+    let live = true
+    changedAt(slug, now).then(
+      (t) => {
+        if (live && (t === null || t > read.updatedAt)) setAgain((x) => `${x}.`)
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [tick, alone])
+  return { ...mine, again: () => setAgain((x) => `${x}.`) }
 }
 
 function Links({ slug, title, links }: { slug: string; title: string; links: LinkView[] }) {
@@ -92,7 +127,7 @@ export function Peek({
 }) {
   const l = T.library
   const w = T.wiki
-  const { reading, error, again } = useReading(slug, address, row?.updatedAt ?? '', wait)
+  const { reading, error, again } = useReading(slug, address, row?.updatedAt, wait)
   const box = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   // Another page starts at its top. Where only one part of the screen shows, the keyboard comes here with it.
@@ -110,7 +145,7 @@ export function Peek({
   const known = page ?? row
   const href = pageHref(slug, page?.address ?? address)
   const text = page ? startOf(splitFront(page.body).body) : null
-  const title = known ? inSight(known.title) : address
+  const title = inSight(known?.title ?? address)
   return (
     <aside ref={box} class="lib-peek" aria-label={l.look}>
       <header class="lib-peek-bar">
@@ -137,7 +172,7 @@ export function Peek({
             {l.gone}
           </h2>
           <p>{l.goneHow}</p>
-          <p class="meta mono">{address}</p>
+          <p class="meta mono">{inSight(address)}</p>
         </div>
       ) : (
         <article>
