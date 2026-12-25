@@ -207,14 +207,6 @@ export async function setWikiSettings(
     set('long_chars', s.longChars)
     set('maintenance_every', s.maintenanceEvery)
     set('write_mode', s.writeMode)
-    if (s.staleDays !== undefined || s.longChars !== undefined) {
-      const was = await settingsOf(db, brain.id)
-      if (
-        (s.staleDays ?? was.staleDays) !== was.staleDays ||
-        (s.longChars ?? was.longChars) !== was.longChars
-      )
-        set('limits_at', ctx.clock())
-    }
     // The types sent replace their value; the others keep theirs.
     if (s.entryLifetimes !== undefined) {
       values.push(JSON.stringify(s.entryLifetimes))

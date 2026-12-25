@@ -79,7 +79,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
       (
         await w.call(key, 'POST', `${path}/done`, {
           note: 'Ask Quimeta.',
-          checkedAt: w.clock().toISOString(),
+          checkedAt: (await w.call(key, 'GET', path)).body.checkedAt,
         })
       ).status,
       200,

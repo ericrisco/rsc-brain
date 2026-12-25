@@ -187,9 +187,6 @@ ALTER TABLE proposal_ops DROP CONSTRAINT proposal_ops_hold_reason_check,
   ADD CONSTRAINT proposal_ops_hold_reason_check
     CHECK (hold_reason IN ('protected', 'correction', 'marked', 'ask_first', 'depends'));
 
--- When the limits of the health (days, characters) were last changed: what is a problem since may be so because of that.
-ALTER TABLE wiki_settings ADD COLUMN limits_at timestamptz;
-
 -- The daily cleanup of a brain: when the start of a session last looked whether to offer it, once a day for the keys that
 -- may mark what is fine and once for the others (`_plain`), which never spend it for the first; and what an agent that
 -- went through it left for a person, as digests of the problems, so that only something new is asked about.
@@ -207,4 +204,13 @@ CREATE TABLE wiki_cleanup (
   -- Some of what was left was safe to fix: it is asked about again sooner.
   left_safe  boolean NOT NULL DEFAULT false,
   CHECK ((looked_at IS NULL) = (looked_by IS NULL) AND (looked_at IS NULL) = (note IS NULL))
+);
+
+-- What the last reports of the health had for an agent to do, as digests of the problems, by when each was made: what an
+-- agent says it leaves for a person is what its report showed, and nothing newer.
+CREATE TABLE wiki_health_shown (
+  brain_id text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  shown_at timestamptz NOT NULL,
+  keys     text[] NOT NULL,
+  PRIMARY KEY (brain_id, shown_at)
 );

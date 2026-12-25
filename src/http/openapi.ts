@@ -1298,9 +1298,12 @@ const HAND: Record<string, Op> = {
       'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 30 days (7 if something safe to fix was left); what a key that may not mark left is still offered to one that may.',
     body: obj({
       note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`),
-      checkedAt: s('The "checkedAt" of the health you went through: what came after is still to be done.', {
-        format: 'date-time',
-      }),
+      checkedAt: s(
+        'The "checkedAt" of the health you went through, one of the last 20 an agent read (409 report_unknown otherwise: read it again): what it did not have is still to be done.',
+        {
+          format: 'date-time',
+        },
+      ),
     }),
     reply: obj({
       left: n('How many problems an agent could act on were left.'),

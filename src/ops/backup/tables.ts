@@ -119,6 +119,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_health_undone',
     'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at',
   ),
+  t('wiki_health_shown', 'brain_id shown_at keys', 'brain_id shown_at'),
   t(
     'wiki_cleanup',
     'brain_id checked_at checked_plain_at looked_at looked_by key_name may_mark note left_keys left_safe',
@@ -179,7 +180,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-     write_mode entry_lifetimes limits_at`,
+     write_mode entry_lifetimes`,
     'brain_id',
   ),
   t(

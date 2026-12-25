@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto'
 import { atLeast, can, type Role } from '../../auth/can.ts'
 import { actorOf } from '../../auth/principal.ts'
-import { invalid } from '../../core/errors.ts'
+import { conflict, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
@@ -456,9 +456,8 @@ export type Case = {
   waits?: boolean
   n?: number
   person?: boolean
-  // When the journal last said something about it, and when it last changed (a stale page).
+  // When the journal last said something about it (a stale page).
   saidAt?: Date
-  updatedAt?: Date
 }
 export async function casesOf(
   ctx: Ctx,
@@ -489,7 +488,7 @@ export async function casesOf(
     waits: Boolean(r.waits),
     n: Number(r.n ?? 0),
     person: o.marked && r.key_name == null,
-    ...(r.said_at == null ? {} : { saidAt: r.said_at as Date, updatedAt: r.updated_at as Date }),
+    ...(r.said_at == null ? {} : { saidAt: r.said_at as Date }),
     other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
   }))
 }
@@ -704,6 +703,9 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const mayMark = person && (await hasPermission(db, brain.id, ctx.who.credential))
   const due = sum(canDo) > 0 && dueAt(cleanup, ctx.clock())
   const looked = person ? await lookedAt(db, brain.id) : null
+  // An agent may say that it leaves what this report has.
+  const shown = person && ctx.who.credential.kind !== 'web' ? (await canActOn(ctx, brain.id)).keys : undefined
+  if (shown) await rememberShown(ctx, brain.id, checkedAt, shown)
   const h: Health = {
     // What to do goes first, apart from the words of the wiki.
     ...(person ? { todoNote: TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
@@ -743,7 +745,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
         }
       : {}),
     maintenance: {
-      suggested: due && !(await leftAsItIs(ctx, brain.id, mayMark)),
+      suggested: due && !(await leftAsItIs(ctx, brain.id, mayMark, shown)),
       lastAt: cleanup.lastAt?.toISOString() ?? null,
       last: cleanup.last,
       pending: cleanup.pending,
@@ -827,101 +829,46 @@ async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
 }
 
 // Every problem an agent can act on now, each as a digest, and whether some is safe to fix. A stale page the journal says
-// more about is another problem. `seenAt`: only those that were there then, and how many came after.
+// more about is another problem. `shown`: only those among these, and how many others there are.
 async function canActOn(
   ctx: Ctx,
   brainId: string,
-  seenAt?: Date,
+  shown?: Set<string>,
 ): Promise<{ keys: string[]; safe: boolean; newer: number }> {
   const keys: string[] = []
   let safe = false
   let newer = 0
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
-  const cameAfter = seenAt === undefined ? () => false : await cameSince(ctx.db, brainId, seenAt)
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
       if (!x.waits) {
-        if (cameAfter(kind, x)) {
+        const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
+        const key = createHash('sha256').update(what).digest('base64url').slice(0, 16)
+        if (shown && !shown.has(key)) {
           newer += 1
           continue
         }
-        const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
-        keys.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))
+        keys.push(key)
         safe ||= isSafe(kind)
       }
   return { keys, safe, newer }
 }
 
-// Whether a problem may have come after a moment. In doubt it did, and it is only asked about once more: the page was not
-// old enough then, or the limits of the brain changed since (days, characters); a page of it changed since; the page that linked to a lone one did, or the address a link leads to stopped being a page's; the source
-// went since; or the journal said more.
-async function cameSince(
-  db: Db,
-  brainId: string,
-  seenAt: Date,
-): Promise<(kind: HealthKind, x: Case) => boolean> {
-  const changed = await db.query(
-    `SELECT p.id, p.address, r.links, r.body FROM pages p LEFT JOIN LATERAL (
-              SELECT links, body FROM page_revisions r WHERE r.page_id = p.id AND r.created_at <= $2
-               ORDER BY revision DESC LIMIT 1) r ON true
-      WHERE p.brain_id = $1 AND p.updated_at > $2`,
-    [brainId, seenAt],
+// What each report had for an agent to do, for its last readers: a goodbye (`brain_health_done`) leaves what the report it
+// names showed, and anything else is new, however it came to be there: written since, or because time passed, a limit
+// changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept.
+const REPORTS_KEPT = 20
+async function rememberShown(ctx: Ctx, brainId: string, shownAt: string, keys: string[]): Promise<void> {
+  await ctx.db.query(
+    `INSERT INTO wiki_health_shown (brain_id, shown_at, keys) VALUES ($1, $2, $3)
+     ON CONFLICT (brain_id, shown_at) DO UPDATE SET keys = excluded.keys`,
+    [brainId, shownAt, keys],
   )
-  const pages = new Set(changed.map((p) => String(p.id)))
-  // What those pages linked to then, and every address a change touched since.
-  const linked = changed.flatMap((p) => [
-    ...((p.links as { to: string }[] | null) ?? []).map((l) => l.to),
-    ...mentionsOf(String(p.body ?? '')),
-  ])
-  const touched = (
-    await db.query('SELECT DISTINCT unnest(pages) AS address FROM wiki_log WHERE brain_id = $1 AND at > $2', [
-      brainId,
-      seenAt,
-    ])
-  ).map((r) => String(r.address))
-  const addresses = new Set([...touched, ...changed.map((p) => String(p.address))])
-  const lost = new Set(
-    linked.length
-      ? (
-          await db.query('SELECT page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)', [
-            brainId,
-            [...new Set(linked)],
-          ])
-        ).map((r) => String(r.page_id))
-      : [],
+  await ctx.db.query(
+    `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND shown_at < (
+       SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
+    [brainId],
   )
-  const gone = new Set(
-    (
-      await db.query(
-        "SELECT id FROM entries WHERE brain_id = $1 AND state <> 'active' AND greatest(forgotten_at, purged_at) > $2",
-        [brainId, seenAt],
-      )
-    ).map((r) => String(r.id)),
-  )
-  const limited = await db.one('SELECT 1 FROM wiki_settings WHERE brain_id = $1 AND limits_at > $2', [
-    brainId,
-    seenAt,
-  ])
-  const oldThen = seenAt.getTime() - (await settingsOf(db, brainId)).staleDays * 86_400_000
-  // A mark taken off brings its problem back.
-  const unmarked = new Set(
-    (
-      await db.query(
-        'SELECT unnest(ARRAY[page_id, other_page]) AS id FROM wiki_health_ended WHERE brain_id = $1 AND ended_at > $2',
-        [brainId, seenAt],
-      )
-    ).map((r) => String(r.id)),
-  )
-  return (kind, x) =>
-    (limited !== undefined && (kind === 'stale' || kind === 'long')) ||
-    unmarked.has(x.id) ||
-    addresses.has(x.address) ||
-    (kind === 'stale'
-      ? (x.saidAt !== undefined && x.saidAt > seenAt) ||
-        (x.updatedAt !== undefined && x.updatedAt.getTime() >= oldThen)
-      : pages.has(x.id) ||
-        (x.other !== null && (pages.has(x.other) || gone.has(x.other) || addresses.has(x.other))) ||
-        (kind === 'orphans' && lost.has(x.id)))
 }
 
 // Of these problems, those that changed after a moment in what a mark of them is about: how long the page is; one of the two
@@ -1041,7 +988,7 @@ const LEFT_MS = 30 * 24 * 3_600_000
 
 // Whether an agent looked and left for a person all there is now. What one that could not mark left is still to be done by
 // one that can.
-async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean): Promise<boolean> {
+async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean, now?: string[]): Promise<boolean> {
   const r = await ctx.db.one<{ may_mark: boolean; left_keys: string[]; left_safe: boolean; looked_at: Date }>(
     'SELECT may_mark, left_keys, left_safe, looked_at FROM wiki_cleanup WHERE brain_id = $1 AND looked_at IS NOT NULL',
     [brainId],
@@ -1049,7 +996,7 @@ async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean): Promise<
   if (!r || (mayMark && !r.may_mark)) return false
   if (ctx.clock().getTime() - r.looked_at.getTime() > (r.left_safe ? LEFT_SAFE_MS : LEFT_MS)) return false
   const left = new Set(r.left_keys)
-  return (await canActOn(ctx, brainId)).keys.every((k) => left.has(k))
+  return (now ?? (await canActOn(ctx, brainId)).keys).every((k) => left.has(k))
 }
 
 // When the report they looked at was made, as it gave it.
@@ -1092,7 +1039,17 @@ export async function cleanupDone(
       { notes: true },
     )
     if (purged) throw purgedMeanwhile()
-    const { keys, safe, newer } = await canActOn(c, brain.id, seenAt)
+    const report = await db.one<{ keys: string[] }>(
+      'SELECT keys FROM wiki_health_shown WHERE brain_id = $1 AND shown_at = $2',
+      [brain.id, seenAt],
+    )
+    if (!report)
+      throw conflict(
+        'report_unknown',
+        'That report is not one of the last of this brain. Nothing was written down.',
+        'Call brain_health again, look at what it has now, and send its "checkedAt".',
+      )
+    const { keys, safe, newer } = await canActOn(c, brain.id, new Set(report.keys))
     const inWeb = ctx.who.credential.kind === 'web'
     await db.query(
       `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, key_name, may_mark, note, left_keys, left_safe)
