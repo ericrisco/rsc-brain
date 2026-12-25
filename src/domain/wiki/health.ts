@@ -1171,6 +1171,14 @@ export async function cleanupDone(
         (k) => [k, [ctx.clock().getTime(), mayMark || was.get(k)?.[1] === true, ctx.who.accountId]] as const,
       ),
     ])
+    // A small report that leaves nothing says nothing over the note of who did leave something that is still there.
+    if (report.small && !keys.length && kept.some(([, [, , by]]) => by === before?.looked_by)) {
+      await db.query('UPDATE wiki_cleanup SET left_keys = $2 WHERE brain_id = $1', [
+        brain.id,
+        JSON.stringify(left),
+      ])
+      return { left: 0, newer: 0 }
+    }
     const notes = [said]
     if (kept.length && before?.note && before.looked_by === ctx.who.accountId)
       notes.push(...before.note.split('\n').filter((x) => x !== said))

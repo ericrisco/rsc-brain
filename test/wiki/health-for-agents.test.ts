@@ -3290,6 +3290,36 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal((await looked()).looked, null, 'nothing of theirs is left')
     })
 
+    it('a goodbye of a small report that leaves nothing does not take the place of what another left', async () => {
+      const slug = 'goodbye'
+      await brain(slug)
+      for (const [x, title] of Object.entries({ a: 'Boats', b: 'Cellar' })) await make(slug, x, title)
+      const looked = async () =>
+        ((await health(slug)).maintenance as unknown as { looked: Json | null }).looked
+      const bye = async (key: string, query: string, note: string, mend?: string) => {
+        const { checkedAt } = await health(slug, key, query)
+        if (mend) await change(slug, { op: 'link', address: mend, kind: 'part-of', to: 'hub' })
+        const r = await mcp(key, 'brain_health_done', { brain: slug, note, checkedAt })
+        assert.ok(r.ok, r.text)
+        return r.body.left
+      }
+      assert.equal(await bye(writer, '', 'These two are yours.'), 2)
+      const theirs = await looked()
+      assert.deepEqual([theirs?.by, theirs?.left, theirs?.note], ['Ana', 2, 'These two are yours.'])
+      eric.key = await w.token(eric.id)
+      // Another agent mends the new one it was shown, and leaves nothing.
+      await make(slug, 'c', 'Dunes')
+      w.advance(1000)
+      assert.equal(await bye(eric.key, '?small=1', 'All mended.', 'c'), 0)
+      assert.deepEqual(await looked(), theirs)
+      // One that does leave something says it in its own name, as before.
+      await make(slug, 'd', 'Ember')
+      w.advance(1000)
+      assert.equal(await bye(eric.key, '?small=1', 'This one.'), 1)
+      const now = await looked()
+      assert.deepEqual([now?.by, now?.left, now?.note], ['Eric', 1, 'This one.'])
+    })
+
     it('one change with "maintenance": true is the care of the day, and the next day the rest is offered', async () => {
       writer = ana.key = await w.token(ana.id)
       await day(8)
