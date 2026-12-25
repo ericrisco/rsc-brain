@@ -529,7 +529,15 @@ describe('the fixture API', () => {
     assert.equal((await call('GET', '/v1/brains/growth/wiki/health', { scenario: s.id, cookie })).status, 200)
     s.set('health', 'much-data')
     const many = await call('GET', '/v1/brains/growth/wiki/health', { scenario: s.id, cookie })
-    assert.equal((many.body as { orphans: unknown[] }).orphans.length, 60)
+    const laws = many.body as { long: unknown[]; similarTitles: unknown[]; counts: Record<string, number> }
+    assert.deepEqual([laws.long.length, laws.similarTitles.length, laws.counts.long], [217, 222, 217])
+    const next = (
+      await call('GET', '/v1/brains/growth/wiki/health?kind=long&offset=10&limit=50', {
+        scenario: s.id,
+        cookie,
+      })
+    ).body as typeof laws & { left: Record<string, number> }
+    assert.deepEqual([next.long.length, next.similarTitles.length, next.left.long], [50, 0, 157])
     assert.equal(
       (await call('GET', '/v1/brains/nowhere/wiki/health', { scenario: s.id, cookie })).status,
       404,
@@ -1035,6 +1043,13 @@ describe('the fixture API', () => {
       200,
     )
     assert.deepEqual((await health()).debates, [])
+    // «Fine as it is» (rsc-brain-health-for-agents): as the server does it, with its reason, and all of a kind by its number.
+    const fine = (body: object) => call('POST', '/v1/brains/growth/wiki/health/ok', { ...o, body })
+    assert.equal((await fine({ kind: 'long', ok: true, items: [{ address: 'x' }] })).status, 400)
+    assert.equal((await fine({ kind: 'orphans', ok: true, all: true, count: 1, reason: 'So.' })).status, 409)
+    assert.equal((await fine({ kind: 'orphans', ok: true, all: true, count: 4, reason: 'So.' })).status, 200)
+    assert.equal(((await health()) as unknown as { marked: { count: number } }).marked.count, 4)
+    assert.equal((await fine({ kind: 'orphans', ok: false, all: true, count: 4 })).status, 200)
     assert.equal((await call('DELETE', `/v1/me/tokens/${id}`, o)).status, 200)
     assert.equal((await call('DELETE', `/v1/me/tokens/${id}`, o)).status, 404)
     const apps = (await call('GET', '/v1/me/apps', o)).body as { apps: Array<{ id: string }> }

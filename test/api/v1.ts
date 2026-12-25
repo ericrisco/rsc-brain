@@ -175,6 +175,8 @@ export const V1 = [
   'GET /v1/brains/{slug}/wiki/changes',
   'GET /v1/wiki/changes/{id}',
   'POST /v1/wiki/changes/{id}/undo',
+  'POST /v1/brains/{slug}/wiki/health/done',
+  'POST /v1/brains/{slug}/wiki/health/ok',
   'PUT /v1/brains/{slug}/wiki/debates',
   'PUT /v1/brains/{slug}/wiki/settings',
   'PUT /v1/brains/{slug}/wiki/writers/{keyId}',
@@ -210,6 +212,10 @@ export const ERROR_STATUS: Record<string, number> = {
   page_not_found: 404,
   page_changed: 409,
   revision_not_found: 404,
+  // «Fine as it is» (rsc-brain-health-for-agents): not what is there now, or a person's to say.
+  not_a_problem: 400,
+  health_changed: 409,
+  waits_for_person: 403,
   // The journal (PR20): an entry edited on a revision that moved on, one forgotten meanwhile, a topic
   // another entry holds now, and supersedes that would close a loop.
   entry_changed: 409,

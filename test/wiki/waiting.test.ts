@@ -4,7 +4,11 @@
 // who administers the installation.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import pg from 'pg'
 import { curates, type Principal, roleIn } from '../../src/auth/principal.ts'
+import type { Db, Params, Row } from '../../src/db/db.ts'
+import type { Ctx } from '../../src/domain/context.ts'
+import { waitingFor, waitingMark } from '../../src/domain/wiki/waiting.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { principalOfKey, principalOfSession } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
@@ -181,7 +185,11 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     // One sent when the brain asked first (before v0.16), one on a protected page.
     await w.db.query("UPDATE proposal_ops SET hold_reason = 'ask_first' WHERE proposal_id = $1", [id.b1])
     await w.db.query("UPDATE proposal_ops SET hold_reason = 'protected' WHERE proposal_id = $1", [id.g1])
+    // One that would take off what a person marked as fine.
+    await w.db.query("UPDATE proposal_ops SET hold_reason = 'marked' WHERE proposal_id = $1", [id.a4])
     try {
+      assert.deepEqual(await titles('?reason=marked'), ['A4'])
+      assert.deepEqual((await read('?reason=marked')).items[0]?.reasons, ['marked'])
       assert.deepEqual(await titles('?reason=ask_first'), ['B1'])
       assert.deepEqual(await titles('?reason=protected'), ['G1'])
       const q = await read('?reason=correction&brain=beta')
@@ -189,7 +197,7 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
       assert.deepEqual(
         q.brains.map((b) => [b.slug, b.count]),
         [
-          ['alfa', 4],
+          ['alfa', 3],
           ['beta', 1],
         ],
       )
@@ -222,7 +230,13 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     )
     // Of the filter in use, though the one just decided is not in it.
     assert.deepEqual(await titles(`?after=${id.a1}&brain=beta`), ['B2', 'B1'])
-    assert.deepEqual(await titles(`?after=${all.at(-1)}&limit=1`), ['B1'])
+    const one = await read(`?after=${all.at(-1)}&limit=1`)
+    // More follow, but it is no page of a list to go on with.
+    assert.deepEqual([one.items.map((i) => i.title), one.next], [['B1'], null])
+    // The mark is of all that waits, whatever is asked for: the feed knows of no filter.
+    const { mark } = await read()
+    for (const ask of ['?brain=beta', '?reason=protected', `?after=${id.g1}&limit=1`, '?limit=1'])
+      assert.equal((await read(ask)).mark, mark, ask)
     // One of a brain that is not mine says where nothing is: as one that does not exist.
     const stranger = await queue('?after=prp_000000000000')
     assert.equal((await queue(`?after=${id.h1}`)).text, stranger.text)
@@ -334,6 +348,16 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     const q = await read('', evaWeb)
     assert.deepEqual([q.items, q.total, q.next], [[], 0, null])
     assert.equal(q.lastDecisionAt, w.now.toISOString())
+    // One decided later in a brain that is archived now is no part of this list.
+    await w.member('beta', eva.id, 'curator')
+    w.advance(60_000)
+    await decide(evaWeb, id.b1 as string, 'return')
+    const beta = w.now.toISOString()
+    for (const left of (await read('?brain=beta', evaWeb)).items) await decide(evaWeb, left.id, 'return')
+    assert.equal((await read('', evaWeb)).lastDecisionAt, beta)
+    assert.equal((await w.callWeb(web, 'POST', '/v1/brains/beta/archive')).status, 200)
+    assert.equal((await read('', evaWeb)).lastDecisionAt, q.lastDecisionAt)
+    assert.equal((await w.callWeb(web, 'POST', '/v1/brains/beta/unarchive')).status, 200)
     // Something waits elsewhere for the other one: the list is not empty, though its filter is.
     const mine = await read('?brain=alfa')
     assert.deepEqual([mine.total, mine.lastDecisionAt], [0, null])
@@ -364,6 +388,13 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
         got.map((i) => [i.id, i.status, i.waiting, i.opCount, i.reasons]),
         [[half, 'partially_applied', 1, 2, ['protected']]],
       )
+      // The feed counts its parts as the list does.
+      const at: Ctx = { db: w.db, who: await principalOfSession(w, web), clock: () => w.now }
+      const listed = await read('')
+      assert.deepEqual(await waitingMark(at), {
+        total: listed.items.length,
+        mark: listed.mark,
+      })
       // One of its parts less, and it still waits: it is not what it was, and the mark says so.
       const two = await propose('beta', 'Two', [
         { op: 'edit', address: 'kept', baseRevision: 1, body: 'One.', reason: 'x' },
@@ -381,6 +412,39 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
       assert.deepEqual(await titles('?reason=protected'), [])
     } finally {
       w.allWait = true
+    }
+  })
+
+  it('the numbers, the mark and the rows are of one moment, though something is decided while they are read', async () => {
+    const id = await propose('beta', 'Decided meanwhile')
+    const name = String((await w.db.one('SELECT current_database() AS name'))?.name)
+    const url = new URL(process.env.RSC_BRAIN_PG_URL as string)
+    url.pathname = `/${name}`
+    const other = new pg.Client({ connectionString: url.href })
+    await other.connect()
+    try {
+      let left = 1
+      // As soon as the numbers are read, somebody else decides one.
+      const between = (db: Db): Db => ({
+        ...db,
+        query: async <T extends Row>(text: string, params?: Params) => {
+          const rows = await db.query<T>(text, params)
+          if (/GROUP BY mine/.test(text) && left-- > 0)
+            await other.query("UPDATE proposals SET status = 'withdrawn' WHERE id = $1", [id])
+          return rows
+        },
+        tx: (fn) => db.tx((inner) => fn(between(inner))),
+      })
+      const at: Ctx = { db: between(w.db), who: await principalOfSession(w, web), clock: () => w.now }
+      const q = await waitingFor(at, { brain: 'beta' })
+      assert.equal(left, 0)
+      assert.equal(q.items.length, q.total)
+      assert.ok(q.items.some((i) => i.id === id))
+      const after = await waitingFor(at, { brain: 'beta' })
+      assert.deepEqual([after.items.length, after.total], [q.total - 1, q.total - 1])
+      assert.notEqual(after.mark, q.mark)
+    } finally {
+      await other.end()
     }
   })
 
@@ -461,6 +525,36 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     const text = await res.text()
     assert.match(text, /event: closed\ndata: .*"forbidden"/)
     assert.doesNotMatch(text, /"total":0/)
+  })
+
+  it('a feed that ended gives its place back, whoever ended it', async () => {
+    const ivo = await w.person('Ivo')
+    const cookie = `rscb_session=${await w.web(ivo.id)}`
+    const follow = (signal: AbortSignal) =>
+      fetch(`${w.base}/v1/proposals/events`, {
+        headers: { cookie },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+      })
+    await w.member('gamma', ivo.id, 'curator')
+    // Ended by the server, more times than one key may listen at once.
+    for (let i = 0; i < 7; i++) {
+      await w.member('gamma', ivo.id, 'curator')
+      const res = await follow(new AbortController().signal)
+      assert.equal(res.status, 200, `the feed ${i + 1}`)
+      await w.member('gamma', ivo.id, 'reader')
+      assert.match(await res.text(), /event: closed/)
+    }
+    // Ended by whoever listens.
+    await w.member('gamma', ivo.id, 'curator')
+    for (let i = 0; i < 7; i++) {
+      const ac = new AbortController()
+      const until = Date.now() + 10_000
+      let res = await follow(ac.signal)
+      // The server hears a moment later that the last one went.
+      while (res.status === 429 && Date.now() < until) res = await follow(ac.signal)
+      assert.equal(res.status, 200, `the feed ${i + 1}`)
+      ac.abort()
+    }
   })
 
   it('C2: the live feed refuses who curates nothing, before it starts', async () => {

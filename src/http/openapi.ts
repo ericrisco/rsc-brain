@@ -2,6 +2,9 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
+import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
+import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
+import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import type { ChunkKind } from './chunked-reply.ts'
 import type { Route } from './router.ts'
@@ -623,7 +626,7 @@ const INBOX = obj(
 )
 // What waits in all the brains the caller curates (spec rsc-brain-one-queue).
 const QUEUE_REASON = {
-  enum: ['protected', 'correction', 'ask_first'],
+  enum: ['protected', 'correction', 'marked', 'ask_first'],
 }
 const QUEUE = obj({
   items: list(
@@ -634,7 +637,7 @@ const QUEUE = obj({
         opCount: n('Its operations.'),
         waiting: n('How many of them wait; the others applied at once.'),
         reasons: list(
-          s('protected, correction or ask_first (sent before v0.16).', QUEUE_REASON),
+          s('protected, correction, marked or ask_first (sent before v0.16).', QUEUE_REASON),
           'Why it waits; none when all that is left only needs another part that waits.',
         ),
         brain: obj({ slug: s('Its brain.'), name: s('The name of the brain.') }),
@@ -650,7 +653,7 @@ const QUEUE = obj({
     'The brains with something waiting, for the reason asked for.',
   ),
   reasons: list(
-    obj({ reason: s('protected, correction or ask_first.', QUEUE_REASON), count: n('How many.') }),
+    obj({ reason: s('protected, correction, marked or ask_first.', QUEUE_REASON), count: n('How many.') }),
     'Why they wait, in the brain asked for. One may wait for several reasons.',
   ),
   lastDecisionAt: nul(
@@ -667,6 +670,17 @@ const OP_STATUS = s(
   'pending (waits for a person: see holdReason), approved or returned (decided), applied (at once), stale (came back: written on an old revision), undone (a person or key undid it).',
   { enum: ['pending', 'approved', 'returned', 'applied', 'stale', 'undone'] },
 )
+const HELD = list(
+  obj({
+    op: n('The operation.'),
+    address: s('The page that makes it wait.'),
+    reason: s('protected, correction, marked or depends; ask_first only for one sent before v0.16.', {
+      enum: ['protected', 'correction', 'marked', 'ask_first', 'depends'],
+    }),
+    detail: s('Why, in words.'),
+  }),
+  'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
+)
 const PROPOSAL_OP = obj(
   {
     index: n('Its number in the proposal, from 0.'),
@@ -677,9 +691,9 @@ const PROPOSAL_OP = obj(
     status: OP_STATUS,
     holdReason: nul(
       s(
-        'Why a pending part waits: protected, correction or depends; ask_first only for one sent before v0.16.',
+        'Why a pending part waits: protected, correction, marked (it would take off what a person marked as fine) or depends; ask_first only for one sent before v0.16.',
         {
-          enum: ['protected', 'correction', 'ask_first', 'depends', null],
+          enum: ['protected', 'correction', 'marked', 'ask_first', 'depends', null],
         },
       ),
     ),
@@ -831,6 +845,7 @@ const PAGE_CORRECTION = obj({
 const PAGE_READING = obj(
   {
     page: WIKI_PAGE,
+    url: s('Where people open it: a source for a page made out of this one.'),
     redirectedFrom: s('The old address asked for.'),
     notice: s('Why it should be read with care (retired, superseded).'),
     links: obj(
@@ -854,7 +869,7 @@ const PAGE_READING = obj(
     ),
     corrections: list(PAGE_CORRECTION),
   },
-  ['redirectedFrom', 'notice'],
+  ['url', 'redirectedFrom', 'notice'],
 )
 const REVISION_SUMMARY = {
   revision: n('Its number.'),
@@ -1179,55 +1194,217 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/wiki/health': {
     summary:
-      'The checks of the wiki (no AI): orphans, broken links, conflicts, stale pages, sources no longer available, long pages, titles almost the same; and whether a cleanup is due (daily, since v0.6).',
+      'The checks of the wiki (no AI): orphans, broken links, conflicts, stale pages, sources no longer available, long pages, titles almost the same; what to do about each kind; what somebody marked as fine as it is; and whether a cleanup is due (daily, since v0.6). Without "limit", every problem; if they do not all fit in the answer, the first 20 of each kind.',
+    query: {
+      limit: 'The first ones of each list (1 to 200); "left" says how many come after.',
+      kind: `Only this list, to go on in it: ${HEALTH_KINDS.join(', ')} or marked. The others come empty; the counts are of all.`,
+      offset: 'With "kind": how many to skip.',
+      small:
+        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. Not with "kind". Who may not change the wiki gets the whole report.',
+    },
     reply: (() => {
-      const ref = obj({ address: s('The page.'), title: s('Its title.') })
-      const pair = obj({
+      const waits = {
+        waits: b(
+          'Only when true, for who may change the wiki: it is for a person (a page a person protected or corrected, what a person undid, or a change to it that waits).',
+        ),
+        undone: obj({
+          by: s('Who undid it.'),
+          at: s('When.', { format: 'date-time' }),
+          comment: s('What they said, up to 500 characters; empty when nothing.'),
+        }),
+      }
+      const item = (props: Parameters<typeof obj>[0]) => obj({ ...props, ...waits }, ['waits', 'undone'])
+      const area = nul(
+        s(
+          'The title of the page its address hangs from (the law an article is of); null when there is none.',
+        ),
+      )
+      const ref = item({ address: s('The page.'), title: s('Its title.'), area })
+      const two = {
         a: s('One page.'),
         aTitle: s('Its title.'),
+        aArea: area,
         b: s('The other.'),
         bTitle: s('Its title.'),
-      })
-      return obj({
-        orphans: list(ref),
-        broken: list(
-          obj({
-            from: s('The page with the link.'),
-            fromTitle: s('Its title.'),
-            to: s('The address it links to.'),
-          }),
-        ),
-        conflicts: list(pair),
-        debates: list(pair, 'Contradictions a curator marked as a known debate: not problems.'),
-        stale: list(
-          obj({
-            address: s('The page.'),
-            title: s('Its title.'),
-            updatedAt: s('When it last changed.', { format: 'date-time' }),
-            newEntries: n('Entries about it written since.'),
-          }),
-        ),
-        unavailableSources: list(
-          obj({
-            address: s('The page.'),
-            title: s('Its title.'),
-            entryId: s('The source entry.'),
-            state: s('forgotten or purged.', { enum: ['forgotten', 'purged'] }),
-          }),
-        ),
-        long: list(obj({ address: s('The page.'), title: s('Its title.'), chars: n('Its length.') })),
-        similarTitles: list(pair),
-        maintenance: obj({
-          suggested: b(
-            'A cleanup is due: there are problems, none was approved or written in the last 24 hours, and none waits for approval.',
+        bArea: area,
+      }
+      const pair = item(two)
+      const counts = (about: string) => obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n(about)])))
+      const kind = s('The kind of problem.', { enum: [...HEALTH_KINDS] })
+      const mark = {
+        kind,
+        address: s('The page.'),
+        title: s('Its title.'),
+        area,
+        other: nul(s('The other page, the address a broken link leads to, or the source entry.')),
+        otherTitle: nul(s('The title of the other page.')),
+        otherArea: area,
+        by: s('Who marked it.'),
+        keyName: nul(s('The key it was marked with; null for a person in the web.')),
+        at: s('When.', { format: 'date-time' }),
+        reason: s('Why it is fine.'),
+      }
+      return obj(
+        {
+          checkedAt: s(
+            'When this report was made. Send it back when you mark a stale page as fine, or say that you leave the rest: they cover what was there then.',
+            { format: 'date-time' },
           ),
-          lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-          pending: b('A maintenance proposal waits for approval.'),
-          approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
-          every: n('Kept for API v1; decides nothing since v0.6.'),
-        }),
-      })
+          orphans: list(ref),
+          broken: list(
+            item({
+              from: s('The page with the link.'),
+              fromTitle: s('Its title.'),
+              area,
+              to: s('The address it links to.'),
+            }),
+          ),
+          conflicts: list(pair),
+          debates: list(obj(two), 'Contradictions a curator marked as a known debate: not problems.'),
+          stale: list(
+            item({
+              address: s('The page.'),
+              title: s('Its title.'),
+              area,
+              updatedAt: s('When it last changed.', { format: 'date-time' }),
+              newEntries: n('Entries about it written since.'),
+              lastEntryAt: s('When the last of them was written.', { format: 'date-time' }),
+            }),
+          ),
+          unavailableSources: list(
+            item({
+              address: s('The page.'),
+              title: s('Its title.'),
+              area,
+              entryId: s('The source entry.'),
+              state: s('forgotten or purged.', { enum: ['forgotten', 'purged'] }),
+            }),
+          ),
+          long: list(
+            item({ address: s('The page.'), title: s('Its title.'), area, chars: n('Its length.') }),
+          ),
+          similarTitles: list(pair),
+          counts: counts('How many there are.'),
+          left: counts('How many come after those listed.'),
+          longChars: n('The length past which a page is long in this brain, in characters.'),
+          todo: list(
+            obj({
+              kind,
+              count: n('How many an agent can fix now.'),
+              safe: b('It can be done without asking.'),
+              tool: s('The tool to send the change with.'),
+              ops: list(s('An operation of that change.')),
+              what: s('What is wrong.'),
+              how: s('What to do, and what if it is fine as it is.'),
+            }),
+            'What to do about each kind of problem, the most important first; only for who may change the wiki.',
+          ),
+          todoNote: s('How to go through it. With "todo".'),
+          waiting: obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n('How many wait for a person.')])), [
+            ...HEALTH_KINDS,
+          ]),
+          marked: obj({
+            count: n('How many are marked.'),
+            counts: counts('How many of them are of this kind.'),
+            items: list(obj(mark), 'The last marked first.'),
+          }),
+          ended: list(
+            obj({
+              ...mark,
+              why: s(
+                'Why it went: unmarked (somebody took it off), changed (its page did), again (it was marked anew: it no longer held, or a person made an agent’s theirs), link (the contradiction is no longer linked) or merged (one of its pages went into another).',
+                { enum: ['unmarked', 'changed', 'again', 'link', 'merged'] },
+              ),
+              endedBy: nul(s('Who took it off, or changed the page.')),
+              endedKey: nul(s('The key they did it with; null for a person in the web.')),
+              endedAt: s('When.', { format: 'date-time' }),
+            }),
+            'The last marks that went, the latest first. With "kind" it comes empty.',
+          ),
+          maintenance: obj(
+            {
+              suggested: b(
+                'A little care is due: there are problems that are safe to fix, no cleanup was approved or written in the last 24 hours, and no agent left them all for a person in the last week. Contradictions, long pages and titles alike are for whoever asks for the cleaning.',
+              ),
+              lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
+              last: nul(
+                obj({
+                  at: s('When.', { format: 'date-time' }),
+                  by: s('Who.'),
+                  keyName: nul(s('The key it was written with, by its name then.')),
+                  summary: s('What it was.'),
+                  pages: list(s('Address.'), 'The first pages it changed.'),
+                  pageCount: n('How many it changed.'),
+                }),
+              ),
+              pending: b('A maintenance proposal waits for approval.'),
+              looked: nul(
+                obj({
+                  at: s('When.', { format: 'date-time' }),
+                  by: s('Who.'),
+                  keyName: nul(s('The key; null for a person in the web.')),
+                  note: s('What was left for a person, and why.'),
+                  left: n('How many of the problems they left are still there.'),
+                }),
+              ),
+              approvalsSince: n('Kept for API v1; decides nothing since v0.6.'),
+              every: n('Kept for API v1; decides nothing since v0.6.'),
+            },
+            ['looked'],
+          ),
+        },
+        // What a reader is not told.
+        ['todo', 'todoNote', 'waiting', 'marked', 'ended'],
+      )
     })(),
+  },
+  'POST /v1/brains/{slug}/wiki/health/ok': {
+    summary:
+      'Mark problems of the health as fine as they are, or take the mark off: a curator in the rsc-brain web, or a key a curator let write to the wiki. A marked problem is not listed, counted or asked about until the mark is taken off or lapses: while the page has grown a quarter more, while one of two titles is another, or when the journal says more about a stale page (for the mark of a person, when a person writes it). "all" with the "count" you saw does a whole kind (in the web only; 409 health_changed if it is another number now). 400 not_a_problem names what is no problem now; 403 waits_for_person refuses a key a page a person protected or corrected, one a change waits on, and taking off what a person marked. Every mark that goes is kept with who marked it, who took it off and why.',
+    body: obj(
+      {
+        kind: s('The kind of problem.', { enum: [...HEALTH_KINDS] }),
+        ok: b('true marks them as fine; false takes the mark off.'),
+        items: list(
+          obj(
+            {
+              address: s('The page ("address", "a" or "from" in the health).'),
+              other: s('The rest, for the kinds that have it ("b", "to" or "entryId").'),
+            },
+            ['other'],
+          ),
+          `Up to ${OK_ITEMS_MAX} problems.`,
+        ),
+        all: b('The whole kind instead of "items".'),
+        count: n('With "all": how many there were when you looked.'),
+        reason: s(`Why they are fine, in up to ${OK_REASON_MAX} characters. Needed to mark.`),
+        checkedAt: s(
+          'The "checkedAt" of the health you looked at: the mark covers what it showed. If something the mark is about changed since (how long the page is, one of two titles, what a contradiction says, the link or the source, or what the journal says of a stale page), nothing is marked (409 health_changed, with what there is now in "current"); nor what a report given to a key did not have. Needed to mark "stale"; without it, for the rest, what counts is what there is when it is marked.',
+          { format: 'date-time' },
+        ),
+      },
+      ['items', 'all', 'count', 'reason', 'checkedAt'],
+    ),
+    reply: obj({ kind: s('The kind.'), ok: b('Marked, or unmarked.'), changed: n('How many changed.') }),
+  },
+  'POST /v1/brains/{slug}/wiki/health/done': {
+    summary:
+      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 7 days; contradictions, long pages and titles alike are never suggested by themselves; what a key that may not mark left is still offered to one that may.',
+    body: obj({
+      note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`),
+      checkedAt: s(
+        'The "checkedAt" of the health you went through, one of the last 20 an agent read (409 report_unknown otherwise: read it again): what it did not have is still to be done.',
+        {
+          format: 'date-time',
+        },
+      ),
+    }),
+    reply: obj({
+      left: n('How many problems an agent could act on were left.'),
+      newer: n(
+        'How many came after the health you looked at: they are not left. 0 for a small report, which did not say all there was.',
+      ),
+    }),
   },
   'GET /v1/brains/{slug}/wiki/log': {
     summary: 'One line per change applied to the wiki, newest first.',
@@ -1264,7 +1441,7 @@ const HAND: Record<string, Op> = {
             ),
           ),
           undoable: b(
-            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge).',
+            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge), or when the undo would take off what a person marked as fine.',
           ),
         }),
       ),
@@ -1296,6 +1473,7 @@ const HAND: Record<string, Op> = {
           },
           [
             'page',
+            'url',
             'redirectedFrom',
             'notice',
             'links',
@@ -2629,17 +2807,11 @@ const HAND: Record<string, Op> = {
         ),
         max: n('The size it was built for.'),
         taskCut: b('The task was longer than what is used of it.'),
-        cleanup: obj({
-          lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-          problems: n('How many problems the health has.'),
-          counts: {
-            type: 'object',
-            description:
-              'How many of each: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
-          },
-          health: { type: 'object', description: 'The health report, each list cut to its first 20.' },
-          suggestion: s('What to do, in words.'),
-        }),
+        cleanup: {
+          type: 'object',
+          description:
+            'Kept for API v1; not sent since v0.20: a cleanup is suggested to an agent when it saves in the journal, in "care" of the answer of mem_save or mem_update.',
+        },
       },
       ['taskCut', 'cleanup'],
     ),
@@ -2731,7 +2903,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/wiki/changes/{id}/undo': {
     summary:
-      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or would write the links of another page that has one (undoing a merge moves them back), or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
+      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or would write the links of another page that has one (undoing a merge moves them back), or would take off what a person marked as fine, or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
     body: obj(
       {
         parts: list(n('Part number.'), 'Undo only these parts.'),
@@ -2780,7 +2952,7 @@ const HAND: Record<string, Op> = {
     query: {
       brain: 'Only of this brain (its slug).',
       reason:
-        'Only what waits for this: protected (a protected page), correction (a person’s correction) or ask_first (sent before v0.16, when the brain asked first).',
+        'Only what waits for this: protected (a protected page), correction (a person’s correction), marked (it would take off what a person marked as fine) or ask_first (sent before v0.16, when the brain asked first).',
       after:
         'The id of a proposal: what follows it in the list, and then what is before it, never itself. To go on after deciding one. Not with cursor, and "next" is null.',
       cursor: 'The next page.',
@@ -2837,7 +3009,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/proposals': {
     summary:
-      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) or against a person’s correction wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
+      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) against a person’s correction, or that would take off what a person marked as fine, wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2878,17 +3050,7 @@ const HAND: Record<string, Op> = {
       undo: nul(
         s('The change that undoes it (chg_…); null when nothing applied or a curator in the web sent it.'),
       ),
-      held: list(
-        obj({
-          op: n('The operation.'),
-          address: s('The page that makes it wait.'),
-          reason: s('protected, correction or depends; ask_first only for one sent before v0.16.', {
-            enum: ['protected', 'correction', 'ask_first', 'depends'],
-          }),
-          detail: s('Why, in words.'),
-        }),
-        'Parts that wait for a curator in the web or a key with the permission (brain_decide).',
-      ),
+      held: HELD,
       returned: list(
         obj({
           op: n('The operation.'),
@@ -2905,7 +3067,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/check': {
     summary:
-      'What a change would do, without doing it (anyone who may propose): the problems that would block it; and when there are none, the warnings on the wiki as it would be and the pages linked to what it touches.',
+      'What a change would do, without doing it (anyone who may propose): the problems that would block it; and when there are none, the parts that would wait for a person if it were proposed, the warnings on the wiki as it would be and the pages linked to what it touches.',
     body: obj(
       {
         title: s('What it changes (optional here: a check writes nothing).'),
@@ -2919,6 +3081,7 @@ const HAND: Record<string, Op> = {
       problems: list(
         obj({ op: nul(n('The operation, or null for the whole.')), message: s('What to fix.') }),
       ),
+      held: HELD,
       ...CHECKED,
     }),
   },
@@ -2952,7 +3115,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/write': {
     summary:
-      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
+      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction, or would take off what a person marked as fine, waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2975,8 +3138,8 @@ const HAND: Record<string, Op> = {
           op: n('The operation.'),
           address: s('The page that makes it wait.'),
           reason: s(
-            "correction (a person's correction points at the page) or depends (it needs an operation that waits).",
-            { enum: ['correction', 'depends'] },
+            "correction (a person's correction points at the page), marked (it would take off what a person marked as fine) or depends (it needs an operation that waits).",
+            { enum: ['correction', 'marked', 'depends'] },
           ),
           detail: s('Why, in words.'),
         }),

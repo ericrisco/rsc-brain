@@ -79,7 +79,7 @@ test('keeps names, command identifiers and confirmation text literal in Spanish'
   )
   assert.equal(T.home.welcome([]), 'Te damos la bienvenida. Tu cuenta está lista.')
   assert.equal(T.settings.removeFrom('One from Two', 'Home'), 'Quitar a One from Two de Home')
-  assert.match(T.health.maintenanceAsk('Home'), /brain_health.*brain_propose.*brain_write/)
+  assert.match(T.health.askEverything('home'), /brain_health.*brain_propose.*brain_health_ok/)
 })
 
 test('formats Spanish counts, grammatical branches and dates without breaking English output', () => {

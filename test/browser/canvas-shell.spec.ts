@@ -406,9 +406,13 @@ test('the width measure fails a screen held to 720px', async ({ page, context, b
       line.style.setProperty('height', '12px')
       main.append(line)
     })
-    // A chart is drawn again to its new width a frame later.
+    // A drawing takes its new width when it is told that its box changed, a frame or two later (ui/charts.tsx).
+    const room = await sheetInner(page)
     await expect
-      .poll(async () => (await contentSpan(page)).span, { message: `${row.name} held to 720px` })
-      .toBeLessThan(0.9 * (await sheetInner(page)))
+      .poll(async () => (await contentSpan(page)).span, {
+        message: `${row.name} held to 720px`,
+        timeout: 5000,
+      })
+      .toBeLessThan(0.9 * room)
   }
 })

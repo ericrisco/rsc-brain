@@ -443,7 +443,7 @@ export function queueOf(
           count: waits.filter((x) => x.b === b && why(x.p, reason)).length,
         }))
         .filter((b) => b.count > 0),
-      reasons: ['protected', 'correction', 'ask_first']
+      reasons: ['protected', 'correction', 'marked', 'ask_first']
         .map((r) => ({
           reason: r,
           count: waits.filter((x) => (!brain || x.b.slug === brain) && x.p.reasons.includes(r)).length,
@@ -466,12 +466,20 @@ export function queueMark(inboxes: Inbox[]): { total: number; mark: string } {
   return { total: ids.length, mark: ids.length ? ids.sort().join('.') : '0' }
 }
 // An agent sends one more.
-export const send = (inbox: Inbox, id: string, title: string, createdAt: string): void => {
+export const send = (
+  inbox: Inbox,
+  id: string,
+  title: string,
+  createdAt: string,
+  by: { agent?: string; author?: string } = {},
+): void => {
   inbox.proposals.push(
     proposal({
       id,
       title,
       createdAt,
+      ...(by.agent ? { agent: by.agent } : {}),
+      ...(by.author ? { author: { id: 'acc_other', name: by.author } } : {}),
       ops: [op({ op: 'status', address: 'product/pricing', status: 'stale', reason: 'It changed.' })],
     }),
   )

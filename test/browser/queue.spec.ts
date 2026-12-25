@@ -4,7 +4,7 @@
 // and goes on; the counter and the list say the same while things come and go; and every state of the screen.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
+import { ended, expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
 
 const LIST = 'Waiting for you, the oldest first'
 const TITLES = [
@@ -162,6 +162,14 @@ test('one can be left for later, and the filter goes along and is there on comin
   await bar.getByRole('link', { name: '← To review in all' }).click()
   await expect(page).toHaveURL(/\/review\?reason=correction$/)
   await expect(items(page)).toHaveCount(2)
+  // Deciding goes on with it too.
+  await items(page).first().getByRole('link').click()
+  await sendBack(page)
+  await next(page).click()
+  await expect(heading(page, TITLES[4] as string)).toBeFocused()
+  await expect(page).toHaveURL(/[?&]reason=correction(&|$)/)
+  await bar.getByRole('link', { name: '← To review in all' }).click()
+  await expect(items(page)).toHaveCount(1)
   // The last one with a filter is not the last of all.
   await page.getByLabel('Which brain', { exact: true }).selectOption('support')
   await expect(items(page)).toHaveCount(1)
@@ -171,7 +179,7 @@ test('one can be left for later, and the filter goes along and is there on comin
   await next(page).click()
   await expect(page.locator('main [data-state="filtered-empty"]')).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
-  await expect(items(page)).toHaveCount(4)
+  await expect(items(page)).toHaveCount(3)
 })
 
 test('C4: somebody else decides the one on screen: it says who, and goes on to the next', async ({
@@ -307,23 +315,27 @@ test('the feed ended for a passing reason comes back; ended because I curate not
   baseURL,
 }) => {
   const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  // One brain of mine: when it goes, it is only the end of the feed that can say so.
+  for (const brain of ['growth', 'support', 'finance'])
+    await behind(baseURL as string, s.id, 'role', { brain, role: 'reader' })
+  // Answered: from then on the server knows that somebody listens.
   let feeds = 0
-  page.on('request', (r) => {
+  page.on('response', (r) => {
     if (r.url().endsWith('/v1/proposals/events')) feeds += 1
   })
   await page.clock.install()
   await page.goto('/review')
-  await expect(items(page)).toHaveCount(5)
+  await expect(items(page)).toHaveCount(1)
   await expect.poll(() => feeds).toBe(1)
-  const over = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/v1/proposals/events'))
+  const over = ended(page, (r) => r.url().endsWith('/v1/proposals/events'))
   await behind(baseURL as string, s.id, 'close', { reason: 'internal', message: 'Reconnect.' })
   await over
   await page.clock.runFor(31_000)
   await expect.poll(() => feeds).toBe(2)
-  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new1', title: 'A new budget' })
-  await expect(items(page)).toHaveCount(6)
-  for (const brain of ['growth', 'support', 'sales', 'finance'])
-    await behind(baseURL as string, s.id, 'role', { brain, role: 'reader' })
+  await behind(baseURL as string, s.id, 'sent', { brain: 'sales', id: 'prp_new1', title: 'A new budget' })
+  await expect(items(page)).toHaveCount(2)
+  await expect(page.locator('main .sec-meta')).toHaveText('2 proposals')
+  await behind(baseURL as string, s.id, 'role', { brain: 'sales', role: 'reader' })
   await expect(page.locator('main [data-state="empty"]')).toContainText('You do not curate any brain')
   await page.clock.runFor(120_000)
   expect(feeds).toBe(2)
@@ -369,9 +381,31 @@ test('a long list read again while it is on screen goes on as long as it was, wi
   }
   const titles = () => items(page).getByRole('link').allTextContents()
   expect(await titles()).toEqual(all.slice(0, 60))
+  // Reading far down, with the focus on a row: neither moves, and the list is never shorter meanwhile.
+  await items(page).getByRole('link', { name: 'Z050' }).focus()
+  const top = () =>
+    items(page)
+      .getByRole('link', { name: 'Z046' })
+      .evaluate((a) => Math.round(a.getBoundingClientRect().top))
+  const was = await top()
+  await page.evaluate(() => {
+    const list = document.querySelector('main .queue-list') as Element
+    const w = window as unknown as { least: number }
+    w.least = list.children.length
+    new MutationObserver(() => {
+      w.least = Math.min(w.least, document.querySelectorAll('main .queue-list > li').length)
+    }).observe(document.querySelector('main') as Element, { childList: true, subtree: true })
+  })
   await behind(baseURL as string, s.id, 'decided', { brain: 'finance', id: 'prp_Z003' })
   await expect(page.locator('main .sec-meta')).toHaveText('99 proposals')
   await expect.poll(titles).toEqual(all.filter((z) => z !== 'Z003').slice(0, 60))
+  await expect(items(page).getByRole('link', { name: 'Z050' })).toBeFocused()
+  await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThanOrEqual(1)
+  expect(await page.evaluate(() => (window as unknown as { least: number }).least)).toBe(60)
+  // The row with the focus goes: it is on the one that took its place.
+  await behind(baseURL as string, s.id, 'decided', { brain: 'finance', id: 'prp_Z050' })
+  await expect(items(page).getByRole('link', { name: 'Z051' })).toBeFocused()
+  await expect(items(page)).toHaveCount(60)
 })
 
 test('the feed ended as if nothing was mine, and the list came: it is listened to again', async ({
@@ -409,10 +443,10 @@ test('more of a list asked for just before changing the filter does not mix with
   await page.getByRole('button', { name: 'Show more' }).click()
   await page.getByLabel('Which brain', { exact: true }).selectOption('support')
   await expect(items(page)).toHaveCount(1)
+  // What the page itself read of it is the last thing before it is taken in, or dropped (test/web/pages.test.ts says which,
+  // step by step).
   go()
   await (await late).finished()
-  // Two pictures later the answer is taken in, or dropped.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await expect(items(page)).toHaveCount(1)
   await expect(items(page)).toContainText(TITLES[4])
   await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0)
@@ -451,6 +485,30 @@ test('characters nobody sees in a title are written out, and it turns no text ar
   await expect(items(page).last().locator('strong bdi')).toHaveText('Sales')
   await page.goto('/b/sales/proposals')
   await expect(page.locator('main .list a bdi').filter({ hasText: 'eve' })).toHaveText(shown)
+  // Whoever sent it, the brain and what was answered, too.
+  const turned = (x: string) => `${x}\u202E`
+  const written = (x: string) => `${x}[U+202E]`
+  await s.settingsEdit('support', { name: turned('Help') })
+  await behind(baseURL as string, s.id, 'sent', {
+    brain: 'support',
+    id: 'prp_who',
+    title: 'Who sent this',
+    agent: turned('Agent'),
+    author: turned('Mallory'),
+  })
+  await page.goto('/review')
+  const line = items(page).filter({ hasText: 'Who sent this' })
+  await expect(line).toContainText(`from ${written('Agent')} of ${written('Mallory')}`)
+  await expect(line.locator('strong bdi')).toHaveText(written('Help'))
+  await expect(page.locator('#queue-brain')).toContainText(`${written('Help')} (2)`)
+  await behind(baseURL as string, s.id, 'decided', {
+    brain: 'support',
+    id: 'prp_who',
+    status: 'returned',
+    comment: turned('No'),
+  })
+  await page.goto('/b/support/proposals?status=returned')
+  await expect(page.locator('main .list .summary')).toHaveText(`“${written('No')}”`)
   // As what comes next, too.
   await page.goto('/b/support/proposals/prp_support1?queue=1')
   await sendBack(page)

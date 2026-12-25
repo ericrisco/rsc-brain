@@ -100,7 +100,31 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t('page_sources', 'page_id entry_id url title', 'page_id entry_id url'),
   t('memberships', 'brain_id account_id role created_at notify_proposals', 'brain_id account_id'),
   t('wiki_writers', 'brain_id key_id granted_by granted_at', 'brain_id key_id'),
-  t('wiki_debates', 'brain_id page_a page_b acknowledged_by acknowledged_at', 'brain_id page_a page_b'),
+  t(
+    'wiki_debates',
+    'brain_id page_a page_b acknowledged_by acknowledged_at reason key_name',
+    'brain_id page_a page_b',
+  ),
+  t(
+    'wiki_health_ok',
+    'brain_id kind page_id other_page to_address entry_id chars titles reason marked_by marked_at covers key_name',
+    'brain_id kind page_id other_page to_address entry_id key_name',
+  ),
+  t(
+    'wiki_health_ended',
+    `id brain_id kind page_id other_page to_address entry_id reason marked_by marked_at key_name why ended_by
+     ended_key ended_at`,
+  ),
+  t(
+    'wiki_health_undone',
+    'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at since',
+  ),
+  t('wiki_health_shown', 'brain_id shown_at keys small', 'brain_id shown_at'),
+  t(
+    'wiki_cleanup',
+    'brain_id checked_at checked_plain_at looked_at looked_by key_name note left_keys',
+    'brain_id',
+  ),
   t(
     'invitations',
     `id email token_hash grants is_admin can_create_brains invited_by created_at expires_at used_at revoked_at

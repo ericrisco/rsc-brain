@@ -3,7 +3,6 @@
 // from the review of 0.14.0, which found each of them unproven.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { limitSearchFeatures } from '../../src/db/extensions.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import { cut } from '../../src/domain/rarity.ts'
 import { fakeProvider } from '../helpers/meaning.ts'
@@ -86,8 +85,6 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
 
   before(async () => {
     w = await world({ meaning: { test } })
-    // These are about the order of rarity.ts, also in a database that has pg_search.
-    limitSearchFeatures(w.db, { bm25: false })
     ada = await w.person('Ada', { isAdmin: true })
   })
   after(async () => {

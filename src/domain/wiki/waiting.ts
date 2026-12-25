@@ -16,8 +16,12 @@ import { type InboxItem, inboxItemOf, PROPOSAL_KEY_NAME } from './proposals.ts'
 export const WAITS = "('pending', 'partially_applied')"
 
 // Why a proposal waits, as it is listed and filtered. A part that only needs another one that waits has no reason of its own.
-export const QUEUE_REASONS = ['protected', 'correction', 'ask_first'] as const
+export const QUEUE_REASONS = ['protected', 'correction', 'marked', 'ask_first'] as const
 export type QueueReason = (typeof QUEUE_REASONS)[number]
+// A new reason to wait has to be listed here too: this does not compile without it.
+type Unlisted = Exclude<HoldReason, QueueReason | 'depends'>
+const everyReason: [Unlisted] extends [never] ? true : never = true
+void everyReason
 
 // A part sent before the reasons were kept waited because everything did.
 const REASON = "coalesce(o.hold_reason, 'ask_first')"
@@ -68,10 +72,17 @@ const PARTS = `(SELECT count(*) FROM proposal_ops o WHERE o.proposal_id = p.id A
 const sumOf = (id: string, parts: string) =>
   `coalesce(sum(hashtextextended(${id} || ':' || ${parts}, 0)::numeric), 0)::text`
 
-export async function waitingFor(
-  ctx: Ctx,
-  o: { brain?: string; reason?: QueueReason; cursor?: string; after?: string; limit?: number } = {},
-): Promise<Queue> {
+type Asked = { brain?: string; reason?: QueueReason; cursor?: string; after?: string; limit?: number }
+
+// The numbers, the mark and the rows are of one moment, though they are read one after another.
+export function waitingFor(ctx: Ctx, o: Asked = {}): Promise<Queue> {
+  return ctx.db.tx(async (db) => {
+    await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+    return waitingNow({ ...ctx, db }, o)
+  })
+}
+
+async function waitingNow(ctx: Ctx, o: Asked): Promise<Queue> {
   const who = scopeOf(ctx)
   if (o.after !== undefined && o.cursor !== undefined)
     throw invalid(

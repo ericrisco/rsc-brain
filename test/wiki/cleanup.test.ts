@@ -1,20 +1,14 @@
 // Spec v0.6 «Limpieza diaria», CA10, CA11: when nobody cleaned the wiki in the last 24 hours and its health has
-// problems, an agent starting a session gets the suggestion to clean it, with the health report. A cleanup is a
+// problems, an agent that saves something is asked for a little care. A cleanup is a
 // proposal or a direct write marked as maintenance; one approved or written in the last 24 hours, one waiting for
 // approval, or a healthy wiki: no suggestion. It replaces the nudge every so many approvals.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { careSaving } from '../helpers/care.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
-type Cleanup = {
-  lastAt: string | null
-  problems: number
-  counts: Record<string, number>
-  health: Json
-  suggestion: string
-}
 
 const DAY = 24 * 3_600_000
 
@@ -27,11 +21,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
   let writer: string
   let source: string
 
-  const context = async (key: string, slug = 'yt') => {
-    const r = await w.call(key, 'GET', `/v1/brains/${slug}/context`)
-    assert.equal(r.status, 200, r.text)
-    return r.body as { text: string; cleanup?: Cleanup }
-  }
+  const offer = (key: string, slug = 'yt') => careSaving(w, key, slug)
   const health = async () =>
     (await w.call(eric.key, 'GET', '/v1/brains/yt/wiki/health')).body.maintenance as {
       suggested: boolean
@@ -78,23 +68,16 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
   })
   after(async () => w.close())
 
-  it('CA10: no cleanup ever and problems in the health: the context brings the suggestion and the report', async () => {
-    const c = await context(ana.key)
-    assert.ok(c.cleanup, JSON.stringify(c))
-    assert.equal(c.cleanup.lastAt, null)
-    assert.equal(c.cleanup.problems, 3)
-    assert.equal(c.cleanup.counts.orphans, 3)
-    assert.equal((c.cleanup.health.orphans as unknown[]).length, 3)
-    assert.match(c.cleanup.suggestion, /maintenance/)
-    assert.match(c.text, /## Wiki cleanup suggested/)
+  it('CA10: no cleanup ever and problems in the health: an agent that saves is asked for a little care', async () => {
+    assert.match(String(await offer(ana.key)), /^The wiki of "yt" needs a little care/)
     assert.equal((await health()).suggested, true)
   })
 
   it('CA11: not for someone who cannot change the wiki', async () => {
-    assert.equal((await context(rita.key)).cleanup, undefined)
+    assert.equal(await offer(rita.key), undefined)
   })
 
-  it('CA11: a maintenance proposal waiting for approval: no other is suggested', async () => {
+  it('CA11: a maintenance proposal that waits is said, is no cleanup, and does not stop the offer of the rest', async () => {
     const r = await w.call(ana.key, 'POST', '/v1/brains/yt/proposals', {
       title: 'Link the orphans',
       maintenance: true,
@@ -102,8 +85,8 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     })
     assert.equal(r.status, 201, r.text)
     assert.equal((r.body.proposal as { maintenance: boolean }).maintenance, true)
-    assert.equal((await context(ana.key)).cleanup, undefined)
-    assert.deepEqual([(await health()).suggested, (await health()).pending], [false, true])
+    assert.equal(await offer(ana.key), undefined)
+    assert.deepEqual([(await health()).suggested, (await health()).pending], [true, true])
     // Approved: the cleanup counts from then.
     const id = (r.body.proposal as { id: string }).id
     const fp = (await w.callWeb(ericWeb, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint
@@ -112,16 +95,14 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     const h = await health()
     assert.equal(h.pending, false)
     assert.equal(h.lastAt, w.clock().toISOString())
-    assert.equal((await context(ana.key)).cleanup, undefined)
+    assert.equal(await offer(ana.key), undefined)
   })
 
   it('CA10: more than 24 hours later, with problems still there, it is suggested again', async () => {
     w.advance(DAY - 60_000)
-    assert.equal((await context(ana.key)).cleanup, undefined)
+    assert.equal(await offer(ana.key), undefined)
     w.advance(2 * 60_000)
-    const c = await context(ana.key)
-    assert.ok(c.cleanup)
-    assert.equal(c.cleanup.lastAt, (await health()).lastAt)
+    assert.ok(await offer(ana.key))
   })
 
   it('CA11: a direct write marked as maintenance is a cleanup too', async (t) => {
@@ -136,7 +117,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
       ops: [linkOp('endings')],
     })
     assert.equal(r.status, 201, r.text)
-    assert.equal((await context(ana.key)).cleanup, undefined)
+    assert.equal(await offer(ana.key), undefined)
     const log = (await w.call(eric.key, 'GET', '/v1/brains/yt/wiki/log')).body.items as Json[]
     assert.equal(log[0]?.maintenance, true)
     // A write that is not a cleanup does not count as one.
@@ -157,10 +138,10 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
       ],
     })
     assert.equal(plain.status, 201, plain.text)
-    assert.ok((await context(ana.key)).cleanup)
+    assert.ok(await offer(ana.key))
   })
 
   it('CA11: a healthy wiki gets no suggestion', async () => {
-    assert.equal((await context(eric.key, 'clean')).cleanup, undefined)
+    assert.equal(await offer(eric.key, 'clean'), undefined)
   })
 })

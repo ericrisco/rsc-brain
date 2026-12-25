@@ -1,8 +1,8 @@
 // What the list of all the brains shows, against a simple model (spec rsc-brain-one-queue, C5): arrivals, decisions, failed
 // and late answers, changes of filter, «Show more», a feed that is cut, ends or is refused, a tab hidden and shown, and a
 // role lost and given back, in thousands of random orders. At every moment the rows on screen are one stretch of the list,
-// with no row missing between them; and once things are quiet, the list, its number and the counter are those of the
-// server, and nothing more is asked for. It runs the real hooks of the screen (live/queue.ts, api/pages.ts and
+// with no row missing between them, and those that still wait do not leave it; and once things are quiet, the list, its
+// number and the counter are those of the server, and nothing more is asked for. It runs the real hooks of the screen (live/queue.ts, api/pages.ts and
 // api/resource.ts) with a made-up server. RSC_BRAIN_RANDOM_RUNS makes it longer; a failure says its seed.
 import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
@@ -29,7 +29,8 @@ const random = (seed: number) => () => {
 }
 
 type Row = { id: number; brain: string }
-type Page = { items: Row[]; next: string | null; total: number; mark: string }
+// `newest`: the last row there had ever been when it was taken.
+type Page = { items: Row[]; next: string | null; total: number; mark: string; newest: number }
 const refused = () => new ApiError(403, 'forbidden', 'No.', 'Ask.')
 const down = () => new ApiError(500, 'internal', 'No.', 'Again.')
 
@@ -58,6 +59,7 @@ class Server {
       total: all.length,
       next: left.length > PAGE ? String(items.at(-1)?.id) : null,
       mark: this.mark(),
+      newest: this.n,
     }
   }
   // Answers only when the test lets it, in any order; what it says is of when it was asked, or of when it answers.
@@ -132,6 +134,8 @@ class Feed {
 
 type Ui = {
   items: Row[]
+  newest: number
+  failed: boolean
   more: () => void
   total: number | undefined
   counted: number
@@ -155,6 +159,8 @@ async function run(seed: number): Promise<{ asked: number }> {
   let seen = () => {}
   let ui: Ui | null = null
   const screen = (): Ui | null => ui
+  // Whether a page did not come, or the whole list went, since it was last looked at, though it is there again now.
+  let failed = false
   const log: string[] = []
   Object.assign(globalThis, {
     location: { pathname: '/review', search: '' },
@@ -187,8 +193,11 @@ async function run(seed: number): Promise<{ asked: number }> {
       (cursor) => server.answer(() => server.page(f, Number(cursor)), rnd).then(also),
       (x) => String(x.id),
     )
+    if (p.error) failed = true
     ui = {
       items: p.items,
+      newest: d?.newest ?? 0,
+      failed: p.error !== null || r.error.value !== undefined,
       more: () => void p.load(),
       total: d?.total,
       counted: b.data.value?.total ?? 0,
@@ -201,6 +210,7 @@ async function run(seed: number): Promise<{ asked: number }> {
     const b = brains().data.value
     if (b?.mine) return h(List, { f })
     ui = null
+    failed = true
     return null
   }
   const root = { childNodes: [], firstChild: null, nodeType: 1, namespaceURI: '' } as unknown as Element
@@ -209,6 +219,7 @@ async function run(seed: number): Promise<{ asked: number }> {
     render(h(Screen, { f: filter }), root)
   }
   const whole = (when: string) => {
+    kept(when)
     const now = screen()
     if (!now) return
     const ids = now.items.map((x) => x.id)
@@ -222,6 +233,25 @@ async function run(seed: number): Promise<{ asked: number }> {
     for (const r of server.rows)
       if (r.id > from && r.id < to && (!filter || r.brain === filter) && !shown.has(r.id))
         assert.fail(why(`${r.id} is missing`))
+  }
+  // Whoever reads far down keeps the place: a row on screen that still waits is on screen after anything but another
+  // filter, or a list that did not come.
+  let before = { filter: '', ids: [] as number[] }
+  const kept = (when: string) => {
+    const now = screen()
+    if (!now || now.failed || failed || before.filter !== filter) before = { filter, ids: [] }
+    failed = false
+    if (!now || now.failed) return
+    const ids = now.items.map((x) => x.id)
+    // An answer of a moment ago, come late, may bring back one that went, or not have the newest yet, until the next one:
+    // the end of the run looks at it.
+    const back = ids.some((id) => id < (before.ids.at(-1) ?? 0) && !before.ids.includes(id))
+    for (const id of back ? [] : before.ids)
+      if (!ids.includes(id) && id <= now.newest && server.rows.some((r) => r.id === id))
+        assert.fail(
+          `${id} left the screen: seed ${seed}, ${when}: ${before.ids.join(' ')} → ${ids.join(' ')}\n${log.join(', ')}`,
+        )
+    before = { filter, ids }
   }
   const tick = async (ms: number) => {
     mock.timers.tick(ms)

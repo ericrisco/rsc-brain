@@ -15,7 +15,8 @@
 // so the agent's work is never held up by the brain.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { type FileHandle, lstat, open } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -167,8 +168,7 @@ export async function sessionStart(o: {
   )
 }
 
-// Notes what this Claude Code session began with, for the stop reminder. Best effort: without it, the
-// reminder looks at every open session of the person.
+// For clients that do not send a transcript path, remember the sessions open at startup.
 async function remember(base: string, token: string, claude: string, brain: string | null) {
   const dir = ownDir()
   if (!dir || !claude) return
@@ -210,9 +210,7 @@ function ownDir(): string | null {
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 
-// What a Claude Code session found when it began: its brain, and the sessions already open then (other
-// windows, other agents of the same person). The stop reminder only asks about what this conversation
-// opened, in its brain: never another agent's live session.
+// A snapshot alone cannot distinguish a session that another agent opened later.
 type StartRecord = { brain: string | null; before: string[] }
 const startFile = (dir: string, claude: string) => join(dir, `start-${hash(claude)}.json`)
 
@@ -226,6 +224,97 @@ function readStart(claude: string): StartRecord | null {
   }
 }
 
+// MCP returns JSON as text, either directly or in a text block. Prose mentioning a session
+// (including our own reminder) is never evidence that this conversation opened it.
+function startedSession(content: unknown): string | null {
+  const text =
+    Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : content
+  if (typeof text !== 'string') return null
+  try {
+    const id = (JSON.parse(text) as { session?: Json })?.session?.id
+    return typeof id === 'string' && id.startsWith('ses_') ? id : null
+  } catch {
+    return null
+  }
+}
+
+// Bound a single JSONL record, not the entire conversation. A large tool output may span many
+// chunks: discard it through its newline, then resume. Decode UTF-8 only after joining a record.
+async function* transcriptLines(file: FileHandle, size: number) {
+  const row = Buffer.allocUnsafe(1024 * 1024)
+  let used = 0
+  const stream = file.createReadStream({
+    end: size - 1,
+    autoClose: false,
+    highWaterMark: 256 * 1024,
+    signal: AbortSignal.timeout(3_000),
+  })
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    let from = 0
+    while (from < chunk.length) {
+      const newline = chunk.indexOf(10, from)
+      const end = newline < 0 ? chunk.length : newline
+      if (used >= 0 && used + end - from <= row.length) used += chunk.copy(row, used, from, end)
+      else used = -1
+      if (newline < 0) break
+      if (used > 0) yield row.toString('utf8', 0, used)
+      used = 0
+      from = newline + 1
+    }
+  }
+  if (used > 0) yield row.toString('utf8', 0, used)
+}
+
+async function openedHere(path: unknown, claude: string): Promise<Set<string>> {
+  const pending = new Set<string>()
+  const opened = new Set<string>()
+  try {
+    if (typeof path !== 'string' || !(await lstat(path)).isFile()) return opened
+    // Recheck the opened file. Never follow a link or wait for a writer on a named pipe.
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const info = await file.stat()
+      if (!info.isFile() || !info.size) return opened
+      for await (const line of transcriptLines(file, info.size)) {
+        if (!line.includes('mem_session_start') && !(pending.size && line.includes('tool_result'))) continue
+        let row: { sessionId?: string; isSidechain?: boolean; message?: Json }
+        try {
+          row = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (row?.isSidechain || (claude && row?.sessionId && row.sessionId !== claude)) continue
+        const blocks = row?.message?.content
+        if (!Array.isArray(blocks)) continue
+        for (const block of blocks as Json[]) {
+          if (
+            block?.type === 'tool_use' &&
+            typeof block.id === 'string' &&
+            block.id &&
+            typeof block.name === 'string' &&
+            /^(?:mcp__.+__)?mem_session_start$/.test(block.name)
+          ) {
+            pending.add(block.id)
+          } else if (
+            block?.type === 'tool_result' &&
+            typeof block.tool_use_id === 'string' &&
+            pending.delete(block.tool_use_id) &&
+            !block.is_error
+          ) {
+            const id = startedSession(block.content)
+            if (id) opened.add(id)
+          }
+        }
+      }
+    } finally {
+      await file.close()
+    }
+    return opened
+  } catch {
+    return new Set()
+  }
+}
+
 export async function stop(o: {
   url: URL
   token: string
@@ -234,11 +323,15 @@ export async function stop(o: {
 }): Promise<void> {
   const input = await readInput(o.input)
   if (!input || input.stop_hook_active === true) return
-  const r = await api(apiBase(o.url), o.token, 'GET', '/v1/me/sessions')
   const claude = typeof input.session_id === 'string' ? input.session_id : ''
-  const start = readStart(claude)
-  const open = ((Array.isArray(r.items) ? r.items : []) as Json[]).filter(
-    (s) => !start || (!start.before.includes(String(s.id)) && (!start.brain || s.brain === start.brain)),
+  const here = 'transcript_path' in input ? await openedHere(input.transcript_path, claude) : null
+  if (here?.size === 0) return
+  const r = await api(apiBase(o.url), o.token, 'GET', '/v1/me/sessions')
+  const start = here ? null : readStart(claude)
+  const open = ((Array.isArray(r.items) ? r.items : []) as Json[]).filter((s) =>
+    here
+      ? here.has(String(s.id))
+      : !start || (!start.before.includes(String(s.id)) && (!start.brain || s.brain === start.brain)),
   )
   const dir = stateDir()
   const mark = (id: unknown) => join(dir, hash(`${claude}\n${String(id)}`))

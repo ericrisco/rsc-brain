@@ -5,7 +5,9 @@ import { limitOf } from '../../domain/listing.ts'
 import { originOf, track, trackPageRead } from '../../domain/trail.ts'
 import { compilePack, getGuide, PACK } from '../../domain/wiki/compile.ts'
 import { GRAPH_MOST, wikiGraph } from '../../domain/wiki/graph.ts'
-import { wikiHealth } from '../../domain/wiki/health.ts'
+import { cleanupDone, HEALTH_LIMIT_MAX, wikiHealth } from '../../domain/wiki/health.ts'
+import { setFine } from '../../domain/wiki/health-ok.ts'
+import { HEALTH_KINDS } from '../../domain/wiki/health-todo.ts'
 import {
   getPage,
   historyOf,
@@ -37,7 +39,7 @@ import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
 import { chunkedReply } from '../chunked-reply.ts'
-import { bool, compact, obj, oneOf, reqStr, str } from '../input.ts'
+import { bool, compact, flag, int, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { whileKeyLasts } from '../state-feed.ts'
 import { inTurn } from '../turns.ts'
@@ -54,6 +56,25 @@ function whole(v: string | null, name: string, min: number, max: number): number
     throw invalid(`"${name}" must be a whole number from ${min} to ${max}.`, `Fix "${name}".`)
   }
   return n
+}
+
+// The list of the health to go on in.
+function healthList(v: string | null) {
+  if (v === null || v === '') return undefined
+  const known = [...HEALTH_KINDS, 'marked' as const].find((k) => k === v)
+  if (!known) throw invalid(`"kind" is one of: ${HEALTH_KINDS.join(', ')}, marked.`, 'Fix "kind".')
+  return known
+}
+
+// The problems to mark: [{"address": "…", "other"?: "…"}].
+function okItems(v: unknown): { address: string; other?: string | undefined }[] | undefined {
+  if (v === undefined || v === null) return undefined
+  if (!Array.isArray(v)) throw invalid('"items" must be a list.', 'Send "items" as [{"address": "…"}].')
+  return v.map((x) => {
+    const o = obj(x)
+    const other = str(o, 'other', { max: 200 })
+    return { address: reqStr(o, 'address', 200), ...(other === undefined ? {} : { other }) }
+  })
 }
 
 // "loose=1": the pages gathered at a level (no deeper part of the address); anything else is a mistake.
@@ -192,7 +213,46 @@ export const wikiRoutes: Route[] = [
     }
   }),
   route('GET /v1/brains/:slug/wiki/health', async (r) => ({
-    body: await wikiHealth(ctxOf(r), r.params.slug as string),
+    body: await wikiHealth(
+      ctxOf(r),
+      r.params.slug as string,
+      compact({
+        limit: whole(r.query.get('limit'), 'limit', 1, HEALTH_LIMIT_MAX),
+        offset: whole(r.query.get('offset'), 'offset', 0, 1_000_000),
+        kind: healthList(r.query.get('kind')),
+        maxChars: MAX_REPLY_CHARS,
+        small: flag(r.query.get('small')) || undefined,
+      }),
+    ),
+  })),
+  // «Fine as it is»: a curator in the web, or a key a curator let write to the wiki.
+  route('POST /v1/brains/:slug/wiki/health/ok', async (r) => {
+    const b = obj(r.body)
+    if (typeof b.ok !== 'boolean')
+      throw invalid(
+        '"ok" is true or false.',
+        'Send "ok": true to mark it as fine, false to take the mark off.',
+      )
+    return {
+      body: await setFine(ctxOf(r), r.params.slug as string, {
+        kind: reqStr(b, 'kind', 40),
+        ok: b.ok,
+        items: okItems(b.items),
+        all: bool(b, 'all'),
+        count: int(b, 'count', { min: 0, max: 1_000_000 }),
+        reason: str(b, 'reason', { max: 4000 }),
+        checkedAt: str(b, 'checkedAt', { max: 40 }),
+      }),
+    }
+  }),
+  // An agent looked and left the rest for a person.
+  route('POST /v1/brains/:slug/wiki/health/done', async (r) => ({
+    body: await cleanupDone(
+      ctxOf(r),
+      r.params.slug as string,
+      str(obj(r.body), 'note', { max: 4000 }) ?? '',
+      str(obj(r.body), 'checkedAt', { max: 40 }),
+    ),
   })),
   route('GET /v1/brains/:slug/wiki/guide', async (r) => ({
     body: await getGuide(ctxOf(r), r.params.slug as string),
