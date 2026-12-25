@@ -157,7 +157,7 @@ test('one can be left for later, and the filter goes along and is there on comin
   await expect(page).toHaveURL(/\/review\?reason=correction$/)
   await expect(items(page)).toHaveCount(2)
   // The last one with a filter is not the last of all.
-  await page.getByLabel('Brain', { exact: true }).selectOption('support')
+  await page.getByLabel('Which brain', { exact: true }).selectOption('support')
   await expect(items(page)).toHaveCount(1)
   await items(page).getByRole('link').click()
   await sendBack(page)
@@ -212,6 +212,27 @@ test('C4: decided by somebody else while I was deciding, or before I opened it: 
   await expect(before).toContainText('Approved by Eva')
   await before.getByRole('link', { name: 'Next proposal →' }).click()
   await expect(heading(page, TITLES[1] as string)).toBeFocused()
+})
+
+test('C4: what comes next is asked after the decision: one that somebody else took meanwhile is not it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  // No live events: nothing but my own decision asks again.
+  await s.streams(true)
+  await page.goto('/review')
+  await items(page).getByRole('link', { name: TITLES[0] }).click()
+  await expect(page.getByRole('link', { name: 'Leave it for later, next →' })).toHaveAttribute(
+    'href',
+    /prp_sales1/,
+  )
+  await behind(baseURL as string, s.id, 'decided', { brain: 'sales', id: 'prp_sales1' })
+  await sendBack(page)
+  await expect(page.locator('main .onward')).toContainText(TITLES[2])
+  await next(page).click()
+  await expect(heading(page, TITLES[2])).toBeFocused()
 })
 
 test('one that is no longer mine to see says so, and the list goes on without it', async ({

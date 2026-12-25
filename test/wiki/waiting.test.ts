@@ -282,6 +282,10 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
       ['app to read', await principalOfKey(w, await w.app(cora.id, [beta], { perm: 'read' }))],
       ['service', await principalOfKey(w, bot.key)],
     ]
+    // A service is never a curator, whatever its membership says.
+    await w.db.query("UPDATE memberships SET role = 'curator' WHERE account_id = $1", [
+      people.at(-1)?.[1].accountId,
+    ])
     for (const [what, p] of people) {
       const scope = curates(p)
       for (const { id: b } of rows) {
@@ -374,7 +378,8 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
     const ac = new AbortController()
     const res = await fetch(`${w.base}/v1/proposals/events`, {
       headers: { cookie: `rscb_session=${doraWeb}` },
-      signal: ac.signal,
+      // An event that never comes is a failure, not a test that hangs.
+      signal: AbortSignal.any([ac.signal, AbortSignal.timeout(20_000)]),
     })
     assert.equal(res.status, 200)
     assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/)
@@ -431,7 +436,12 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
   it('C2: the live feed refuses who curates nothing, before it starts', async () => {
     const rita = await w.person('Rita')
     await w.member('beta', rita.id, 'reader')
-    const r = await w.callWeb(await w.web(rita.id), 'GET', '/v1/proposals/events')
-    assert.deepEqual([r.status, r.body.error?.code], [403, 'forbidden'])
+    const r = await fetch(`${w.base}/v1/proposals/events`, {
+      headers: { cookie: `rscb_session=${await w.web(rita.id)}` },
+      // A feed that starts has no end: what is read of it is bounded.
+      signal: AbortSignal.timeout(20_000),
+    })
+    assert.equal(r.status, 403)
+    assert.equal(((await r.json()) as { error?: { code?: string } }).error?.code, 'forbidden')
   })
 })

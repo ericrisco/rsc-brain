@@ -2792,7 +2792,7 @@ const english = {
     } as Record<string, string>,
     parts: (n: number) => (n === 1 ? '1 change waits' : `${n} changes wait`),
     filters: 'Filter what waits',
-    brain: 'Brain',
+    brain: 'Which brain',
     anyBrain: 'All your brains',
     reason: 'Why it waits',
     anyReason: 'Any reason',

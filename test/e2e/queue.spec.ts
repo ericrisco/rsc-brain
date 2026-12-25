@@ -177,4 +177,14 @@ test('one list for what waits in all my brains, from the first decision to the l
   expect(seen.length).toBeGreaterThan(4)
   expect(seen.join('\n')).not.toMatch(/not to be seen|q-read|q-secret|Secret|Only read/)
   await quim.close()
+  // The other two are the administrator's to decide: the tests after this one find nothing waiting.
+  const { items: left } = await (await admin.get('/v1/proposals')).json()
+  expect(left.map((p: { title: string }) => p.title)).toEqual(['S1 not to be seen', 'R1 not to be seen'])
+  for (const p of left) {
+    const seenNow = await (await admin.get(`/v1/proposals/${p.id}/review`)).json()
+    await post(admin, `/v1/proposals/${p.id}/return`, {
+      fingerprint: seenNow.fingerprint,
+      comment: 'Not now.',
+    })
+  }
 })

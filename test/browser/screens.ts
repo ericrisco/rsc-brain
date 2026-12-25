@@ -225,6 +225,16 @@ export const ROWS: Row[] = [
     },
   },
   {
+    name: 'to review in all',
+    path: '/review',
+    route: '/review',
+    key: 'queue',
+    ready: named('Intros: keep them under 10 seconds'),
+    empty: true,
+    filtered: { path: '/review?reason=ask_first' },
+    much: true,
+  },
+  {
     name: 'proposals',
     path: '/b/growth/proposals',
     route: '/b/:slug/proposals',

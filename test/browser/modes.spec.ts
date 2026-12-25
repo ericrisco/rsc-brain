@@ -375,7 +375,7 @@ for (const mode of HIGH) {
     await expect(page.locator('.portrait canvas').first()).toBeVisible()
     await expect.poll(() => standsOut(page, '.portrait canvas'), { timeout: 15_000 }).toBeGreaterThan(0.02)
     // And they are drawn on it, not on a sheet of the other colour.
-    expect(await standsOut(page, '.portrait canvas')).toBeLessThan(0.6)
+    expect(await standsOut(page, '.portrait canvas')).toBeLessThan(0.3)
   })
   test(`C7: the scene of the sign-in stands out from its ground, in ${mode}`, async ({
     page,
@@ -387,7 +387,7 @@ for (const mode of HIGH) {
     await page.goto('/sign-in')
     await expect(page.locator('.door-scene canvas').first()).toBeVisible({ timeout: 15_000 })
     await expect.poll(() => standsOut(page, '.door-stage'), { timeout: 15_000 }).toBeGreaterThan(0.05)
-    expect(await standsOut(page, '.door-stage')).toBeLessThan(0.8)
+    expect(await standsOut(page, '.door-stage')).toBeLessThan(0.3)
   })
 }
 
