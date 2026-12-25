@@ -160,8 +160,11 @@ describe('a body refused before it is read', { skip: skipPg }, () => {
       const r = await slowReader(w.base, { bytes, readsAfter: 100, more })
       assert.equal(r.got.match(/HTTP\/1\.1 /g)?.length, 1, r.got)
     }
-    await new Promise((r) => setTimeout(r, 200))
-    assert.deepEqual(await w.db.query("SELECT slug FROM brains WHERE slug LIKE 'after-%'"), [])
+    // The server has closed each of them; what it answers later is written later.
     assert.equal((await w.call(key, 'POST', '/v1/brains', { slug: 'after-all', purpose: 'x' })).status, 201)
+    assert.deepEqual(
+      (await w.db.query("SELECT slug FROM brains WHERE slug LIKE 'after-%'")).map((r) => r.slug),
+      ['after-all'],
+    )
   })
 })
