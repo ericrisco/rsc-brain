@@ -673,11 +673,11 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 Ask your agent to «care for the wiki», and it cares for the whole of it. The server fixes nothing on its own.
 
 Nobody has to ask for a little of it. When something is safe to fix and nobody has cleaned the wiki for 24 hours, the answer to
-an agent that saves something there says so, in `care` (`mem_save`, `mem_update`, `mem_session_summary`, `mem_session_end`,
-`brain_propose` and `brain_write`). The agent finishes what you asked, does a few things in a change of their own
-(`brain_health` with `"small": true`, three problems at most), and ends with your whole answer and the care in one line. An agent
-that only looks something up for you is never asked, so you never wait for it. They are always of the safe kinds:
-broken links, lone pages, pages behind the journal and sources that are gone. Merging pages, splitting them and settling
+an agent that saves something there says so, in `care` (`mem_save`, `mem_update`, `brain_propose` and `brain_write`). The agent
+finishes what you asked, does a few things in a change of their own (`brain_health` with `"small": true`, three problems at
+most), and ends with your whole answer and the care in one line. An agent that only looks something up for you is never asked,
+not even when it closes its session, so you never wait for it. They are always of the safe kinds: broken links, lone pages,
+pages behind the journal and sources that are gone. Merging pages, splitting them and settling
 contradictions is never offered: they show in **Health**, and an agent does them when you ask it to care for the wiki. It is
 looked at once in 24 hours for the keys that may mark what is fine and once for the others, so something new may be offered up
 to a day late; and an agent that reads the health is caring already, so it is not asked that day.

@@ -15,8 +15,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   is safe without asking. Every fix is one change in the log of the wiki, with undo.
 - **A little care every day, without making you wait.** When nobody cleaned a wiki for a day, the next agent that saves something
   there finishes your task and then fixes three things at most, all of them safe, in a change of their own that you can undo alone.
-  An agent that only looks something up for you is not asked. It merges or splits pages and settles contradictions only when you
-  ask for the cleaning.
+  An agent that only looks something up for you is not asked, not even when it closes its session. It merges or
+  splits pages and settles contradictions only when you ask for the cleaning.
 - **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
   agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
   quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and
@@ -41,7 +41,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
     kind, `todo` (what to do, in order), `waiting`, `marked`, `ended`, `longChars` and, in `maintenance`, `last` and `looked`.
     `limit`, `kind` and `offset` go through a list in parts.
   - `brain_health` with `"small": true` (`?small=1`) gives the few problems of that daily care. It is offered in `care`, in the
-    answers of the tools that save. `mem_context` and `GET …/context` do not send `cleanup` any more.
+    answers of `mem_save`, `mem_update`, `brain_propose` and `brain_write`. If the offer fails, what was saved is answered as
+    saved, and the log says `afterwards_failed`. `mem_context` and `GET …/context` do not send `cleanup` any more.
   - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
     `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
   - The health says when it was looked at, `checkedAt`. It goes back with a mark of a stale page and with

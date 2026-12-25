@@ -6,6 +6,7 @@
 import { bearer, resolveKey } from '../auth/principal.ts'
 import { AppError, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
+import { afterwards } from '../db/db.ts'
 import type { Ctx } from '../domain/context.ts'
 import { installation } from '../domain/installation.ts'
 import { careDue, caring } from '../domain/wiki/health.ts'
@@ -432,7 +433,11 @@ async function callTool(
       viaMcp: true,
     })
     const body = reply.body as Json
-    const care = await careOf({ db: r.db, who, clock: r.clock }, tool.name, args, body)
+    // What was asked for is done: if the offer fails, that is said in the log, and the answer goes without it.
+    let care: string | null = null
+    await afterwards(async () => {
+      care = await careOf({ db: r.db, who, clock: r.clock }, tool.name, args, body)
+    }, r.log)
     return toolResult(care ? { care, ...body } : body, idChars)
   } catch (err) {
     if (err instanceof AppError) {
@@ -446,15 +451,9 @@ async function callTool(
 }
 
 // The care of the wiki is offered in what an agent saves, in a line (health.ts): who only asks is not made to wait for it. An
-// agent that reads the health, or says something of it, cares for it already.
-const SAVES = new Set([
-  'mem_save',
-  'mem_update',
-  'mem_session_summary',
-  'mem_session_end',
-  'brain_propose',
-  'brain_write',
-])
+// agent that reads the health, or says something of it, cares for it already. Closing a session is not saving: every session
+// is closed, also that of who only asked.
+const SAVES = new Set(['mem_save', 'mem_update', 'brain_propose', 'brain_write'])
 const CARES = new Set(['brain_health', 'brain_health_ok', 'brain_health_done'])
 // A change that is itself the care offers none, nor one that waits whole.
 const saved = (args: Json, body: Json) =>
@@ -473,8 +472,8 @@ async function careOf(ctx: Ctx, name: string, args: Json, body: Json): Promise<s
     await caring(ctx, slug)
     return null
   } catch (err) {
-    // What was asked for is done: no brain to speak of is no reason to say it failed.
-    if (err instanceof AppError) return null
+    // No brain to speak of: there is nothing to offer, and nothing failed.
+    if (err instanceof AppError && err.status < 500) return null
     throw err
   }
 }

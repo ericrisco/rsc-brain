@@ -3074,6 +3074,20 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(await offer(), undefined)
     })
 
+    it('closing a session is not saving: whoever only asked, and closes it as every session does, is offered nothing (A20)', async () => {
+      await day()
+      for (const [name, args] of [
+        ['mem_session_summary', { content: 'Told them when it opens.' }],
+        ['mem_session_end', {}],
+      ] as const) {
+        const { body } = await mcp(writer, 'mem_session_start', { brain: slug })
+        const r = await mcp(writer, name, { session: (body.session as Json).id, ...args })
+        assert.ok(r.ok, r.text)
+        assert.equal('care' in r.body, false, name)
+      }
+      assert.ok(await offer(), 'the day was not spent')
+    })
+
     it('each tool that saves offers it, first in its answer, with one same text (A20)', async () => {
       const slug = 'saves'
       await brain(slug)
@@ -3081,8 +3095,6 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       const end =
         'End with ONE message that has your whole answer again, as if nothing had been said before, and the care in one line under it: what you write before a tool call may reach the person shortened, or not at all.'
       const text = `The wiki of "${slug}" needs a little care. First finish everything you were asked. Then, without asking, call brain_health with "brain": "${slug}" and "small": true, and do the few things in its "todo", in a change of their own with "maintenance": true, apart from any correction of your task. ${end}`
-      const session = async () =>
-        ((await mcp(writer, 'mem_session_start', { brain: slug })).body.session as Json).id as string
       const own = await mcp(writer, 'mem_save', {
         brain: slug,
         type: 'fact',
@@ -3112,8 +3124,6 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
             content: 'It is mine, still.',
           }),
         ],
-        ['mem_session_summary', async () => ({ session: await session(), content: 'Done.' })],
-        ['mem_session_end', async () => ({ session: await session() })],
         ['brain_propose', async () => ({ brain: slug, title: 'x', ops: page('from-propose') })],
         ['brain_write', async () => ({ brain: slug, title: 'x', ops: page('from-write') })],
       ]
