@@ -13,7 +13,7 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   important first, ten at a time. Two titles almost the same are shown one over the other, with what differs marked.
 - **An agent knows what to do about each problem.** The health it reads says how to fix each kind, with which tool, and what
   is safe without asking. Once a day, when a wiki has problems and nobody cleaned it, the agent that starts work there is
-  asked to. Every fix is one change in the log of the wiki, with undo.
+  asked to, also when it starts with a search. Every fix is one change in the log of the wiki, with undo.
 - **«Fine as it is».** A law that is long because it is long is no problem. Mark it, with why, and it stops counting and
   agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
   quarter more, or when one of two alike titles changes, and counts again if the page goes back. What was marked, and
@@ -21,6 +21,10 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
 - **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
   take off what a person marked. A change of an agent that would take off your mark (it merges two
   pages you said are different, or goes back to a longer page) waits in «To review», and the rest of it goes in.
+- **What you undo is not proposed again.** If you undo a repair of an agent, what it repaired waits for you in Health, with what
+  you said, until you change those pages or mark it as fine.
+- **A page is no longer behind because of an ordinary word.** The page `legal` is not called stale because somebody wrote «legal»:
+  only `[[legal]]`, `page:legal`, a link or code quotes name it. Nor because an agent named it in the summary of its session.
 - **A forgotten proposal no longer stops the care of a wiki.** What it is about is left out, and the rest is still offered.
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
 - The health of a wiki of 78 000 pages is ready in about a second.
@@ -36,10 +40,11 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   - Two new tools, 33 in all: `brain_health_ok` marks what is fine, for a key that may write to the wiki, and
     `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
   - The health says when it was looked at, `checkedAt`. It goes back with a mark of a stale page and with
-    `brain_health_done`: what the journal said after it is not marked unread (`409 health_changed`), and what came after is
+    `brain_health_done`: what changed after it is not marked unread (`409 health_changed`), and what came after is
     offered, not left for a person (`newer`).
   - `undoable`, in the log, is false for a key when the undo would take off what a person marked, and the undo answers
     `403 undo_needs_person`.
+  - A page says its `url`, which a page made out of it may cite. `mem_search` and `mem_session_start` may bring `care`.
   - `held` may give a new reason, `marked`: the part would take off what a person marked as fine.
 
 ## v0.19.0

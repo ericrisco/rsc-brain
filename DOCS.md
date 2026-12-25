@@ -671,17 +671,25 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 ### Letting an agent care for the wiki
 
 Ask your agent to «care for the wiki». It also does it by itself: when a wiki has problems and nobody has cleaned it
-for 24 hours, `mem_context` looks whether to offer a cleanup, once in 24 hours
+for 24 hours, whichever comes first of `mem_context`, `mem_search` and `mem_session_start` looks whether to offer a cleanup
+(the last two in one line, `care`, to do after what you asked), once in 24 hours
 for the keys that may mark what is fine and once for the others, so something new may be offered up to a day late. The server fixes nothing on its own.
 
 - `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
   with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
   `offset` go on in one. Items with `waits: true` (a page a
-  person protected or corrected, or a change that waits) are for a person.
+  person protected or corrected, a repair a person undid, or a change that waits) are for a person.
+- What a person undoes is not asked for again: the problems that come back with the undo wait for a person, with who undid it,
+  when and their comment (`undone`), until a person changes one of their pages or marks them. The undo of a key does not count.
+- A page is behind when the journal says something new about it: an entry with its address as topic, or that names it. An
+  address of one word counts only when written as a page (`[[team]]`, `page:team`, a link, or in code quotes), and the summary
+  of a session never does.
+- A page made out of another cites it by its `url`, which `brain_page` gives, when it has no sources to share.
 - Each batch goes with `brain_propose` and `"maintenance": true`: it is one change in the log, with undo. What the answer lists
   in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
 - The report says when it was made, in `checkedAt`. It goes back with a mark and with `brain_health_done`: they cover what was
-  there then. A stale page the journal has said more about since is not marked (`409 health_changed`, with what is new).
+  there then. If what the mark is about changed since (how long the page is, a title, what a contradiction says, the link or
+  the source, or what the journal says), nothing is marked (`409 health_changed`, with what there is now).
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
   or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what
@@ -689,7 +697,7 @@ for the keys that may mark what is fine and once for the others, so something ne
   never replaces a person's; it is kept beside it. A key gets `403 waits_for_person` for a
   page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
   does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
-  protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. The last marks
+  protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. Two pages a person said are different are not merged by a key even if a title changed since. The last marks
   that went show in **Health**, with who and why; the last 500 of people and 100 of
   agents are kept. A faithful copy brings its marks with who made them, person or agent, as it brings its other authors:
   import only copies you trust.
