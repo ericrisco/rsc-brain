@@ -13,6 +13,7 @@ export function useFresh(r: Resource<unknown>): void {
     wants.current = wantsFresh(r)
   }, [r.key])
   useEffect(() => {
-    if (wants.current) void r.reload()
+    // Not once more when another part of the screen, which shows it too, has just asked.
+    if (wants.current && !r.loading.value) void r.reload()
   }, [r.key])
 }
