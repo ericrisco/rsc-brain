@@ -143,7 +143,7 @@ const TARGETS: Target[] = [
     table: 'wiki_cleanup',
     scope: 'brain_id = $1',
     key: ['brain_id'],
-    text: { note: 650 },
+    text: { note: 1000 },
     arrays: [],
     json: [],
   },

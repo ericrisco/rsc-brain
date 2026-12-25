@@ -202,6 +202,19 @@ function namedIn(content: string): string[] {
 }
 
 const COMMENT_SHOWN = 500
+// While what a person undid waits for them (`u`): no person has written in one of its pages since. In a brain that was
+// imported, every revision it came with has the key of who imported it: only those written here say who did.
+// Of a page behind the journal: while nobody has.
+export const UNDONE_WAITS = `(NOT EXISTS (
+    SELECT 1 FROM page_revisions r JOIN credentials c ON c.id = r.credential_id JOIN brains b ON b.id = u.brain_id
+     WHERE r.page_id IN (u.page_id, u.other_page) AND r.created_at > greatest(u.undone_at, b.imported_at)
+       AND c.kind = 'web' AND r.kind <> 'undo')
+  AND (u.kind <> 'stale' OR EXISTS (SELECT 1 FROM pages x WHERE x.id = u.page_id AND x.updated_at <= u.undone_at)))`
+// How old the text of a page `p` is: when it last changed, or, put back by a person's undo, when it was written.
+const UNDONE_TEXT = `LEFT JOIN (SELECT page_id, since, undone_at FROM wiki_health_undone WHERE brain_id = $1 AND kind = 'stale') back
+  ON back.page_id = p.id AND p.updated_at <= back.undone_at`
+const TEXT_AT = 'coalesce(back.since, p.updated_at)'
+
 // The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
 // too); and the problems a person's undo brought back (undone.ts), until a person changes a page of theirs. To undo
 // something else is not to change it.
@@ -214,11 +227,9 @@ const aside = (corrected: string[]) => `held AS MATERIALIZED (
   corrected AS MATERIALIZED (SELECT unnest(${sqlLiteral(corrected)}) AS page_id),
   undone AS MATERIALIZED (
     SELECT u.kind, u.page_id, coalesce(u.other_page, u.to_address, u.entry_id) AS other, a.name AS by, u.undone_at AS at,
-           left(u.comment, ${COMMENT_SHOWN}) AS comment
+           left(u.comment, ${COMMENT_SHOWN}) AS comment, u.since
       FROM wiki_health_undone u JOIN accounts a ON a.id = u.undone_by
-     WHERE u.brain_id = $1 AND NOT EXISTS (
-             SELECT 1 FROM page_revisions r JOIN credentials c ON c.id = r.credential_id
-              WHERE r.page_id IN (u.page_id, u.other_page) AND r.created_at > u.undone_at AND c.kind = 'web' AND r.kind <> 'undo'))`
+     WHERE u.brain_id = $1 AND ${UNDONE_WAITS})`
 const isCorrected = (p: string) => `${p}.id IN (SELECT page_id FROM corrected)`
 const held = (p: string) => `${p}.id IN (SELECT page_id FROM held)`
 const locked = (p: string) => `(${p}.protected OR ${held(p)} OR ${isCorrected(p)})`
@@ -260,7 +271,7 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
                                                               WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
                   FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
         WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.id > $3
-          AND e.updated_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
+          AND e.updated_at > (SELECT min(${TEXT_AT}) FROM pages p ${UNDONE_TEXT} WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2)
         ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
       [brainId, cutoff, after],
     )
@@ -273,8 +284,8 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
       }
     const pages = named.size
       ? await db.query(
-          `SELECT p.id, p.address, (extract(epoch FROM p.updated_at) * 1000000)::bigint AS us FROM pages p
-            WHERE p.brain_id = $1 AND ${LIVE} AND p.updated_at < $2 AND p.address = ANY($3)`,
+          `SELECT p.id, p.address, (extract(epoch FROM ${TEXT_AT}) * 1000000)::bigint AS us FROM pages p ${UNDONE_TEXT}
+            WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2 AND p.address = ANY($3)`,
           [brainId, cutoff, [...named.keys()]],
         )
       : []
@@ -355,8 +366,8 @@ const found: Record<Exclude<HealthKind, 'similarTitles'>, (o: Facts) => Found> =
   // something more; a person's, until a person does.
   stale: ({ said }) => ({
     with: 'since AS (SELECT * FROM unnest($2::text[], $3::int[], $4::timestamptz[], $5::timestamptz[]) s(id, n, last, person))',
-    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${locked('p')} AS waits, p.updated_at, s.last AS said_at, ${MARK}
-            FROM since s JOIN pages p ON p.id = s.id
+    sql: `SELECT p.id, p.address, p.title, NULL AS other, NULL AS other_title, s.n, ${waits('p')}, coalesce(u.since, p.updated_at) AS updated_at, s.last AS said_at, ${MARK}
+            FROM since s JOIN pages p ON p.id = s.id ${undone('stale', 'p.id')}
             ${marks(
               'stale',
               'm.page_id = p.id AND (m.covers >= s.last OR (m.key_name IS NULL AND (s.person IS NULL OR m.covers >= s.person)))',
@@ -1057,7 +1068,8 @@ export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
 }
 
 export const DONE_NOTE_MAX = 500
-const NOTES_MAX = 1000
+// With room for what a purge puts in place of what it takes out.
+const NOTES_MAX = 750
 
 // «I looked, and the rest is for a person»: it counts as cleaned until there is something new, or for a while. What came
 // after the report they looked at (`checkedAt`) is new.

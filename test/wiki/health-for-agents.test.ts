@@ -2743,6 +2743,133 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     assert.match(line?.how ?? '', /mark it with brain_health_ok/)
   })
 
+  it('an undo says nothing of the problems it has no part in, though the list of titles alike shows others after it', async () => {
+    const slug = 'window'
+    writer = ana.key = await w.token(ana.id)
+    eric.key = await w.token(eric.id)
+    web = await w.web(eric.id)
+    await brain(slug)
+    // 21 titles alike are 210 pairs, and the list has 200.
+    for (let i = 10; i < 31; i += 1) await make(slug, `law/${i}`, `Law ${i}/2013 of the rivers`, hung())
+    assert.equal((await health(slug)).counts.similarTitles, 200)
+    const r = await mcp(writer, 'brain_write', {
+      brain: slug,
+      title: 'One more',
+      ops: [
+        {
+          op: 'create',
+          address: 'a-law',
+          type: 'topic',
+          title: 'Law 9/2013 of the rivers',
+          body: 'See [[law/24]].',
+          sources: [{ url: 'http://localhost/x' }],
+          reason: 'x',
+        },
+      ],
+    })
+    assert.equal(r.body.applied, true, r.text)
+    w.advance(1000)
+    const u = await w.callWeb(web, 'POST', `/v1/wiki/changes/${r.body.undo}/undo`, { comment: 'No.' })
+    assert.equal(u.status, 200, u.text)
+    const h = await health(slug)
+    assert.deepEqual([h.counts.similarTitles, h.waiting], [200, {}])
+    // What it does have a part in, though the page is another: the link that leads nowhere now.
+    const sources = [{ url: 'http://localhost/x' }]
+    const made = await mcp(writer, 'brain_write', {
+      brain: slug,
+      title: 'A page',
+      ops: [
+        { op: 'create', address: 'rain', type: 'topic', title: 'Rain', body: 'Wet.', sources, reason: 'x' },
+      ],
+    })
+    assert.equal(made.body.applied, true, made.text)
+    await make(slug, 'names', 'Names', hung({ body: 'See [[rain]].' }))
+    const back = await w.callWeb(web, 'POST', `/v1/wiki/changes/${made.body.undo}/undo`, { comment: 'No.' })
+    assert.equal(back.status, 200, back.text)
+    assert.deepEqual((await health(slug)).waiting, { broken: 1 })
+  })
+
+  it('a repair of a page behind the journal that a person undoes waits for a person too, until they do something with it', async () => {
+    const slug = 'behind'
+    await brain(slug)
+    const settings = await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/settings`, { staleDays: 10 })
+    assert.equal(settings.status, 200, settings.text)
+    await make(slug, 'old', 'Old', hung())
+    await make(slug, 'fine', 'Fine', hung())
+    const written = w.clock().toISOString()
+    w.advance(DAY)
+    await save(slug, 'News', 'More of [[old]].')
+    w.advance(10 * DAY)
+    web = await w.web(eric.id)
+    writer = ana.key = await w.token(ana.id)
+    eric.key = await w.token(eric.id)
+    const edit = async (address: string, baseRevision: number) => {
+      const r = await mcp(ana.key, 'brain_propose', {
+        brain: slug,
+        title: 'Up to date',
+        maintenance: true,
+        ops: [{ op: 'edit', address, baseRevision, body: 'All of it.', reason: 'x' }],
+      })
+      assert.equal((r.body.proposal as Json).status, 'applied', r.text)
+      return String(r.body.undo)
+    }
+    const undo = async (id: string) => {
+      const r = await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'Leave it.' })
+      assert.equal(r.status, 200, r.text)
+    }
+    assert.equal((await health(slug)).todo?.[0]?.kind, 'stale')
+    const id = await edit('old', 1)
+    assert.equal((await health(slug)).counts.stale, 0)
+    w.advance(1000)
+    await undo(id)
+    const at = w.clock().toISOString()
+    let h = await health(slug)
+    assert.deepEqual([h.counts.stale, h.waiting, h.todo], [1, { stale: 1 }, []])
+    const [x] = h.stale as unknown as Json[]
+    assert.deepEqual(
+      [x?.address, x?.updatedAt, x?.newEntries, x?.waits, x?.undone],
+      ['old', written, 1, true, { by: 'Eric', at, comment: 'Leave it.' }],
+    )
+    const item = { kind: 'stale', items: [{ address: 'old' }] }
+    const no = await ok(writer, slug, { ...item, ok: true, reason: 'x' })
+    assert.equal(no.status, 403, no.text)
+    // An undo of a page that was not behind says nothing of it.
+    await undo(await edit('fine', 1))
+    w.advance(1000)
+    await save(slug, 'Later', 'More of [[fine]].')
+    assert.deepEqual([(await health(slug)).counts.stale, (await health(slug)).waiting], [1, { stale: 1 }])
+    // Repaired and undone once more, it is still the text of then.
+    w.advance(1000)
+    await undo(await edit('old', 3))
+    h = await health(slug)
+    assert.deepEqual([h.stale[0]?.updatedAt, h.waiting], [written, { stale: 1 }])
+    // A person says it is fine, or writes in it: it is no problem any more.
+    const mine = await ok(null, slug, { ...item, ok: true, reason: 'x' })
+    assert.equal(mine.status, 200, mine.text)
+    assert.equal((await health(slug)).counts.stale, 0)
+    w.advance(1000)
+    await undo(await edit('old', 5))
+    assert.equal((await health(slug)).counts.stale, 0, 'their mark holds')
+    assert.equal((await ok(null, slug, { ...item, ok: false })).body.changed, 1)
+    assert.equal((await health(slug)).counts.stale, 1)
+    w.advance(1000)
+    await change(slug, { op: 'edit', address: 'old', baseRevision: 7, body: 'As I say.' })
+    assert.equal((await health(slug)).counts.stale, 0)
+    // Left by a person's undo and written by a key after: what the journal says of that is another matter.
+    await undo(await edit('fine', 3))
+    w.advance(1000)
+    assert.deepEqual((await health(slug)).waiting, { stale: 1 })
+    await edit('fine', 5)
+    w.advance(1000)
+    await save(slug, 'Yet more', 'Yet more of [[fine]].')
+    w.advance(11 * DAY)
+    writer = ana.key = await w.token(ana.id)
+    eric.key = await w.token(eric.id)
+    web = await w.web(eric.id)
+    h = await health(slug)
+    assert.deepEqual([h.stale.map((x) => x.address), h.waiting], [['fine'], {}])
+  })
+
   describe('the care nobody asked for: small, safe and after the answer (A19)', () => {
     const slug = 'small'
     const SAFE = ['broken', 'orphans', 'stale', 'unavailableSources']

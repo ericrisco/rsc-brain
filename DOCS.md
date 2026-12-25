@@ -685,7 +685,9 @@ to a day late.
   `offset` go on in one. Items with `waits: true` (a page a
   person protected or corrected, a repair a person undid, or a change that waits) are for a person.
 - What a person undoes is not asked for again: the problems that come back with the undo wait for a person, with who undid it,
-  when and their comment (`undone`), until a person changes one of their pages or marks them. The undo of a key does not count.
+  when and their comment (`undone`), until a person changes one of their pages or marks them. The undo of a key does not count. Only what the undo has a part in
+  waits: problems of its pages, or of one linked with them. A page behind the journal waits too, with the date of the text that
+  went back. A faithful copy keeps it.
 - A page is behind when the journal says something new about it: an entry with its address as topic, or that names it. An
   address of one word counts only when written as a page (`[[team]]`, `page:team`, a link, or in code quotes), and the summary
   of a session never does.

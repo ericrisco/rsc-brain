@@ -101,7 +101,10 @@ CREATE TABLE wiki_health_undone (
   entry_id   text REFERENCES entries(id) ON DELETE CASCADE,
   comment    text NOT NULL DEFAULT '' CHECK (length(comment) <= 5200),
   undone_by  text NOT NULL REFERENCES accounts(id),
-  undone_at  timestamptz NOT NULL
+  undone_at  timestamptz NOT NULL,
+  -- Of a page behind the journal: when the text the undo put back was written.
+  since      timestamptz,
+  CHECK ((since IS NOT NULL) = (kind = 'stale'))
 );
 CREATE INDEX wiki_health_undone_brain ON wiki_health_undone (brain_id, kind);
 CREATE INDEX wiki_health_undone_page ON wiki_health_undone (page_id);

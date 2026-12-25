@@ -13,6 +13,7 @@
 
 import type { Zip } from '../../core/zip.ts'
 import type { Db } from '../../db/db.ts'
+import { UNDONE_WAITS } from '../../domain/wiki/health.ts'
 import type { ExportOptions } from './readable.ts'
 import { rowsOf } from './rows.ts'
 
@@ -114,8 +115,8 @@ export const KINDS: readonly Kind[] = [
   },
   {
     name: 'wiki_health_undone',
-    sql: `SELECT kind, page_id, other_page, to_address, entry_id, comment, undone_by, undone_at
-            FROM wiki_health_undone WHERE brain_id = $1 AND ${kept('entry_id')} ORDER BY undone_at, id`,
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, comment, undone_by, undone_at, since
+            FROM wiki_health_undone u WHERE brain_id = $1 AND ${kept('entry_id')} AND ${UNDONE_WAITS} ORDER BY undone_at, id`,
     people: ['undone_by'],
   },
   {

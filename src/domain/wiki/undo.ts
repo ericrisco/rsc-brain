@@ -40,7 +40,7 @@ import { marksInUndo, type Undoing } from './marks-in-undo.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
 import { dependencies } from './review.ts'
 import { inTurn } from './turn.ts'
-import { broughtBack, problemsNow } from './undone.ts'
+import { beforeUndo, broughtBack } from './undone.ts'
 
 export type UndoInput = { parts?: number[]; comment?: string; overwrite?: string[]; requestKey?: string }
 export type Undone =
@@ -495,7 +495,13 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     // The proposal it comes from, through however many undos: the log, the activity and the revisions name it, so
     // purging the proposal reaches them all.
     const root = await rootProposal(db, id)
-    const was = byKey ? null : await problemsNow(c, brain.id)
+    const was = byKey
+      ? null
+      : await beforeUndo(
+          c,
+          brain.id,
+          restore.map((r) => r.op.pageId),
+        )
     const applied = await applyOps(c, db, brain.id, items, {
       kind: 'undo',
       ...(root === null ? {} : { proposalId: root }),

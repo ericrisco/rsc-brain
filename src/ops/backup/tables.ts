@@ -117,7 +117,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   ),
   t(
     'wiki_health_undone',
-    'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at',
+    'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at since',
   ),
   t('wiki_health_shown', 'brain_id shown_at keys small', 'brain_id shown_at'),
   t(

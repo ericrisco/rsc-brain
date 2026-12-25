@@ -188,7 +188,7 @@ export const FILES: Record<string, Spec> = {
   },
   wiki_health_undone: {
     table: 'wiki_health_undone',
-    columns: 'kind page_id other_page to_address entry_id comment undone_by undone_at'.split(' '),
+    columns: 'kind page_id other_page to_address entry_id comment undone_by undone_at since'.split(' '),
     people: people('undone_by'),
     refs: { page_id: 'page', other_page: 'page', entry_id: 'entry' },
   },
@@ -246,7 +246,7 @@ const SAID_BY_NOW: Record<string, string[]> = {
   wiki_debates: ['acknowledged_at'],
   wiki_health_ok: ['marked_at', 'covers'],
   wiki_health_ended: ['marked_at', 'ended_at'],
-  wiki_health_undone: ['undone_at'],
+  wiki_health_undone: ['undone_at', 'since'],
 }
 // Tables that need a key of this installation: the importer's.
 const KEYED = new Set(['sessions', 'page_revisions', 'proposals'])
@@ -679,7 +679,7 @@ export async function writeFaithful(
       const cols = [...new Set(batch.flatMap((r) => Object.keys(r)))]
       const value = (c: string) =>
         SAID_BY_NOW[spec.table]?.includes(c)
-          ? `least(${c}, '${o.now.toISOString()}'::timestamptz)`
+          ? `CASE WHEN ${c} IS NOT NULL THEN least(${c}, '${o.now.toISOString()}'::timestamptz) END`
           : (PAIR_SORTED[`${spec.table}.${c}`] ?? c)
       await fits(spec.table, () =>
         db.query(

@@ -238,12 +238,81 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
     assert.match(String(await digest('tax/a')), /^[0-9a-f]{32}$/)
   })
 
+  it('what a person undid goes on waiting in the copy, though the import signs every revision as its own; what one wrote in since, not', async () => {
+    for (const slug of ['from', 'to']) await w.call(key, 'POST', '/v1/brains', { slug, purpose: 'A copy.' })
+    const settings = await w.callWeb(web, 'PUT', '/v1/brains/from/wiki/settings', { staleDays: 10 })
+    assert.equal(settings.status, 200, settings.text)
+    const change = async (op: object) => {
+      const r = await w.callWeb(web, 'POST', '/v1/brains/from/wiki/changes', op)
+      assert.equal(r.status, 201, r.text)
+    }
+    const part = [{ kind: 'part-of', to: 'hub' }]
+    const about = (address: string, body: string, links = part) =>
+      change({ op: 'create', address, type: 'topic', title: `On ${address}`, summary: '', body, links })
+    await about('hub', 'x', [])
+    for (const x of ['kept', 'written']) await about(x, 'See [[nowhere]].')
+    await about('old', 'As it was.')
+    w.advance(86_400_000)
+    const news = { type: 'fact', title: 'News', content: 'More of [[old]].' }
+    assert.equal((await w.call(key, 'POST', '/v1/brains/from/entries', news)).status, 201)
+    w.advance(10 * 86_400_000)
+    const propose = async (address: string, baseRevision: number, more: object) => {
+      const ops = [{ op: 'edit', address, baseRevision, reason: 'x', ...more }]
+      const r = await w.call(key, 'POST', '/v1/brains/from/proposals', { title: 'Tidy', ops })
+      assert.equal(r.body.status, 'applied', r.text)
+      return String(r.body.undo)
+    }
+    for (const address of ['kept', 'written', 'old']) {
+      const id = await propose(address, 1, { body: 'See nothing.' })
+      w.advance(1000)
+      const u = await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment: 'No.' })
+      assert.equal(u.status, 200, u.text)
+    }
+    w.advance(1000)
+    // An agent writes something else there: that is not a person who changed it.
+    await propose('kept', 3, { summary: 'Of nothing.' })
+    await change({ op: 'edit', address: 'written', baseRevision: 3, summary: 'Mine.' })
+    const d = await download(w, { session: web }, '/v1/brains/from/export?format=faithful')
+    w.advance(1000)
+    const who = await principalOfSession(w, web)
+    await importTree({ db: w.db, clock: w.clock, who }, 'to', treeFromZip(d.bytes), { from: 'x.zip' })
+    type Item = { from?: string; address?: string; updatedAt?: string; waits?: true; undone?: { by: string } }
+    for (const slug of ['from', 'to']) {
+      const h = (await w.call(key, 'GET', `/v1/brains/${slug}/wiki/health`)).body as {
+        broken: Item[]
+        stale: Item[]
+      }
+      assert.deepEqual(
+        h.broken.map((x) => [x.from, x.undone?.by]).sort(),
+        [
+          ['kept', 'Eric'],
+          ['written', undefined],
+        ],
+        slug,
+      )
+      assert.deepEqual(
+        h.stale.map((x) => [x.address, x.undone?.by]),
+        [['old', 'Eric']],
+        slug,
+      )
+    }
+    // Written by a person in the copy, it is an agent's again.
+    w.advance(1000)
+    const mine = { op: 'edit', address: 'kept', baseRevision: 4, summary: 'So.' }
+    assert.equal((await w.callWeb(web, 'POST', '/v1/brains/to/wiki/changes', mine)).status, 201)
+    const h = (await w.call(key, 'GET', '/v1/brains/to/wiki/health')).body as { broken: Item[] }
+    assert.equal(h.broken.find((x) => x.from === 'kept')?.waits, undefined)
+  })
+
   it('a copy that says something was marked, or read, in the future is taken as of the moment it is imported', async () => {
     await w.call(key, 'POST', '/v1/brains', { slug: 'ahead', purpose: 'From tomorrow.' })
     const far = new Date(w.clock().getTime() + 400 * 86_400_000)
     await w.db.query('UPDATE wiki_health_ok SET covers = $1, marked_at = $1', [far])
     await w.db.query('UPDATE wiki_debates SET acknowledged_at = $1', [far])
-    await w.db.query('UPDATE wiki_health_undone SET undone_at = $1', [far])
+    await w.db.query(
+      "UPDATE wiki_health_undone SET undone_at = $1, since = CASE WHEN kind = 'stale' THEN $1::timestamptz END",
+      [far],
+    )
     await w.db.query('UPDATE wiki_health_ended SET ended_at = $1, marked_at = $1', [far])
     const d = await download(w, { session: web }, '/v1/brains/out/export?format=faithful')
     const who = await principalOfSession(w, web)
@@ -253,7 +322,7 @@ describe('the marks of the health in copies, exports and purges', { skip: skipPg
          SELECT covers AS at FROM wiki_health_ok WHERE brain_id = b.id
          UNION ALL SELECT marked_at FROM wiki_health_ok WHERE brain_id = b.id
          UNION ALL SELECT acknowledged_at FROM wiki_debates WHERE brain_id = b.id
-         UNION ALL SELECT undone_at FROM wiki_health_undone WHERE brain_id = b.id
+         UNION ALL SELECT greatest(undone_at, since) FROM wiki_health_undone WHERE brain_id = b.id
          UNION ALL SELECT greatest(marked_at, ended_at) FROM wiki_health_ended WHERE brain_id = b.id) x
         WHERE b.slug = 'ahead'`,
     )
