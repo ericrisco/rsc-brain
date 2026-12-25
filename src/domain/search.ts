@@ -986,7 +986,7 @@ const headline = (text: string, tsq: string, phrases?: string) => {
 const READ_AS_WRITTEN = { most: 3, words: 8 }
 const asTheText = (phrases: string[]): string[] | undefined => {
   const of = phrases
-    .filter((x) => /[^\0-\x7f]|ll/i.test(x) && x.split(/\s+/).length <= READ_AS_WRITTEN.words)
+    .filter((x) => /[^\0-\x7f]|ll/i.test(x) && wordsOf(x).length <= READ_AS_WRITTEN.words)
     .slice(0, READ_AS_WRITTEN.most)
     .flatMap((x) => {
       const read = x.replace(/([lL])·(?=[lL])/g, '$1\u0138')

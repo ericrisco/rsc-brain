@@ -747,11 +747,63 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
     ])
       for (const x of (await find('frases', q)).items)
         assert.ok(x.snippet.includes('«contractació» «pública»'), `${q}: ${x.snippet}`)
+    // Also when it is written with an accent, so that it is read as it was written.
+    await page(
+      'frases',
+      'contratos',
+      'Ley',
+      'Él está, y no sé qué más. Ella dice all. La contratación pública de los municipios. Una votación ordinaria y otras votaciones.',
+    )
+    for (const q of [
+      '"él está" "contratación pública"',
+      '"contratación pública" "qué más"',
+      '"ella" "all"',
+      '"él"',
+    ])
+      assert.ok((await find('frases', q)).items.length > 0, q)
+    // Up to three phrases, of up to eight words however they are parted, in any of their forms.
+    await page(
+      'frases',
+      'lletra',
+      'Grafia',
+      'La lletra ĸ de Groenlàndia, i una novel·la nova. COL·LABORACIÓ PÚBLICA.',
+    )
+    await page(
+      'frases',
+      'junts',
+      'Acta',
+      'La contractació pública de tots els ens. Votació ordinària. Sessió pública. Decisió única.',
+    )
+    for (const [q, shown, not] of [
+      ['"contractació pública" "votació ordinària"', '«Votació» «ordinària»', ''],
+      ['"la contractació pública de tots els ens"', '«contractació» «pública»', ''],
+      ['lletra', '«lletra» ĸ de Groenlàndia', ''],
+      ['"novella nova"', '«novel·la» «nova»', ''],
+      ['"COLLABORACIÓ PÚBLICA"', '«COL·LABORACIÓ» «PÚBLICA»', ''],
+      ['votaciones "votación ordinaria"', '«votación» «ordinaria»', ''],
+      // The fourth is found, and read only as it is asked in every search.
+      [
+        '"contractació pública" "votació ordinària" "sessió pública" "decisió única"',
+        '«Votació»',
+        '«Decisió»',
+      ],
+    ] as const) {
+      const got = (await find('frases', q)).items.map((x) => x.snippet)
+      assert.ok(
+        got.some((x) => x.includes(shown)),
+        `${q}: ${got.join(' | ')}`,
+      )
+      if (not)
+        assert.ok(
+          got.every((x) => !x.includes(not)),
+          `${q}: ${got.join(' | ')}`,
+        )
+    }
     // «ll» that is a letter, next to one that is «l·l».
     await page('frases', 'llei', 'Llei', 'La llei de col·laboració pública.')
     const [llei] = (await find('frases', '"llei de collaboració"')).items
-    assert.ok(llei?.snippet.includes('«col·laboració»'), llei?.snippet)
-    // The word asked for next to the phrase is shown too, however far it is.
+    assert.ok(llei?.snippet.includes('«llei» «de» «col·laboració»'), llei?.snippet)
+    // The word asked for next to a phrase that is read in one way only is shown too, however far it is.
     await page(
       'frases',
       'lluny',
