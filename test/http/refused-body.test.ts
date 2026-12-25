@@ -88,6 +88,54 @@ describe('a body refused before it is read', { skip: skipPg }, () => {
     Object.assign(LINGER, was)
   })
 
+  it('who sends without end is let go of after some megabytes, and only so many are waited for at once', async () => {
+    // It never reads, never ends, and counts what the server took from it.
+    const flood = () =>
+      new Promise<number>((resolve) => {
+        const u = new URL(w.base)
+        const s = connect({ port: Number(u.port), host: u.hostname, allowHalfOpen: true })
+        const chunk = Buffer.alloc(65_536, 0x20)
+        let sent = 0
+        const more = (e?: Error | null) => {
+          if (e || s.destroyed) return
+          sent += chunk.length
+          s.write(chunk, more)
+        }
+        s.on('error', () => {})
+        s.on('close', () => resolve(sent))
+        s.on('data', () => {})
+        s.on('connect', () => {
+          s.write(`POST /v1/brains HTTP/1.1\r\nHost: ${u.host}\r\nContent-Length: ${10_000 * MB}\r\n\r\n`)
+          more()
+        })
+      })
+    Object.assign(LINGER, { idleMs: 60_000, totalMs: 60_000, bytes: 6 * MB, most: 3 })
+    const sent = await flood()
+    // What the machine keeps between the two is counted as sent too.
+    assert.ok(sent >= 6 * MB && sent < 16 * MB, `${(sent / MB).toFixed(1)} MB`)
+
+    // Three that stay quiet have the places; the next is answered and closed at once, and gets one when they go.
+    const quiet = Array.from({ length: 3 }, () => {
+      const u = new URL(w.base)
+      const s = connect({ port: Number(u.port), host: u.hostname, allowHalfOpen: true })
+      s.on('error', () => {})
+      s.write(`POST /v1/brains HTTP/1.1\r\nHost: ${u.host}\r\nContent-Length: ${MB}\r\n\r\nx`)
+      return { s, answered: new Promise((r) => s.once('data', r)) }
+    })
+    await Promise.all(quiet.map((q) => q.answered))
+    const from = Date.now()
+    const next = await flood()
+    assert.ok(Date.now() - from < 5000)
+    assert.ok(next < 6 * MB, `no room: ${(next / MB).toFixed(1)} MB`)
+    for (const q of quiet) q.s.destroy()
+    // The server hears that they went a moment later.
+    let again = { got: '' }
+    for (let i = 0; i < 20 && !again.got; i += 1)
+      again = await slowReader(w.base, { bytes: 5 * MB, readsAfter: 300 })
+    assert.match(again.got, /^HTTP\/1\.1 401 /)
+    Object.assign(LINGER, was)
+  })
+
   it('what comes after the refused body on the same connection is not answered', async () => {
     const more = 'GET /v1/health HTTP/1.1\r\nHost: x\r\n\r\n'
     const r = await slowReader(w.base, { bytes: 200_000, readsAfter: 100, more })

@@ -182,32 +182,40 @@ ROUTES.push(
 
 // A connection that ends with an answer given before the body was read. To close it with bytes of the client unread, or
 // still coming, resets it, and the reset takes away the answer from a client that had not read it yet. So the server says
-// that it is done, throws away what comes, and closes when the body ends, when the client goes, when nothing came for
-// `idleMs`, or after `totalMs` whatever comes. Tests make them shorter.
-export const LINGER = { idleMs: 5_000, totalMs: 30_000 }
-const ending = new WeakSet<Socket>()
+// that it is done, throws away what comes, and closes when the client goes, when nothing came for `idleMs`, after
+// `totalMs`, or after `bytes`: whoever sends more than that is not waiting for an answer. Nobody signed in for this, so
+// only `most` connections at a time have it, and any other is closed as soon as it is answered. Tests make them smaller.
+export const LINGER = { idleMs: 5_000, totalMs: 30_000, bytes: 8 * 1_048_576, most: 50 }
+const ending = new Set<Socket>()
 function endAfterAnswer(req: IncomingMessage): void {
   const s = req.socket
+  if (ending.has(s) || ending.size >= LINGER.most) return
   ending.add(s)
+  const close = () => s.destroy()
+  const total = setTimeout(close, LINGER.totalMs).unref()
+  let idle: NodeJS.Timeout | undefined
+  s.once('close', () => {
+    ending.delete(s)
+    clearTimeout(total)
+    clearTimeout(idle)
+  })
   // What Node calls once the last answer of a connection is written: its own closes at once.
   s.destroySoon = () => {
-    const close = () => s.destroy()
-    const total = setTimeout(close, LINGER.totalMs).unref()
-    // Node throws away the rest of the body itself, without telling: the count of the bytes says whether more came.
-    let had = s.bytesRead
-    const idle = setInterval(() => {
-      if (s.bytesRead === had) close()
-      had = s.bytesRead
-    }, LINGER.idleMs).unref()
-    s.once('close', () => {
-      clearTimeout(total)
-      clearInterval(idle)
+    let left = LINGER.bytes
+    const wait = () => {
+      clearTimeout(idle)
+      idle = setTimeout(close, LINGER.idleMs).unref()
+    }
+    // From here on what comes is counted and forgotten: it goes no further, to be read as a body or as another request.
+    s.removeAllListeners('data')
+    s.on('data', (chunk) => {
+      left -= chunk.length
+      if (left < 0) close()
+      else wait()
     })
-    s.end(() => {
-      if (req.readableEnded) close()
-      else req.once('end', close)
-    })
-    req.resume()
+    wait()
+    s.end()
+    s.resume()
   }
 }
 
