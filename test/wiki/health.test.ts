@@ -566,7 +566,7 @@ describe('wiki by hand, health and purge', { skip: skipPg }, () => {
       stale: { address: string }[]
     }
     assert.ok(!h.stale.some((x) => x.address === 'sales'))
-    await save({ type: 'note', title: 'n2', content: 'About sales, today.' })
+    await save({ type: 'note', title: 'n2', content: 'About page:sales, today.' })
     const h2 = (await w.call(ana.key, 'GET', '/v1/brains/yt/wiki/health')).body as {
       stale: { address: string }[]
     }
@@ -662,11 +662,11 @@ describe('wiki by hand, health and purge', { skip: skipPg }, () => {
     await create('pg1/page', { body: 'Mr garciaq was here' })
     const r = await purgeRev('pg1/page', [1], ['garciaq'])
     assert.deepEqual([r.status, r.body.error?.code], [409, 'text_in_address'])
-    await create('pg2/page', { title: 'zqw '.repeat(50).trim(), body: 'b' })
+    await create('pg2/page', { title: 'zqwtoken '.repeat(20).trim(), body: 'b' })
     await edit('pg2/page', 1, { title: 'Clean' })
-    const ok = await purgeRev('pg2/page', [2], ['zqw'])
+    const ok = await purgeRev('pg2/page', [2], ['zqwtoken'])
     assert.equal(ok.status, 200, ok.text)
     assert.ok((await page('pg2/page')).page.title.length <= 900)
-    await nowhere('zqw')
+    await nowhere('zqwtoken')
   })
 })

@@ -849,7 +849,7 @@ export function checkCreate(w: Wiki, b: Record<string, unknown>): Answer {
       op: 0,
       message: `The new page "${address}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
     })
-  return { status: 200, body: { problems, coherence: [], neighbours: [] } }
+  return { status: 200, body: { problems, held: [], coherence: [], neighbours: [] } }
 }
 
 export function createPage(

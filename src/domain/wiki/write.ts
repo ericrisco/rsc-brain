@@ -15,18 +15,18 @@ import { recordChange } from './changes.ts'
 import { type Checked, checkChange, checksNow } from './coherence.ts'
 import type { Op, Problem } from './model.ts'
 import { getPage } from './pages.ts'
-import { classify, type Held, type HoldReason, holdDetail } from './parts.ts'
+import { type Held, type HoldReason, holdDetail } from './parts.ts'
 import {
-  factsOf,
   keepPackage,
   knownAddresses,
   type ProposalInput,
+  partsOf,
   problemsOf,
   proposalNotice,
   readPackage,
   writtenBy,
 } from './proposals.ts'
-import { inTurn, markCompiled } from './turn.ts'
+import { inTurn, markCompiled, wikiTurn } from './turn.ts'
 import { keyName, mayWriteWiki } from './writers.ts'
 
 export type WriteInput = ProposalInput & { maintenance?: boolean; requestKey?: string }
@@ -182,8 +182,8 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
         )
     }
     const name = await keyName(db, c)
-    // Against a person's correction it waits, whoever gave the key its permission (A1).
-    const parts = classify(ops, await factsOf(c, brain.id, ops))
+    // Against a person's correction, or taking off what a person marked, it waits, whoever gave the key its permission (A1).
+    const parts = await partsOf(c, brain.id, ops)
     if (parts.held.length > 0) {
       const kept = await keepPackage(c, brain.id, { ...pkg, ops }, parts, {
         maintenance: Boolean(input.maintenance),
@@ -243,19 +243,22 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
 }
 
 // Asking first (CA8): the problems that would block the change, and when there are none, the warnings and the
-// neighbours it would have — worked out on the wiki as it would be, then undone. For anyone who may propose.
+// neighbours it would have, and the parts that would wait for a person — worked out on the wiki as it would be, then undone. For anyone who may propose.
 export async function checkWiki(
   ctx: Ctx,
   slug: string,
   input: ProposalInput,
-): Promise<{ problems: Problem[] } & Checked> {
+): Promise<{ problems: Problem[]; held: Held[] } & Checked> {
   const pkg = readPackage(ctx, input, 'A change')
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, role } = await inBrain(c, { slug })
     await allow(c, 'wiki.propose', { role, brainStatus: brain.status }, brain.id)
     const problems = [...pkg.problems, ...(await problemsOf(db, brain.id, pkg.ops, pkg.collected))]
-    if (problems.length > 0) return { problems, coherence: [], neighbours: [] }
-    return { problems, ...(await checkChange(c, db, brain.id, pkg.ops as Op[], { keep: false })) }
+    if (problems.length > 0) return { problems, held: [], coherence: [], neighbours: [] }
+    // Which parts of it would wait for a person if it were proposed, in the turn of the wiki as proposing is.
+    await wikiTurn(db, brain.id)
+    const { held } = await partsOf(c, brain.id, pkg.ops as Op[])
+    return { problems, held, ...(await checkChange(c, db, brain.id, pkg.ops as Op[], { keep: false })) }
   })
 }

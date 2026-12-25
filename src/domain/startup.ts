@@ -22,7 +22,6 @@ import {
 import { searchWords } from './search-words.ts'
 import { originOf, type Served, track, type Via } from './trail.ts'
 import { entryFactors, type Factors, short } from './value.ts'
-import { type Cleanup, cleanupDue } from './wiki/health.ts'
 import { pageRefs, settingsOf } from './wiki/pages.ts'
 
 // How much of a page's title its line of the map has.
@@ -131,8 +130,6 @@ export type StartContext = {
   adjusted: boolean
   /** The task was longer than what is used of it. */
   taskCut?: true
-  /** When the wiki is due a cleanup (spec v0.6 «Limpieza diaria»): the suggestion and the health report. */
-  cleanup?: Cleanup
 }
 
 export async function startContext(
@@ -140,7 +137,7 @@ export async function startContext(
   slug: string,
   o: { task?: string; agent?: string; max?: number; ref?: string; session?: string },
 ): Promise<StartContext> {
-  const { brain, role } = await inBrain(ctx, { slug })
+  const { brain } = await inBrain(ctx, { slug })
   const asked = o.max ?? CONTEXT.default
   const max = Math.min(CONTEXT.max, Math.max(CONTEXT.min, asked))
   // The secrets go before the cut: half of one is not seen as one.
@@ -383,11 +380,6 @@ export async function startContext(
   const purpose = brain.purpose
     ? `\n\n## Purpose of the brain "${brain.slug}"\n<<<purpose brain=${brain.slug}>>>\n${neutralize(brain.purpose)}\n<<<end>>>`
     : ''
-  // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
-  const cleanup = await cleanupDue(ctx, brain, role)
-  const cleaning = cleanup
-    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup" (or brain_health).`
-    : ''
   const cutNote = taskCut
     ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
     : ''
@@ -398,15 +390,15 @@ export async function startContext(
     const open = `\n\n## How to use this brain (from its curators)\n<<<note brain=${brain.slug} by="curators">>>\n`
     const close = '\n<<<end>>>'
     // At the smallest sizes a long note is cut, so the rest still has room.
-    const others = HEADER.length + purpose.length + cleaning.length + cutNote.length
+    const others = HEADER.length + purpose.length + cutNote.length
     const room = max - reserve - others - open.length - close.length
     usage = open + (note.length > room ? `${note.slice(0, Math.max(0, room - 1))}…` : note) + close
   }
   type Piece = { text: string; section: string; ids: string[]; count: number; item?: ContextItem }
   const pieces: Piece[] = []
-  const head = HEADER + purpose + usage + cleaning + cutNote
+  const head = HEADER + purpose + usage + cutNote
   let used = head.length
-  let reply = inReply(head) + inReply(cleanup ?? '')
+  let reply = inReply(head)
   const seen = new Set<string>()
   const missed = new Map<string, string>() // an item that did not fit, and the first part it was due in
   let mapLeft = 0
@@ -555,6 +547,5 @@ export async function startContext(
     max,
     adjusted: max !== asked,
     ...(taskCut ? { taskCut: true as const } : {}),
-    ...(cleanup ? { cleanup } : {}),
   }
 }

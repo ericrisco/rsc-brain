@@ -13,6 +13,7 @@
 
 import type { Zip } from '../../core/zip.ts'
 import type { Db } from '../../db/db.ts'
+import { UNDONE_WAITS } from '../../domain/wiki/health.ts'
 import type { ExportOptions } from './readable.ts'
 import { rowsOf } from './rows.ts'
 
@@ -89,6 +90,34 @@ export const KINDS: readonly Kind[] = [
     sql: `SELECT s.page_id, s.entry_id, s.url, s.title FROM page_sources s JOIN pages p ON p.id = s.page_id
            WHERE p.brain_id = $1 AND ${kept('s.entry_id')} ORDER BY s.page_id, s.entry_id NULLS LAST, s.url`,
     people: [],
+  },
+  // What is fine as it is in the health of the wiki, with who said it and why (spec rsc-brain-health-for-agents).
+  {
+    name: 'wiki_debates',
+    sql: `SELECT page_a, page_b, acknowledged_by, acknowledged_at, reason, key_name
+            FROM wiki_debates WHERE brain_id = $1 ORDER BY page_a, page_b`,
+    people: ['acknowledged_by'],
+  },
+  {
+    name: 'wiki_health_ok',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, chars, titles, reason, marked_by, marked_at, covers,
+                 key_name
+            FROM wiki_health_ok WHERE brain_id = $1 AND ${kept('entry_id')}
+           ORDER BY kind, page_id, other_page, to_address COLLATE "C", entry_id, key_name IS NOT NULL`,
+    people: ['marked_by'],
+  },
+  {
+    name: 'wiki_health_ended',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, reason, marked_by, marked_at, key_name, why, ended_by,
+                 ended_key, ended_at
+            FROM wiki_health_ended WHERE brain_id = $1 AND ${kept('entry_id')} ORDER BY ended_at, id`,
+    people: ['marked_by', 'ended_by'],
+  },
+  {
+    name: 'wiki_health_undone',
+    sql: `SELECT kind, page_id, other_page, to_address, entry_id, comment, undone_by, undone_at, since
+            FROM wiki_health_undone u WHERE brain_id = $1 AND ${kept('entry_id')} AND ${UNDONE_WAITS} ORDER BY undone_at, id`,
+    people: ['undone_by'],
   },
   {
     name: 'proposals',

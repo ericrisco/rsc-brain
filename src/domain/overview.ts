@@ -12,7 +12,7 @@ import { lastSeq } from './events.ts'
 import { installation } from './installation.ts'
 import { OPEN_CONFLICT } from './relations.ts'
 import { dayText } from './sessions.ts'
-import { wikiHealth } from './wiki/health.ts'
+import { healthCounts } from './wiki/health.ts'
 import { PROPOSAL_KEY_NAME, proposalOf } from './wiki/proposals.ts'
 
 export type BrainStats = {
@@ -218,7 +218,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
               AND NOT EXISTS (SELECT 1 FROM proposals WHERE brain_id = $1) AS importable`,
     mine ? [brain.id, mine.id] : [brain.id],
   )
-  const h = await wikiHealth(ctx, slug)
+  const health = await healthCounts(ctx, brain.id)
   return {
     cursor,
     stats,
@@ -241,15 +241,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
       lastActivityAt: (r.last_activity_at as Date).toISOString(),
     })),
     pending: pending.map((r) => ({ ...proposalOf(r, now), opCount: Number(r.op_count) })),
-    health: {
-      orphans: h.orphans.length,
-      broken: h.broken.length,
-      conflicts: h.conflicts.length,
-      stale: h.stale.length,
-      unavailableSources: h.unavailableSources.length,
-      long: h.long.length,
-      similarTitles: h.similarTitles.length,
-    },
+    health,
     // Done once the brain was filled by an import (spec B7 «Importar»).
     firstSteps: {
       agentConnected: Boolean(steps?.agent),
