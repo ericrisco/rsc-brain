@@ -19,6 +19,8 @@ import { keyName, mayWriteWiki } from './writers.ts'
 
 export const OK_ITEMS_MAX = 100
 export const OK_REASON_MAX = 500
+// A mark cannot be proposed.
+const FOR_A_PERSON = 'Leave it as it is and tell the person: a curator marks it in Health, in the web'
 
 export type OkInput = {
   kind: string
@@ -85,7 +87,7 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
       async (lock) => {
         const at = await inBrain(c, { slug }, lock ? 'share' : null)
         if (inWeb) await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
-        else await mayWriteWiki(c, at.brain, at.role, lock)
+        else await mayWriteWiki(c, at.brain, at.role, lock, FOR_A_PERSON)
         return at
       },
       { notes: true },

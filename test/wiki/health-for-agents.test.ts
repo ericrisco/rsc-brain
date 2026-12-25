@@ -2799,6 +2799,20 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal((await search(writer)).care, undefined)
     })
 
+    it('a key without the permission is told to leave a mark to a person, not to propose it', async () => {
+      const r = await ok(await w.token(ana.id), 'cared', {
+        kind: 'orphans',
+        ok: true,
+        reason: 'x',
+        items: [{ address: 'lone' }],
+      })
+      const e = r.body.error as { code: string; message: string; hint: string }
+      assert.deepEqual([r.status, e.code], [403, 'wiki_write_not_allowed'], r.text)
+      assert.match(r.text, /Leave it as it is and tell the person: a curator marks it in Health/)
+      assert.match(r.text, /to give this key the permission/)
+      assert.doesNotMatch(r.text, /[Pp]ropose/)
+    })
+
     it('only to a key that may repair, and only when it is due', async () => {
       w.advance(DAY + 1000)
       web = await w.web(eric.id)
