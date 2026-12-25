@@ -3952,40 +3952,6 @@ label.op-head:hover {
   font-weight: 500;
 }
 
-.health-all {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 8px 0 24px;
-}
-
-.health-maintenance {
-  margin: 0 0 16px;
-}
-
-.health-section {
-  padding: 20px 0;
-  border-top: 1px solid var(--rule);
-}
-
-.health-section .section-head .section-title {
-  margin-bottom: 4px;
-}
-
-.health-section > .muted {
-  margin-bottom: 8px;
-  font-size: var(--fs-small);
-}
-
-.health-item {
-  overflow-wrap: anywhere;
-}
-
-.health-actions {
-  margin-top: 8px;
-}
-
 /* Inside the search, a state is a short line in the list, not a band across the work area. */
 dialog.search-dialog .state {
   justify-items: start;
@@ -4147,37 +4113,6 @@ dialog.search-dialog {
 
 .act-count {
   margin-left: 6px;
-}
-
-.health-item {
-  display: grid;
-  gap: 2px;
-}
-
-.health-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-}
-
-.health-page {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* A page link here is a target of at least 24 px high, even when its long title wraps (WCAG 2.5.8). */
-.health-page-link {
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-}
-
-.health-compare {
-  justify-self: start;
 }
 
 .compare-pages {

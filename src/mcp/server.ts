@@ -4,9 +4,12 @@
 // runs the same /v1 route a program would, with the same key.
 
 import { bearer, resolveKey } from '../auth/principal.ts'
-import { AppError, invalid } from '../core/errors.ts'
+import { AppError, BRAIN_NOT_FOUND_HOW_MCP, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
+import { afterwards } from '../db/db.ts'
+import type { Ctx } from '../domain/context.ts'
 import { installation } from '../domain/installation.ts'
+import { careDue, caring } from '../domain/wiki/health.ts'
 import { CUT_HOW, head, MAX_REPLY_CHARS, shortLinks, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
 import { match, type PublicReq, type Reply, type Route } from '../http/router.ts'
@@ -430,14 +433,43 @@ async function callTool(
       viaMcp: true,
     })
     const body = reply.body as Json
-    return toolResult(body, idChars)
+    // What was asked for is done: if the offer fails, that is said in the log, and the answer goes without it.
+    let care: string | null = null
+    await afterwards(async () => {
+      care = await careOf({ db: r.db, who, clock: r.clock }, tool.name, args, body)
+    }, r.log)
+    return toolResult(care ? { care, ...body } : body, idChars)
   } catch (err) {
     if (err instanceof AppError) {
       const e = err.body()
       const problems = e.problems ? `\nProblems: ${JSON.stringify(e.problems)}` : ''
       const current = e.current === undefined ? '' : currentOf(e.current)
-      return toolError(`${e.code}: ${e.message} How to proceed: ${e.howToProceed}${problems}${current}`)
+      const how = e.code === 'brain_not_found' ? BRAIN_NOT_FOUND_HOW_MCP : e.howToProceed
+      return toolError(`${e.code}: ${e.message} How to proceed: ${how}${problems}${current}`)
     }
+    throw err
+  }
+}
+
+// The care of the wiki is offered in what an agent saves in the journal, in a line (health.ts): who only asks is not made to
+// wait for it. Neither is it in what they do while they answer: closing the session, or correcting a page that is outdated. An
+// agent that reads the health, or says something of it, cares for it already.
+const SAVES = new Set(['mem_save', 'mem_update'])
+const CARES = new Set(['brain_health', 'brain_health_ok', 'brain_health_done'])
+async function careOf(ctx: Ctx, name: string, args: Json, body: Json): Promise<string | null> {
+  const offers = SAVES.has(name)
+  if (!offers && !CARES.has(name)) return null
+  try {
+    // An entry corrected by its id is of its brain, whatever others the key has.
+    const id = (body.entry as { brainId?: string } | undefined)?.brainId
+    const of = id && (await ctx.db.one<{ slug: string }>('SELECT slug FROM brains WHERE id = $1', [id]))
+    const slug = of ? of.slug : await defaultBrain(ctx.db, ctx.who, args)
+    if (offers) return await careDue(ctx, slug)
+    await caring(ctx, slug)
+    return null
+  } catch (err) {
+    // No brain to speak of: there is nothing to offer, and nothing failed.
+    if (err instanceof AppError && err.status < 500) return null
     throw err
   }
 }

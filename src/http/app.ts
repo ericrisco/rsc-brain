@@ -2,6 +2,7 @@
 // Refusals carry { error: { code, message, howToProceed } }; an unexpected failure reveals nothing.
 import { createReadStream } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -178,6 +179,49 @@ ROUTES.push(
     headers: { 'content-type': 'application/json; charset=utf-8' },
   })),
 )
+
+// A connection that ends with an answer given before the body was read. To close it with bytes of the client unread, or
+// still coming, resets it, and the reset takes away the answer from a client that had not read it yet. So the server says
+// that it is done, throws away what comes, and closes when the client goes, when nothing came for `idleMs`, after
+// `totalMs`, or after `bytes`: whoever sends more than that is not waiting for an answer. Nobody signed in for this, so
+// only `most` connections at a time have it, and any other is closed as soon as it is answered. Tests make them smaller.
+export const LINGER = { idleMs: 5_000, totalMs: 30_000, bytes: 8 * 1_048_576, most: 50 }
+const ending = new Set<Socket>()
+function endAfterAnswer(req: IncomingMessage): void {
+  const s = req.socket
+  if (ending.has(s) || ending.size >= LINGER.most) return
+  ending.add(s)
+  const close = () => s.destroy()
+  const total = setTimeout(close, LINGER.totalMs).unref()
+  let idle: NodeJS.Timeout | undefined
+  s.once('close', () => {
+    ending.delete(s)
+    clearTimeout(total)
+    clearTimeout(idle)
+  })
+  // What Node calls once the last answer of a connection is written: its own closes at once.
+  s.destroySoon = () => {
+    let left = LINGER.bytes
+    const wait = () => {
+      clearTimeout(idle)
+      idle = setTimeout(close, LINGER.idleMs).unref()
+    }
+    wait()
+    s.end()
+    // Node had stopped reading a body nobody read, and only a body that goes on starts it again: a turn first for that.
+    req.resume()
+    setImmediate(() => {
+      // From here on what comes is counted and forgotten: it goes no further, to be read as a body or as another request.
+      s.removeAllListeners('data')
+      s.on('data', (chunk) => {
+        left -= chunk.length
+        if (left < 0) close()
+        else wait()
+      })
+      s.resume()
+    })
+  }
+}
 
 const tooLarge = (max: number) => {
   const e = new AppError(
@@ -554,6 +598,8 @@ export function createHandler(deps: AppDeps) {
   // Once the first-time setup is done it stays done: no need to ask the database again.
   let ready = false
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    // What comes after a refused body, on a connection that is ending: nobody waits for its answer.
+    if (ending.has(req.socket)) return void req.resume()
     // Whether the body was read: a refusal sent before it (or instead of it) closes the connection.
     let bodyRead = false
     // One line per answered request: the method, the route as its template (never the path or the query),
@@ -716,14 +762,13 @@ export function createHandler(deps: AppDeps) {
       if (err instanceof AppError && err.code === 'busy')
         log.warn('busy', { route: template, ...failureFields(err.cause) })
       // A refusal before the body was read (401, 403, 404, 413…): the rest of it is never read, so the
-      // connection ends. The answer goes first; the socket is let go a moment after it is sent, so the client
-      // reads the refusal before the connection drops.
+      // connection ends, once the client has had the answer (endAfterAnswer).
       const unread =
         !bodyRead &&
         (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined)
       if (unread && !res.headersSent) {
         res.setHeader('connection', 'close')
-        res.once('finish', () => setTimeout(() => req.socket.destroy(), 100).unref())
+        endAfterAnswer(req)
       }
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
       // The standard sign-in answers maintenance in its own words (any of its pages), with Retry-After.

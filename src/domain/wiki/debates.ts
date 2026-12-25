@@ -5,8 +5,10 @@
 import { invalid } from '../../core/errors.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
+import { unmark } from './health-ok.ts'
 import { webOnly } from './review.ts'
 import { inTurn } from './turn.ts'
+import { forgetUndone } from './undone.ts'
 
 export async function setDebate(
   ctx: Ctx,
@@ -46,6 +48,14 @@ export async function setDebate(
       )
     // The pair is kept smaller id first, as the database orders them (its collation, not the program's).
     const pair = [brain.id, first.id, second.id]
+    // What an agent had said gives way to a person.
+    const agents = await db.one(
+      `SELECT 1 FROM wiki_debates WHERE brain_id = $1 AND page_a = least($2::text, $3::text)
+          AND page_b = greatest($2::text, $3::text) AND key_name IS NOT NULL`,
+      pair,
+    )
+    if (o.known && agents) await unmark(c, brain.id, 'conflicts', [first.id], [second.id], 'again', null)
+    if (o.known) await forgetUndone(c, brain.id, 'conflicts', [first.id], [second.id])
     const changed = o.known
       ? await db.one(
           `INSERT INTO wiki_debates (brain_id, page_a, page_b, acknowledged_by, acknowledged_at)
@@ -53,12 +63,7 @@ export async function setDebate(
            ON CONFLICT DO NOTHING RETURNING page_a`,
           [...pair, ctx.who.accountId, ctx.clock()],
         )
-      : await db.one(
-          `DELETE FROM wiki_debates
-            WHERE brain_id = $1 AND page_a = least($2::text, $3::text) AND page_b = greatest($2::text, $3::text)
-            RETURNING page_a`,
-          pair,
-        )
+      : await unmark(c, brain.id, 'conflicts', [first.id], [second.id], 'unmarked', null)
     if (changed)
       await emit(db, c, {
         brainId: brain.id,

@@ -91,6 +91,31 @@ describe('E2: the types an agent may save', () => {
     assert.doesNotMatch(tool('mem_save').description, /discovery/)
   })
 
+  it('spec rsc-brain-health-for-agents: the care nobody asked for is small, and the whole answer goes last; asked for, it goes on until nothing is left', () => {
+    assert.match(
+      INSTRUCTIONS,
+      /^1\. Start every session with mem_context, even for one question or with no repository/m,
+    )
+    assert.match(
+      INSTRUCTIONS,
+      /If an answer says the wiki needs care, finish what you were asked; then, without asking, brain_health with "small": true and its own change with "maintenance": true\./,
+    )
+    assert.match(
+      INSTRUCTIONS,
+      /A page a newer decision contradicts: correct it, do not ask, without "maintenance" \(only for what brain_health asked for\)\. After either, end with ONE message: the whole answer again/,
+    )
+    // A correction marked as care would count as the cleanup of the day, and the rest would not be offered.
+    for (const name of ['brain_propose', 'brain_write']) {
+      const { maintenance } = tool(name).inputSchema.properties as Record<string, { description: string }>
+      assert.equal(
+        maintenance?.description,
+        'true only for what brain_health asked for: it counts as the cleanup of the day. A correction of your own, such as a page you found outdated while answering, goes without it.',
+        name,
+      )
+    }
+    assert.match(INSTRUCTIONS, /Asked for it: without "small", until "todo" is empty\./)
+  })
+
   it('spec learning-memory B3: closing asks for the lists — in the instructions, the close prompt and the summary tool', async () => {
     const LISTS = /the lessons you take, what you used, what misled you; empty lists are fine/
     assert.match(INSTRUCTIONS, LISTS)

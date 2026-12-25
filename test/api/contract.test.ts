@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { hashPassword } from '../../src/auth/password.ts'
+import { hashSecret } from '../../src/auth/secrets.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { VERSION } from '../../src/core/version.ts'
 import { ROUTES } from '../../src/http/app.ts'
@@ -1993,6 +1994,40 @@ describe('the v1 contract', { skip: skipPg }, () => {
       w.callWeb(ericWeb, 'POST', `/v1/proposals/${halfId}/approve`, {
         fingerprint: await halfSeen(),
         approve: [1],
+      }),
+    )
+    // «Fine as it is»: a page that is no problem, a number that is another now, and a key against a protected page.
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'contract-health', purpose: 'Health.' })
+    const fine = '/v1/brains/contract-health/wiki/health/ok'
+    for (const address of ['fine/a', 'fine/b'])
+      await w.callWeb(ericWeb, 'POST', '/v1/brains/contract-health/wiki/changes', {
+        op: 'create',
+        address,
+        type: 'topic',
+        title: address,
+        summary: '',
+        body: 'x',
+        ...(address === 'fine/b' ? { links: [{ kind: 'contradicts', to: 'fine/a' }] } : {}),
+      })
+    const [items, reason] = [[{ address: 'fine/a' }], 'Contract.']
+    await add('not_a_problem', w.callWeb(ericWeb, 'POST', fine, { kind: 'long', ok: true, items, reason }))
+    await add(
+      'health_changed',
+      w.callWeb(ericWeb, 'POST', fine, { kind: 'conflicts', ok: true, all: true, count: 7, reason }),
+    )
+    // He has more than one key by now: the one used below.
+    const ericKey = await w.db.one('SELECT id FROM credentials WHERE secret_hash = $1', [
+      hashSecret(eric.key),
+    ])
+    await w.callWeb(ericWeb, 'PUT', `/v1/brains/contract-health/wiki/writers/${ericKey?.id}`)
+    await w.callWeb(ericWeb, 'PUT', '/v1/brains/contract-health/protection/fine/a', { protected: true })
+    await add(
+      'waits_for_person',
+      w.call(eric.key, 'POST', fine, {
+        kind: 'conflicts',
+        ok: true,
+        items: [{ address: 'fine/a', other: 'fine/b' }],
+        reason,
       }),
     )
     await add('no_such_route', w.raw('GET', '/v1/nowhere'))

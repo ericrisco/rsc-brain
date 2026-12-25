@@ -59,6 +59,15 @@ const PATHS = {
   signOut: 'M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10',
   keyboard:
     'M3.5 6.5h17a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM7 10h.5M11 10h.5M15 10h.5M7 14h10',
+  // The kinds of problem of the health.
+  unlink:
+    'M10 6.8l1.4-1.4a4.2 4.2 0 0 1 6 6l-1.4 1.4M14 17.2l-1.4 1.4a4.2 4.2 0 0 1-6-6L8 11.2M8.5 3.5v2.2M3.5 8.5h2.2M15.5 20.5v-2.2M20.5 15.5h-2.2',
+  clash: 'M4 9h14l-3.8-3.8M20 15H6l3.8 3.8',
+  alone: `${ring(12, 12, 3)}M5 5v.4M19 5v.4M5 18.6v.4M19 18.6v.4`,
+  gone: 'M7 3.5h7l4 4V19.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM14 3.5V8h4M9.8 12l4.4 4.4M14.2 12l-4.4 4.4',
+  long: 'M7 2.5h10a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1zM9 6.5h6M9 10h6M9 13.5h6M9 17h6',
+  twins:
+    'M9 7.5h9.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM16 7.5v-3a1 1 0 0 0-1-1H5.5a1 1 0 0 0-1 1V15a1 1 0 0 0 1 1H8',
   layers: 'M12 4 3.5 8.5 12 13l8.5-4.5zM3.5 12.5 12 17l8.5-4.5M3.5 16 12 20.5l8.5-4.5',
   // The types of entry that have no section of their own to share a sign with.
   step: 'M4 19.5h4v-5h4v-5h4v-5h4',

@@ -412,6 +412,11 @@ export async function lockMeaning(db: Db, brainId: string, shared = false): Prom
   )
 }
 
+// Whether the brain of a text is still there, and goes on so until this transaction ends: one that is being deleted is
+// waited for. Without it, writing what is of a deleted brain is an error, and what is of the others is left unwritten.
+const stays = async (tx: Db, r: Row): Promise<boolean> =>
+  Boolean(await tx.one('SELECT 1 FROM brains WHERE id = $1 FOR KEY SHARE', [r.brain_id]))
+
 // Stores the vectors of a text, all at once, if, under the brain's lock, its source still says the same and may be sent.
 async function store(
   db: Db,
@@ -422,6 +427,7 @@ async function store(
 ) {
   await db.tx(async (tx) => {
     await lockMeaning(tx, String(r.brain_id), true)
+    if (!(await stays(tx, r))) return
     const still = await tx.one(
       `SELECT 1 FROM (${EMBEDDABLE}) x
         WHERE x.kind = $1 AND x.id = $2 AND md5(x.text) = $3
@@ -452,13 +458,16 @@ type Sent = { r: Row; texts: string[]; vecs: (number[] | null)[]; gone: boolean 
 type Piece = { of: Sent; n: number }
 
 async function failed(db: Db, r: Row, now: Date) {
-  await db.query(
-    `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
+  await db.tx(async (tx) => {
+    if (!(await stays(tx, r))) return
+    await tx.query(
+      `INSERT INTO meaning_failures (kind, target_id, brain_id, attempts, at)
      SELECT $1, $2, $3, 1, $4
       WHERE EXISTS (SELECT 1 FROM (${EMBEDDABLE}) x WHERE x.kind = $1 AND x.id = $2)
      ON CONFLICT (kind, target_id) DO UPDATE SET attempts = meaning_failures.attempts + 1, at = $4`,
-    [r.kind, r.id, r.brain_id, now],
-  )
+      [r.kind, r.id, r.brain_id, now],
+    )
+  })
 }
 
 // Whether what failed may be what was sent, and not the provider being busy, down, or without the right key. One that takes

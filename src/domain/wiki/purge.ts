@@ -114,6 +114,47 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // Why a problem of the health is fine as it is (spec rsc-brain-health-for-agents).
+  {
+    table: 'wiki_health_ok',
+    scope: 'brain_id = $1',
+    key: [],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_health_ended',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_health_undone',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { comment: 5200 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_cleanup',
+    scope: 'brain_id = $1',
+    key: ['brain_id'],
+    text: { note: 1000 },
+    arrays: [],
+    json: [],
+  },
+  {
+    table: 'wiki_debates',
+    scope: 'brain_id = $1',
+    key: ['page_a', 'page_b'],
+    text: { reason: 650 },
+    arrays: [],
+    json: [],
+  },
   {
     table: 'wiki_settings',
     scope: 'brain_id = $1',
@@ -627,6 +668,13 @@ export async function purgePageRevisions(
         'Tell the administration of this installation; this should not happen.',
       )
     }
+    // The mark of two titles keeps a digest of them (migration 0051): of titles that are nowhere any more, it goes.
+    await db.query(
+      `UPDATE wiki_health_ok m SET titles = '' WHERE m.brain_id = $1 AND m.titles <> ''
+          AND NOT EXISTS (SELECT 1 FROM page_revisions a JOIN page_revisions b ON b.page_id = m.other_page
+                           WHERE a.page_id = m.page_id AND brain_title_pair(a.title, b.title) = m.titles)`,
+      [brainId],
+    )
     // Open reviews hear it (B5 events).
     await emit(db, c, {
       brainId,

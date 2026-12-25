@@ -26,7 +26,7 @@ export const REPLAY_HOURS = 24
 const REPLAY_BATCH = 500
 
 // The event as a program sees it: identifiers and labels, never a body.
-export function eventOf(e: EventRow, v: Pick<Viewer, 'curator'> = { curator: false }) {
+export function eventOf(e: EventRow, v: Pick<Viewer, 'curator' | 'reader'> = { curator: false }) {
   const label = labelFor(v, e)
   return {
     id: String(e.seq),
@@ -80,6 +80,7 @@ async function follow(
   const who = r.who
   const viewer: Viewer = {
     curator: role === 'curator',
+    reader: role === 'reader',
     accountId: who.accountId,
     credentialId: who.credential.id,
     short: who.credential.kind === 'short',

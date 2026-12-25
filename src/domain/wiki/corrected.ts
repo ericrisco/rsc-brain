@@ -5,7 +5,7 @@
 //   - the page was at that address when the correction was written, though it has let it go since (a move undone);
 //   - or the page cites it as a source.
 // Read from the corrections in force of the brain, which are few, and not from each page: a log line can touch thousands.
-import type { Row } from '../../db/db.ts'
+import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, personInWeb } from '../context.ts'
 import { vigentEntry } from '../lapse.ts'
 import { linksPutBack, type RestoreOp } from './apply.ts'
@@ -15,6 +15,30 @@ const said = (brain: string, now: string) => `said AS MATERIALIZED (
     SELECT e.id, e.created_at, substr(r.ref, 6) AS address
       FROM entries e LEFT JOIN LATERAL (SELECT ref FROM unnest(e.refs) ref WHERE starts_with(ref, 'page:')) r ON true
      WHERE e.brain_id = ${brain} AND e.type = 'correction' AND ${vigentEntry('e', `${now}::timestamptz`)})`
+
+// The pages those corrections are about, in "about". `among`: a condition on the pages looked at, when they are known.
+const about = (brain: string, now: string, among = '') => `${said(brain, now)},
+            about AS MATERIALIZED (
+              SELECT a.page_id FROM said JOIN page_addresses a ON a.brain_id = ${brain} AND a.address = said.address
+              UNION SELECT s.page_id FROM said JOIN page_sources s ON s.entry_id = said.id
+              UNION SELECT r.page_id FROM said JOIN page_revisions r
+                      ON r.address = said.address AND r.created_at <= said.created_at ${among}
+                    JOIN pages p ON p.id = r.page_id AND p.brain_id = ${brain}
+                     WHERE NOT EXISTS (SELECT 1 FROM page_revisions n
+                                        WHERE n.page_id = r.page_id AND n.revision > r.revision
+                                          AND n.created_at < said.created_at AND n.address <> r.address))`
+
+// Every page of the brain a person's live correction is about, or those among these: for who looks at the wiki, or at
+// what a change touched, and not at one page.
+export async function correctedPages(db: Db, brainId: string, now: Date, ids?: string[]): Promise<string[]> {
+  if (ids?.length === 0) return []
+  const rows = await db.query<{ page_id: string }>(
+    `WITH ${about('$1', '$2', ids && 'AND r.page_id = ANY($3)')}
+     SELECT page_id FROM about ${ids ? 'WHERE page_id = ANY($3)' : ''}`,
+    ids ? [brainId, now, ids] : [brainId, now],
+  )
+  return rows.map((r) => r.page_id)
+}
 
 // Which of these pages a person protected, and which a person's live correction points at.
 export async function guardedAmong(
@@ -26,15 +50,7 @@ export async function guardedAmong(
     ids.length === 0
       ? []
       : await ctx.db.query<{ id: string; address: string; protected: boolean; corrected: boolean }>(
-          `WITH ${said('$3', '$2')},
-            about AS MATERIALIZED (
-              SELECT a.page_id FROM said JOIN page_addresses a ON a.brain_id = $3 AND a.address = said.address
-              UNION SELECT s.page_id FROM said JOIN page_sources s ON s.entry_id = said.id
-              UNION SELECT r.page_id FROM said JOIN page_revisions r
-                      ON r.address = said.address AND r.page_id = ANY($1) AND r.created_at <= said.created_at
-                     WHERE NOT EXISTS (SELECT 1 FROM page_revisions n
-                                        WHERE n.page_id = r.page_id AND n.revision > r.revision
-                                          AND n.created_at < said.created_at AND n.address <> r.address))
+          `WITH ${about('$3', '$2', 'AND r.page_id = ANY($1)')}
            SELECT p.id, p.address, p.protected, p.id IN (SELECT page_id FROM about) AS corrected FROM pages p WHERE p.id = ANY($1)`,
           [ids, ctx.clock(), brainId],
         )
@@ -87,9 +103,17 @@ export async function guardedInUndo<P extends PartOfChange>(
 ): Promise<{
   protectedPages: Set<string>
   correctedPages: Set<string>
+  // The parts whose page a correction points at, now or by an address it would have again: of many changes of one page, not all.
+  correctedParts: Set<P>
   outside: Map<P, { pageId: string; address: string }[]>
 }> {
-  if (personInWeb(ctx)) return { protectedPages: new Set(), correctedPages: new Set(), outside: new Map() }
+  if (personInWeb(ctx))
+    return {
+      protectedPages: new Set(),
+      correctedPages: new Set(),
+      correctedParts: new Set(),
+      outside: new Map(),
+    }
   const addressesOf = (p: P) => (p.row.addresses_before as string[] | null) ?? []
   const linked = new Map(parts.map((p) => [p, linksWrittenBy(p)]))
   const { protectedPages, correctedPages, addressOf } = await guardedAmong(ctx, brainId, [
@@ -104,6 +128,8 @@ export async function guardedInUndo<P extends PartOfChange>(
     ]),
   )
   const named = await correctedAddresses(ctx, brainId, [...new Set(parts.flatMap(addressesOf))])
-  for (const p of parts) if (addressesOf(p).some((a) => named.has(a))) correctedPages.add(p.pageId)
-  return { protectedPages, correctedPages, outside }
+  const correctedParts = new Set(
+    parts.filter((p) => correctedPages.has(p.pageId) || addressesOf(p).some((a) => named.has(a))),
+  )
+  return { protectedPages, correctedPages, correctedParts, outside }
 }

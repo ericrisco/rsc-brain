@@ -244,7 +244,8 @@ const MANY_ONLY = new Set([
   'proposals.chosen',
   'profile.showAll',
   'wiki.showAll',
-  'health.showAll',
+  // A whole kind is offered from two on.
+  'health.fineAllLead',
   'proposals.approveAllIgnoring',
   'admin.scheduleText',
   'admin.noCopiesHow',
