@@ -702,7 +702,8 @@ for the keys that may mark what is fine and once for the others, so something ne
   agents are kept. A faithful copy brings its marks with who made them, person or agent, as it brings its other authors:
   import only copies you trust.
 - `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. It covers what the
-  report of its `checkedAt` had; what came after is offered within a day. No cleanup is
+  report of its `checkedAt` had for an agent to do; anything else is new, and is offered within a day. The last 20 reports of
+  a brain are remembered (`409 report_unknown` for another: read the health again). No cleanup is
   offered again until there is something new, or for 30 days: 7 if something safe to fix was left.
 
 ### Keeping a copy of the wiki
