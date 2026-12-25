@@ -83,6 +83,8 @@ const LINES: Record<HealthKind, Line> = {
   },
 }
 
+const REVISION = 'Every "edit" needs "baseRevision": the "revision" of the page, as brain_page gives it.'
+
 export const isSafe = (kind: HealthKind): boolean => LINES[kind].safe
 
 export const ITEMS =
@@ -95,7 +97,8 @@ export function todoOf(open: Counts, mayMark: boolean): Todo[] {
     const mark = mayMark
       ? `${fine}, mark it with brain_health_ok and why${kind === 'stale' ? ', and the "checkedAt" of this report' : ''}.`
       : `${fine}, leave it and tell the person: a curator marks it as fine in Health.`
-    return { kind, count: open[kind], tool: 'brain_propose', ...line, how: `${how} ${mark}` }
+    const revision = line.ops.includes('edit') ? ` ${REVISION}` : ''
+    return { kind, count: open[kind], tool: 'brain_propose', ...line, how: `${how}${revision} ${mark}` }
   })
 }
 
