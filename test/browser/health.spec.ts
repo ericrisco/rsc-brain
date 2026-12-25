@@ -187,6 +187,37 @@ test('empty says «Nothing to fix», with the last cleanup and nothing to ask', 
   await expect(page.getByRole('button', { name: /Ask an agent/ })).toHaveCount(0)
 })
 
+test('with nothing left to fix, what is fine as it is stays in sight, folded (D3)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', { health: 'empty' })
+  await page.goto(H)
+  await expect(page.getByRole('heading', { name: 'Nothing to fix' })).toBeVisible()
+  const fine = kind(page, 'Fine as they are')
+  await expect(fine).toBeVisible()
+  await open(page, 'Fine as they are')
+  await expect(fine.getByRole('listitem')).toHaveCount(2)
+  await expect(fine).toContainText('It is the whole regulation.')
+  await expect(fine).toContainText('Two papers that disagree on purpose.')
+})
+
+test('a cleanup that waits for a curator is said beside the last one', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(H)
+  await expect(page.getByText('This wiki has never been cleaned.')).toBeVisible()
+  await expect(page.getByText('A cleanup waits for a curator.')).toHaveCount(0)
+  await page.route('**/wiki/health?*', async (route) => {
+    const res = await route.fetch()
+    const data = await res.json()
+    data.maintenance.pending = true
+    await route.fulfill({ response: res, json: data })
+  })
+  await page.reload()
+  await expect(page.getByText('A cleanup waits for a curator.')).toBeVisible()
+})
+
 test('439 problems: ten rows, fifty more each time, and the keyboard goes on where they came', async ({
   page,
   context,
@@ -313,6 +344,18 @@ test('a whole kind at once, saying how many; folded apart, with who, when and wh
     .first()
     .click()
   await expect(page.getByText('218 things to look at')).toBeVisible()
+  // Undone, it is marked again, with its reason.
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByText('217 things to look at')).toBeVisible()
+  await expect(fine.getByRole('button', { name: /take the 222 marks off/ })).toBeVisible()
+  await expect(fine.getByRole('listitem').first()).toContainText(
+    'They are different things with a similar name.',
+  )
+  await fine
+    .getByRole('button', { name: /^Take the mark off/ })
+    .first()
+    .click()
+  await expect(page.getByText('218 things to look at')).toBeVisible()
   await fine.getByRole('button', { name: 'Titles almost the same: take the 221 marks off' }).click()
   await expect(page.getByText('439 things to look at')).toBeVisible()
   // That list went: the keyboard goes on with the kind that is open.
@@ -373,6 +416,43 @@ test('a refusal says what happened and leaves everything as it was, in Spanish t
   await kind(page, 'Enlaces rotos').getByRole('button', { name: 'Todo está bien así (3)' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Marcar todo (3)' }).click()
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Ahora hay 4, no 3.')
+})
+
+test('when the list is another by now, the refusal says so and the new one is there', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(H)
+  await kind(page, 'Broken links').getByRole('button', { name: 'Mark all 3 as fine' }).click()
+  await s.state('health', 'much-data')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Mark 3 as fine' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('There are 0 of them now, not 3.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('439 things to look at')).toBeVisible()
+})
+
+test('only a curator of a brain in use says that something is fine: not a contributor, nor in an archived brain', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member')
+  await page.goto(H)
+  await expect(kind(page, 'Broken links').getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: /Ask an agent/ }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /fine/i })).toHaveCount(0)
+
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth/settings/archive')
+  await page.getByRole('button', { name: 'Archive this brain' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive Growth' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Growth is archived.' })).toBeVisible()
+  await page.goto(H)
+  await expect(kind(page, 'Broken links').getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: /Ask an agent|fine/i })).toHaveCount(0)
 })
 
 test('loading, error with try again, no access', async ({ page, context, baseURL }) => {

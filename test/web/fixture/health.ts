@@ -1,6 +1,6 @@
 // The health of a wiki in the fixture (spec B2, and rsc-brain-health-for-agents): the first brain (and Support, where Ana
 // reads) has something of each common kind; "much-data" is the wiki of the laws of a country, with 217 long pages and
-// 222 pairs of laws with almost the same title; "empty" has nothing to fix. What is marked as fine is kept, by scenario.
+// 222 pairs of laws with almost the same title; "empty" has nothing to fix, and two things marked as fine. What is marked as fine is kept, by scenario.
 import { HEALTH_KINDS, type HealthKind, TODO_NOTE, todoOf } from '../../../src/domain/wiki/health-todo.ts'
 
 type Row = Record<string, unknown>
@@ -122,6 +122,20 @@ const LAWS_OF_A_COUNTRY: Lists = {
   }),
 }
 
+// With nothing left to fix: what there was is marked as fine.
+const SETTLED: Lists = {
+  ...(Object.fromEntries(HEALTH_KINDS.map((k) => [k, []])) as unknown as Lists),
+  conflicts: [pair('papers/awq', 'AWQ', 'papers/gptq', 'GPTQ')],
+  long: [{ address: 'rules/fees', title: 'Rules of the fees', area: null, chars: 31_400 }],
+}
+const SETTLED_MARKS: FineMarks = new Map([
+  [
+    'conflicts|papers/awq|papers/gptq',
+    { by: 'Eric', at: '2026-10-21T09:00:00.000Z', reason: 'Two papers that disagree on purpose.' },
+  ],
+  ['long|rules/fees|', { by: 'Ana', at: '2026-10-20T09:00:00.000Z', reason: 'It is the whole regulation.' }],
+])
+
 const NONE = Object.fromEntries(HEALTH_KINDS.map((k) => [k, []])) as unknown as Lists
 
 // The two halves of a problem, as the marks name it.
@@ -135,11 +149,13 @@ export const fineKey = (kind: string, address: string, other?: string | null) =>
   `${kind}|${address}|${other ?? ''}`
 
 const listsOf = (slug: string, st: string | undefined): Lists =>
-  st === 'empty' || (slug !== 'growth' && slug !== 'support')
+  slug !== 'growth' && slug !== 'support'
     ? NONE
-    : st === 'much-data'
-      ? LAWS_OF_A_COUNTRY
-      : FEW
+    : st === 'empty'
+      ? SETTLED
+      : st === 'much-data'
+        ? LAWS_OF_A_COUNTRY
+        : FEW
 
 // Two marks that went: one a person took off, one that went with its link.
 const ENDED = [
@@ -204,6 +220,7 @@ export function healthOf(
   for (const kind of HEALTH_KINDS) {
     const markOf = (r: Row) => {
       const h = halves(kind, r)
+      if (lists === SETTLED) return SETTLED_MARKS.get(fineKey(kind, h.address, h.other))
       return (
         marks.get(fineKey(kind, h.address, h.other)) ?? marks.get(fineKey(kind, h.other ?? '', h.address))
       )
