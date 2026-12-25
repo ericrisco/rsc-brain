@@ -12,6 +12,8 @@ What agents keep using earns a page in the wiki, and what you undo counts.
   more), is a candidate. It does not lapse, and it is the first thing an agent is given to compile, even if it was
   collected before and reached no page. Nobody has to approve it: the agent writes the page, it applies at once and you can
   undo it. When a page cites the entry, it is a candidate no more. Summaries and corrections never are.
+- **Memory use shows both lists**: the candidates, with how useful each is and how many sessions used it, and what has been most
+  useful to your agents, entries and pages.
 - **The candidates never keep the rest out.** While other entries wait to be compiled, they take half of the room at most.
 - **What you undo teaches the memory.** When a curator undoes a change of the wiki, the entries that change had added as
   sources count one error each, and go lower in searches. If you bring the change back, the error is taken back. What an

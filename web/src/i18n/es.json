@@ -2112,7 +2112,13 @@
     "Pinned or summary": "Fijado o resumen",
     "Opened directly": "Abierto directamente",
     "Coming later": "Llega más adelante",
-    "Candidates to keep": "Candidatos a conservar",
+    "Candidates to a page": "Candidatas a página",
+    "what agents keep using and no page cites yet": "lo que los agentes siguen usando y ninguna página cita aún",
+    "Nobody has to approve them: an agent takes them to the wiki.": "Nadie tiene que aprobarlas: un agente las lleva a la wiki.",
+    "Nothing has been used enough to be a candidate yet.": "Nada se ha usado aún lo bastante para ser candidata.",
+    "Most useful": "Más útiles",
+    "what helped agents most, from 1 to 2": "lo que más ayudó a los agentes, de 1 a 2",
+    "Nothing has proved useful yet.": "Nada ha demostrado ser útil todavía.",
     "Last Sleep": "Último Sleep",
     "Arrives in a later version": "Llega en una versión posterior",
     "Sessions kept closing for a week without saying what they used. Check that your agents close with the lists.": "Las sesiones llevan una semana cerrándose sin decir qué usaron. Comprueba que tus agentes cierran con las listas.",
@@ -2133,7 +2139,6 @@
     "Origin": "Origen",
     "Used, by type, way and origin": "Usado, por tipo, vía y origen",
     "least used first": "lo menos usado primero",
-    "Entries agents keep using, proposed to become permanent.": "Entradas que los agentes siguen usando, propuestas para quedarse.",
     "The nightly tidy-up of the memory, and what it changed.": "El repaso nocturno de la memoria y lo que cambió.",
     "For a week, your agents have closed sessions without saying which items they used, so the rate can’t move.": "Desde hace una semana tus agentes cierran sesiones sin decir qué usaron, así que la tasa no puede moverse.",
     "Not rated yet: agents have not said what they used.": "Sin valorar todavía: los agentes no han dicho qué usaron.",
@@ -8931,6 +8936,37 @@
         {
           "from": "⟦a0⟧ for · ⟦a1⟧ against",
           "to": "⟦a0⟧ a favor · ⟦a1⟧ en contra"
+        }
+      ]
+    },
+    "memory.onlyTop": {
+      "args": ["shown", "count"],
+      "entries": [
+        {
+          "from": "The most useful are shown: ⟦a0⟧ of ⟦a1⟧.",
+          "to": "Se muestran las más útiles: ⟦a0⟧ de ⟦a1⟧."
+        }
+      ]
+    },
+    "memory.usefulness": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "usefulness ⟦a0⟧ of 2",
+          "to": "utilidad ⟦a0⟧ de 2"
+        }
+      ]
+    },
+    "memory.usedIn": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "used in 1 session",
+          "to": "usada en 1 sesión"
+        },
+        {
+          "from": "used in ⟦a0⟧ sessions",
+          "to": "usada en ⟦a0⟧ sesiones"
         }
       ]
     },

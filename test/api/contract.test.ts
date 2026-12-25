@@ -632,6 +632,24 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['mode', 'prefix', 'total', 'kinds', 'nodes', 'edges', 'across', 'groups', 'groupEdges'],
     'groups[]': ['prefix', 'count', 'types'],
   },
+  'GET /v1/brains/{slug}/wiki/compile': {
+    '': [
+      'brain',
+      'guide',
+      'operations',
+      'entries',
+      'candidates',
+      'remaining',
+      'remainingCandidates',
+      'remainingCorrections',
+      'corrections',
+      'map',
+      'pages',
+      'maxChars',
+    ],
+    'corrections[]': ['id', 'type', 'title', 'content'],
+    'pages[]': ['address', 'title', 'summary', 'type', 'status', 'revision', 'why'],
+  },
   'GET /v1/brains/{slug}/wiki/map': {
     '': ['intro', 'groups', 'count'],
     'groups[]': ['type', 'area', 'pages'],
@@ -1474,6 +1492,7 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['GET /v1/brains/{slug}/wiki/pages'] = await get('/wiki/pages')
     out['GET /v1/brains/{slug}/wiki/graph'] = await get('/wiki/graph')
     out['GET /v1/brains/{slug}/wiki/graph +prefix'] = await get('/wiki/graph?prefix=growth')
+    out['GET /v1/brains/{slug}/wiki/compile'] = await get('/wiki/compile')
     out['GET /v1/brains/{slug}/wiki/map'] = await get('/wiki/map')
     out['GET /v1/brains/{slug}/wiki/decisions'] = await get('/wiki/decisions')
     out['GET /v1/brains/{slug}/wiki/log'] = await get('/wiki/log')

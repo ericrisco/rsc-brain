@@ -2,8 +2,10 @@
 // agent works in two sessions of the same day — one closes saying what it used, the other marks an entry misleading
 // and closes without the lists — and the curator reads the panel in the web. Every figure the web shows is the API's
 // (plan §11.X H8: a subset of the same day; the three-week figures are proven on the World clock). The links of what
-// misled lead to correcting, editing and forgetting the entry. With SHOTS_DIR set, it leaves pictures in light and
+// misled lead to correcting, editing and forgetting the entry. What several agents used and repeated is a candidate to a
+// page, and leaves the list when a page cites it (spec A5, CA-E7, A22). With SHOTS_DIR set, it leaves pictures in light and
 // dark there.
+import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
 import { keepTheKey } from './key.ts'
 
@@ -305,4 +307,119 @@ test('the cuts in the web are the API’s, row by row; a page that misled opens 
   await expect(link).toHaveAttribute('href', `/b/${SLUG}/pages/release-guide#evidence`)
   await link.click()
   await expect(page.getByRole('heading', { level: 1, name: 'Release guide' })).toBeVisible()
+})
+
+test('the candidates and the most useful are the API’s; a page that cites a candidate takes it off the list', async ({
+  page,
+  baseURL,
+}) => {
+  await signedInAdmin(page, baseURL as string)
+  const candidates = page.getByRole('region', { name: 'Candidates to a page' })
+  await page.goto(`/b/${SLUG}/memory`)
+  await expect(candidates.getByText('Nothing has been used enough to be a candidate yet.')).toBeVisible()
+  await expect(candidates.getByText('Nobody has to approve them')).toHaveCount(0)
+
+  // Two agents of their own accounts use it in two sessions each, and one says it again.
+  const entry = { type: 'fact', title: 'Reviews need two people', content: 'Reviews need two people.' }
+  for (const name of ['Iris', 'Juno']) {
+    const made = await page.request.post('/v1/admin/services', {
+      headers: WEB,
+      data: { name, brains: [{ slug: SLUG, role: 'contributor' }] },
+    })
+    expect(made.status(), await made.text()).toBe(201)
+    const headers = {
+      authorization: `Bearer ${((await made.json()) as { key: { secret: string } }).key.secret}`,
+    }
+    for (const again of [false, true]) {
+      const s = await page.request.post(`/v1/brains/${SLUG}/sessions`, { headers, data: { purpose: 'work' } })
+      const session = ((await s.json()) as { session: { id: string } }).session.id
+      await page.request.get(`/v1/entries/${ids.b}?session=${session}`, { headers })
+      if (again)
+        expect(
+          (
+            await page.request.post(`/v1/brains/${SLUG}/entries`, { headers, data: { ...entry, session } })
+          ).ok(),
+        ).toBe(true)
+      const closed = await page.request.post(`/v1/sessions/${session}/summary`, {
+        headers,
+        data: { content: 'Reviewed.', used: [ids.b] },
+      })
+      expect(closed.status(), await closed.text()).toBe(201)
+    }
+  }
+  type Useful = {
+    candidates: {
+      count: number
+      items: { id: string; title: string; type: string; usefulness: number; sessions: number }[]
+    }
+    mostUseful: { title: string; usefulness: number }[]
+  }
+  const health = async () =>
+    (await (await page.request.get(`/v1/brains/${SLUG}/memory/health`, { headers: WEB })).json()) as Useful
+  const api = await health()
+  expect(api.candidates.items.map((x) => x.id)).toEqual([ids.b])
+  await page.reload()
+  await expect(candidates.locator('.sec-meta')).toHaveText(String(api.candidates.count))
+  await expect(
+    candidates.getByText('Nobody has to approve them: an agent takes them to the wiki.'),
+  ).toBeVisible()
+  await expect(candidates.locator('.list-title a')).toHaveText(api.candidates.items.map((x) => x.title))
+  const two = (n: number) => String(Math.round(n * 100) / 100)
+  await expect(candidates.locator('.meta')).toHaveText(
+    api.candidates.items.map(
+      (x) => `${x.type} · usefulness ${two(x.usefulness)} of 2 · used in ${x.sessions} sessions`,
+    ),
+  )
+  const useful = page.getByRole('region', { name: 'Most useful' })
+  expect(api.mostUseful.length).toBeGreaterThan(1)
+  await expect(useful.locator('.list-title a')).toHaveText(api.mostUseful.map((x) => x.title))
+  await expect(useful.locator('.meta')).toHaveText(
+    api.mostUseful.map((x) => `usefulness ${two(x.usefulness)} of 2 · How agents rated it`),
+  )
+
+  // Contrast on light and on dark, and a phone without scrolling sideways.
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    const r = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
+    expect(
+      r.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' '))),
+      colorScheme,
+    ).toEqual([])
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await shot(page, 'memory-use-candidates')
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const wide = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ])
+  expect(wide[0]).toBeLessThanOrEqual(wide[1] as number)
+  if (size) await page.setViewportSize(size)
+
+  // It waits for nobody.
+  await page.goto(`/b/${SLUG}/proposals`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByText(entry.title)).toHaveCount(0)
+  await page.goto(`/b/${SLUG}/memory`)
+  await candidates.getByRole('link', { name: entry.title }).click()
+  await expect(page).toHaveURL(new RegExp(`/b/${SLUG}/journal/entries/${ids.b}$`))
+  await expect(page.getByRole('heading', { level: 1, name: entry.title })).toBeVisible()
+
+  const cited = await page.request.post(`/v1/brains/${SLUG}/wiki/changes`, {
+    headers: WEB,
+    data: {
+      op: 'create',
+      address: 'reviews',
+      type: 'topic',
+      title: 'Reviews',
+      summary: 'How reviews go.',
+      body: 'Two people review each change.',
+      sources: [{ entryId: ids.b }],
+    },
+  })
+  expect(cited.status(), await cited.text()).toBe(201)
+  expect((await health()).candidates).toEqual({ count: 0, items: [] })
+  await page.goto(`/b/${SLUG}/memory`)
+  await expect(candidates.getByText('Nothing has been used enough to be a candidate yet.')).toBeVisible()
 })

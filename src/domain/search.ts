@@ -8,7 +8,7 @@ import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { ENTRY_TYPES } from './entries.ts'
-import { keptByUse, lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
+import { keptByUse, type Lifetimes, lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.ts'
 import { MIN_SIMILARITY, meaningMatches, NOTHING_CLOSE } from './meaning.ts'
 import { piecesOf } from './pieces.ts'
 import {
@@ -361,6 +361,7 @@ export async function ranked(
     prefix?: string | undefined
     told?: boolean
     gate?: number
+    kept?: Kept
   },
 ): Promise<{
   candidates: Candidate[]
@@ -371,6 +372,7 @@ export async function ranked(
   enough: number // the relevance from which something is about what is asked, given `gate`
 }> {
   const { r, query, targets, include, want, prefix } = o
+  const kept = o.kept ?? keptOnce(ctx.clock())
   const wantOf = (kind: Candidate['kind']) => (kind === 'page' ? (o.wantPages ?? want) : want)
   const empty = query.anyWords.length === 0 && query.phrases.length === 0
   const byDate = r.order === 'date'
@@ -431,6 +433,7 @@ export async function ranked(
         prefix,
         want: first,
         ranked: by?.get(kind) ?? null,
+        kept,
         leftOut,
         ...pass,
       }
@@ -663,6 +666,16 @@ function paramList() {
 }
 
 type Near = { ids: string[]; sims: number[] }
+// The entries past their days that their use keeps (lapse.ts), read once for a whole search, on whatever connection it is
+// at when it first needs them.
+export type Kept = (db: Db, lifetimes: Map<string, Lifetimes>) => Promise<string[]>
+export const keptOnce = (now: Date): Kept => {
+  let ids: Promise<string[]> | undefined
+  return (db, lifetimes) => {
+    ids ??= keptByUse(db, now, lifetimes)
+    return ids
+  }
+}
 // What the candidates of one kind are chosen with. `ranked`: by how rare the words are (rarity.ts), or, for an
 // empty search, by nothing.
 type Choice = {
@@ -679,6 +692,7 @@ type Choice = {
   read?: Needs // by how rare the words are: what is read of the table
   valued?: Needs | null // and of its rows that are worth more than the rest
   not?: Read // and what was read of it before
+  kept: Kept
   leftOut: boolean // what the states not asked for leave out, instead of what is asked for
 }
 
@@ -791,13 +805,7 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       ctx.db,
       targets.map((t) => t.id),
     )
-    current.expired = notLapsedIn(
-      'e',
-      ctx.clock(),
-      lifetimes,
-      await keptByUse(ctx.db, ctx.clock(), lifetimes),
-      p,
-    )
+    current.expired = notLapsedIn('e', ctx.clock(), lifetimes, await o.kept(ctx.db, lifetimes), p)
   }
   const inForce = Object.values(current)
   if (!o.leftOut) conditions.push(...inForce)

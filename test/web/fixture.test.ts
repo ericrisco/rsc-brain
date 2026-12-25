@@ -568,6 +568,23 @@ describe('the fixture API', () => {
     assert.deepEqual(evAna.body, { counts: null, facts: [] })
     const none = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
     assert.equal((none.body as { usage: { shown: number } }).usage.shown, 0)
+    // The candidates and the most useful, in the shape of the server: some, none, and more than are listed.
+    type Useful = {
+      candidates: { count: number; items: { usefulness: number; sessions: number }[] }
+      mostUseful: { usefulness: number }[]
+    }
+    const some = mh.body as Useful
+    assert.equal(some.candidates.count, some.candidates.items.length)
+    assert.ok(some.candidates.count > 0)
+    assert.ok(some.candidates.items.every((x) => x.usefulness >= 1.5 && x.sessions >= 3))
+    assert.deepEqual((none.body as Useful).candidates, { count: 0, items: [] })
+    assert.deepEqual((none.body as Useful).mostUseful, [])
+    cur.set('memory', 'much-data')
+    cur.set('entries', 'much-data')
+    const lots = await call('GET', '/v1/brains/growth/memory/health', { scenario: cur.id, cookie: eric })
+    assert.equal((lots.body as Useful).candidates.items.length, 20)
+    assert.ok((lots.body as Useful).candidates.count > 20)
+    assert.equal((lots.body as Useful).mostUseful.length, 10)
 
     const r = await call('GET', '/v1/search?q=intro&brains=growth', { scenario: s.id, cookie })
     const items = (r.body as { items: Array<{ brain: string; reason: string }> }).items

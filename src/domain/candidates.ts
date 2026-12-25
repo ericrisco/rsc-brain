@@ -49,19 +49,30 @@ export const earned = (e: string) =>
          ELSE true END)`
 
 // The same for whole brains, worked out once: the ids of those entries, with the sessions that count for each.
-// `brains`: SQL that holds their ids (an array); `only`: what else is asked of the entry. «ev_for > ev_against» is what the index of those worth more says (0047).
+// `brains`: SQL that holds their ids (an array); `only`: what else is asked of the entry. «ev_for > ev_against» is what the
+// index of those worth more says (0047). Step by step, each over the few the one before leaves: every search asks it, and
+// all together PostgreSQL would go through every session and every undone change even when there is no candidate.
 export const earnedIn = (brains: string, only: (e: string) => string = () => 'true') =>
-  `(SELECT ca.id, count(*)::int AS sessions
-      FROM entries ca
-      JOIN evidence_guards cg ON cg.item_id = ca.id AND cg.lane = 'use' AND cg.state IN ('used', 'done')
-      LEFT JOIN (SELECT cs.id, max(cr.created_at) AS at FROM wiki_change_parts cx
-                   JOIN page_revisions cr ON cr.page_id = cx.page_id AND cr.revision = cx.undo_revision
-                  CROSS JOIN LATERAL jsonb_array_elements_text(cx.sources_added) cs(id)
-                  WHERE cx.undo_revision IS NOT NULL AND cx.state = 'undone' GROUP BY cs.id) cu ON cu.id = ca.id
-     WHERE ca.brain_id = ANY(${brains}::text[]) AND ca.ev_for > ca.ev_against AND ${useful('ca')} AND ${isCompiled('ca')} AND ${only('ca')}
-       AND (cu.at IS NULL OR EXISTS (SELECT 1 FROM sessions cs WHERE cs.brain_id = ca.brain_id
-             AND cs.evidence_key = cg.evidence_key AND cs.opened_at > cu.at))
-     GROUP BY ca.id HAVING count(*) >= ${CANDIDATE.sessions})`
+  `(WITH strong AS MATERIALIZED (
+      SELECT ca.id, ca.brain_id FROM entries ca
+       WHERE ca.brain_id = ANY(${brains}::text[]) AND ca.ev_for > ca.ev_against AND ${useful('ca')}
+         AND ${isCompiled('ca')} AND ${only('ca')}),
+    often AS MATERIALIZED (SELECT cb.id, cb.brain_id FROM strong cb WHERE ${enough(usedIn('cb'))}),
+    gone AS MATERIALIZED (
+      SELECT cs.id, cx.page_id, cx.undo_revision FROM wiki_change_parts cx
+       CROSS JOIN LATERAL jsonb_array_elements_text(cx.sources_added) cs(id)
+       WHERE EXISTS (SELECT 1 FROM often) AND cx.undo_revision IS NOT NULL AND cx.state = 'undone'
+         AND cs.id = ANY(ARRAY(SELECT co.id FROM often co))),
+    undone AS (
+      SELECT cu.id, max(cr.created_at) AS at FROM gone cu
+        JOIN page_revisions cr ON cr.page_id = cu.page_id AND cr.revision = cu.undo_revision GROUP BY cu.id),
+    counted AS (
+      SELECT co.id, (CASE WHEN cu.at IS NULL THEN (SELECT count(*) ${usedIn('co')})
+                          ELSE (SELECT count(*) ${usedIn('co')} AND EXISTS (
+                            SELECT 1 FROM sessions cs WHERE cs.brain_id = co.brain_id AND cs.evidence_key = cg.evidence_key
+                               AND cs.opened_at > cu.at)) END)::int AS sessions
+        FROM often co LEFT JOIN undone cu ON cu.id = co.id)
+    SELECT id, sessions FROM counted WHERE sessions >= ${CANDIDATE.sessions})`
 
 export type CandidateLine = {
   id: string

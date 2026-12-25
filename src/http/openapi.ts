@@ -1117,6 +1117,50 @@ const HAND: Record<string, Op> = {
       ),
     }),
   },
+  'GET /v1/brains/{slug}/wiki/compile': {
+    summary:
+      'What an agent needs to compile the journal into the wiki (anyone who may propose; 403 otherwise): the entries with no page yet, the corrections of people, the pages they touch, the map and the guide, up to a size. The candidates to a page go first in "entries": agents keep using them and no page in force cites them, even if they were collected before. Nobody approves them: write their page and send it as any other (POST /v1/brains/{slug}/proposals); it applies at once, with undo.',
+    query: {
+      maxChars: 'The size of the corrections and entries together, 4000 to 400000 (60000 by default).',
+    },
+    reply: obj({
+      brain: obj({ slug: s('The brain.'), purpose: s('What it is for.') }),
+      guide: s('How the curators want pages written.'),
+      operations: {
+        type: 'object',
+        description: 'One example of each operation a change may hold, by its name.',
+        additionalProperties: { type: 'object' },
+      },
+      entries: list(
+        ENTRY,
+        'The entries to compile: the candidates, the most useful first, then the rest, oldest first. While others wait, candidates take at most half of the room the corrections leave.',
+      ),
+      candidates: list(s('Entry id.'), 'Which of "entries" are candidates to a page.'),
+      remaining: n('Entries that did not fit, candidates included.'),
+      remainingCandidates: n('How many of those are candidates.'),
+      remainingCorrections: n('Corrections that did not fit.'),
+      corrections: list(ENTRY, 'What people corrected and no page has gathered yet, oldest first.'),
+      map: {
+        type: 'object',
+        description: 'The map of the wiki, as GET /v1/brains/{slug}/wiki/map gives it.',
+      },
+      pages: list(
+        obj({
+          address: s('Its address.'),
+          title: s('Its title.'),
+          summary: s('Its summary.'),
+          type: PAGE_TYPE,
+          status: PAGE_STATUS,
+          revision: n('Its revision now: the "baseRevision" of an edit.'),
+          why: s('Why it is here: an entry names it, has it as its topic, or shares its words.', {
+            enum: ['mentioned', 'topic', 'words'],
+          }),
+        }),
+        'Up to 40 pages that these entries may change.',
+      ),
+      maxChars: n('The size asked for.'),
+    }),
+  },
   'GET /v1/brains/{slug}/wiki/map': {
     summary:
       'The map: every current page by type and first part of its address, with its summary; status=all for every page whatever its status.',

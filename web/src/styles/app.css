@@ -5772,10 +5772,9 @@ input[type="file"]:focus-visible {
   margin-top: var(--gap);
 }
 
-.memory-caption {
-  padding: 0 0 8px;
-  font-weight: 600;
-  text-align: left;
+/* A sentence before a list keeps off its first line. */
+.memory-section p + .list {
+  margin-top: var(--space-3);
 }
 
 /* «New page» (F25): at the end of the wiki's title row; the form is the width of the other forms. */

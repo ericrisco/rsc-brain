@@ -3018,7 +3018,15 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           '"weeks" is a whole number from 1 to 52.',
           'Send weeks=12, or leave it out.',
         )
-      return { status: 200, body: memoryOf(b.slug, journalOf(c.s, b.slug), c.s.states.get('memory'), weeks) }
+      return {
+        status: 200,
+        body: memoryOf(
+          b.slug,
+          journalOf(c.s, b.slug, c.s.states.get('entries') === 'much-data'),
+          c.s.states.get('memory'),
+          weeks,
+        ),
+      }
     },
   },
   // How agents rated an item (spec learning-memory C2, CA-C19): every line and the counts for a curator; for anyone
@@ -3252,6 +3260,23 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
   const used = series.reduce((a, w) => a + w.used, 0)
   const shown = series.reduce((a, w) => a + w.shown, 0)
   const many = st === 'much-data'
+  // Counted as the server does (spec learning-memory C3): usefulness is 2 × for ÷ (for + against), and a use adds 0.5.
+  const compiled = live.filter((e) => e.type !== 'summary' && e.type !== 'correction')
+  const proved = (e: { id: string; title: string; type: string }, sessions: number) => {
+    const plus = 1 + sessions / 2
+    return {
+      id: e.id,
+      title: e.title,
+      type: e.type,
+      for: plus.toFixed(2),
+      against: '1.00',
+      usefulness: Number(((2 * plus) / (plus + 1)).toPrecision(4)),
+      sessions,
+    }
+  }
+  const candidates = empty
+    ? []
+    : compiled.slice(0, many ? 23 : 2).map((e, i) => proved(e, many ? 30 - i : 7 - i * 3))
   const misled = empty ? [] : live.slice(0, many ? 30 : 1)
   return {
     window: { from, to, weeks },
@@ -3282,6 +3307,22 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           for: i === 0 ? '2.00' : '1.50',
           against: '1.25',
         })),
+    mostUseful: [
+      ...candidates.map(({ type: _t, sessions: _s, ...x }) => ({ kind: 'entry' as const, ...x })),
+      ...(empty
+        ? []
+        : [
+            {
+              kind: 'page' as const,
+              id: 'pg_fixture_retention',
+              title: 'Retention',
+              address: 'audience/retention',
+              for: '2.00',
+              against: '1.00',
+              usefulness: 1.333,
+            },
+          ]),
+    ].slice(0, 10),
     misleading: [
       ...misled.map((e, i) => ({
         kind: 'entry' as const,
@@ -3327,9 +3368,9 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
           lapsesAt: new Date(Date.now() + 4 * DAY).toISOString(),
         })),
     awaitingReview: 0,
-    candidates: null,
+    candidates: { count: candidates.length, items: candidates.slice(0, 20) },
     sleep: null,
-    availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },
+    availableFrom: { sleep: 'tranche 4' },
     silence: { lastFactAt: empty ? null : new Date(Date.now() - DAY).toISOString(), alert: false },
   }
 }
