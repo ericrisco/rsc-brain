@@ -648,7 +648,7 @@ const PROPOSAL_OP = obj(
     status: OP_STATUS,
     holdReason: nul(
       s(
-        'Why a pending part waits: protected, correction, marked (it would take off what a person marked as a known debate) or depends; ask_first only for one sent before v0.16.',
+        'Why a pending part waits: protected, correction, marked (it would take off what a person marked as fine) or depends; ask_first only for one sent before v0.16.',
         {
           enum: ['protected', 'correction', 'marked', 'ask_first', 'depends', null],
         },
@@ -1315,7 +1315,7 @@ const HAND: Record<string, Op> = {
             ),
           ),
           undoable: b(
-            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge), or when the undo would take off what a person marked as a known debate.',
+            'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge), or when the undo would take off what a person marked as fine.',
           ),
         }),
       ),
@@ -2789,7 +2789,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/wiki/changes/{id}/undo': {
     summary:
-      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or would write the links of another page that has one (undoing a merge moves them back), or would take off what a person marked as a known debate, or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
+      'Undo a change (curators in the web, or a key with the permission to write to the wiki), whole or the parts in "parts": each page goes back exactly as it was (a page it created is retired). 400 missing_dependencies when a part that stays needs one undone; 409 undo_conflict when anything about a page changed since the change — its revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it — with "pages" (per page: "differs", the links added or removed, who wrote last and when), and nothing changes; send "overwrite" with their addresses to undo each page’s own state anyway (the links into it from other pages stay as they are). "addresses" names an address another page took, which overwrite does not take; 403 undo_needs_person when a key undoes a page a person\'s correction points at (changed since or not), or would write the links of another page that has one (undoing a merge moves them back), or would take off what a person marked as fine, or sends "overwrite" for a page a person protected ("pages" says which): nothing changes and a curator undoes it in the web; 409 undo_purged when a revision it would go back to was purged (nothing is undone); 409 change_changed when text was purged from the wiki while the undo waited for its turn (send it again). Parts of the proposal still waiting that need an undone part are discarded with it ("discarded"). Undoing twice answers alreadyUndone. A "comment" becomes a correction for whoever made the change.',
     body: obj(
       {
         parts: list(n('Part number.'), 'Undo only these parts.'),
@@ -2876,7 +2876,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/proposals': {
     summary:
-      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) against a person’s correction, or that would take off what a person marked as a known debate, wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
+      'Send changes to the wiki (spec learning-memory A1). They apply at once, part by part, with undo; parts on protected pages (without the wiki write permission) against a person’s correction, or that would take off what a person marked as fine, wait for a person ("held"); edits written on an old revision come back with the page now ("returned"), to redo. Parts that depend on one another share their fate. A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -2982,7 +2982,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/write': {
     summary:
-      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction, or would take off what a person marked as a known debate, waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
+      'Write to the wiki at once, without a proposal: only a key a curator of the brain gave the permission (403 wiki_write_not_allowed otherwise, with how to propose instead). The operations and checks of a proposal; a problem in one refuses them all. What goes against a person\'s correction, or would take off what a person marked as fine, waits for a person, with the permission too: "held" says which operations and why, "proposalId" the proposal that keeps them, and the rest applies ("applied": false when all of it waits). An edit whose page changed since its baseRevision is refused (409 page_changed, with "current"). A retry with the same requestKey returns the same receipt.',
     status: 201,
     body: obj(
       {
@@ -3005,7 +3005,7 @@ const HAND: Record<string, Op> = {
           op: n('The operation.'),
           address: s('The page that makes it wait.'),
           reason: s(
-            "correction (a person's correction points at the page), marked (it would take off what a person marked as a known debate) or depends (it needs an operation that waits).",
+            "correction (a person's correction points at the page), marked (it would take off what a person marked as fine) or depends (it needs an operation that waits).",
             { enum: ['correction', 'marked', 'depends'] },
           ),
           detail: s('Why, in words.'),

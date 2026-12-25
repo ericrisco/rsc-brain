@@ -10,7 +10,7 @@
 //   - A key undoes nothing of a page a person's correction points at, changed since or not: the undo is refused whole (403
 //     undo_needs_person), as any other text of a key over a correction waits (A1). Nor when it would write the links of
 //     another page that has one: undoing a merge moves back the links it had moved. «overwrite» leaves them as they are.
-//     Nor when it would take off what a person marked as a known debate (marks-in-undo.ts; spec
+//     Nor when it would take off what a person marked as fine (marks-in-undo.ts; spec
 //     rsc-brain-health-for-agents, A6).
 //   - A revision before that was purged cannot be put back: the undo is refused whole (409 undo_purged), never split.
 //   - An address another page took since is a conflict too, which «overwrite» does not force: it stays with that page.
@@ -22,7 +22,7 @@ import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
-import { type ApplyItem, applyOps, type RestoreOp } from './apply.ts'
+import { type ApplyItem, applyOps, type RestoreOp, settledWords } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
   afterState,
@@ -36,7 +36,7 @@ import {
   viewOfChange,
 } from './changes.ts'
 import { guardedInUndo, type PartOfChange } from './corrected.ts'
-import { type Marked, marksInUndo, type Undoing } from './marks-in-undo.ts'
+import { marksInUndo, type Undoing } from './marks-in-undo.ts'
 import { type Op, WIKI_LIMITS } from './model.ts'
 import { dependencies } from './review.ts'
 import { inTurn } from './turn.ts'
@@ -383,7 +383,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const undoing = [...asked.values()].map(
       (p): Undoing => ({ ...p, keepsIncoming: incoming.get(p.pageId) === false }),
     )
-    const marks: Marked[] = (await marksInUndo(c, brain.id, [undoing])).get(undoing) ?? []
+    const marks = (await marksInUndo(c, brain.id, [undoing])).get(undoing) ?? []
     const personDoes =
       'Ask a curator of the brain to undo it in the web, from the log of the wiki, or leave the page as it is.'
     if (refused || marks.length) {
@@ -395,17 +395,16 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
             (g) =>
               `A person ${g.reason === 'protected' ? 'protected' : 'corrected'} the page "${g.address}"${g.linksOnly ? ', whose links this undo would write' : g.changed ? ', which changed again after this change' : ''}.`,
           ),
-          ...marks.map(
-            (m) =>
-              `A person marked the contradiction between "${m.a}" and "${m.b}" as a known debate, and this undo would take the mark off.`,
-          ),
+          ...marks.map((m) => `${settledWords(m)}, and this undo would take the mark off.`),
         ].join(' ')} A key does not undo over it. Nothing was undone.`,
         personDoes,
       )
       err.extra = {
         pages: [
           ...(refused ? guarded : []).map(({ address, reason }) => ({ address, reason })),
-          ...marks.flatMap((m) => [m.a, m.b].map((address) => ({ address, reason: 'marked' as const }))),
+          ...marks.flatMap((m) =>
+            [m.a, ...(m.b === null ? [] : [m.b])].map((address) => ({ address, reason: 'marked' as const })),
+          ),
         ],
       }
       throw err

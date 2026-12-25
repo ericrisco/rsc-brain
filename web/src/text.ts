@@ -2776,7 +2776,7 @@ const english = {
   },
   proposals: {
     title: 'Proposals',
-    lead: 'What waits for a curator: changes to a protected page, against a person’s correction, or that would take off what a person marked as a known debate. A curator approves them, in full or in part, or returns them with a comment the agent learns from.',
+    lead: 'What waits for a curator: changes to a protected page, against a person’s correction, or that would take off what a person marked as fine. A curator approves them, in full or in part, or returns them with a comment the agent learns from.',
     nav: 'Proposals by status',
     statuses: {
       pending: 'Pending',
@@ -2855,7 +2855,7 @@ const english = {
     holdReasons: {
       protected: 'waits: the page is protected',
       correction: 'waits: a person’s correction points at this page',
-      marked: 'waits: it would take off what a person marked as a known debate',
+      marked: 'waits: it would take off what a person marked as fine',
       ask_first: 'waits: when it was sent, this brain asked first',
       depends: 'waits: it needs a part that waits',
     } as Record<string, string>,

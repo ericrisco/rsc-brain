@@ -497,7 +497,7 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
   if (ids.length === 0 || personInWeb(ctx)) return new Set()
   const rows = await ctx.db.query(
     // The links into its page are read only where the change moved some: a page can have thousands.
-    `SELECT change_id, page_id, created, revision_before, addresses_before,
+    `SELECT change_id, page_id, created, revision_before, addresses_before, superseded_by_before,
               CASE WHEN links_in_before <> links_in_after THEN links_in_before END AS links_in_before,
               CASE WHEN links_in_before <> links_in_after THEN links_in_after END AS links_in_after
          FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,

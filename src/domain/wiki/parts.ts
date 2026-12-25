@@ -5,7 +5,7 @@
 //     one, waits, with the permission too: only people write corrections (pack rule 4; CA-A6). So does a new page at an
 //     address a live correction names, or a page moved to it, though no page is there now: the one it was about may have
 //     been taken away (spec rsc-brain-trust-valid-keys, A1).
-//   - A part that would take off what a person marked as a known debate, whatever operation it is, waits, with the
+//   - A part that would take off what a person marked as fine, whatever operation it is, waits, with the
 //     permission too (spec rsc-brain-health-for-agents).
 //   - An edit written on a revision that is no longer the page's comes back with the current one (CA-A20), before any
 //     reason to wait: on a protected or corrected page too (review R3).
@@ -27,7 +27,7 @@ export type Facts = {
   current: Map<string, { pageId: string; revision: number }>
   // Address → the pages with a typed link into the page at that address (a merge changes their links; review R4).
   linksInto?: Map<string, { pageId: string; address: string }[]>
-  // The parts seen to take off what a person marked as a known debate (proposals.ts partsOf tries them).
+  // The parts seen to take off what a person marked as fine (proposals.ts partsOf tries them).
   unmarks?: Set<number>
 }
 
@@ -125,7 +125,7 @@ export function holdDetail(reason: HoldReason, address: string, waiting: number[
     case 'correction':
       return `A person's correction points at the page "${address}": a person decides this part.`
     case 'marked':
-      return `A person marked a contradiction of "${address}" as a known debate, and this would take the mark off: a person decides this part.`
+      return `A person marked something of "${address}" as fine as it is, and this would take the mark off: a person decides this part.`
     case 'ask_first':
       return 'When it was sent, every change to this wiki waited: a curator decides this part.'
     case 'depends':

@@ -380,7 +380,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
   seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
-  correction, or that would take off what a person marked as a known debate. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
+  correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody.
 - **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
   pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
@@ -549,7 +549,7 @@ ranking.
 
 What an agent sends with a valid key applies at once and is accepted: nothing marks the page and nobody has to look at it.
 Three things wait for a person: a change to a protected page, a change against a person's correction, and one that would
-take off what a person marked as a known debate (and the parts that need one that waits). A key with the wiki write
+take off what a person marked as fine (and the parts that need one that waits). A key with the wiki write
 permission writes to protected pages; the other two wait too.
 A correction goes with its page when it moves. If the page is taken away, a new page at that address, or one moved to it,
 waits as well.
@@ -566,7 +566,7 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
   in the history. A key does not undo a page that a person's correction points at, nor a merge that moved the links of such
-  a page, whose links would move back, nor what would take off a person's mark on a contradiction, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
+  a page, whose links would move back, nor what would take off a mark of a person, nor over later changes to a protected page (`403 undo_needs_person`, and nothing
   changes): a curator does it in the web. The log offers it no such undo (`undoable`). A comment becomes a correction for whoever made the change.
 - **The list of changes** (`GET /v1/brains/:slug/wiki/changes`, `brain_changes`): newest first, with who, which key, which
   run and the pages touched; `state` and `since` narrow it. With an `id`, the parts of one change: the difference of the
@@ -668,7 +668,7 @@ the web, never with a key), and any curator takes it back; it counts from the ne
   They apply at once, on protected pages too, each page with a new revision and the change with a line in the log that
   says which key wrote it. It is undone like any other change. Repeating a write with the same `requestKey` writes nothing
   twice.
-- What goes against a person's correction, or would take off what a person marked as a known debate, is not written: it waits for a person, with what needs it, and the rest applies.
+- What goes against a person's correction, or would take off what a person marked as fine, is not written: it waits for a person, with what needs it, and the rest applies.
   The answer says it: `held` (each operation that waits, the page and why), `proposalId` (the proposal that keeps them,
   which counts in «To review») and `message`. When all of it waits, `applied` is `false`. Do not send it again: a curator
   decides it in the web, or a key with the permission (`brain_decide`).
@@ -694,7 +694,7 @@ for the keys that may mark what is fine and once for the others, so something ne
   never replaces a person's; it is kept beside it. A key gets `403 waits_for_person` for a
   page a person protected or corrected, and for taking off what a person marked. A contradiction an agent called fine
   does not count while one of its pages is protected or corrected; the other marks of an agent stay if the page is
-  protected later. A change of an agent that would take off what a person marked waits for a person. The last marks
+  protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. The last marks
   that went show in **Health**, with who and why; the last 500 of people and 100 of
   agents are kept.
 - `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. No cleanup is

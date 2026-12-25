@@ -18,8 +18,8 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
   agents are not asked about it again. You can mark a whole kind at once. A mark goes by itself when a long page grows a
   quarter more, or when one of two alike titles changes. What was marked, and the last marks that went, show in Health.
 - **What a person decided stays.** An agent does not mark anything on a page a person protected or corrected, and does not
-  take off what a person marked. A change of an agent that would take off your mark on a contradiction waits in
-  «To review», and the rest of it goes in.
+  take off what a person marked. A change of an agent that would take off your mark (it merges two
+  pages you said are different, or goes back to a longer page) waits in «To review», and the rest of it goes in.
 - **A forgotten proposal no longer stops the care of a wiki.** What it is about is left out, and the rest is still offered.
 - **What an agent could not settle, it leaves to you**, with a note at the top of Health.
 - The health of a wiki of 78 000 pages is ready in about a second.
@@ -35,7 +35,7 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
     `brain_health_done` says that what is left is for a person. In the API, `POST …/wiki/health/ok` and `…/health/done`.
   - `undoable`, in the log, is false for a key when the undo would take off what a person marked, and the undo answers
     `403 undo_needs_person`.
-  - `held` may give a new reason, `marked`: the part would take off what a person marked as a known debate.
+  - `held` may give a new reason, `marked`: the part would take off what a person marked as fine.
 
 ## v0.18.0
 

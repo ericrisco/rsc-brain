@@ -8,6 +8,7 @@ import type { Db, Row } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
 import { emit } from '../events.ts'
 import { noteWikiWrite } from '../sessions.ts'
+import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
 import { wikiTurn } from './turn.ts'
@@ -169,17 +170,68 @@ export function applyOrder(ops: Op[]): number[] {
   return applyGroups(ops).flat()
 }
 
-// The contradictions a person said are fine, by their pages.
-async function settledByPeople(db: Db, brainId: string): Promise<{ pair: string; a: string; b: string }[]> {
+// What a person marked that a change of a key may not take off, by its pages (`b`: null when it is of one page).
+export type Settled = { kind: HealthKind; a: string; b: string | null }
+export const settledWords = (m: Settled): string =>
+  m.b === null
+    ? `A person marked "${m.a}" as fine as it is`
+    : m.kind === 'conflicts'
+      ? `A person marked the contradiction between "${m.a}" and "${m.b}" as a known debate`
+      : `A person said that "${m.a}" and "${m.b}" are different things`
+
+// The pairs: a contradiction that is fine, while the two are linked; and two titles almost the same, while the two pages
+// are two (a merge makes one of them). `holds`: whether the titles are those a person saw.
+type Pair = Settled & { key: string; holds: boolean }
+async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
+  const nowAt = (p: string) =>
+    `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
   return (
     await db.query(
-      `SELECT d.page_a, d.page_b, p.address AS a, q.address AS b
+      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b, true AS holds
          FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
-        WHERE d.brain_id = $1 AND d.key_name IS NULL`,
+        WHERE d.brain_id = $1 AND d.key_name IS NULL
+       UNION ALL
+       SELECT m.kind, m.page_id, m.other_page, p.address, q.address, brain_mark_holds(m, p.title, NULL, q.title)
+         FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
+        WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND m.key_name IS NULL AND ${nowAt('p')} <> ${nowAt('q')}`,
       [brainId],
     )
-  ).map((r) => ({ pair: `${r.page_a} ${r.page_b}`, a: String(r.a), b: String(r.b) }))
+  ).map((r) => ({
+    kind: r.kind as HealthKind,
+    a: String(r.a),
+    b: String(r.b),
+    key: `${r.kind} ${r.x} ${r.y}`,
+    holds: Boolean(r.holds),
+  }))
 }
+// What a change made lapse, as the database writes it down (migration 0051).
+async function lapsedNow(db: Db, brainId: string): Promise<(Settled & { id: string })[]> {
+  return (
+    await db.query(
+      `SELECT t.id, t.kind, p.address AS a, q.address AS b
+         FROM wiki_health_ended t JOIN pages p ON p.id = t.page_id LEFT JOIN pages q ON q.id = t.other_page
+        WHERE t.brain_id = $1 AND t.why = 'changed' AND t.key_name IS NULL`,
+      [brainId],
+    )
+  ).map((r) => ({
+    id: String(r.id),
+    kind: r.kind as HealthKind,
+    a: String(r.a),
+    b: r.b == null ? null : String(r.b),
+  }))
+}
+const anyOfPeople = async (db: Db, brainId: string): Promise<boolean> =>
+  Boolean(
+    (
+      await db.one<{ any: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM wiki_debates WHERE brain_id = $1 AND key_name IS NULL)
+             OR EXISTS (SELECT 1 FROM wiki_health_ok WHERE brain_id = $1 AND key_name IS NULL) AS any`,
+        [brainId],
+      )
+    )?.any,
+  )
+// These bring back what was, and write nothing new: what a person marked does not lapse with them (D2 is of what is written).
+const GOES_BACK = new Set<string>(['revert', 'restore'])
 
 // Which of these operations would take off what a person marked, as far as they can be applied: tried, and undone.
 export async function marksTakenBy(
@@ -188,7 +240,7 @@ export async function marksTakenBy(
   brainId: string,
   items: { op: Op; index: number }[],
 ): Promise<number[]> {
-  if ((await settledByPeople(db, brainId)).length === 0) return []
+  if (!(await anyOfPeople(db, brainId))) return []
   const taken = new Set<number | undefined>()
   await db.query('SAVEPOINT brain_marks')
   try {
@@ -219,7 +271,11 @@ export async function applyOps(
     "SELECT set_config('rsc.wiki_who', $1, true), set_config('rsc.wiki_key', $2, true), set_config('rsc.wiki_at', $3, true)",
     [ctx.who.accountId, byKey ? await keyName(db, ctx) : '', now.toISOString()],
   )
-  let settled = (byKey && !meta.check) || meta.taken ? await settledByPeople(db, brainId) : []
+  // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
+  const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
+  const settled = watches ? (await settledPairs(db, brainId)).filter((x) => x.holds) : []
+  let left = settled
+  const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
@@ -398,6 +454,8 @@ export async function applyOps(
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
     for (const { it } of group) {
       const o = it.op
+      const went =
+        watches && GOES_BACK.has(o.op) ? new Set((await lapsedNow(db, brainId)).map((x) => x.id)) : null
       for (const a of bornOf(o)) unborn.set(a, (unborn.get(a) ?? 1) - 1)
       switch (o.op) {
         case 'create': {
@@ -812,10 +870,15 @@ export async function applyOps(
           break
         }
       }
-      if (meta.taken && settled.length) {
-        const now = await settledByPeople(db, brainId)
-        if (settled.some((x) => !now.some((y) => y.pair === x.pair))) meta.taken.add(it.index)
-        settled = now
+      if (meta.taken && left.length) {
+        const now = new Set((await settledPairs(db, brainId)).map((x) => x.key))
+        if (left.some((x) => !now.has(x.key))) meta.taken.add(it.index)
+        left = left.filter((x) => now.has(x.key))
+      }
+      if (went) {
+        const more = (await lapsedNow(db, brainId)).filter((x) => !went.has(x.id))
+        if (more.length) meta.taken?.add(it.index)
+        lapsed.push(...more)
       }
     }
 
@@ -837,14 +900,15 @@ export async function applyOps(
   }
 
   // Whatever the way it came (written directly, approved by a key, undone), a key does not take off what a person marked.
-  if (settled.length && !meta.taken) {
-    const still = new Set((await settledByPeople(db, brainId)).map((x) => x.pair))
-    const gone = settled.find((x) => !still.has(x.pair))
+  if (watches && !meta.taken) {
+    const now = new Set(settled.length ? (await settledPairs(db, brainId)).map((x) => x.key) : [])
+    const still = new Set(lapsed.length ? (await lapsedNow(db, brainId)).map((x) => x.id) : [])
+    const gone = settled.find((x) => !now.has(x.key)) ?? lapsed.find((x) => still.has(x.id))
     if (gone)
       throw new AppError(
         403,
         'waits_for_person',
-        `A person marked the contradiction between "${gone.a}" and "${gone.b}" as a known debate, and this would take the mark off. Nothing was changed.`,
+        `${settledWords(gone)}, and this would take the mark off. Nothing was changed.`,
         meta.kind === 'undo'
           ? 'Leave it, and tell the person: a curator undoes it in the log of the wiki, in the web.'
           : meta.kind === 'write'

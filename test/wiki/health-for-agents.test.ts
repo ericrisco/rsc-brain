@@ -1111,7 +1111,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         (r.body.held as Json[]).map((h) => [h.op, h.address, h.reason]),
         [[1, 'w-two', 'marked']],
       )
-      assert.match(String((r.body.held as Json[])[0]?.detail), /known debate/)
+      assert.match(String((r.body.held as Json[])[0]?.detail), /marked something of "w-two" as fine/)
       assert.equal(await stays(), true)
       const none = await send('brain_check', [
         { op: 'link', address: 'hub/first', kind: 'related', to: 'w-one', reason: 'x' },
