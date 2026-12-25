@@ -279,8 +279,10 @@ const wordsAndControls = (page: Page) =>
             .map(Number) as number[]
         ).concat([1])
         const ink = `rgba(${r}, ${g}, ${b}, ${(a ?? 1) * k})`
-        return [ink, groundOf(el), (el.textContent ?? '').trim().slice(0, 20)]
+        return [ink, groundOf(el), (el.textContent ?? '').trim().slice(0, 20), k]
       })
+      // Nobody sees them now: what a row offers comes out with the pointer or the focus on it, and is looked at then.
+      .filter(([, , , k]) => k !== 0)
     const controls = [
       ...document.querySelectorAll('main input, main select, main textarea, main .button.secondary'),
     ]
@@ -390,6 +392,97 @@ for (const mode of HIGH) {
     expect(await standsOut(page, '.door-stage')).toBeLessThan(0.3)
   })
 }
+
+// Health (v0.20.0): every kind open, a row with its actions out, what is fine unfolded, and the form that marks it.
+// What is drawn there and means something, with its colour and its ground as they are painted (a mix of two too).
+const drawnInHealth = (page: Page) =>
+  page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d', {
+      willReadFrequently: true,
+    }) as CanvasRenderingContext2D
+    const painted = (c: string) => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = c
+      ctx.fillRect(0, 0, 1, 1)
+      return `rgb(${[...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].join(', ')})`
+    }
+    const groundOf = (el: Element | null): string => {
+      for (let p = el; p; p = p.parentElement) {
+        const c = getComputedStyle(p).backgroundColor
+        if (c !== 'rgba(0, 0, 0, 0)') return painted(c)
+      }
+      return 'rgb(255, 255, 255)'
+    }
+    const all = (what: string, q: string, of: 'borderTopColor' | 'backgroundColor' | 'color') =>
+      [...document.querySelectorAll(q)]
+        .filter((el) => el.getBoundingClientRect().width > 0)
+        .map((el) => ({
+          what,
+          c: painted(getComputedStyle(el)[of]),
+          ground: groundOf(of === 'color' ? el : el.parentElement),
+        }))
+    return [
+      ...all('card', '.hk', 'borderTopColor'),
+      ...all('who fixes it', '.hs-bar span', 'backgroundColor'),
+      ...all('icon', '.hk-tile svg, .hs svg, .hk-arrow, .hk-none svg', 'color'),
+      ...all('word that differs', '.hp mark', 'color'),
+      ...all('length', '.hp-bar > span, .hp-bar > b', 'backgroundColor'),
+    ]
+  })
+for (const mode of HIGH)
+  test(`C7: health, ${mode}: every kind, its rows, marks and form: words at 7:1, edges and drawings at 4.5:1`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.setTimeout(60_000)
+    const seen = new Set<string>()
+    const look = async (where: string) => {
+      const { words, controls } = await wordsAndControls(page)
+      const drawn = await drawnInHealth(page)
+      for (const d of drawn) seen.add(d.what)
+      const faint = [
+        ...words
+          .map(([ink, ground, what]) => ({ what, ink, ground, r: contrast(ink as string, ground as string) }))
+          .filter((x) => x.r < 7),
+        ...controls
+          .map(([edge, ground]) => ({ what: 'edge', edge, r: contrast(edge as string, ground as string) }))
+          .filter((x) => x.r < 4.5),
+        ...drawn.map((d) => ({ ...d, r: contrast(d.c, d.ground) })).filter((x) => x.r < 4.5),
+      ]
+      expect(faint, where).toEqual([])
+      expect(
+        controls.filter(([, , width]) => width === '0px'),
+        where,
+      ).toEqual([])
+    }
+    const open = async (kind: string) => {
+      await page.goto('/')
+      await page.goto(`/b/growth/health#health-${kind}`)
+      await expect(page.locator('.hk-body li').first()).toBeVisible()
+    }
+    await page.addInitScript(keepMode, mode)
+    await scenario(context, baseURL as string, 'signed-in')
+    for (const kind of ['broken', 'conflicts', 'orphans', 'stale', 'similarTitles']) {
+      await open(kind)
+      await look(kind)
+      await page.locator('.hk-body li a').first().focus()
+      await look(`${kind}, a row in use`)
+    }
+    // A big wiki, with long pages, on a wide window: the kinds in a column, and the form that marks a whole kind.
+    await scenario(context, baseURL as string, 'signed-in', { health: 'much-data' })
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await open('long')
+    await look('long pages')
+    await open('similarTitles')
+    await page.getByRole('button', { name: 'Mark all 222 as fine' }).click()
+    await look('the form')
+    await page.getByRole('dialog').getByRole('button', { name: 'Mark 222 as fine' }).click()
+    await expect(page.getByText('217 things to look at')).toBeVisible()
+    await open('marked')
+    await look('what is fine as it is')
+    expect([...seen].sort()).toEqual(['card', 'icon', 'length', 'who fixes it', 'word that differs'])
+  })
 
 test('the menu fits a phone, in Spanish', async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 })
