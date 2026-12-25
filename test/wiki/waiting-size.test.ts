@@ -60,7 +60,7 @@ describe('a long list of what waits', { skip: skipPg }, () => {
     took.sort((a, b) => a - b)
     t.diagnostic(`mark: quickest ${took[0]?.toFixed(0)} ms, median ${took[4]?.toFixed(0)} ms`)
     assert.equal((await w.callWeb(web, 'GET', '/v1/proposals?limit=1')).body.mark, mark)
-    assert.ok((took[0] as number) < MOST_MS, took.join(', '))
+    assert.ok((took[4] as number) < MOST_MS, took.join(', '))
   })
 
   it(`C6: ${BRAINS * EACH} in ${BRAINS} brains, in less than ${MOST_MS} ms`, async (t) => {
@@ -90,8 +90,7 @@ describe('a long list of what waits', { skip: skipPg }, () => {
       t.diagnostic(
         `${q}: quickest ${took[0]?.toFixed(0)} ms, median ${took[4]?.toFixed(0)} ms, slowest ${took[8]?.toFixed(0)} ms`,
       )
-      // The quickest says what the list costs; the others, what else the machine was doing.
-      assert.ok((took[0] as number) < MOST_MS, `${q}: ${took.map((x) => x.toFixed(0)).join(', ')} ms`)
+      assert.ok((took[4] as number) < MOST_MS, `${q}: ${took.map((x) => x.toFixed(0)).join(', ')} ms`)
     }
   })
 })
