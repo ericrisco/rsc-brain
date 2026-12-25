@@ -2,6 +2,7 @@
 // the two functions they were made with; a database without them updates the same; what an administrator made is not touched.
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
 import pg from 'pg'
 import { type Db, openPool } from '../../src/db/db.ts'
@@ -72,6 +73,28 @@ describe('the update to one ranking (migration 0050)', { skip: skipPg }, () => {
       assert.ok((await t.db.one("SELECT to_regclass('of_the_administrator')::text AS i"))?.i)
       await addPage(t.db, 'after')
     } finally {
+      await t.drop()
+    }
+  })
+
+  it('what belongs to another role stays, and it goes on; run where there is nothing of it, it says nothing', async () => {
+    const t = await freshDatabase()
+    const role = `plain_${randomBytes(4).toString('hex')}`
+    const sql = readFileSync(new URL('../../migrations/0050_one_ranking.sql', import.meta.url), 'utf8')
+    try {
+      await at017(t.db)
+      await t.db.query(`CREATE INDEX pages_bm25 ON pages (md5(${PAGE_TEXT}))`)
+      await t.db.query(`CREATE ROLE ${role}`)
+      const had = await left(t.db)
+      await t.db.tx(async (tx) => {
+        await tx.query(`SET LOCAL ROLE ${role}`)
+        await tx.query(sql)
+      })
+      assert.deepEqual(await left(t.db), had)
+      for (const _ of [1, 2]) await t.db.query(sql)
+      assert.deepEqual(await left(t.db), NOTHING)
+    } finally {
+      await t.db.query(`DROP ROLE IF EXISTS ${role}`)
       await t.drop()
     }
   })

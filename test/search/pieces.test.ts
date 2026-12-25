@@ -739,6 +739,57 @@ describe('long texts, by pieces', { skip: skipPg, timeout: 300_000 }, () => {
       const [is] = (await find('frases', q)).items
       assert.ok(is?.snippet.includes(shown), `${q}: ${is?.snippet}`)
     }
+    // One that asks for nothing, before or after, takes nothing from the other.
+    for (const q of [
+      '"de la" "contractació pública"',
+      '"contractació pública" "dels"',
+      '"contractació pública" "..."',
+    ])
+      for (const x of (await find('frases', q)).items)
+        assert.ok(x.snippet.includes('«contractació» «pública»'), `${q}: ${x.snippet}`)
+    // «ll» that is a letter, next to one that is «l·l».
+    await page('frases', 'llei', 'Llei', 'La llei de col·laboració pública.')
+    const [llei] = (await find('frases', '"llei de collaboració"')).items
+    assert.ok(llei?.snippet.includes('«col·laboració»'), llei?.snippet)
+    // The word asked for next to the phrase is shown too, however far it is.
+    await page(
+      'frases',
+      'lluny',
+      'Port',
+      `Un ajuntament petit. ${'Res de res, i prou. '.repeat(45)}Vora el mar gran.`,
+    )
+    const [far] = (await find('frases', 'ajuntament "mar gran"')).items
+    assert.ok(/«ajuntament».*«mar» «gran»/s.test(far?.snippet ?? ''), far?.snippet)
+    // Written with its point, in capitals, second of two, in the middle of a long text, and in the journal.
+    await page('frases', 'alta', 'Avís', 'COL·LABORACIÓ PÚBLICA I PRIVADA.')
+    const filler = 'Un altre paràgraf que no diu res de nou.\n\n'.repeat(300)
+    await page(
+      'frases',
+      'llarga',
+      'Manual',
+      `${filler}El concurs és de contractació administrativa.\n\n${filler}`,
+    )
+    const opened = await w.call(ada.key, 'POST', '/v1/brains/frases/sessions', { purpose: 'x' })
+    assert.ok(opened.status < 300, opened.text)
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, norm_hash, state, created_at, updated_at)
+       SELECT 'ent_acta', brain_id, id, 'fact', 'Acta', 'La votació ordinària del consell.', account_id, 'h', 'active', $1, $1
+         FROM sessions WHERE brain_id = (SELECT id FROM brains WHERE slug = 'frases')`,
+      [w.now],
+    )
+    for (const [q, shown] of [
+      ['"col·laboració pública"', '«col·laboració» «pública»'],
+      ['"COL·LABORACIÓ PÚBLICA"', '«COL·LABORACIÓ» «PÚBLICA»'],
+      ['"ens locals" "contractació pública"', '«contractació» «pública»'],
+      ['"contractació administrativa"', '«contractació» «administrativa»'],
+      ['"votació ordinària"', '«votació» «ordinària»'],
+    ] as const) {
+      const got = (await find('frases', q)).items.map((x) => x.snippet)
+      assert.ok(
+        got.some((x) => x.includes(shown)),
+        `${q}: ${got.join(' | ')}`,
+      )
+    }
   })
 
   it('the «l·l» of Catalan is marked in what is shown, written with it or without', async () => {

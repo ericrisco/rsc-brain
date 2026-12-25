@@ -48,7 +48,11 @@ export async function freshDatabase(o: { max?: number } = {}): Promise<TestDb> {
   const admin = new pg.Client({ connectionString: PG_URL })
   await admin.connect()
   try {
-    await admin.query(`CREATE DATABASE ${name}${PG_EXTENSIONS ? ' TEMPLATE template0' : ''}`)
+    // RSC_BRAIN_PG_CTYPE: with the letters of another locale («en_US.UTF-8»), where words are parted in other places.
+    const ctype = process.env.RSC_BRAIN_PG_CTYPE
+    await admin.query(
+      `CREATE DATABASE ${name}${PG_EXTENSIONS || ctype ? ' TEMPLATE template0' : ''}${ctype ? ` LC_CTYPE '${ctype}'` : ''}`,
+    )
   } finally {
     await admin.end()
   }
