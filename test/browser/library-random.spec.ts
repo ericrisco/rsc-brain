@@ -234,9 +234,19 @@ for (const seed of seeds)
     test.setTimeout(180_000)
     const rnd = random(seed * 7919)
     const s = await scenario(context, baseURL as string, 'signed-in', {}, seed % 2 ? {} : { seeded: 300 })
-    await page.route('**/v1/brains/growth/wiki/pages?*', async (r) => {
+    // Slow, and now and then with no answer at all, until things are quiet.
+    let shaky = false
+    await page.route(/\/v1\/brains\/growth\/(wiki\/pages\?|pages\/)/, async (r) => {
+      const fails = shaky && rnd() < 0.15
       await new Promise((done) => setTimeout(done, rnd() * 160))
-      await r.continue().catch(() => {})
+      if (fails)
+        await r
+          .fulfill({
+            status: 500,
+            json: { error: { code: 'internal', message: 'No.', howToProceed: 'Try again.' } },
+          })
+          .catch(() => {})
+      else await r.continue().catch(() => {})
     })
     const wrong: string[] = []
     page.on('pageerror', (e) => wrong.push(String(e)))
@@ -248,6 +258,7 @@ for (const seed of seeds)
 
     // Everything quiet, and as the model says. `mine`: the keyboard was somewhere, and has to be still.
     const check = async (mine: boolean) => {
+      shaky = false
       const want = addressOf(m.v)
       await expect
         .poll(async () => (await seen(page)).address, { message: says(), timeout: 6000 })
@@ -256,6 +267,10 @@ for (const seed of seeds)
       await expect
         .poll(
           async () => {
+            // What did not come and says so is asked for again by the person; the rest, by itself.
+            await page.evaluate(() => {
+              for (const b of document.querySelectorAll<HTMLElement>('.lib [role="alert"] button')) b.click()
+            })
             const x = await seen(page)
             const n = x.rows.length
             return {
@@ -296,6 +311,7 @@ for (const seed of seeds)
       expect(wrong, says()).toEqual([])
     }
     const learn = async () => {
+      shaky = false
       const a = await page.evaluate(async () =>
         (await fetch('/v1/brains/growth/wiki/pages?facets=1&limit=1')).json(),
       )
@@ -332,6 +348,7 @@ for (const seed of seeds)
     for (let turn = 0; turn < TURNS; turn++) {
       const x = rnd()
       let mine = false
+      shaky = true
       if (x < 0.12 && m.at > 0) {
         story.push('back')
         await page.goBack()

@@ -28,7 +28,16 @@ import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, Skeleton } from '../../ui/states.tsx'
 import { More } from '../journal/Lists.tsx'
 import { pageHref, StatusTag } from './common.tsx'
-import { askRows, dropList, type Listing, listedResource, type PageFacets, type PageRow } from './data.ts'
+import {
+  askCounts,
+  askRows,
+  dropList,
+  type Listing,
+  listedResource,
+  type PageFacets,
+  type PageRow,
+  spreadOf,
+} from './data.ts'
 import { areaName, typeName, typesName } from './Front.tsx'
 import { type Finder, type Go, isOver } from './Library.tsx'
 import { Peek } from './Peek.tsx'
@@ -36,7 +45,7 @@ import { Peek } from './Peek.tsx'
 const PER = 50
 // How far under the top of the sheet the sides stay: the height of the bar that finds.
 const STUCK = 76
-type Answer = Listing<PageRow> & { facets?: PageFacets }
+type Answer = Listing<PageRow>
 
 // The words found in a title are marked in it.
 function Marked({ text, words }: { text: string; words: string }) {
@@ -408,8 +417,6 @@ export function Explorer({
   const query = useMemo(() => pagesAsked(v, PER), [JSON.stringify(rest)])
   const r = listedResource(slug, query)
   useFresh(r)
-  useFollowed('rows', r, () => askRows(r))
-  useFollowed('counts', r)
   const first = r.data.value as Answer | undefined
   const p = usePages<PageRow>(
     first,
@@ -420,9 +427,12 @@ export function Explorer({
       }),
     (x) => x.address,
   )
+  useFollowed('rows', r, () => askRows(r), p.items.length)
+  useFollowed('counts', r, () => askCounts(r))
+  const spread = spreadOf(r).value
   // While the answer to other words comes, the one before stays, dimmed: the screen does not blink at every letter.
-  const last = useRef<{ items: PageRow[]; answer: Answer } | null>(null)
-  if (first) last.current = { items: p.items, answer: first }
+  const last = useRef<{ items: PageRow[]; answer: Answer; facets: PageFacets | undefined } | null>(null)
+  if (first) last.current = { items: p.items, answer: first, facets: spread }
   const items = first ? p.items : (last.current?.items ?? [])
   const answer = first ?? last.current?.answer
   const stale = !first && Boolean(answer)
@@ -436,16 +446,21 @@ export function Explorer({
   // Another order moves the row with the keyboard on it, which lets go of it, and another list may have none of the rows there
   // were: the keyboard that was in the list stays in it.
   const held = document.activeElement?.closest<HTMLElement>('.lib-list *') ?? null
+  // It was in the list, and there is nothing in it to be on until an answer comes.
+  const owed = useRef(false)
   useLayoutEffect(() => {
-    if (!held || (document.activeElement && document.activeElement !== document.body)) return
-    const to = held.isConnected
+    const nowhere = !document.activeElement || document.activeElement === document.body
+    if (!nowhere) owed.current = false
+    if (!nowhere || !(held || owed.current)) return
+    const to = held?.isConnected
       ? held
-      : panes.current?.querySelector<HTMLElement>('.lib-row[tabindex="0"], .lib-nothing button')
+      : panes.current?.querySelector<HTMLElement>('.lib-row[tabindex="0"], .lib-list .state button')
+    owed.current = !to
     to?.focus({ preventScroll: true })
   })
   const panes = useRef<HTMLDivElement>(null)
   const [zone, setZone] = useState<'list' | 'areas'>('list')
-  const facets = answer?.facets
+  const facets = first ? spread : last.current?.facets
 
   // The page looked at: a step in the history when it opens, the same step as the arrows move it, and closing it takes
   // the step back when it is the one that opened it.

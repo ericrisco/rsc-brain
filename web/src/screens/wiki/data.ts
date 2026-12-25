@@ -1,5 +1,6 @@
 // What the wiki screens read (spec B2 through v1), as shared resources: a change to the wiki (an edit, the
 // live feed's wiki.changed) reloads everything under `brain:<slug>:wiki`.
+import { type Signal, signal } from '@preact/signals'
 import { api } from '../../api/index.ts'
 import { forget, invalidate, type Resource, resource } from '../../api/resource.ts'
 import type { Answer } from '../../graph/model.ts'
@@ -184,38 +185,62 @@ export const samplePagesResource = (slug: string) =>
     api.call<Listing<PageRow>>('wikiPages', { path: { slug }, query: { sort: 'title', limit: 8 } }),
   )
 
-// A part of the list of pages with how it spreads. Asked again only for its rows (`light`), what is counted stays as it was;
-// one nobody waits for any more is given up.
+// The first part of a list of the pages, and how it spreads. They come together the first time; after it each is asked for at
+// its own pace (live/library.ts), so what it spreads into is kept apart from the rows, with an order of its own: neither puts
+// back what the other brought, whichever answers last. A list nobody waits for any more is given up.
 type Listed = Listing<PageRow> & { facets?: PageFacets }
+type Spread = { now: Signal<PageFacets | undefined>; asked: number; came: number }
+type Shelved = { slug: string; query: Record<string, string>; spread: Spread }
+const shelved = new WeakMap<Resource<unknown>, Shelved>()
 const lightly = new Set<string>()
 const asking = new Map<string, Set<AbortController>>()
+
+const askPart = async (k: string, slug: string, query: Record<string, string>): Promise<Listed> => {
+  const stop = new AbortController()
+  const all = asking.get(k) ?? new Set()
+  asking.set(k, all.add(stop))
+  try {
+    return await api.call<Listed>('wikiPages', { path: { slug }, query, signal: stop.signal })
+  } finally {
+    all.delete(stop)
+    if (!all.size) asking.delete(k)
+  }
+}
+// Asks with the counts, and keeps them unless some asked for later came before.
+const askSpread = async (k: string, { slug, query, spread }: Shelved, limit?: string): Promise<Listed> => {
+  const mine = ++spread.asked
+  const a = await askPart(k, slug, limit ? { ...query, limit } : query)
+  if (mine > spread.came) {
+    spread.came = mine
+    spread.now.value = a.facets
+  }
+  return a
+}
+
 export const listedResource = (slug: string, query: Record<string, string>): Resource<Listed> => {
   const k = shelf(slug, `list:${new URLSearchParams(query).toString()}`)
-  const r: Resource<Listed> = resource<Listed>(k, async () => {
-    const light = lightly.delete(k)
+  const its: Shelved = { slug, query, spread: { now: signal(undefined), asked: 0, came: 0 } }
+  const r = resource<Listed>(k, () => {
     const { facets: _, ...rows } = query
-    const stop = new AbortController()
-    const all = asking.get(k) ?? new Set()
-    asking.set(k, all.add(stop))
-    try {
-      const a = await api.call<Listed>('wikiPages', {
-        path: { slug },
-        query: light ? rows : query,
-        signal: stop.signal,
-      })
-      const before = light ? r.data.peek()?.facets : undefined
-      return before ? { ...a, facets: before } : a
-    } finally {
-      all.delete(stop)
-      if (!all.size) asking.delete(k)
-    }
+    return lightly.delete(k) ? askPart(k, slug, rows) : askSpread(k, its)
   })
+  if (!shelved.has(r)) shelved.set(r, its)
   return r
 }
-export const askRows = (r: Resource<unknown>): void => {
-  lightly.add(r.key)
-  void r.reload()
+export const spreadOf = (r: Resource<unknown>): Signal<PageFacets | undefined> =>
+  (shelved.get(r) as Shelved).spread.now
+// Each says whether it was answered.
+export const askRows = async (r: Resource<unknown>): Promise<boolean> => {
+  // Only its rows, when how it spreads is known.
+  if (r.data.peek() !== undefined && spreadOf(r).peek()) lightly.add(r.key)
+  await r.reload()
+  return !r.error.value
 }
+export const askCounts = (r: Resource<unknown>): Promise<boolean> =>
+  askSpread(r.key, shelved.get(r) as Shelved, '1').then(
+    () => true,
+    () => false,
+  )
 export const dropList = (r: Resource<unknown>): void => {
   for (const stop of asking.get(r.key) ?? []) stop.abort()
   forget(r.key)

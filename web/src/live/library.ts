@@ -13,9 +13,15 @@ const PARTS = ['rows', 'counts'] as const
 // Several changes of one write come together.
 const SETTLE_MS = 300
 const LARGE = 2000
-// How long there is at least between two times of a part, by how many pages the wiki has.
-export const gapOf = (part: Part, pages: number): number =>
-  pages <= LARGE ? 2_000 : part === 'rows' ? 5_000 : 30_000
+// A session may ask 600 times a minute, unless the installation says otherwise, for everything it does. The rows on screen are asked for in requests of
+// so many, one after another: together, at most 120 times a minute.
+const IN_ONE = 50
+const EACH_MS = 500
+// How long there is at least between two times of a part, by how many pages the wiki has, and how many rows are on screen.
+export const gapOf = (part: Part, pages: number, rows = 0): number => {
+  if (part === 'counts') return pages <= LARGE ? 2_000 : 30_000
+  return Math.max(pages <= LARGE ? 2_000 : 5_000, Math.ceil(rows / IN_ONE) * EACH_MS)
+}
 
 export type Clock = {
   now: () => number
@@ -38,15 +44,19 @@ export function pacer(o: { gap: (p: Part) => number; run: (p: Part) => void }, c
     last[p] = clock.now()
     o.run(p)
   }
+  const soon = (p: Part) => {
+    if (p in waiting) return
+    const next = last[p] === undefined ? 0 : (last[p] as number) + o.gap(p) - clock.now()
+    waiting[p] = clock.after(Math.max(SETTLE_MS, next), () => run(p))
+  }
   return {
+    // A part that was not answered: it is asked again when its time comes, with nothing new heard.
+    again: soon,
     // Something changed. `now`: it cannot wait (words were purged, the tab is looked at again).
     hear(now = false) {
       for (const p of PARTS) {
         if (now) run(p)
-        else if (!(p in waiting)) {
-          const next = last[p] === undefined ? 0 : (last[p] as number) + o.gap(p) - clock.now()
-          waiting[p] = clock.after(Math.max(SETTLE_MS, next), () => run(p))
-        }
+        else soon(p)
       }
     },
     stop() {
@@ -58,17 +68,26 @@ export function pacer(o: { gap: (p: Part) => number; run: (p: Part) => void }, c
   }
 }
 
-// What is on screen now, and how each is asked again.
-const followed: Record<Part, Set<() => void>> = { rows: new Set(), counts: new Set() }
-export function useFollowed(part: Part, r: Resource<unknown> | undefined, again?: () => void): void {
-  const f = useRef(again)
-  f.current = again
+// What is on screen now, how each is asked again (whether it was answered), and how many rows it has.
+type Followed = { ask: () => Promise<boolean>; rows: () => number }
+const followed: Record<Part, Set<Followed>> = { rows: new Set(), counts: new Set() }
+export function useFollowed(
+  part: Part,
+  r: Resource<unknown> | undefined,
+  again?: () => Promise<boolean>,
+  rows = 0,
+): void {
+  const f = useRef({ again, rows })
+  f.current = { again, rows }
   useEffect(() => {
     if (!r) return
-    const ask = () => (f.current ? f.current() : void r.reload())
-    followed[part].add(ask)
+    const it: Followed = {
+      ask: () => f.current.again?.() ?? r.reload().then(() => !r.error.value),
+      rows: () => f.current.rows,
+    }
+    followed[part].add(it)
     return () => {
-      followed[part].delete(ask)
+      followed[part].delete(it)
     }
   }, [part, r?.key])
 }
@@ -84,12 +103,16 @@ export function useLibraryLive(slug: string, pages: number | undefined): void {
   const pace = useRef<ReturnType<typeof pacer> | null>(null)
   useEffect(() => {
     const p = pacer({
-      gap: (part) => gapOf(part, size.current),
+      gap: (part) => gapOf(part, size.current, Math.max(0, ...[...followed[part]].map((x) => x.rows()))),
       run: (part) => {
-        for (const ask of followed[part]) ask()
+        for (const x of followed[part])
+          void x.ask().then((answered) => {
+            if (!answered && here && followed[part].has(x)) p.again(part)
+          })
         if (part === 'rows') heard.value += 1
       },
     })
+    let here = true
     pace.current = p
     // What was said while the tab was hidden may be lost.
     const seen = () => {
@@ -98,6 +121,7 @@ export function useLibraryLive(slug: string, pages: number | undefined): void {
     document.addEventListener('visibilitychange', seen)
     return () => {
       document.removeEventListener('visibilitychange', seen)
+      here = false
       p.stop()
     }
   }, [slug])

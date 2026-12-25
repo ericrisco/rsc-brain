@@ -141,6 +141,41 @@ describe('how often the library asks again', () => {
       assert.deepEqual([runs.rows, runs.counts], [[300], [300]])
     }
   })
+  it('the more rows there are to ask for again, the less often: never a fifth of what a session may ask', () => {
+    for (const pages of [300, 77_786])
+      for (const rows of [0, 50, 200, 500, 2000, 10_000]) {
+        const gap = gapOf('rows', pages, rows)
+        const parts = Math.max(1, Math.ceil(rows / 50))
+        assert.ok(gap >= gapOf('rows', pages), 'never sooner than with none')
+        assert.ok(
+          (parts * 60_000) / gap <= 120,
+          `${rows} rows of ${pages}: ${(parts * 60_000) / gap} a minute`,
+        )
+      }
+    assert.equal(gapOf('rows', 77_786, 50), 5_000)
+    assert.equal(gapOf('rows', 77_786, 2_000), 20_000)
+    assert.equal(gapOf('counts', 77_786, 2_000), 30_000)
+  })
+  it('a part that failed is asked again by itself, at its pace', () => {
+    let at = 0
+    const timers: { t: number; f: () => void }[] = []
+    const ran: string[] = []
+    const p = pacer(
+      { gap: (x) => (x === 'rows' ? 5_000 : 30_000), run: (x) => ran.push(`${x} ${at}`) },
+      { now: () => at, after: (ms, f) => timers.push({ t: at + ms, f }), cancel: () => {} },
+    )
+    p.hear(true)
+    at = 400
+    p.again('counts')
+    p.again('counts')
+    assert.deepEqual(
+      timers.map((x) => x.t),
+      [30_000],
+    )
+    at = 30_000
+    timers[0]?.f()
+    assert.deepEqual(ran, ['rows 0', 'counts 0', 'counts 30000'])
+  })
   it('what cannot wait does not', () => {
     const ran: string[] = []
     const p = pacer(

@@ -199,7 +199,15 @@ export function Peek({
             </p>
           ) : null}
           {error ? (
-            <ErrorState error={error} onRetry={again} focus={false} />
+            <ErrorState
+              error={error}
+              onRetry={() => {
+                // The button goes with what it says: the keyboard stays in the panel.
+                heading.current?.focus({ preventScroll: true })
+                again()
+              }}
+              focus={false}
+            />
           ) : !reading || !text ? (
             <Skeleton rows={4} />
           ) : (
