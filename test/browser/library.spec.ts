@@ -447,6 +447,10 @@ test.describe('finding and looking (C4)', () => {
     await box(page).press('ArrowDown')
     await expect(rows(page).first()).toBeFocused()
     await expect(peek(page)).toBeVisible()
+    // The same from the list, with other words.
+    await box(page).fill('consent')
+    await box(page).press('ArrowDown')
+    await expect(row(page, 'legal/consent-2024')).toBeFocused()
   })
 
   test('an answer that comes late is of a page no longer looked at: it is dropped', async ({
@@ -554,6 +558,10 @@ test('C5: a reload, Back and the address pasted in another window give the same 
   const other = await context.newPage()
   await other.goto(page.url())
   await expect.poll(() => view(other)).toEqual(seen)
+  // Its row is in sight, however far down the list it is.
+  await other.setViewportSize({ width: 1280, height: 420 })
+  await other.goto('/b/growth/wiki?sort=title&peek=guides/weekly-review')
+  await expect(row(other, 'guides/weekly-review')).toBeInViewport({ ratio: 0.9 })
   await other.close()
   // Back: the preview, the filter, the words, in the order they were put; then the front page.
   await page.goBack()
@@ -886,7 +894,8 @@ test('C7: whatever has the keyboard shows it, in the front page and in the list'
     await page.goto(path)
     await expect(page.locator('.lib-linked li, .lib-peek .prose').first()).toBeVisible()
     await page.locator('main h1').focus()
-    for (let i = 0; i < 25; i++) {
+    const seen: string[] = []
+    for (let i = 0; i < 80; i++) {
       await page.keyboard.press('Tab')
       const on = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement
@@ -907,8 +916,11 @@ test('C7: whatever has the keyboard shows it, in the front page and in the list'
         }
       })
       if (!on) break
+      seen.push(on.what)
       expect(on.ring && on.seen, on.what).toBe(true)
     }
+    // The whole screen was gone through, down to what it is for.
+    expect(seen.some((x) => (path === WIKI ? /See the log/ : /lib-row/).test(x))).toBe(true)
   }
 })
 

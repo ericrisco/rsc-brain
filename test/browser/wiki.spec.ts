@@ -65,8 +65,9 @@ test.describe('the map', () => {
     await page.getByLabel('Find a page').fill('no page says this')
     await expect(page.getByText('No results for these filters.')).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
-    await expect(page).toHaveURL(/\/wiki$/)
+    // Back to the whole list, which is what the words were narrowing.
+    await expect(rows.filter({ hasText: 'Annual plans' })).toBeVisible()
+    await expect(rows.filter({ hasText: 'What keeps viewers watching.' })).toBeVisible()
   })
 
   test('empty: says how pages arrive', async ({ page, context, baseURL }) => {

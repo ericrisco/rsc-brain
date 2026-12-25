@@ -280,7 +280,7 @@ function AreaNav({
   )
 }
 
-function Nothing({ slug, v, go }: { slug: string; v: Asked; go: Go }) {
+function Nothing({ v, go }: { v: Asked; go: Go }) {
   const l = T.library
   const q = v.q.trim()
   const narrowed = Boolean(v.area || v.loose || v.type || v.status || v.tag)
@@ -303,11 +303,7 @@ function Nothing({ slug, v, go }: { slug: string; v: Asked; go: Go }) {
             {l.clear}
           </button>
         ) : (
-          <button
-            type="button"
-            class="button secondary"
-            onClick={() => go({ q: '', sort: '' }, { push: true })}
-          >
+          <button type="button" class="button secondary" onClick={() => go({ q: '' }, { push: true })}>
             {T.states.clearFilters}
           </button>
         )}
@@ -501,6 +497,13 @@ export function Explorer({
   // Back from the page that was opened: the keyboard is on its row, and the arrows go on.
   const [came] = useState(() => cameBack() && Boolean(peek))
   const returned = useRef(came)
+  // An address that says which page is looked at: its row is in sight.
+  const sent = useRef(!came && Boolean(peek))
+  useEffect(() => {
+    if (!sent.current || at < 0) return
+    sent.current = false
+    rowOf(peek)?.scrollIntoView({ block: 'nearest' })
+  }, [at])
   useEffect(() => {
     if (!returned.current || at < 0) return
     returned.current = false
@@ -567,7 +570,7 @@ export function Explorer({
           ) : !answer ? (
             <Skeleton rows={6} />
           ) : !items.length ? (
-            <Nothing slug={slug} v={v} go={go} />
+            <Nothing v={v} go={go} />
           ) : (
             <>
               <ul class="lib-rows">
