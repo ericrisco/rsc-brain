@@ -670,10 +670,15 @@ the web, never with a key), and any curator takes it back; it counts from the ne
 
 ### Letting an agent care for the wiki
 
-Ask your agent to «care for the wiki». It also does it by itself: when a wiki has problems and nobody has cleaned it
-for 24 hours, whichever comes first of `mem_context`, `mem_search` and `mem_session_start` looks whether to offer a cleanup
-(the last two in one line, `care`, to do after what you asked), once in 24 hours
-for the keys that may mark what is fine and once for the others, so something new may be offered up to a day late. The server fixes nothing on its own.
+Ask your agent to «care for the wiki», and it cares for the whole of it. The server fixes nothing on its own.
+
+Nobody has to ask for a little of it. When something is safe to fix and nobody has cleaned the wiki for 24 hours, whichever
+comes first of `mem_context`, `mem_search` and `mem_session_start` offers it, with the same words: the agent answers you first,
+and then does a few things (`brain_health` with `"small": true`, three problems at most). They are always of the safe kinds:
+broken links, lone pages, pages behind the journal and sources that are gone. Merging pages, splitting them and settling
+contradictions is never offered: they show in **Health**, and an agent does them when you ask it to care for the wiki. It is
+looked at once in 24 hours for the keys that may mark what is fine and once for the others, so something new may be offered up
+to a day late.
 
 - `brain_health` returns `todo`: each kind of problem in order of importance, with how many there are, how to fix it,
   with which tool, and `safe` when it needs no permission. The lists have the first 20 of each kind; `kind` and
@@ -703,8 +708,9 @@ for the keys that may mark what is fine and once for the others, so something ne
   import only copies you trust.
 - `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. It covers what the
   report of its `checkedAt` had for an agent to do; anything else is new, and is offered within a day. The last 20 reports of
-  a brain are remembered (`409 report_unknown` for another: read the health again). No cleanup is
-  offered again until there is something new, or for 30 days: 7 if something safe to fix was left.
+  a brain are remembered (`409 report_unknown` for another: read the health again). What
+  was left is offered again in 7 days, if it is safe to fix. After a small report only what it had is left, beside what was
+  left before: the next day brings others.
 
 ### Keeping a copy of the wiki
 
@@ -748,10 +754,10 @@ change touches, so the agent can read them for contradictions. Warnings never bl
 ### The daily cleanup
 
 A cleanup is a proposal or a direct write marked `"maintenance": true`. When nobody cleaned a wiki in the
-last 24 hours and its health has problems it can fix, an agent that starts work in the brain
-(`mem_context`) is asked to clean it, with the health report.
-What waits for a person is counted apart, in `waiting`; when nothing else is left, nobody is asked. The Health
-screen says when the last cleanup was.
+last 24 hours and its health has problems that are safe to fix, an agent that starts work in the brain
+is asked for a few of them, after it has answered (see «Letting an agent care for the wiki»); `mem_context` brings the
+small health report too, in `cleanup`. When all that is left is for a person, or for whoever asks for the cleaning, nobody is
+asked. The Health screen says when the last cleanup was.
 
 ## Connecting agents with the standard sign-in
 

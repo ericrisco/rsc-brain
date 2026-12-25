@@ -197,12 +197,10 @@ CREATE TABLE wiki_cleanup (
   looked_at  timestamptz,
   looked_by  text REFERENCES accounts(id),
   key_name   text,
-  -- Whether its key could mark what is fine: what one that could not left is still for one that can.
-  may_mark   boolean NOT NULL DEFAULT false,
   note       text CHECK (length(note) <= 1000),
-  left_keys  text[] NOT NULL DEFAULT '{}',
-  -- Some of what was left was safe to fix: it is asked about again sooner.
-  left_safe  boolean NOT NULL DEFAULT false,
+  -- {digest: [when, in milliseconds, whether its key could mark what is fine]}: what one that could not left is still for one
+  -- that can, and each is offered again in a week.
+  left_keys  jsonb NOT NULL DEFAULT '{}',
   CHECK ((looked_at IS NULL) = (looked_by IS NULL) AND (looked_at IS NULL) = (note IS NULL))
 );
 
@@ -212,5 +210,7 @@ CREATE TABLE wiki_health_shown (
   brain_id text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
   shown_at timestamptz NOT NULL,
   keys     text[] NOT NULL,
+  -- A report of a few problems, for the care nobody asked for: it did not say all there was.
+  small    boolean NOT NULL DEFAULT false,
   PRIMARY KEY (brain_id, shown_at)
 );

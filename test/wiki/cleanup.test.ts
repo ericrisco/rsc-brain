@@ -12,7 +12,6 @@ type Cleanup = {
   lastAt: string | null
   problems: number
   counts: Record<string, number>
-  waiting: number
   health: Json
   suggestion: string
 }
@@ -86,7 +85,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.equal(c.cleanup.problems, 3)
     assert.equal(c.cleanup.counts.orphans, 3)
     assert.equal((c.cleanup.health.orphans as unknown[]).length, 3)
-    assert.match(c.cleanup.suggestion, /maintenance/)
+    assert.match(c.cleanup.suggestion, /First give the person their whole answer/)
     assert.match(c.text, /## Wiki cleanup suggested/)
     assert.equal((await health()).suggested, true)
   })
@@ -161,7 +160,7 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.ok((await context(ana.key)).cleanup)
   })
 
-  it('the offer counts and names what can be done, and says what waits for a person apart', async () => {
+  it('the offer has what can be done, and nothing of what waits for a person', async () => {
     await w.call(eric.key, 'POST', '/v1/brains', { slug: 'theirs', purpose: 'Some of it is of people.' })
     const page = (address: string, body: string) =>
       w.callWeb(ericWeb, 'POST', '/v1/brains/theirs/wiki/changes', {
@@ -180,13 +179,8 @@ describe('the daily cleanup suggestion (v0.6)', { skip: skipPg }, () => {
     assert.ok(c.cleanup, JSON.stringify(c))
     assert.equal(c.cleanup.problems, 2)
     assert.deepEqual([c.cleanup.counts.orphans, c.cleanup.counts.broken], [2, 0])
-    assert.equal(c.cleanup.waiting, 3)
-    const [has, clean] = c.cleanup.suggestion.split(' Clean it') as [string, string]
-    assert.match(has, /has 2 problems you can work on \(2 orphan pages\)/)
-    assert.doesNotMatch(has, /broken/)
-    assert.match(clean, /3 more wait for a person: leave them/)
-    // The report has them all, and says which wait.
-    assert.equal((c.cleanup.health.counts as Json).broken, 2)
+    assert.deepEqual((c.cleanup.health.counts as Json).broken, 0)
+    assert.doesNotMatch(JSON.stringify(c.cleanup), /kept|wait for a person:/)
   })
 
   it('CA11: a healthy wiki gets no suggestion', async () => {

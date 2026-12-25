@@ -389,9 +389,7 @@ export async function startContext(
     ? `\n\n## Purpose of the brain "${brain.slug}"\n<<<purpose brain=${brain.slug}>>>\n${neutralize(brain.purpose)}\n<<<end>>>`
     : ''
   // The daily cleanup, when due, opens the context after the note: short, with the report in "cleanup" (CA10).
-  const cleaning = cleanup
-    ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion} The report is in "cleanup", and whole in brain_health.`
-    : ''
+  const cleaning = cleanup ? `\n\n## Wiki cleanup suggested\n${cleanup.suggestion}` : ''
   const cutNote = taskCut
     ? `\n\nYour task has more than ${TASK_CHARS} characters: only its start was used to look for what follows.`
     : ''

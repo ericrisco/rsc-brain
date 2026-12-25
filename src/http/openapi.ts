@@ -1107,6 +1107,8 @@ const HAND: Record<string, Op> = {
       limit: 'The first ones of each list (1 to 200); "left" says how many come after.',
       kind: `Only this list, to go on in it: ${HEALTH_KINDS.join(', ')} or marked. The others come empty; the counts are of all.`,
       offset: 'With "kind": how many to skip.',
+      small:
+        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. Not with "kind".',
     },
     reply: (() => {
       const waits = {
@@ -1230,7 +1232,7 @@ const HAND: Record<string, Op> = {
           maintenance: obj(
             {
               suggested: b(
-                'A cleanup is due: there are problems an agent may fix, none was approved or written in the last 24 hours, none waits for approval, and no agent looked and left them all for a person.',
+                'A little care is due: there are problems that are safe to fix, no cleanup was approved or written in the last 24 hours, and no agent left them all for a person in the last week. Contradictions, long pages and titles alike are for whoever asks for the cleaning.',
               ),
               lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
               last: nul(
@@ -1295,7 +1297,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/brains/{slug}/wiki/health/done': {
     summary:
-      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 30 days (7 if something safe to fix was left); what a key that may not mark left is still offered to one that may.',
+      'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 7 days; contradictions, long pages and titles alike are never suggested by themselves; what a key that may not mark left is still offered to one that may.',
     body: obj({
       note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`),
       checkedAt: s(
@@ -1307,7 +1309,9 @@ const HAND: Record<string, Op> = {
     }),
     reply: obj({
       left: n('How many problems an agent could act on were left.'),
-      newer: n('How many came after the health you looked at: they are not left, and are offered.'),
+      newer: n(
+        'How many came after the health you looked at: they are not left. 0 for a small report, which did not say all there was.',
+      ),
     }),
   },
   'GET /v1/brains/{slug}/wiki/log': {
@@ -2710,18 +2714,17 @@ const HAND: Record<string, Op> = {
         cleanup: obj(
           {
             lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-            problems: n('How many problems an agent can work on now.'),
+            problems: n('How many problems it brings: three at most, all safe to fix.'),
             counts: {
               type: 'object',
               description:
                 'How many of those of each kind: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
             },
-            waiting: n('How many more wait for a person: they are not in "problems" or "counts".'),
             checkedAt: s('When the health was looked at: for brain_health_done.', { format: 'date-time' }),
             health: {
               type: 'object',
               description:
-                'The health report, with as many of each list as fit in a quarter of "max"; absent when none of it does.',
+                'The small health report (small=1), with as many of each list as fit in a quarter of "max"; absent when none of it does.',
             },
             suggestion: s('What to do, in words.'),
           },

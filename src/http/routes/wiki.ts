@@ -32,7 +32,7 @@ import { checkWiki, writeWiki } from '../../domain/wiki/write.ts'
 import { grantWriter, listWriters, revokeWriter } from '../../domain/wiki/writers.ts'
 import { MAX_REPLY_CHARS } from '../bounds.ts'
 import { chunkedReply } from '../chunked-reply.ts'
-import { bool, compact, int, obj, oneOf, reqStr, str } from '../input.ts'
+import { bool, compact, flag, int, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
@@ -206,6 +206,7 @@ export const wikiRoutes: Route[] = [
         offset: whole(r.query.get('offset'), 'offset', 0, 1_000_000),
         kind: healthList(r.query.get('kind')),
         maxChars: MAX_REPLY_CHARS,
+        small: flag(r.query.get('small')) || undefined,
       }),
     ),
   })),

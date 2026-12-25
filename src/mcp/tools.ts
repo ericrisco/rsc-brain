@@ -580,13 +580,21 @@ export const TOOLS: Tool[] = [
       session: SESSION,
       kind: str('Only this list, to go on in it with "offset".', { enum: [...HEALTH_KINDS, 'marked'] }),
       offset: { type: 'integer', minimum: 0, description: 'How many of "kind" to skip.' },
+      small: {
+        type: 'boolean',
+        description:
+          'true for the care nobody asked for: a few problems that are safe to fix, and no word of the rest. Leave it out when the person asks for the wiki to be cleaned.',
+      },
     }),
     writes: false,
     annotations: { readOnlyHint: true },
     call: async (a, k) => ({
       method: 'GET',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/health`,
-      query: { limit: String(CLEANUP_LIST_MAX), ...query(a, { kind: 'kind', offset: 'offset' }) },
+      query: {
+        limit: String(CLEANUP_LIST_MAX),
+        ...query(a, { kind: 'kind', offset: 'offset', small: 'small' }),
+      },
     }),
   },
   // Spec rsc-brain-health-for-agents (D1).
@@ -633,7 +641,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_health_done',
     title: 'The rest is for a person',
     description:
-      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new since "checkedAt" of the report you went through, or for a month (a week if something safe to fix is left). Not after a batch: a change with "maintenance": true already counts for the day.',
+      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new since "checkedAt" of the report you went through, or for a week. Not after a batch: a change with "maintenance": true already counts for the day.',
     inputSchema: obj(
       {
         brain: BRAIN,

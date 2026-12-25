@@ -91,18 +91,17 @@ describe('E2: the types an agent may save', () => {
     assert.doesNotMatch(tool('mem_save').description, /discovery/)
   })
 
-  it('spec rsc-brain-health-for-agents: a cleanup is done without asking, and asked for, until nothing is left', () => {
+  it('spec rsc-brain-health-for-agents: the care nobody asked for comes after the answer and is small; asked for, it goes on until nothing is left', () => {
     assert.match(
       INSTRUCTIONS,
       /^1\. Start every session with mem_context, even for one question or with no repository/m,
     )
     assert.match(
       INSTRUCTIONS,
-      /When an answer says the wiki needs care, do it after what you were asked, without asking: "todo" of brain_health/,
+      /If an answer says the wiki needs care, answer the person first; then, without asking, brain_health with "small": true and one change with "maintenance": true\./,
     )
     assert.match(INSTRUCTIONS, /A page that a newer decision contradicts: correct it and say so, do not ask/)
-    assert.match(INSTRUCTIONS, /in batches with "maintenance": true/)
-    assert.match(INSTRUCTIONS, /asked to care for it, repeat until "todo" is empty/)
+    assert.match(INSTRUCTIONS, /Asked for it: without "small", until "todo" is empty\./)
     assert.match(INSTRUCTIONS, /brain_health_done/)
   })
 
