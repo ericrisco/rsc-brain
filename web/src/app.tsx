@@ -2,9 +2,9 @@
 // reset. With one: the shell around home and each brain. Until the first-time setup is done, everything
 // leads to it.
 
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
-import { api, goTo } from './api/index.ts'
+import { api, forgetSession, goTo } from './api/index.ts'
 import { invalidate } from './api/resource.ts'
 import { signInPath } from './lib/nav.ts'
 import { useScreenTitle } from './lib/screen.ts'
@@ -231,6 +231,18 @@ function SignedIn() {
     )
   }, [path])
   const m = who.data.value
+  // Somebody else signed in, in another tab: nothing of the person before is for them, on screen nor kept.
+  const id = m?.account.id
+  const last = useRef(id)
+  const [, again] = useState(0)
+  useLayoutEffect(() => {
+    if (!id) return
+    if (last.current && last.current !== id) {
+      forgetSession()
+      again((n) => n + 1)
+    }
+    last.current = id
+  }, [id])
   if (!m) {
     if (who.error.value && !isSignedOut(who.error.value)) {
       return (

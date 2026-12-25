@@ -21,6 +21,7 @@ The wiki has its place in the side bar, and its pages are a library.
   counted over all of it comes at most twice a minute.
 - **When you are no longer in a brain, nothing of it stays on screen**: whichever screen of it is open says so as soon as it
   knows. A server that fails, or no network, still leaves what you were looking at.
+  The same when somebody else signs in from another tab: the page becomes theirs, with nothing of yours.
 - The graph, the health and the index of a wiki take turns too when one person or key asks for many at once.
 - API: `areas=top` and `areas=all` in the map of a wiki; `words`, `facets` and `sort=best` in its pages, whose rows bring the
   summary; and the log says the titles of the first pages each change touched.
