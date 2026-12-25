@@ -699,7 +699,8 @@ for the keys that may mark what is fine and once for the others, so something ne
   protected later. What an agent writes anew can make a mark lapse; what undoes, reverts, unlinks or merges what a person marked waits for a person. The last marks
   that went show in **Health**, with who and why; the last 500 of people and 100 of
   agents are kept.
-- `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. No cleanup is
+- `brain_health_done` says that what is left is for a person, with a note that shows in **Health**. It covers what the
+  report of its `checkedAt` had; what came after is offered within a day. No cleanup is
   offered again until there is something new, or for 30 days: 7 if something safe to fix was left.
 
 ### Keeping a copy of the wiki

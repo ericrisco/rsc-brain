@@ -633,21 +633,22 @@ export const TOOLS: Tool[] = [
     name: 'brain_health_done',
     title: 'The rest is for a person',
     description:
-      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new, or for a month (a week if something safe to fix is left). Not after a batch: a change with "maintenance": true already counts for the day.',
+      'Says that you went through all of "todo" in brain_health and what is left is for a person: agents are not asked to clean this wiki again until there is something new since "checkedAt" of the report you went through, or for a month (a week if something safe to fix is left). Not after a batch: a change with "maintenance": true already counts for the day.',
     inputSchema: obj(
       {
         brain: BRAIN,
         session: SESSION,
         note: str('What you leave and why, for the person who will read it.', { maxLength: DONE_NOTE_MAX }),
+        checkedAt: CHECKED_AT,
       },
-      ['note'],
+      ['note', 'checkedAt'],
     ),
     writes: true,
     annotations: { readOnlyHint: false, idempotentHint: true },
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/health/done`,
-      body: pick(a, ['note']),
+      body: pick(a, ['note', 'checkedAt']),
     }),
   },
   {

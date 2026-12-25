@@ -1335,7 +1335,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
 
     it('a reason, or what is left for a person, written before an entry is purged is not kept', async () => {
       const id = (await w.db.one("SELECT id FROM brains WHERE slug = 'guard'"))?.id
-      const note = { note: 'It quotes the entry.' }
+      const note = { note: 'It quotes the entry.', checkedAt: w.clock().toISOString() }
       for (const call of [
         () => ok(null, 'guard', { ...long, ok: true, reason: 'It quotes the entry.' }),
         () => w.call(writer, 'POST', '/v1/brains/guard/wiki/health/done', note),
@@ -1428,7 +1428,15 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await off(null, floor)
       await mark(null, floor, quote)
       await mark(null, { kind: 'conflicts', items: [{ address: 'roof', other: 'wall' }] }, quote)
-      assert.ok((await mcp(writer, 'brain_health_done', { brain: 'guard', note: quote })).ok)
+      assert.ok(
+        (
+          await mcp(writer, 'brain_health_done', {
+            brain: 'guard',
+            note: quote,
+            checkedAt: w.clock().toISOString(),
+          })
+        ).ok,
+      )
       const admin = await w.web((await w.person('Dora', { isAdmin: true })).id)
       const r = await w.callWeb(admin, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' })
       assert.equal(r.status, 200, r.text)
@@ -1622,8 +1630,8 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     let plain = ''
     const asked = async (key = writer, query = '') =>
       (await w.call(key, 'GET', `/v1/brains/daily/context${query}`)).body.cleanup as Json | undefined
-    const done = (key: string, note = 'Laws are long.') =>
-      mcp(key, 'brain_health_done', { brain: 'daily', note })
+    const done = (key: string, note = 'Laws are long.', checkedAt?: string) =>
+      mcp(key, 'brain_health_done', { brain: 'daily', note, checkedAt: checkedAt ?? w.clock().toISOString() })
     before(async () => {
       await brain('daily')
       await make('daily', 'law', 'Law', hung({ body: WORDS.repeat(500) }))
@@ -1657,7 +1665,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     it('an agent that left the rest for a person says so: not again until there is something new', async () => {
       const r = await done(writer)
       assert.ok(r.ok, r.text)
-      assert.deepEqual(r.body, { left: 1 })
+      assert.deepEqual(r.body, { left: 1, newer: 0 })
       w.advance(3 * DAY)
       assert.equal(await asked(), undefined)
       const m = (await health('daily')).maintenance as unknown as { suggested: boolean; looked: Json }
@@ -1683,6 +1691,76 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.ok((await done(plain)).ok)
       w.advance(2 * DAY)
       assert.equal(await asked(writer), undefined)
+    })
+
+    it('what came after the report they went through is not left: it is offered within a day, whatever it is', async () => {
+      const slug = 'after'
+      await brain(slug)
+      await make(slug, 'big', 'Big', hung({ body: WORDS.repeat(500) }))
+      await make(slug, 'was', 'Was', hung())
+      await make(slug, 'only', 'Only')
+      await change(slug, { op: 'link', address: 'was', kind: 'related', to: 'only' })
+      await make(
+        slug,
+        'cites',
+        'Cites',
+        hung({ sources: [{ entryId: await save(slug, 'Source', 'A source.') }] }),
+      )
+      await make(slug, 'old', 'Old', hung())
+      await w.db.query("UPDATE pages SET updated_at = updated_at - interval '100 days' WHERE address = 'old'")
+      await make(slug, 'gone', 'Gone', hung())
+      await make(slug, 'points', 'Points', hung({ body: 'See [[gone]].' }))
+      await make(slug, 'law-one', 'Law 8/2013 of the rivers', hung())
+      await make(slug, 'law-two', 'Law 9/2013 of the rivers', hung())
+      const lawful = { kind: 'similarTitles', items: [{ address: 'law-one', other: 'law-two' }] }
+      assert.equal((await ok(null, slug, { ...lawful, ok: true, reason: 'x' })).status, 200)
+      const say = async (checkedAt: string) => {
+        const r = await mcp(writer, 'brain_health_done', { brain: slug, note: 'Big is big.', checkedAt })
+        assert.ok(r.ok, r.text)
+        return [r.body.left, r.body.newer]
+      }
+      const offer = async () =>
+        Boolean((await w.call(writer, 'GET', `/v1/brains/${slug}/context`)).body.cleanup)
+      w.advance(1000)
+      const seen = await health(slug)
+      assert.deepEqual(await say(seen.checkedAt), [1, 0])
+      w.advance(DAY + 1000)
+      assert.equal(await offer(), false, 'all of it was left')
+
+      // Each thing that may come between the report and the goodbye.
+      const things: [string, () => Promise<unknown>][] = [
+        ['long', () => make(slug, 'big-two', 'Very big', hung({ body: WORDS.repeat(500) }))],
+        ['orphans', () => change(slug, { op: 'unlink', address: 'was', kind: 'related', to: 'only' })],
+        ['stale', () => save(slug, 'More', 'More of [[old]].')],
+        [
+          'broken',
+          () => change(slug, { op: 'edit', address: 'was', baseRevision: 3, body: 'See [[nowhere]].' }),
+        ],
+        ['similarTitles', () => ok(null, slug, { ...lawful, ok: false })],
+        [
+          'unavailableSources',
+          async () => {
+            const e = await w.db.one("SELECT id FROM entries WHERE title = 'Source'")
+            const r = await w.call(eric.key, 'POST', `/v1/entries/${e?.id}/forget`, { reason: 'x' })
+            assert.equal(r.status, 200, r.text)
+          },
+        ],
+        ['conflicts', () => change(slug, { op: 'link', address: 'old', kind: 'contradicts', to: 'big' })],
+      ]
+      for (const [kind, comes] of things) {
+        const before_ = await health(slug)
+        w.advance(1000)
+        await comes()
+        const now = await health(slug)
+        assert.equal(now.counts[kind], (before_.counts[kind] ?? 0) + 1, kind)
+        const [, newer] = await say(before_.checkedAt)
+        assert.ok(Number(newer) >= 1, `${kind}: it came after`)
+        w.advance(DAY + 1000)
+        assert.equal(await offer(), true, `${kind}: offered`)
+        assert.deepEqual((await say((await health(slug)).checkedAt))[1], 0)
+        w.advance(DAY + 1000)
+        assert.equal(await offer(), false, `${kind}: left`)
+      }
     })
 
     it('R3: what was left is asked about again: in 7 days if some of it was safe to fix, in 30 if not', async () => {
@@ -1729,7 +1807,14 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     })
 
     it('who may not change the wiki says nothing, and the note is needed and keeps no secret', async () => {
-      const say = (key: string, body: Json) => w.call(key, 'POST', '/v1/brains/daily/wiki/health/done', body)
+      const say = (key: string, body: Json) =>
+        w.call(key, 'POST', '/v1/brains/daily/wiki/health/done', {
+          checkedAt: w.clock().toISOString(),
+          ...body,
+        })
+      const when = await say(writer, { note: 'x', checkedAt: null })
+      assert.equal(when.status, 400)
+      assert.match(when.text, /checkedAt/)
       assert.equal((await say(rita.key, { note: 'x' })).status, 403)
       assert.equal((await say(otto.key, { note: 'x' })).status, 404)
       assert.equal((await say(writer, { note: ' ' })).status, 400)

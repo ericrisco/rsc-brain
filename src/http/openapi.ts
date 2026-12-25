@@ -1290,8 +1290,16 @@ const HAND: Record<string, Op> = {
   'POST /v1/brains/{slug}/wiki/health/done': {
     summary:
       'Say that you went through the health and left the rest for a person. No cleanup is suggested again until there is a problem that was not there, or for 30 days (7 if something safe to fix was left); what a key that may not mark left is still offered to one that may.',
-    body: obj({ note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`) }),
-    reply: obj({ left: n('How many problems an agent could act on were left.') }),
+    body: obj({
+      note: s(`What you leave and why, in up to ${DONE_NOTE_MAX} characters.`),
+      checkedAt: s('The "checkedAt" of the health you went through: what came after is still to be done.', {
+        format: 'date-time',
+      }),
+    }),
+    reply: obj({
+      left: n('How many problems an agent could act on were left.'),
+      newer: n('How many came after the health you looked at: they are not left, and are offered.'),
+    }),
   },
   'GET /v1/brains/{slug}/wiki/log': {
     summary: 'One line per change applied to the wiki, newest first.',
@@ -2698,6 +2706,7 @@ const HAND: Record<string, Op> = {
               description:
                 'How many of each: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
             },
+            checkedAt: s('When the health was looked at: for brain_health_done.', { format: 'date-time' }),
             health: {
               type: 'object',
               description:

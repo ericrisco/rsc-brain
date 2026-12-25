@@ -231,7 +231,12 @@ export const wikiRoutes: Route[] = [
   }),
   // An agent looked and left the rest for a person.
   route('POST /v1/brains/:slug/wiki/health/done', async (r) => ({
-    body: await cleanupDone(ctxOf(r), r.params.slug as string, str(obj(r.body), 'note', { max: 4000 }) ?? ''),
+    body: await cleanupDone(
+      ctxOf(r),
+      r.params.slug as string,
+      str(obj(r.body), 'note', { max: 4000 }) ?? '',
+      str(obj(r.body), 'checkedAt', { max: 40 }),
+    ),
   })),
   route('GET /v1/brains/:slug/wiki/guide', async (r) => ({
     body: await getGuide(ctxOf(r), r.params.slug as string),

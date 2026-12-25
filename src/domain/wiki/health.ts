@@ -26,7 +26,7 @@ import {
   type Todo,
   todoOf,
 } from './health-todo.ts'
-import { shareWords, titleWords } from './model.ts'
+import { mentionsOf, shareWords, titleWords } from './model.ts'
 import { settingsOf, type WikiSettings } from './pages.ts'
 import { inTurn } from './turn.ts'
 import { hasPermission, keyName } from './writers.ts'
@@ -770,19 +770,94 @@ async function lookedAt(db: Db, brainId: string): Promise<Looked | null> {
 }
 
 // Every problem an agent can act on now, each as a digest, and whether some is safe to fix. A stale page the journal says
-// more about is another problem.
-async function canActOn(ctx: Ctx, brainId: string): Promise<{ keys: string[]; safe: boolean }> {
+// more about is another problem. `seenAt`: only those that were there then, and how many came after.
+async function canActOn(
+  ctx: Ctx,
+  brainId: string,
+  seenAt?: Date,
+): Promise<{ keys: string[]; safe: boolean; newer: number }> {
   const keys: string[] = []
   let safe = false
+  let newer = 0
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
+  const cameAfter = seenAt === undefined ? () => false : await cameSince(ctx.db, brainId, seenAt)
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
       if (!x.waits) {
+        if (cameAfter(kind, x)) {
+          newer += 1
+          continue
+        }
         const what = [kind, ...[x.id, x.other ?? ''].sort(), kind === 'stale' ? x.n : ''].join(' ')
         keys.push(createHash('sha256').update(what).digest('base64url').slice(0, 16))
         safe ||= isSafe(kind)
       }
-  return { keys, safe }
+  return { keys, safe, newer }
+}
+
+// Whether a problem may have come after a moment. In doubt it did, and it is only asked about once more: a page of it
+// changed since; the page that linked to a lone one did, or the address a link leads to stopped being a page's; the source
+// went since; or the journal said more.
+async function cameSince(
+  db: Db,
+  brainId: string,
+  seenAt: Date,
+): Promise<(kind: HealthKind, x: Case) => boolean> {
+  const changed = await db.query(
+    `SELECT p.id, p.address, r.links, r.body FROM pages p LEFT JOIN LATERAL (
+              SELECT links, body FROM page_revisions r WHERE r.page_id = p.id AND r.created_at <= $2
+               ORDER BY revision DESC LIMIT 1) r ON true
+      WHERE p.brain_id = $1 AND p.updated_at > $2`,
+    [brainId, seenAt],
+  )
+  const pages = new Set(changed.map((p) => String(p.id)))
+  // What those pages linked to then, and every address a change touched since.
+  const linked = changed.flatMap((p) => [
+    ...((p.links as { to: string }[] | null) ?? []).map((l) => l.to),
+    ...mentionsOf(String(p.body ?? '')),
+  ])
+  const touched = (
+    await db.query('SELECT DISTINCT unnest(pages) AS address FROM wiki_log WHERE brain_id = $1 AND at > $2', [
+      brainId,
+      seenAt,
+    ])
+  ).map((r) => String(r.address))
+  const addresses = new Set([...touched, ...changed.map((p) => String(p.address))])
+  const lost = new Set(
+    linked.length
+      ? (
+          await db.query('SELECT page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)', [
+            brainId,
+            [...new Set(linked)],
+          ])
+        ).map((r) => String(r.page_id))
+      : [],
+  )
+  const gone = new Set(
+    (
+      await db.query(
+        "SELECT id FROM entries WHERE brain_id = $1 AND state <> 'active' AND greatest(forgotten_at, purged_at) > $2",
+        [brainId, seenAt],
+      )
+    ).map((r) => String(r.id)),
+  )
+  // A mark taken off brings its problem back.
+  const unmarked = new Set(
+    (
+      await db.query(
+        'SELECT unnest(ARRAY[page_id, other_page]) AS id FROM wiki_health_ended WHERE brain_id = $1 AND ended_at > $2',
+        [brainId, seenAt],
+      )
+    ).map((r) => String(r.id)),
+  )
+  return (kind, x) =>
+    unmarked.has(x.id) ||
+    addresses.has(x.address) ||
+    (kind === 'stale'
+      ? x.saidAt !== undefined && x.saidAt > seenAt
+      : pages.has(x.id) ||
+        (x.other !== null && (pages.has(x.other) || gone.has(x.other) || addresses.has(x.other))) ||
+        (kind === 'orphans' && lost.has(x.id)))
 }
 
 // What was left is not left for ever: a week when some of it was safe to fix, a month when it was all for a person.
@@ -802,14 +877,34 @@ async function leftAsItIs(ctx: Ctx, brainId: string, mayMark: boolean): Promise<
   return (await canActOn(ctx, brainId)).keys.every((k) => left.has(k))
 }
 
+// When the report they looked at was made, as it gave it.
+export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
+  const at = Date.parse(checkedAt ?? '')
+  if (Number.isNaN(at) || !/^\d{4}-\d\d-\d\dT/.test(checkedAt as string))
+    throw invalid('"checkedAt" is not an instant.', 'Send it as the report you read gives it.')
+  return new Date(Math.min(at, now.getTime()))
+}
+
 export const DONE_NOTE_MAX = 500
 
-// «I looked, and the rest is for a person»: it counts as cleaned until there is something new, or for a while.
-export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise<{ left: number }> {
+// «I looked, and the rest is for a person»: it counts as cleaned until there is something new, or for a while. What came
+// after the report they looked at (`checkedAt`) is new.
+export async function cleanupDone(
+  ctx: Ctx,
+  slug: string,
+  note: string,
+  checkedAt: string | undefined,
+): Promise<{ left: number; newer: number }> {
   const said = redact(note.trim()).text
   if (!said) throw invalid('Say what you leave for a person, and why.', 'Add "note".')
   if (said.length > DONE_NOTE_MAX)
     throw invalid(`"note" is longer than ${DONE_NOTE_MAX} characters.`, 'Say it shorter.')
+  if (checkedAt === undefined)
+    throw invalid(
+      'Say which report you went through: what came after it is still to be done.',
+      'Add "checkedAt", as the health you read gives it.',
+    )
+  const seenAt = lookedAtOf(checkedAt, ctx.clock())
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain, purged } = await inTurn(
@@ -822,7 +917,7 @@ export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise
       { notes: true },
     )
     if (purged) throw purgedMeanwhile()
-    const { keys, safe } = await canActOn(c, brain.id)
+    const { keys, safe, newer } = await canActOn(c, brain.id, seenAt)
     const inWeb = ctx.who.credential.kind === 'web'
     await db.query(
       `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, key_name, may_mark, note, left_keys, left_safe)
@@ -841,7 +936,7 @@ export async function cleanupDone(ctx: Ctx, slug: string, note: string): Promise
         safe,
       ],
     )
-    return { left: keys.length }
+    return { left: keys.length, newer }
   })
 }
 
@@ -867,6 +962,8 @@ export type Cleanup = {
   lastAt: string | null
   problems: number
   counts: Counts
+  // When it was looked at: for brain_health_done, though the report does not come.
+  checkedAt: string
   // The health report, with as many of each list as fit (the counts say how many there are); not when nothing does.
   health?: Omit<Health, 'maintenance' | 'ended'>
   suggestion: string
@@ -897,13 +994,14 @@ export async function cleanupDue(
     lastAt: maintenance.lastAt,
     problems,
     counts,
+    checkedAt: health.checkedAt,
     suggestion: `The wiki of "${brain.slug}" has ${problems} problem${problems === 1 ? '' : 's'} (${listed}) and ${
       maintenance.lastAt
         ? 'no cleanup in the last 24 hours'
         : cleaned.baseline
           ? 'no cleanup since it was imported'
           : 'has never been cleaned'
-    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true. If all that is left is for a person, say so with brain_health_done. ${DATA_NOTE}`,
+    }. Clean it before your task or after it, without asking: "todo" says what to do about each kind, with which tool, and what is safe. Fix a small batch at least and send it as one change with brain_propose and "maintenance": true. If all that is left is for a person, say so with brain_health_done and its "checkedAt". ${DATA_NOTE}`,
   }
   const room = maxChars - JSON.stringify(out).length - '"health":,'.length
   const fits = fitted(health, room)

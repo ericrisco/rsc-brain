@@ -244,8 +244,16 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
       },
     },
     brain_health_done: {
-      args: () => ({ brain: 'par', note: 'Two are long because they are long.' }),
-      api: () => ['POST', '/v1/brains/par/wiki/health/done', { note: 'Two are long because they are long.' }],
+      args: () => ({
+        brain: 'par',
+        note: 'Two are long because they are long.',
+        checkedAt: '2026-10-29T10:00:00.000Z',
+      }),
+      api: () => [
+        'POST',
+        '/v1/brains/par/wiki/health/done',
+        { note: 'Two are long because they are long.', checkedAt: '2026-10-29T10:00:00.000Z' },
+      ],
     },
     brain_compile_pack: {
       args: () => ({ brain: 'par', maxChars: 8000 }),

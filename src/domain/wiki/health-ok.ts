@@ -9,7 +9,7 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
 import { purgedMeanwhile } from '../evidence.ts'
-import { type Case, casesOf } from './health.ts'
+import { type Case, casesOf, lookedAtOf } from './health.ts'
 import { HEALTH_KINDS, type HealthKind, ITEMS } from './health-todo.ts'
 import { factsOf } from './proposals.ts'
 import { inTurn } from './turn.ts'
@@ -66,14 +66,6 @@ function read(input: OkInput, now: Date): { kind: HealthKind; reason: string; co
       'Add "checkedAt", as the report you read gives it.',
     )
   return { kind, reason, covers: kind === 'stale' && input.ok ? lookedAtOf(input.checkedAt, now) : now }
-}
-
-// When the report they looked at was made, as it gave it.
-export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
-  const at = Date.parse(checkedAt ?? '')
-  if (Number.isNaN(at) || !/^\d{4}-\d\d-\d\dT/.test(checkedAt as string))
-    throw invalid('"checkedAt" is not an instant.', 'Send it as the report you read gives it.')
-  return new Date(Math.min(at, now.getTime()))
 }
 
 export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<OkDone> {
