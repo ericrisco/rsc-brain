@@ -86,6 +86,7 @@ describe('the pages of a wiki (G9, minimal), names and filters for the web', { s
       {
         address: 'audience/retention',
         title: 'Retention 100%_first',
+        summary: 'About audience/retention.',
         type: 'topic',
         status: 'current',
         tags: ['metric', 'q4'],

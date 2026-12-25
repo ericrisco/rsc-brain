@@ -69,9 +69,14 @@ export const wikiRoutes: Route[] = [
     const status = q(r.query.get('status'))
     if (status !== undefined && status !== 'all')
       throw invalid('"status" is "all", or left out for current pages only.', 'Fix "status".')
-    // The web asks for a big wiki by its areas; without «areas» every page comes, as always.
-    if (r.query.get('areas') === '1') {
-      const areas = await wikiAreas(ctxOf(r), r.params.slug as string)
+    // By areas: a big wiki alone (1), or any wiki, its largest areas (top) or every one (all). Without «areas» every page
+    // comes, as always.
+    const by = r.query.get('areas')
+    if (by === '1' || by === 'top' || by === 'all') {
+      const areas = await wikiAreas(ctxOf(r), r.params.slug as string, {
+        ...(by === '1' ? {} : { show: by }),
+        tz: q(r.query.get('tz')),
+      })
       // Thousands of areas do not fit in one answer either: they come in parts, as the whole map does.
       if (areas) return { body: chunkedReply('map', areas, r.query, r.viaMcp === true), compress: true }
     }
@@ -105,6 +110,8 @@ export const wikiRoutes: Route[] = [
       r.params.slug as string,
       compact({
         q: q(r.query.get('q')),
+        words: r.query.get('words') === '1' || undefined,
+        facets: r.query.get('facets') === '1' || undefined,
         prefix: q(r.query.get('prefix')),
         loose: looseOf(r.query.get('loose')),
         type: q(r.query.get('type')),
