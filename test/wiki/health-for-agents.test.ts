@@ -950,6 +950,54 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         await note('key', 'A third thing.')
         assert.equal(await says(x), null)
       })
+
+      it('stale: an entry revised by its topic says more, as a new one does', async () => {
+        const x = { kind: 'stale', page: 's-topic' }
+        const topic = async (how: 'key' | 'web', content: string) => {
+          w.advance(1000)
+          const body = {
+            type: 'note',
+            topic: 's-notes',
+            title: 'Notes',
+            content: `${content} See [[s-topic]].`,
+          }
+          const r = await (how === 'key'
+            ? w.call(writer, 'POST', '/v1/brains/guard/entries', body)
+            : w.callWeb(web, 'POST', '/v1/brains/guard/entries', body))
+          assert.ok(r.status < 300, r.text)
+        }
+        await topic('key', 'Before the page.')
+        w.advance(1000)
+        await make('guard', x.page, 'Topic', hung())
+        await w.db.query(
+          "UPDATE pages SET updated_at = updated_at - interval '100 days' WHERE address = 's-topic'",
+        )
+        await w.db.query(
+          "UPDATE entries SET created_at = created_at - interval '200 days' WHERE topic = 's-notes'",
+        )
+        await w.db.query(
+          "UPDATE entry_revisions r SET created_at = r.created_at - interval '200 days' FROM entries e WHERE e.id = r.entry_id AND e.topic = 's-notes'",
+        )
+        const stale = async () => (await health('guard')).stale.find((p) => p.address === x.page)
+        assert.equal(await stale(), undefined, 'written before the page')
+        // The same entry says something new: the page is behind, and a change to it is warned of that.
+        await topic('key', 'Something new.')
+        assert.equal((await stale())?.newEntries, 1)
+        const checked = await send('brain_check', [
+          { op: 'link', address: x.page, kind: 'related', to: 'hub/first', reason: 'x' },
+        ])
+        assert.match(checked.text, /stale_page/)
+        await mark(writer, about(x), 'I read it.')
+        await topic('key', 'And something more.')
+        assert.equal(await says(x), null)
+        // A person's stays with what a key writes there, and ends with what a person does, though a key writes after.
+        await mark(null, about(x), 'I decided.')
+        await topic('key', 'Again.')
+        assert.equal(await says(x), 'I decided.')
+        await topic('web', 'I say so.')
+        await topic('key', 'And I tidied it.')
+        assert.equal(await says(x), null)
+      })
     })
 
     it('S2: no kind of problem of a page a person protected or corrected is marked by a key', async () => {

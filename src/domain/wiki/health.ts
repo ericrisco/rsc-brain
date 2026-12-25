@@ -179,7 +179,10 @@ export const ORPHAN = `NOT EXISTS (SELECT 1 FROM page_links l WHERE l.from_page 
 // An active entry `e` of the page's brain written after the page last changed and about it: by its topic, by
 // [[address]] or by naming its address — the whole address as a word: "sales" is not in "presales", nor "h/old"
 // in "h/older".
-export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.created_at > p.updated_at
+// Written when its text last changed: an entry with a topic is revised, not saved again.
+const WRITTEN_AT = `coalesce((SELECT r.created_at FROM entry_revisions r WHERE r.entry_id = e.id AND r.revision = e.revision), e.created_at)`
+export const WRITTEN_ABOUT_SINCE = `e.brain_id = p.brain_id AND e.state = 'active' AND e.updated_at > p.updated_at
+        AND ${WRITTEN_AT} > p.updated_at
         AND (e.topic = p.address OR e.content ~ ('(^|[^a-z0-9/-])' || p.address || '($|[^a-z0-9/-])'))`
 
 // The pages a change that waits for a person is about, and those a person corrected (corrected.ts: a change to one waits
@@ -215,11 +218,17 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
   for (;;) {
     // Moments in millionths of a second, as the database keeps them.
     const entries = await db.query(
-      `SELECT e.id, e.topic, e.content, e.created_at::text AS at, (extract(epoch FROM e.created_at) * 1000000)::bigint AS us,
-              EXISTS (SELECT 1 FROM credentials c WHERE c.id = e.credential_id AND c.kind = 'web') AS person
-         FROM entries e
+      `SELECT e.id, e.topic, e.content, w.at::text AS at, (extract(epoch FROM w.at) * 1000000)::bigint AS us,
+              v.at::text AS person, (extract(epoch FROM v.at) * 1000000)::bigint AS person_us
+         FROM entries e CROSS JOIN LATERAL (SELECT ${WRITTEN_AT} AS at) w
+              -- The last time a person wrote it, in the web, though a key revised it after.
+              CROSS JOIN LATERAL (
+                SELECT coalesce(max(r.created_at) FILTER (WHERE c.kind = 'web'),
+                                CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
+                                                              WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
+                  FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
         WHERE e.brain_id = $1 AND e.state = 'active' AND e.id > $3
-          AND e.created_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
+          AND e.updated_at > (SELECT min(updated_at) FROM pages p WHERE p.brain_id = $1 AND ${LIVE} AND updated_at < $2)
         ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
       [brainId, cutoff, after],
     )
@@ -253,7 +262,9 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
           ...x,
           n: x.n + 1,
           ...(us > x.us ? { us, last: String(e.at) } : {}),
-          ...(e.person && us > x.personUs ? { personUs: us, person: String(e.at) } : {}),
+          ...(e.person != null && Number(e.person_us) > x.personUs
+            ? { personUs: Number(e.person_us), person: String(e.person) }
+            : {}),
         })
       }
     if (entries.length < ENTRIES_AT_ONCE) return [...out.values()]
