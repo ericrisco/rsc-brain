@@ -179,14 +179,16 @@ export const wikiRoutes: Route[] = [
   })),
   // Keeping a copy up to date: what changed, in one short answer, and many pages at once.
   route('GET /v1/brains/:slug/wiki/index', async (r) => ({
-    body: await wikiIndex(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        stamp: q(r.query.get('stamp')),
-        cursor: q(r.query.get('cursor')),
-        limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
-      }),
+    body: await inTurn(r, () =>
+      wikiIndex(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          stamp: q(r.query.get('stamp')),
+          cursor: q(r.query.get('cursor')),
+          limit: whole(r.query.get('limit'), 'limit', 1, SYNC.maxLimit),
+        }),
+      ),
     ),
     compress: true,
   })),
@@ -208,35 +210,39 @@ export const wikiRoutes: Route[] = [
         )
     const loose = looseOf(r.query.get('loose'))
     return {
-      body: await wikiGraph(
-        ctxOf(r),
-        r.params.slug as string,
-        compact({
-          prefix: q(r.query.get('prefix')),
-          loose,
-          most: whole(r.query.get('most'), 'most', 1, GRAPH_MOST),
-          q: q(r.query.get('q')),
-          type: q(r.query.get('type')),
-          status: q(r.query.get('status')),
-          tag: q(r.query.get('tag')),
-          linkKind: q(r.query.get('linkKind')),
-          maxChars: MAX_REPLY_CHARS,
-        }),
+      body: await inTurn(r, () =>
+        wikiGraph(
+          ctxOf(r),
+          r.params.slug as string,
+          compact({
+            prefix: q(r.query.get('prefix')),
+            loose,
+            most: whole(r.query.get('most'), 'most', 1, GRAPH_MOST),
+            q: q(r.query.get('q')),
+            type: q(r.query.get('type')),
+            status: q(r.query.get('status')),
+            tag: q(r.query.get('tag')),
+            linkKind: q(r.query.get('linkKind')),
+            maxChars: MAX_REPLY_CHARS,
+          }),
+        ),
       ),
       compress: true,
     }
   }),
   route('GET /v1/brains/:slug/wiki/health', async (r) => ({
-    body: await wikiHealth(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        limit: whole(r.query.get('limit'), 'limit', 1, HEALTH_LIMIT_MAX),
-        offset: whole(r.query.get('offset'), 'offset', 0, 1_000_000),
-        kind: healthList(r.query.get('kind')),
-        maxChars: MAX_REPLY_CHARS,
-        small: flag(r.query.get('small')) || undefined,
-      }),
+    body: await inTurn(r, () =>
+      wikiHealth(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          limit: whole(r.query.get('limit'), 'limit', 1, HEALTH_LIMIT_MAX),
+          offset: whole(r.query.get('offset'), 'offset', 0, 1_000_000),
+          kind: healthList(r.query.get('kind')),
+          maxChars: MAX_REPLY_CHARS,
+          small: flag(r.query.get('small')) || undefined,
+        }),
+      ),
     ),
   })),
   // «Fine as it is»: a curator in the web, or a key a curator let write to the wiki.

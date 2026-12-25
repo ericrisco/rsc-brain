@@ -366,6 +366,38 @@ describe('the library of a wiki', { skip: skipPg }, () => {
     }
   })
 
+  for (const [path, first] of [
+    ['graph', /SELECT address, title, type, status, tags FROM pages/],
+    ['health', /./],
+    ['index', /WITH p AS MATERIALIZED/],
+  ] as const)
+    it(`the ${path} of a wiki, asked for many times at once by one person, leaves room for the others too`, async () => {
+      // Every question of the requests of one person that may run at once is held a moment, to see how many there are.
+      const db = w.db as unknown as { query: (...a: unknown[]) => Promise<unknown> }
+      const real = db.query
+      let most = 0
+      let running = 0
+      db.query = async function (this: unknown, ...a: unknown[]) {
+        const its = /\b(pages|page_links)\b/.test(String(a[0])) && first.test(String(a[0]))
+        if (its) most = Math.max(most, ++running)
+        try {
+          if (its) await new Promise((done) => setTimeout(done, 5))
+          return await real.apply(this, a)
+        } finally {
+          if (its) running -= 1
+        }
+      }
+      try {
+        const all = await Promise.all(
+          Array.from({ length: 20 }, () => w.call(rita.key, 'GET', `/v1/brains/lib/wiki/${path}`)),
+        )
+        assert.deepEqual([...new Set(all.map((r) => r.status))], [200])
+        assert.ok(most > 1 && most <= 4, `${most} at once`)
+      } finally {
+        db.query = real
+      }
+    })
+
   it('a place far down the most linked says there is nothing there, without counting every link', async () => {
     const cursor = Buffer.from('#9999999').toString('base64url')
     const asked: string[] = []
