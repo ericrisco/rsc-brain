@@ -3,23 +3,39 @@
 // anyone: it is always something that waits at that moment.
 import { useEffect } from 'preact/hooks'
 import { forget } from '../../api/resource.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { type QueueFilter, queuedHref, queueHref } from '../../lib/queue.ts'
 import { T } from '../../text.ts'
 import { nextKey, nextResource } from './data.ts'
 
-// `skip`: this one still waits, and the person may leave it for later.
-export function QueueBar({ id, f, skip }: { id: string; f: QueueFilter; skip: boolean }) {
+// `skip`: this one still waits, and the person may leave it for later. `mine`: they may decide it; when they no longer may,
+// what comes next is the only thing to do here, and with nothing next, the way back is.
+export function QueueBar({
+  id,
+  f,
+  skip,
+  mine = true,
+}: {
+  id: string
+  f: QueueFilter
+  skip: boolean
+  mine?: boolean
+}) {
   useEffect(() => () => forget(nextKey(id, f)), [id])
-  const page = nextResource(id, f).data.value
+  const r = nextResource(id, f)
+  const page = r.data.value
   const next = page?.items[0]
   const w = T.queue
+  const goBack = skip && !mine && !next && (page || r.error.value) ? 'next' : undefined
   return (
     <nav class="queue-bar" aria-label={w.title}>
-      <a href={queueHref(f)}>{w.back}</a>
+      <a href={queueHref(f)} data-shortcut={goBack} aria-keyshortcuts={goBack && 'n'}>
+        {w.back}
+      </a>
       {page && skip && page.total > 0 ? <span class="meta">{w.left(page.total)}</span> : null}
       {skip && next ? (
         <a href={queuedHref(next, f)} data-shortcut="next" aria-keyshortcuts="n">
-          {w.skip}
+          {mine ? w.skip : w.next}
         </a>
       ) : null}
     </nav>
@@ -46,7 +62,7 @@ export function Onward({ id, f }: { id: string; f: QueueFilter }) {
       </p>
       {next ? (
         <p class="onward-what">
-          {next.title} · {next.brain.name}
+          <bdi>{inSight(next.title)}</bdi> · <bdi>{inSight(next.brain.name)}</bdi>
         </p>
       ) : r.data.value ? (
         <p class="onward-what">{f.brain || f.reason ? w.lastOfFilter : w.last}</p>

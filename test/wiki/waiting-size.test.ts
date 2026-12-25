@@ -2,7 +2,10 @@
 // first page, one far down, a filter and what follows a proposal.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import type { Ctx } from '../../src/domain/context.ts'
+import { waitingMark } from '../../src/domain/wiki/waiting.ts'
 import { skipPg } from '../helpers/pg.ts'
+import { principalOfSession } from '../helpers/principal.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const BRAINS = 200
@@ -44,6 +47,21 @@ describe('a long list of what waits', { skip: skipPg }, () => {
     await w.db.query('ANALYZE')
   })
   after(async () => w.close())
+
+  it('the feed works out its mark well within its two seconds, and it is the one of the list', async (t) => {
+    const at: Ctx = { db: w.db, who: await principalOfSession(w, web), clock: () => new Date() }
+    const took: number[] = []
+    let mark = ''
+    for (let i = 0; i < 9; i++) {
+      const t0 = performance.now()
+      mark = (await waitingMark(at)).mark
+      took.push(performance.now() - t0)
+    }
+    took.sort((a, b) => a - b)
+    t.diagnostic(`mark: quickest ${took[0]?.toFixed(0)} ms, median ${took[4]?.toFixed(0)} ms`)
+    assert.equal((await w.callWeb(web, 'GET', '/v1/proposals?limit=1')).body.mark, mark)
+    assert.ok((took[0] as number) < MOST_MS, took.join(', '))
+  })
 
   it(`C6: ${BRAINS * EACH} in ${BRAINS} brains, in less than ${MOST_MS} ms`, async (t) => {
     const first = await w.callWeb(web, 'GET', '/v1/proposals?limit=20')

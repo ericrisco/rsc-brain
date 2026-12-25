@@ -364,6 +364,19 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
         got.map((i) => [i.id, i.status, i.waiting, i.opCount, i.reasons]),
         [[half, 'partially_applied', 1, 2, ['protected']]],
       )
+      // One of its parts less, and it still waits: it is not what it was, and the mark says so.
+      const two = await propose('beta', 'Two', [
+        { op: 'edit', address: 'kept', baseRevision: 1, body: 'One.', reason: 'x' },
+        { op: 'status', address: 'kept', status: 'stale', reason: 'x' },
+      ])
+      const before = await read('')
+      assert.equal(before.items.find((i) => i.id === two)?.waiting, 2)
+      await w.db.query("UPDATE proposal_ops SET status = 'applied' WHERE proposal_id = $1 AND idx = 0", [two])
+      const less = await read('')
+      assert.equal(less.items.find((i) => i.id === two)?.waiting, 1)
+      assert.equal(less.total, before.total)
+      assert.notEqual(less.mark, before.mark)
+      await w.db.query("UPDATE proposals SET status = 'withdrawn' WHERE id = $1", [two])
       await decide(web, half, 'return')
       assert.deepEqual(await titles('?reason=protected'), [])
     } finally {
@@ -422,15 +435,32 @@ describe('what waits in all the brains a person curates', { skip: skipPg }, () =
       })
       const third = await read('', doraWeb)
       assert.deepEqual(dataOf(await event()), { total: 2, mark: third.mark })
-      // No longer a curator: what waits for her is nothing.
-      await w.member('gamma', dora.id, 'reader')
+      // Archived, she still curates it: nothing waits, and the feed goes on.
+      assert.equal((await w.callWeb(web, 'POST', '/v1/brains/gamma/archive')).status, 200)
       assert.deepEqual(dataOf(await event()), { total: 0, mark: '0' })
+      assert.equal((await w.callWeb(web, 'POST', '/v1/brains/gamma/unarchive')).status, 200)
+      assert.deepEqual(dataOf(await event()), { total: 2, mark: third.mark })
       await w.db.query('UPDATE credentials SET revoked_at = now() WHERE account_id = $1', [dora.id])
-      assert.match(await event(), /^event: closed\n/)
+      assert.match(await event(), /^event: closed\ndata: .*"key_revoked"/)
       assert.equal(await event(), 'ended')
     } finally {
       ac.abort()
     }
+  })
+
+  it('C2: the live feed ends when its follower curates nothing any more, as a new one is refused', async () => {
+    const hugo = await w.person('Hugo')
+    await w.member('gamma', hugo.id, 'curator')
+    const res = await fetch(`${w.base}/v1/proposals/events`, {
+      headers: { cookie: `rscb_session=${await w.web(hugo.id)}` },
+      signal: AbortSignal.timeout(20_000),
+    })
+    assert.equal(res.status, 200)
+    await w.member('gamma', hugo.id, 'reader')
+    // It ends by itself: all of it can be read.
+    const text = await res.text()
+    assert.match(text, /event: closed\ndata: .*"forbidden"/)
+    assert.doesNotMatch(text, /"total":0/)
   })
 
   it('C2: the live feed refuses who curates nothing, before it starts', async () => {

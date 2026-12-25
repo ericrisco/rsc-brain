@@ -6,6 +6,7 @@
 // reloading, even when the tab was hidden before the first event.
 import { useEffect, useRef } from 'preact/hooks'
 import { invalidate, invalidateByEvent } from '../api/resource.ts'
+import { AGAIN_MS, forGood } from './queue.ts'
 
 const newer = (a: string, b: string) => (Number(b) > Number(a) ? b : a)
 
@@ -31,12 +32,15 @@ export function useLive(
     if (!slug || typeof EventSource === 'undefined') return
     let es: EventSource | null = null
     let last = ''
+    let again: ReturnType<typeof setTimeout> | undefined
     const close = () => {
+      clearTimeout(again)
       es?.close()
       es = null
     }
     const open = () => {
       if (es || document.hidden) return
+      clearTimeout(again)
       const from = newer(last, latest.current)
       const at = `/v1/brains/${encodeURIComponent(slug)}/events`
       es = new EventSource(from ? `${at}?lastEventId=${encodeURIComponent(from)}` : at)
@@ -55,9 +59,14 @@ export function useLive(
       }
       // Missed more than the server keeps: the lists catch up.
       es.addEventListener('gap', () => invalidate(`brain:${slug}`))
-      // The role changed or the key ended: what the person may see is asked again.
-      es.addEventListener('closed', () => {
+      // The role changed or the key ended: what the person may see is asked again. Any other reason passes, and it
+      // opens again after a while from where it was.
+      es.addEventListener('closed', (m) => {
         close()
+        if (!forGood(String((m as MessageEvent).data))) {
+          again = setTimeout(open, AGAIN_MS)
+          return
+        }
         invalidate(`brain:${slug}`)
         invalidate('me')
       })

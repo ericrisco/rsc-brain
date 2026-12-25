@@ -58,10 +58,16 @@ export function usePages<T>(
     },
     [],
   )
+  // The list the rows after the first page are of: a page asked for one before it (another filter, or this one before
+  // something was decided) comes too late, and is dropped.
+  const list = useRef({ first, asking: false })
+  if (list.current.first !== first) list.current = { first, asking: false }
   // A fresh first page starts the list again (something was decided: what follows moved).
   useEffect(() => {
     setExtra([])
     setNext(undefined)
+    setLoading(list.current.asking)
+    setError(null)
   }, [first])
   const seen = new Set((first?.items ?? []).map(idOf))
   const items = first ? [...first.items, ...extra.filter((x) => !seen.has(idOf(x)))] : []
@@ -77,18 +83,24 @@ export function usePages<T>(
     } else if (!loading && !error) void load()
   })
   const load = async () => {
-    if (!nextPage) return
+    const of = list.current
+    if (!nextPage || of.asking) return
+    of.asking = true
+    const late = () => !alive.current || list.current !== of
+    // Whoever asked for more has it too when the list starts again meanwhile.
+    want.current.n = Math.max(want.current.n, items.length + 1)
     setLoading(true)
     setError(null)
     try {
       const p = await more(nextPage)
-      if (!alive.current) return
+      if (late()) return
       setExtra((x) => [...x, ...p.items])
       setNext(p.next)
     } catch (e) {
-      if (alive.current) setError(e as ApiError)
+      if (!late()) setError(e as ApiError)
     } finally {
-      if (alive.current) setLoading(false)
+      of.asking = false
+      if (!late()) setLoading(false)
     }
   }
   return { first, items, nextPage, loading, error, load }

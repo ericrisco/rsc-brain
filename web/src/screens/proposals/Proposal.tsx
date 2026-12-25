@@ -843,7 +843,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   return (
     <div class="proposal-view">
       {queue ? (
-        <QueueBar id={id} f={queue} skip={act} />
+        <QueueBar id={id} f={queue} skip={waits && !notice && !result} mine={review.canDecide} />
       ) : (
         <p class="back-link">
           <a href={backHref}>{w.back}</a>

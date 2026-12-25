@@ -63,7 +63,10 @@ export type Queue = {
 }
 
 const markOf = (count: number, sum: bigint) => (count === 0 ? '0' : `${count}.${sum}`)
-const ids = (p: string) => `coalesce(sum(hashtextextended(${p}.id, 0)::numeric), 0)::text`
+// Each proposal with how many of its parts wait: one that applied some more is another thing to look at.
+const PARTS = `(SELECT count(*) FROM proposal_ops o WHERE o.proposal_id = p.id AND o.status = 'pending')`
+const sumOf = (id: string, parts: string) =>
+  `coalesce(sum(hashtextextended(${id} || ':' || ${parts}, 0)::numeric), 0)::text`
 
 export async function waitingFor(
   ctx: Ctx,
@@ -81,11 +84,13 @@ export async function waitingFor(
   const groups = await ctx.db.query(
     `WITH ${MINE}, waiting AS (
        SELECT p.id, p.brain_id,
-              (SELECT coalesce(array_agg(DISTINCT ${REASON}), '{}') FROM proposal_ops o
-                WHERE o.proposal_id = p.id AND o.status = 'pending') AS reasons
+              ops.reasons, ops.parts
          FROM mine JOIN proposals p ON p.brain_id = mine.id
+              CROSS JOIN LATERAL (
+                SELECT coalesce(array_agg(DISTINCT ${REASON}), '{}') AS reasons, count(*) AS parts FROM proposal_ops o
+                 WHERE o.proposal_id = p.id AND o.status = 'pending') ops
         WHERE mine.status = 'active' AND p.status IN ${WAITS})
-     SELECT mine.slug, mine.name, w.reasons, count(w.id)::int AS n, ${ids('w')} AS sum
+     SELECT mine.slug, mine.name, w.reasons, count(w.id)::int AS n, ${sumOf('w.id', 'w.parts')} AS sum
        FROM mine LEFT JOIN waiting w ON w.brain_id = mine.id
       GROUP BY mine.slug, mine.name, w.reasons ORDER BY lower(mine.name), mine.slug`,
     who,
@@ -172,17 +177,15 @@ async function lastDecision(ctx: Ctx, who: [string, boolean, string[]]): Promise
   return row?.at?.toISOString() ?? null
 }
 
-// The number and the mark of the list alone, for its live feed; nothing for who curates no brain (now).
+// The number and the mark of the list alone, for its live feed; refuses who curates no brain (now), as the list does.
 export async function waitingMark(ctx: Ctx): Promise<{ total: number; mark: string }> {
-  const scope = curates(ctx.who)
-  if (!scope) return { total: 0, mark: '0' }
-  const row = await ctx.db.one<{ n: number; sum: string }>(
-    `WITH ${MINE} SELECT count(p.id)::int AS n, ${ids('p')} AS sum FROM mine JOIN proposals p ON p.brain_id = mine.id
-      WHERE mine.status = 'active' AND p.status IN ${WAITS}`,
-    [ctx.who.accountId, scope.all, scope.brainIds],
+  const row = await ctx.db.one<{ brains: number; n: number; sum: string }>(
+    `WITH ${MINE} SELECT count(mine.id)::int AS brains, count(p.id)::int AS n, ${sumOf('p.id', PARTS)} AS sum
+       FROM mine LEFT JOIN proposals p ON p.brain_id = mine.id AND mine.status = 'active' AND p.status IN ${WAITS}`,
+    scopeOf(ctx),
   )
-  const n = row?.n ?? 0
-  return { total: n, mark: markOf(n, BigInt(row?.sum ?? 0)) }
+  if (!row?.brains) throw refusal()
+  return { total: row.n, mark: markOf(row.n, BigInt(row.sum)) }
 }
 
 // Refuses who curates no brain, as the list does.

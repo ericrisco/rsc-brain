@@ -1,12 +1,12 @@
 // The list of what waits in all the brains (spec rsc-brain-one-queue): where the counter leads, the addresses that carry
 // the filter from the list to a proposal and back, and when its live feed asks for it again.
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { toReview } from '../../web/src/lib/brains.ts'
 import { newsOf } from '../../web/src/lib/home.ts'
 import { filterOf, queryOf, queuedHref, queueHref, queueOf } from '../../web/src/lib/queue.ts'
 import { createKeymap } from '../../web/src/lib/shortcuts.ts'
-import { missed } from '../../web/src/live/queue.ts'
+import { AGAIN_MS, followWaiting, forGood, keepUp, type Now, RETRY_MS } from '../../web/src/live/queue.ts'
 
 const brain = (slug: string, role: string, n: number, status = 'active') => ({
   slug,
@@ -58,15 +58,182 @@ describe('the addresses of the list', () => {
   })
 })
 
-describe('the live feed of the list', () => {
+describe('keeping the list up to what its feed says', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
+  afterEach(() => mock.timers.reset())
+  const at = (o: Partial<Now>): Now => ({ said: null, shown: 'a', loading: false, failed: false, ...o })
+
   it('asks again only when what it hears is not what is shown, once for each thing heard', () => {
-    assert.equal(missed({ heard: null, shown: 'a', asked: null }), false)
-    assert.equal(missed({ heard: 'a', shown: 'a', asked: null }), false)
-    assert.equal(missed({ heard: 'b', shown: 'a', asked: null }), true)
-    // Asked for already, and the list has come newer still: not again and again.
-    assert.equal(missed({ heard: 'b', shown: 'c', asked: 'b' }), false)
+    let asked = 0
+    const k = keepUp(() => {
+      asked += 1
+    })
+    k.see(at({}))
+    k.see(at({ said: 'a' }))
     // Heard while the list is on its way: nothing to compare with yet.
-    assert.equal(missed({ heard: 'b', shown: undefined, asked: null }), false)
+    k.see(at({ said: 'b', shown: undefined }))
+    k.see(at({ said: 'b', loading: true }))
+    assert.equal(asked, 0)
+    k.see(at({ said: 'b' }))
+    assert.equal(asked, 1)
+    k.see(at({ said: 'b', loading: true }))
+    // The list has come newer still: not again and again.
+    k.see(at({ said: 'b', shown: 'c' }))
+    k.see(at({ said: 'b', shown: 'c' }))
+    assert.equal(asked, 1)
+    k.see(at({ said: 'd', shown: 'c' }))
+    assert.equal(asked, 2)
+  })
+
+  it('what fails is asked for again, waiting longer each time, until it comes', () => {
+    let asked = 0
+    const k = keepUp(() => {
+      asked += 1
+    })
+    k.see(at({ said: 'b' }))
+    assert.equal(asked, 1)
+    for (const [i, wait] of [...RETRY_MS, RETRY_MS.at(-1) as number].entries()) {
+      k.see(at({ said: 'b', loading: true }))
+      k.see(at({ said: 'b', failed: true }))
+      // Looked at again before its time: neither another failure nor another wait.
+      k.see(at({ said: 'b', failed: true }))
+      assert.equal(k.failures.value, i + 1)
+      mock.timers.tick(wait - 1)
+      assert.equal(asked, i + 1)
+      mock.timers.tick(1)
+      assert.equal(asked, i + 2)
+    }
+    const before = asked
+    k.see(at({ said: 'b', shown: 'b' }))
+    assert.equal(k.failures.value, 0)
+    k.see(at({ said: 'b', shown: 'b', failed: true }))
+    k.stop()
+    mock.timers.tick(120_000)
+    assert.equal(asked, before, 'the screen went: nothing more is asked')
+  })
+})
+
+describe('the live feed of the list', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
+  afterEach(() => mock.timers.reset())
+  const feed = () => {
+    type Fake = {
+      readyState: number
+      gone: boolean
+      onmessage: ((m: { data: string }) => void) | null
+      onerror: (() => void) | null
+      closed: (m: { data: string }) => void
+      addEventListener(t: 'closed', f: (m: { data: string }) => void): void
+      close(): void
+    }
+    const sources: Fake[] = []
+    let seen = () => {}
+    const doc = {
+      hidden: false,
+      addEventListener: (_: 'visibilitychange', f: () => void) => {
+        seen = f
+      },
+      removeEventListener: () => {
+        seen = () => {}
+      },
+    }
+    const said: string[] = []
+    const stop = followWaiting(
+      {
+        doc,
+        open: () => {
+          const s: Fake = {
+            readyState: 1,
+            gone: false,
+            onmessage: null,
+            onerror: null,
+            closed: () => {},
+            addEventListener(_, f) {
+              s.closed = f
+            },
+            close() {
+              s.gone = true
+            },
+          }
+          sources.push(s)
+          return s
+        },
+      },
+      {
+        hear: (h) => said.push(`${h.total} ${h.mark}`),
+        again: () => said.push('again'),
+        ended: () => said.push('ended'),
+      },
+    )
+    return {
+      sources,
+      said,
+      stop,
+      last: () => sources.at(-1) as Fake,
+      ends: (reason: string) => sources.at(-1)?.closed({ data: JSON.stringify({ reason, message: '' }) }),
+      show: (hidden: boolean) => {
+        doc.hidden = hidden
+        seen()
+      },
+    }
+  }
+
+  it('says what it hears, and nothing of what is not of it', () => {
+    const f = feed()
+    f.last().onmessage?.({ data: '{"total":2,"mark":"2.7"}' })
+    f.last().onmessage?.({ data: 'no' })
+    f.last().onmessage?.({ data: '{"total":2}' })
+    assert.deepEqual(f.said, ['2 2.7'])
+  })
+
+  for (const reason of ['internal', 'busy', 'something new'])
+    it(`ended by the server for a reason that passes (${reason}): opened again after a while`, () => {
+      const f = feed()
+      f.ends(reason)
+      assert.ok(f.last().gone)
+      mock.timers.tick(AGAIN_MS - 1)
+      assert.equal(f.sources.length, 1)
+      mock.timers.tick(1)
+      assert.equal(f.sources.length, 2)
+      // What came while it was down is asked for.
+      assert.deepEqual(f.said, ['again'])
+    })
+
+  for (const reason of ['key_revoked', 'key_expired', 'unauthorized', 'account_removed', 'forbidden'])
+    it(`ended because the session did, or nothing is mine to decide (${reason}): not opened again`, () => {
+      const f = feed()
+      f.ends(reason)
+      assert.deepEqual(f.said, ['ended'])
+      mock.timers.tick(AGAIN_MS * 3)
+      f.show(true)
+      f.show(false)
+      assert.equal(f.sources.length, 1)
+      assert.deepEqual(f.said, ['ended'])
+    })
+
+  it('refused, it tries again; cut, the browser does; hidden or gone, nobody', () => {
+    const f = feed()
+    f.last().readyState = 0
+    f.last().onerror?.()
+    mock.timers.tick(AGAIN_MS)
+    assert.equal(f.sources.length, 1)
+    f.last().readyState = 2
+    f.last().onerror?.()
+    f.show(true)
+    mock.timers.tick(AGAIN_MS)
+    assert.equal(f.sources.length, 1)
+    f.show(false)
+    assert.equal(f.sources.length, 2)
+    f.ends('internal')
+    f.stop()
+    mock.timers.tick(AGAIN_MS)
+    assert.equal(f.sources.length, 2)
+  })
+
+  it('an end that says no reason is one that passes', () => {
+    assert.equal(forGood('no'), false)
+    assert.equal(forGood('{}'), false)
+    assert.equal(forGood('{"reason":"role_changed"}'), true)
   })
 })
 

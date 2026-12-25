@@ -717,7 +717,8 @@ that does not exist.
   one would leave. It goes by pages (`limit`, `cursor`).
 - `after=<proposal id>` gives what follows a proposal, and then what is before it: to go on after deciding one.
 - `GET /v1/proposals/events` is a stream that says `{ "total", "mark" }` on opening and when what waits changes, within a
-  few seconds. When `mark` is not the one of the list you have, ask for the list again.
+  few seconds. When `mark` is not the one of the list you have, ask for the list again. It ends with a
+  `closed` event when the key does, or when it curates no brain any more; with any other `reason`, connect again.
 
 Agents have the proposals of their brain in `brain_proposals`; there is no tool for all of them at once.
 

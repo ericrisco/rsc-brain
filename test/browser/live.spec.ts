@@ -133,3 +133,29 @@ test('L6: a hidden tab does not ask for the overview while step 1 waits', async 
   await page.waitForTimeout(200)
   await expect(items.nth(0)).toContainText('To do')
 })
+
+test('the feed of a brain ended for a passing reason comes back by itself; ended by a change of role, it does not', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in')
+  let feeds = 0
+  const isFeed = (url: string) => url.includes('/v1/brains/growth/events')
+  page.on('request', (r) => {
+    if (isFeed(r.url())) feeds += 1
+  })
+  await page.clock.install()
+  await page.goto('/b/growth/proposals')
+  await expect.poll(() => feeds).toBe(1)
+  for (const [reason, then] of [
+    ['internal', 2],
+    ['role_changed', 2],
+  ] as const) {
+    const over = page.waitForEvent('requestfinished', (r) => isFeed(r.url()))
+    await s.close('growth', reason, 'Over.')
+    await over
+    await page.clock.runFor(31_000)
+    await expect.poll(() => feeds).toBe(then)
+  }
+})

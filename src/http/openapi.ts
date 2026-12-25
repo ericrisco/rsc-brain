@@ -2731,7 +2731,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/proposals/events': {
     summary:
-      'Says when what waits in the brains you curate changes (Server-Sent Events): { "total", "mark" } on opening and after each change, within a few seconds. Ask for GET /v1/proposals again when "mark" is not the one you have. It ends with a "closed" event when the key does. For whoever may ask for the list.',
+      'Says when what waits in the brains you curate changes (Server-Sent Events): { "total", "mark" } on opening and after each change, within a few seconds. Ask for GET /v1/proposals again when "mark" is not the one you have. It ends with a "closed" event when the key does, or when you curate no brain any more. For whoever may ask for the list.',
     stream: true,
   },
   'GET /v1/proposals/{id}/review': {

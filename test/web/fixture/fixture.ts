@@ -3467,6 +3467,12 @@ const curatedBy = (s: Scen, who: Account | null) => brainsOf(s, who).filter((b) 
 // What waits changed: whoever follows it hears so, if it is of their brains.
 function tellQueue(s: Scen): void {
   for (const f of s.queueStreams) {
+    if (!curatedBy(s, f.who).length) {
+      f.res.end(
+        `event: closed\ndata: ${JSON.stringify({ reason: 'forbidden', message: 'You curate no brain.' })}\n\n`,
+      )
+      continue
+    }
     const now = JSON.stringify(
       P.queueMark(
         curatedBy(s, f.who)
@@ -4434,11 +4440,24 @@ export async function startFixture(
         const s = scenarios.get(closing[1] as string)
         if (!s) return send(res, { status: 404, body: {} })
         const b = await bodyOf(req)
+        const said = `event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`
+        // Without a brain, the feed of what waits in all of them.
+        if (b.brain === undefined) for (const f of s.queueStreams) f.res.end(said)
         for (const st of [...s.streams])
           if (st.brain === String(b.brain)) {
-            st.res.end(`event: closed\ndata: ${JSON.stringify({ reason: b.reason, message: b.message })}\n\n`)
+            st.res.end(said)
             s.streams.delete(st)
           }
+        return send(res, { status: 200, body: {} })
+      }
+      // The role of the person changes in a brain while the web is open (null: they are out of it).
+      const demoting = /^\/__fixture\/scenarios\/([\w]+)\/role$/.exec(url.pathname)
+      if (demoting && method === 'POST') {
+        const s = scenarios.get(demoting[1] as string)
+        if (!s) return send(res, { status: 404, body: {} })
+        const b = await bodyOf(req)
+        s.roleChanges.set(`acc_eric:${b.brain}`, b.role === null ? null : String(b.role))
+        tellQueue(s)
         return send(res, { status: 200, body: {} })
       }
       // The live events go down (open streams are cut and new ones refused) or come back: a lost connection.

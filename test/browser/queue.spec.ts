@@ -19,8 +19,14 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { level:
 const counter = (page: Page) => page.getByRole('banner').getByRole('link', { name: /^To review in all/ })
 const next = (page: Page) => page.locator('main .onward').getByRole('link')
 
-async function behind(baseURL: string, id: string, what: 'decided' | 'sent', body: Record<string, unknown>) {
-  const r = await fetch(`${baseURL}/__fixture/scenarios/${id}/proposal-${what}`, {
+async function behind(
+  baseURL: string,
+  id: string,
+  what: 'decided' | 'sent' | 'role' | 'close',
+  body: Record<string, unknown>,
+) {
+  const path = what === 'role' || what === 'close' ? what : `proposal-${what}`
+  const r = await fetch(`${baseURL}/__fixture/scenarios/${id}/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -273,6 +279,140 @@ test('C5: the list and the counter say the same, live, as things come and go', a
   await behind(baseURL as string, s.id, 'sent', { brain: 'support', id: 'prp_new3', title: 'Another answer' })
   await both(6)
   await expect(page.locator('main')).not.toContainText('secret')
+})
+
+test('a list that cannot be read again says so, stays, and catches up by itself when it can', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  await page.goto('/review')
+  await expect(items(page)).toHaveCount(5)
+  await s.state('queue', 'error')
+  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new1', title: 'A new budget' })
+  const old = page.getByRole('status').filter({ hasText: 'This list may be old' })
+  await expect(old).toBeVisible({ timeout: 15_000 })
+  await expect(items(page)).toHaveCount(5)
+  await expect(old.getByRole('button', { name: 'Try again' })).toBeVisible()
+  // Nothing else is heard, and nobody presses anything.
+  await s.state('queue', 'normal')
+  await expect(items(page)).toHaveCount(6, { timeout: 20_000 })
+  await expect(old).toHaveCount(0)
+})
+
+test('the feed ended for a passing reason comes back; ended because I curate nothing, it is not asked for again', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  let feeds = 0
+  page.on('request', (r) => {
+    if (r.url().endsWith('/v1/proposals/events')) feeds += 1
+  })
+  await page.clock.install()
+  await page.goto('/review')
+  await expect(items(page)).toHaveCount(5)
+  await expect.poll(() => feeds).toBe(1)
+  const over = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/v1/proposals/events'))
+  await behind(baseURL as string, s.id, 'close', { reason: 'internal', message: 'Reconnect.' })
+  await over
+  await page.clock.runFor(31_000)
+  await expect.poll(() => feeds).toBe(2)
+  await behind(baseURL as string, s.id, 'sent', { brain: 'finance', id: 'prp_new1', title: 'A new budget' })
+  await expect(items(page)).toHaveCount(6)
+  for (const brain of ['growth', 'support', 'sales', 'finance'])
+    await behind(baseURL as string, s.id, 'role', { brain, role: 'reader' })
+  await expect(page.locator('main [data-state="empty"]')).toContainText('You do not curate any brain')
+  await page.clock.runFor(120_000)
+  expect(feeds).toBe(2)
+})
+
+test('more of a list asked for just before changing the filter does not mix with the new one', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', { queue: 'much-data' }, { queue: true })
+  await page.goto('/review')
+  await expect(items(page)).toHaveCount(20)
+  let go = () => {}
+  const held = new Promise<void>((resolve) => {
+    go = resolve
+  })
+  await page.route(/\/v1\/proposals\?.*cursor=/, async (route) => {
+    await held
+    await route.continue()
+  })
+  const late = page.waitForResponse((r) => r.url().includes('cursor='))
+  await page.getByRole('button', { name: 'Show more' }).click()
+  await page.getByLabel('Which brain', { exact: true }).selectOption('support')
+  await expect(items(page)).toHaveCount(1)
+  go()
+  await (await late).finished()
+  // Two pictures later the answer is taken in, or dropped.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(items(page)).toHaveCount(1)
+  await expect(items(page)).toContainText(TITLES[4])
+  await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0)
+})
+
+test('one that waits and is no longer mine to decide leads to the next too', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  await behind(baseURL as string, s.id, 'role', { brain: 'growth', role: 'reader' })
+  await page.goto('/b/growth/proposals/prp_growth3?queue=1')
+  await expect(page.locator('main [data-state="read-only"]')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Next proposal →' })).toBeVisible()
+  await page.keyboard.press('n')
+  await expect(heading(page, TITLES[1])).toBeFocused()
+  // With nothing next, the same key goes back to the list.
+  await page.goto('/b/growth/proposals/prp_growth3?queue=1&reason=protected')
+  await expect(page.locator('main .queue-bar a')).toHaveAttribute('aria-keyshortcuts', 'n')
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(/\/review\?reason=protected$/)
+})
+
+test('characters nobody sees in a title are written out, and it turns no text around it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  const title = 'Pay \u202Eeve\u202C now'
+  await behind(baseURL as string, s.id, 'sent', { brain: 'sales', id: 'prp_trick', title })
+  const shown = 'Pay [U+202E]eve[U+202C] now'
+  await page.goto('/review')
+  await expect(items(page).last().locator('a bdi')).toHaveText(shown)
+  await expect(items(page).last().locator('strong bdi')).toHaveText('Sales')
+  await page.goto('/b/sales/proposals')
+  await expect(page.locator('main .list a bdi').filter({ hasText: 'eve' })).toHaveText(shown)
+  // As what comes next, too.
+  await page.goto('/b/support/proposals/prp_support1?queue=1')
+  await sendBack(page)
+  await expect(page.locator('main .onward-what bdi')).toHaveText([shown, 'Sales'])
+})
+
+test('a brain picked in the filter and then lost leaves neither its name nor its number', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const s = await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+  await page.goto('/review?brain=sales')
+  await expect(items(page)).toHaveCount(1)
+  await behind(baseURL as string, s.id, 'role', { brain: 'sales', role: null })
+  await expect(page.locator('main [data-state="filtered-empty"]')).toContainText(
+    'You do not curate that brain',
+  )
+  await expect(page.locator('main')).not.toContainText(/Sales|1 proposal/)
+  await page.getByRole('button', { name: /clear/i }).click()
+  await expect(items(page)).toHaveCount(4)
+  await expect(page.locator('main')).not.toContainText('Sales')
 })
 
 test('who curates no brain has no entry; by hand, the address explains it and asks for nothing', async ({

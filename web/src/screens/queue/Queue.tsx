@@ -4,10 +4,14 @@
 // next; the filter is in the address, so it is there on coming back. Only what waits is here.
 import { useMemo, useRef } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
+import type { Resource } from '../../api/resource.ts'
 import { ago, toReview } from '../../lib/brains.ts'
+import { inSight } from '../../lib/invisible.ts'
 import { filterOf, QUEUE, type QueueFilter, queuedHref, REASONS } from '../../lib/queue.ts'
-import { useQueueFeed } from '../../live/queue.ts'
+import { NO_ACCESS, useQueueFeed } from '../../live/queue.ts'
+import { online } from '../../session.ts'
 import { T } from '../../text.ts'
+import { Button } from '../../ui/Button.tsx'
 import { SectionHead } from '../../ui/Section.tsx'
 import { Empty, ErrorState, Skeleton } from '../../ui/states.tsx'
 import { brainsResource } from '../Home.tsx'
@@ -45,7 +49,11 @@ export function Queue() {
       </>
     )
   return (
-    <List counted={toReview(brains).count} nameOf={(slug) => brains.find((b) => b.slug === slug)?.name} />
+    <List
+      brains={r}
+      counted={toReview(brains).count}
+      nameOf={(slug) => brains.find((b) => b.slug === slug)?.name}
+    />
   )
 }
 
@@ -54,7 +62,9 @@ function Line({ p, f }: { p: QueueItem; f: QueueFilter }) {
   return (
     <li>
       <p class="list-title">
-        <a href={queuedHref(p, f)}>{p.title}</a>
+        <a href={queuedHref(p, f)}>
+          <bdi>{inSight(p.title)}</bdi>
+        </a>
         {p.reasons.map((x) => (
           <span key={x} class="tag">
             {T.queue.why[x] ?? x}
@@ -67,7 +77,9 @@ function Line({ p, f }: { p: QueueItem; f: QueueFilter }) {
         ) : null}
       </p>
       <p class="meta">
-        <strong>{p.brain.name}</strong>
+        <strong>
+          <bdi>{inSight(p.brain.name)}</bdi>
+        </strong>
         {` · ${[w.from(proposer(p)), T.queue.parts(p.waiting)].join(' · ')} · `}
         <time dateTime={p.createdAt} title={T.dateTime(p.createdAt)}>
           {w.sent(ago(p.createdAt) ?? '')}
@@ -77,17 +89,29 @@ function Line({ p, f }: { p: QueueItem; f: QueueFilter }) {
   )
 }
 
-function List({ counted, nameOf }: { counted: number; nameOf: (slug: string) => string | undefined }) {
+function List({
+  brains,
+  counted,
+  nameOf,
+}: {
+  brains: Resource<unknown>
+  counted: number
+  nameOf: (slug: string) => string | undefined
+}) {
   const w = T.queue
   const filters = useFilters(['brain', 'reason'] as const)
   const f = filterOf(filters.values)
   const r = queueResource(f)
   useFresh(r)
   const d = r.data.value
-  useQueueFeed(d?.mark, counted)
+  const { behind } = useQueueFeed(r, brains, counted)
+  const error = r.error.value
+  // Whoever stopped curating the brain picked, or curates none any more, sees nothing of before.
+  const lost = error && NO_ACCESS.has(error.status)
   // The filters stay as they were while the list of a new one comes.
   const last = useRef<QueuePage | undefined>(undefined)
-  if (d) last.current = d
+  if (lost) last.current = undefined
+  else if (d) last.current = d
   const first = useMemo(() => d, [d])
   const p = usePages<QueueItem>(
     first,
@@ -96,14 +120,20 @@ function List({ counted, nameOf }: { counted: number; nameOf: (slug: string) => 
   )
   const on = Boolean(f.brain || f.reason)
   const clear = () => filters.set({ brain: '', reason: '' })
-  const error = r.error.value
-  // Whoever stopped curating the brain picked, or curates none any more, sees nothing of before.
-  const lost = error && [401, 403, 404].includes(error.status)
   return (
     <>
       <WikiHead title={w.title} lead={w.lead} />
-      {last.current && (on || last.current.total > 0) && !(lost && !on) ? (
+      {last.current && (on || last.current.total > 0) ? (
         <Pick page={last.current} f={f} nameOf={nameOf} set={filters.set} />
+      ) : null}
+      {behind && !lost && p.first && online.value ? (
+        <div class="alert warn" role="status">
+          <span class="kind">{T.kind.warning}</span>
+          <span>{w.behind}</span>
+          <p class="actions">
+            <Button onClick={() => void r.reload()}>{T.states.tryAgain}</Button>
+          </p>
+        </div>
       ) : null}
       {lost && error.status === 404 && f.brain ? (
         <Empty title={w.noneTitle} filtered onClear={clear}>
@@ -137,7 +167,7 @@ function List({ counted, nameOf }: { counted: number; nameOf: (slug: string) => 
         </section>
       )}
       <p class="sr-only" role="status">
-        {p.first ? T.proposals.count(p.first.total) : ''}
+        {p.first && !lost ? T.proposals.count(p.first.total) : ''}
       </p>
     </>
   )
@@ -173,7 +203,7 @@ function Pick({
             <option value="">{w.anyBrain}</option>
             {brains.map((b) => (
               <option key={b.slug} value={b.slug}>
-                {w.choice(b.name, b.count)}
+                {w.choice(inSight(b.name), b.count)}
               </option>
             ))}
           </select>

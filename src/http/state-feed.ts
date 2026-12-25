@@ -1,7 +1,7 @@
 // A stream that says how something is, and says it again each time it changes (Server-Sent Events): what waits in all the
 // brains a person curates (spec rsc-brain-one-queue, C5). It has no history: whoever comes back hears how it is now. The
 // key is worked out again before each look, so what it may see is always what it may see at that moment, and a revoked
-// one ends the stream with a "closed" event, as the feed of a brain does (routes/events.ts).
+// one, or one that may no longer look, ends the stream with a "closed" event, as the feed of a brain does (routes/events.ts).
 import { bearer, type Principal, resolveKey } from '../auth/principal.ts'
 import { AppError } from '../core/errors.ts'
 import type { Req, StreamOut } from './router.ts'
