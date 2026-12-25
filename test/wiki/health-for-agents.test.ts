@@ -3193,7 +3193,13 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       await make(slug, 'two', 'Cellar')
       const ops = [{ op: 'link', address: 'one', kind: 'part-of', to: 'hub', reason: 'x' }]
       const send_ = () =>
-        mcp(writer, 'brain_propose', { brain: slug, title: 'x', maintenance: true, requestKey: 'care-1', ops })
+        mcp(writer, 'brain_propose', {
+          brain: slug,
+          title: 'x',
+          maintenance: true,
+          requestKey: 'care-1',
+          ops,
+        })
       for (let i = 0; i < 2; i += 1) {
         const r = await send_()
         assert.equal(r.body.status, 'applied', r.text)
