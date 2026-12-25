@@ -681,9 +681,38 @@ body {
     pointer-events: auto;
   }
 
-  /* More below: a line says where the foot starts. */
+  /* More below: a line says where the foot starts, and an arrow on it that the list goes on. */
   .rail > .rail-nav[data-more] + .rail-foot {
     border-top: var(--line) solid var(--border);
+  }
+
+  .rail > .rail-nav[data-more] + .rail-foot::before {
+    content: "";
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    width: 28px;
+    height: 16px;
+    background: var(--ground);
+    border: var(--line) solid var(--border);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    translate: -50% 0;
+    pointer-events: none;
+  }
+
+  .rail > .rail-nav[data-more] + .rail-foot::after {
+    content: "";
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    border: solid var(--text);
+    border-width: 0 2px 2px 0;
+    translate: -50% 0;
+    rotate: 45deg;
+    pointer-events: none;
   }
 
   /* Folded there is no room for the name of a group: a line sets it apart. */
@@ -846,7 +875,7 @@ body {
   min-height: var(--touch);
 }
 
-/* A window that is not tall (a laptop): the rail tightens in two steps so that all of it is in view. */
+/* A window that is not tall (a laptop): the rail tightens in steps so that all of it is in view. */
 @media (max-height: 939px) and (min-width: 768px) {
   .rail .rail-item:not(.searchbox) {
     min-height: 32px;
@@ -858,10 +887,6 @@ body {
 }
 
 @media (max-height: 819px) and (min-width: 768px) {
-  .rail .rail-item {
-    min-height: 28px;
-  }
-
   .rail .switcher-button {
     min-height: 36px;
   }
@@ -881,6 +906,49 @@ body {
 
   .rail-tools {
     padding-bottom: 4px;
+  }
+
+  /* Open, the foot takes two rows less: Help beside People, and the version beside what folds the bar. */
+  .frame:not([data-rail="folded"]) .rail-foot {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .frame:not([data-rail="folded"]) .rail-foot > :is(.to-review, .account, .rail-version.news) {
+    grid-column: 1 / -1;
+  }
+
+  .frame:not([data-rail="folded"]) .rail-foot :is(.rail-help .rail-end, .rail-version:not(.news) .icon) {
+    display: none;
+  }
+
+  .frame:not([data-rail="folded"]) .rail-version .rail-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .rail .rail-version.news {
+    min-height: 28px;
+  }
+
+  .frame:not([data-rail="folded"]) .rail-version.news .version-second {
+    display: none;
+  }
+}
+
+@media (max-height: 799px) and (min-width: 768px) {
+  .rail .rail-item:not(.searchbox) {
+    min-height: 28px;
+  }
+
+  .frame[data-rail="folded"] .rail > .rail-nav {
+    gap: 4px;
+  }
+
+  .frame[data-rail="folded"] .rail-heading {
+    margin-bottom: 4px;
   }
 }
 

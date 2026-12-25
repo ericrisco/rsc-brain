@@ -406,9 +406,9 @@ test('the width measure fails a screen held to 720px', async ({ page, context, b
       line.style.setProperty('height', '12px')
       main.append(line)
     })
-    const { span } = await contentSpan(page)
-    expect(span, `${row.name} held to 720px spans ${Math.round(span)}px`).toBeLessThan(
-      0.9 * (await sheetInner(page)),
-    )
+    // A chart is drawn again to its new width a frame later.
+    await expect
+      .poll(async () => (await contentSpan(page)).span, { message: `${row.name} held to 720px` })
+      .toBeLessThan(0.9 * (await sheetInner(page)))
   }
 })

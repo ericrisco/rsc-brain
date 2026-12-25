@@ -163,6 +163,60 @@ test.describe('the side bar (C1, C2)', () => {
         }
       })
 
+  for (const rail of ['open', 'folded'] as const)
+    test(`C2: a laptop of 720 px of height, ${rail}: every entry of a curator is in sight at once, all of 24 px at least`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await context.addInitScript((x) => localStorage.setItem('rscb.rail', x), rail)
+      // Of several brains with something to review, so the foot has all it can have.
+      await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.goto('/b/growth')
+      await expect(page.locator('.rail .to-review')).toBeVisible()
+      await expect(page.locator('.rail-nav')).not.toHaveAttribute('data-more')
+      const items = page.locator('.rail .rail-item')
+      expect(await items.count()).toBeGreaterThanOrEqual(17)
+      const boxes: { x: number; y: number; width: number; height: number }[] = []
+      for (const x of await items.all()) {
+        await expect(x).toBeInViewport({ ratio: 1 })
+        const b = (await x.boundingBox()) as Box
+        expect(b.height).toBeGreaterThanOrEqual(24)
+        expect(b.width).toBeGreaterThanOrEqual(24)
+        for (const o of boxes)
+          expect(
+            b.x + b.width <= o.x + 0.5 ||
+              o.x + o.width <= b.x + 0.5 ||
+              b.y + b.height <= o.y + 0.5 ||
+              o.y + o.height <= b.y + 0.5,
+            'one over another',
+          ).toBe(true)
+        boxes.push(b)
+      }
+      if (rail === 'open')
+        expect(
+          await sections(page)
+            .getByText('Settings')
+            .evaluate((e) => getComputedStyle(e).fontSize),
+        ).toBe('16px')
+    })
+
+  test('C2: when they do not all fit, an arrow says that the list goes on, until its end', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.setViewportSize({ width: 1280, height: 560 })
+    await page.goto('/b/growth')
+    const arrow = () =>
+      page.locator('.rail-foot').evaluate((e) => getComputedStyle(e, '::after').borderBottomWidth === '2px')
+    await expect.poll(arrow).toBe(true)
+    await sections(page).getByRole('link', { name: 'Settings' }).focus()
+    await expect.poll(arrow).toBe(false)
+  })
+
   test('C2: folded, each part says its name beside it on hover', async ({ page, context, baseURL }) => {
     await context.addInitScript(() => localStorage.setItem('rscb.rail', 'folded'))
     await scenario(context, baseURL as string, 'signed-in')
