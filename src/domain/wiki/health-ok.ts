@@ -145,7 +145,7 @@ function nothingSince(cases: Case[], covers: Date): void {
 }
 
 // The problems named, by any address their pages have had. To mark them, each has to be a problem now, all or none; one
-// that is marked already is left as it is.
+// that is marked already is left as it is, but what an agent marked a person makes theirs by saying the same.
 async function named(c: Ctx, brainId: string, kind: HealthKind, input: OkInput): Promise<Case[]> {
   const items = input.items ?? []
   const paged = OTHER[kind] === 'page'
@@ -172,9 +172,9 @@ async function named(c: Ctx, brainId: string, kind: HealthKind, input: OkInput):
   const now = new Map(
     (await casesOf(c, brainId, kind, { marked: false, pages })).map((x) => [keyOf(x.id, x.other), x]),
   )
-  const done = new Set(
-    (await casesOf(c, brainId, kind, { marked: true, pages })).map((x) => keyOf(x.id, x.other)),
-  )
+  const marked = await casesOf(c, brainId, kind, { marked: true, pages })
+  const done = new Set(marked.map((x) => keyOf(x.id, x.other)))
+  if (c.who.credential.kind === 'web') for (const x of marked) if (!x.person) now.set(keyOf(x.id, x.other), x)
   const wrong = [...wanted].filter(([k]) => !now.has(k) && !done.has(k)).map(([, x]) => x.address)
   if (wrong.length)
     throw new AppError(

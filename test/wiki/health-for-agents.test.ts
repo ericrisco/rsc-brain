@@ -437,7 +437,18 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         assert.equal(m.at, w.clock().toISOString())
         // Twice is once.
         assert.equal((await ok(writer, 'fine', { kind, items, ok: true, reason: 'Again.' })).body.changed, 0)
-        const back = await ok(writer, 'fine', { kind, items, ok: false })
+        // A person who says the same makes it theirs: an agent does not take it off any more.
+        const mine = { kind, items, ok: true, reason: 'I say so too.', checkedAt: was.checkedAt }
+        assert.equal((await ok(null, 'fine', mine)).body.changed, 1)
+        const theirs = (await health('fine')).marked
+        assert.equal(theirs?.count, 1)
+        assert.deepEqual(
+          [theirs?.items[0]?.by, theirs?.items[0]?.keyName, theirs?.items[0]?.reason],
+          ['Eric', null, 'I say so too.'],
+        )
+        assert.equal((await ok(null, 'fine', mine)).body.changed, 0, 'twice is once')
+        assert.equal((await ok(writer, 'fine', { kind, items, ok: false })).status, 403)
+        const back = await ok(null, 'fine', { kind, items, ok: false })
         assert.equal(back.body.changed, 1, back.text)
         const again = await health('fine')
         assert.equal(again.counts[kind], count)
