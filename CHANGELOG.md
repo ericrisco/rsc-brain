@@ -41,6 +41,23 @@ Your wiki stays healthy, and an agent can do the work. Ask one to «care for the
     `403 undo_needs_person`.
   - `held` may give a new reason, `marked`: the part would take off what a person marked as fine.
 
+## v0.19.0
+
+Every database orders its results the same way, with or without the `pg_search` extension.
+
+- **`pg_search` is no longer used.** Where it was installed, results were ranked by BM25, and DOCS said that was better. It no
+  longer was. Of 40 fixed searches of each kind, BM25 put the answer among the first five in 14 about long texts, 35 with
+  rare words, 37 with numbers and 32 questions; the ranking of rsc-brain itself finds at least 27, 37, 39 and 34. It also
+  took 10 seconds or more with some very long texts.
+- **Catalan is marked in what a result shows, on every server.** Where the database parts words at the «·», as in the
+  installation rsc-brain makes, «col·laboració» was found and not marked. And of a phrase in quotes only some words were:
+  «contractació pública» marked «pública» alone.
+- **When you update**, the two indexes rsc-brain made for it (`pages_bm25` and `entries_bm25`) are removed, so saving a page
+  costs less. The extension stays, because it is yours: if nothing else uses it, drop it with `DROP EXTENSION pg_search;`.
+  Without `pg_search`, results do not change.
+- `pgvector` is used as before, for search by meaning. In the log, `"event":"search"` now says `pgvector` or `no_pgvector`,
+  and `search_index_failed` is gone.
+
 ## v0.18.0
 
 - **People is a manager**: everyone you may manage in one list, in which brains and with which role, and the panel of each

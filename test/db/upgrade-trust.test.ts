@@ -39,6 +39,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
     assert.deepEqual(applied, [
       '0048_pieces',
       '0049_trust_valid_keys',
+      '0050_one_ranking',
       '0051_health_ok',
       '0052_invitation_givers',
     ])
@@ -135,6 +136,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       const had = await vectors()
       assert.deepEqual(await migrate(from.db), [
         '0049_trust_valid_keys',
+        '0050_one_ranking',
         '0051_health_ok',
         '0052_invitation_givers',
       ])

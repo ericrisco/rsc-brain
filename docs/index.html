@@ -516,7 +516,7 @@ footer .end { text-align: right; }
       <div>
         <h2 id="search-title">Search before deciding</h2>
       </div>
-      <p>Agents search the wiki and the journal together before they act. Try it: this is the ranking rsc-brain uses, running in your browser over a small sample brain.</p>
+      <p>Agents search the wiki and the journal together before they act. Try it: this is a small version of that search, running in your browser over a sample brain.</p>
     </div>
     <div class="demo">
       <div class="demo-main" data-ui>
@@ -528,7 +528,7 @@ footer .end { text-align: right; }
         <ol class="results" id="results"></ol>
       </div>
       <fieldset class="demo-side" data-ui><legend class="vh">Ranking controls</legend>
-        <div class="ctl"><span>BM25 ranking<small>else plain word match</small></span><label class="switch"><input type="checkbox" id="c-bm25" checked aria-label="BM25 ranking"><span></span></label></div>
+        <div class="ctl"><span>Rare words weigh more<small>else plain word match</small></span><label class="switch"><input type="checkbox" id="c-rare" checked aria-label="Rare words weigh more"><span></span></label></div>
         <div class="ctl"><span>Search by meaning<small>optional, off by default</small></span><label class="switch"><input type="checkbox" id="c-sem" aria-label="Search by meaning"><span></span></label></div>
         <div class="ctl"><span>Rank fusion k<small>mixes both lists</small></span><span><input type="range" id="c-k" min="10" max="100" step="10" value="60" aria-label="Rank fusion k"> <output id="k-out">60</output></span></div>
         <div class="ctl"><span>Ignore accents<small>devolucion = devolución</small></span><label class="switch"><input type="checkbox" id="c-fold" checked aria-label="Ignore accents"><span></span></label></div>
@@ -537,7 +537,7 @@ footer .end { text-align: right; }
         <p class="side-note">Try “devolucion” with and without accents, “why did refunds fail”, or switch meaning on and search “backoff”.</p>
       </fieldset>
     </div>
-    <p class="search-foot">On a real installation BM25 comes from the <code>pg_search</code> extension when PostgreSQL has it, with a full-text fallback when it does not. <a class="link" href="https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#better-ranking-with-optional-extensions">Ranking in the reference</a></p>
+    <p class="search-foot">On a real installation the title of a page, its age and how much it helped count too. PostgreSQL needs no extra extension for it. <a class="link" href="https://github.com/ericrisco/rsc-brain/blob/main/DOCS.md#searching-and-listing">Ranking in the reference</a></p>
   </div>
 </section>
 
@@ -712,13 +712,13 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   ];
   const SYN = { retry: ['retry', 'retries', 'retried', 'retrying', 'backoff', 'reintento', 'reintentos', 'attempt', 'attempts', 'again'], payment: ['stripe', 'charge', 'charged', 'payment', 'pago', 'pagos', 'cobro', 'refund', 'refunds', 'billing', 'card'], incident: ['incident', 'fail', 'failed', 'outage', 'why', 'broke', 'twice'], deploy: ['deploy', 'server', 'hetzner', 'production', 'release'], security: ['secret', 'signature', 'vault', 'token'], api: ['api', 'error', 'errors', 'limit', 'requests'] };
   const STOP = new Set(['the', 'a', 'an', 'of', 'to', 'and', 'or', 'is', 'are', 'did', 'do', 'de', 'la', 'el', 'los', 'las', 'y', 'for', 'on', 'in', 'they', 'some', 'every', 'each']);
-  const ui = { q: $('#q'), bm: $('#c-bm25'), sem: $('#c-sem'), k: $('#c-k'), kout: $('#k-out'), fold: $('#c-fold'), jr: $('#c-journal'), sup: $('#c-sup'), list: $('#results'), how: $('#how-ranked') };
+  const ui = { q: $('#q'), rare: $('#c-rare'), sem: $('#c-sem'), k: $('#c-k'), kout: $('#k-out'), fold: $('#c-fold'), jr: $('#c-journal'), sup: $('#c-sup'), list: $('#results'), how: $('#how-ranked') };
   const norm = (s, fold) => { s = s.toLowerCase(); return fold ? s.normalize('NFD').replace(/[̀-ͯ]/g, '') : s; };
   const toks = (s, fold) => norm(s, fold).split(/[^a-z0-9À-ɏ]+/).filter((t) => t.length > 1 && !STOP.has(t));
   const stem = (t) => t.replace(/(ies)$/, 'y').replace(/(ing|ed|es|s)$/, '');
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  function lexical(docs, q, fold, bm25) {
+  function lexical(docs, q, fold, rare) {
     const qt = [...new Set(toks(q, fold).map(stem))];
     const D = docs.map((d) => toks(`${d.title} ${d.text}`, fold).map(stem));
     const avg = D.reduce((a, t) => a + t.length, 0) / D.length;
@@ -728,7 +728,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       let s = 0;
       for (const t of qt) {
         const f = D[i].filter((x) => x === t).length; if (!f) continue;
-        if (bm25) { const idf = Math.log(1 + (N - df[t] + 0.5) / (df[t] + 0.5)); s += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * D[i].length / avg)); }
+        if (rare) { const idf = Math.log(1 + (N - df[t] + 0.5) / (df[t] + 0.5)); s += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * D[i].length / avg)); }
         else s += f / D[i].length;
       }
       return { d, s };
@@ -751,7 +751,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     ui.kout.textContent = k;
     ui.k.disabled = !ui.sem.checked;
     const docs = DOCS.filter((d) => ui.jr.checked || d.kind === 'page');
-    const lex = q ? lexical(docs, q, fold, ui.bm.checked) : [];
+    const lex = q ? lexical(docs, q, fold, ui.rare.checked) : [];
     let ranked, method;
     if (ui.sem.checked && q) {
       const sem = meaning(docs, q, fold);
@@ -759,8 +759,8 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       lex.forEach((x, i) => { score.set(x.d, (score.get(x.d) || 0) + 1 / (k + i + 1)); });
       sem.forEach((x, i) => { score.set(x.d, (score.get(x.d) || 0) + 1 / (k + i + 1)); });
       ranked = [...score].map(([d, s]) => ({ d, s })).sort((a, b) => b.s - a.s);
-      method = `${ui.bm.checked ? 'BM25' : 'word match'} + meaning, fused by rank (k = ${k})`;
-    } else { ranked = lex; method = ui.bm.checked ? 'BM25' : 'plain word match'; }
+      method = `${ui.rare.checked ? 'rare words first' : 'word match'} + meaning, fused by rank (k = ${k})`;
+    } else { ranked = lex; method = ui.rare.checked ? 'rare words first' : 'plain word match'; }
     if (ui.sup.checked) {
       const pos = new Map(ranked.map((x, i) => [x.d.id, i]));
       ranked = ranked.map((x, i) => ({ ...x, o: x.d.supersededBy && pos.has(x.d.supersededBy) ? Math.max(i, pos.get(x.d.supersededBy)) + 0.5 : x.d.supersededBy ? i + 100 : i })).sort((a, b) => a.o - b.o);
@@ -774,7 +774,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       return `<li class="res${sup && ui.sup.checked ? ' sup' : ''}"><span class="title">${esc(x.d.title)}</span><span class="score">${(x.s / top).toFixed(2)}</span><span class="snip">${highlight(x.d.text, q, fold)}</span><span class="kinds"><span class="tag${x.d.kind === 'page' ? '' : ' ok'}">${x.d.kind === 'page' ? 'wiki page' : `journal · ${x.d.kind}`}</span>${sup ? `<span class="tag warn">superseded by ${esc(sup)}</span>` : ''}</span></li>`;
     }).join('');
   }
-  for (const ev of ['input', 'change']) for (const el of [ui.q, ui.bm, ui.sem, ui.k, ui.fold, ui.jr, ui.sup]) el.addEventListener(ev, run);
+  for (const ev of ['input', 'change']) for (const el of [ui.q, ui.rare, ui.sem, ui.k, ui.fold, ui.jr, ui.sup]) el.addEventListener(ev, run);
   run();
 })();
 
@@ -825,7 +825,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 (() => {
   const F = [
     ['Does anything leave my server?', 'No model runs on the server and nothing is sent anywhere by default.', 'The one outbound call is a daily check for a newer version, which an empty RSC_BRAIN_REPO_URL switches off. Search by meaning is optional and off; you choose its provider and what is sent.'],
-    ['What do I need to run it?', 'Docker with Compose v2 and git, on macOS or Linux. PostgreSQL comes included, or you point it at your own.', 'With pg_search and pgvector on your PostgreSQL, ranking gets BM25 and search by meaning gets faster. Without them it still works.'],
+    ['What do I need to run it?', 'Docker with Compose v2 and git, on macOS or Linux. PostgreSQL comes included, or you point it at your own.', 'With pgvector on your PostgreSQL, search by meaning gets faster. Without it, it still works.'],
     ['Can an agent write to the wiki directly?', 'Only if a curator gives its key that permission, per brain.', 'Then it writes, reviews and decides proposals over MCP or the API, with the same checks as the web. Taking the permission away applies on the next request.'],
     ['What if an agent gets something wrong?', 'It stays a proposal until someone approves it. Every applied change has a revision, a reason, its sources and an undo.', 'Returning a proposal with a comment puts that comment in the agent’s journal as a correction, so it learns for the next session.'],
     ['How are secrets kept out?', 'Keys, tokens and passwords are removed before anything is stored.', 'Agents are also told, on connecting, never to save them. Personal tokens live in files only you can read, never on a command line or in a shared config.'],

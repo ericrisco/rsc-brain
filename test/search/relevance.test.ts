@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { measure, relevanceBrain, sum } from '../fixtures/relevance/measure.ts'
 import { DOCS, QUERIES } from '../fixtures/relevance/set.ts'
-import { skipPg, TEST_SEARCH } from '../helpers/pg.ts'
+import { skipPg } from '../helpers/pg.ts'
 
 const BASE = JSON.parse(
   readFileSync(new URL('../fixtures/relevance/baseline.json', import.meta.url), 'utf8'),
@@ -20,11 +20,8 @@ describe('the evaluation set of the order by value', { skip: skipPg, timeout: 60
     assert.equal(new Set(QUERIES.map((x) => x.q)).size, 60)
   })
 
-  // What was measured is the ranking of rsc-brain itself, without pg_search.
   for (const how of ['words', 'meaning'] as const)
-    it(`${how}: as many answers among the first five as before`, {
-      skip: TEST_SEARCH === 'bm25',
-    }, async (t) => {
+    it(`${how}: as many answers among the first five as before`, async (t) => {
       const { w, key } = await relevanceBrain({ meaning: how === 'meaning' })
       try {
         const now = await measure(w, key)

@@ -10,12 +10,12 @@ const LATE = '0051_health_ok'
 const all = [...(await migrationFiles(MIGRATIONS_DIR)).map((f) => f.slice(0, -4)), ...STEPS.map((s) => s.id)]
 
 for (const with50 of [true, false])
-  it(`0051 applies where 0052 is already, ${with50 ? 'with whatever 0050 there is' : 'without a 0050'}, and keeps the known debates`, {
+  it(`0051 applies where 0052 is already, ${with50 ? 'with 0050' : 'without 0050, which comes with it'}, and keeps the known debates`, {
     skip: skipPg,
   }, async () => {
     const t = await freshDatabase()
     try {
-      assert.ok(all.includes('0052_invitation_givers'))
+      assert.ok(all.includes('0052_invitation_givers') && all.includes('0050_one_ranking'))
       const missing = all.filter((id) => id === LATE || (!with50 && id.startsWith('0050'))).sort()
       await migrate(t.db, undefined, { until: all.filter((id) => !missing.includes(id)) })
       await t.db.query(`

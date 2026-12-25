@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Db } from '../../src/db/db.ts'
-import { limitSearchFeatures } from '../../src/db/extensions.ts'
 import type { Ctx } from '../../src/domain/context.ts'
 import { embedRound } from '../../src/domain/meaning.ts'
 import {
@@ -60,8 +59,6 @@ describe('the best result is never lost for the time it takes', { skip: skipPg, 
 
   before(async () => {
     w = await world()
-    // These are about the order of rarity.ts, also in a database that has pg_search.
-    limitSearchFeatures(w.db, { bm25: false })
     eric = await w.person('Eric')
     for (const slug of ['many', 'company', 'lift'])
       await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'Many pages.' })
