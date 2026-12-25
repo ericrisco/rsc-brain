@@ -1441,6 +1441,32 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(await moved(), true)
     })
 
+    it('N3: a correction withholds the undo that would bring its address back, not every other change of the page', async () => {
+      await make('guard', 'mv-a', 'Moved', hung())
+      const wrote = async (op: Json) => {
+        w.advance(1000)
+        const r = await send('brain_write', [{ reason: 'x', ...op }])
+        assert.equal(r.body.applied, true, r.text)
+        return String(r.body.undo)
+      }
+      const moved = await wrote({ op: 'move', address: 'mv-a', to: 'mv-b' })
+      const then = await wrote({ op: 'edit', address: 'mv-b', baseRevision: 2, body: 'One.' })
+      w.advance(1000)
+      const back = await w.callWeb(web, 'POST', `/v1/wiki/changes/${moved}/undo`, {
+        overwrite: ['mv-a', 'mv-b'],
+      })
+      assert.equal(back.status, 200, back.text)
+      const now = await wrote({ op: 'edit', address: 'mv-a', baseRevision: 4, body: 'Two.' })
+      // A person speaks of the address nobody has now.
+      w.advance(1000)
+      await correct('hub/first')
+      await w.db.query("UPDATE entries SET refs = ARRAY['page:mv-b'] WHERE title = 'About hub/first'")
+      const items = (await w.call(writer, 'GET', '/v1/brains/guard/wiki/log?limit=200')).body.items as Json[]
+      const offered = (id: string) => items.find((l) => l.change === id)?.undoable
+      assert.deepEqual([offered(then), offered(now)], [false, true])
+      await w.db.query("DELETE FROM entries WHERE title = 'About hub/first'")
+    })
+
     it('T4: when a merge joins what a person marked and what an agent did, the person’s stays', async () => {
       await make('guard', 'y-into', 'Uno', hung())
       await make('guard', 'y-other', 'Dos', contradicting('y-into'))

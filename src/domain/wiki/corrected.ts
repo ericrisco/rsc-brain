@@ -103,9 +103,17 @@ export async function guardedInUndo<P extends PartOfChange>(
 ): Promise<{
   protectedPages: Set<string>
   correctedPages: Set<string>
+  // The parts whose page a correction points at, now or by an address it would have again: of many changes of one page, not all.
+  correctedParts: Set<P>
   outside: Map<P, { pageId: string; address: string }[]>
 }> {
-  if (personInWeb(ctx)) return { protectedPages: new Set(), correctedPages: new Set(), outside: new Map() }
+  if (personInWeb(ctx))
+    return {
+      protectedPages: new Set(),
+      correctedPages: new Set(),
+      correctedParts: new Set(),
+      outside: new Map(),
+    }
   const addressesOf = (p: P) => (p.row.addresses_before as string[] | null) ?? []
   const linked = new Map(parts.map((p) => [p, linksWrittenBy(p)]))
   const { protectedPages, correctedPages, addressOf } = await guardedAmong(ctx, brainId, [
@@ -120,6 +128,8 @@ export async function guardedInUndo<P extends PartOfChange>(
     ]),
   )
   const named = await correctedAddresses(ctx, brainId, [...new Set(parts.flatMap(addressesOf))])
-  for (const p of parts) if (addressesOf(p).some((a) => named.has(a))) correctedPages.add(p.pageId)
-  return { protectedPages, correctedPages, outside }
+  const correctedParts = new Set(
+    parts.filter((p) => correctedPages.has(p.pageId) || addressesOf(p).some((a) => named.has(a))),
+  )
+  return { protectedPages, correctedPages, correctedParts, outside }
 }

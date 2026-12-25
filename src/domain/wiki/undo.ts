@@ -260,7 +260,8 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
     const asked = new Map<number, PartOfChange>(
       todo.map((p) => [p.part, { pageId: p.pageId, row: rows.get(p.part) as Row, changePages: partPages }]),
     )
-    const { protectedPages, correctedPages, outside } = await guardedInUndo(c, brain.id, [...asked.values()])
+    const { protectedPages, correctedParts, outside } = await guardedInUndo(c, brain.id, [...asked.values()])
+    const correctedPages = new Set([...correctedParts].map((p) => p.pageId))
     const guarded: {
       address: string
       reason: 'protected' | 'correction'

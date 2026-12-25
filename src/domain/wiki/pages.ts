@@ -496,7 +496,8 @@ export type LogLine = {
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
 
-// The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for a person in the web.
+// The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for
+// a person in the web.
 async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
   const ids = lines.filter((r) => r.undoable === true).map((r) => String(r.change_id))
   if (ids.length === 0 || personInWeb(ctx)) return new Set()
@@ -523,11 +524,11 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
     row,
     changePages: pagesOf.get(String(row.change_id)) ?? new Set<string>(),
   }))
-  const { correctedPages, outside } = await guardedInUndo(ctx, brainId, parts)
+  const { correctedParts, outside } = await guardedInUndo(ctx, brainId, parts)
   const byChange = new Map(ids.map((id) => [id, parts.filter((p) => p.change === id)]))
   const marks = await marksInUndo(ctx, brainId, [...byChange.values()])
   return new Set([
-    ...parts.filter((p) => correctedPages.has(p.pageId) || outside.get(p)?.length).map((p) => p.change),
+    ...parts.filter((p) => correctedParts.has(p) || outside.get(p)?.length).map((p) => p.change),
     ...[...marks.keys()].flatMap((undo) => undo[0]?.change ?? []),
   ])
 }
