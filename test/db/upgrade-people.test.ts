@@ -48,7 +48,7 @@ describe('the update from v0.15.1 to v0.17', { skip: skipPg }, () => {
   })
 
   it('both are applied, in their order, and the data is there', async () => {
-    assert.deepEqual(applied, ['0049_trust_valid_keys', '0052_invitation_givers'])
+    assert.deepEqual(applied, ['0049_trust_valid_keys', '0050_one_ranking', '0052_invitation_givers'])
     const n = await w.db.one(
       'SELECT (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM invitations) AS invitations',
     )

@@ -4,13 +4,6 @@
 // Forgotten entries only for curators who ask, purged ones never, retired pages never.
 import { AppError, invalid } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
-import {
-  BM25_FIELDS,
-  bm25Expr,
-  forgetSearchFeatures,
-  type SearchFeatures,
-  searchFeatures,
-} from '../db/extensions.ts'
 import { PRIVATE_MARK, redact, SECRET_MARK } from '../privacy/redact.ts'
 import { listBrains } from './brains.ts'
 import { type Ctx, inBrain } from './context.ts'
@@ -19,7 +12,6 @@ import { lifetimesByBrain, notLapsed, notLapsedIn, vigentEntry } from './lapse.t
 import { MIN_SIMILARITY, meaningMatches, NOTHING_CLOSE } from './meaning.ts'
 import { piecesOf } from './pieces.ts'
 import {
-  countedSql,
   ENOUGH,
   enoughOf,
   everything,
@@ -174,9 +166,6 @@ export function parseQuery(q: string): ParsedQuery {
     excludedPhrases: once(excludedPhrases),
   }
 }
-
-// With BM25 (spec v0.6), how much more a word in the title counts than the same word in the rest.
-export const TITLE_BOOST = 2
 
 // What closeness in meaning is worth next to the words, from 0 (as close as nothing) to this (the same). Set with half of
 // the evaluation set (test/fixtures/relevance).
@@ -423,7 +412,7 @@ export async function ranked(
   type Pass = { read: Needs; valued?: Needs | null; not?: Read }
   const gather = async (
     db: Db,
-    by: Map<Table, Ranking> | 'bm25' | null,
+    by: Map<Table, Ranking> | null,
     leftOut = false,
     passes?: Map<Table, Pass>,
   ): Promise<Candidate[]> => {
@@ -431,7 +420,6 @@ export async function ranked(
     for (const kind of kinds) {
       const pass = passes?.get(kind)
       if (passes && !pass) continue
-      const score = by === 'bm25' ? by : (by?.get(kind) ?? null)
       const first = wantOf(kind === 'pages' ? 'page' : 'entry')
       const c = {
         r,
@@ -442,7 +430,7 @@ export async function ranked(
         byDate,
         prefix,
         want: first,
-        ranked: score,
+        ranked: by?.get(kind) ?? null,
         leftOut,
         ...pass,
       }
@@ -518,21 +506,7 @@ export async function ranked(
       if (told) out.push(...(await best(true, found)))
       return found
     })
-  // BM25 when pg_search is there (spec v0.6); if it fails (an index dropped since it was found), the ranking of
-  // rarity.ts, so a search never fails because of the extension.
-  const features: SearchFeatures = await searchFeatures(ctx.db)
-  let candidates: Candidate[]
-  if (empty) candidates = await gather(ctx.db, null)
-  else if (!features.bm25) candidates = await byRarity()
-  else
-    try {
-      candidates = await gather(ctx.db, 'bm25')
-      if (told) out.push(...(await gather(ctx.db, 'bm25', true)))
-    } catch {
-      forgetSearchFeatures(ctx.db)
-      out.length = 0
-      candidates = await byRarity()
-    }
+  const candidates = empty ? await gather(ctx.db, null) : await byRarity()
   // The first so many of each kind: read in two times, there may be more, and then there would be what one reading of
   // everything does not give.
   const firsts = (['page', 'entry'] as const).flatMap((k) =>
@@ -689,7 +663,7 @@ function paramList() {
 }
 
 type Near = { ids: string[]; sims: number[] }
-// What the candidates of one kind are chosen with. `ranked`: by BM25, by how rare the words are (rarity.ts), or, for an
+// What the candidates of one kind are chosen with. `ranked`: by how rare the words are (rarity.ts), or, for an
 // empty search, by nothing.
 type Choice = {
   r: Partial<SearchRequest>
@@ -701,7 +675,7 @@ type Choice = {
   prefix: string | undefined
   want: number
   near: Near
-  ranked: Ranking | 'bm25' | null
+  ranked: Ranking | null
   read?: Needs // by how rare the words are: what is read of the table
   valued?: Needs | null // and of its rows that are worth more than the rest
   not?: Read // and what was read of it before
@@ -713,17 +687,12 @@ const both = (a: string, b: string) => `(1 - (1 - ${a}) * (1 - ${b}))`
 
 // The match and the score of a search over one kind. With results close in meaning, a result matches by
 // words or by meaning; `byWords` says which.
-// With pg_search, ranked by BM25 over this table's index (spec v0.6), for the brains in `scope`. What matches is still
-// decided by the text search below (words, phrases, exclusions as before); BM25 only scores it, through `with`,
-// a query of its own the caller puts in front. A match the index does not score goes after those it does.
 type Text = {
   byWords: string
   byMeaning: string
   relevance: string // from 0 to 1
-  with?: string
 }
 function textConditions(
-  table: Table,
   alias: string,
   o: Choice,
   scope: string,
@@ -755,7 +724,7 @@ function textConditions(
   const first =
     q.phrases.length > 0
       ? `(${col} @@ brain_may(${p(q.anyWords)}::text[], ${p(q.phrases)}::text[]) AND (${matching(q.anyWords)}) IS TRUE)`
-      : ranked === 'bm25' || !o.read
+      : !o.read
         ? matching(q.anyWords)
         : o.valued
           ? `(${needsSql(col, ranked, o.read, o.not, p)}
@@ -765,41 +734,18 @@ function textConditions(
     conditions.push(first)
     return { ...all, relevance: 'NULL::double precision' }
   }
-  let rank: string
-  let bm: string | undefined
-  if (ranked === 'bm25') {
-    // Each part of a number with signs inside is a word of its own for the index.
-    const t = p([...q.anyWords.filter((w) => !withSigns(w)), ...q.phrases].join(' '))
-    // Each field read three ways (plain, Spanish, English); the title weighs TITLE_BOOST times the rest.
-    const match = BM25_FIELDS.map(
-      (f) =>
-        `${bm25Expr(table, f.part, 'x.')}::pdb.alias('${f.alias}') ||| ${t}::text${
-          f.part === 'title' ? `::pdb.boost(${TITLE_BOOST})` : ''
-        }`,
-    ).join(' OR ')
-    bm = `bm AS MATERIALIZED (SELECT x.id, pdb.score(x.id) AS s FROM ${table} x
-                               WHERE x.brain_id = ANY(${scope}::text[]) AND (${match}))`
-    // The best is one that who asks may be shown: the figures say nothing of a forgotten one.
-    const known =
-      table === 'entries'
-        ? ` JOIN entries k ON k.id = bm.id AND ${countedSql('k', p(o.include.has('forgotten') ? curated(o.targets) : []))}`
-        : ''
-    rank = `coalesce((SELECT bm.s FROM bm WHERE bm.id = ${idCol}) / (SELECT nullif(max(bm.s), 0) FROM bm${known}), 0)`
-  } else {
-    rank = `${scoreSql(col, ranked, p)}::double precision / ${p(fullOf(ranked))}::double precision`
-    if (o.not) {
-      conditions.push(first)
-      if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
-      // Worked out as in the first reading, to the last decimal: two that are worth the same go by their dates.
-      return { ...all, relevance: near.ids.length > 0 ? both(rank, '0') : `(${rank})` }
-    }
+  const rank = `${scoreSql(col, ranked, p)}::double precision / ${p(fullOf(ranked))}::double precision`
+  if (o.not) {
+    conditions.push(first)
+    if (near.ids.length > 0) conditions.push(`${idCol} <> ALL(${p(near.ids)}::text[])`)
+    // Worked out as in the first reading, to the last decimal: two that are worth the same go by their dates.
+    return { ...all, relevance: near.ids.length > 0 ? both(rank, '0') : `(${rank})` }
   }
-  const withBm = bm ? { with: bm } : {}
   if (near.ids.length === 0) {
     conditions.push(first)
-    return { ...all, relevance: `(${rank})`, ...withBm }
+    return { ...all, relevance: `(${rank})` }
   }
-  const words = ranked === 'bm25' ? first : matching(q.anyWords)
+  const words = matching(q.anyWords)
   const ids = p(near.ids)
   // Found by both, it is worth more than by one of them, and never above 1 (spec learning-memory D5).
   const close = `(SELECT ${BY_MEANING.most} * greatest(0, u.s - ${MIN_SIMILARITY}) / ${1 - MIN_SIMILARITY} FROM unnest(${ids}::text[], ${p(near.sims)}::real[]) AS u(i, s) WHERE u.i = ${idCol})::double precision`
@@ -808,7 +754,6 @@ function textConditions(
     byWords: `coalesce(${words}, false)`,
     byMeaning: `${idCol} = ANY(${ids}::text[])`,
     relevance: both(`CASE WHEN ${words} THEN ${rank} ELSE 0 END`, `coalesce(${close}, 0)`),
-    ...withBm,
   }
 }
 
@@ -832,8 +777,7 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
   const scored = !o.empty && !o.byDate
   const { params, p } = paramList()
   const scope = p(targets.map((t) => t.id))
-  const by = o.ranked === 'bm25' ? null : o.ranked
-  const conditions = [inBrains(`e.brain_id = ANY(${scope})`, by), "e.state <> 'purged'"]
+  const conditions = [inBrains(`e.brain_id = ANY(${scope})`, o.ranked), "e.state <> 'purged'"]
   conditions.push(
     include.has('forgotten') && !o.leftOut
       ? `(e.state = 'active' OR e.brain_id = ANY(${p(curated(targets))}::text[]))`
@@ -872,10 +816,9 @@ async function entryCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       `EXISTS (SELECT 1 FROM entry_revisions rv WHERE rv.entry_id = e.id AND rv.stamped_ref = ${p(r.ref)})`,
     )
   }
-  const x = textConditions('entries', 'e', o, scope, VALUED.entries('e'), p, conditions)
+  const x = textConditions('e', o, scope, VALUED.entries('e'), p, conditions)
   const rows = await ctx.db.query<Row>(
     chosen(
-      x.with,
       `SELECT e.id, b.slug, e.created_at AS at, ${o.leftOut ? `array_remove(ARRAY[${needs.join(', ')}], NULL) AS needs` : 'NULL AS needs'}, e.superseded_by, ${x.byWords} AS by_words, ${x.byMeaning} AS by_meaning,
               ${x.relevance} AS relevance, ${scored ? factorsSql(entryFactors('e', p(ctx.clock()))) : UNSCORED}
          FROM entries e JOIN brains b ON b.id = e.brain_id
@@ -898,8 +841,10 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
     ? (['superseded', 'stale'] as const).filter((s) => !include.has(s))
     : pageStatuses(include)
   if (statuses.length === 0) return []
-  const by = o.ranked === 'bm25' ? null : o.ranked
-  const conditions = [inBrains(`p.brain_id = ANY(${scope})`, by), `p.status = ANY(${p(statuses)}::text[])`]
+  const conditions = [
+    inBrains(`p.brain_id = ANY(${scope})`, o.ranked),
+    `p.status = ANY(${p(statuses)}::text[])`,
+  ]
   if (r.types?.length) conditions.push(`p.type = ANY(${p(r.types)}::text[])`)
   if (r.tags?.length) conditions.push(`p.tags @> ${p(r.tags)}::text[]`)
   if (prefix !== undefined) {
@@ -920,10 +865,9 @@ async function pageCandidates(ctx: Ctx, o: Choice): Promise<Candidate[]> {
       `EXISTS (SELECT 1 FROM page_revisions rv WHERE rv.page_id = p.id AND rv.credential_id = ${p(r.client)})`,
     )
   }
-  const x = textConditions('pages', 'p', o, scope, VALUED.pages('p'), p, conditions)
+  const x = textConditions('p', o, scope, VALUED.pages('p'), p, conditions)
   const rows = await ctx.db.query<Row>(
     chosen(
-      x.with,
       `SELECT p.id, b.slug, p.updated_at AS at, ${o.leftOut ? 'ARRAY[p.status] AS needs' : 'NULL AS needs'}, p.superseded_by, ${x.byWords} AS by_words, ${x.byMeaning} AS by_meaning,
               ${x.relevance} AS relevance, ${scored ? factorsSql(pageFactors('p')) : UNSCORED}
          FROM pages p JOIN brains b ON b.id = p.brain_id
@@ -969,11 +913,11 @@ const candidate = (kind: Candidate['kind'], x: Row, scored: boolean): Candidate 
 // what was asked, never by how many are asked for: so the pages of results follow one another.
 // The rows come first with their factors, worked out once each (what OFFSET 0 keeps so) and by several processes when
 // they are many: that is why how deep each one is, which only one process can follow, comes after.
-function chosen(bm: string | undefined, rows: string, depth: string, want: string, scored: boolean): string {
+function chosen(rows: string, depth: string, want: string, scored: boolean): string {
   const score = scored
     ? 'c.relevance * c.age * c.confidence * c.usefulness * c.pinned'
     : '0::double precision'
-  return `${bm ? `WITH ${bm} ` : ''}SELECT * FROM (SELECT c.*, ${depth} AS depth, ${score} AS score FROM (${rows} OFFSET 0) c) c
+  return `SELECT * FROM (SELECT c.*, ${depth} AS depth, ${score} AS score FROM (${rows} OFFSET 0) c) c
            ORDER BY depth, score DESC, at DESC, id LIMIT ${want}`
 }
 
@@ -996,27 +940,59 @@ const HEADLINE = "'StartSel=«,StopSel=»,MaxWords=30,MinWords=8,MaxFragments=2,
 // parts are set apart for it with a character no text uses, which is taken off what it gives back.
 export const SNIPPET_WINDOW = 8000
 const APART = "E'\\uE000'"
-// The Catalan stems as PostgreSQL gives them to a text that is read as it is written: there «col·lecció» is «col.lec», and
-// «novel·la», «novel.»; here they are «collec» and «novel» (migration 0043).
+// The point of «l·l» is a letter in some locales and parts the word in others: here it is read as «ĸ» (U+0138), which is a
+// letter in all of them and never comes between two l, and given back as it was.
+const DOT = "E'\\u0138'"
+// The Catalan stems of a text read so: there «col·lecció» is «colĸlec», and «novel·la», «novelĸ»; in what is asked they are
+// «collec» and «novel» (migration 0043).
 const CATALAN = (() => {
   const q = "replace(w.q::text, '''~', '''')"
-  return `(${q}::tsquery || replace(${q}, 'll', 'l.l')::tsquery || replace(${q}, 'l''', 'l.''')::tsquery)`
+  return `(${q}::tsquery || replace(${q}, 'll', 'l' || ${DOT} || 'l')::tsquery || replace(${q}, 'l''', 'l' || ${DOT} || '''')::tsquery)`
 })()
-const headline = (text: string, tsq: string) => {
+// `phrases`: those asked for in quotes that may be read in another way, as a parameter (asTheText). What is asked has them
+// without accents, and there the stem of a word may be another one; so they are read as they were written too, and that is
+// given only when it marks more.
+const headline = (text: string, tsq: string, phrases?: string) => {
   const read = (as: string, q = 'w.q') => `ts_headline('${as}', w.t, ${q}, ${HEADLINE})`
   // One way of reading after another, and only until something is marked.
-  return `(SELECT replace(replace(regexp_replace(
-              coalesce((SELECT h FROM (SELECT ${read('simple')} AS h
+  let marked = `SELECT h FROM (SELECT ${read('simple')} AS h
                                        UNION ALL SELECT ${read('spanish')}
                                        UNION ALL SELECT ${read('english')}
                                        UNION ALL SELECT ${read('catalan', CATALAN)}) v
-                         WHERE position('«' IN h) > 0 LIMIT 1), ${read('simple')}),
+                         WHERE position('«' IN h) > 0 LIMIT 1`
+  if (phrases !== undefined) {
+    // One of nothing but words that are not read («de la») asks for nothing.
+    const written = (as: string) =>
+      `(SELECT w.q || coalesce(string_agg(y::text, ' | ')::tsquery, ''::tsquery)
+          FROM (SELECT phraseto_tsquery('${as}', x) AS y FROM unnest(${phrases}::text[]) x) z WHERE numnode(y) > 0)`
+    marked = `SELECT h FROM (SELECT (${marked}) AS h, 0 AS n
+                             UNION ALL SELECT ${read('spanish', written('spanish'))}, 1
+                             UNION ALL SELECT ${read('catalan', written('catalan'))}, 2) u
+               WHERE h IS NOT NULL ORDER BY length(h) - length(replace(h, '«', '')) DESC, n LIMIT 1`
+  }
+  return `(SELECT regexp_replace(replace(replace(regexp_replace(
+              coalesce((${marked}), ${read('simple')}),
               '» ' || ${APART} || '(.)' || ${APART} || ' «', '\\1', 'g'),
-            ' ' || ${APART}, ''), ${APART} || ' ', '')
-      FROM (SELECT replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
+            ' ' || ${APART}, ''), ${APART} || ' ', ''), '([lL])' || ${DOT} || '(?=[lL])', '\\1·', 'g')
+      FROM (SELECT regexp_replace(replace(regexp_replace(left(${text}, ${SNIPPET_WINDOW}),
                      '([0-9])([-/.:,_])(?=[0-9a-zA-Z])|([a-zA-Z])([-/.:,_])(?=[0-9])',
-                     '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' ') AS t,
+                     '\\1\\3 ' || ${APART} || '\\2\\4' || ${APART} || ' ', 'g'), '’', '’' || ${APART} || ' '),
+                     '([lL])·(?=[lL])', '\\1' || ${DOT}, 'g') AS t,
                    ${tsq} AS q OFFSET 0) w)`
+}
+
+// Those of the phrases that may be read in another way: with an accent, or with the «l·l» that who asks may write «ll». A few,
+// and none as long as a paragraph: each one is looked for in the whole of the text shown.
+const READ_AS_WRITTEN = { most: 3, words: 8 }
+const asTheText = (phrases: string[]): string[] | undefined => {
+  const of = phrases
+    .filter((x) => /[^\0-\x7f]|ll/i.test(x) && wordsOf(x).length <= READ_AS_WRITTEN.words)
+    .slice(0, READ_AS_WRITTEN.most)
+    .flatMap((x) => {
+      const read = x.replace(/([lL])·(?=[lL])/g, '$1\u0138')
+      return [...new Set([read, read.replace(/(?<=[aeiou])(l)(?=l[aeiouàèéíòóú])/gi, '$1\u0138')])]
+    })
+  return of.length > 0 ? of : undefined
 }
 
 // The visible part of each chosen result, with what matched marked. Only for the page of results, so
@@ -1035,6 +1011,8 @@ async function describe(
   const { params, p } = paramList()
   const empty = asked === null
   const tsq = empty ? '' : `${p(asked)}::tsquery`
+  const written = empty ? undefined : asTheText(phrases)
+  const quoted = written && p(written)
   const ids = p(entryIds)
   const pids = p(pageIds)
   const at = p(now)
@@ -1044,7 +1022,7 @@ async function describe(
                  WHEN e.superseded_by IS NOT NULL THEN 'superseded'
                  WHEN NOT ${notLapsed('e', at)} THEN 'expired'
                  ELSE 'active' END AS state,
-            ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq)} AS snippet,
+            ${empty ? 'left(e.content, 200)' : headline("e.title || ' — ' || e.content", tsq, quoted)} AS snippet,
             length(e.title) + length(e.content) AS size
        FROM entries e JOIN brains b ON b.id = e.brain_id WHERE e.id = ANY(${ids}::text[])
      UNION ALL
@@ -1052,7 +1030,7 @@ async function describe(
             ${
               empty
                 ? "left(CASE WHEN p.summary <> '' THEN p.summary ELSE p.body END, 200)"
-                : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq)
+                : headline("concat_ws(' — ', p.title, nullif(p.summary, ''), p.body)", tsq, quoted)
             },
             length(p.title) + length(p.summary) + length(p.body)
        FROM pages p JOIN brains b ON b.id = p.brain_id WHERE p.id = ANY(${pids}::text[])`,
@@ -1316,9 +1294,10 @@ async function deepSnippets(
         text: [t.title, ...(c?.byWords && t.summary ? [t.summary] : []), best.text].join(' — '),
       })
   }
+  const written = asTheText(phrases)
   const found = await db.query<{ key: string; snippet: string }>(
-    `SELECT x.key, ${headline('x.text', '$3::tsquery')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
-    [said.map((x) => x.key), said.map((x) => x.text), asked],
+    `SELECT x.key, ${headline('x.text', '$3::tsquery', written && '$4')} AS snippet FROM unnest($1::text[], $2::text[]) AS x(key, text)`,
+    [said.map((x) => x.key), said.map((x) => x.text), asked, ...(written ? [written] : [])],
   )
   for (const x of found) out.set(x.key, x.snippet)
   return out

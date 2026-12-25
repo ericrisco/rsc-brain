@@ -82,7 +82,7 @@ const BELOW = 0.3 * 1.5
 
 // The entries that count for what an answer says: never a purged one, nor a forgotten one but in the brains `forgottenOf`,
 // whose forgotten ones are asked for by who may see them. If they did, the figures of the others would tell what they say.
-export const countedSql = (e: string, forgottenOf: string) =>
+const countedSql = (e: string, forgottenOf: string) =>
   `(${e}.state = 'active' OR (${e}.state = 'forgotten' AND ${e}.brain_id = ANY(${forgottenOf}::text[])))`
 
 // Counting the rows of a common word is most of what a search costs in a large brain, and from one search to the next it is

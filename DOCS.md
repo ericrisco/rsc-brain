@@ -474,31 +474,24 @@ What is pinned goes in even when it is not about the task, up to a quarter of th
 characters only the start is used, and the answer says so (`taskCut`). Each of the `items` says why it is there (`why`)
 and, unless it goes in by rule (`priority`), its `score` and `factors`. The text ends with what did not fit.
 
-## Better ranking with optional extensions
+## Faster search by meaning with pgvector
 
-Search works on any PostgreSQL 17 or newer with `unaccent`. Two optional extensions improve the order of
-results; rsc-brain uses them when they are installed in its database, and without them orders by itself as
-"Searching, and listing" says:
+Search works on any PostgreSQL 17 or newer with `unaccent`, and orders its results the same way on all of them, as
+"Searching, and listing" says. One optional extension is used when it is installed in the database of rsc-brain:
+**`pgvector`**. With search by meaning on, closeness is worked out by its operator, which is faster with many texts.
 
-- **`pg_search`**: results are ranked by BM25, by an index made for it, and a word in the title counts twice as much
-  as the same word in the text. What is found does not change: words match in their Catalan, Spanish and English
-  forms, and quoted phrases and excluded words filter as always. The order does: the stemmers of `pg_search` have no
-  Catalan, so its index reads each word as it is, in Spanish and in English, and a page found only by another Catalan
-  form of a word goes after those it scores.
-- **`pgvector`**: with search by meaning on, closeness is worked out by its operator.
-
-rsc-brain never installs them (its database role is no superuser). An administrator creates them in the
-database of rsc-brain, as a superuser:
+rsc-brain never installs it (its database role is no superuser). An administrator creates it in the database of
+rsc-brain, as a superuser:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pg_search;
 ```
 
-On its next start rsc-brain makes the index it needs, as its own role (no other grant is needed), and says in its
-log what search uses (`"event":"search","code":"bm25"`). If the index cannot be made, the log says
-`"event":"search_index_failed"` with the database's error code, rsc-brain starts anyway, and search keeps its own
-ranking.
+It is used from the next start, and the log says so: `"event":"search","code":"pgvector"`, or `no_pgvector` without it.
+
+Up to v0.17.0 rsc-brain also ordered results with `pg_search` when it was there. It no longer does. The update removes the
+two indexes rsc-brain made for it and leaves the extension: if nothing else uses it, an administrator can drop it
+(`DROP EXTENSION pg_search;`).
 
 ## People, keys and mail
 
