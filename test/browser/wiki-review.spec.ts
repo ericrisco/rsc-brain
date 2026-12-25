@@ -436,56 +436,98 @@ test.describe('the map (M3)', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/b/growth/wiki')
-    const status = page.getByLabel('Status')
-    await expect(status).toHaveValue('')
-    await expect(status.locator('option:checked')).toHaveText('All statuses')
-    const weekly = page.getByRole('listitem').filter({ hasText: 'Weekly review' })
+    const rows = page.getByRole('region', { name: 'Pages found' })
+    await page
+      .getByRole('region', { name: 'Most linked' })
+      .getByRole('link', { name: 'All the pages' })
+      .click()
+    const stale = page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /^Stale/ })
+    await expect(stale).toHaveAttribute('aria-pressed', 'false')
+    const weekly = rows.getByRole('listitem').filter({ hasText: 'Weekly review' })
     await expect(weekly.locator('.tag')).toHaveText('Stale')
     await expect(
-      page.getByRole('listitem').filter({ hasText: 'Consent in 2024' }).locator('.tag'),
+      rows.getByRole('listitem').filter({ hasText: 'Consent in 2024' }).locator('.tag'),
     ).toHaveText('Retired')
-    await status.selectOption('stale')
+    await stale.click()
     await expect(page).toHaveURL(/status=stale/)
-    await expect(page.getByRole('link', { name: 'Weekly review' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Retention' })).toHaveCount(0)
-    await status.selectOption('')
-    await page.getByLabel('Filter by words').fill('consent')
-    await expect(page.getByRole('link', { name: 'Consent in 2024' })).toBeVisible()
+    await expect(rows.getByRole('link', { name: /^Weekly review/ })).toBeVisible()
+    await expect(rows.getByRole('link', { name: /^Retention/ })).toHaveCount(0)
+    await stale.click()
+    await page.getByLabel('Find a page').fill('consent')
+    await expect(rows.getByRole('link', { name: /^Consent in 2024/ })).toBeVisible()
   })
 
-  test('a map over the reply limit includes pages from the last part', async ({ page, context, baseURL }) => {
+  test('the areas over the reply limit include those of the last part', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    const pages = Array.from({ length: 588 }, (_, i) => ({
-      address: `area/page-${i}`,
-      title: `Catalogue page ${i}`,
-      summary: '😀"'.repeat(95),
-      tags: ['catalogue'],
-      status: 'current',
+    const areas = Array.from({ length: 588 }, (_, i) => ({
+      area: `area-${i}`,
+      title: `${'😀"'.repeat(95)} ${i}`,
+      count: 588 - i,
+      types: ['topic'],
+      byType: { topic: 588 - i },
+      unreviewed: 0,
+      updatedAt: '2026-10-01T10:00:00.000Z',
     }))
-    const map = { intro: 'Catalogue', count: pages.length, groups: [{ type: 'topic', area: 'area', pages }] }
+    const count = areas.reduce((n, x) => n + x.count, 0)
+    const map = (shown: typeof areas) => ({
+      intro: 'Catalogue',
+      count,
+      changedToday: 0,
+      byType: { topic: count },
+      areas: shown,
+      areasLeft: { areas: areas.length - shown.length, pages: 0 },
+      loose: { count: 0, byType: {}, updatedAt: null },
+    })
     const offsets: string[] = []
     await page.route('**/v1/brains/growth/wiki/map*', async (route) => {
       const q = new URL(route.request().url()).searchParams
-      expect(q.get('status')).toBe('all')
+      if (q.get('areas') === 'top') return route.fulfill({ json: map(areas.slice(0, 20)) })
       offsets.push(q.get('offset') ?? '0')
-      await route.fulfill({ json: chunkedReply('map', map, q, false) })
+      await route.fulfill({ json: chunkedReply('map', map(areas), q, false) })
     })
-    await page.goto('/b/growth/wiki')
-    await page.getByLabel('Filter by words').fill('Catalogue page 587')
-    await expect(page.getByRole('link', { name: 'Catalogue page 587' })).toBeVisible()
+    await page.goto('/b/growth/wiki?view=list')
+    const rows = page.getByRole('table').locator('tbody tr')
+    await expect(rows).toHaveCount(100)
+    while ((await rows.count()) < 588)
+      await page.getByRole('button', { name: /^Show \d+ more areas$/ }).click()
+    await expect(rows.last()).toContainText(' 587')
     expect(new Set(offsets).size).toBeGreaterThan(1)
+  })
+
+  test('a page past the first part of the list is found by its words, and by going on', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
+    await page.goto('/b/growth/wiki?sort=title')
+    const rows = page.locator('.lib-row')
+    await expect(rows).toHaveCount(50)
+    await page.getByRole('button', { name: 'Show more' }).click()
+    await expect(rows).toHaveCount(100)
+    const last = rows.last()
+    const address = (await last.getAttribute('data-address')) as string
+    await page.goto('/b/growth/wiki?sort=title')
+    await expect(rows).toHaveCount(50)
+    await expect(page.locator(`[data-address="${address}"]`)).toHaveCount(0)
+    await page.getByLabel('Find a page').fill(address)
+    await expect(page.locator(`[data-address="${address}"]`)).toBeVisible()
   })
 
   test('no tag in the wiki: no tag filter', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await page.route('**/v1/brains/growth/wiki/map*', async (route) => {
+    await page.route('**/v1/brains/growth/wiki/pages?*', async (route) => {
       const r = await route.fetch()
-      const j = (await r.json()) as { groups: { pages: { tags: string[] }[] }[] }
-      for (const g of j.groups) for (const p of g.pages) p.tags = []
+      const j = (await r.json()) as { facets?: { tags: unknown[] } }
+      if (j.facets) j.facets.tags = []
       await route.fulfill({ response: r, json: j })
     })
-    await page.goto('/b/growth/wiki')
-    await expect(page.getByLabel('Type')).toBeVisible()
+    await page.goto('/b/growth/wiki?sort=title')
+    await expect(page.getByRole('group', { name: 'Filters' }).getByRole('button').first()).toBeVisible()
     await expect(page.getByLabel('Tag', { exact: true })).toHaveCount(0)
   })
 })
@@ -541,7 +583,10 @@ test.describe('a page', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/b/growth/wiki')
-    await page.getByRole('link', { name: 'Retention' }).click()
+    await page
+      .getByRole('region', { name: 'Most linked' })
+      .getByRole('link', { name: 'Retention', exact: true })
+      .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Retention' })).toBeVisible()
     await page.getByRole('button', { name: 'Short intros keep viewers' }).click()
     await expect(page).toHaveURL(/\?source=ent_fx_intros$/)
@@ -786,8 +831,8 @@ for (const width of [1440, 768, 390]) {
     await expect(conflict.locator('[data-part="result-body"]')).toBeVisible()
     await noSideScroll(page)
     await page.screenshot({ path: test.info().outputPath(`conflict-${width}.png`), fullPage: true })
-    await page.goto('/b/growth/wiki')
-    await expect(page.getByLabel('Status')).toBeVisible()
+    await page.goto('/b/growth/wiki?sort=title')
+    await expect(page.locator('.lib-row').first()).toBeVisible()
     await noSideScroll(page)
     await page.goto(`${RETENTION}?view=history&compare=1,3`)
     await expect(page.getByRole('region', { name: 'Changes from revision 1 to 3' })).toBeVisible()

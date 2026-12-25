@@ -137,7 +137,7 @@ test.describe('the session', () => {
 test('a state tag shows a mark, a word and a colour', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   for (const [path, selector, mark] of [
-    ['/b/growth/wiki', '.tag.warn', '!'],
+    ['/b/growth/wiki?sort=title', '.tag.warn', '!'],
     ['/admin/services', '.tag.ok', null],
   ] as const) {
     await page.goto(path)

@@ -6,7 +6,7 @@ import { expect, noSideScroll, scenario, test } from './fixture.ts'
 const RETENTION = '/b/growth/pages/audience/retention'
 
 test.describe('the map', () => {
-  test('the side bar leads to it: intro, pages by type, each with its summary', async ({
+  test('the side bar leads to it: intro, pages of a type, each with its summary', async ({
     page,
     context,
     baseURL,
@@ -15,21 +15,25 @@ test.describe('the map', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: 'Wiki' })
+      .getByRole('link', { name: 'Pages' })
       .click()
     await expect(page).toHaveURL(/\/b\/growth\/wiki$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeFocused()
-    await expect(page).toHaveTitle(/^Wiki · /)
+    await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeFocused()
+    await expect(page).toHaveTitle(/^Pages · /)
     await expect(page.getByText('The audience, the product and how we decide.')).toBeVisible()
-    await expect(page.getByRole('heading', { level: 2, name: 'Topics' })).toBeVisible()
-    const retention = page.getByRole('link', { name: 'Retention', exact: true })
+    await page
+      .getByRole('list', { name: 'Types of page' })
+      .getByRole('link', { name: /^Topics/ })
+      .click()
+    const rows = page.getByRole('region', { name: 'Pages found' })
+    const retention = rows.getByRole('link', { name: /^Retention/ })
     await expect(retention).toBeVisible()
-    await expect(page.getByText('What keeps viewers watching.')).toBeVisible()
-    // Superseded and retired pages are on the map too (review of PR19), and say so in words.
-    await expect(page.getByRole('listitem').filter({ hasText: 'Old intros' }).locator('.tag')).toHaveText(
+    await expect(retention).toContainText('What keeps viewers watching.')
+    // Superseded and retired pages are there too (review of PR19), and say so in words.
+    await expect(rows.getByRole('listitem').filter({ hasText: 'Old intros' }).locator('.tag')).toHaveText(
       'Superseded',
     )
-    await retention.click()
+    await retention.dblclick()
     await expect(page).toHaveURL(new RegExp(`${RETENTION}$`))
     await expect(page.getByRole('heading', { level: 1, name: 'Retention' })).toBeFocused()
   })
@@ -41,22 +45,27 @@ test.describe('the map', () => {
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/b/growth/wiki')
-    await page.getByLabel('Type').selectOption('decision')
+    const rows = page.getByRole('region', { name: 'Pages found' }).locator('.lib-row')
+    const chips = page.getByRole('group', { name: 'Filters' })
+    await page
+      .getByRole('list', { name: 'Types of page' })
+      .getByRole('link', { name: /^Decision/ })
+      .click()
     await expect(page).toHaveURL(/\?type=decision$/)
-    await expect(page.getByRole('link', { name: 'Annual plans' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Retention', exact: true })).toHaveCount(0)
+    await expect(rows.filter({ hasText: 'Annual plans' })).toBeVisible()
+    await expect(rows.filter({ hasText: 'Retention' })).toHaveCount(0)
     await page.reload()
-    await expect(page.getByLabel('Type')).toHaveValue('decision')
-    await expect(page.getByRole('link', { name: 'Annual plans' })).toBeVisible()
-    await page.getByLabel('Type').selectOption('')
-    await page.getByLabel('Tag').selectOption('metric')
-    await expect(page.getByRole('link', { name: 'Retention', exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Annual plans' })).toHaveCount(0)
-    await page.getByLabel('Tag').selectOption('')
-    await page.getByLabel('Filter by words').fill('no page says this')
+    await expect(chips.getByRole('button', { name: /^Decision/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(rows.filter({ hasText: 'Annual plans' })).toBeVisible()
+    await page.getByLabel('Tag', { exact: true }).selectOption('metric')
+    await chips.getByRole('button', { name: /^Decision/ }).click()
+    await expect(rows.filter({ hasText: 'What keeps viewers watching.' })).toBeVisible()
+    await expect(rows.filter({ hasText: 'Annual plans' })).toHaveCount(0)
+    await chips.getByRole('button', { name: /^Tag: metric/ }).click()
+    await page.getByLabel('Find a page').fill('no page says this')
     await expect(page.getByText('No results for these filters.')).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(page.getByRole('link', { name: 'Retention', exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
     await expect(page).toHaveURL(/\/wiki$/)
   })
 
@@ -77,45 +86,35 @@ test.describe('the map', () => {
   }) => {
     const s = await scenario(context, baseURL as string, 'signed-in', { map: 'loading' })
     await page.goto('/b/growth/wiki')
-    await expect(page.locator('[data-state="loading"]')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Retention', exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('[data-state="loading"]').first()).toBeVisible()
+    await expect(
+      page.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
+    ).toBeVisible({ timeout: 10_000 })
     await s.state('map', 'error')
     await page.reload()
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('Something went wrong on the server')
     await s.state('map', 'normal')
     await alert.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByRole('link', { name: 'Retention', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
+    ).toBeVisible()
   })
 
-  test('a lot of pages: each group shows a few and opens whole; nothing scrolls sideways at 320 px', async ({
+  test('a lot of pages: a type shows the first ones and goes on; nothing scrolls sideways at 320 px', async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
-    // The whole map, as a wiki of up to 1500 pages (or a server that knows no areas) answers.
-    await page.route('**/v1/brains/growth/wiki/map*', (r) =>
-      r.continue({
-        url: r
-          .request()
-          .url()
-          .replace(/&?areas=1/, ''),
-      }),
-    )
     await page.setViewportSize({ width: 320, height: 640 })
-    await page.goto('/b/growth/wiki')
-    const first = page.getByRole('button', { name: /^Show all \d+$/ }).first()
-    await expect(first).toBeVisible()
-    // The group of that button, pinned by its heading (the button's name changes once open).
-    const id = await first
-      .locator('xpath=ancestor::div[contains(@class, "map-group")][1]')
-      .getAttribute('data-group')
-    const group = page.locator(`.map-group[data-group="${id}"]`)
-    await expect(group.getByRole('listitem')).toHaveCount(12)
-    await group.getByRole('button', { name: /^Show all \d+$/ }).click()
-    await expect.poll(() => group.getByRole('listitem').count()).toBeGreaterThan(12)
-    await expect(group.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true')
+    await page.goto('/b/growth/wiki?type=topic')
+    const rows = page.getByRole('region', { name: 'Pages found' }).locator('.lib-row')
+    await expect(rows).toHaveCount(50)
+    await page.getByRole('button', { name: 'Show more' }).click()
+    await expect.poll(() => rows.count()).toBeGreaterThan(50)
+    const seen = await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-address')))
+    expect(new Set(seen).size, 'none twice').toBe(seen.length)
     await noSideScroll(page)
   })
 
@@ -222,7 +221,7 @@ test.describe('a new page from the web (F25, F42)', () => {
   test('a reader is told who adds pages, and sees no button', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'member')
     await page.goto('/b/support/wiki')
-    await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeAttached()
     await expect(page.getByRole('link', { name: 'New page' })).toHaveCount(0)
     await page.goto('/b/support/wiki/new')
     await expect(page.getByText('Only curators and contributors of this brain add pages.')).toBeVisible()
@@ -301,7 +300,7 @@ test.describe('a page', () => {
     ).toBeVisible()
     await expect(page.getByText('A link to it is kept as a reminder')).toBeVisible()
     await page.getByRole('link', { name: 'Back to the wiki' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeAttached()
   })
 
   test('superseded leads to its replacement; retired and stale say what they mean', async ({
@@ -754,10 +753,6 @@ test.describe('decisions', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: 'Wiki' })
-      .click()
-    await page
-      .getByRole('navigation', { name: 'Wiki', exact: true })
       .getByRole('link', { name: 'Decisions' })
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Decisions' })).toBeFocused()
@@ -837,10 +832,6 @@ test.describe('the log', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: 'Wiki' })
-      .click()
-    await page
-      .getByRole('navigation', { name: 'Wiki', exact: true })
       .getByRole('link', { name: 'Log' })
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Log' })).toBeFocused()

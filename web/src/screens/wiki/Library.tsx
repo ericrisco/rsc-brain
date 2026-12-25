@@ -121,7 +121,7 @@ function Find({
 
 function NewPage({ slug, brain }: { slug: string; brain: BrainOne }) {
   return newPageWay(brain) ? (
-    <a class="button secondary new-page-link" href={newPageHref(slug)}>
+    <a class="button secondary new-page-link" href={newPageHref(slug)} title={T.wiki.newPage}>
       <Icon name="plus" size={16} />
       <span>{T.wiki.newPage}</span>
     </a>

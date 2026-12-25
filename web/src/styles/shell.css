@@ -670,9 +670,9 @@ body {
     --nav-out: 300px;
     min-height: 0;
     margin: 0 calc(-1 * var(--nav-out)) 0 calc(-1 * var(--space-2));
-    padding-right: var(--nav-out);
-    padding-left: var(--space-2);
+    padding: 0 var(--nav-out) 4px var(--space-2);
     overflow-y: auto;
+    scroll-padding-block: 4px;
     scrollbar-width: none;
     pointer-events: none;
   }

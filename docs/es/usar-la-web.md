@@ -13,12 +13,17 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   primera entrada e importar una carpeta de documentación.
 - **Diario** es lo que anotaron agentes y personas, sesión a sesión. Un curador resuelve un **conflicto** (dos
   entradas que dicen lo contrario) y escribe una **corrección** cuando un agente se equivocó.
-- **Wiki** es el conocimiento compilado, en cuatro pestañas: las páginas, las decisiones, el grafo y el registro. Una
-  wiki de más de 1500 páginas se abre por sus áreas (la primera parte de cada dirección), primero la que se ha
-  escrito más tarde, y su filtro busca en todos los títulos y direcciones. **Nueva página** escribe una página a mano, y ya está en la
-  wiki: la de un curador, directamente; la de un colaborador, como una propuesta que se aplica. Cada página guarda su
-  historial; un curador puede protegerla.
-- **El registro**, una pestaña de la Wiki, tiene una línea por cada cambio, primero los más nuevos. **Deshacer**
+- **Wiki**, en la barra lateral, es el conocimiento compilado, en cuatro entradas propias:
+  - **Páginas** (`g w`) se abre con lo que contiene la wiki y lo que ha cambiado hoy, sus áreas dibujadas según cuántas
+    páginas tiene cada una, lo último que ha cambiado y las páginas a las que más llevan las demás. Un área es la primera
+    parte de una dirección; `Mapa` y `Lista` enseñan las mismas áreas. Escribe en el buscador (`/` te lleva a él) o abre un
+    área, y tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con
+    las flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección,
+    para volver a ello o enviarlo.
+  - **Grafo** (`g g`) es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
+- **Nueva página**, en Páginas, escribe una a mano, y ya está en la wiki: la de un curador, directamente; la de un
+  colaborador, como una propuesta que se aplica. Cada página guarda su historial; un curador puede protegerla.
+- **El registro** tiene una línea por cada cambio, primero los más nuevos. **Deshacer**
   (curadores), en la línea de un cambio que hizo un agente o un colaborador, lo abre: enseña cada parte antes y después
   (el texto y también el título, el resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección) y
   el botón que lo deshace, entero o por partes. Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas

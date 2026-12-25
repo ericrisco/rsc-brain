@@ -283,13 +283,13 @@ test.describe('the values (CA33)', () => {
     expect(v.gap).toBe('24px')
   })
 
-  test('the wiki and the proposals: tabs underlined 2px, rows on a rule, controls 36px with 6px corners', async ({
+  test('the health and the proposals: tabs underlined 2px, rows on a rule, controls 36px with 6px corners', async ({
     page,
     context,
     baseURL,
   }) => {
     await scenario(context, baseURL as string, 'signed-in')
-    await open(page, '/b/growth/wiki/log', (p) => p.getByRole('heading', { name: 'Log', level: 1 }))
+    await open(page, '/b/growth/health', (p) => p.getByRole('heading', { name: 'Health', level: 1 }))
     const tab = await page.evaluate(() => {
       const cur = document.querySelector('main nav.tabs a[aria-current]') as Element
       return [getComputedStyle(cur).borderBottomWidth, getComputedStyle(cur).borderBottomColor]

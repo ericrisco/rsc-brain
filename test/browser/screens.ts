@@ -77,12 +77,26 @@ export const ROWS: Row[] = [
     path: '/b/growth/wiki',
     route: '/b/:slug/wiki',
     key: 'map',
-    ready: (p) => p.getByRole('link', { name: 'Retention', exact: true }),
+    // Its areas, drawn (spec rsc-brain-wiki-library): the pages are the row under this one.
+    ready: (p) => p.getByRole('list', { name: 'By area' }).getByRole('link', { name: /^Audience/ }),
     empty: true,
     filtered: { path: '/b/growth/wiki?q=zzzz-nothing' },
     much: true,
-    // Thousands of pages: its areas first, never every page (spec web-decidir-brain-factory, B2).
-    muchShows: (p) => p.getByRole('heading', { name: 'Areas' }),
+    // Hundreds of pages: a square is no longer one of them, and it says so; never every page.
+    muchShows: (p) => p.getByText('The bigger, the more pages.'),
+  },
+  {
+    name: 'wiki pages',
+    path: '/b/growth/wiki?sort=title',
+    route: '/b/:slug/wiki',
+    key: 'pages',
+    ready: (p) => p.locator('.lib-row[data-address="audience/retention"]'),
+    empty: {
+      na: 'with nothing asked, a wiki with no page is the empty state of its front page, the row above',
+    },
+    filtered: { path: '/b/growth/wiki?sort=title&q=zzzz-nothing' },
+    much: true,
+    muchKey: 'map',
   },
   {
     name: 'new wiki page',

@@ -1,0 +1,855 @@
+// The wiki as a library (spec rsc-brain-wiki-library, C1 to C8): its four parts in the side bar, its front page at any
+// size, and its list: search, look with the arrows, open, come back. Against the fixture API.
+import AxeBuilder from '@axe-core/playwright'
+import type { Page } from '@playwright/test'
+import { expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
+
+const WIKI = '/b/growth/wiki'
+const PARTS = [
+  ['Pages', WIKI],
+  ['Graph', `${WIKI}/graph`],
+  ['Decisions', `${WIKI}/decisions`],
+  ['Log', `${WIKI}/log`],
+] as const
+
+const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections of this brain' })
+const box = (page: Page) => page.getByRole('searchbox', { name: 'Find a page' })
+const list = (page: Page) => page.getByRole('region', { name: 'Pages found' })
+const rows = (page: Page) => list(page).locator('.lib-row')
+const row = (page: Page, address: string) => list(page).locator(`[data-address="${address}"]`)
+const peek = (page: Page) => page.getByRole('complementary', { name: 'Preview of the page' })
+const chip = (page: Page, name: RegExp) => page.locator('#lib-chips').getByRole('button', { name })
+
+async function audit(page: Page, where: string) {
+  const r = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze()
+  expect(
+    r.violations.map((v) => `${where}: ${v.id} ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+  ).toEqual([])
+}
+
+type Item = { address: string; title: string; summary: string } & Record<string, unknown>
+const item = (address: string, title: string, o: Record<string, unknown> = {}): Item => ({
+  address,
+  title,
+  summary: '',
+  type: 'topic',
+  status: 'current',
+  updatedAt: '2026-10-01T10:00:00.000Z',
+  linksIn: 0,
+  linksOut: 0,
+  in: 0,
+  out: 0,
+  tags: [],
+  ...o,
+})
+
+// A wiki of exactly these pages: its areas and its list as the server would answer them.
+async function wikiOf(page: Page, items: Item[], total = items.length) {
+  const by = new Map<string, Item[]>()
+  for (const p of items) {
+    const a = p.address.split('/')[0] as string
+    by.set(a, [...(by.get(a) ?? []), p])
+  }
+  const single = ([area, some]: [string, Item[]]) => some.length === 1 && some[0]?.address === area
+  const areas = [...by]
+    .filter((x) => !single(x))
+    .map(([area, some]) => ({
+      area,
+      title: some.find((p) => p.address === area)?.title ?? null,
+      count: some.length,
+      types: ['topic'],
+      byType: { topic: some.length },
+      unreviewed: 0,
+      updatedAt: '2026-10-01T10:00:00.000Z',
+    }))
+  const loose = [...by].filter(single).length
+  await page.route('**/v1/brains/growth/wiki/map*', (r) =>
+    r.fulfill({
+      json: {
+        intro: '',
+        count: total,
+        changedToday: 0,
+        byType: { topic: total },
+        areas,
+        areasLeft: { areas: 0, pages: 0 },
+        loose: { count: loose, byType: { topic: loose }, updatedAt: null },
+      },
+    }),
+  )
+  await page.route('**/v1/brains/growth/wiki/pages?*', (r) =>
+    r.fulfill({
+      json: {
+        items,
+        total,
+        facets: {
+          areas: areas.map(({ area, title, count }) => ({ area, title, count })),
+          areasLeft: 0,
+          types: { topic: total },
+          statuses: { current: total },
+          tags: [],
+        },
+      },
+    }),
+  )
+}
+
+test.describe('the side bar (C1, C2)', () => {
+  test('C1: the four parts of the wiki are one click away on every screen of a brain, and the one shown is marked', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    for (const from of ['/b/growth', '/b/growth/journal', '/b/growth/health', '/b/growth/settings/general']) {
+      await page.goto(from)
+      const wiki = sections(page).getByRole('group', { name: 'Wiki' })
+      await expect(wiki.getByRole('link')).toHaveText(PARTS.map(([name]) => new RegExp(`^${name}`)))
+      for (const [name] of PARTS) await expect(wiki.getByRole('link', { name })).toBeInViewport({ ratio: 1 })
+    }
+    for (const [name, path] of PARTS) {
+      const link = sections(page).getByRole('link', { name })
+      await link.click()
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect(link).toHaveAttribute('aria-current', 'page')
+      await expect(sections(page).locator('[aria-current]')).toHaveCount(1)
+      await expect(page.getByRole('heading', { level: 1, name })).toBeAttached()
+      // No row of tabs says the same again.
+      await expect(page.locator('main nav.tabs')).toHaveCount(0)
+    }
+    // Reading a page is being in the pages; a change is in the log.
+    await page.goto('/b/growth/pages/audience/retention')
+    await expect(sections(page).getByRole('link', { name: 'Pages' })).toHaveAttribute('aria-current', 'true')
+    await page.goto(`${WIKI}/log/chg_fx_intros`)
+    await expect(sections(page).getByRole('link', { name: 'Log' })).toHaveAttribute('aria-current', 'true')
+  })
+
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 720],
+    [1280, 560],
+  ] as const)
+    for (const rail of ['open', 'folded'] as const)
+      test(`C2: at ${width}×${height}, ${rail}, no entry is out of reach and the foot stays in view`, async ({
+        page,
+        context,
+        baseURL,
+      }) => {
+        await context.addInitScript((x) => localStorage.setItem('rscb.rail', x), rail)
+        await scenario(context, baseURL as string, 'signed-in')
+        await page.setViewportSize({ width, height })
+        await page.goto('/b/growth')
+        const links = sections(page).getByRole('link')
+        await expect(links).toHaveCount(12)
+        const foot = page.getByRole('link', { name: 'Version v0.1.0' })
+        for (const a of await links.all()) {
+          await a.focus()
+          await expect(a).toBeInViewport({ ratio: 1 })
+          // It is the one drawn there: nothing covers it.
+          expect(
+            await a.evaluate((el) => {
+              const b = el.getBoundingClientRect()
+              const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+              return Boolean(at && el.contains(at))
+            }),
+            (await a.textContent()) ?? '',
+          ).toBe(true)
+          await expect(foot).toBeInViewport({ ratio: 1 })
+        }
+      })
+
+  test('C2: folded, each part says its name beside it on hover', async ({ page, context, baseURL }) => {
+    await context.addInitScript(() => localStorage.setItem('rscb.rail', 'folded'))
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/b/growth')
+    for (const [name] of PARTS) {
+      const link = sections(page).getByRole('link', { name })
+      const tip = link.locator('.rail-label')
+      expect((await tip.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
+      await link.hover()
+      await expect.poll(async () => (await tip.boundingBox())?.width ?? 0).toBeGreaterThan(20)
+      await expect(tip).toBeInViewport({ ratio: 1 })
+    }
+  })
+
+  test('C2: on a phone the menu holds the same group, and each entry leads to its screen', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.setViewportSize({ width: 390, height: 667 })
+    await page.goto('/b/growth')
+    for (const [name, path] of PARTS) {
+      await page.getByRole('button', { name: /menu/i }).first().click()
+      const link = sections(page).getByRole('link', { name })
+      await link.scrollIntoViewIfNeeded()
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+      await link.click()
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+    }
+  })
+})
+
+test.describe('the front page', () => {
+  test('says what the wiki holds, what changed last and what most pages lead to; an area opens its pages', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(WIKI)
+    await expect(page.locator('.lib-says')).toContainText(/^\d+ pages in \d+ areas\./)
+    await expect(page.getByText('The audience, the product and how we decide.')).toBeVisible()
+    const latest = page.getByRole('region', { name: 'The latest' })
+    await expect(latest.getByRole('listitem').first()).toBeVisible()
+    await expect(latest.getByRole('link', { name: 'See the log' })).toHaveAttribute('href', `${WIKI}/log`)
+    const linked = page.getByRole('region', { name: 'Most linked' })
+    await expect(linked.getByRole('listitem').first().getByRole('link')).toHaveText('Retention')
+    const areas = page.getByRole('list', { name: 'By area' })
+    await areas.getByRole('link', { name: /^Audience/ }).click()
+    await expect(page).toHaveURL(/\?area=audience$/)
+    await expect(page.getByRole('heading', { level: 2, name: /pages? in Audience$/ })).toBeVisible()
+    for (const a of await rows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-address'))))
+      expect(a).toMatch(/^audience(\/|$)/)
+    await page.goBack()
+    await expect(areas).toBeVisible()
+  })
+
+  test('the areas read as a list too, in the address; Back undoes it', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
+    await page.goto(WIKI)
+    await page.getByRole('button', { name: 'List', exact: true }).click()
+    await expect(page).toHaveURL(/\?view=list$/)
+    const table = page.getByRole('table')
+    await expect(table.getByRole('row').nth(1)).toBeVisible()
+    // The largest first.
+    const counts = await table
+      .locator('tbody td.num')
+      .evaluateAll((els) => els.map((e) => Number((e.textContent ?? '').replace(/\D/g, ''))))
+    expect(counts).toEqual([...counts].sort((a, b) => b - a))
+    await page.reload()
+    await expect(table).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+  })
+
+  test('C3: a wiki of thousands opens with small answers: never its whole map, nor a page of every one', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' }, { seeded: 5000 })
+    const asked: string[] = []
+    let bytes = 0
+    page.on('response', async (r) => {
+      if (!/\/v1\/brains\/growth\/(wiki|pages)/.test(r.url())) return
+      asked.push(new URL(r.url()).search)
+      bytes += (await r.body().catch(() => Buffer.alloc(0))).length
+    })
+    await page.goto(WIKI)
+    await expect(page.locator('.lib-says')).toContainText('5,')
+    await expect(
+      page.getByRole('region', { name: 'Most linked' }).getByRole('listitem').first(),
+    ).toBeVisible()
+    await expect(page.getByRole('region', { name: 'The latest' }).getByRole('listitem').first()).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    expect(asked.length).toBeLessThanOrEqual(3)
+    expect(asked.some((q) => q.includes('areas=top'))).toBe(true)
+    expect(bytes).toBeLessThan(120_000)
+    // The words typed one after the other are one question, and its rows are fifty.
+    asked.length = 0
+    await box(page).pressSequentially('retention', { delay: 30 })
+    await expect(rows(page).first()).toContainText(/retention/i)
+    expect(asked.filter((q) => q.includes('q=')).length).toBe(1)
+    expect(await rows(page).count()).toBeLessThanOrEqual(50)
+  })
+})
+
+test.describe('finding and looking (C4)', () => {
+  test('C4: with the keyboard alone: a word, three results looked at, one opened, and the list is there on return', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    const read: string[] = []
+    page.on('request', (r) => {
+      const m = /\/v1\/brains\/growth\/pages\/([^?]+)$/.exec(r.url())
+      if (m) read.push(decodeURIComponent(m[1] as string))
+    })
+    await page.goto('/b/growth')
+    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
+    await page.keyboard.press('g')
+    await page.keyboard.press('w')
+    await expect(page).toHaveURL(/\/wiki$/)
+    await expect(box(page)).toBeVisible()
+    await page.keyboard.press('/')
+    await expect(box(page)).toBeFocused()
+    await page.keyboard.type('audience')
+    await expect.poll(() => rows(page).count()).toBeGreaterThan(3)
+    // Typing went on in the same box while the front page gave way to the list.
+    await expect(box(page)).toBeFocused()
+    const at = (i: number) => rows(page).nth(i)
+    for (const i of [0, 1, 2]) {
+      await page.keyboard.press('ArrowDown')
+      await expect(at(i)).toBeFocused()
+      await expect(at(i)).toHaveAttribute('aria-current', 'true')
+    }
+    const third = (await at(2).getAttribute('data-address')) as string
+    const title = (await at(2).locator('.lib-title > span').first().textContent()) as string
+    await expect(peek(page).getByRole('heading', { level: 2, name: title })).toBeVisible()
+    // Passed by, not read: only where the arrows rested.
+    await expect.poll(() => read.at(-1)).toBe(third)
+    await page.keyboard.press('ArrowUp')
+    await expect(at(1)).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/pages/${third}$`))
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await page.goBack()
+    await expect(row(page, third)).toHaveAttribute('aria-current', 'true')
+    await expect(row(page, third)).toBeFocused()
+    await expect(box(page)).toHaveValue('audience')
+    // Escape puts the preview away and leaves the keyboard on its row; the arrows go on from there.
+    await page.keyboard.press('Escape')
+    await expect(peek(page)).toHaveCount(0)
+    await expect(row(page, third)).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(at(3)).toBeFocused()
+    await page.keyboard.press('Escape')
+    // From the first row, up is the box again.
+    await at(0).focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(box(page)).toBeFocused()
+  })
+
+  test('an arrow pressed before the results come takes to the first one when they do', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(WIKI)
+    await page.route('**/v1/brains/growth/wiki/pages?*', async (r) => {
+      await new Promise((done) => setTimeout(done, 400))
+      await r.continue()
+    })
+    await box(page).fill('intros')
+    await box(page).press('ArrowDown')
+    await expect(rows(page).first()).toBeFocused()
+    await expect(peek(page)).toBeVisible()
+  })
+
+  test('an answer that comes late is of a page no longer looked at: it is dropped', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    let go = () => {}
+    const held = new Promise<void>((done) => {
+      go = done
+    })
+    await page.route('**/v1/brains/growth/pages/audience/retention', async (r) => {
+      await held
+      await r.continue()
+    })
+    await page.goto(`${WIKI}?area=audience`)
+    await row(page, 'audience/retention').click()
+    await expect(peek(page).locator('[data-state="loading"]')).toBeVisible()
+    await row(page, 'audience/intros').click()
+    await expect(peek(page).locator('.prose')).toBeVisible()
+    const text = await peek(page).textContent()
+    const late = page.waitForResponse(/pages\/audience\/retention$/)
+    go()
+    await late
+    await page.waitForTimeout(200)
+    expect(await peek(page).textContent()).toBe(text)
+    await expect(peek(page).getByRole('heading', { level: 2, name: 'Writing intros' })).toBeVisible()
+  })
+
+  test('the pointer: a click looks at a page, another opens it, the X puts it away', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?area=audience`)
+    await row(page, 'audience/retention').click()
+    await expect(page).toHaveURL(/peek=audience/)
+    await expect(peek(page).getByRole('heading', { level: 2, name: 'Retention' })).toBeVisible()
+    await peek(page).getByRole('button', { name: 'Close' }).click()
+    await expect(peek(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\?area=audience$/)
+    await row(page, 'audience/retention').click()
+    await expect(peek(page).locator('.prose')).toBeVisible()
+    await row(page, 'audience/retention').click()
+    await expect(page).toHaveURL(/\/pages\/audience\/retention$/)
+  })
+
+  test('filters say how many pages each would leave, go into the address, and come off with a click', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page).first()).toBeVisible()
+    const all = await rows(page).count()
+    const decisions = chip(page, /^Decision/)
+    const n = Number(await decisions.locator('.n').textContent())
+    await decisions.click()
+    await expect(page).toHaveURL(/type=decision/)
+    await expect(decisions).toHaveAttribute('aria-pressed', 'true')
+    await expect(rows(page)).toHaveCount(n)
+    await decisions.click()
+    await expect(rows(page)).toHaveCount(all)
+    await page.getByLabel('Tag', { exact: true }).selectOption('metric')
+    await expect(page).toHaveURL(/tag=metric/)
+    await expect.poll(() => rows(page).count()).toBeLessThan(all)
+    await chip(page, /^Tag: metric/).click()
+    await expect(rows(page)).toHaveCount(all)
+    // The order, too.
+    await page.getByLabel('Order').selectOption('-in')
+    await expect(page).toHaveURL(/sort=-in/)
+    await expect(rows(page).first()).toHaveAttribute('data-address', 'audience/retention')
+  })
+})
+
+test('C5: a reload, Back and the address pasted in another window give the same view', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto(WIKI)
+  await box(page).fill('in')
+  await expect(rows(page).first()).toBeVisible()
+  await chip(page, /^Topics?/).click()
+  await expect(chip(page, /^Topics?/)).toHaveAttribute('aria-pressed', 'true')
+  await row(page, 'audience/retention').click()
+  await expect(peek(page).locator('.prose')).toBeVisible()
+  const view = (p: Page) =>
+    p.evaluate(() => ({
+      q: (document.querySelector('#lib-q') as HTMLInputElement).value,
+      on: [...document.querySelectorAll('#lib-chips [aria-pressed="true"]')].map((e) => e.textContent),
+      rows: [...document.querySelectorAll('.lib-row')].map((e) => e.getAttribute('data-address')),
+      peek: document.querySelector('.lib-peek-title')?.textContent,
+      text: document.querySelector('.lib-peek .prose')?.textContent,
+    }))
+  await expect.poll(async () => (await view(page)).rows.length).toBeGreaterThan(0)
+  const seen = await view(page)
+  expect(seen).toMatchObject({ q: 'in', peek: 'Retention' })
+  await page.reload()
+  await expect.poll(() => view(page)).toEqual(seen)
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await expect.poll(() => view(other)).toEqual(seen)
+  await other.close()
+  // Back: the preview, the filter, the words, in the order they were put; then the front page.
+  await page.goBack()
+  await expect(peek(page)).toHaveCount(0)
+  await expect(chip(page, /^Topics?/)).toHaveAttribute('aria-pressed', 'true')
+  await page.goBack()
+  await expect(chip(page, /^Topics?/)).toHaveAttribute('aria-pressed', 'false')
+  await expect(box(page)).toHaveValue('in')
+  await page.goBack()
+  await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+  await expect(box(page)).toHaveValue('')
+})
+
+test.describe('any size (C6)', () => {
+  const LONG = `Reglament de règim intern ${'de la comissió nacional de salut i seguretat '.repeat(5)}`.trim()
+  const WIDTHS = [320, 390, 768, 1024, 1280, 1920]
+  // Words drawn outside a box that hides what does not fit, with no way to the whole: no title on hover, no link to it.
+  const cut = (page: Page) =>
+    page.evaluate(() => {
+      const bad: string[] = []
+      const words = document.createTreeWalker(document.querySelector('main') as Element, NodeFilter.SHOW_TEXT)
+      for (let n = words.nextNode(); n; n = words.nextNode()) {
+        const el = n.parentElement as HTMLElement
+        if (!n.textContent?.trim() || el.closest('.sr-only, option')) continue
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        for (let box: HTMLElement | null = el; box && box.id !== 'main'; box = box.parentElement) {
+          const cs = getComputedStyle(box)
+          if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+          const b = box.getBoundingClientRect()
+          // Said to a screen reader only.
+          if (b.width <= 1) break
+          const x = !/auto|scroll/.test(cs.overflowX)
+          const y = !/auto|scroll/.test(cs.overflowY)
+          const over = [...range.getClientRects()].some(
+            (r) =>
+              r.width > 0 &&
+              ((x && (r.right > b.right + 2 || r.left < b.left - 2)) ||
+                (y && (r.bottom > b.bottom + 2 || r.top < b.top - 2))),
+          )
+          if (!over) continue
+          const said = cs.webkitLineClamp !== 'none' || cs.textOverflow === 'ellipsis'
+          if (
+            !said ||
+            !(el.closest('[title]') || el.closest('a[href]') || el.closest('li')?.querySelector('a[href]'))
+          )
+            bad.push(`${box.tagName}.${box.className}: ${n.textContent.slice(0, 40)}`)
+          break
+        }
+      }
+      return [...new Set(bad)]
+    })
+
+  test('a wiki with no page says how they come, and offers the first', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in', { map: 'empty' })
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(WIKI)
+      await expect(page.getByRole('heading', { name: 'This wiki has no pages yet' })).toBeVisible()
+      await expect(page.getByRole('main').getByRole('link', { name: 'New page' })).toHaveCount(1)
+      await noSideScroll(page)
+    }
+  })
+
+  test('a wiki of one page shows the page, and no drawing of nothing', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await wikiOf(page, [item('cuaderno', 'Cuaderno', { summary: 'Lo que voy apuntando.' })])
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(WIKI)
+      await expect(page.locator('.lib-says')).toContainText('1 page.')
+      await expect(
+        page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: 'Cuaderno' }),
+      ).toBeVisible()
+      await expect(page.locator('.lib-drawing')).toHaveCount(0)
+      await noSideScroll(page)
+    }
+  })
+
+  test('a wiki of one area goes by its pages, under the name of the area', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await wikiOf(
+      page,
+      Array.from({ length: 8 }, (_, i) => item(`lleis/llei-${i}`, `Llei ${i}`)),
+      37,
+    )
+    await page.goto(WIKI)
+    const some = page.getByRole('region', { name: 'Lleis' })
+    await expect(some.getByRole('listitem')).toHaveCount(8)
+    await some.getByRole('link', { name: 'See all 37 pages' }).click()
+    await expect(page).toHaveURL(/\?sort=title$/)
+    await expect(rows(page)).toHaveCount(8)
+  })
+
+  for (const [name, view] of [
+    ['the front page', ''],
+    ['the list', '?sort=title'],
+    ['a page looked at', '?sort=title&peek=audience/retention'],
+  ] as const)
+    test(`very long titles, ${name}: whole or a way to the whole, and no side scroll from 320 to 1920`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      test.slow()
+      await scenario(context, baseURL as string, 'signed-in')
+      await wikiOf(page, [
+        item('normativa', LONG),
+        ...Array.from({ length: 30 }, (_, i) =>
+          item(`normativa/${'article-llarg-'.repeat(8)}${i}`, `${i} ${LONG}`, { summary: LONG, in: i }),
+        ),
+        item('audience/retention', `Retention ${'Donaudampfschifffahrtsgesellschaft'.repeat(4)}`),
+        item('audience/intros', 'Intros'),
+      ])
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto(WIKI + view)
+        await expect(page.locator(view ? '.lib-panes' : '.lib-drawing li').first()).toBeVisible()
+        if (view.includes('peek')) await expect(peek(page).locator('.prose')).toBeVisible()
+        await expect(page.locator('main [data-state="loading"]')).toHaveCount(0)
+        await noSideScroll(page)
+        expect(await cut(page), `at ${width}`).toEqual([])
+      }
+    })
+
+  test('thousands of pages: areas drawn and the rest said, a list that goes on, and no side scroll', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.slow()
+    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' }, { seeded: 5000 })
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(WIKI)
+      const tiles = page.getByRole('list', { name: 'By area' }).getByRole('listitem')
+      await expect(tiles.first()).toBeVisible()
+      // Every tile inside the drawing, none over another.
+      const boxes = await tiles.evaluateAll((els) =>
+        els.map((e) => {
+          const b = e.getBoundingClientRect()
+          return [b.left, b.top, b.right, b.bottom] as const
+        }),
+      )
+      for (const [i, a] of boxes.entries())
+        for (const b of boxes.slice(i + 1))
+          expect(
+            a[2] <= b[0] + 1 || b[2] <= a[0] + 1 || a[3] <= b[1] + 1 || b[3] <= a[1] + 1,
+            `tiles over each other at ${width}`,
+          ).toBe(true)
+      await noSideScroll(page)
+      expect(await cut(page), `at ${width}`).toEqual([])
+    }
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page)).toHaveCount(50)
+    await page.getByRole('button', { name: 'Show more' }).click()
+    await expect(rows(page)).toHaveCount(100)
+    // The arrows go on past the last one of a part.
+    await rows(page).nth(99).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(rows(page).nth(100)).toBeFocused()
+  })
+
+  test('what a title hides is never written: a letter with no drawing is said, and HTML is text', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    const bad = '<img src=x onerror=window.__pwned=1> a\u202Egnp.exe\u200B'
+    await wikiOf(page, [
+      item('audience/retention', bad, { summary: bad }),
+      item('audience/intros', 'Intros'),
+      item('audience', bad),
+      item('people/ana', 'Ana'),
+      item('people/bob', 'Bob'),
+    ])
+    for (const view of ['', '?view=list', '?sort=title', '?sort=title&peek=audience/retention']) {
+      await page.goto(WIKI + view)
+      await expect(page.locator('.lib-drawing li, .lib-areas tbody tr, .lib-row').first()).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      const main = page.getByRole('main')
+      expect(await main.innerHTML()).not.toMatch(/[\u200B\u202E]/)
+      await expect(main.locator('img')).toHaveCount(0)
+    }
+    expect(await page.evaluate(() => '__pwned' in window)).toBe(false)
+  })
+})
+
+test.describe('its states', () => {
+  test('nothing found: it says what was looked for, and the ways on', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(WIKI)
+    await box(page).fill('no such page')
+    await expect(list(page)).toContainText(
+      'No page has «no such page» in its title, its address or its summary.',
+    )
+    await expect(box(page)).toBeFocused()
+    await list(page).getByRole('button', { name: 'Look inside the text of the pages' }).click()
+    const search = page.getByRole('dialog', { name: 'Search' })
+    await expect(search.getByLabel('Search for')).toHaveValue('no such page')
+    await page.keyboard.press('Escape')
+    await list(page).getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+    await expect(box(page)).toHaveValue('')
+    // With filters on, they are what to take off: the words stay.
+    await page.goto(`${WIKI}?q=intros&type=decision&area=people`)
+    await list(page).getByRole('button', { name: 'Remove the filters' }).click()
+    await expect(page).toHaveURL(/\?q=intros$/)
+    await expect(rows(page).first()).toContainText(/intros/i)
+  })
+
+  test('a list that fails says so and is asked again; the filters stay', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const s = await scenario(context, baseURL as string, 'signed-in', { pages: 'error' })
+    await page.goto(`${WIKI}?q=intros`)
+    const alert = list(page).getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(box(page)).toHaveValue('intros')
+    await s.state('pages', 'normal')
+    await alert.getByRole('button', { name: 'Try again' }).click()
+    await expect(rows(page).first()).toContainText(/intros/i)
+  })
+
+  test('a page removed while its list was read says so in the preview; the list stays', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?area=audience`)
+    await page.route('**/v1/brains/growth/pages/audience/intros', (r) =>
+      r.fulfill({
+        status: 404,
+        json: { error: { code: 'not_found', message: 'No page there.', next: 'Look for it.' } },
+      }),
+    )
+    await row(page, 'audience/intros').click()
+    await expect(peek(page).getByRole('heading', { name: 'This page is no longer here' })).toBeVisible()
+    await page.keyboard.press('ArrowUp')
+    await expect(peek(page).locator('.prose')).toBeVisible()
+  })
+
+  test('with no connection what was read stays, a page not read says why, and it recovers', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?area=audience`)
+    await expect(rows(page).first()).toBeVisible()
+    const n = await rows(page).count()
+    await context.setOffline(true)
+    await row(page, 'audience/intros').click()
+    await expect(peek(page).locator('[data-state="error"], [role="alert"]').first()).toBeVisible()
+    await expect(rows(page)).toHaveCount(n)
+    await context.setOffline(false)
+    await peek(page).getByRole('button', { name: 'Try again' }).click()
+    await expect(peek(page).locator('.prose')).toBeVisible()
+  })
+})
+
+test.describe('a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('on a phone one thing shows at a time: the list, its areas, its filters, the page looked at, and back', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto(`${WIKI}?sort=title`)
+    await expect(rows(page).first()).toBeVisible()
+    const areas = page.getByRole('navigation', { name: 'Areas' })
+    await expect(areas).toBeHidden()
+    await page.getByRole('button', { name: 'Choose an area' }).click()
+    await expect(areas).toBeVisible()
+    await expect(rows(page).first()).toBeHidden()
+    await areas.getByRole('button', { name: /^Audience/ }).click()
+    await expect(areas).toBeHidden()
+    await expect(page).toHaveURL(/area=audience/)
+    const filters = page.getByRole('button', { name: /^Filters/ })
+    await expect(page.locator('#lib-chips')).toBeHidden()
+    await filters.click()
+    await chip(page, /^Topics?/).click()
+    await expect(filters).toContainText('1')
+    await row(page, 'audience/retention').click()
+    await expect(peek(page).getByRole('heading', { level: 2, name: 'Retention' })).toBeFocused()
+    await expect(rows(page).first()).toBeHidden()
+    await noSideScroll(page)
+    await peek(page).getByRole('button', { name: 'Back to the list' }).click()
+    await expect(row(page, 'audience/retention')).toBeFocused()
+    for (const b of await page.locator('main button:visible, main select:visible').all())
+      expect((await b.boundingBox())?.height ?? 0, (await b.textContent()) ?? '').toBeGreaterThanOrEqual(44)
+  })
+})
+
+for (const mode of ['light', 'dark', 'contrast', 'contrast-dark'])
+  test(`C7: axe finds nothing in the front page, the list, a page looked at, nothing found and one gone, ${mode}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.slow()
+    await scenario(context, baseURL as string, 'signed-in', { map: 'much-data' })
+    await page.addInitScript(keepMode, mode)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 860 })
+      await page.goto(WIKI)
+      await expect(page.locator('.lib-linked li, .lib-latest li').first()).toBeVisible()
+      await audit(page, `front ${width}`)
+      await page.goto(`${WIKI}?view=list`)
+      await expect(page.getByRole('table')).toBeVisible()
+      await audit(page, `areas as a list ${width}`)
+      await page.goto(`${WIKI}?q=in&type=topic`)
+      await expect(rows(page).first()).toBeVisible()
+      await audit(page, `list ${width}`)
+      await page.goto(`${WIKI}?q=in&peek=audience/retention`)
+      await expect(peek(page).locator('.prose')).toBeVisible()
+      await audit(page, `preview ${width}`)
+      await page.goto(`${WIKI}?q=no+such+page`)
+      await expect(page.locator('[data-state="filtered-empty"]')).toBeVisible()
+      await audit(page, `nothing ${width}`)
+      await page.goto(`${WIKI}?sort=title&peek=never/was`)
+      await expect(page.locator('[data-state="gone"]')).toBeVisible()
+      await audit(page, `gone ${width}`)
+    }
+  })
+
+test('C7: whatever has the keyboard shows it, in the front page and in the list', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  for (const path of [WIKI, `${WIKI}?sort=title&peek=audience/retention`]) {
+    await page.goto(path)
+    await expect(page.locator('.lib-linked li, .lib-peek .prose').first()).toBeVisible()
+    await page.locator('main h1').focus()
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab')
+      const on = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement
+        if (!el?.closest('main')) return null
+        // The ring is on it, or on the frame it fills (the box that finds).
+        const ring = [el, el.closest('.lib-find'), el.closest('li')].some((x) => {
+          if (!x) return false
+          const cs = getComputedStyle(x)
+          return (
+            (cs.outlineStyle !== 'none' && Number.parseFloat(cs.outlineWidth) >= 2) || cs.boxShadow !== 'none'
+          )
+        })
+        const b = el.getBoundingClientRect()
+        return {
+          ring,
+          seen: b.width > 1 && b.height > 1,
+          what: `${el.tagName}.${el.className} ${el.textContent}`,
+        }
+      })
+      if (!on) break
+      expect(on.ring && on.seen, on.what).toBe(true)
+    }
+  }
+})
+
+test('C8: the addresses of before open what they opened', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  const all = async (q: string) => {
+    await page.goto(WIKI + q)
+    await expect(rows(page).first()).toBeVisible()
+    return rows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-address')))
+  }
+  expect(await all('?type=decision')).toEqual([
+    'product/pricing',
+    'legal/consent-2024',
+    'product/monthly-only',
+  ])
+  expect(await all('?status=stale')).toEqual(['guides/weekly-review'])
+  expect(await all('?q=viewers')).toContain('audience/retention')
+  expect(await all('?tag=metric')).toContain('audience/retention')
+  for (const a of await all('?area=audience')) expect(a).toMatch(/^audience/)
+  expect(await all('?area=audience/intros')).toEqual(['audience/intros'])
+  expect(await all('?type=decision&status=superseded')).toEqual(['product/monthly-only'])
+  // What means nothing filters nothing.
+  await page.goto(`${WIKI}?type=nonsense`)
+  await expect(page.getByRole('list', { name: 'By area' })).toBeVisible()
+  for (const [path, h1] of [
+    [`${WIKI}/graph`, 'Graph'],
+    [`${WIKI}/graph?view=list`, 'Graph'],
+    [`${WIKI}/decisions`, 'Decisions'],
+    [`${WIKI}/log`, 'Log'],
+    [`${WIKI}/new`, 'New page'],
+    ['/b/growth/pages/audience/retention', 'Retention'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: h1 })).toBeAttached()
+  }
+})

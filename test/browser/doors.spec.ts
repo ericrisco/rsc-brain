@@ -319,9 +319,9 @@ test.describe('the keyboard stays where the person is', () => {
     await expect(page.getByLabel('Body', { exact: true })).toBeVisible()
     await page
       .getByRole('navigation', { name: 'Where this page is' })
-      .getByRole('link', { name: 'Wiki' })
+      .getByRole('link', { name: 'Pages' })
       .click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeAttached()
     // Another curator moves the page; this browser still holds it at its old address.
     await fetch(`${baseURL}/__fixture/scenarios/${s.id}/wiki-edit`, {
       method: 'POST',

@@ -4,6 +4,22 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.22.0
+
+The wiki has its place in the side bar, and its pages are a library.
+
+- **Pages, Graph, Decisions and Log each have their own entry in the side bar**, under Wiki, one click away from any screen of
+  a brain. The row of tabs is gone. `g g` goes to the graph. On a low screen the entries scroll and the foot of the bar stays.
+- **The pages open with a front page**: how many there are and what changed today, the areas drawn by their size and by the
+  types of their pages, what changed last, and the pages most others lead to. It is the same for a wiki of twenty pages and
+  for one of eighty thousand.
+- **Find as you type**, with `/` from anywhere on the screen: every word, in any order, with or without its accents, in the
+  title, the address and the summary, the best match first. Filters say how many pages each would leave.
+- **Look at a page without leaving the list.** The arrows go from one to the next with its text beside them, `Enter` opens it,
+  and on return the list is where it was. The address keeps all of it.
+- API: `areas=top` and `areas=all` in the map of a wiki; `words`, `facets` and `sort=best` in its pages, whose rows bring the
+  summary; and the log says the titles of the first pages each change touched.
+
 ## v0.21.0
 
 Everything that waits for your decision is in one list, and more contrast is there on dark too.

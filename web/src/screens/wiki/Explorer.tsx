@@ -169,9 +169,9 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
       </div>
       <div class="lib-picks">
         {tags.length && !v.tag ? (
-          <label class="lib-pick lib-tag">
-            <span class="sr-only">{w.tag}</span>
+          <span class="lib-pick lib-tag">
             <select
+              aria-label={w.tag}
               value=""
               onChange={(e) => {
                 const x = (e.currentTarget as HTMLSelectElement).value
@@ -185,12 +185,12 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
                 </option>
               ))}
             </select>
-          </label>
+          </span>
         ) : null}
-        <label class="lib-pick lib-sort">
-          <span class="sr-only">{l.sort}</span>
+        <span class="lib-pick lib-sort">
           <Icon name="sort" size={16} />
           <select
+            aria-label={l.sort}
             value={sortOf(v)}
             onChange={(e) => go({ sort: (e.currentTarget as HTMLSelectElement).value }, { push: true })}
           >
@@ -200,7 +200,7 @@ function Filters({ v, go, facets }: { v: Asked; go: Go; facets: PageFacets | und
               </option>
             ))}
           </select>
-        </label>
+        </span>
       </div>
     </div>
   )
@@ -295,9 +295,13 @@ function Nothing({ slug, v, go }: { slug: string; v: Asked; go: Go }) {
             {l.clear}
           </button>
         ) : (
-          <a class="button secondary" href={mapHref(slug)}>
+          <button
+            type="button"
+            class="button secondary"
+            onClick={() => go({ q: '', sort: '' }, { push: true })}
+          >
             {T.states.clearFilters}
-          </a>
+          </button>
         )}
         {q ? (
           <button
@@ -528,9 +532,11 @@ export function Explorer({
         <AreaNav v={v} go={go} facets={facets} onPick={() => setZone('list')} />
         <section class="lib-list" aria-label={l.results} data-stale={stale ? '' : undefined}>
           <header class="lib-list-head">
-            <h2 class="sec-title" role="status">
-              {answer ? T.wiki.pages(answer.total) : ' '}
-              {place ? <span class="muted"> {l.inPlace(place)}</span> : null}
+            <h2 class="sec-title">
+              <span role="status">
+                {answer ? T.wiki.pages(answer.total) : ' '}
+                {place ? <span class="muted"> {l.inPlace(place)}</span> : null}
+              </span>
             </h2>
             <button type="button" class="button secondary lib-areas-toggle" onClick={() => setZone('areas')}>
               <Icon name="layers" size={16} />

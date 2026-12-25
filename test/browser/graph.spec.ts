@@ -23,10 +23,6 @@ test.describe('the graph', () => {
     await page.goto('/b/growth')
     await page
       .getByRole('navigation', { name: 'Sections of this brain' })
-      .getByRole('link', { name: 'Wiki' })
-      .click()
-    await page
-      .getByRole('navigation', { name: 'Wiki', exact: true })
       .getByRole('link', { name: 'Graph' })
       .click()
     await expect(page).toHaveURL(new RegExp(`${GRAPH}$`))

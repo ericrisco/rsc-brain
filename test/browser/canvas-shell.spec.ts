@@ -98,13 +98,13 @@ test('open at first, the rail is 228px with the names; folded it is 56px, and st
   const fold = page.getByRole('button', { name: 'Collapse the side bar' })
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   expect(await railWidth(page)).toBeCloseTo(228, 0)
-  expect((await nav.getByText('Wiki', { exact: true }).boundingBox())?.width ?? 0).toBeGreaterThan(20)
+  expect((await nav.getByText('Pages', { exact: true }).boundingBox())?.width ?? 0).toBeGreaterThan(20)
   await fold.click()
   const toggle = page.getByRole('button', { name: 'Expand the side bar' })
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   // Folded, a name is in the page for screen readers but not drawn.
-  expect((await nav.getByText('Wiki', { exact: true }).boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
+  expect((await nav.getByText('Pages', { exact: true }).boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
   await page.reload()
   await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible()
   expect(await railWidth(page)).toBeCloseTo(56, 0)
@@ -126,7 +126,7 @@ test('folded, a name shows as a tooltip on keyboard focus and on hover; Esc hide
   await page.setViewportSize(WIDE)
   await page.goto('/b/growth')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  const wiki = nav.getByRole('link', { name: 'Wiki' })
+  const wiki = nav.getByRole('link', { name: 'Pages' })
   const tip = wiki.locator('.rail-label')
   await expect(wiki).toBeVisible()
   const shown = async () => ((await tip.boundingBox())?.width ?? 0) > 20
@@ -292,7 +292,7 @@ test('on a tablet the open rail is for the moment: not remembered, closed by a m
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   await expand.click()
   await expect.poll(() => railWidth(page)).toBeCloseTo(228, 0)
-  await nav.getByRole('link', { name: 'Wiki' }).click()
+  await nav.getByRole('link', { name: 'Pages' }).click()
   await expect(page).toHaveURL(/\/b\/growth\/wiki$/)
   await expect.poll(() => railWidth(page)).toBeCloseTo(56, 0)
   // Review A6: Esc in a menu of the open rail closes the menu only; the rail stays open.
@@ -334,7 +334,7 @@ test('at 1366×650 the folded rail scrolls its sections without cutting off a to
   await page.setViewportSize({ width: 1366, height: 650 })
   await page.goto('/b/growth/wiki')
   const nav = page.getByRole('navigation', { name: 'Sections of this brain' })
-  const wiki = nav.getByRole('link', { name: 'Wiki' })
+  const wiki = nav.getByRole('link', { name: 'Pages' })
   await expect(wiki).toHaveAttribute('aria-current', 'page')
   await wiki.focus()
   const tip = wiki.locator('.rail-label')
@@ -374,7 +374,7 @@ test('folded, a section the screen is inside is marked by the grey pill, not by 
   await page.goto('/b/growth/pages/audience/retention')
   const wiki = page
     .getByRole('navigation', { name: 'Sections of this brain' })
-    .getByRole('link', { name: 'Wiki' })
+    .getByRole('link', { name: 'Pages' })
   await expect(wiki).toHaveAttribute('aria-current', 'true')
   const look = await wiki.evaluate((el) => ({
     bar: getComputedStyle(el, '::before').content,

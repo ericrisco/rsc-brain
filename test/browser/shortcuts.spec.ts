@@ -100,15 +100,15 @@ test('each shortcut and its visible control do the same', async ({ page, context
   await expect(page).toHaveURL(/\/b\/growth$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
 
-  // go-wiki: "g w" and "Wiki" in the side bar (PR19).
+  // go-wiki: "g w" and "Pages" in the side bar (PR19).
   await page.keyboard.press('g')
   await page.keyboard.press('w')
   await expect(page).toHaveURL(/\/b\/growth\/wiki$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Wiki' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeVisible()
   await page.goto('/b/growth')
   await page
     .getByRole('navigation', { name: 'Sections of this brain' })
-    .getByRole('link', { name: 'Wiki' })
+    .getByRole('link', { name: 'Pages' })
     .click()
   await expect(page).toHaveURL(/\/b\/growth\/wiki$/)
 
