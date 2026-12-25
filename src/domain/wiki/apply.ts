@@ -180,18 +180,19 @@ export const settledWords = (m: Settled): string =>
       : `A person said that "${m.a}" and "${m.b}" are different things`
 
 // The pairs: a contradiction that is fine, while the two are linked; and two titles almost the same, while the two pages
-// are two (a merge makes one of them). `holds`: whether the titles are those a person saw.
-type Pair = Settled & { key: string; holds: boolean }
+// are two (a merge makes one of them). With other titles the mark lapses for the list of the health; whoever said that the
+// two are different goes on having said it, until a person merges them or takes the mark off.
+type Pair = Settled & { key: string }
 async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
   const nowAt = (p: string) =>
     `coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ${p}.address), ${p}.id)`
   return (
     await db.query(
-      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b, true AS holds
+      `SELECT 'conflicts' AS kind, d.page_a AS x, d.page_b AS y, p.address AS a, q.address AS b
          FROM wiki_debates d JOIN pages p ON p.id = d.page_a JOIN pages q ON q.id = d.page_b
         WHERE d.brain_id = $1 AND d.key_name IS NULL
        UNION ALL
-       SELECT m.kind, m.page_id, m.other_page, p.address, q.address, brain_mark_holds(m, p.title, NULL, q.title)
+       SELECT m.kind, m.page_id, m.other_page, p.address, q.address
          FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id JOIN pages q ON q.id = m.other_page
         WHERE m.brain_id = $1 AND m.kind = 'similarTitles' AND m.key_name IS NULL AND ${nowAt('p')} <> ${nowAt('q')}`,
       [brainId],
@@ -201,7 +202,6 @@ async function settledPairs(db: Db, brainId: string): Promise<Pair[]> {
     a: String(r.a),
     b: String(r.b),
     key: `${r.kind} ${r.x} ${r.y}`,
-    holds: Boolean(r.holds),
   }))
 }
 // What a change made lapse, as the database writes it down (migration 0051).
@@ -273,7 +273,7 @@ export async function applyOps(
   )
   // What a person marked, for a change of a key: the pairs as they are, and what lapses by going back.
   const watches = ((byKey && !meta.check) || meta.taken !== undefined) && (await anyOfPeople(db, brainId))
-  const settled = watches ? (await settledPairs(db, brainId)).filter((x) => x.holds) : []
+  const settled = watches ? await settledPairs(db, brainId) : []
   let left = settled
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []

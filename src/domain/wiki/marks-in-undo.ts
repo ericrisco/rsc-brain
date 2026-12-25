@@ -32,7 +32,8 @@ const addressesBefore = (p: Undoing): string[] =>
 const ownersIn = (undo: Undoing[]) =>
   new Map(undo.flatMap((p) => addressesBefore(p).map((a) => [a, p.pageId] as const)))
 
-// The marks of the pages themselves that hold now, and whether they would with the text each page goes back to.
+// The marks of the pages themselves that hold now, and whether they would with the text each page goes back to; and the
+// pairs said to be different, whether their mark holds or not, that would be one page again.
 async function inTexts<G extends Undoing[]>(
   ctx: Ctx,
   brainId: string,
@@ -42,12 +43,12 @@ async function inTexts<G extends Undoing[]>(
   const parts = undos.flat().filter((p) => !p.row.created)
   const marks = await ctx.db.query(
     `SELECT m.ctid::text AS id, m.kind, m.page_id, m.other_page, m.chars, p.address AS a, q.address AS b,
-            p.title AS title, q.title AS other_title,
+            p.title AS title, q.title AS other_title, brain_mark_holds(m, p.title, p.body, q.title) AS holds,
             coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = p.address), p.id) AS at,
             coalesce((SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = q.address), q.id) AS other_at
        FROM wiki_health_ok m JOIN pages p ON p.id = m.page_id LEFT JOIN pages q ON q.id = m.other_page
       WHERE m.brain_id = $1 AND m.key_name IS NULL AND m.kind IN ('long', 'orphans', 'similarTitles')
-        AND (m.page_id = ANY($2) OR m.other_page = ANY($2)) AND brain_mark_holds(m, p.title, p.body, q.title)`,
+        AND (m.page_id = ANY($2) OR m.other_page = ANY($2)) AND (m.kind = 'similarTitles' OR brain_mark_holds(m, p.title, p.body, q.title))`,
     [brainId, parts.map((p) => p.pageId)],
   )
   if (marks.length === 0) return
@@ -79,8 +80,9 @@ async function inTexts<G extends Undoing[]>(
       const [x, y] = [to(m.page_id), to(m.other_page)]
       const taken =
         m.kind === 'similarTitles'
-          ? [x?.title ?? m.title, y?.title ?? m.other_title].sort().join('\n') !==
-              [m.title, m.other_title].sort().join('\n') ||
+          ? (m.holds &&
+              [x?.title ?? m.title, y?.title ?? m.other_title].sort().join('\n') !==
+                [m.title, m.other_title].sort().join('\n')) ||
             (m.at !== m.other_at &&
               (into(m.page_id, m.other_page) ||
                 into(m.other_page, m.page_id) ||

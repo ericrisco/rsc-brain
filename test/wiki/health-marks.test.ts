@@ -8,23 +8,103 @@ import { type World, world } from '../helpers/world.ts'
 
 type Json = Record<string, unknown>
 type Mark = { kind: string; address: string; reason: string; keyName: string | null }
-const KINDS = ['long', 'orphans', 'similarTitles', 'stale', 'conflicts'] as const
+const KINDS = [
+  'long',
+  'orphans',
+  'similarTitles',
+  'stale',
+  'conflicts',
+  'broken',
+  'unavailableSources',
+] as const
 type Kind = (typeof KINDS)[number]
 // waits: held for a person. lapses: it goes in, and the page is another (D2). stays: it goes in, and the mark is as it was.
 type Fate = 'waits' | 'lapses' | 'stays'
 
 const FATES: Record<string, Record<Kind, Fate>> = {
-  edit: { long: 'lapses', orphans: 'lapses', similarTitles: 'lapses', stale: 'stays', conflicts: 'stays' },
-  move: { long: 'stays', orphans: 'stays', similarTitles: 'stays', stale: 'stays', conflicts: 'stays' },
-  link: { long: 'stays', orphans: 'stays', similarTitles: 'stays', stale: 'stays', conflicts: 'stays' },
-  unlink: { long: 'stays', orphans: 'stays', similarTitles: 'stays', stale: 'stays', conflicts: 'waits' },
+  edit: {
+    long: 'lapses',
+    orphans: 'lapses',
+    similarTitles: 'lapses',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  move: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  link: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  unlink: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'waits',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
   // Into another page: the other of the pair, when the mark is of two.
-  merge: { long: 'stays', orphans: 'stays', similarTitles: 'waits', stale: 'stays', conflicts: 'waits' },
+  merge: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'waits',
+    stale: 'stays',
+    conflicts: 'waits',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
   // Another page into it, with a long text.
-  take: { long: 'lapses', orphans: 'lapses', similarTitles: 'stays', stale: 'stays', conflicts: 'stays' },
-  revert: { long: 'waits', orphans: 'waits', similarTitles: 'waits', stale: 'stays', conflicts: 'waits' },
-  retire: { long: 'stays', orphans: 'stays', similarTitles: 'stays', stale: 'stays', conflicts: 'stays' },
-  supersede: { long: 'stays', orphans: 'stays', similarTitles: 'stays', stale: 'stays', conflicts: 'stays' },
+  take: {
+    long: 'lapses',
+    orphans: 'lapses',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  revert: {
+    long: 'waits',
+    orphans: 'waits',
+    similarTitles: 'waits',
+    stale: 'stays',
+    conflicts: 'waits',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  retire: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
+  supersede: {
+    long: 'stays',
+    orphans: 'stays',
+    similarTitles: 'stays',
+    stale: 'stays',
+    conflicts: 'stays',
+    broken: 'stays',
+    unavailableSources: 'stays',
+  },
 }
 const BIG = 'word '.repeat(9000)
 const LONG = 'word '.repeat(5000)
@@ -68,7 +148,13 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
       [reasonOf(address)],
     )
   const other = (kind: Kind, page: string) =>
-    kind === 'similarTitles' || kind === 'conflicts' ? { other: `${page}-two` } : {}
+    kind === 'similarTitles' || kind === 'conflicts'
+      ? { other: `${page}-two` }
+      : kind === 'broken'
+        ? { other: `${page}-none` }
+        : kind === 'unavailableSources'
+          ? { other: cited }
+          : {}
   const mark = (kind: Kind, page: string) =>
     web_(
       'wiki/health/ok',
@@ -83,6 +169,12 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
     )
   const linked = { links: [{ kind: 'part-of', to: 'hub' }] }
 
+  let cited = ''
+  const gone = async () => {
+    const e = await web_('entries', { type: 'note', title: `e${n}`, content: `Entry ${n}.` })
+    cited = (e.receipt as { entryId: string }).entryId
+    return cited
+  }
   // A page a person marked, whose first revision was another thing.
   const marked = async (kind: Kind, name: string): Promise<string> => {
     n += 1
@@ -94,6 +186,11 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
       similarTitles: linked,
       stale: linked,
       conflicts: linked,
+      broken: { body: `See [[${page}-none]].`, ...linked },
+      unavailableSources: {
+        sources: [{ entryId: kind === 'unavailableSources' ? await gone() : '' }],
+        ...linked,
+      },
     }[kind]
     await make(page, `Page ${page}`, first)
     if (kind === 'long') await edit(page, { body: LONG })
@@ -112,6 +209,11 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
         page,
       ])
       await web_('entries', { type: 'note', title: `n${n}`, content: `More of [[${page}]].` })
+    }
+    if (kind === 'broken' || kind === 'unavailableSources') await edit(page, { summary: 'As it is now.' })
+    if (kind === 'unavailableSources') {
+      const r = await w.call(key, 'POST', `/v1/entries/${cited}/forget`, { reason: 'x' })
+      assert.equal(r.status, 200, r.text)
     }
     await mark(kind, page)
     assert.equal(await counts(page), true, `${kind}: it is marked`)
@@ -148,7 +250,7 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
         return [
           {
             op,
-            address: 'other' in other(kind, page) ? `${page}-two` : 'hub',
+            address: kind === 'similarTitles' || kind === 'conflicts' ? `${page}-two` : 'hub',
             from: page,
             body: 'Both.',
             reason: 'x',
@@ -224,6 +326,8 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
       ((await w.call(key, 'GET', '/v1/brains/marks/wiki/log?limit=200')).body.items as Json[]).find(
         (l) => l.change === id,
       )?.undoable
+    // The lines of the log are read from the last: those of the table were written before.
+    before(() => w.advance(1000))
     const refused = async (id: unknown, page: string, kind: Kind) => {
       await mark(kind, page)
       assert.equal(await offered(id), false)
@@ -277,5 +381,54 @@ describe('what a change of a key does to what a person marked', { skip: skipPg }
       assert.equal(again?.kind, 'undo')
       await refused(again?.change, 'sea', 'similarTitles')
     })
+
+    it('that would make one again of two said to be different needs a person too when a title changed since', async () => {
+      await make('lake', 'Law 8/2013 of the warm lakes', linked)
+      await make('lake-two', 'Law 9/2013 of the warm lakes', linked)
+      const merge = await write({ op: 'merge', address: 'lake-two', from: 'lake', body: 'Both.' })
+      const undone = await w.call(key, 'POST', `/v1/wiki/changes/${merge}/undo`, {})
+      assert.equal(undone.status, 200, undone.text)
+      await mark('similarTitles', 'lake')
+      // The mark lapses by the title of a page the undo does not touch: what it says of the pair does not.
+      await w.db.query("UPDATE wiki_health_ok SET titles = 'other' WHERE reason = $1", [reasonOf('lake')])
+      const [again] = (await w.call(key, 'GET', '/v1/brains/marks/wiki/log?kind=undo&page=lake')).body
+        .items as Json[]
+      assert.equal(await offered(again?.change), false)
+      const r = await w.call(key, 'POST', `/v1/wiki/changes/${again?.change}/undo`, {})
+      assert.deepEqual([r.status, (r.body.error as Json).code], [403, 'undo_needs_person'], r.text)
+    })
+  })
+
+  it('two a person said are different are not merged by a key after a title changed, in one proposal or in two', async () => {
+    const page = await marked('similarTitles', 'renamed')
+    const merge = { op: 'merge', address: `${page}-two`, from: page, body: 'Both.', reason: 'x' }
+    const rename = async (title: string) => ({
+      op: 'edit',
+      address: page,
+      baseRevision: (await pageOf(page)).revision,
+      title,
+      reason: 'x',
+    })
+    const both = await send('proposals', [await rename('A new name altogether'), merge])
+    assert.deepEqual(
+      (both.held as Json[]).map((h) => [h.op, h.reason]),
+      [
+        [0, 'depends'],
+        [1, 'marked'],
+      ],
+    )
+    assert.equal((await send('proposals', [await rename('A new name altogether')])).status, 'applied')
+    // The list goes by what the titles are now: the mark lapsed for it.
+    assert.equal(await counts(page), false)
+    for (const way of ['wiki/check', 'proposals', 'wiki/write'] as const)
+      assert.deepEqual(
+        ((await send(way, [merge])).held as Json[]).map((h) => h.reason),
+        ['marked'],
+        way,
+      )
+    // A person ends it, by merging them or by taking the mark off.
+    const off = { kind: 'similarTitles', ok: false, items: [{ address: page, other: `${page}-two` }] }
+    await web_('wiki/health/ok', off, 200)
+    assert.deepEqual((await send('wiki/check', [merge])).held, [])
   })
 })
