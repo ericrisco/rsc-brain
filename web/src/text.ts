@@ -1311,7 +1311,7 @@ const english = {
     } as Record<string, string>,
     health: 'Health thresholds',
     healthLead:
-      'When a page shows in Health as stale or long. Agents are asked for a cleanup when nobody cleaned the wiki in a day.',
+      'When a page shows in Health as stale or long. When nobody cleaned the wiki in a day, agents are asked for a few safe repairs.',
     staleDays: 'Stale after (days)',
     staleHint: 'A page with new entries about it and no change for this many days.',
     longChars: 'Long after (characters)',

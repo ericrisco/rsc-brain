@@ -508,7 +508,7 @@
     "Meaning search finds entries and pages by what they mean, not only by their words. It sends their text to the provider the administration chose.": "La búsqueda por significado encuentra entradas y páginas por lo que significan, no solo por sus palabras. Envía su texto al proveedor que eligió la administración.",
     "Leave this brain out of meaning search": "Dejar este cerebro fuera de la búsqueda por significado",
     "Its stored meanings are deleted now and nothing more is sent. Word search keeps working.": "Sus significados guardados se borran ahora y no se envía nada más. La búsqueda por palabras sigue funcionando.",
-    "When a page shows in Health as stale or long. Agents are asked for a cleanup when nobody cleaned the wiki in a day.": "Cuándo una página aparece en Salud como desactualizada o larga. A los agentes se les pide una limpieza cuando nadie ha limpiado la wiki en un día.",
+    "When a page shows in Health as stale or long. When nobody cleaned the wiki in a day, agents are asked for a few safe repairs.": "Cuándo una página aparece en Salud como desactualizada o larga. Cuando nadie ha limpiado la wiki en un día, a los agentes se les piden unos pocos arreglos seguros.",
     "Stale after (days)": "Desactualizada tras (días)",
     "A page with new entries about it and no change for this many days.": "Una página con entradas nuevas sobre ella y sin cambios durante estos días.",
     "Long after (characters)": "Larga a partir de (caracteres)",
