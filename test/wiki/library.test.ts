@@ -131,6 +131,17 @@ describe('the library of a wiki', { skip: skipPg }, () => {
       // And, of all of them, the ones written last: with sizes that say little, they are what to show.
       assert.equal(m.recent?.length, 14)
       assert.ok(m.recent?.every((a) => a.area.startsWith('law-') && a.count === 2))
+      // Also when they are not among the largest given: the last by their name of all those of two pages.
+      await w.db.query(
+        "UPDATE pages SET updated_at = now() + interval '1 hour' WHERE address LIKE 'law-99/%' OR address LIKE 'law-98/%'",
+      )
+      const later = await get<Areas>('map?areas=top')
+      for (const a of ['law-98', 'law-99'])
+        assert.ok(!later.areas.some((x) => x.area === a), `${a} is not among the largest given`)
+      assert.deepEqual(
+        later.recent?.slice(0, 2).map((x) => x.area),
+        ['law-98', 'law-99'],
+      )
       const all = await get<Areas>('map?areas=all')
       assert.equal(all.areas.length, 262)
       assert.deepEqual(all.areasLeft, { areas: 0, pages: 0 })
@@ -220,6 +231,57 @@ describe('the library of a wiki', { skip: skipPg }, () => {
       { tag: 'a', count: 2 },
       { tag: 'b', count: 1 },
     ])
+  })
+
+  it('with a tag, a status and several words, the total and each count are those of the lists they lead to', async () => {
+    await page('people/tagged', { type: 'topic', title: 'Tipo de Ana', tags: ['a'], status: 'superseded' })
+    await page('lone', { type: 'topic', title: 'Suelta', summary: 'Un tipo general', tags: ['a', 'b'] })
+    await page('people/plain', { type: 'guide', title: 'Tipo general', tags: ['c'], status: 'retired' })
+    const listed = async (q: Record<string, string>) => {
+      const ask = new URLSearchParams({ limit: '200', ...q })
+      const r = await get<Listing>(`pages?${ask}`)
+      assert.equal(r.items.length, r.total, `${ask}`)
+      return r.total
+    }
+    const count = (n: Record<string, number>, k: string) => n[k] ?? 0
+    try {
+      for (const q of [
+        { tag: 'a' },
+        { status: 'superseded' },
+        { status: 'current,superseded', tag: 'a' },
+        { tag: 'a', type: 'topic', prefix: 'taxes' },
+        { q: 'tipo general', words: '1' },
+        { q: 'general  TIPO', words: '1', tag: 'b' },
+        { q: 'tipo ana', words: '1', tag: 'a', status: 'superseded', type: 'topic' },
+        { q: 'tipo', words: '1', loose: 'all', status: 'current' },
+      ] as Record<string, string>[]) {
+        const r = await get<Listing>(`pages?${new URLSearchParams({ ...q, facets: '1' })}`)
+        const where = JSON.stringify(q)
+        const f = r.facets as Facets
+        assert.ok(r.total > 0, where)
+        assert.equal(r.total, await listed(q), where)
+        const without = (k: string) => Object.fromEntries(Object.entries(q).filter(([x]) => x !== k))
+        for (const type of ['topic', 'entity', 'decision', 'overview', 'guide'])
+          assert.equal(count(f.types, type), await listed({ ...q, type }), `${where} ${type}`)
+        for (const status of ['current', 'superseded', 'retired', 'stale'])
+          assert.equal(count(f.statuses, status), await listed({ ...q, status }), `${where} ${status}`)
+        const anywhere = without('loose')
+        delete anywhere.prefix
+        for (const area of ['taxes', 'people'])
+          assert.equal(
+            f.areas.find((a) => a.area === area)?.count ?? 0,
+            await listed({ ...anywhere, prefix: area }),
+            `${where} ${area}`,
+          )
+        assert.equal(f.loose, await listed({ ...anywhere, loose: 'all' }), `${where} with no area`)
+        // Of the tags, as if none were chosen only for the types and the rest: here they are those of the pages listed.
+        const tags = Object.fromEntries(f.tags.map((t) => [t.tag, t.count]))
+        for (const tag of ['a', 'b', 'c'])
+          if (!q.tag) assert.equal(count(tags, tag), await listed({ ...q, tag }), `${where} #${tag}`)
+      }
+    } finally {
+      await w.db.query("DELETE FROM pages WHERE address IN ('people/tagged', 'lone', 'people/plain')")
+    }
   })
 
   it('orders by links in the same way whether it counts a few or all of them', async () => {
@@ -333,67 +395,51 @@ describe('the library of a wiki', { skip: skipPg }, () => {
     }
   })
 
-  it('one person asking for many lists and maps at once leaves room for the others', async () => {
-    let most = 0
-    let running = 0
-    const db = w.db as unknown as { query: (...a: unknown[]) => Promise<unknown> }
-    const real = db.query
-    db.query = async function (this: unknown, ...a: unknown[]) {
-      const heavy = /FROM pages p WHERE|GROUP BY 1, 2 ORDER BY/.test(String(a[0]))
-      if (heavy) most = Math.max(most, ++running)
-      try {
-        return await real.apply(this, a)
-      } finally {
-        if (heavy) running -= 1
-      }
-    }
-    try {
-      const all = await Promise.all(
-        Array.from({ length: 30 }, (_, i) =>
-          w.call(
-            rita.key,
-            'GET',
-            i % 3
-              ? `/v1/brains/lib/wiki/pages?q=a+e+i&words=1&facets=1&sort=best&limit=${i + 1}`
-              : '/v1/brains/lib/wiki/map?areas=top',
-          ),
-        ),
-      )
-      assert.ok(all.every((r) => r.status === 200))
-      assert.ok(most > 1 && most <= 4, `${most} at once`)
-    } finally {
-      db.query = real
-    }
-  })
-
-  for (const [path, first] of [
-    ['graph', /SELECT address, title, type, status, tags FROM pages/],
-    ['health', /./],
-    ['index', /WITH p AS MATERIALIZED/],
-  ] as const)
-    it(`the ${path} of a wiki, asked for many times at once by one person, leaves room for the others too`, async () => {
-      // Every question of the requests of one person that may run at once is held a moment, to see how many there are.
+  // One person asks for one thing many times at once. Those that run are held at their first question about the pages, for as long
+  // as it takes to see that they are four, and that another person is answered meanwhile.
+  for (const path of [
+    'pages?q=a+e+i&words=1&facets=1&sort=best',
+    'pages?sort=-in',
+    'list',
+    'map',
+    'map?areas=top',
+    'graph',
+    'health',
+    'index',
+  ])
+    it(`one person asking for ${path} many times at once leaves room for the others`, async () => {
       const db = w.db as unknown as { query: (...a: unknown[]) => Promise<unknown> }
       const real = db.query
-      let most = 0
-      let running = 0
+      let open = () => {}
+      const gate = new Promise<void>((done) => {
+        open = done
+      })
+      let held = 0
+      let holds = true
       db.query = async function (this: unknown, ...a: unknown[]) {
-        const its = /\b(pages|page_links)\b/.test(String(a[0])) && first.test(String(a[0]))
-        if (its) most = Math.max(most, ++running)
-        try {
-          if (its) await new Promise((done) => setTimeout(done, 5))
-          return await real.apply(this, a)
-        } finally {
-          if (its) running -= 1
+        if (holds && /\b(FROM|JOIN) (pages|page_links)\b/.test(String(a[0]))) {
+          held += 1
+          await gate
         }
+        return real.apply(this, a)
       }
       try {
-        const all = await Promise.all(
-          Array.from({ length: 20 }, () => w.call(rita.key, 'GET', `/v1/brains/lib/wiki/${path}`)),
-        )
-        assert.deepEqual([...new Set(all.map((r) => r.status))], [200])
-        assert.ok(most > 1 && most <= 4, `${most} at once`)
+        const hers = Array.from({ length: 12 }, () => w.call(rita.key, 'GET', `/v1/brains/lib/wiki/${path}`))
+        const until = Date.now() + 5000
+        while (held < 4 && Date.now() < until) await new Promise((done) => setTimeout(done, 5))
+        await new Promise((done) => setTimeout(done, 60))
+        assert.equal(held, 4, 'hers that run')
+        // What another person asks is not held: only a turn could stop it.
+        holds = false
+        const his = await Promise.race([
+          w.call(eric.key, 'GET', `/v1/brains/lib/wiki/${path}`).then((r) => r.status),
+          new Promise((done) => setTimeout(() => done('waiting behind hers'), 3000)),
+        ])
+        assert.equal(his, 200)
+        open()
+        assert.deepEqual([...new Set((await Promise.all(hers)).map((r) => r.status))], [200])
       } finally {
+        open()
         db.query = real
       }
     })
@@ -431,6 +477,60 @@ describe('the library of a wiki', { skip: skipPg }, () => {
       { address: 'people/ana', title: 'Ana' },
       { address: 'notes', title: 'Notas sueltas' },
     ])
+  })
+
+  it('another brain with the same addresses: its titles, its counts and its areas are its own', async () => {
+    await w.call(eric.key, 'POST', '/v1/brains', { slug: 'secret', purpose: 'Only his.' })
+    await w.db.query(
+      `INSERT INTO pages (id, brain_id, address, type, title, summary, body, tags, status, created_at, updated_at)
+       SELECT 'sec_' || x.a, b.id, x.a, 'guide', 'Reserved ' || x.a, 'iva', '', '{hidden}', 'stale', now(), now()
+         FROM brains b, unnest(ARRAY['taxes', 'taxes/vat', 'people/ana', 'notes', 'notes/one', 'hidden/one']) AS x(a) WHERE b.slug = 'secret'`,
+    )
+    await w.db.query(
+      `INSERT INTO page_addresses (brain_id, address, page_id, created_at)
+       SELECT brain_id, address, id, now() FROM pages WHERE id LIKE 'sec_%'`,
+    )
+    await w.db.query(
+      `INSERT INTO wiki_log (id, brain_id, at, actor_id, kind, summary, pages)
+       SELECT 'log_lib_2', id, now() + interval '1 day', $1, 'direct', 'Edited', ARRAY['taxes/vat', 'hidden/one', 'taxes']
+         FROM brains WHERE slug = 'lib'`,
+      [eric.id],
+    )
+    try {
+      const log = await get<{ items: { named: unknown }[] }>('log?limit=1', rita.key)
+      assert.deepEqual(log.items[0]?.named, [
+        { address: 'taxes/vat', title: 'El IVA' },
+        { address: 'taxes', title: 'Impuestos' },
+      ])
+      const r = await get<Listing>('pages?facets=1&q=iva&words=1', rita.key)
+      assert.deepEqual(
+        [r.total, r.facets?.areas, r.facets?.statuses, r.facets?.tags],
+        [
+          // «Iván» has it too.
+          3,
+          [
+            { area: 'taxes', title: 'Impuestos', count: 2 },
+            { area: 'people', title: null, count: 1 },
+          ],
+          { current: 2, superseded: 1 },
+          [
+            { tag: 'b', count: 2 },
+            { tag: 'a', count: 1 },
+          ],
+        ],
+      )
+      const all = await get<Listing>('pages?facets=1&sort=-in', rita.key)
+      // «notes» is an area in the other one, and not here.
+      assert.deepEqual([all.total, all.facets?.loose, all.facets?.types.guide], [7, 1, undefined])
+      const m = await get<Areas>('map?areas=top', rita.key)
+      assert.deepEqual([m.count, m.areas.map((a) => a.title), m.loose.count], [7, ['Impuestos', null], 1])
+      // The line of the log says the address it touched, which is of this brain; never the other's title for it.
+      assert.doesNotMatch(JSON.stringify(log), /Reserved/)
+      for (const x of [r, all, m]) assert.doesNotMatch(JSON.stringify(x), /Reserved|hidden/)
+    } finally {
+      await w.db.query("DELETE FROM wiki_log WHERE id = 'log_lib_2'")
+      await w.db.query("DELETE FROM pages WHERE id LIKE 'sec_%'")
+    }
   })
 
   it('any member reads it; to anyone else the brain does not exist', async () => {
