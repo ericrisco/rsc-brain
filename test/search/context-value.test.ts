@@ -28,7 +28,6 @@ type Context = {
   items: Item[]
   max: number
   taskCut?: boolean
-  cleanup?: object
 }
 type Row = {
   id: string
@@ -234,23 +233,20 @@ describe('the start context by value', { skip: skipPg, timeout: 300_000 }, () =>
       await entries(slug, filler(200))
     }
     const map = (c: Context) => /<<<map [^>]*>>>\n([\s\S]*?)<<<end>>>/.exec(c.text)?.[0].length ?? 0
-    // The report of a cleanup, when it comes, is part of the room.
-    const all = (c: Context) => c.chars + (c.cleanup ? JSON.stringify(c.cleanup).length : 0)
     for (const task of [undefined, 'harbour crane']) {
       const c = await ask('large', { ...(task ? { task } : {}), max: 16_000 })
       assert.ok(map(c) >= 1900 && map(c) <= 2700, `${map(c)}, ${task}`)
-      assert.ok(all(c) > 14_000 && all(c) <= 16_000, String(all(c)))
+      assert.ok(c.chars > 14_000 && c.chars <= 16_000, String(c.chars))
     }
     const c = await ask('small', { max: 16_000 })
     assert.equal(c.included.map, 5)
-    assert.ok(all(c) > 14_000, String(all(c)))
+    assert.ok(c.chars > 14_000, String(c.chars))
     // Nothing else to say: the map goes on.
     await brain('maps')
     await pages(
       'maps',
       Array.from({ length: 500 }, (_, i) => ({ id: `h${i}`, title: `Harbour ${i}`, text: 'x' })),
     )
-    await ask('maps', { max: 16_000 }) // The cleanup of the day is offered to the first.
     const alone = await ask('maps', { max: 16_000 })
     assert.equal(alone.included.map, 500)
   })

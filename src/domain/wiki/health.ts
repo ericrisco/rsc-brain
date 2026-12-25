@@ -4,8 +4,8 @@
 // What somebody marked as fine as it is (health-ok.ts) is no problem: it leaves the lists, the counts and the cleanup.
 // And the daily cleanup (spec v0.6 «Limpieza diaria», replacing the nudge every so many approvals): when no
 // maintenance pass was approved or written in the last 24 hours and the health has problems that are safe to fix (what a
-// change that waits is about is not one), a cleanup is suggested — to an agent at the start of its session, and on the
-// health screen. The care nobody asked for is a few of those (`small`); merging, splitting and settling contradictions are
+// change that waits is about is not one), a cleanup is suggested — to an agent that saves something, and on the health
+// screen. The care nobody asked for is a few of those (`small`); merging, splitting and settling contradictions are
 // for whoever asks for the cleaning.
 import { createHash } from 'node:crypto'
 import { atLeast, can, type Role } from '../../auth/can.ts'
@@ -23,6 +23,7 @@ import {
   HEALTH_KINDS,
   type HealthKind,
   isSafe,
+  LAST_MESSAGE,
   SMALL_NOTE,
   TODO_NOTE,
   type Todo,
@@ -1174,88 +1175,41 @@ export async function cleanupDone(
   })
 }
 
-// The start of a session looks at the whole health once in 24 hours, whatever it finds: something new may be offered up to
-// a day late. A key that may not mark what is fine looks on its own turn, and does not spend that of one that may; after
-// one that may has been asked, the others are not.
-async function claimLook(ctx: Ctx, brainId: string, mayMark: boolean): Promise<boolean> {
+// A key that saves something looks at the whole health once in 24 hours, whatever it finds: something new may be offered up
+// to a day late. A key that may not mark what is fine looks on its own turn, and does not spend that of one that may; after
+// one that may has been asked, the others are not. `always`: the day is spent from now, whenever it was before.
+async function claimLook(ctx: Ctx, brainId: string, always = false): Promise<boolean> {
   const now = ctx.clock()
-  const [mine, free] = mayMark
+  const [mine, free] = (await hasPermission(ctx.db, brainId, ctx.who.credential))
     ? ['checked_at', 'true']
     : ['checked_plain_at', '(c.checked_at IS NULL OR c.checked_at <= $3)']
   return Boolean(
     await ctx.db.one(
       `INSERT INTO wiki_cleanup AS c (brain_id, ${mine}) VALUES ($1, $2)
        ON CONFLICT (brain_id) DO UPDATE SET ${mine} = excluded.${mine}
-         WHERE (c.${mine} IS NULL OR c.${mine} <= $3) AND ${free} RETURNING 1`,
-      [brainId, now, new Date(now.getTime() - CLEANUP_AFTER_MS)],
+         WHERE $4 OR ((c.${mine} IS NULL OR c.${mine} <= $3) AND ${free}) RETURNING 1`,
+      [brainId, now, new Date(now.getTime() - CLEANUP_AFTER_MS), always],
     ),
   )
 }
 
-export type Cleanup = {
-  lastAt: string | null
-  // Of the small report, which is what it is asked to do.
-  problems: number
-  counts: Counts
-  // When it was looked at: for brain_health_done, though the report does not come.
-  checkedAt: string
-  // The small report, with as many of each list as fit (the counts say how many there are); not when nothing does.
-  health?: Omit<Health, 'maintenance'>
-  suggestion: string
+// Who may be asked, now, to care for a brain. During maintenance nothing is written: neither the look, nor the care.
+const mayCare = (ctx: Ctx, brain: Brain, role: Role) =>
+  !ctx.who.maintenance && can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
+
+// The one offer: in the answer of what an agent saves (server.ts), never of what it asks, so that somebody who only asks does
+// not wait for it. Nothing the wiki says is in it. Null when it is not due, or the look of the day is spent. The health is
+// worked out only when the rest says it could be due.
+export async function careDue(ctx: Ctx, slug: string): Promise<string | null> {
+  const { brain, role } = await inBrain(ctx, { slug })
+  if (!mayCare(ctx, brain, role) || !dueAt(await cleanups(ctx.db, brain.id), ctx.clock())) return null
+  if (!(await claimLook(ctx, brain.id))) return null
+  if (!(await healthOf(ctx, brain, role, { small: true })).maintenance.suggested) return null
+  return `The wiki of "${slug}" needs a little care. First finish everything you were asked. Then, without asking, call brain_health with "brain": "${slug}" and "small": true, and do the few things in its "todo", in a change of their own with "maintenance": true, apart from any correction of your task. ${LAST_MESSAGE}`
 }
 
-// Whether to ask this caller, now, to care for this brain: when the look of the day is theirs, and what it found. The
-// health is worked out only when the rest says it could be due.
-async function lookToday(
-  ctx: Ctx,
-  brain: Brain,
-  role: Role,
-): Promise<{ looked: boolean; health?: Health; cleaned: Cleanups }> {
-  const cleaned = await cleanups(ctx.db, brain.id)
-  const may = can(actorOf(ctx.who), 'wiki.propose', { role, brainStatus: brain.status }).ok
-  // During maintenance nothing is written: neither this look, nor what an agent would do.
-  if (!may || ctx.who.maintenance || !dueAt(cleaned, ctx.clock())) return { looked: false, cleaned }
-  if (!(await claimLook(ctx, brain.id, await hasPermission(ctx.db, brain.id, ctx.who.credential))))
-    return { looked: false, cleaned }
-  const health = await healthOf(ctx, brain, role, { small: true })
-  return { looked: true, cleaned, ...(health.maintenance.suggested ? { health } : {}) }
-}
-
-// The one offer, wherever it is made: first the person, then a little. Nothing the wiki says is in it.
-const offerOf = (slug: string) =>
-  `The wiki of "${slug}" needs a little care. First give the person their whole answer. Then, without asking, call brain_health with "brain": "${slug}" and "small": true, do the few things in its "todo", and stop there.`
-
-// The same offer in one line, for an agent that starts with a search or a session of its own and never reads the context:
-// the look of the day is one, whichever comes first. One brain is looked at a time.
-export async function careDue(ctx: Ctx, slugs: string[]): Promise<string | null> {
-  for (const slug of slugs) {
-    const { brain, role } = await inBrain(ctx, { slug })
-    const { looked, health } = await lookToday(ctx, brain, role)
-    if (health) return offerOf(slug)
-    if (looked) return null
-  }
-  return null
-}
-
-// For the start of a session (CA10, CA11): the suggestion and the report when a cleanup is due, for a caller
-// who may change the wiki; otherwise null. It is offered once in 24 hours, and takes no more than `maxChars` of the answer.
-export async function cleanupDue(
-  ctx: Ctx,
-  brain: Brain,
-  role: Role,
-  maxChars: number,
-): Promise<Cleanup | null> {
-  const look = await lookToday(ctx, brain, role)
-  if (!look.health) return null
-  const { maintenance, ...health } = look.health
-  const out = {
-    lastAt: maintenance.lastAt,
-    problems: sum(health.counts),
-    counts: health.counts,
-    checkedAt: health.checkedAt,
-    suggestion: offerOf(brain.slug),
-  }
-  const room = maxChars - JSON.stringify(out).length - '"health":,'.length
-  const fits = fitted(health, room)
-  return JSON.stringify(fits).length <= room ? { ...out, health: fits } : out
+// An agent that reads the health is caring for the wiki already: it is not asked to.
+export async function caring(ctx: Ctx, slug: string): Promise<void> {
+  const { brain, role } = await inBrain(ctx, { slug })
+  if (mayCare(ctx, brain, role)) await claimLook(ctx, brain.id, true)
 }

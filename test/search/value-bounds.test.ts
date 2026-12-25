@@ -43,11 +43,6 @@ describe('the order by value, case by case', { skip: skipPg, timeout: 600_000 },
   const brain = async (slug: string) => {
     await w.call(ada.key, 'POST', '/v1/brains', { slug, purpose: 'V.' })
     await w.call(ada.key, 'POST', `/v1/brains/${slug}/sessions`, { purpose: 'x' })
-    // A cleanup of the wiki, offered to the first who reads, would take a part of the answer.
-    await w.db.query(
-      'INSERT INTO wiki_cleanup (brain_id, checked_at) SELECT id, $1 FROM brains WHERE slug = $2',
-      [w.now, slug],
-    )
   }
   const entries = (slug: string, rows: Row[]) =>
     w.db.query(

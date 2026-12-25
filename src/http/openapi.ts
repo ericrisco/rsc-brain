@@ -2711,25 +2711,11 @@ const HAND: Record<string, Op> = {
         ),
         max: n('The size it was built for.'),
         taskCut: b('The task was longer than what is used of it.'),
-        cleanup: obj(
-          {
-            lastAt: nul(s('The last cleanup approved or written.', { format: 'date-time' })),
-            problems: n('How many problems it brings: three at most, all safe to fix.'),
-            counts: {
-              type: 'object',
-              description:
-                'How many of those of each kind: orphans, broken, conflicts, stale, unavailableSources, long, similarTitles.',
-            },
-            checkedAt: s('When the health was looked at: for brain_health_done.', { format: 'date-time' }),
-            health: {
-              type: 'object',
-              description:
-                'The small health report (small=1), with as many of each list as fit in a quarter of "max"; absent when none of it does.',
-            },
-            suggestion: s('What to do, in words.'),
-          },
-          ['health'],
-        ),
+        cleanup: {
+          type: 'object',
+          description:
+            'Kept for API v1; not sent since v0.20: a cleanup is suggested to an agent when it saves, in "care" of its MCP answer.',
+        },
       },
       ['taskCut', 'cleanup'],
     ),

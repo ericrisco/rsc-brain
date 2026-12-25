@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import type { Params } from '../../src/db/db.ts'
 import { MAX_REPLY_CHARS } from '../../src/http/bounds.ts'
+import { careSaving } from '../helpers/care.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -107,26 +108,31 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
     }
   })
 
-  it('and the overview and the start of a session, which look at it too', async (t) => {
+  it('and the overview, the start of a session and the save that offers the care', async (t) => {
     for (const p of ['/v1/brains/laws/overview', '/v1/brains/laws/context']) {
-      // Offered to every one of them: the look is what takes time.
-      const r = await timed(p, () =>
-        w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL'),
-      )
+      const r = await timed(p)
       t.diagnostic(`${p}: ${Math.round(r.ms)} ms`)
       assert.ok(r.ms < 2 * LIMIT_MS, `${p}: ${r.ms} ms`)
-      if (p.endsWith('/context')) assert.ok(r.body.cleanup)
     }
+    const unspent = () => w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL')
+    const saving = async (offered: boolean) => {
+      let best = Number.POSITIVE_INFINITY
+      for (let i = 0; i < 3; i += 1) {
+        await unspent()
+        const from = performance.now()
+        assert.equal(Boolean(await careSaving(w, key, 'laws')), offered)
+        best = Math.min(best, performance.now() - from)
+      }
+      t.diagnostic(`a save, ${offered ? 'with' : 'without'} the offer: ${Math.round(best)} ms`)
+      assert.ok(best < 2 * LIMIT_MS, `${best} ms`)
+    }
+    await saving(true)
     // An agent left it all for a person: the same is looked for again, and only something new is asked about.
     const { checkedAt } = (await w.call(key, 'GET', `${path}?limit=1`)).body
     const done = await w.call(key, 'POST', `${path}/done`, { note: 'Laws.', checkedAt })
     assert.ok((done.body.left as number) > 3000, done.text)
-    const r = await timed('/v1/brains/laws/context', () =>
-      w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL'),
-    )
-    t.diagnostic(`context, all of it left: ${Math.round(r.ms)} ms`)
-    assert.equal(r.body.cleanup, undefined)
-    // And looked for once a day: the rest of the sessions do not pay for it (R8).
+    await saving(false)
+    // And looked for once a day: the rest of the saves do not pay for it (R8), nor does the start of a session, ever.
     // Counted, not timed: what the health asks the database, by the pages it sets aside.
     const { query } = w.db
     let looks = 0
@@ -135,15 +141,14 @@ describe('the health of a very large wiki (C5)', { skip: skipPg }, () => {
       return query(sql, params)
     }) as typeof query
     try {
-      const next = await w.call(key, 'GET', '/v1/brains/laws/context')
-      assert.equal(next.body.cleanup, undefined)
-      assert.equal(looks, 0)
-      await w.db.query('UPDATE wiki_cleanup SET checked_at = NULL, checked_plain_at = NULL')
+      await careSaving(w, key, 'laws')
+      await unspent()
       await w.call(key, 'GET', '/v1/brains/laws/context')
+      assert.equal(looks, 0)
+      await careSaving(w, key, 'laws')
       assert.ok(looks > 0, 'the count sees them')
     } finally {
       w.db.query = query
     }
-    assert.ok(r.ms < 2 * LIMIT_MS, `${r.ms} ms`)
   })
 })

@@ -8,7 +8,7 @@ import { AppError, invalid } from '../core/errors.ts'
 import { VERSION } from '../core/version.ts'
 import type { Ctx } from '../domain/context.ts'
 import { installation } from '../domain/installation.ts'
-import { careDue } from '../domain/wiki/health.ts'
+import { careDue, caring } from '../domain/wiki/health.ts'
 import { CUT_HOW, head, MAX_REPLY_CHARS, shortLinks, shortTitles } from '../http/bounds.ts'
 import { isWrite, underMaintenance } from '../http/maintenance.ts'
 import { match, type PublicReq, type Reply, type Route } from '../http/router.ts'
@@ -432,7 +432,7 @@ async function callTool(
       viaMcp: true,
     })
     const body = reply.body as Json
-    const care = CARE.has(tool.name) ? await careOf({ db: r.db, who, clock: r.clock }, args, body) : null
+    const care = await careOf({ db: r.db, who, clock: r.clock }, tool.name, args, body)
     return toolResult(care ? { care, ...body } : body, idChars)
   } catch (err) {
     if (err instanceof AppError) {
@@ -445,15 +445,33 @@ async function callTool(
   }
 }
 
-// Where an agent starts that did not call mem_context: the care of the wiki is offered there too, in a line (health.ts).
-const CARE = new Set(['mem_search', 'mem_session_start'])
-// Of the brains the answer is about: the one of the session, those of what was found, or those it looked in.
-async function careOf(ctx: Ctx, args: Json, body: Json): Promise<string | null> {
-  const found = ((body.items as { brain?: string }[] | undefined) ?? []).flatMap((x) => x.brain ?? [])
-  const asked = (args.brains as string[] | undefined) ?? (typeof args.brain === 'string' ? [args.brain] : [])
-  const slugs = [...new Set([...found, ...asked])]
+// The care of the wiki is offered in what an agent saves, in a line (health.ts): who only asks is not made to wait for it. An
+// agent that reads the health, or says something of it, cares for it already.
+const SAVES = new Set([
+  'mem_save',
+  'mem_update',
+  'mem_session_summary',
+  'mem_session_end',
+  'brain_propose',
+  'brain_write',
+])
+const CARES = new Set(['brain_health', 'brain_health_ok', 'brain_health_done'])
+// A change that is itself the care offers none, nor one that waits whole.
+const saved = (args: Json, body: Json) =>
+  args.maintenance !== true &&
+  body.applied !== false &&
+  ['applied', undefined].includes(body.status as string)
+async function careOf(ctx: Ctx, name: string, args: Json, body: Json): Promise<string | null> {
+  const offers = SAVES.has(name) && saved(args, body)
+  if (!offers && !CARES.has(name)) return null
   try {
-    return await careDue(ctx, slugs.length ? slugs : [await defaultBrain(ctx.db, ctx.who, args)])
+    // An entry corrected by its id is of its brain, whatever others the key has.
+    const id = (body.entry as { brainId?: string } | undefined)?.brainId
+    const of = id && (await ctx.db.one<{ slug: string }>('SELECT slug FROM brains WHERE id = $1', [id]))
+    const slug = of ? of.slug : await defaultBrain(ctx.db, ctx.who, args)
+    if (offers) return await careDue(ctx, slug)
+    await caring(ctx, slug)
+    return null
   } catch (err) {
     // What was asked for is done: no brain to speak of is no reason to say it failed.
     if (err instanceof AppError) return null

@@ -5,14 +5,14 @@ import { AGENT_ENTRY_TYPES } from './tools.ts'
 export const INSTRUCTIONS = `rsc-brain is a shared memory for you and the people you work with:
 
 1. Start every session with mem_context, even for one question or with no repository, and read it before you plan. In a repository, brain_resolve first, with its remote (git remote get-url origin); with none, its .rsc-brain file names the brain.
-2. Search before you decide: mem_search (decisions, failures, preferences). To count or list pages: brain_pages.
+2. Search before you decide: mem_search (decisions, failures). To count or list pages: brain_pages.
 3. Save as you work: mem_save each decision with its why, each learning, each failed attempt, and anything the person corrects (as a "learning"; "correction" is only for people). Types: ${AGENT_ENTRY_TYPES.join(', ')}. Use a topic for what evolves, so it is revised, not duplicated. Start with mem_session_start and pass its session to every later call, reads too.
 4. Never save keys, passwords or tokens. Wrap what is private in <private>...</private>.
 5. Close: mem_session_summary with goal, done, discovered, decided, pending, the lessons you take, what you used, what misled you; empty lists are fine. Rate with mem_rate.
-6. If asked to compile, use brain_compile_pack, then brain_propose: it applies at once, with undo; parts on protected pages or against a correction wait, parts on an old revision come back to redo. If a curator let your key write to the wiki, brain_write writes directly, brain_review then brain_decide decide what waits, and brain_changes and brain_undo take back a change. Do not invent: cite the entries you use. Read the warnings and linked pages of each answer (brain_check asks first).
-7. If an answer says the wiki needs care, answer the person first; then, without asking, brain_health with "small": true and one change with "maintenance": true. Asked for it: without "small", until "todo" is empty. Left to a person: brain_health_done. A page that a newer decision contradicts: correct it and say so, do not ask.
+6. If asked to compile, brain_compile_pack, then brain_propose: it applies at once, with undo; parts on protected pages or against a correction wait, parts on an old revision come back to redo. If a curator let your key write to the wiki, brain_write writes directly, brain_review then brain_decide decide what waits, and brain_changes and brain_undo take back a change. Do not invent: cite the entries you use. Read the warnings and linked pages of each answer (brain_check asks first).
+7. If an answer says the wiki needs care, finish what you were asked; then, without asking, brain_health with "small": true and its own change with "maintenance": true. Asked for it: without "small", until "todo" is empty. A page a newer decision contradicts: correct it, do not ask. After either, end with ONE message: the whole answer again, and it in a line.
 
-Every error says how to proceed. A brain you cannot use answers as if it did not exist.`
+Every error says how to proceed. A brain you cannot use seems absent.`
 
 export type PromptDef = {
   name: string

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { lastWrite } from '../../src/ops/backup/backup.ts'
+import { careSaving } from '../helpers/care.ts'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
@@ -80,7 +81,7 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
     assert.equal(await told(), false)
     await debate(ericWeb, false)
     assert.equal(await told(), true)
-    // It is for whoever asks for the cleaning: no start of a session offers it.
+    // It is for whoever asks for the cleaning: nothing an agent saves offers it.
     assert.equal((await health()).maintenance.suggested, false)
     assert.equal('cleanup' in ((await w.call(ana.key, 'GET', '/v1/brains/yt/context')).body as object), false)
   })
@@ -335,7 +336,7 @@ describe('known debates and the import baseline', { skip: skipPg }, () => {
     w.advance(25 * 3_600_000)
     assert.equal((await health()).maintenance.suggested, true)
     w.advance(25 * 3_600_000)
-    assert.ok(((await w.call(ana.key, 'GET', '/v1/brains/yt/context')).body as { cleanup?: object }).cleanup)
+    assert.ok(await careSaving(w, ana.key, 'yt'))
   })
 
   it('restore impact records both debate changes and ignores repeated requests', async () => {
