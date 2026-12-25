@@ -1287,7 +1287,7 @@ const HAND: Record<string, Op> = {
         count: n('With "all": how many there were when you looked.'),
         reason: s(`Why they are fine, in up to ${OK_REASON_MAX} characters. Needed to mark.`),
         checkedAt: s(
-          'The "checkedAt" of the health you looked at: the mark covers what it showed. If something the mark is about changed since (how long the page is, one of two titles, what a contradiction says, the link or the source, or what the journal says of a stale page), nothing is marked (409 health_changed, with what there is now in "current"). Needed to mark "stale"; without it, for the rest, what counts is what there is when it is marked.',
+          'The "checkedAt" of the health you looked at: the mark covers what it showed. If something the mark is about changed since (how long the page is, one of two titles, what a contradiction says, the link or the source, or what the journal says of a stale page), nothing is marked (409 health_changed, with what there is now in "current"); nor what a report given to a key did not have. Needed to mark "stale"; without it, for the rest, what counts is what there is when it is marked.',
           { format: 'date-time' },
         ),
       },

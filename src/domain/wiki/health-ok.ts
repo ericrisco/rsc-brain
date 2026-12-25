@@ -10,7 +10,7 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
 import { purgedMeanwhile } from '../evidence.ts'
-import { type Case, casesOf, lookedAtOf, type Moved, movedSince, PAIRED } from './health.ts'
+import { type Case, casesOf, lookedAtOf, type Moved, movedSince, notShown, PAIRED } from './health.ts'
 import { HEALTH_KINDS, type HealthKind, ITEMS } from './health-todo.ts'
 import { factsOf } from './proposals.ts'
 import { inTurn } from './turn.ts'
@@ -115,6 +115,9 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
     const key = inWeb ? null : await keyName(db, c)
     if (key !== null)
       await (input.ok ? forAnAgent(c, brain.id, cases) : notAPersons(c, brain.id, kind, cases))
+    // Nor did an agent read what the report it names did not have.
+    if (key !== null && input.ok && input.checkedAt !== undefined)
+      nothingSince(kind, await notShown(db, brain.id, kind, cases, seenAt))
     const pages = cases.map((x) => x.id)
     const others = cases.map((x) => x.other)
     const changed = input.ok

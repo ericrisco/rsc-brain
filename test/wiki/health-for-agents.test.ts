@@ -2254,6 +2254,31 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       assert.equal(await known(), false)
     })
 
+    it('a key does not mark with a report what that report did not have', async () => {
+      const slug = 'unread'
+      await brain(slug)
+      await make(slug, 'was', 'Was')
+      w.advance(1000)
+      await make(slug, 'names', 'Names', hung({ body: 'See [[was]].' }))
+      w.advance(1000)
+      const { checkedAt } = await health(slug)
+      w.advance(1000)
+      // Nothing of the page changed: it lost what named it.
+      await change(slug, { op: 'edit', address: 'names', baseRevision: 1, body: 'See nothing.' })
+      const mark = (key: string | null, at: string) =>
+        ok(key, slug, { kind: 'orphans', items: [{ address: 'was' }], ok: true, reason: 'x', checkedAt: at })
+      const no = await mark(writer, checkedAt)
+      assert.deepEqual([no.status, no.body.error?.code], [409, 'health_changed'], no.text)
+      assert.deepEqual((no.body.error as unknown as { current: Json }).current, {
+        items: [{ address: 'was', title: 'Was', chars: 10 }],
+      })
+      const now = await health(slug)
+      assert.equal((await mark(writer, now.checkedAt)).body.changed, 1)
+      // The same said twice is once, also with a report that had it no more.
+      w.advance(1000)
+      assert.equal((await mark(writer, (await health(slug)).checkedAt)).body.changed, 0)
+    })
+
     it('S4: a stale page left is new when the journal says more, and so is what a person protected and freed later', async () => {
       const slug = 'later'
       await brain(slug)

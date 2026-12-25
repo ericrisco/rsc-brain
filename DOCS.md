@@ -696,7 +696,8 @@ to a day late.
   in `held` was not done: it waits for a person in the proposal it names, still counts as a problem, and is no cleanup.
 - The report says when it was made, in `checkedAt`. It goes back with a mark and with `brain_health_done`: they cover what was
   there then. If what the mark is about changed since (how long the page is, a title, what a contradiction says, the link or
-  the source, or what the journal says), nothing is marked (`409 health_changed`, with what there is now).
+  the source, or what the journal says), or a key marks what its report did not have, nothing is marked (`409 health_changed`,
+  with what there is now).
 - `brain_health_ok` (`POST /v1/brains/:slug/wiki/health/ok`) marks what is fine as it is, with the reason, and
   `"ok": false` takes the mark off. It needs the permission to write to the wiki. A mark lapses by itself when a long
   or lone page grows a quarter more, or when one of two alike titles changes, and counts again if the page is back to what

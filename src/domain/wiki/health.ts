@@ -920,13 +920,35 @@ async function rememberShown(
 ): Promise<void> {
   await ctx.db.query(
     `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (brain_id, shown_at) DO UPDATE SET keys = excluded.keys, small = excluded.small`,
+     ON CONFLICT (brain_id, shown_at) DO UPDATE SET small = wiki_health_shown.small AND excluded.small,
+       keys = ARRAY(SELECT unnest(wiki_health_shown.keys) UNION SELECT unnest(excluded.keys))`,
     [brainId, shownAt, keys, small],
   )
   await ctx.db.query(
     `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND shown_at < (
        SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
     [brainId],
+  )
+}
+
+// Of these problems, those that the report made then did not have, as they are now; none when it is not one of the last.
+export async function notShown(
+  db: Db,
+  brainId: string,
+  kind: HealthKind,
+  cases: Case[],
+  seenAt: Date,
+): Promise<Moved[]> {
+  const report = await db.one<{ keys: string[] }>(
+    'SELECT keys FROM wiki_health_shown WHERE brain_id = $1 AND shown_at = $2',
+    [brainId, seenAt],
+  )
+  if (!report) return []
+  const shown = new Set(report.keys)
+  return asMoved(
+    db,
+    kind,
+    cases.filter((x) => !shown.has(keyOf(kind, x))),
   )
 }
 
@@ -1015,7 +1037,10 @@ export async function movedSince(
         )
     }
   }
-  const these = cases.filter(moved)
+  return asMoved(db, kind, cases.filter(moved))
+}
+
+async function asMoved(db: Db, kind: HealthKind, these: Case[]): Promise<Moved[]> {
   if (these.length === 0) return []
   const now = new Map(
     (
