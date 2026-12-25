@@ -262,9 +262,29 @@ test('«fine as it is»: with its reason it leaves the list; undone, it comes ba
   await expect(long.getByRole('listitem')).toHaveCount(10)
   // The keyboard goes on with the row that took its place.
   await expect(long.getByRole('listitem').first().getByRole('link')).toBeFocused()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo' }).press('Enter')
   await expect(page.getByText('439 things to look at')).toBeVisible()
   await expect(kind(page, 'Fine as they are')).toHaveCount(0)
+  // And with the row that came back.
+  await expect(long.getByRole('listitem').first().getByRole('link')).toBeFocused()
+  // The notice closed, it goes back to where it was.
+  await long.getByRole('listitem').nth(2).getByRole('link').focus()
+  await long
+    .getByRole('listitem')
+    .nth(2)
+    .getByRole('button', { name: /^Fine as it is/ })
+    .press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(long.getByRole('listitem').nth(2).getByRole('link')).toBeFocused()
+  // With the pointer the page does not move: the keyboard goes on from the name of the open kind.
+  await first.getByRole('link').focus()
+  await first.getByRole('button', { name: /^Fine as it is/ }).press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(long.getByRole('button', { name: 'Long pages', exact: true })).toBeFocused()
 })
 
 test('a whole kind at once, saying how many; folded apart, with who, when and why, and brought back', async ({
@@ -295,6 +315,9 @@ test('a whole kind at once, saying how many; folded apart, with who, when and wh
   await expect(page.getByText('218 things to look at')).toBeVisible()
   await fine.getByRole('button', { name: 'Titles almost the same: take the 221 marks off' }).click()
   await expect(page.getByText('439 things to look at')).toBeVisible()
+  // That list went: the keyboard goes on with the kind that is open.
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(page.locator('.hk.open').getByRole('listitem').first().getByRole('link')).toBeFocused()
 })
 
 test('the last marks that went, folded: who had said it was fine, why, and who took it off', async ({

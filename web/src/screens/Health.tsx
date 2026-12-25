@@ -800,7 +800,8 @@ function Summary({ slug, data, total, can }: { slug: string; data: Health; total
   )
 }
 
-type Notice = { text: string; undo?: () => Promise<void> }
+// `index`: where in its list the row was, for the keyboard once the notice goes.
+type Notice = { text: string; index: number; undo?: () => Promise<void> }
 
 export function HealthScreen({ slug }: { slug: string }) {
   const { brain, gate } = useBrain(slug)
@@ -833,6 +834,13 @@ export function HealthScreen({ slug }: { slug: string }) {
     arrived.current = true
     if (openOf(location.hash) === open) head.current?.scrollIntoView({ block: 'start' })
   }, [data])
+  // The button pressed goes with its notice. With no row to go on with, the keyboard goes on with the kind that is open.
+  const noticed = useRef(false)
+  useEffect(() => {
+    if (noticed.current && !notice && document.activeElement === document.body)
+      head.current?.querySelector('button')?.focus({ preventScroll: true })
+    noticed.current = notice !== null
+  }, [notice])
   if (!brain) return gate
   const h = T.health
   const active = brain.status !== 'archived'
@@ -876,6 +884,7 @@ export function HealthScreen({ slug }: { slug: string }) {
       next.current = a.index
       setNotice({
         text: h.marked(changed),
+        index: a.index,
         ...(a.one
           ? { undo: undoable(a.kind, a.one.item, null) }
           : before === 0
@@ -912,12 +921,12 @@ export function HealthScreen({ slug }: { slug: string }) {
     act(async () => {
       const item = { address: m.address, ...(m.other === null ? {} : { other: m.other }) }
       await send({ kind: m.kind, items: [item], ok: false })
-      return { text: h.unmarked, ...(m.reason ? { undo: undoable(m.kind, item, m.reason) } : {}) }
+      return { text: h.unmarked, index, ...(m.reason ? { undo: undoable(m.kind, item, m.reason) } : {}) }
     }, index)
   const unmarkAll = (kind: SectionId, count: number) =>
     act(async () => {
       const { changed } = await send({ kind, ok: false, all: true, count })
-      return { text: h.unmarkedAll(changed) }
+      return { text: h.unmarkedAll(changed), index: 0 }
     }, 0)
   const none = data ? HEALTH_SECTIONS.filter((id) => data.counts[id] === 0) : []
   const there = data ? HEALTH_SECTIONS.filter((id) => data.counts[id] > 0) : []
@@ -998,12 +1007,20 @@ export function HealthScreen({ slug }: { slug: string }) {
       <div class={`health-said${notice ? ' on' : ''}`}>
         <span role="status">{notice?.text}</span>
         {notice?.undo ? (
-          <button type="button" class="button quiet" onClick={() => void act(undo(notice))}>
+          <button type="button" class="button quiet" onClick={() => void act(undo(notice), notice.index)}>
             {h.undo}
           </button>
         ) : null}
         {notice ? (
-          <button type="button" class="button quiet" onClick={() => setNotice(null)}>
+          <button
+            type="button"
+            class="button quiet"
+            onClick={(e) => {
+              // With the pointer the page stays where it is.
+              if (e.detail === 0) next.current = notice.index
+              setNotice(null)
+            }}
+          >
             {T.help.close}
           </button>
         ) : null}
