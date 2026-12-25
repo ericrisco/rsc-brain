@@ -2332,6 +2332,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         ['citas', 'Ver [[citas|las citas]].'],
         ['turnos', 'Ver [los turnos](/b/words/pages/turnos).'],
         ['sala', 'Ver `sala`.'],
+        ['tutor', 'Ver [quien firma](./tutor.md).'],
         // With more than a word an address is no ordinary word: bare, it is enough.
         ['plan-caidas', 'Ver plan-caidas.'],
         ['infra/red', 'Ver infra/red.'],
@@ -2814,6 +2815,81 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     assert.deepEqual((await health(slug)).waiting, { broken: 1 })
   })
 
+  it('what a person undid, case by case: a page cut in part, twice the same, a source, one link of two, either page of a pair', async () => {
+    const slug = 'cases'
+    await brain(slug)
+    const write = async (ops: Json[]) => {
+      const r = await mcp(writer, 'brain_write', {
+        brain: slug,
+        title: 'Tidy',
+        ops: ops.map((o) => ({ reason: 'x', ...o })),
+      })
+      assert.equal(r.body.applied, true, r.text)
+      w.advance(1000)
+      return String(r.body.undo)
+    }
+    const undo = async (id: string, comment = 'No.') => {
+      const r = await w.callWeb(web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment })
+      assert.equal(r.status, 200, r.text)
+      w.advance(1000)
+    }
+    const waiting = async () => (await health(slug)).waiting
+    // Longer again, though it was too long all the time.
+    await make(slug, 'big', 'Big', hung({ body: WORDS.repeat(1000) }))
+    const cut = (baseRevision: number) =>
+      write([{ op: 'edit', address: 'big', baseRevision, body: WORDS.repeat(500) }])
+    await undo(await cut(1), 'y'.repeat(600))
+    assert.deepEqual(await waiting(), { long: 1 })
+    const [big] = (await health(slug)).long as unknown as { undone: { comment: string } }[]
+    assert.equal(big?.undone.comment, 'y'.repeat(500))
+    await undo(await cut(3))
+    const h = await health(slug)
+    assert.deepEqual([h.counts.long, h.long.length, h.waiting], [1, 1, { long: 1 }], 'twice is once')
+    // A source that is gone.
+    const [gone, other] = [await save(slug, 'One', 'It is so.'), await save(slug, 'Two', 'So it is.')]
+    await make(slug, 'cites', 'Cites', hung({ sources: [{ entryId: gone }] }))
+    assert.equal((await w.call(eric.key, 'POST', `/v1/entries/${gone}/forget`, { reason: 'x' })).status, 200)
+    await undo(
+      await write([{ op: 'edit', address: 'cites', baseRevision: 1, sources: [{ entryId: other }] }]),
+    )
+    assert.deepEqual(await waiting(), { long: 1, unavailableSources: 1 })
+    // One of the two links of a page: the other is an agent's.
+    await make(slug, 'links', 'Links', hung({ body: 'See [[here]] and [[there]].' }))
+    await undo(
+      await write([{ op: 'edit', address: 'links', baseRevision: 1, body: 'See here and [[there]].' }]),
+    )
+    assert.deepEqual(
+      (await health(slug)).broken.map((x) => [x.to, (x as Json).waits]),
+      [
+        ['there', undefined],
+        ['here', true],
+      ],
+    )
+    // Whichever of the two pages a person writes in, it is over.
+    await make(slug, 'way-a', 'How a patient leaves the clinic', hung())
+    await make(slug, 'way-b', 'How a patient leaves the clinic', hung())
+    for (const address of ['way-a', 'way-b']) {
+      await undo(await write([{ op: 'merge', address: 'way-a', from: 'way-b', body: 'Both.' }]))
+      assert.equal((await waiting())?.similarTitles, 1, address)
+      const p = (await mcp(writer, 'brain_page', { brain: slug, address })).body as {
+        page: { revision: number }
+      }
+      await change(slug, { op: 'edit', address, baseRevision: p.page.revision, summary: `As of ${address}.` })
+      w.advance(1000)
+      assert.equal((await waiting())?.similarTitles, undefined, address)
+    }
+    // And with a contradiction, when a person says it is a known debate, the way the web of before did.
+    await change(slug, { op: 'link', address: 'way-a', kind: 'contradicts', to: 'way-b' })
+    w.advance(1000)
+    await undo(await write([{ op: 'unlink', address: 'way-a', kind: 'contradicts', to: 'way-b' }]))
+    assert.equal((await waiting())?.conflicts, 1)
+    for (const known of [true, false]) {
+      const put = { a: 'way-a', b: 'way-b', known }
+      assert.equal((await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/debates`, put)).status, 200)
+    }
+    assert.deepEqual([(await health(slug)).counts.conflicts, (await waiting())?.conflicts], [1, undefined])
+  })
+
   it('a repair of a page behind the journal that a person undoes waits for a person too, until they do something with it', async () => {
     const slug = 'behind'
     await brain(slug)
@@ -3138,6 +3214,67 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
       w.advance(DAY + 1000)
       web = await w.web(eric.id)
       assert.equal((await search(writer)).care, undefined)
+    })
+  })
+
+  describe('the line, and the report a start brings, with several brains', () => {
+    const LINE = (slug: string) => new RegExp(`^The wiki of "${slug}" needs a little care`)
+    const search = async (q: string, more: Json = {}) => mcp(writer, 'mem_search', { q, ...more })
+    before(async () => {
+      writer = ana.key = await w.token(ana.id)
+      eric.key = await w.token(eric.id)
+      web = await w.web(eric.id)
+      // What the brains of before are due is not looked at here.
+      await w.db.query(
+        `INSERT INTO wiki_cleanup (brain_id, checked_at) SELECT id, $1 FROM brains
+           ON CONFLICT (brain_id) DO UPDATE SET checked_at = excluded.checked_at`,
+        [w.clock()],
+      )
+      for (const [slug, title] of [
+        ['east', 'Lanterns'],
+        ['west', 'Windmills'],
+      ] as const) {
+        await brain(slug)
+        await make(slug, 'lone', title)
+      }
+    })
+
+    it('the first looked at already leaves the turn to the second; and a search looks at one brain', async () => {
+      const both = { brains: ['east', 'west'] }
+      assert.match(String((await search('zzyzx', both)).body.care), LINE('east'))
+      assert.match(String((await search('zzyzx', both)).body.care), LINE('west'), 'it had not been spent')
+      assert.equal((await search('zzyzx', both)).body.care, undefined)
+      // One that is well takes the look of that search: the next one finds the other.
+      await brain('north')
+      w.advance(DAY + 1000)
+      const calm = { brains: ['north', 'west'] }
+      assert.equal((await search('zzyzx', calm)).body.care, undefined)
+      assert.match(String((await search('zzyzx', calm)).body.care), LINE('west'))
+    })
+
+    it('a search that names no brain is told of the one it finds something in; and one that finds nothing, of none', async () => {
+      w.advance(DAY + 1000)
+      const nothing = await search('zzyzx')
+      assert.ok(nothing.ok, nothing.text)
+      assert.deepEqual([nothing.body.items, 'care' in nothing.body], [[], false])
+      const one = await search('windmills')
+      assert.deepEqual(
+        (one.body.items as { brain: string }[]).map((x) => x.brain),
+        ['west'],
+      )
+      assert.match(String(one.body.care), LINE('west'))
+    })
+
+    it('the report a start brings can be left, however many times another brain is read meanwhile', async () => {
+      w.advance(DAY + 1000)
+      const c = (await mcp(writer, 'mem_context', { brain: 'east' })).body.cleanup as Json
+      assert.ok(c)
+      for (let i = 0; i < 21; i += 1) {
+        w.advance(10)
+        await health('west')
+      }
+      const r = await mcp(writer, 'brain_health_done', { brain: 'east', note: 'x', checkedAt: c.checkedAt })
+      assert.deepEqual([r.ok, r.body.left], [true, 1], r.text)
     })
   })
 
