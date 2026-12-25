@@ -792,6 +792,7 @@ const PAGE_CORRECTION = obj({
 const PAGE_READING = obj(
   {
     page: WIKI_PAGE,
+    url: s('Where people open it: a source for a page made out of this one.'),
     redirectedFrom: s('The old address asked for.'),
     notice: s('Why it should be read with care (retired, superseded).'),
     links: obj(
@@ -815,7 +816,7 @@ const PAGE_READING = obj(
     ),
     corrections: list(PAGE_CORRECTION),
   },
-  ['redirectedFrom', 'notice'],
+  ['url', 'redirectedFrom', 'notice'],
 )
 const REVISION_SUMMARY = {
   revision: n('Its number.'),
@@ -1364,6 +1365,7 @@ const HAND: Record<string, Op> = {
           },
           [
             'page',
+            'url',
             'redirectedFrom',
             'notice',
             'links',

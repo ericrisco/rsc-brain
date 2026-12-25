@@ -71,7 +71,7 @@ const LINES: Record<HealthKind, Line> = {
     safe: false,
     ops: ['edit', 'create'],
     what: 'The page is past the length limit of this brain ("chars").',
-    how: 'Read it. Only if it covers several subjects, split it: a page for each, with its sources and a "part-of" link to this one, which keeps the rest and mentions them, all in one change.',
+    how: 'Read it. Only if it covers several subjects, split it: a page for each, with a "part-of" link to this one, which keeps the rest and mentions them, all in one change. Each new page cites the sources this one has; if it has none, this page: "sources": [{"url": the "url" brain_page gives, "title": its title}]. Never save an entry just to cite it.',
     fine: 'If it is one thing that is long, such as a law or a contract',
   },
   similarTitles: {

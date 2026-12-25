@@ -52,6 +52,7 @@ type Health = {
   }
 }
 
+const none = Object.fromEntries(HEALTH_KINDS.map((k) => [k, 0])) as Counts
 const DAY = 86_400_000
 const WORDS = 'one two three four five six seven eight nine ten '
 
@@ -2038,6 +2039,36 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         ops: [{ op: 'edit', address: 'infra/net', baseRevision: 3, body: 'It is.', reason: 'x' }],
       })
       assert.deepEqual(codes(again), ['stale_page'], again.text)
+    })
+
+    it('a page made out of another that has no sources cites that page, by the address it is read with', async () => {
+      const slug = 'parts'
+      await brain(slug)
+      await make(slug, 'notes/start', 'Notes', hung({ body: 'Printing. Paying.' }))
+      const read = (await mcp(writer, 'brain_page', { brain: slug, address: 'notes/start' })).body
+      assert.match(String(read.url), /^https?:\/\/[^/]+\/b\/parts\/pages\/notes\/start$/)
+      const how = todoOf({ ...none, long: 1 }, true)[0]?.how ?? ''
+      assert.match(how, /"sources": \[\{"url"/)
+      const r = await mcp(writer, 'brain_propose', {
+        brain: slug,
+        title: 'Two pages',
+        ops: [
+          {
+            op: 'create',
+            address: 'notes/paying',
+            type: 'topic',
+            title: 'Paying',
+            body: 'Paying.',
+            sources: [{ url: read.url, title: 'Notes' }],
+            links: [{ kind: 'part-of', to: 'notes/start' }],
+            reason: 'x',
+          },
+          { op: 'edit', address: 'notes/start', baseRevision: 1, body: 'Printing. [[notes/paying]]', reason: 'x' },
+        ],
+      })
+      assert.equal(r.body.status, 'applied', r.text)
+      const made = (await mcp(writer, 'brain_page', { brain: slug, address: 'notes/paying' })).body
+      assert.deepEqual(made.sources, [{ url: read.url, title: 'Notes' }])
     })
 
     it('what to do says that an edit needs the revision read', () => {

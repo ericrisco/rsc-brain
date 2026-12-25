@@ -250,7 +250,7 @@ export async function problemsOf(
       claim(o.address, null)
       if (byAgent && o.sources.length === 0) {
         p(
-          `The new page "${o.address}" cites no sources. Cite the journal entries (or addresses) it comes from.`,
+          `The new page "${o.address}" cites no sources. Cite the journal entries (or addresses) it comes from; if it is made out of another page, the "url" of that page (brain_page).`,
         )
       }
       for (const l of o.links) {

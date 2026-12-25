@@ -4,6 +4,7 @@
 import { AppError, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, inBrain, personInWeb } from '../context.ts'
+import { installation } from '../installation.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
 import { mayWithChanges } from './changes.ts'
@@ -196,6 +197,8 @@ async function correctionsOf(ctx: Ctx, page: { id: string; brainId: string }): P
 
 export type PageReading = {
   page: WikiPage
+  // Where people open it: what a page made out of it cites. Absent before the installation has an address.
+  url?: string
   redirectedFrom?: string
   notice?: string
   // `inLeft`: how many links to it did not fit in the answer (http/bounds.ts).
@@ -234,6 +237,8 @@ export async function getPage(ctx: Ctx, slug: string, address: string): Promise<
     lastChange: await lastChangeOf(ctx.db, page.id, page.revision),
     corrections: await correctionsOf(ctx, page),
   }
+  const base = (await installation(ctx.db)).publicUrl
+  if (base) out.url = `${base}/b/${brain.slug}/pages/${page.address}`
   if (page.address !== address) out.redirectedFrom = address
   if (page.status === 'retired') out.notice = 'retired: this page is kept for its history only.'
   if (page.status === 'superseded' && page.supersededBy) {
