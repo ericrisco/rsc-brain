@@ -3,7 +3,7 @@
 // pages, looked at, and — for a proposal or a check — undone (a savepoint), so nothing of it stays. Warnings never
 // block: blocking stays with the checks of a proposal. With them come the pages linked to what the change touches,
 // for the agent to look for contradictions in meaning itself; the server judges no meaning (P2).
-import type { Db, Row } from '../../db/db.ts'
+import type { Db } from '../../db/db.ts'
 import type { Ctx } from '../context.ts'
 import { type ApplyMeta, applyOps } from './apply.ts'
 import { correctedPages } from './corrected.ts'
@@ -74,30 +74,19 @@ const orphansAmong = async (db: Db, ids: string[]): Promise<Set<string>> =>
         ).map((r) => r.id),
   )
 
-type Before = { known: string[]; around: string[]; orphans: Set<string>; stale: Row[] }
+type Before = { known: string[]; around: string[]; orphans: Set<string> }
 
-// What is so before the change: the pages it names, those linked to them, which of those are orphans already,
-// and which of the pages it changes are stale (marked so, or written about in the journal since they changed).
-async function before(db: Db, brainId: string, ops: Op[], staleDays: number, now: Date): Promise<Before> {
+// What is so before the change: the pages it names, those linked to them, and which of those are orphans already.
+async function before(db: Db, brainId: string, ops: Op[]): Promise<Before> {
   const named = await knownAddresses(db, brainId, ops)
   const known = [...new Set([...named.values()].map((k) => k.pageId))]
   const around = await linkedIds(db, known)
-  const changed = new Set(ops.map((o) => o.address))
-  const changedIds = [...named.entries()].filter(([a]) => changed.has(a)).map(([, k]) => k.pageId)
-  const cutoff = new Date(now.getTime() - staleDays * 86_400_000)
-  const stale = changedIds.length
-    ? await db.query(
-        `SELECT p.address FROM pages p WHERE p.id = ANY($1) AND ${LIVE}
-            AND (p.status = 'stale' OR (p.updated_at < $2 AND EXISTS (SELECT 1 FROM entries e WHERE ${WRITTEN_ABOUT_SINCE})))
-          ORDER BY p.address`,
-        [changedIds, cutoff],
-      )
-    : []
-  return { known, around, orphans: await orphansAmong(db, [...known, ...around]), stale }
+  return { known, around, orphans: await orphansAmong(db, [...known, ...around]) }
 }
 
 // What is so after it, for the pages it touched.
 async function after(db: Db, brainId: string, b: Before, touched: string[], at: Date): Promise<Checked> {
+  const cutoff = new Date(at.getTime() - (await settingsOf(db, brainId)).staleDays * 86_400_000)
   const out: Coherence[] = []
   const ids = [...new Set([...touched, ...b.known])]
   const pages = await db.query(
@@ -153,7 +142,14 @@ async function after(db: Db, brainId: string, b: Before, touched: string[], at: 
         addresses: [String(r.address)],
       })
   }
-  for (const r of b.stale)
+  // One brought up to date by the change is not stale any more: marked so, or written about since it changed.
+  const stale = await db.query(
+    `SELECT p.address FROM pages p WHERE p.id = ANY($1) AND ${LIVE}
+        AND (p.status = 'stale' OR (p.updated_at < $2 AND EXISTS (SELECT 1 FROM entries e WHERE ${WRITTEN_ABOUT_SINCE})))
+      ORDER BY p.address`,
+    [touched, cutoff],
+  )
+  for (const r of stale)
     out.push({
       code: 'stale_page',
       message: `"${r.address}" is stale: the journal says newer things about it, or a curator marked it. Check them before relying on it.`,
@@ -220,15 +216,7 @@ async function after(db: Db, brainId: string, b: Before, touched: string[], at: 
 // is known of before: a page with no links counts as an orphan the change left.
 export async function checksNow(db: Db, brainId: string, pageIds: string[], now: Date): Promise<Checked> {
   if (pageIds.length === 0) return NONE
-  const s = await settingsOf(db, brainId)
-  const cutoff = new Date(now.getTime() - s.staleDays * 86_400_000)
-  const stale = await db.query(
-    `SELECT p.address FROM pages p WHERE p.id = ANY($1) AND ${LIVE}
-        AND (p.status = 'stale' OR (p.updated_at < $2 AND EXISTS (SELECT 1 FROM entries e WHERE ${WRITTEN_ABOUT_SINCE})))
-      ORDER BY p.address`,
-    [pageIds, cutoff],
-  )
-  return after(db, brainId, { known: [], around: [], orphans: new Set(), stale }, pageIds, now)
+  return after(db, brainId, { known: [], around: [], orphans: new Set() }, pageIds, now)
 }
 
 // Applies `ops` inside the caller's transaction and returns the warnings of the result. `keep`: a direct write,
@@ -243,8 +231,7 @@ export async function checkChange(
   o: { keep: false } | { keep: true; meta: ApplyMeta; indices?: number[] },
 ): Promise<Checked & { applied?: Awaited<ReturnType<typeof applyOps>> }> {
   if (ops.length === 0 || addressesOf(ops).size === 0) return NONE
-  const s = await settingsOf(db, brainId)
-  const b = await before(db, brainId, ops, s.staleDays, ctx.clock())
+  const b = await before(db, brainId, ops)
   const items = ops.map((op, i) => ({ op, index: o.keep ? (o.indices?.[i] ?? i) : i, baseReviewed: !o.keep }))
   if (o.keep) {
     const applied = await applyOps(ctx, db, brainId, items, o.meta)
