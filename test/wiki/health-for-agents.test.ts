@@ -2,6 +2,7 @@
 // without asking (C1), a problem that is fine as it is can be marked and unmarked (C2, D2), and who may do it (C3).
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { hashSecret } from '../../src/auth/secrets.ts'
 import type { Db } from '../../src/db/db.ts'
 import { type Counts, HEALTH_KINDS, todoOf } from '../../src/domain/wiki/health-todo.ts'
 import { MODERN } from '../../src/mcp/server.ts'
@@ -45,7 +46,7 @@ type Health = {
   todo?: Todo[]
   todoNote?: string
   waiting?: Record<string, number>
-  marked?: { count: number; items: Mark[] }
+  marked?: { count: number; counts: Record<string, number>; items: Mark[] }
   maintenance: {
     suggested: boolean
     last: { by: string; keyName: string | null; summary: string; pages: string[]; at: string } | null
@@ -133,10 +134,9 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
     assert.equal((await w.call(eric.key, 'POST', '/v1/brains', { slug, purpose: 'x' })).status, 201)
     await w.member(slug, ana.id, 'contributor')
     await w.member(slug, rita.id, 'reader')
-    const id = (await w.db.one<{ id: string }>(
-      'SELECT id FROM credentials WHERE account_id = $1 AND kind = $2 ORDER BY created_at, id LIMIT 1',
-      [ana.id, 'token'],
-    )) as { id: string }
+    const id = (await w.db.one<{ id: string }>('SELECT id FROM credentials WHERE secret_hash = $1', [
+      hashSecret(writer),
+    ])) as { id: string }
     const r = await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/writers/${id.id}`)
     assert.equal(r.status, 200, r.text)
     // A hub every page may hang from.
@@ -1038,7 +1038,7 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
           assert.match(r.text, /"s-seen\\"/)
           // What there is now, to go on from.
           assert.deepEqual((r.body.error as unknown as { current: Json }).current, {
-            items: [{ address: a, newEntries: 2, lastEntryAt: at }],
+            items: [{ address: a, title: a, chars: 13, newEntries: 2, lastEntryAt: at }],
           })
           assert.equal(await says(x), null)
         }
@@ -1103,6 +1103,91 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         await topic('key', 'And I tidied it.')
         assert.equal(await says(x), null)
       })
+    })
+
+    it('A14: a mark of any kind covers what the report showed: what changed after it is said, and nothing is marked', async () => {
+      const slug = 'shown'
+      await brain(slug)
+      const source = await save(slug, 'Origin', 'An origin.')
+      const second = await save(slug, 'Second', 'Another.')
+      await make(slug, 'big', 'Big', hung({ body: LONG }))
+      await make(slug, 'lone', 'Lone')
+      await make(slug, 'typo', 'Typo', hung({ body: 'See [[nowhere]].' }))
+      await make(slug, 'cites', 'Cites', hung({ sources: [{ entryId: source }, { entryId: second }] }))
+      await make(slug, 'law-one', 'Law 8/2013 of the plains', hung())
+      await make(slug, 'law-two', 'Law 9/2013 of the plains', hung())
+      await make(slug, 'yes', 'It is ten', hung())
+      await make(slug, 'no', 'It is twelve', hung())
+      const forget = async (id: string) =>
+        assert.equal(
+          (await w.call(eric.key, 'POST', `/v1/entries/${id}/forget`, { reason: 'x' })).status,
+          200,
+        )
+      await forget(source)
+      await change(slug, { op: 'link', address: 'no', kind: 'contradicts', to: 'yes' })
+      const edit = async (address: string, x: Json) => {
+        const p = (await w.call(eric.key, 'GET', `/v1/brains/${slug}/pages/${address}`)).body.page as Json
+        await change(slug, { op: 'edit', address, baseRevision: p.revision, ...x })
+      }
+      const one = (address: string, other?: string) => [{ address, ...(other ? { other } : {}) }]
+      const said = (kind: string, items: Json[], checkedAt?: string) =>
+        ok(writer, slug, { kind, items, ok: true, reason: 'x', ...(checkedAt ? { checkedAt } : {}) })
+      const cases: [string, Json[], () => Promise<unknown>, Json][] = [
+        ['long', one('big'), () => edit('big', { body: LONG.repeat(3) }), { chars: LONG.length * 3 }],
+        ['orphans', one('lone'), () => edit('lone', { body: 'More than it was.' }), { chars: 17 }],
+        [
+          'similarTitles',
+          one('law-one', 'law-two'),
+          () => edit('law-two', { title: 'Law 7/2013 of the plains' }),
+          { otherTitle: 'Law 7/2013 of the plains' },
+        ],
+        [
+          'conflicts',
+          one('no', 'yes'),
+          () => edit('yes', { body: 'It is twelve too.' }),
+          { title: 'It is twelve' },
+        ],
+        // Linked as contradicting only after the report: nobody had seen that.
+        [
+          'conflicts',
+          one('big', 'law-one'),
+          () => change(slug, { op: 'link', address: 'law-one', kind: 'contradicts', to: 'big' }),
+          { other: 'law-one' },
+        ],
+        [
+          'broken',
+          one('typo', 'elsewhere'),
+          () => edit('typo', { body: 'See [[elsewhere]].' }),
+          { title: 'Typo' },
+        ],
+        ['unavailableSources', one('cites', second), () => forget(second), { title: 'Cites' }],
+      ]
+      for (const [kind, items, changes, now] of cases) {
+        const marked = (await health(slug)).marked?.counts[kind]
+        const { checkedAt } = await health(slug)
+        w.advance(1000)
+        await changes()
+        const r = await said(kind, items, checkedAt)
+        assert.deepEqual(
+          [r.status, (r.body.error as Json)?.code],
+          [409, 'health_changed'],
+          `${kind}: ${r.text}`,
+        )
+        const [item] = ((r.body.error as Json).current as { items: Json[] }).items
+        assert.equal(item?.address, (items[0] as Json).address, kind)
+        for (const [k, v] of Object.entries(now)) assert.equal(item?.[k], v, `${kind}: ${k}`)
+        assert.equal((await health(slug)).marked?.counts[kind], marked, kind)
+        // What the mark is not about may change: with the report of now, and a new summary after it, it is marked.
+        const again = (await health(slug)).checkedAt
+        w.advance(1000)
+        await edit(String((items[0] as Json).address), { summary: `Another ${kind}.` })
+        assert.equal((await said(kind, items, again)).body.changed, 1, kind)
+      }
+      // Without it, what counts is what there is when it is marked.
+      await ok(writer, slug, { kind: 'long', ok: false, items: one('big') })
+      assert.equal((await said('long', one('big'))).body.changed, 1)
+      const when = await said('long', one('big'), 'yesterday')
+      assert.equal(when.status, 400)
     })
 
     it('S2: no kind of problem of a page a person protected or corrected is marked by a key', async () => {
@@ -1943,6 +2028,43 @@ describe('the health of a wiki for agents', { skip: skipPg }, () => {
         w.advance(DAY + 1000)
         assert.equal(await offer(), false, `${kind}: left`)
       }
+    })
+
+    it('A14: what is a problem because time passed, or a setting changed, after the report is not left: it is new', async () => {
+      const slug = 'passing'
+      await brain(slug)
+      const settings = async (x: Json) =>
+        assert.equal((await w.callWeb(web, 'PUT', `/v1/brains/${slug}/wiki/settings`, x)).status, 200)
+      await settings({ staleDays: 10 })
+      await make(slug, 'old', 'Old', hung())
+      await make(slug, 'middling', 'Middling', hung({ body: 'x'.repeat(5000) }))
+      w.advance(1000)
+      await save(slug, 'News', 'More of [[old]].')
+      w.advance(9 * DAY)
+      web = await w.web(eric.id)
+      const leave = async (checkedAt: string) => {
+        const r = await mcp(writer, 'brain_health_done', { brain: slug, note: 'x', checkedAt })
+        return [r.body.left, r.body.newer]
+      }
+      let before_ = await health(slug)
+      assert.deepEqual([before_.counts.stale, before_.counts.long], [0, 0])
+      w.advance(DAY)
+      web = await w.web(eric.id)
+      assert.equal((await health(slug)).counts.stale, 1)
+      assert.deepEqual(await leave(before_.checkedAt), [0, 1], 'time passed')
+      before_ = await health(slug)
+      assert.deepEqual(await leave(before_.checkedAt), [1, 0])
+      w.advance(1000)
+      await settings({ longChars: 2000 })
+      assert.equal((await health(slug)).counts.long, 1)
+      // With other limits any of the two may be new: both are asked about once more.
+      assert.deepEqual(await leave(before_.checkedAt), [0, 2], 'the limit changed')
+      assert.deepEqual(await leave((await health(slug)).checkedAt), [2, 0])
+      // The same limit saved again, or another setting, changes nothing.
+      before_ = await health(slug)
+      w.advance(1000)
+      await settings({ longChars: 2000, usageNote: 'Hello.' })
+      assert.deepEqual(await leave(before_.checkedAt), [2, 0])
     })
 
     it('S4: a stale page left is new when the journal says more, and so is what a person protected and freed later', async () => {

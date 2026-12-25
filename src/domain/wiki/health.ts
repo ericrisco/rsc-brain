@@ -456,8 +456,9 @@ export type Case = {
   waits?: boolean
   n?: number
   person?: boolean
-  // When the journal last said something about it (a stale page).
+  // When the journal last said something about it, and when it last changed (a stale page).
   saidAt?: Date
+  updatedAt?: Date
 }
 export async function casesOf(
   ctx: Ctx,
@@ -488,10 +489,12 @@ export async function casesOf(
     waits: Boolean(r.waits),
     n: Number(r.n ?? 0),
     person: o.marked && r.key_name == null,
-    ...(r.said_at == null ? {} : { saidAt: r.said_at as Date }),
+    ...(r.said_at == null ? {} : { saidAt: r.said_at as Date, updatedAt: r.updated_at as Date }),
     other: r.other_id != null ? String(r.other_id) : r.other == null ? null : String(r.other),
   }))
 }
+
+export const PAIRED = new Set<HealthKind>(['conflicts', 'similarTitles'])
 
 type Slice = { rows: Row[]; count: number; waiting: number }
 type Want = { limit: number; offset: number }
@@ -849,8 +852,8 @@ async function canActOn(
   return { keys, safe, newer }
 }
 
-// Whether a problem may have come after a moment. In doubt it did, and it is only asked about once more: a page of it
-// changed since; the page that linked to a lone one did, or the address a link leads to stopped being a page's; the source
+// Whether a problem may have come after a moment. In doubt it did, and it is only asked about once more: the page was not
+// old enough then, or the limits of the brain changed since (days, characters); a page of it changed since; the page that linked to a lone one did, or the address a link leads to stopped being a page's; the source
 // went since; or the journal said more.
 async function cameSince(
   db: Db,
@@ -895,6 +898,11 @@ async function cameSince(
       )
     ).map((r) => String(r.id)),
   )
+  const limited = await db.one('SELECT 1 FROM wiki_settings WHERE brain_id = $1 AND limits_at > $2', [
+    brainId,
+    seenAt,
+  ])
+  const oldThen = seenAt.getTime() - (await settingsOf(db, brainId)).staleDays * 86_400_000
   // A mark taken off brings its problem back.
   const unmarked = new Set(
     (
@@ -905,13 +913,126 @@ async function cameSince(
     ).map((r) => String(r.id)),
   )
   return (kind, x) =>
+    (limited !== undefined && (kind === 'stale' || kind === 'long')) ||
     unmarked.has(x.id) ||
     addresses.has(x.address) ||
     (kind === 'stale'
-      ? x.saidAt !== undefined && x.saidAt > seenAt
+      ? (x.saidAt !== undefined && x.saidAt > seenAt) ||
+        (x.updatedAt !== undefined && x.updatedAt.getTime() >= oldThen)
       : pages.has(x.id) ||
         (x.other !== null && (pages.has(x.other) || gone.has(x.other) || addresses.has(x.other))) ||
         (kind === 'orphans' && lost.has(x.id)))
+}
+
+// Of these problems, those that changed after a moment in what a mark of them is about: how long the page is; one of the two
+// titles; what one of two pages that contradict each other says; that the link, or the source, is there. Each with what
+// there is now. Only pages changed since are looked at, and the rest of what may change in one is no matter.
+export type Moved = {
+  address: string
+  title: string
+  chars: number
+  other?: string
+  otherTitle?: string
+  newEntries?: number
+  lastEntryAt?: string | undefined
+}
+export async function movedSince(
+  db: Db,
+  brainId: string,
+  kind: HealthKind,
+  cases: Case[],
+  seenAt: Date,
+): Promise<Moved[]> {
+  const ids = [...new Set(cases.flatMap((x) => (PAIRED.has(kind) ? [x.id, x.other as string] : [x.id])))]
+  const changed = new Map(
+    (
+      await db.query(
+        `SELECT p.id, r.page_id IS NULL AS new, r.title IS DISTINCT FROM p.title AS title, r.body IS DISTINCT FROM p.body AS body,
+                length(r.body) IS DISTINCT FROM length(p.body) AS length, r.links, r.sources,
+                CASE WHEN $4 = 'broken' THEN r.body END AS was
+           FROM pages p LEFT JOIN LATERAL (
+                SELECT * FROM page_revisions r WHERE r.page_id = p.id AND r.created_at <= $3 ORDER BY revision DESC LIMIT 1) r ON true
+          WHERE p.brain_id = $1 AND p.id = ANY($2) AND p.updated_at > $3`,
+        [brainId, ids, seenAt, kind],
+      )
+    ).map((r) => [String(r.id), r]),
+  )
+  const gone = new Set(
+    kind === 'unavailableSources'
+      ? (
+          await db.query(
+            'SELECT id FROM entries WHERE brain_id = $1 AND id = ANY($2) AND greatest(forgotten_at, purged_at) > $3',
+            [brainId, cases.map((x) => x.other), seenAt],
+          )
+        ).map((r) => String(r.id))
+      : [],
+  )
+  // The links that say that they contradict each other, and every address the page each leads to has had.
+  const clashes =
+    kind === 'conflicts'
+      ? await db.query<{ from: string; to: string; addresses: string[] }>(
+          `SELECT l.from_page AS "from", l.to_page AS "to",
+                  ARRAY(SELECT a.address FROM page_addresses a WHERE a.page_id = l.to_page) AS addresses
+             FROM page_links l WHERE l.brain_id = $1 AND l.kind = 'contradicts' AND l.from_page = ANY($2)`,
+          [brainId, ids],
+        )
+      : []
+  const clashedThen = (x: Case) =>
+    clashes.some((l) => {
+      if (!(l.from === x.id && l.to === x.other) && !(l.from === x.other && l.to === x.id)) return false
+      const from = changed.get(l.from)
+      const links = (from?.links as { kind: string; to: string }[] | null | undefined) ?? []
+      return !from || links.some((k) => k.kind === 'contradicts' && l.addresses.includes(k.to))
+    })
+  const moved = (x: Case): boolean => {
+    const p = changed.get(x.id)
+    const q = PAIRED.has(kind) ? changed.get(String(x.other)) : undefined
+    if (p?.new || q?.new) return true
+    switch (kind) {
+      case 'stale':
+        return x.saidAt !== undefined && x.saidAt > seenAt
+      case 'long':
+        return Boolean(p?.length)
+      case 'orphans':
+        return Boolean(p?.length) || ((p?.links as unknown[] | null | undefined) ?? []).length > 0
+      case 'similarTitles':
+        return Boolean(p?.title || q?.title)
+      case 'conflicts':
+        return Boolean(p?.title || p?.body || q?.title || q?.body) || !clashedThen(x)
+      case 'broken':
+        return p !== undefined && !mentionsOf(String(p.was ?? '')).includes(String(x.other))
+      case 'unavailableSources':
+        return (
+          gone.has(String(x.other)) ||
+          (p !== undefined &&
+            !((p.sources as { entryId?: string }[] | null) ?? []).some((e) => e.entryId === x.other))
+        )
+    }
+  }
+  const these = cases.filter(moved)
+  if (these.length === 0) return []
+  const now = new Map(
+    (
+      await db.query('SELECT id, address, title, length(body) AS chars FROM pages WHERE id = ANY($1)', [
+        these.flatMap((x) => [x.id, x.other ?? '']),
+      ])
+    ).map((r) => [String(r.id), r]),
+  )
+  return these.map((x) => {
+    const p = now.get(x.id)
+    const q = PAIRED.has(kind) ? now.get(String(x.other)) : undefined
+    return {
+      address: x.address,
+      title: String(p?.title ?? ''),
+      chars: Number(p?.chars ?? 0),
+      ...(q
+        ? { other: String(q.address), otherTitle: String(q.title) }
+        : x.other === null
+          ? {}
+          : { other: x.other }),
+      ...(kind === 'stale' ? { newEntries: x.n ?? 0, lastEntryAt: x.saidAt?.toISOString() } : {}),
+    }
+  })
 }
 
 // What was left is not left for ever: a week when some of it was safe to fix, a month when it was all for a person.

@@ -179,7 +179,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-     write_mode entry_lifetimes`,
+     write_mode entry_lifetimes limits_at`,
     'brain_id',
   ),
   t(

@@ -187,6 +187,9 @@ ALTER TABLE proposal_ops DROP CONSTRAINT proposal_ops_hold_reason_check,
   ADD CONSTRAINT proposal_ops_hold_reason_check
     CHECK (hold_reason IN ('protected', 'correction', 'marked', 'ask_first', 'depends'));
 
+-- When the limits of the health (days, characters) were last changed: what is a problem since may be so because of that.
+ALTER TABLE wiki_settings ADD COLUMN limits_at timestamptz;
+
 -- The daily cleanup of a brain: when the start of a session last looked whether to offer it, once a day for the keys that
 -- may mark what is fine and once for the others (`_plain`), which never spend it for the first; and what an agent that
 -- went through it left for a person, as digests of the problems, so that only something new is asked about.

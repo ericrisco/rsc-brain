@@ -4,10 +4,9 @@
 // several, a link from another page), nothing is worked out from its operations. They wait for a person until one changes a
 // page of theirs or marks them (health.ts, UNDONE).
 import type { Ctx } from '../context.ts'
-import { type Case, casesOf } from './health.ts'
+import { type Case, casesOf, PAIRED } from './health.ts'
 import { HEALTH_KINDS, type HealthKind } from './health-todo.ts'
 
-const PAIRED = new Set<HealthKind>(['conflicts', 'similarTitles'])
 // A page just written is not behind the journal.
 const KINDS = HEALTH_KINDS.filter((k) => k !== 'stale')
 

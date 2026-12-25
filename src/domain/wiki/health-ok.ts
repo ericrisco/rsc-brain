@@ -10,7 +10,7 @@ import { redact } from '../../privacy/redact.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { emit } from '../events.ts'
 import { purgedMeanwhile } from '../evidence.ts'
-import { type Case, casesOf, lookedAtOf } from './health.ts'
+import { type Case, casesOf, lookedAtOf, type Moved, movedSince, PAIRED } from './health.ts'
 import { HEALTH_KINDS, type HealthKind, ITEMS } from './health-todo.ts'
 import { factsOf } from './proposals.ts'
 import { inTurn } from './turn.ts'
@@ -28,7 +28,8 @@ export type OkInput = {
   all?: boolean | undefined
   count?: number | undefined
   reason?: string | undefined
-  // The `checkedAt` of the report they looked at. Needed to mark a stale page: the mark covers what was written by then.
+  // The `checkedAt` of the report they looked at: the mark covers what it showed. Needed to mark a stale page; without it,
+  // for the rest, what counts is what there is when it is marked.
   checkedAt?: string | undefined
 }
 export type OkDone = { kind: HealthKind; ok: boolean; changed: number }
@@ -41,7 +42,7 @@ const OTHER: Partial<Record<HealthKind, 'page' | 'value'>> = {
   unavailableSources: 'value',
 }
 
-function read(input: OkInput, now: Date): { kind: HealthKind; reason: string; covers: Date } {
+function read(input: OkInput, now: Date): { kind: HealthKind; reason: string; seenAt: Date } {
   const kind = HEALTH_KINDS.find((k) => k === input.kind)
   if (!kind) throw invalid(`"kind" is one of: ${HEALTH_KINDS.join(', ')}.`, 'Fix "kind".')
   if (input.all ? input.items !== undefined || input.count === undefined : !input.items?.length)
@@ -67,11 +68,15 @@ function read(input: OkInput, now: Date): { kind: HealthKind; reason: string; co
       'Say up to when you read the journal: a mark of a stale page covers what was written by then.',
       'Add "checkedAt", as the report you read gives it.',
     )
-  return { kind, reason, covers: kind === 'stale' && input.ok ? lookedAtOf(input.checkedAt, now) : now }
+  return {
+    kind,
+    reason,
+    seenAt: input.ok && input.checkedAt !== undefined ? lookedAtOf(input.checkedAt, now) : now,
+  }
 }
 
 export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<OkDone> {
-  const { kind, reason, covers } = read(input, ctx.clock())
+  const { kind, reason, seenAt } = read(input, ctx.clock())
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const inWeb = ctx.who.credential.kind === 'web'
@@ -104,14 +109,14 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
           'Look at the list again, then do it with the number there is now.',
         )
     } else cases = await named(c, brain.id, kind, input)
-    if (input.ok) nothingSince(cases, covers)
+    if (input.ok) nothingSince(kind, await movedSince(db, brain.id, kind, cases, seenAt))
     const key = inWeb ? null : await keyName(db, c)
     if (key !== null)
       await (input.ok ? forAnAgent(c, brain.id, cases) : notAPersons(c, brain.id, kind, cases))
     const pages = cases.map((x) => x.id)
     const others = cases.map((x) => x.other)
     const changed = input.ok
-      ? await mark(c, brain.id, kind, pages, others, reason, key, covers)
+      ? await mark(c, brain.id, kind, pages, others, reason, key, seenAt)
       : await unmark(c, brain.id, kind, pages, others, 'unmarked', key)
     if (changed > 0) {
       const names = [...new Set(cases.map((x) => x.address))]
@@ -127,22 +132,17 @@ export async function setFine(ctx: Ctx, slug: string, input: OkInput): Promise<O
 }
 
 // What was written after they looked, they did not read.
-function nothingSince(cases: Case[], covers: Date): void {
-  const newer = cases.filter((x) => x.saidAt !== undefined && x.saidAt > covers)
-  if (newer.length === 0) return
+function nothingSince(kind: HealthKind, moved: Moved[]): void {
+  if (moved.length === 0) return
+  const names = moved.slice(0, 5).map((x) => `"${x.address}"`)
   const err = conflict(
     'health_changed',
-    `The journal has said more since you looked about ${newer
-      .slice(0, 5)
-      .map((x) => `"${x.address}"`)
-      .join(', ')}${newer.length > 5 ? ` and ${newer.length - 5} more` : ''}. Nothing was marked.`,
+    `${kind === 'stale' ? 'The journal has said more since you looked about' : 'What you looked at has changed since in'} ${names.join(', ')}${
+      moved.length > 5 ? ` and ${moved.length - 5} more` : ''
+    }. Nothing was marked.`,
     'Read what is new about each, look at the health again, and mark it with the "checkedAt" it gives.',
   )
-  err.current = {
-    items: newer
-      .slice(0, OK_ITEMS_MAX)
-      .map((x) => ({ address: x.address, newEntries: x.n ?? 0, lastEntryAt: x.saidAt?.toISOString() })),
-  }
+  err.current = { items: moved.slice(0, OK_ITEMS_MAX) }
   throw err
 }
 
@@ -213,8 +213,6 @@ async function forAnAgent(c: Ctx, brainId: string, cases: Case[]): Promise<void>
       'Leave it, and tell the person: a curator marks it in Health, in the web.',
     )
 }
-
-const PAIRED = new Set<HealthKind>(['conflicts', 'similarTitles'])
 
 // The marks of both tables, the same way: `p` the page, `o` the rest.
 const MARKS = {

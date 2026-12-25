@@ -594,7 +594,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_health_ok',
     title: 'Fine as it is',
     description:
-      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; send back "checkedAt" of the report (needed for "stale": what was written after it is not covered); "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
+      'Marks problems of brain_health that are none — a law that is long because it is long, two laws with almost the same title — so they are not listed again; send back "checkedAt" of the report: what changed after it is not covered (needed for "stale"); "ok": false takes the mark off. When a curator gave your key the permission to write to the wiki. Read the pages first and say why: people see your reason. A mark falls by itself when the page changes much. A page a person protected or corrected, and what a person marked, are a person\'s: refused (waits_for_person).',
     inputSchema: obj(
       {
         brain: BRAIN,
