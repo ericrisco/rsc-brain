@@ -871,7 +871,8 @@ of all of them that changed last. `areas=all` gives every area.
 
 `GET /v1/brains/:slug/wiki/pages` lists the pages by parts, each with its summary. With `words=1` every word of `q` is looked
 for, in any order, in the title, the address and the summary; `sort=best` puts the best match first; `facets=1` adds how many
-pages there are by area, type, status and tag.
+pages there are by area, type, status and tag. An area is a first part of the addresses with some page under it, whatever its
+status; the pages at the top with nothing under them are in none, and `loose=all` lists them.
 
 ## Connect your agent
 

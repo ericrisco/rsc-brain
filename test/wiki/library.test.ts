@@ -27,6 +27,7 @@ type Item = { address: string; title: string; summary: string; in: number; out: 
 type Facets = {
   areas: { area: string; title: string | null; count: number }[]
   areasLeft: number
+  loose: number
   types: Record<string, number>
   statuses: Record<string, number>
   tags: { tag: string; count: number }[]
@@ -212,8 +213,8 @@ describe('the library of a wiki', { skip: skipPg }, () => {
     assert.deepEqual(all.areas, [
       { area: 'taxes', title: 'Impuestos', count: 4 },
       { area: 'people', title: null, count: 2 },
-      { area: 'notes', title: 'Notas sueltas', count: 1 },
     ])
+    assert.equal(all.loose, 1, 'a page alone at the top is in no area')
     assert.deepEqual(all.statuses, { current: 3, superseded: 1 })
     assert.deepEqual(all.tags, [
       { tag: 'a', count: 2 },
@@ -256,6 +257,130 @@ describe('the library of a wiki', { skip: skipPg }, () => {
       }
     } finally {
       await w.db.query("DELETE FROM pages WHERE address LIKE 'rank/%'")
+    }
+  })
+
+  it('the best match first, with no words to match, is the order of always', async () => {
+    const plain = (await get<Listing>('pages?facets=1')).items.map((x) => x.address)
+    for (const q of ['', '&q=', '&q=%20%20', '&words=1&q=%20']) {
+      const r = await get<Listing>(`pages?sort=best&facets=1${q}`)
+      assert.deepEqual(
+        r.items.map((x) => x.address),
+        plain,
+        q,
+      )
+    }
+    const first = await get<Listing>('pages?sort=best&limit=3')
+    const next = await get<Listing>(`pages?sort=best&limit=200&cursor=${first.next}`)
+    assert.deepEqual(
+      [...first.items, ...next.items].map((x) => x.address),
+      plain,
+    )
+  })
+
+  // What the areas, the pages with none and how a list spreads say, against the lists each number leads to.
+  const agree = async (where: string) => {
+    const m = await get<Areas>('map?areas=all')
+    const f = (await get<Listing>('pages?facets=1&limit=1')).facets as Facets
+    const listed = async (q: string) => (await get<Listing>(`pages?limit=200${q}`)).total
+    for (const a of m.areas) assert.equal(await listed(`&prefix=${a.area}`), a.count, `${where}: ${a.area}`)
+    const alone = await get<Listing>('pages?limit=200&loose=all')
+    assert.equal(alone.total, m.loose.count, `${where}: the pages with no area`)
+    assert.equal(f.loose, m.loose.count, `${where}: the explorer's pages with no area`)
+    assert.deepEqual(
+      f.areas.map((a) => [a.area, a.title, a.count]),
+      m.areas.map((a) => [a.area, a.title, a.count]),
+      `${where}: the same areas in both`,
+    )
+    assert.equal(
+      m.areas.reduce((n, a) => n + a.count, 0) + m.loose.count,
+      m.count,
+      `${where}: each page in one place`,
+    )
+    // Narrowed, too: what the column says is what the list has.
+    for (const more of ['&status=current', '&status=retired', '&q=a&words=1', '&type=topic']) {
+      const n = (await get<Listing>(`pages?facets=1&limit=1${more}`)).facets as Facets
+      for (const a of n.areas)
+        assert.equal(await listed(`${more}&prefix=${a.area}`), a.count, `${where}: ${a.area}${more}`)
+      assert.equal(await listed(`${more}&loose=all`), n.loose, `${where}: with no area${more}`)
+    }
+  }
+
+  it('what an area is has one answer: the front page, the column of the list and the list each opens', async () => {
+    await agree('as it is')
+    await page('notas', { title: 'Notas' })
+    await page('notas/vieja', { status: 'retired' })
+    await page('suelta', { title: 'Suelta' })
+    try {
+      await agree('with a retired page under one')
+      const m = await get<Areas>('map?areas=all')
+      assert.equal(m.areas.find((a) => a.area === 'notas')?.count, 2)
+      assert.equal(m.loose.count, 2)
+      let seed = 11
+      const rnd = (n: number) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff
+        return (seed >> 8) % n
+      }
+      for (let i = 0; i < 60; i++) {
+        const top = `r${rnd(25)}`
+        const a = rnd(3) ? (rnd(4) ? `${top}/x${i}` : `${top}/y/z${i}`) : `s${i}`
+        await page(a, { status: rnd(3) ? 'current' : 'retired', type: rnd(2) ? 'topic' : 'guide' })
+        if (rnd(4) === 0) await page(`t${i}`, { status: rnd(2) ? 'current' : 'retired' })
+      }
+      await agree('with many lone and retired pages')
+    } finally {
+      await w.db.query("DELETE FROM pages WHERE address ~ '^(notas|suelta|[rst][0-9])'")
+    }
+  })
+
+  it('one person asking for many lists and maps at once leaves room for the others', async () => {
+    let most = 0
+    let running = 0
+    const db = w.db as unknown as { query: (...a: unknown[]) => Promise<unknown> }
+    const real = db.query
+    db.query = async function (this: unknown, ...a: unknown[]) {
+      const heavy = /FROM pages p WHERE|GROUP BY 1, 2 ORDER BY/.test(String(a[0]))
+      if (heavy) most = Math.max(most, ++running)
+      try {
+        return await real.apply(this, a)
+      } finally {
+        if (heavy) running -= 1
+      }
+    }
+    try {
+      const all = await Promise.all(
+        Array.from({ length: 30 }, (_, i) =>
+          w.call(
+            rita.key,
+            'GET',
+            i % 3
+              ? `/v1/brains/lib/wiki/pages?q=a+e+i&words=1&facets=1&sort=best&limit=${i + 1}`
+              : '/v1/brains/lib/wiki/map?areas=top',
+          ),
+        ),
+      )
+      assert.ok(all.every((r) => r.status === 200))
+      assert.ok(most > 1 && most <= 4, `${most} at once`)
+    } finally {
+      db.query = real
+    }
+  })
+
+  it('a place far down the most linked says there is nothing there, without counting every link', async () => {
+    const cursor = Buffer.from('#9999999').toString('base64url')
+    const asked: string[] = []
+    const db = w.db as unknown as { query: (...a: unknown[]) => Promise<unknown> }
+    const real = db.query
+    db.query = function (this: unknown, ...a: unknown[]) {
+      asked.push(String(a[0]))
+      return real.apply(this, a)
+    }
+    try {
+      const r = await get<Listing>(`pages?sort=-in&cursor=${cursor}`)
+      assert.deepEqual([r.items, r.total, r.next], [[], 7, null])
+      assert.ok(!asked.some((q) => /page_links/.test(q)), 'no link is read')
+    } finally {
+      db.query = real
     }
   })
 

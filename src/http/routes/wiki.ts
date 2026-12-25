@@ -84,6 +84,14 @@ function looseOf(v: string | null): true | undefined {
     throw invalid('"loose" is "1" or left out.', 'Send loose=1 to open the pages gathered at a level.')
   return true
 }
+// Of a list, also "loose=all": the pages that are in no area.
+const looseIn = (v: string | null): true | 'all' | undefined => {
+  if (v === null || v === '1' || v === 'all') return v === 'all' ? v : looseOf(v)
+  throw invalid(
+    '"loose" is "1", "all" or left out.',
+    'Send loose=1 for the pages gathered at a level, loose=all for those in no area.',
+  )
+}
 
 export const wikiRoutes: Route[] = [
   route('GET /v1/brains/:slug/wiki/map', async (r) => {
@@ -94,14 +102,16 @@ export const wikiRoutes: Route[] = [
     // comes, as always.
     const by = r.query.get('areas')
     if (by === '1' || by === 'top' || by === 'all') {
-      const areas = await wikiAreas(ctxOf(r), r.params.slug as string, {
-        ...(by === '1' ? {} : { show: by }),
-        tz: q(r.query.get('tz')),
-      })
+      const areas = await inTurn(r, () =>
+        wikiAreas(ctxOf(r), r.params.slug as string, {
+          ...(by === '1' ? {} : { show: by }),
+          tz: q(r.query.get('tz')),
+        }),
+      )
       // Thousands of areas do not fit in one answer either: they come in parts, as the whole map does.
       if (areas) return { body: chunkedReply('map', areas, r.query, r.viaMcp === true), compress: true }
     }
-    const map = await wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' })
+    const map = await inTurn(r, () => wikiMap(ctxOf(r), r.params.slug as string, { all: status === 'all' }))
     return { body: chunkedReply('map', map, r.query, r.viaMcp === true), compress: true }
   }),
   route('GET /v1/brains/:slug/wiki/decisions', async (r) => ({
@@ -126,41 +136,45 @@ export const wikiRoutes: Route[] = [
         '"unreviewed" is no longer a filter: what comes in with a valid key is accepted, and no page waits for a review.',
         'Leave "unreviewed" out. What waits for a person is in GET /v1/brains/{slug}/proposals.',
       )
-    const body = await listPages(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        q: q(r.query.get('q')),
-        words: r.query.get('words') === '1' || undefined,
-        facets: r.query.get('facets') === '1' || undefined,
-        prefix: q(r.query.get('prefix')),
-        loose: looseOf(r.query.get('loose')),
-        type: q(r.query.get('type')),
-        status: q(r.query.get('status')),
-        tag: q(r.query.get('tag')),
-        linkKind: q(r.query.get('linkKind')),
-        sort: q(r.query.get('sort')),
-        cursor: q(r.query.get('cursor')),
-        limit: limitOf(r.query.get('limit')),
-      }),
+    const body = await inTurn(r, () =>
+      listPages(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          q: q(r.query.get('q')),
+          words: r.query.get('words') === '1' || undefined,
+          facets: r.query.get('facets') === '1' || undefined,
+          prefix: q(r.query.get('prefix')),
+          loose: looseIn(r.query.get('loose')),
+          type: q(r.query.get('type')),
+          status: q(r.query.get('status')),
+          tag: q(r.query.get('tag')),
+          linkKind: q(r.query.get('linkKind')),
+          sort: q(r.query.get('sort')),
+          cursor: q(r.query.get('cursor')),
+          limit: limitOf(r.query.get('limit')),
+        }),
+      ),
     )
     return { body }
   }),
   // The same list for an agent that lists or counts (the MCP tool brain_pages): short rows.
   route('GET /v1/brains/:slug/wiki/list', async (r) => ({
-    body: await listShort(
-      ctxOf(r),
-      r.params.slug as string,
-      compact({
-        q: q(r.query.get('q')),
-        prefix: q(r.query.get('prefix')),
-        type: q(r.query.get('type')),
-        status: q(r.query.get('status')),
-        tag: q(r.query.get('tag')),
-        sort: q(r.query.get('sort')),
-        cursor: q(r.query.get('cursor')),
-        limit: limitOf(r.query.get('limit')),
-      }),
+    body: await inTurn(r, () =>
+      listShort(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({
+          q: q(r.query.get('q')),
+          prefix: q(r.query.get('prefix')),
+          type: q(r.query.get('type')),
+          status: q(r.query.get('status')),
+          tag: q(r.query.get('tag')),
+          sort: q(r.query.get('sort')),
+          cursor: q(r.query.get('cursor')),
+          limit: limitOf(r.query.get('limit')),
+        }),
+      ),
     ),
   })),
   // Keeping a copy up to date: what changed, in one short answer, and many pages at once.

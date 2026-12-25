@@ -940,7 +940,7 @@ const HAND: Record<string, Op> = {
       facets: '1: also how the pages that match spread by area, type, status and tag.',
       prefix: 'Only pages under this first part of the address.',
       loose:
-        '1: only the pages at the level of prefix (the top without one) with no deeper part, as the graph gathers them.',
+        '1: only the pages at the level of prefix (the top without one) with no deeper part, as the graph gathers them. all: only the pages in no area, the ones at the top with nothing under them, whatever its status.',
       type: 'Only this page type.',
       status:
         'Only these statuses: one or more of current, stale, superseded and retired, separated by commas.',
@@ -978,9 +978,10 @@ const HAND: Record<string, Op> = {
                 title: nul(s('The title of the page at that address, when there is one.')),
                 count: n('Its pages that match, whatever «prefix» says.'),
               }),
-              'The one with most first: 100, and the one of «prefix».',
+              'The one with most first: 100, and the one of «prefix». An area is a first part of the addresses with some page under it, whatever its status.',
             ),
             areasLeft: n('How many areas more have pages that match.'),
+            loose: n('Pages that match and are in no area: loose=all lists them.'),
             types: counts('Pages that match, whatever «type» says.'),
             statuses: counts('Pages that match, whatever «status» says.'),
             tags: list(
