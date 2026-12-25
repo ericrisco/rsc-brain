@@ -91,6 +91,16 @@ describe('E2: the types an agent may save', () => {
     assert.doesNotMatch(tool('mem_save').description, /discovery/)
   })
 
+  it('spec rsc-brain-health-for-agents: a cleanup is done without asking, and asked for, until nothing is left', () => {
+    assert.match(
+      INSTRUCTIONS,
+      /When mem_context brings a cleanup, do it without asking: "todo" of brain_health/,
+    )
+    assert.match(INSTRUCTIONS, /in batches with "maintenance": true/)
+    assert.match(INSTRUCTIONS, /asked to care for it, repeat until "todo" is empty/)
+    assert.match(INSTRUCTIONS, /brain_health_done/)
+  })
+
   it('spec learning-memory B3: closing asks for the lists — in the instructions, the close prompt and the summary tool', async () => {
     const LISTS = /the lessons you take, what you used, what misled you; empty lists are fine/
     assert.match(INSTRUCTIONS, LISTS)

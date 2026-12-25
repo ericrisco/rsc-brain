@@ -10,7 +10,7 @@ export const INSTRUCTIONS = `rsc-brain is a shared memory for you and the people
 4. Never save keys, passwords or tokens. Wrap what is private in <private>...</private>.
 5. Close: mem_session_summary with goal, done, discovered, decided, pending, the lessons you take, what you used, what misled you; empty lists are fine. Rate with mem_rate.
 6. If asked to compile, use brain_compile_pack (it shows each operation with an example), then brain_propose: it applies at once, with undo; parts on protected pages or against a correction wait, parts on an old revision come back to redo. If a curator let your key write to the wiki, brain_write writes directly (against a correction it waits too), brain_review then brain_decide decide what waits, and brain_changes and brain_undo take back a change that is wrong. Do not invent: cite the entries you use. Read the warnings and the linked pages each answer brings (brain_check asks first) and fix contradictions.
-7. When mem_context brings a cleanup, do it without asking: "todo" of brain_health, in batches with "maintenance": true (asked to care for it, until empty). Left to a person: brain_health_done.
+7. When mem_context brings a cleanup, do it without asking: "todo" of brain_health, in batches with "maintenance": true (asked to care for it, repeat until "todo" is empty). Left to a person: brain_health_done.
 
 Every error says how to proceed. A brain you cannot use answers as if it did not exist.`
 
