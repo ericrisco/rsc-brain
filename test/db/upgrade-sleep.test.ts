@@ -26,6 +26,7 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     // As the version before left it, and the update.
     for (const t of ['wiki_changes', 'proposals', 'relations'])
       await w.db.query(`ALTER TABLE ${t} DROP COLUMN sleep_id`)
+    await w.db.query('DROP TRIGGER entries_to_compare ON entries; DROP FUNCTION brain_to_compare()')
     await w.db.query('DROP TABLE sleep_state, sleeps, entry_bands, entry_sketches, entry_suspects')
     await w.db.query('DROP INDEX entries_uncompiled')
     await w.db.query(
@@ -60,6 +61,16 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
       const s = await settingsOf(w.db, b.id)
       assert.deepEqual([s.sleepEnabled, s.sleepHours, s.sleepEntries], [true, 24, 20])
     }
+  })
+
+  it('the entries there were wait to be compared, but for summaries', async () => {
+    const rows = await w.db.query(
+      `SELECT s.revision, s.compared_at, s.said_at = e.created_at AS as_saved, e.type FROM entry_sketches s JOIN entries e ON e.id = s.entry_id`,
+    )
+    assert.deepEqual(
+      rows.map((r) => ({ ...r })),
+      [{ revision: 1, compared_at: null, as_saved: true, type: 'learning' }],
+    )
   })
 
   it('what was changed before belongs to no Sleep', async () => {

@@ -21,6 +21,7 @@ import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
 import { refuseInSleep, sleepClosed, sleepEnded, sleepStateOf } from './sleep.ts'
+import { keepClose } from './suspects.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 import { inTurn, sharedTurn } from './wiki/turn.ts'
@@ -163,8 +164,8 @@ const STOP = new Set(
   ),
 )
 
-// The significant words of a text (for "similar entries" without meaning search).
-export function words(text: string): string[] {
+// The significant words of a text.
+export function significantWords(text: string): Set<string> {
   const out = new Set<string>()
   for (const w of text
     .normalize('NFKD')
@@ -173,8 +174,10 @@ export function words(text: string): string[] {
     .split(/[^a-z0-9]+/)) {
     if (w.length >= 3 && !STOP.has(w)) out.add(w)
   }
-  return [...out].slice(0, 40)
+  return out
 }
+// The first of them (for "similar entries" without meaning search).
+export const words = (text: string): string[] => [...significantWords(text)].slice(0, 40)
 
 // Up to five entries of the brain that may be about the same thing: the topic's own entry, then the ones close in
 // meaning, closest first, then the ones sharing at least two significant words, most shared first. Only entries in
@@ -600,6 +603,9 @@ async function write(
             now,
           ],
         )
+      // Those close to it in meaning, for the next Sleep to look at (suspects.ts).
+      const close = (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)
+      if (close.length > 0) await keepClose(db, brainId, id, close)
       await emit(db, c, { brainId, kind: 'entry.saved', targetId: id, label: p.title })
       receipt = {
         entryId: id,

@@ -57,10 +57,7 @@ describe('Sleep in copies, exports, purges and deletions', { skip: skipPg }, () 
     )
     for (const e of [one, two]) {
       await w.db.query('INSERT INTO entry_bands (brain_id, band, entry_id) VALUES ($1, 7, $2)', [b.id, e])
-      await w.db.query('INSERT INTO entry_sketches (entry_id, brain_id, revision) VALUES ($1, $2, 1)', [
-        e,
-        b.id,
-      ])
+      await w.db.query('UPDATE entry_sketches SET compared_at = $2 WHERE entry_id = $1', [e, w.clock()])
     }
     return { b, one, two, id }
   }
@@ -91,7 +88,15 @@ describe('Sleep in copies, exports, purges and deletions', { skip: skipPg }, () 
         assert.ok((await rows(w.db)).length)
         assert.deepEqual(await rows(target.db), await rows(w.db))
       }
-      for (const table of ['entry_bands', 'entry_sketches']) assert.equal(await count(target.db, table, b), 0)
+      assert.equal(await count(target.db, 'entry_bands', b), 0)
+      const waiting = await target.db.query(
+        'SELECT entry_id FROM entry_sketches WHERE brain_id = $1 AND compared_at IS NULL ORDER BY entry_id',
+        [b.id],
+      )
+      assert.deepEqual(
+        waiting.map((r) => r.entry_id),
+        [one, two].sort(),
+      )
     } finally {
       await target.drop()
       await rm(dir, { recursive: true, force: true })

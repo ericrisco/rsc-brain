@@ -225,7 +225,7 @@ export const SKIP: Readonly<Record<string, string>> = {
   login_brakes:
     'Counters of failed sign-ins that slow down guessing; they reset on their own and mean nothing elsewhere.',
   entry_bands: 'Worked out from the words of the entries; the sweep of the server works them out again.',
-  entry_sketches: 'Which entries were worked out and compared; a restore starts it over, with the bands.',
+  entry_sketches: 'Which entries were compared; those a restore puts in wait to be compared, with a trigger.',
   request_keys:
     'Receipts that make a retried write answer the same for minutes; a restore ends the keys they belong to.',
 }

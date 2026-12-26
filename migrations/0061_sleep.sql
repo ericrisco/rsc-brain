@@ -60,12 +60,31 @@ CREATE TABLE entry_bands (
   PRIMARY KEY (brain_id, band, entry_id)
 );
 CREATE INDEX entry_bands_entry ON entry_bands (entry_id);
+-- Whether each entry was compared, as it is now. Those that were not wait in their turn, the newest first: whoever compares
+-- them (the sweep, and whoever opens a Sleep) reads which they are here, and never goes through the entries.
 CREATE TABLE entry_sketches (
   entry_id    text PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
   brain_id    text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
   revision    integer NOT NULL,
+  -- When the entry was made.
+  said_at     timestamptz NOT NULL,
   compared_at timestamptz
 );
+CREATE INDEX entry_sketches_waiting ON entry_sketches (brain_id, said_at DESC, entry_id) WHERE compared_at IS NULL;
+-- However it comes in (saved, revised, brought back, imported, restored from a copy), and only of what is compiled.
+CREATE FUNCTION public.brain_to_compare() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  INSERT INTO public.entry_sketches (entry_id, brain_id, revision, said_at)
+  VALUES (NEW.id, NEW.brain_id, NEW.revision, NEW.created_at)
+  ON CONFLICT (entry_id) DO UPDATE SET revision = EXCLUDED.revision, compared_at = NULL;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER entries_to_compare AFTER INSERT OR UPDATE OF revision, state, superseded_by ON entries
+  FOR EACH ROW WHEN (NEW.state = 'active' AND NEW.superseded_by IS NULL AND NEW.type NOT IN ('summary', 'correction'))
+  EXECUTE FUNCTION public.brain_to_compare();
+INSERT INTO entry_sketches (entry_id, brain_id, revision, said_at)
+SELECT id, brain_id, revision, created_at FROM entries WHERE state = 'active' AND type NOT IN ('summary', 'correction');
 CREATE TABLE entry_suspects (
   brain_id text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
   a        text NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
