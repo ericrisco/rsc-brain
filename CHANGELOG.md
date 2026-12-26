@@ -19,12 +19,14 @@ What agents keep using earns a page in the wiki, and what you undo counts.
   sources count one error each, and go lower in searches. If you bring the change back, the error is taken back. What an
   agent undoes says nothing against them. A merge or a split you undo says nothing of what its pages cited before.
 - **What was undone does not come back on its own.** Its sources are not given to compile again, not even with a new text,
-  unless they earn it anew: three sessions that used them after the undo. If the change is brought back, they are as before.
+  unless they earn it anew: three sessions, opened after the undo, that used them. If the change is brought back, by undoing
+  that undo or by a curator's hand, they are as before; a key does not bring back what a person undid. An entry that a page
+  in force cites is given when it has a new text, whatever was undone before.
 - **What waits to be compiled is what an agent gets.** The number in the overview, the list and the sessions with something
   to compile count the candidates, and leave out the sources of what was undone.
 - **When you update:** nothing starts as an error. What was undone before the update counts nothing against its sources.
   Entries that agents already use a lot may be candidates from the first day. The sources of what was already undone are
-  written down (migration 0060: a second or so for 80 000 undone parts), and earn their place with what uses them from now on.
+  written down (migration 0060: a few seconds for 80 000 undone parts), and earn their place with what uses them from now on.
 - API and MCP:
   - `brain_compile_pack` and `GET /v1/brains/{slug}/wiki/compile` give the candidates first in `entries`, their ids in
     `candidates`, and how many did not fit in `remainingCandidates`.

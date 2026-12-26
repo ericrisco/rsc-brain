@@ -656,8 +656,10 @@ moves it:
   source gets 1 against, as an error (`person_error`), once for each change. What a page of the change cited before it, in a
   merge or a split, gets nothing. If a curator brings it back (goes back to that revision, or writes or approves the page
   with that source again), it is taken back. The undo of a key says nothing of the sources. Whoever undid it, they do not
-  come back to what is compiled on their own, not even with a new text: only as candidates, once 3 sessions have used them
-  after the undo, or when the change is brought back. A person's corrections always go. What waits to be compiled is counted
+  come back to what is compiled on their own, not even with a new text: only as candidates, once 3 sessions opened after the
+  undo have used them (of a run, its later steps count), or when the change is brought back: the undo that a key made is
+  undone, or a curator does it by hand in the web. What a page in force cites does go when its text is new, so no page
+  stays behind. A person's corrections always go. What waits to be compiled is counted
   the same way everywhere (the overview, `GET /v1/brains/:slug/uncompiled`, the sessions with `uncompiled=1`): it is what an
   agent is given, and what does not fit.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.

@@ -59,7 +59,8 @@ export async function compilePack(
   }
   const candidates = (await candidatesOf(ctx.db, brain.id, ctx.clock())).map((e) => e.id)
   const first = new Set(candidates)
-  // The text only of as many as could fit, one more to see that no more do.
+  // The text only of as many as could fit, one more to see that no more do. Their state is asked again: this reads after
+  // the list, and one may have been forgotten or purged in between.
   const near = (
     await ctx.db.query(
       `SELECT * FROM entries WHERE brain_id = $2 AND state = 'active' AND id = ANY($1)

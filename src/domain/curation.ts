@@ -371,7 +371,8 @@ export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Prom
   )
   await db.query(
     `UPDATE ${kind === 'entry' ? 'entries' : 'pages'}
-        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0 WHERE id = $1`,
+        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0${kind === 'entry' ? ', undone_at = NULL' : ''}
+      WHERE id = $1`,
     [id],
   )
 }

@@ -3,7 +3,7 @@
 // the same transaction, so «for = 1 + Σ for» and «against = 1 + Σ against» hold for every item (CA-C14). Weights are exact
 // decimals: two facts at once give the same in any order. Items are locked pages first, then entries, each in the order of
 // their ids (no deadlocks: wiki/turn.ts).
-// The facts of a person (personUndid, personBroughtBack) come from the wiki, not from a session: they enter here too.
+// The facts of a person (personUndid, takeBackErrors) come from the wiki, not from a session: they enter here too.
 // recount() reads the register and says where a count, or a slot, parts from it; it fixes nothing (plan §11.0).
 import { conflict } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
@@ -221,10 +221,14 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   // used or useful.
   const today = slot.state === 'used'
   const spent = guard.state === 'used' || guard.state === 'done'
-  // When it was last used, also when that adds nothing: after an undo, only what used it since counts (candidates.ts).
+  // When the last session that used it was opened, also when that adds nothing: after an undo, only the sessions opened
+  // since count (candidates.ts), and not one that had read it before and says so when it closes. Of a run, the session of
+  // that step. Every use is of a session (a rating with none goes to the open one, or that of the day); if it were
+  // not there, the use would have no time, and not count after an undo.
   await db.query(
-    "UPDATE evidence_guards SET used_at = $3 WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
-    [f.session.evidenceKey, f.itemId, at],
+    `UPDATE evidence_guards SET used_at = greatest(used_at, (SELECT s.opened_at FROM sessions s WHERE s.id = $3))
+      WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'`,
+    [f.session.evidenceKey, f.itemId, f.session.id],
   )
   if (today && spent) return out('no_evidence', TODAY)
   // A key that gave its use on another day adds nothing more, but the account used it today, so today is not «unused»
@@ -497,24 +501,18 @@ const takenBack = (e: string) => `EXISTS (SELECT 1 FROM evidence t WHERE t.retra
 // A person brought back what they undid (CA-A15): a page, or one at its address, cites again by their hand an entry that
 // the undone change had added there, so what the undo said of it is taken back. `before`: the pages they wrote and the
 // revision each was at.
-export async function personBroughtBack(
-  db: Db,
-  ctx: Ctx,
-  brainId: string,
-  before: Before,
-  // What else of the journal this transaction will lock: all together and in order, or it could wait for whoever has one
-  // of them and waits for another (relate).
-  also: Iterable<string>,
-): Promise<void> {
-  const rows = await db.query<{ id: string; item_id: string }>(
+type TakenBack = { id: string; item_id: string }
+export const errorsBroughtBack = (db: Db, brainId: string, before: Before): Promise<TakenBack[]> =>
+  db.query<TakenBack>(
     `SELECT DISTINCT l.id, l.item_id FROM ${citedAgain}
        JOIN evidence l ON l.brain_id = $1 AND l.item_id = s.entry_id AND l.fact = 'person_error' AND NOT ${takenBack('l')}
        JOIN wiki_change_parts x ON x.change_id = split_part(l.cause, ':', 2) AND x.undone_by_person
         AND x.sources_added ? s.entry_id AND ${samePlace}`,
     [brainId, ...beforeParams(before)],
   )
+// The caller has locked their entries.
+export async function takeBackErrors(db: Db, ctx: Ctx, rows: TakenBack[]): Promise<void> {
   if (rows.length === 0) return
-  await lockItems(db, brainId, [...also, ...rows.map((r) => r.item_id)])
   // On the day and under the key of the line it takes back, as every retraction.
   await db.query(
     `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,

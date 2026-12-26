@@ -91,8 +91,18 @@ describe('candidates and undone sources, at their edges', { skip: skipPg }, () =
     assert.deepEqual(list.items.map((e) => e.id).sort(), given)
     const n = given.length + p.remaining + p.remainingCorrections
     const stats = ((await get('/overview')) as { stats: { uncompiled: number } }).stats
-    const sessions = (await get('/sessions?uncompiled=1')) as { total: number }
-    assert.deepEqual([list.total, stats.uncompiled, sessions.total > 0], [n, n, n > 0])
+    assert.deepEqual([list.total, stats.uncompiled], [n, n])
+    // The sessions with something to compile are those of what waits, one by one (nothing is left out for its size here).
+    assert.equal(p.remaining + p.remainingCorrections, 0)
+    const sessions = (await get('/sessions?uncompiled=1')) as { total: number; items: { id: string }[] }
+    const of = await w.db.query<{ id: string }>(
+      'SELECT DISTINCT session_id AS id FROM entries WHERE id = ANY($1::text[]) ORDER BY 1',
+      [given],
+    )
+    assert.deepEqual(
+      [sessions.total, sessions.items.map((x) => x.id).sort()],
+      [of.length, of.map((x) => x.id)],
+    )
     return p.entries.map((e) => e.id)
   }
 
@@ -449,6 +459,175 @@ describe('candidates and undone sources, at their edges', { skip: skipPg }, () =
     assert.deepEqual(await ask(4000), { ids: [...best.slice(0, 2), other], left: [10, 10] })
   })
 
+  // An entry saved in a session of its own.
+  const apart = async (b: B, id: string) => {
+    const s = await session(w, { id: `ses_of_${id}`, brainId: b.id, accountId: cole.id, at: w.clock() })
+    await w.db.query('UPDATE entries SET session_id = $2 WHERE id = $1', [id, s.id])
+    return id
+  }
+  const editOf = (address: string, baseRevision: number, sources: string[]) => ({
+    op: 'edit',
+    address,
+    baseRevision,
+    body: `Written at ${baseRevision}.`,
+    sources: sources.map((entryId) => ({ entryId })),
+    reason: 'New.',
+  })
+
+  it('CA-X1: a collected candidate waits until a page cites it, another replaces it or its date passes', async () => {
+    const b = await brain()
+    const other = await save(b, 'In a page')
+    const one = async (title: string, o: Json = {}) => apart(b, await strong(b, title, o))
+    const cited = await one('To be cited')
+    const replaced = await one('To be replaced')
+    const at = new Date(w.now.getTime() + 2 * DAY).toISOString()
+    const dated = await one('To pass its date', { expiresAt: at })
+    await propose(b, [page('first', [other])], [cited, replaced, dated])
+    assert.deepEqual((await waiting(b)).sort(), [cited, replaced, dated].sort())
+    await propose(b, [page('cites', [cited])])
+    assert.deepEqual((await waiting(b)).sort(), [replaced, dated].sort())
+    const r = await w.callWeb(await web(), 'POST', `/v1/brains/${b.slug}/relations`, {
+      from: other,
+      to: replaced,
+      kind: 'supersedes',
+    })
+    assert.ok(r.status < 300, r.text)
+    assert.deepEqual(await waiting(b), [dated], 'alone, and collected')
+    w.advance(3 * DAY)
+    cole.key = await w.token(cole.id, { days: 365 })
+    assert.deepEqual(await waiting(b), [])
+  })
+
+  it('CA-X1: the list of brains counts for each what waits in it, and no more', async () => {
+    const [a, b] = [await brain(), await brain()]
+    const collected = await strong(a, 'Collected here')
+    await propose(a, [page('some', [await save(a, 'Some')])], [collected])
+    await undo((await propose(a, [page('gone', [await save(a, 'Undone here')])])).undo)
+    await w.db.query('UPDATE entries SET compiled = false WHERE brain_id = $1', [a.id])
+    for (const t of ['One', 'Two', 'Three']) await save(b, `${t} there`)
+    await undo((await propose(b, [page('gone', [await save(b, 'Undone there')])])).undo)
+    const list = (await w.callWeb(await web(), 'GET', '/v1/brains')).body.brains as {
+      slug: string
+      stats: { uncompiled: number }
+    }[]
+    const n = (x: B) => list.find((y) => y.slug === x.slug)?.stats.uncompiled
+    assert.deepEqual([n(a), n(b)], [(await waiting(a)).length, (await waiting(b)).length])
+    assert.deepEqual([n(a), n(b)], [2, 3])
+  })
+
+  it('CA-A28: what a page in force cites waits when its topic is revised, though an older change that cited it was undone', async () => {
+    const b = await brain()
+    const id = await save(b, 'Topic', { topic: 'ops/again' })
+    await undo((await propose(b, [page('bad', [id])])).undo, {}, b.writer)
+    await propose(b, [page('good', [id])])
+    assert.deepEqual(await waiting(b), [])
+    const revise = (content: string) => save(b, 'Topic', { topic: 'ops/again', content })
+    assert.equal(await revise('A new fact.'), id)
+    assert.deepEqual(await waiting(b), [id], 'or the page would stay behind, and nobody know')
+    await status(b, 'good', 'stale')
+    assert.deepEqual(await waiting(b), [id])
+    await status(b, 'good', 'retired')
+    assert.deepEqual(await waiting(b), [])
+  })
+
+  it('CA-A28: a key lifts only the marks of the undo it undoes, never those a person left', async () => {
+    const b = await brain()
+    const id = await strong(b, 'Of a person')
+    await undo((await propose(b, [page('p', [id])])).undo)
+    const again = await propose(b, [page('p', [id])])
+    await undo(again.undo, {}, b.writer)
+    await undo(await undoOf(again.undo), {}, b.writer)
+    await propose(b, [editOf('p', 3, [])])
+    assert.deepEqual(await candidates(b), [], 'a person undid it, and nothing used it since')
+    // By parts: of one change, a person undid a page and a key the other.
+    const two = await strong(b, 'By both')
+    const c = await propose(b, [page('x', [two]), page('y', [two])])
+    await undo(c.undo, { parts: [0] })
+    await undo(c.undo, { parts: [1] }, b.writer)
+    const [{ change_id: undone }] = (await w.db.query(
+      `SELECT y.change_id FROM wiki_change_parts x JOIN wiki_change_parts y
+         ON y.page_id = x.page_id AND y.revision_after = x.undo_revision WHERE x.change_id = $1 AND x.part = 1`,
+      [c.undo],
+    )) as [{ change_id: string }]
+    await undo(undone, {}, b.writer)
+    await status(b, 'y', 'retired')
+    assert.deepEqual(await candidates(b), [])
+    // The person who brings it back by hand lifts them all.
+    await byHand(b, page('x', [two]))
+    await status(b, 'x', 'retired')
+    assert.deepEqual((await w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [two])).length, 0)
+    assert.ok((await candidates(b)).includes(two))
+  })
+
+  it('CA-A28: bringing back one page of a change brings its source back; one of two changes, only that one', async () => {
+    const b = await brain()
+    const whole = await strong(b, 'Two pages')
+    await undo((await propose(b, [page('w1', [whole]), page('w2', [whole])])).undo)
+    await byHand(b, page('w1', [whole]))
+    await status(b, 'w1', 'retired')
+    assert.deepEqual(await candidates(b), [whole])
+    const twice = await strong(b, 'Two changes')
+    const marks = () => w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [twice])
+    for (const a of ['c1', 'c2']) await undo((await propose(b, [page(a, [twice])])).undo)
+    assert.equal((await marks()).length, 2)
+    await byHand(b, page('c1', [twice]))
+    await status(b, 'c1', 'retired')
+    assert.equal((await marks()).length, 1)
+    assert.deepEqual(await candidates(b), [whole])
+    await byHand(b, page('c2', [twice]))
+    await status(b, 'c2', 'retired')
+    assert.deepEqual((await candidates(b)).sort(), [whole, twice].sort())
+  })
+
+  it('CA-A28: a session opened before the undo does not count, whenever it says so; a later step of a run does', async () => {
+    const b = await brain()
+    const id = await strong(b, 'Read before')
+    const open: string[] = []
+    for (let i = 0; i < 3; i++) {
+      const s = await w.call(cora.key, 'POST', `/v1/brains/${b.slug}/sessions`, { purpose: 'work' })
+      open.push((s.body.session as { id: string }).id)
+      assert.equal((await w.call(cora.key, 'GET', `/v1/entries/${id}?session=${open[i]}`)).status, 200)
+    }
+    const c = await propose(b, [page('rb', [id])])
+    w.advance(60_000)
+    await undo(c.undo)
+    for (const sid of open) {
+      const r = await w.call(cora.key, 'POST', `/v1/sessions/${sid}/summary`, {
+        content: 'Done.',
+        used: [id],
+      })
+      assert.ok(r.status < 300, r.text)
+    }
+    assert.deepEqual(await candidates(b), [], 'they had read it before')
+    // Three runs: a step before the undo, and one after. The one of before says it last: the latest is kept.
+    const at = new Date(w.now.getTime() - 10 * 60_000)
+    for (const r of ['s1', 's2', 's3']) {
+      const evidenceKey = `run:x:${r}-${b.slug}`
+      const of = { brainId: b.id, accountId: cora.id, evidenceKey }
+      const before = await session(w, { ...of, id: `ses_${b.slug}_${r}a`, at })
+      const later = await session(w, { ...of, id: `ses_${b.slug}_${r}b`, at: w.clock() })
+      assert.deepEqual(await candidates(b), [])
+      await fact(b, id, before, 'used')
+      await fact(b, id, later, 'used')
+      await fact(b, id, { ...before }, 'useful')
+    }
+    assert.deepEqual(
+      (await health(b)).candidates.items.map((x) => [x.id, x.sessions]),
+      [[id, 3]],
+    )
+  })
+
+  it('CA-A15: an agent puts back a page a curator had retired, and a person undoes it: its old sources get no error', async () => {
+    const b = await brain()
+    const id = await save(b, 'Old source')
+    await byHand(b, page('back', [id]))
+    await status(b, 'back', 'retired')
+    const c = await propose(b, [{ op: 'status', address: 'back', status: 'current', reason: 'Needed.' }])
+    await undo(c.undo)
+    assert.equal(await against(b, id), '1.00')
+    assert.deepEqual(await w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [id]), [])
+  })
+
   // Two that lock the same two entries: one, as `relate` does, in the order of their ids; the other, a curator in the web,
   // who takes back what an undo said of the last one and marks, or accuses, the first.
   const atOnce = async (b: B, a: string, z: string, act: () => Promise<{ status: number; text: string }>) => {
@@ -510,5 +689,74 @@ describe('candidates and undone sources, at their edges', { skip: skipPg }, () =
     await atOnce(b, a, z, () => w.callWeb(session, 'POST', `/v1/wiki/changes/${c.undo}/undo`, {}))
     assert.equal(await against(b, a), '2.00')
     await repeated(b, a, 1)
+  })
+
+  it('and a curator who writes a page with a source that is undone and another, and one who approves what waited', async () => {
+    const b = await brain()
+    // Undone by a key: a mark, and no error.
+    const [a, z] = await pair(b)
+    const cited = async (address: string) => undo((await propose(b, [page(address, [z])])).undo, {}, b.writer)
+    await cited('mine')
+    const s = await web()
+    await atOnce(b, a, z, () =>
+      w.callWeb(s, 'POST', `/v1/brains/${b.slug}/wiki/changes`, page('mine', [z, a])),
+    )
+    const marks = async () =>
+      (await w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [z])).length
+    assert.equal(await marks(), 0)
+
+    await byHand(b, page('kept', []))
+    // And by a person: the error too.
+    await undo((await propose(b, [editOf('kept', 1, [z])])).undo)
+    assert.equal(await marks(), 1)
+    const p = await w.callWeb(s, 'PUT', `/v1/brains/${b.slug}/protection/kept`, { protected: true })
+    assert.ok(p.status < 300, p.text)
+    const waits = await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/proposals`, {
+      title: 'Waits',
+      ops: [editOf('kept', 3, [z])],
+      collected: [a],
+    })
+    assert.equal(waits.body.status, 'held', waits.text)
+    const id = (waits.body.proposal as { id: string } | undefined)?.id ?? String(waits.body.id)
+    const { fingerprint } = (await w.callWeb(s, 'GET', `/v1/proposals/${id}/review`)).body
+    await atOnce(b, a, z, () =>
+      w.callWeb(s, 'POST', `/v1/proposals/${id}/approve`, { fingerprint, approve: [0] }),
+    )
+    assert.equal(await marks(), 0)
+  })
+
+  it('and a curator who puts back a page with a source that was undone, and collects another', async () => {
+    const b = await brain()
+    const [a, z] = await pair(b)
+    await byHand(b, page('put', []))
+    await undo((await propose(b, [editOf('put', 1, [a])])).undo, {}, b.writer)
+    await propose(b, [editOf('put', 3, [a])])
+    await status(b, 'put', 'retired')
+    const s = await web()
+    // What is brought back is the first of the two, and what is collected the last.
+    await atOnce(b, a, z, () =>
+      w.callWeb(s, 'POST', `/v1/brains/${b.slug}/proposals`, {
+        title: 'Back',
+        ops: [{ op: 'status', address: 'put', status: 'current', reason: 'It was fine.' }],
+        collected: [z],
+      }),
+    )
+    assert.deepEqual(await w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [a]), [])
+  })
+
+  it('and a key that undoes an undo: what it brings back and what it takes out, together', async () => {
+    const b = await brain()
+    const [a, z] = await pair(b)
+    await byHand(b, page('both', [a]))
+    // The change takes `a` out and puts `z`: undone, `z` is marked; undone again, `z` is back and `a` is marked.
+    const c = await propose(b, [editOf('both', 1, [z])])
+    await undo(c.undo, {}, b.writer)
+    const back = await undoOf(c.undo)
+    await atOnce(b, a, z, () => w.call(b.writer, 'POST', `/v1/wiki/changes/${back}/undo`, {}))
+    const marked = await w.db.query('SELECT entry_id FROM undone_sources WHERE brain_id = $1', [b.id])
+    assert.deepEqual(
+      marked.map((r) => r.entry_id),
+      [a],
+    )
   })
 })

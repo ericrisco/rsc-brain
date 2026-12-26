@@ -7,9 +7,9 @@ import { newId } from '../../core/ids.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { type Ctx, curatorInWeb } from '../context.ts'
 import { emit } from '../events.ts'
-import { personBroughtBack } from '../evidence.ts'
+import { errorsBroughtBack, lockItems, takeBackErrors } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
-import { type Before, liftUndone } from '../undone-sources.ts'
+import { type Before, lift, marksByHand } from '../undone-sources.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -954,15 +954,28 @@ export async function applyOps(
     label: meta.summary,
     at: now,
   })
-  // What a person undid and now brings back is no longer an error (spec learning-memory A2, CA-A15).
+  // What a person undid and now brings back is no longer an error (spec learning-memory A2, CA-A15), nor undone (CA-A28).
   if (!meta.check && (await curatorInWeb(db, ctx, brainId))) {
     const cited = items.flatMap(({ op }) =>
       (op.op === 'create' || op.op === 'edit' ? (op.sources ?? []) : []).flatMap((s) =>
         'entryId' in s ? [s.entryId] : [],
       ),
     )
-    await personBroughtBack(db, ctx, brainId, inForceBefore(before), [...cited, ...(meta.entries ?? [])])
-    await liftUndone(db, brainId, inForceBefore(before))
+    const was = inForceBefore(before)
+    const errors = await errorsBroughtBack(db, brainId, was)
+    const marks = await marksByHand(db, brainId, was)
+    if (errors.length > 0 || marks.length > 0) {
+      // With what else of the journal this transaction will lock, all together and in order, or it could wait for
+      // whoever has one of them and waits for another (relate).
+      await lockItems(db, brainId, [
+        ...cited,
+        ...(meta.entries ?? []),
+        ...errors.map((r) => r.item_id),
+        ...marks.map((m) => m.entry_id),
+      ])
+      await takeBackErrors(db, ctx, errors)
+      await lift(db, marks)
+    }
   }
   // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
   await noteWikiWrite(
