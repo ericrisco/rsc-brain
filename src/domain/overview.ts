@@ -7,6 +7,7 @@ import { can } from '../auth/can.ts'
 import { actorOf } from '../auth/principal.ts'
 import type { Db } from '../db/db.ts'
 import { type BrainListed, getBrain, listBrains } from './brains.ts'
+import { waitsToCompile } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { lastSeq } from './events.ts'
 import { installation } from './installation.ts'
@@ -33,6 +34,7 @@ async function statsOf(
   db: Db,
   brainIds: string[],
   accountId: string,
+  now: Date,
 ): Promise<Map<string, { stats: BrainStats; notifyProposals: boolean }>> {
   const out = new Map<string, { stats: BrainStats; notifyProposals: boolean }>()
   if (brainIds.length === 0) return out
@@ -40,8 +42,7 @@ async function statsOf(
     `SELECT b.id,
             (SELECT count(*)::int FROM pages p WHERE p.brain_id = b.id AND p.status <> 'retired') AS pages,
             (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND e.state = 'active') AS entries,
-            (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND e.state = 'active'
-                AND NOT e.compiled AND e.type <> 'summary') AS uncompiled,
+            (SELECT count(*)::int FROM entries e WHERE e.brain_id = b.id AND ${waitsToCompile('e', '$1', '$3')}) AS uncompiled,
             (SELECT count(*)::int FROM relations r WHERE r.brain_id = b.id AND ${OPEN_CONFLICT}) AS conflicts,
             (SELECT count(*)::int FROM proposals p WHERE p.brain_id = b.id
                 AND p.status IN ${WAITS}) AS pending_proposals,
@@ -51,7 +52,7 @@ async function statsOf(
             coalesce(m.notify_proposals, false) AS notify_proposals
        FROM brains b LEFT JOIN memberships m ON m.brain_id = b.id AND m.account_id = $2
       WHERE b.id = ANY($1)`,
-    [brainIds, accountId],
+    [brainIds, accountId, now],
   )
   for (const r of rows) {
     out.set(String(r.id), {
@@ -85,6 +86,7 @@ async function withStats(ctx: Ctx, brains: BrainListed[]): Promise<BrainWithStat
     ctx.db,
     brains.map((b) => b.id),
     ctx.who.accountId,
+    ctx.clock(),
   )
   return brains.map((b) => ({
     ...b,
@@ -167,7 +169,7 @@ export async function brainOverview(ctx: Ctx, slug: string) {
   // Read first: every event numbered up to here was committed before the queries below, so they show
   // it. A stream that resumes from this id (Last-Event-ID) misses nothing that came after.
   const cursor = String(await lastSeq(db))
-  const stats = (await statsOf(db, [brain.id], ctx.who.accountId)).get(brain.id)?.stats ?? ZERO
+  const stats = (await statsOf(db, [brain.id], ctx.who.accountId, ctx.clock())).get(brain.id)?.stats ?? ZERO
   const sessions = await db.query(
     `SELECT s.id, s.purpose, s.day, s.ref, s.status, s.opened_at, s.last_activity_at, a.name AS who,
             s.client, se.content AS summary,

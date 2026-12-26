@@ -23,8 +23,9 @@ import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
-import { personUndid } from '../evidence.ts'
-import { type ApplyItem, applyOps, type RestoreOp, settledWords } from './apply.ts'
+import { errorsOfUndo, personUndid } from '../evidence.ts'
+import { liftUndone, markUndone } from '../undone-sources.ts'
+import { type ApplyItem, applyOps, inForceBefore, type RestoreOp, settledWords } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
   afterState,
@@ -504,8 +505,11 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
           brain.id,
           restore.map((r) => r.op.pageId),
         )
+    const these = { brainId: brain.id, changeId: id, parts: restore.map((r) => r.part) }
+    const errors = byKey ? [] : await errorsOfUndo(db, these)
     const applied = await applyOps(c, db, brain.id, items, {
       kind: 'undo',
+      entries: errors.map((r) => r.id),
       ...(root === null ? {} : { proposalId: root }),
       summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
       reason: comment ?? '',
@@ -535,8 +539,12 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         applied.logId,
       ],
     )
-    if (!byKey)
-      await personUndid(db, c, { brainId: brain.id, changeId: id, parts: restore.map((r) => r.part) })
+    if (!byKey) await personUndid(db, c, these, errors)
+    // Its sources are undone, whoever did it; undoing an undo brings back those of what it had undone (a curator's
+    // hand does already, in applyOps).
+    const undidAnUndo = await db.one("SELECT 1 FROM wiki_log WHERE id = $1 AND kind = 'undo'", [row.log_id])
+    if (undidAnUndo && byKey) await liftUndone(db, brain.id, inForceBefore(applied.before))
+    await markUndone(db, { ...these, at: ctx.clock() })
     // The log line of the undo belongs to this change; a key's undo is itself a change, which can be undone (plan §2.4).
     if (byKey)
       await recordChange(db, c, {
@@ -544,6 +552,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         logId: applied.logId,
         before: applied.before,
         revised: applied.revised,
+        undo: true,
       })
     else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])
     const undone = restore.map((r) => {

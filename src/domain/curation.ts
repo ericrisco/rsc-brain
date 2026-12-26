@@ -364,6 +364,7 @@ export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Prom
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
   await db.query("SET LOCAL rsc.purge = 'off'")
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
+  await db.query('DELETE FROM undone_sources WHERE entry_id = $1', [id])
   await db.query(
     'UPDATE entry_declarations SET used = array_remove(used, $1) WHERE used @> ARRAY[$1::text]',
     [id],

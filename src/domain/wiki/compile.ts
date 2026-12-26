@@ -3,7 +3,7 @@
 // pages those entries touch, and the brain's compile guide. The server compiles nothing (P2).
 import { invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
-import { candidatesOf } from '../candidates.ts'
+import { candidatesOf, waitsToCompile } from '../candidates.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { type Entry, entryOf } from '../entries.ts'
 import { pagesAbout } from '../rarity.ts'
@@ -61,15 +61,17 @@ export async function compilePack(
   const first = new Set(candidates)
   // The text only of as many as could fit, one more to see that no more do.
   const near = (
-    await ctx.db.query('SELECT * FROM entries WHERE id = ANY($1) ORDER BY array_position($1::text[], id)', [
-      candidates.slice(0, Math.floor(maxChars / LINE) + 1),
-    ])
+    await ctx.db.query(
+      `SELECT * FROM entries WHERE brain_id = $2 AND state = 'active' AND id = ANY($1)
+        ORDER BY array_position($1::text[], id)`,
+      [candidates.slice(0, Math.floor(maxChars / LINE) + 1), brain.id],
+    )
   ).map(entryOf)
   const rest = (
     await ctx.db.query(
-      `SELECT * FROM entries WHERE brain_id = $1 AND state = 'active' AND NOT compiled AND type NOT IN ('summary', 'correction')
-        ORDER BY created_at, id`,
-      [brain.id],
+      `SELECT * FROM entries e WHERE brain_id = $1 AND type <> 'correction' AND NOT compiled
+          AND ${waitsToCompile('e', 'ARRAY[$1]', '$2')} ORDER BY created_at, id`,
+      [brain.id, ctx.clock()],
     )
   )
     .filter((r) => !first.has(String(r.id)))

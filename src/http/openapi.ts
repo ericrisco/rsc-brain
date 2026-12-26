@@ -226,7 +226,9 @@ const STATS = obj(
   {
     pages: n('Wiki pages that are not retired.'),
     entries: n('Active journal entries.'),
-    uncompiled: n('Active entries no proposal has gathered yet.'),
+    uncompiled: n(
+      'Active entries that wait to be compiled: what GET /v1/brains/{slug}/wiki/compile gives, and what does not fit in it.',
+    ),
     conflicts: n('Open contradictions between entries.'),
     pendingProposals: n('Proposals with parts waiting for a curator.'),
     pendingReview: n('Always 0: no change waits for a review. It stays for older clients.'),
@@ -2422,7 +2424,7 @@ const HAND: Record<string, Op> = {
       type: 'Sessions with an entry of this type.',
       from: 'Active on or after this day (or ISO instant).',
       to: 'Opened on or before this day (or ISO instant).',
-      uncompiled: '1 for sessions with entries no proposal has gathered yet.',
+      uncompiled: '1 for sessions with entries that wait to be compiled.',
       agents: '1 for the sessions of agents and services only: not a person’s edits in the web.',
       cursor: 'The "next" of the previous page.',
       limit: 'At most this many (1–200).',

@@ -7,6 +7,7 @@ import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
 import { type CandidateLine, candidatesOf } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
+import { saidByAgents } from './evidence.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
 import { short, usefulSql } from './value.ts'
@@ -138,8 +139,8 @@ export async function memoryHealth(
     p,
   )
   const facts = await db.query<{ week: string; n: number }>(
-    `SELECT date_trunc('week', (at AT TIME ZONE $4))::date::text AS week, count(*)::int AS n FROM evidence
-      WHERE brain_id = $1 AND date_trunc('week', (at AT TIME ZONE $4))::date BETWEEN $2::date AND $3::date GROUP BY 1`,
+    `SELECT date_trunc('week', (at AT TIME ZONE $4))::date::text AS week, count(*)::int AS n FROM evidence e
+      WHERE ${saidByAgents('e')} AND brain_id = $1 AND date_trunc('week', (at AT TIME ZONE $4))::date BETWEEN $2::date AND $3::date GROUP BY 1`,
     p,
   )
   const series = Array.from({ length: weeks }, (_, i) => {
@@ -256,7 +257,7 @@ export async function memoryHealth(
     )
   ).map((r) => ({ id: String(r.id), title: String(r.title), type: String(r.type), lapsesAt: iso(r.lapses) }))
   const silence = await db.one<{ last: Date | null; alert: boolean }>(
-    `SELECT (SELECT max(at) FROM evidence WHERE brain_id = $1) AS last,
+    `SELECT (SELECT max(at) FROM evidence e WHERE brain_id = $1 AND ${saidByAgents('e')}) AS last,
             coalesce((SELECT silence_at > $2::timestamptz - interval '7 days' FROM memory_alerts WHERE brain_id = $1), false) AS alert`,
     [brain.id, now],
   )

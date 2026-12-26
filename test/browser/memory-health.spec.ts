@@ -124,6 +124,22 @@ test('an entry says how agents rated it; Memory use links to it', async ({ page,
   await expect(lines).toContainText('run r_1234')
 })
 
+test('an entry whose page a person undid says so, and its line has no session to open', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', { evidence: 'much-data' })
+  await page.goto('/b/growth/journal/entries/ent_fx_corr')
+  const ev = page.getByRole('region', { name: 'How agents rated this' })
+  await expect(ev.getByText('A person undid the change that cited it.', { exact: true })).toBeVisible()
+  await expect(ev.getByText(/Used in 0 sessions/)).toHaveCount(0)
+  const row = ev.getByRole('table', { name: 'What each session said' }).getByRole('row').nth(1)
+  await expect(row).toContainText('A change of the wiki')
+  await expect(row).toContainText('A person undid the change that cited it')
+  await expect(row.getByRole('link')).toHaveCount(0)
+})
+
 test('a contributor sees only what their own sessions said about an entry', async ({
   page,
   context,

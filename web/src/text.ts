@@ -3636,6 +3636,9 @@ const english = {
           ? 'flagged misleading once'
           : `flagged misleading ${n} times`,
     repeated: (n: number) => (n === 1 ? 'repeated by agents once' : `repeated by agents ${n} times`),
+    undone: (n: number) =>
+      n === 1 ? 'A person undid the change that cited it.' : `A person undid ${n} changes that cited it.`,
+    broughtBack: 'A person undid the change that cited it, and then brought it back.',
     counts: (f: string, a: string) => `Counts: ${f} for, ${a} against.`,
     startAt: 'Every item starts at 1 for and 1 against; the lines below add to that.',
     yours: 'You see only what your own sessions said.',

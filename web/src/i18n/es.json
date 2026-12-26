@@ -2163,6 +2163,7 @@
     "A person undid the change that cited it": "Una persona deshizo el cambio que la citaba",
     "A person brought that change back": "Una persona recuperó ese cambio",
     "A change of the wiki": "Un cambio de la wiki",
+    "A person undid the change that cited it, and then brought it back.": "Una persona deshizo el cambio que la citaba y luego lo recuperó.",
     "Only curators see Memory use.": "Solo los curadores ven el uso de la memoria.",
     "No agent is connected to this brain yet.": "Todavía no hay ningún agente conectado a este cerebro.",
     "Clear": "Quitar selección",
@@ -8936,6 +8937,19 @@
         {
           "from": "⟦a0⟧ for · ⟦a1⟧ against",
           "to": "⟦a0⟧ a favor · ⟦a1⟧ en contra"
+        }
+      ]
+    },
+    "evidence.undone": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "A person undid the change that cited it.",
+          "to": "Una persona deshizo el cambio que la citaba."
+        },
+        {
+          "from": "A person undid ⟦a0⟧ changes that cited it.",
+          "to": "Una persona deshizo ⟦a0⟧ cambios que la citaban."
         }
       ]
     },

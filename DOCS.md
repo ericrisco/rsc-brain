@@ -656,12 +656,16 @@ moves it:
   source gets 1 against, as an error (`person_error`), once for each change. What a page of the change cited before it, in a
   merge or a split, gets nothing. If a curator brings it back (goes back to that revision, or writes or approves the page
   with that source again), it is taken back. The undo of a key says nothing of the sources. Whoever undid it, they do not
-  come back to what is compiled on their own: only as candidates, after 3 more sessions, opened after the undo, used them.
+  come back to what is compiled on their own, not even with a new text: only as candidates, once 3 sessions have used them
+  after the undo, or when the change is brought back. A person's corrections always go. What waits to be compiled is counted
+  the same way everywhere (the overview, `GET /v1/brains/:slug/uncompiled`, the sessions with `uncompiled=1`): it is what an
+  agent is given, and what does not fit.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
   A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
   own), and a forgotten entry is `404` for them.
 - **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
-  notice, at most once a week, never in the brain's first 7 days.
+  notice, at most once a week, never in the brain's first 7 days. What a person says by undoing a change does not count: it
+  is not agents saying what they used.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six
   words in a row of its text, its whole title when that is long, or a short title or text between quotation marks.
   A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no

@@ -6,171 +6,37 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { earned, earnedIn } from '../../src/domain/candidates.ts'
-import { type FactInput, recount } from '../../src/domain/evidence.ts'
-import { asAccount, record, session } from '../evidence/helpers.ts'
+import { recount } from '../../src/domain/evidence.ts'
 import { skipPg } from '../helpers/pg.ts'
-import { type World, world } from '../helpers/world.ts'
+import type { World } from '../helpers/world.ts'
+import { candidateKit, DAY } from './candidate-kit.ts'
 
-type Json = Record<string, unknown>
-type Listed = { id: string; title: string; type: string; usefulness: number; sessions: number }
-type Pack = {
-  entries: { id: string }[]
-  candidates: string[]
-  remaining: number
-  remainingCandidates: number
-}
-const DAY = 86_400_000
+const kit = candidateKit()
+const {
+  cora,
+  cole,
+  brain,
+  save,
+  uses,
+  repeated,
+  pack,
+  health,
+  candidates,
+  lapses,
+  found,
+  page,
+  propose,
+  byHand,
+  undo,
+} = kit
+const { evidenceOf, usefulnessOf } = kit
 
 describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg }, () => {
   let w: World
-  let cora: { id: string; key: string }
-  let cole: { id: string; key: string }
-  let writer: string
-  let n = 0
-
   before(async () => {
-    w = await world()
-    cora = await w.person('Cora')
-    cole = await w.person('Cole')
+    w = await kit.start()
   })
   after(async () => w.close())
-
-  // Each test has a brain of its own, on the same clock.
-  const brain = async () => {
-    n += 1
-    const slug = `cand-${n}`
-    cora.key = await w.token(cora.id, { days: 365 })
-    cole.key = await w.token(cole.id, { days: 365 })
-    assert.equal((await w.call(cora.key, 'POST', '/v1/brains', { slug, purpose: 'Try.' })).status, 201)
-    await w.member(slug, cole.id, 'contributor')
-    const t = await w.callWeb(await w.web(cole.id), 'POST', '/v1/me/tokens', {
-      name: `writer ${n}`,
-      perm: 'write',
-      brains: [slug],
-      days: 90,
-    })
-    const tok = t.body.token as { id: string; secret: string }
-    writer = tok.secret
-    const allowed = await w.callWeb(await w.web(cora.id), 'PUT', `/v1/brains/${slug}/wiki/writers/${tok.id}`)
-    assert.equal(allowed.status, 200, allowed.text)
-    const id = String((await w.db.one('SELECT id FROM brains WHERE slug = $1', [slug]))?.id)
-    return { slug, id }
-  }
-  type B = Awaited<ReturnType<typeof brain>>
-  const save = async (b: B, title: string, o: Json = {}) => {
-    const r = await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/entries`, {
-      type: 'learning',
-      title,
-      content: `What we know of ${title}.`,
-      ...o,
-    })
-    assert.equal(r.status, 201, r.text)
-    return (r.body.receipt as { entryId: string }).entryId
-  }
-  // `times` sessions of Cora, a day each, that use the entry.
-  const uses = async (b: B, id: string, times: number, o: { key?: string; sameDay?: boolean } = {}) => {
-    for (let i = 0; i < times; i++) {
-      n += 1
-      const s = await session(w, {
-        id: `ses_c${n}`,
-        brainId: b.id,
-        accountId: cora.id,
-        at: w.clock(),
-        ...(o.key ? { evidenceKey: o.key } : {}),
-      })
-      await fact(b, id, s, 'used')
-      if (!o.sameDay) w.advance(DAY)
-    }
-  }
-  const fact = (b: B, id: string, s: FactInput['session'], f: FactInput['fact']) =>
-    record(asAccount(w, cora.id), [
-      { brainId: b.id, kind: 'entry', itemId: id, fact: f, session: s, cause: `test:${s.id}:${f}` },
-    ])
-  // Saying the same again speaks for it, and is not a use.
-  const repeated = async (b: B, id: string, times: number) => {
-    for (let i = 0; i < times; i++) {
-      n += 1
-      await fact(
-        b,
-        id,
-        await session(w, { id: `ses_c${n}`, brainId: b.id, accountId: cora.id, at: w.clock() }),
-        'reinforced',
-      )
-      w.advance(DAY)
-    }
-  }
-  const pack = async (b: B, q = ''): Promise<Pack> => {
-    const r = await w.call(cole.key, 'GET', `/v1/brains/${b.slug}/wiki/compile${q}`)
-    assert.equal(r.status, 200, r.text)
-    return r.body as unknown as Pack
-  }
-  const health = async (b: B) => {
-    const r = await w.callWeb(await w.web(cora.id), 'GET', `/v1/brains/${b.slug}/memory/health`)
-    assert.equal(r.status, 200, r.text)
-    return r.body as Json & {
-      candidates: { count: number; items: Listed[] }
-      mostUseful: (Json & { id: string; usefulness: number })[]
-    }
-  }
-  const candidates = async (b: B) => (await health(b)).candidates.items.map((x) => x.id)
-  const lapses = async (id: string) =>
-    ((await w.call(cole.key, 'GET', `/v1/entries/${id}`)).body.entry as { lapsesAt: string | null }).lapsesAt
-  const found = async (b: B, word: string) =>
-    (
-      (await w.call(cole.key, 'GET', `/v1/search?q=${word}&brains=${b.slug}&in=entries`)).body.items as {
-        id: string
-      }[]
-    ).map((x) => x.id)
-  const page = (address: string, sources: string[], o: Json = {}) => ({
-    op: 'create',
-    address,
-    type: 'topic',
-    title: `About ${address}`,
-    summary: 'What we know.',
-    body: `All of ${address}.`,
-    sources: sources.map((entryId) => ({ entryId })),
-    reason: 'From the journal.',
-    ...o,
-  })
-  const propose = async (b: B, ops: Json[], collected: string[] = []) => {
-    const r = await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/proposals`, {
-      title: 'A change',
-      ops,
-      collected,
-    })
-    assert.equal(r.status, 201, r.text)
-    return r.body as { undo: string; status: string }
-  }
-  const byHand = async (b: B, op: Json) => {
-    const r = await w.callWeb(await w.web(cora.id), 'POST', `/v1/brains/${b.slug}/wiki/changes`, op)
-    assert.ok(r.status < 300, r.text)
-  }
-  const undo = async (change: string, body: Json = {}, key?: string) => {
-    const path = `/v1/wiki/changes/${change}/undo`
-    const r = key
-      ? await w.call(key, 'POST', path, body)
-      : await w.callWeb(await w.web(cora.id), 'POST', path, body)
-    assert.equal(r.status, 200, r.text)
-    // The log and the sessions after it have a time of their own.
-    w.advance(60_000)
-  }
-  const evidenceOf = async (b: B, id: string) => {
-    const r = await w.callWeb(await w.web(cora.id), 'GET', `/v1/brains/${b.slug}/items/${id}/evidence`)
-    assert.equal(r.status, 200, r.text)
-    return r.body as {
-      counts: { for: string; against: string; againstError: string }
-      facts: { fact: string; error: boolean; session: string }[]
-    }
-  }
-  const usefulnessOf = async (id: string) =>
-    Number(
-      (
-        await w.db.one<{ u: number }>(
-          'SELECT brain_usefulness(ev_for, ev_against, ev_against_error, ev_used, ev_misleading) AS u FROM entries WHERE id = $1',
-          [id],
-        )
-      )?.u,
-    )
 
   it('CA-A14: used in sessions of four days, closed over the API, it goes first in the pack, collected or not, and does not lapse', async () => {
     const b = await brain()
@@ -345,7 +211,7 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
     // An agent that writes the page again does not speak for the person.
     const again = await propose(b, [page('both', [one])])
     assert.equal((await evidenceOf(b, one)).facts.length, 1)
-    await undo(again.undo, {}, writer)
+    await undo(again.undo, {}, b.writer)
     await byHand(b, page('both', [one, two]))
     for (const id of [one, two]) {
       assert.equal(await usefulnessOf(id), 1)
@@ -455,7 +321,7 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
     const b = await brain()
     const id = await save(b, 'By key')
     const c = await propose(b, [page('k', [id])])
-    await undo(c.undo, {}, writer)
+    await undo(c.undo, {}, b.writer)
     assert.deepEqual(await evidenceOf(b, id), {
       counts: { for: '1.00', against: '1.00', againstError: '1.00' },
       facts: [],
@@ -469,7 +335,7 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
     const drop = await propose(b, [
       { op: 'edit', address: 'd', baseRevision: 1, body: 'Without it.', sources: [], reason: 'Not needed.' },
     ])
-    await undo(drop.undo, {}, writer)
+    await undo(drop.undo, {}, b.writer)
     const back = await w.db.one<{ id: string }>(
       'SELECT id FROM wiki_changes WHERE brain_id = $1 AND id <> $2',
       [b.id, drop.undo],
@@ -497,7 +363,7 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
     assert.deepEqual((await pack(b)).candidates, [strong])
     // The same when a key undid it: it would go round without a person.
     const k = await propose(b, [page('u2', [strong])])
-    await undo(k.undo, {}, writer)
+    await undo(k.undo, {}, b.writer)
     assert.deepEqual((await pack(b)).entries, [])
   })
 
@@ -554,20 +420,45 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
     const admin = await w.person('Ada', { isAdmin: true })
     const r = await w.call(admin.key, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' })
     assert.ok(r.status < 300, r.text)
-    const still = await w.callWeb(await w.web(cora.id), 'POST', `/v1/wiki/changes/${d.undo}/undo`, {})
-    if (still.status === 200) assert.equal((await evidenceOf(b, other)).counts.against, '2.00')
+    // The page it made is undone all the same, and speaks against the source that is still there.
+    await undo(d.undo)
+    assert.equal((await evidenceOf(b, other)).counts.against, '2.00')
+    assert.deepEqual(await w.db.query('SELECT 1 FROM undone_sources WHERE entry_id = $1', [id]), [])
     assert.deepEqual(await w.db.query('SELECT 1 FROM evidence WHERE item_id = $1', [id]), [])
     assert.deepEqual(await recount(w.db, b.id), [])
   })
 
-  it('CA-B14: an entry looked up by itself and in a whole brain earn it the same, over all of the above', async () => {
-    const rows = await w.db.query<{ one: boolean; all: boolean }>(
-      `SELECT ${earned('e')} AS one, e.id IN (SELECT x.id FROM ${earnedIn('ARRAY(SELECT id FROM brains)')} x) AS all FROM entries e`,
+  it('CA-B14: an entry looked up by itself and in a whole brain earn it the same', async () => {
+    const b = await brain()
+    const other = await brain()
+    const ids = {
+      one: await save(b, 'One'),
+      cited: await save(b, 'Cited'),
+      undone: await save(b, 'Undone'),
+      again: await save(b, 'Again'),
+      twice: await save(b, 'Twice'),
+      plain: await save(b, 'Plain'),
+      far: await save(other, 'Far'),
+    }
+    for (const id of Object.values(ids)) await w.db.query('UPDATE entries SET ev_for = 9 WHERE id = $1', [id])
+    for (const id of [ids.one, ids.cited, ids.undone, ids.again]) await uses(b, id, 3, { sameDay: true })
+    await uses(b, ids.twice, 2, { sameDay: true })
+    await uses(other, ids.far, 3, { sameDay: true })
+    await undo((await propose(b, [page('gone', [ids.undone, ids.again])])).undo)
+    await propose(b, [page('there', [ids.cited])])
+    await uses(b, ids.again, 3)
+    const rows = await w.db.query<{ id: string; one: boolean; all: boolean }>(
+      `SELECT e.id, ${earned('e')} AS one,
+              e.id IN (SELECT x.id FROM ${earnedIn('ARRAY[$1, $2]')} x) AS all
+         FROM entries e WHERE e.id = ANY($3)`,
+      [b.id, other.id, Object.values(ids)],
     )
-    assert.ok(rows.filter((r) => r.one).length >= 10 && rows.some((r) => !r.one))
-    assert.deepEqual(
-      rows.filter((r) => r.one !== r.all),
-      [],
-    )
+    const yes = (k: 'one' | 'all') =>
+      rows
+        .filter((r) => r[k])
+        .map((r) => r.id)
+        .sort()
+    assert.deepEqual(yes('one'), [ids.one, ids.cited, ids.again, ids.far].sort())
+    assert.deepEqual(yes('all'), yes('one'))
   })
 })

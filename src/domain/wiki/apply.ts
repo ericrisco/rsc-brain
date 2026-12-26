@@ -9,6 +9,7 @@ import { type Ctx, curatorInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { personBroughtBack } from '../evidence.ts'
 import { noteWikiWrite } from '../sessions.ts'
+import { type Before, liftUndone } from '../undone-sources.ts'
 import type { HealthKind } from './health-todo.ts'
 import { type LinkKind, mentionsOf, type Op, type Source, sourceKey } from './model.ts'
 import { uses } from './review.ts'
@@ -67,6 +68,8 @@ export type ApplyMeta = {
   reason?: string
   // The key that wrote it directly, by its name then (spec v0.6 «escrito directamente por <clave>»).
   keyName?: string
+  // The entries the caller will mark besides those the operations cite: locked with the rest of them.
+  entries?: Iterable<string>
   // A maintenance pass: an approved maintenance proposal or a write marked as one (spec v0.6 «Limpieza diaria»).
   maintenance?: boolean
   // Only to see what it would do: it is undone right after. `taken`: the operations that take off what a person marked.
@@ -255,6 +258,12 @@ export async function marksTakenBy(
   }
   return [...taken].filter((i): i is number => i !== undefined)
 }
+
+export const inForceBefore = (before: PageBefore[]): Before =>
+  before.map((b) => ({
+    pageId: b.pageId,
+    revision: b.status === 'current' || b.status === 'stale' ? b.revision : null,
+  }))
 
 export async function applyOps(
   ctx: Ctx,
@@ -946,16 +955,15 @@ export async function applyOps(
     at: now,
   })
   // What a person undid and now brings back is no longer an error (spec learning-memory A2, CA-A15).
-  if (!meta.check && (await curatorInWeb(db, ctx, brainId)))
-    await personBroughtBack(
-      db,
-      ctx,
-      brainId,
-      before.map((b) => ({
-        pageId: b.pageId,
-        revision: b.status === 'current' || b.status === 'stale' ? b.revision : null,
-      })),
+  if (!meta.check && (await curatorInWeb(db, ctx, brainId))) {
+    const cited = items.flatMap(({ op }) =>
+      (op.op === 'create' || op.op === 'edit' ? (op.sources ?? []) : []).flatMap((s) =>
+        'entryId' in s ? [s.entryId] : [],
+      ),
     )
+    await personBroughtBack(db, ctx, brainId, inForceBefore(before), [...cited, ...(meta.entries ?? [])])
+    await liftUndone(db, brainId, inForceBefore(before))
+  }
   // The pages a key wrote are its session's, or its own (spec learning-memory C2, CA-C13): it gives them no evidence.
   await noteWikiWrite(
     db,

@@ -11,6 +11,7 @@ import { redact } from '../privacy/redact.ts'
 import type { Ctx } from './context.ts'
 import { UNUSED, USE } from './evidence-slot.ts'
 import { dayIn, writtenBy } from './sessions.ts'
+import { addedBy, type Before, beforeParams, citedAgain, samePlace } from './undone-sources.ts'
 
 export type Fact = 'used' | 'useful' | 'unused' | 'misleading' | 'reinforced'
 export type EvidenceSession = { id: string; evidenceKey: string; work: 'task' | 'compile' | 'sleep' }
@@ -25,6 +26,9 @@ export type FactInput = {
   // line, so a retry inside the server adds nothing.
   cause: string
 }
+// What the agents said (SQL, on lines of the register), and not what a person said by undoing a change: whether agents say
+// what they use is not known by that.
+export const saidByAgents = (l: string) => `${l}.fact NOT IN ('person_error', 'person_error_retracted')`
 export type FactOutcome = {
   itemId: string
   fact: Fact
@@ -156,13 +160,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   if (written.size > 0) return out('no_evidence', 'written in this session')
   // The item's row, locked: facts on one item go one at a time.
   if (!(await lockItems(db, f.brainId, [f.itemId])).has(f.itemId)) return out('rejected', 'not found')
+  const at = ctx.clock()
   // Using renews (spec B2, CA-B7): each accepted use of an entry, in ordinary work, moves its expiry to start now, even
   // when the caps add nothing more. A date set by hand still wins (it is read first).
   if (f.kind === 'entry' && (f.fact === 'used' || f.fact === 'useful'))
-    await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [
-      f.itemId,
-      ctx.clock(),
-    ])
+    await db.query('UPDATE entries SET lapse_from = greatest(lapse_from, $2) WHERE id = $1', [f.itemId, at])
   const done = await db.one('SELECT 1 FROM evidence WHERE item_id = $1 AND fact = $2 AND cause = $3', [
     f.itemId,
     f.fact,
@@ -219,6 +221,11 @@ async function one(db: Db, ctx: Ctx, f: FactInput): Promise<FactOutcome> {
   // used or useful.
   const today = slot.state === 'used'
   const spent = guard.state === 'used' || guard.state === 'done'
+  // When it was last used, also when that adds nothing: after an undo, only what used it since counts (candidates.ts).
+  await db.query(
+    "UPDATE evidence_guards SET used_at = $3 WHERE evidence_key = $1 AND item_id = $2 AND lane = 'use'",
+    [f.session.evidenceKey, f.itemId, at],
+  )
   if (today && spent) return out('no_evidence', TODAY)
   // A key that gave its use on another day adds nothing more, but the account used it today, so today is not «unused»
   // either (the slot is «done»).
@@ -436,28 +443,25 @@ export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise
 
 // The error a person says by undoing a change of the wiki (spec C2, A2; CA-A15): 1 against, of error, for each entry the
 // parts undone had added as a source of their pages. Once for each entry and change, however many pages cited it and
-// however many times the change is undone by parts. What a page of the change cited before it (a merge, a page split in
-// two) was not added by it. The undo of an undo puts the change back, and says nothing of its sources.
+// however many times the change is undone by parts. The undo of an undo puts the change back, and says nothing of its
+// sources. Known before the undo (`errorsOfUndo`), and written after it.
+export type Undid = { id: string; part: number }[]
+export async function errorsOfUndo(db: Db, u: { changeId: string; parts: number[] }): Promise<Undid> {
+  return db.query<{ id: string; part: number }>(
+    `SELECT a.id, min(a.part)::int AS part FROM ${addedBy} a
+      WHERE NOT EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id WHERE c.id = $1 AND l.kind = 'undo')
+        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = a.id AND e.fact = 'person_error'
+                           AND starts_with(e.cause, $3) AND NOT ${takenBack('e')})
+      GROUP BY a.id`,
+    [u.changeId, u.parts, causeOf(u.changeId)],
+  )
+}
 export async function personUndid(
   db: Db,
   ctx: Ctx,
-  u: { brainId: string; changeId: string; parts: number[] },
+  u: { brainId: string; changeId: string },
+  rows: Undid,
 ): Promise<void> {
-  const rows = await db.query<{ id: string; part: number }>(
-    `SELECT s.id, min(x.part)::int AS part
-       FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id AND l.kind <> 'undo'
-       JOIN wiki_change_parts x ON x.change_id = c.id AND x.part = ANY($2::int[])
-      CROSS JOIN LATERAL jsonb_array_elements_text(x.sources_added) s(id)
-      WHERE c.id = $1
-        AND NOT EXISTS (SELECT 1 FROM wiki_change_parts y
-                          JOIN page_revisions r ON r.page_id = y.page_id AND r.revision = y.revision_before
-                         WHERE y.change_id = c.id
-                           AND r.sources @> jsonb_build_array(jsonb_build_object('entryId', s.id)))
-        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = s.id AND e.fact = 'person_error'
-                           AND starts_with(e.cause, $3) AND NOT ${takenBack('e')})
-      GROUP BY s.id`,
-    [u.changeId, u.parts, causeOf(u.changeId)],
-  )
   const live = await lockItems(
     db,
     u.brainId,
@@ -492,32 +496,25 @@ const takenBack = (e: string) => `EXISTS (SELECT 1 FROM evidence t WHERE t.retra
 
 // A person brought back what they undid (CA-A15): a page, or one at its address, cites again by their hand an entry that
 // the undone change had added there, so what the undo said of it is taken back. `before`: the pages they wrote and the
-// revision each was at, null when it was not in force.
+// revision each was at.
 export async function personBroughtBack(
   db: Db,
   ctx: Ctx,
   brainId: string,
-  before: { pageId: string; revision: number | null }[],
+  before: Before,
+  // What else of the journal this transaction will lock: all together and in order, or it could wait for whoever has one
+  // of them and waits for another (relate).
+  also: Iterable<string>,
 ): Promise<void> {
   const rows = await db.query<{ id: string; item_id: string }>(
-    `SELECT DISTINCT l.id, l.item_id
-       FROM unnest($2::text[], $3::int[]) AS b(page, rev)
-       JOIN pages p ON p.id = b.page AND p.status IN ('current', 'stale')
-       JOIN page_sources s ON s.page_id = p.id
+    `SELECT DISTINCT l.id, l.item_id FROM ${citedAgain}
        JOIN evidence l ON l.brain_id = $1 AND l.item_id = s.entry_id AND l.fact = 'person_error' AND NOT ${takenBack('l')}
        JOIN wiki_change_parts x ON x.change_id = split_part(l.cause, ':', 2) AND x.undone_by_person
-        AND x.sources_added ? s.entry_id
-        AND (x.page_id = p.id OR EXISTS (SELECT 1 FROM page_addresses a WHERE a.page_id = p.id AND a.address = x.address_after))
-      WHERE NOT EXISTS (SELECT 1 FROM page_revisions r WHERE r.page_id = b.page AND r.revision = b.rev
-                           AND r.sources @> jsonb_build_array(jsonb_build_object('entryId', s.entry_id)))`,
-    [brainId, before.map((b) => b.pageId), before.map((b) => b.revision)],
+        AND x.sources_added ? s.entry_id AND ${samePlace}`,
+    [brainId, ...beforeParams(before)],
   )
   if (rows.length === 0) return
-  await lockItems(
-    db,
-    brainId,
-    rows.map((r) => r.item_id),
-  )
+  await lockItems(db, brainId, [...also, ...rows.map((r) => r.item_id)])
   // On the day and under the key of the line it takes back, as every retraction.
   await db.query(
     `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,

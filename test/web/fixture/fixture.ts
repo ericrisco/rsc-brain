@@ -3039,6 +3039,24 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const curator = b.role === 'curator'
       const DAY = 86_400_000
       const at = (d: number) => new Date(Date.now() - d * DAY).toISOString()
+      // Nothing but a change of the wiki that a person undid.
+      if (curator && c.s.states.get('evidence') === 'much-data')
+        return {
+          status: 200,
+          body: {
+            counts: { for: '1.00', against: '2.00', againstError: '2.00' },
+            facts: [
+              {
+                fact: 'person_error',
+                side: 'against',
+                weight: '1.00',
+                error: true,
+                at: at(1),
+                session: 'change:chg_0123456789ab',
+              },
+            ],
+          },
+        }
       const facts = [
         { fact: 'used', side: 'for', weight: '0.50', error: false, at: at(6), session: 'ses_fixture_a' },
         {

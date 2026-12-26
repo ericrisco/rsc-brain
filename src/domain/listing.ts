@@ -1,7 +1,9 @@
 // Reading the journal page by page (spec B1 «Leer el diario»). Every list says how many there are in
 // total and gives a cursor for the next page. Forgotten and purged entries stay out of ordinary lists.
+
 import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
+import { waitsToCompile } from './candidates.ts'
 import { brainWith, type Ctx, inBrain } from './context.ts'
 import {
   type Byline,
@@ -151,8 +153,9 @@ export async function listSessions(
       f.type,
     )
   if (f.uncompiled)
-    where.push(
-      "EXISTS (SELECT 1 FROM entries e WHERE e.session_id = s.id AND e.state = 'active' AND NOT e.compiled AND e.type <> 'summary')",
+    add(
+      `EXISTS (SELECT 1 FROM entries e WHERE e.session_id = s.id AND ${waitsToCompile('e', 'ARRAY[$1]', '?')})`,
+      ctx.clock(),
     )
   if (f.agents) where.push(`NOT (s.day IS NOT NULL AND ${CLIENT} IS NOT DISTINCT FROM 'web')`)
   // Dates: a session counts on every day it was active, from its opening to its last write.
@@ -331,16 +334,16 @@ export async function listView(
   } else if (view === 'to-review') {
     where = "state = 'active' AND review_after IS NOT NULL AND review_after <= $2"
   } else {
-    where = "state = 'active' AND NOT compiled AND type <> 'summary'"
+    where = waitsToCompile('e', 'ARRAY[$1]', '$2')
   }
-  const params = view === 'to-review' ? [brain.id, ctx.clock()] : [brain.id]
+  const params = view === 'forgotten' ? [brain.id] : [brain.id, ctx.clock()]
   const total = await ctx.db.one<{ n: number }>(
-    `SELECT count(*)::int AS n FROM entries WHERE brain_id = $1 AND ${where}`,
+    `SELECT count(*)::int AS n FROM entries e WHERE brain_id = $1 AND ${where}`,
     params,
   )
   const n = params.length
   const rows = await ctx.db.query(
-    `SELECT * FROM entries WHERE brain_id = $1 AND ${where}
+    `SELECT * FROM entries e WHERE brain_id = $1 AND ${where}
         AND ($${n + 1}::timestamptz IS NULL OR (created_at, id) > ($${n + 1}, $${n + 2}))
       ORDER BY created_at, id LIMIT $${n + 3}`,
     [...params, c?.at ?? null, c?.id ?? '', limit + 1],
