@@ -38,6 +38,9 @@ describe('whoever opens no Sleep (S14)', { skip: skipPg }, () => {
     const ops = Array.from({ length: 25 }, (_, i) => kit.create(`p/${i}`))
     const out = ok(await kit.propose(b, cole.key, ops, { maintenance: true, session: 'ses_000000000000' }))
     assert.equal((out.pages as Json[]).length, 25)
+    // Whatever it said in "session", which these took no notice of, is no mistake now.
+    for (const [i, session] of ['mine', 'x'.repeat(300), 42, null, { id: 1 }].entries())
+      ok(await kit.propose(b, cole.key, [kit.edit(`p/${i}`, 1)], { session }))
     const e = await entry(b, cole.key, 'Two')
     ok(await w.call(cole.key, 'POST', `/v1/entries/${e}/forget`, { reason: 'Not so.' }))
     const of = await w.db.one(
@@ -45,6 +48,6 @@ describe('whoever opens no Sleep (S14)', { skip: skipPg }, () => {
               (SELECT count(*)::int FROM wiki_changes WHERE brain_id = $1) AS all`,
       [b.id],
     )
-    assert.deepEqual({ ...of }, { free: 1, all: 1 })
+    assert.deepEqual({ ...of }, { free: 6, all: 6 })
   })
 })

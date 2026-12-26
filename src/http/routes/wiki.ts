@@ -43,7 +43,7 @@ import { bool, compact, flag, int, obj, oneOf, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { whileKeyLasts } from '../state-feed.ts'
 import { inTurn } from '../turns.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
@@ -358,7 +358,7 @@ export const wikiRoutes: Route[] = [
   route('POST /v1/brains/:slug/proposals', async (r) => {
     const b = obj(r.body)
     const out = await submitProposal(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.slug as string,
       compact({
         title: reqStr(b, 'title'),
@@ -377,7 +377,7 @@ export const wikiRoutes: Route[] = [
   route('POST /v1/brains/:slug/wiki/write', async (r) => {
     const b = obj(r.body)
     const out = await writeWiki(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.slug as string,
       compact({
         title: reqStr(b, 'title'),

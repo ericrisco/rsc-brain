@@ -22,7 +22,7 @@ import { readTrail } from '../../domain/trail.ts'
 import { compact, day, flag, int, type Obj, obj, reqStr, str, strList, upTo } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { inTurn } from '../turns.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
@@ -92,7 +92,7 @@ export const recallRoutes: Route[] = [
   }),
   route('POST /v1/brains/:slug/relations', async (r) => {
     const b = obj(r.body)
-    const rel = await relate(ctxOf(r), r.params.slug as string, {
+    const rel = await relate(ctxIn(r, b), r.params.slug as string, {
       from: reqStr(b, 'from', 40),
       to: reqStr(b, 'to', 40),
       kind: reqStr(b, 'kind', 40),

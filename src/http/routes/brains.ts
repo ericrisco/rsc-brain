@@ -6,7 +6,7 @@ import { brainOverview, getBrainWithStats, listBrainsWithStats } from '../../dom
 import { brainPulse, pulseAreas } from '../../domain/pulse.ts'
 import { linkRepo, listRepos, resolveRepo, unlinkRepo } from '../../domain/repos.ts'
 import { serviceInvite } from '../../domain/service-invite.ts'
-import { compact, obj, reqStr, str } from '../input.ts'
+import { compact, type Obj, obj, reqStr, str } from '../input.ts'
 import { type Req, type Route, route } from '../router.ts'
 
 export const ctxOf = (r: Req): Ctx => ({
@@ -17,6 +17,12 @@ export const ctxOf = (r: Req): Ctx => ({
   meaning: r.meaning,
   mail: r.mail,
   log: r.log,
+})
+// The same for what may be of a Sleep: with the session the body names. Until v0.24.0 these routes took no notice of it, so
+// what is no session is still no mistake.
+export const ctxIn = (r: Req, b: Obj): Ctx => ({
+  ...ctxOf(r),
+  ...(typeof b.session === 'string' && /^ses_[0-9a-f]{12}$/.test(b.session) ? { session: b.session } : {}),
 })
 
 export const brainRoutes: Route[] = [

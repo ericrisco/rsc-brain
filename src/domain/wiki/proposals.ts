@@ -12,6 +12,7 @@ import { allow, brainWith, type Ctx, inBrain, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { installation } from '../installation.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
+import { sleepOf } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { marksTakenBy } from './apply.ts'
 import { recordChange } from './changes.ts'
@@ -600,8 +601,8 @@ export async function keepPackage(
   const id = newId('prp')
   await db.query(
     `INSERT INTO proposals (id, brain_id, title, reason, author_id, credential_id, agent, supersedes_id, collected, created_at,
-       maintenance, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+       maintenance, status, sleep_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [
       id,
       brainId,
@@ -615,6 +616,7 @@ export async function keepPackage(
       now,
       o.maintenance,
       status,
+      (await sleepOf(c, brainId))?.id ?? null,
     ],
   )
   const heldAt = new Map(parts.held.map((h) => [h.op, h]))

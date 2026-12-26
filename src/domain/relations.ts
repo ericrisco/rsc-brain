@@ -19,6 +19,7 @@ import {
   withByline,
 } from './entries.ts'
 import { emit } from './events.ts'
+import { sleepOf } from './sleep.ts'
 
 export const RELATION_KINDS = ['contradicts', 'supersedes', 'not_related'] as const
 export type RelationKind = (typeof RELATION_KINDS)[number]
@@ -152,8 +153,8 @@ export async function relate(
     const row = confirmed
       ? await db.one('SELECT * FROM relations WHERE id = $1', [confirmed.id])
       : await db.one(
-          `INSERT INTO relations (id, brain_id, from_id, to_id, kind, status, reason, created_by, credential_id, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+          `INSERT INTO relations (id, brain_id, from_id, to_id, kind, status, reason, created_by, credential_id, created_at, sleep_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
           [
             newId('rel'),
             brain.id,
@@ -165,6 +166,7 @@ export async function relate(
             ctx.who.accountId,
             ctx.who.credential.id,
             ctx.clock(),
+            (await sleepOf(c, brain.id))?.id ?? null,
           ],
         )
     await emit(db, c, {

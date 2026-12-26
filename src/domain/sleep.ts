@@ -90,6 +90,36 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
   return own ?? null
 }
 
+// Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
+// refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
+// once are counted one after the other. Each page counts once, also one it undid later.
+export async function countInSleep(
+  ctx: Ctx,
+  brainId: string,
+  revised: { pageId: string; address: string }[],
+): Promise<string | null> {
+  const sleep = await sleepOf(ctx, brainId)
+  if (!sleep) return null
+  const had = sleep.page_ids as string[]
+  const fresh = new Map(revised.filter((r) => !had.includes(r.pageId)).map((r) => [r.pageId, r.address]))
+  if (had.length + fresh.size > SLEEP.pages) {
+    const pages = [...fresh.values()].sort()
+    const err = conflict(
+      'sleep_full',
+      `A Sleep changes ${SLEEP.pages} pages at most. This one changed ${had.length}, and this would add ${fresh.size}: ${pages.map((a) => `"${a}"`).join(', ')}. Nothing of it was written; what it changed before stays.`,
+      `Send ${had.length < SLEEP.pages ? 'fewer pages' : 'only pages it already changed'}, or close it and say in "left" what is still to do.`,
+    )
+    err.extra = { pages }
+    throw err
+  }
+  if (fresh.size > 0)
+    await ctx.db.query('UPDATE sleeps SET page_ids = page_ids || $2::text[] WHERE id = $1', [
+      sleep.id,
+      [...fresh.keys()],
+    ])
+  return String(sleep.id)
+}
+
 // The Sleeps of these sessions end half done: their 24 hours do not start again (spec «Uno cada vez»).
 export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Promise<void> {
   await db.query(
@@ -176,7 +206,7 @@ export async function doneSleep(
   ctx: Ctx,
   id: string,
   input: { summary: string; left?: string; requestKey?: string },
-): Promise<{ sleep: Sleep; receipt: Receipt; nextFrom: string | null }> {
+): Promise<{ sleep: Sleep; receipt: Receipt; waiting: string[]; nextFrom: string | null }> {
   const left = redact((input.left ?? '').trim()).text
   if (left.length > LEFT_MAX)
     throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')
@@ -195,7 +225,17 @@ export async function doneSleep(
     const s = await settingsOf(db, String(at.brain_id))
     // When there may be another, if there is something new by then.
     const next = new Date(new Date(String(sleep.endedAt)).getTime() + s.sleepHours * 3_600_000)
-    return { sleep, receipt, nextFrom: s.sleepEnabled ? next.toISOString() : null }
+    // Its proposals that still wait for a person.
+    const waiting = await db.query<{ id: string }>(
+      "SELECT id FROM proposals WHERE sleep_id = $1 AND status IN ('pending', 'partially_applied') ORDER BY created_at, id",
+      [at.id],
+    )
+    return {
+      sleep,
+      receipt,
+      waiting: waiting.map((p) => p.id),
+      nextFrom: s.sleepEnabled ? next.toISOString() : null,
+    }
   })
 }
 

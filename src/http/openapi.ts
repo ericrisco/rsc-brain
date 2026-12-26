@@ -445,6 +445,9 @@ const USED_OUTCOMES = list(
     ['reason'],
   ),
 )
+const IN_SLEEP = s(
+  'Only matters while your key does Sleep: another open session of yours, when this is not of the Sleep; or that of the Sleep, once its 2 hours are over. Past its 20 pages, 409 sleep_full with "pages"; when it ended half done, 409 sleep_ended.',
+)
 const SLEEP_VIEW = obj({
   id: s('Its id (slp_…).'),
   session: s('Its session: name it in what you do.'),
@@ -2413,6 +2416,7 @@ const HAND: Record<string, Op> = {
     reply: obj({
       sleep: SLEEP_VIEW,
       receipt: RECEIPT,
+      waiting: list(s('Proposal.'), 'What it proposed and still waits for a person.'),
       nextFrom: nul(
         s('From when another may be due; null when Sleep is off in the brain.', { format: 'date-time' }),
       ),
@@ -2770,8 +2774,9 @@ const HAND: Record<string, Op> = {
         to: s('Another entry id.'),
         kind: s('contradicts, supersedes or not_related.'),
         reason: s('Why.'),
+        session: IN_SLEEP,
       },
-      ['reason'],
+      ['reason', 'session'],
     ),
     reply: obj({ relation: RELATION }),
   },
@@ -3009,8 +3014,9 @@ const HAND: Record<string, Op> = {
           'Pages written again since, to undo over. Not with a key when a person protected the page.',
         ),
         requestKey: s('Any unique text: a retry with it returns the same answer.'),
+        session: IN_SLEEP,
       },
-      ['parts', 'comment', 'overwrite', 'requestKey'],
+      ['parts', 'comment', 'overwrite', 'requestKey', 'session'],
     ),
     reply: {
       oneOf: [
@@ -3085,8 +3091,9 @@ const HAND: Record<string, Op> = {
         },
         baseReviewed: list(n('Operation number.'), 'Old bases you reviewed.'),
         requestKey: s('Repeating the request with the same key returns the same decision.'),
+        session: IN_SLEEP,
       },
-      ['approve', 'comment', 'corrections', 'baseReviewed', 'requestKey'],
+      ['approve', 'comment', 'corrections', 'baseReviewed', 'requestKey', 'session'],
     ),
     reply: DECISION,
   },
@@ -3120,8 +3127,9 @@ const HAND: Record<string, Op> = {
         requestKey: s(
           'Repeating the request with the same key returns the same receipt (409 request_key_reused if it differs).',
         ),
+        session: IN_SLEEP,
       },
-      ['reason', 'collected', 'supersedes', 'maintenance', 'requestKey'],
+      ['reason', 'collected', 'supersedes', 'maintenance', 'requestKey', 'session'],
     ),
     reply: obj({
       proposal: PROPOSAL,
@@ -3221,8 +3229,9 @@ const HAND: Record<string, Op> = {
         collected: list(s('Entry id.'), 'Entries read that add nothing new: they leave the uncompiled list.'),
         maintenance: b('This is a cleanup of the wiki (a maintenance pass).'),
         requestKey: s('Repeating the request with the same key returns the same receipt.'),
+        session: IN_SLEEP,
       },
-      ['reason', 'collected', 'maintenance', 'requestKey'],
+      ['reason', 'collected', 'maintenance', 'requestKey', 'session'],
     ),
     reply: obj({
       ...CHECKED,

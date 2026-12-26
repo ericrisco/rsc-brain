@@ -24,7 +24,7 @@ import { undoChange } from '../../domain/wiki/undo.ts'
 import { chunkedReply } from '../chunked-reply.ts'
 import { bool, compact, int, type Obj, obj, oneOf, reqStr, str, strList } from '../input.ts'
 import { type Route, route } from '../router.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 function indices(b: Obj, key: string): number[] | undefined {
   const v = b[key]
@@ -79,7 +79,7 @@ export const decideRoutes: Route[] = [
     const b = obj(r.body)
     return {
       body: await undoChange(
-        ctxOf(r),
+        ctxIn(r, b),
         r.params.id as string,
         compact({
           parts: indices(b, 'parts'),
@@ -111,7 +111,7 @@ export const decideRoutes: Route[] = [
     }
     return {
       body: await approveProposal(
-        ctxOf(r),
+        ctxIn(r, b),
         r.params.id as string,
         compact({
           fingerprint: reqStr(b, 'fingerprint', 64),

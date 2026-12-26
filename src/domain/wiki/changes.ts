@@ -10,6 +10,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { allow, type Brain, brainWith, type Ctx, curatorInWeb, inBrain, personInWeb } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
+import { countInSleep } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { changesInNotes } from './chain.ts'
 import type { Op, Source } from './model.ts'
@@ -42,9 +43,10 @@ export async function recordChange(
   if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
+  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised)
   await db.query(
-    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       id,
       c.brainId,
@@ -55,6 +57,7 @@ export async function recordChange(
       (await keyName(db, ctx)).slice(0, 200),
       ctx.who.credential.ref?.slice(0, 200) ?? null,
       now,
+      sleepId,
     ],
   )
   const last = new Map<string, Revised>()
