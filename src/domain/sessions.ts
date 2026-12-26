@@ -229,19 +229,16 @@ export const sleeperOf = (c: { id: string; grantId?: string | null }) => c.grant
 // The open session the work of a key goes to when it names none (SQL; null: none): that of the Sleep it is doing, else the
 // newest it opened, else its own of the day. That of a Sleep that ran out of time takes in nothing: it may stay open for a
 // day, and what comes after is ordinary work.
-export const sessionNow = (o: {
-  brain: string
-  credential: string
-  sleeper: string
-  now: string
-  day: string
-}) => `coalesce(
-    (SELECT p.session_id FROM sleeps p
-      WHERE p.brain_id = ${o.brain} AND p.state = 'open' AND p.key_id = ${o.sleeper} AND p.ends_at > ${o.now}::timestamptz),
-    (SELECT o.id FROM sessions o
+type Now = { brain: string; credential: string; sleeper: string; now: string; day: string }
+const ofItsSleep = (o: Now) => `(SELECT p.session_id FROM sleeps p
+      WHERE p.brain_id = ${o.brain} AND p.state = 'open' AND p.key_id = ${o.sleeper} AND p.ends_at > ${o.now}::timestamptz)`
+const ofItsOwn = (o: Now) => `(SELECT o.id FROM sessions o
       WHERE o.credential_id = ${o.credential} AND o.brain_id = ${o.brain} AND o.status = 'open'
         AND (o.day IS NULL OR o.day = ${o.day}::date) AND NOT EXISTS (SELECT 1 FROM sleeps p WHERE p.session_id = o.id)
-      ORDER BY (o.day IS NULL) DESC, o.opened_at DESC, o.id DESC LIMIT 1))`
+      ORDER BY (o.day IS NULL) DESC, o.opened_at DESC, o.id DESC LIMIT 1)`
+export const sessionNow = (o: Now) => `coalesce(
+    ${ofItsSleep(o)},
+    ${ofItsOwn(o)})`
 
 // The session an entry goes to: the one named (if the caller may write there), else the open session
 // bound to this key, else the key's implicit session for today.
@@ -336,20 +333,30 @@ export async function noteWrite(
 // A key itself, as the writer of what it writes one day with no session it opened.
 const keyAsWriter = (c: { id: string; grantId?: string | null }) => `key:${sleeperOf(c)}`
 
-// Who writes when a key writes to the wiki, which opens no session: the session it opened, if it is open; else the key
+// Who writes when a key writes to the wiki, which opens no session: the open session it names; else the one it opened, if it
+// is open, and that of the Sleep it is doing, both, as nobody knows of which of the two it is; else the key
 // that day, so no session it opens later that day gives evidence to it, with its run and its session of the day if there
 // are. (On another day it is a page like any other: the hand count of test/fixtures/memory-brain, P3.) A person in the
 // web is not a key that says what it used.
 export async function noteWikiWrite(db: Db, ctx: Ctx, brainId: string, itemIds: string[]): Promise<void> {
   const { credential } = ctx.who
   const day = dayIn(ctx.tz ?? 'UTC', ctx.clock())
-  const s = await db.one<{ evidence_key: string; opened: boolean }>(
-    `SELECT evidence_key, day IS NULL AS opened FROM sessions WHERE id =
-        ${sessionNow({ credential: '$1', brain: '$2', sleeper: '$3', now: '$4', day: '$5' })}`,
-    [credential.id, brainId, sleeperOf(credential), ctx.clock(), day],
-  )
-  const keys = new Set<string>(s ? [s.evidence_key] : [])
-  if (!s?.opened && credential.kind !== 'web') {
+  const its: Now = { credential: '$1', brain: '$2', sleeper: '$3', now: '$4', day: '$5' }
+  const named = ctx.session
+    ? await db.one("SELECT * FROM sessions WHERE id = $1 AND brain_id = $2 AND status = 'open'", [
+        ctx.session,
+        brainId,
+      ])
+    : undefined
+  const of =
+    named && (await owns(db, ctx.who, named))
+      ? [named]
+      : await db.query(
+          `SELECT evidence_key, day FROM sessions WHERE id IN (${ofItsSleep(its)}, ${ofItsOwn(its)})`,
+          [credential.id, brainId, sleeperOf(credential), ctx.clock(), day],
+        )
+  const keys = new Set(of.map((s) => String(s.evidence_key)))
+  if (!(of.length > 0 && of.every((s) => s.day == null)) && credential.kind !== 'web') {
     keys.add(`${keyAsWriter(credential)}:${day}`)
     const k = await db.one('SELECT run_ref FROM credentials WHERE id = $1', [credential.id])
     const run = keyOfRun(ctx.who.accountId, k?.run_ref)

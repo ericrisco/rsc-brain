@@ -3,14 +3,13 @@
 // agent changes its key halfway.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
-import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import { recount } from '../../src/domain/evidence.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import { type B, HOUR, type Json, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
-const { brain, open, done, ok, entry, session, cole, cora } = kit
+const { brain, open, done, ok, entry, session, refreshed, cole, cora, fab } = kit
 
 describe('a Sleep is no evidence (S8)', { skip: skipPg }, () => {
   let w: World
@@ -30,18 +29,6 @@ describe('a Sleep is no evidence (S8)', { skip: skipPg }, () => {
     return JSON.stringify([r.usage, r.weeks])
   }
   const read = async (key: string, id: string) => ok(await w.call(key, 'GET', `/v1/entries/${id}`))
-  // The key a refresh hands out: another of the same connection.
-  const refreshed = async (key: string) => {
-    const secret = newSecret()
-    await w.db.query(
-      `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, brain_ids, grant_id, created_at,
-         expires_at, epoch)
-       SELECT id || 'r', account_id, kind, name, $2, last4, perm, all_brains, brain_ids, grant_id, $3::timestamptz,
-              $3::timestamptz + interval '1 day', epoch FROM credentials WHERE secret_hash = $1`,
-      [hashSecret(key), hashSecret(secret), w.clock()],
-    )
-    return secret
-  }
 
   it('S8: 200 things read and said to be used, one marked as misleading, some searched: no count moves, nor the rate', async () => {
     const b = await brain()
@@ -134,6 +121,91 @@ describe('a Sleep is no evidence (S8)', { skip: skipPg }, () => {
       was,
     )
     await done(sleep.id, second)
+  })
+
+  const readIn = async (id: string, account: string) =>
+    (
+      await w.db.one(
+        'SELECT session_id AS s FROM trail WHERE $1 = ANY(result_ids) AND account_id = $2 ORDER BY id DESC LIMIT 1',
+        [id, account],
+      )
+    )?.s
+
+  it('what another key reads and saves meanwhile is not of the Sleep', async () => {
+    const b = await brain()
+    const one = await entry(b, cora.key, 'One')
+    await open(b, cole.key)
+    const theirs = await session(b, fab.key)
+    await read(fab.key, one)
+    assert.equal(await readIn(one, fab.id), theirs)
+    assert.equal(await kit.sessionOf(await entry(b, fab.key, 'Two')), theirs)
+    // Another key of the same person, too.
+    const other = await w.token(cole.id)
+    const second = await session(b, other)
+    assert.equal(await kit.sessionOf(await entry(b, other, 'Three')), second)
+  })
+
+  it('one that is closed takes in nothing of the 2 hours it had left', async () => {
+    const b = await brain()
+    const one = await entry(b, cora.key, 'One')
+    await done((await open(b, cole.key)).sleep.id, cole.key)
+    await read(cole.key, one)
+    assert.equal(await readIn(one, cole.id), null)
+    const mine = await session(b, cole.key)
+    await done((await open(b, cole.key)).sleep.id, cole.key)
+    await read(cole.key, one)
+    assert.equal(await readIn(one, cole.id), mine)
+    assert.equal(await kit.sessionOf(await entry(b, cole.key, 'Two')), mine)
+  })
+
+  // The evidence keys a page is written by.
+  const writers = async (b: B, address: string) =>
+    (
+      await w.db.query(
+        `SELECT s.evidence_key AS k FROM session_writes s JOIN pages p ON p.id = s.item_id
+          WHERE p.brain_id = $1 AND p.address = $2 ORDER BY 1`,
+        [b.id, address],
+      )
+    ).map((r) => String(r.k))
+
+  it('a page is written by the session the write names; with none, by the Sleep and by the other that is open', async () => {
+    const b = await brain()
+    await kit.pages(b, 4)
+    const mine = await session(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const write = async (i: number, o: Json = {}) =>
+      ok(await kit.propose(b, cole.key, [kit.edit(`p/${i}`, 1)], o))
+    await write(0, { session: mine })
+    await write(1, { session: sleep.session })
+    await write(2)
+    assert.deepEqual(await writers(b, 'p/0'), [mine])
+    assert.deepEqual(await writers(b, 'p/1'), [sleep.session])
+    assert.deepEqual(await writers(b, 'p/2'), [mine, sleep.session].sort())
+    // So the other session gives no evidence to what may be its own work.
+    const page = ok(await w.call(cole.key, 'GET', `/v1/brains/${b.slug}/pages/p/2?session=${mine}`))
+      .page as Json
+    const closed = ok(
+      await w.call(cole.key, 'POST', `/v1/sessions/${mine}/summary`, { content: 'Done.', used: [page.id] }),
+    ).closed as { used: Json[] }
+    assert.deepEqual(closed.used, [{ id: page.id, status: 'no_evidence', reason: 'written in this session' }])
+    // One that is over, or is of somebody else, is not named at all.
+    const theirs = await session(b, cora.key)
+    ok(await kit.propose(b, cole.key, [kit.edit('p/3', 1)], { session: theirs }))
+    ok(await kit.propose(b, cole.key, [kit.edit('p/3', 2)], { session: mine }))
+    assert.deepEqual(await writers(b, 'p/3'), [sleep.session])
+  })
+
+  it('with a session of the day open too, the page is of the key that day as well', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    const day = await kit.sessionOf(await entry(b, cole.key, 'One'))
+    const { sleep } = await open(b, cole.key)
+    ok(await kit.propose(b, cole.key, [kit.edit('p/0', 1)]))
+    const { credential } = (await kit.ctxOf(cole.key)).who
+    assert.deepEqual(
+      await writers(b, 'p/0'),
+      [day, sleep.session, `key:${credential.id}:${w.clock().toISOString().slice(0, 10)}`].sort(),
+    )
   })
 
   it('what the same key reads once its 2 hours are over is ordinary work again', async () => {

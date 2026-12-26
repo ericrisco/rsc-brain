@@ -18,7 +18,7 @@ import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
 import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
-import { refuseInSleep } from './sleep.ts'
+import { refuseInSleep, SLEEP_TITLE } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -341,6 +341,12 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
       WHERE kind = 'session.closed' AND target_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1)`,
     [id],
   )
+  // Of a Sleep it closed, what it left for a person goes too: it was said with it.
+  const slept = await c.db.query(
+    `UPDATE sleeps SET left_note = CASE WHEN left_note IS NOT NULL THEN '[purged]' END
+      WHERE brain_id = $2 AND session_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1) RETURNING id`,
+    [id, brainId],
+  )
   // Its events, and the searches that found it (they carry the text searched).
   await c.db.query('DELETE FROM events WHERE target_id = $1 OR (brain_id = $2 AND $1 = ANY(result_ids))', [
     id,
@@ -359,7 +365,12 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
     outcome: 'ok',
     detail: why,
   })
-  return [[before?.title ?? '', before?.content ?? ''], ...revisions.map((r): Text => [r.title, r.content])]
+  // The title that the summary of every Sleep has is not of its words.
+  const said = (r: { title: string; content: string }): Text => [
+    slept.length > 0 && r.title === SLEEP_TITLE ? '' : r.title,
+    r.content,
+  ]
+  return [...(before ? [before] : []), ...revisions].map(said)
 }
 
 // The memory of use of what was purged, an entry or a page with no words left (spec learning-memory C2, CA-C17): its

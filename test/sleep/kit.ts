@@ -1,9 +1,12 @@
 // A brain to do Sleep in (spec rsc-brain-sleep): Cora curates it, Cole's agent and Fab's (a service) work in it with keys,
 // and Rita reads it.
 import assert from 'node:assert/strict'
+import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
 import type { Ctx } from '../../src/domain/context.ts'
 import { candidateKeys, entryKey, openMarks, type Seen } from '../../src/domain/sleep-due.ts'
 import { problemsNow } from '../../src/domain/wiki/health.ts'
+import { wikiTurn } from '../../src/domain/wiki/turn.ts'
+import { outside, waitsFor } from '../helpers/pg.ts'
 import { principalOfKey, principalOfSession } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
@@ -130,6 +133,32 @@ export function sleepKit() {
       ),
     )
   }
+  // The key a refresh hands out: another of the same connection.
+  const refreshed = async (key: string) => {
+    const secret = newSecret()
+    await w.db.query(
+      `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, brain_ids, grant_id, created_at,
+         expires_at, epoch)
+       SELECT id || 'r', account_id, kind, name, $2, last4, perm, all_brains, brain_ids, grant_id, $3::timestamptz,
+              $3::timestamptz + interval '1 day', epoch FROM credentials WHERE secret_hash = $1`,
+      [hashSecret(key), hashSecret(secret), w.clock()],
+    )
+    return secret
+  }
+  // The turn of the wiki is taken until each of these waits for it, one behind the other, and then they go, in this order.
+  const oneByOne = async <T>(b: B, calls: (() => Promise<T>)[]): Promise<T[]> => {
+    const { going } = await w.db.tx(async (db) => {
+      await wikiTurn(db, b.id)
+      const going: Promise<T>[] = []
+      for (const call of calls) {
+        const one = outside(call)
+        going.push(one)
+        assert.ok(await waitsFor(db, one, going.length))
+      }
+      return { going }
+    })
+    return Promise.all(going)
+  }
   // What there is in a brain now, as a Sleep that was given all of it would say.
   const thereIs = async (b: B): Promise<Seen> => {
     const at = { db: w.db, clock: w.clock }
@@ -183,6 +212,8 @@ export function sleepKit() {
     write,
     revision,
     letWrite,
+    refreshed,
+    oneByOne,
     thereIs,
     ctxOf,
     ctxOfWeb,

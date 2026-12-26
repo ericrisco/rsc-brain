@@ -10,7 +10,7 @@ import type { Db, Row } from '../db/db.ts'
 import { candidatesOf, waitsToCompile } from './candidates.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { markedMisleading } from './memory-health.ts'
-import { type Sleep, sleepView } from './sleep.ts'
+import { type Sleep, sleepView, stillHeld } from './sleep.ts'
 import { compareRound } from './suspects.ts'
 import { problemsNow } from './wiki/health.ts'
 import { settingsOf } from './wiki/pages.ts'
@@ -195,6 +195,12 @@ export type SleepStatus = {
   last?: Sleep | null
 }
 
+// The Sleep somebody is doing now in a brain, if any.
+export async function runningIn({ db, clock }: At, brainId: string): Promise<string | null> {
+  const r = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brainId])
+  return r && (await stillHeld(db, r, clock())) ? String(r.id) : null
+}
+
 // How it is, for whoever may propose changes: whether one is due, why and who is doing it. The figures and what was done
 // are of the curators, also once the brain is archived.
 export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> {
@@ -220,14 +226,16 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
     })
   }
   const due = look.since !== null
-  const one = async (where: string) => {
+  const open = await runningIn(ctx, brain.id)
+  const running = open === null ? null : await sleepView(db, open)
+  // One that nobody can go on with is the last there was.
+  const last = async () => {
     const r = await db.one<{ id: string }>(
-      `SELECT id FROM sleeps WHERE brain_id = $1 AND ${where} ORDER BY opened_at DESC LIMIT 1`,
-      [brain.id, now],
+      'SELECT id FROM sleeps WHERE brain_id = $1 AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1',
+      [brain.id, open],
     )
     return r ? sleepView(db, r.id) : null
   }
-  const running = await one("state = 'open' AND ends_at > $2")
   return {
     enabled: s.enabled,
     due,
@@ -243,7 +251,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
       ? {
           counts: look.counts,
           nextFrom: on ? s.from.toISOString() : null,
-          last: await one("(state <> 'open' OR ends_at <= $2)"),
+          last: await last(),
         }
       : {}),
   }

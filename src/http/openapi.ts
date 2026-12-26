@@ -2572,6 +2572,11 @@ const HAND: Record<string, Op> = {
       ),
     }),
   },
+  'POST /v1/sleeps/{id}/end': {
+    summary:
+      'End the Sleep of somebody else, by its id or that of its session, for the curators of the brain: it stays half done, as when its time runs out, what it changed is kept, and another may begin at once. One that is over already stays as it is.',
+    reply: obj({ sleep: SLEEP_VIEW }),
+  },
   'POST /v1/brains/{slug}/sessions': {
     summary: 'Open a session (a service: for one of its short keys, with forKey).',
     status: 201,

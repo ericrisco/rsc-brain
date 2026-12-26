@@ -5,14 +5,15 @@
 // Opening one and ending one take the turn of the wiki (wiki/turn.ts): two that open go one after the other, and neither
 // crosses a write. After the turn and the brain, the session is locked before the Sleep, as the sweep of the idle ones
 // does without the turn.
+import { mayStillPropose } from '../auth/principal.ts'
 import { AppError, conflict, denied, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
-import { allow, type Ctx, inBrain } from './context.ts'
+import { allow, brainWith, type Ctx, inBrain, ok } from './context.ts'
 import { type Receipt, summarizeSession } from './entries.ts'
 import { emit } from './events.ts'
-import { newSession, ownsSession, sleeperOf } from './sessions.ts'
+import { newSession, ownSession, ownsSession, sleeperOf } from './sessions.ts'
 import { lookAt, seenOf, together } from './sleep-due.ts'
 import { leavePairs } from './suspects.ts'
 import { settingsOf } from './wiki/pages.ts'
@@ -21,6 +22,8 @@ import { keyName } from './wiki/writers.ts'
 
 export const SLEEP = { ms: 2 * 3_600_000, pages: 20 }
 export const LEFT_MAX = 2000
+// What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
+export const SLEEP_TITLE = 'Sleep'
 
 export type Sleep = {
   id: string
@@ -147,6 +150,49 @@ export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Pro
   )
 }
 
+// Whether whoever has an open Sleep still holds the brain: its time is not over, and the key may still do it. One that was
+// revoked, ran out or may not propose any more keeps nobody waiting.
+export const stillHeld = async (db: Db, sleep: Row, now: Date): Promise<boolean> =>
+  (sleep.ends_at as Date) > now &&
+  (await mayStillPropose(db, String(sleep.credential_id), String(sleep.brain_id), now))
+
+// Ends an open one that its key did not: it is half done, and its session is over. In the turn; the session first.
+async function takeAway(c: Ctx, sleep: Row): Promise<void> {
+  const now = c.clock()
+  const s = await c.db.one(
+    `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,
+    [sleep.session_id, now],
+  )
+  await leaveHalfDone(c.db, [String(sleep.session_id)], now)
+  if (s)
+    await emit(c.db, c, {
+      brainId: String(sleep.brain_id),
+      kind: 'session.closed',
+      targetId: String(s.id),
+      label: 'Sleep left half done',
+    })
+}
+
+// A curator ends the Sleep of somebody else, by its id or that of its session: another may begin at once. One that is over
+// already stays as it is.
+export async function endSleep(ctx: Ctx, id: string): Promise<{ sleep: Sleep }> {
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { sleep } = await inTurn(c, async (lock) => {
+      const row = await db.one('SELECT * FROM sleeps WHERE id = $1 OR session_id = $1', [id])
+      if (!row) throw notFound('Sleep')
+      const at = await brainWith(c, 'Sleep', row.brain_id, lock ? 'share' : null)
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return { ...at, sleep: row }
+    })
+    if (sleep.state === 'open') {
+      await takeAway(c, sleep)
+      await ok(c, 'sleep.end', String(sleep.brain_id), String(sleep.id))
+    }
+    return { sleep: await sleepView(db, String(sleep.id)) }
+  })
+}
+
 // Opens one, or goes on with the one this key is doing. A person asks for it whether it is due or not, or off.
 export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep; resumed: boolean }> {
   return ctx.db.tx(async (db) => {
@@ -165,7 +211,7 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
     const now = ctx.clock()
     const keyId = sleeperOf(ctx.who.credential)
     const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
-    if (there && (there.ends_at as Date) > now) {
+    if (there && (await stillHeld(db, there, now))) {
       const sleep = await sleepView(db, String(there.id))
       if (there.key_id === keyId) return { sleep, resumed: true }
       const err = conflict(
@@ -176,20 +222,7 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
       err.extra = { by: sleep.by, key: sleep.key, since: sleep.openedAt, until: sleep.until }
       throw err
     }
-    if (there) {
-      const s = await db.one(
-        `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,
-        [there.session_id, now],
-      )
-      await leaveHalfDone(db, [String(there.session_id)], now)
-      if (s)
-        await emit(db, c, {
-          brainId: brain.id,
-          kind: 'session.closed',
-          targetId: String(s.id),
-          label: 'Sleep left half done',
-        })
-    }
+    if (there) await takeAway(c, there)
     // Of a step of a run, it is of that run, as any session of its key.
     const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
       ctx.who.credential.id,
@@ -226,16 +259,18 @@ export async function doneSleep(
   id: string,
   input: { summary: string; left?: string; requestKey?: string },
 ): Promise<{ sleep: Sleep; receipt: Receipt; waiting: string[]; nextFrom: string | null }> {
-  const left = redact((input.left ?? '').trim()).text
-  if (left.length > LEFT_MAX)
-    throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')
   return ctx.db.tx(async (db) => {
     const at = await db.one('SELECT id, brain_id, session_id FROM sleeps WHERE id = $1 OR session_id = $1', [
       id,
     ])
     if (!at) throw notFound('session')
+    // Whose it is before what is said of it: whoever may not know of it learns nothing.
+    await ownSession({ ...ctx, db }, String(at.session_id), false)
+    const left = redact((input.left ?? '').trim()).text
+    if (left.length > LEFT_MAX)
+      throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')
     const { closed: _, ...receipt } = await summarizeSession({ ...ctx, db }, String(at.session_id), {
-      title: 'Sleep',
+      title: SLEEP_TITLE,
       content: input.summary,
       left,
       ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),

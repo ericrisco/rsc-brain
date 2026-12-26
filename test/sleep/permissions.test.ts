@@ -40,6 +40,13 @@ describe('who may do Sleep (S12)', { skip: skipPg }, () => {
     const none = (await tryDone('slp_000000000000', stranger)).text
     for (const id of [sleep.id, sleep.session])
       for (const key of [stranger, rita.key, cora.key]) assert.equal((await tryDone(id, key)).text, none)
+    // Whatever they say of it, too.
+    for (const body of [{ summary: ' ' }, { left: 'x'.repeat(2001) }])
+      for (const key of [stranger, cora.key])
+        assert.equal(
+          (await tryDone(sleep.id, key, body)).text,
+          (await tryDone('slp_000000000000', key, body)).text,
+        )
     refused(await tryDone('slp_000000000000', cole.key), 404, 'not_found')
     // Of a session that is of no Sleep, either.
     refused(await tryDone(await kit.session(b, cole.key), cole.key), 404, 'not_found')

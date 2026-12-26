@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { closeIdle } from '../../src/domain/sessions.ts'
+import { doneSleep } from '../../src/domain/sleep.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import type { Call, World } from '../helpers/world.ts'
@@ -177,6 +178,9 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
     w.advance(HOUR)
     assert.deepEqual(await done(sleep.id, cole.key, body), out)
     refused(await tryDone(sleep.id, cole.key), 409, 'session_closed')
+    // With other words it is another request, and is not told that it was done.
+    for (const other of [{ summary: 'Joined three pages.' }, { left: 'Nothing.' }, { left: '' }])
+      refused(await tryDone(sleep.id, cole.key, { ...body, ...other }), 409, 'request_key_reused')
     // And another may begin at once: a person asked for it.
     assert.equal((await open(b, fab.key)).resumed, false)
   })
@@ -275,6 +279,95 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
       refused(closes, 409, 'sleep_ended')
       assert.equal(state, 'left')
     }
+  })
+
+  it('whoever is first, the close or who takes it over, wins, and the other is told', async () => {
+    for (const first of ['close', 'take']) {
+      const b = await brain()
+      const { sleep } = await open(b, cole.key)
+      w.advance(2 * HOUR)
+      const calls = [() => tryDone(sleep.id, cole.key), () => tryOpen(b, fab.key)]
+      if (first === 'take') calls.reverse()
+      const [one, two] = (await kit.oneByOne(b, calls)) as [Call, Call]
+      ok(one)
+      if (first === 'close') ok(two)
+      else refused(two, 409, 'sleep_ended')
+      assert.equal((await row(sleep.id)).state, first === 'close' ? 'closed' : 'left')
+      assert.equal((await stateOf(b))?.last_sleep_id, first === 'close' ? sleep.id : undefined)
+    }
+  })
+
+  const waiting = async () =>
+    (
+      await w.db.query(
+        `SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+          WHERE NOT l.granted AND a.datname = current_database()`,
+      )
+    ).length
+
+  it('the sweep of the idle sessions and who takes the Sleep over at once: it ends once, and neither waits for ever', async () => {
+    for (const first of ['sweep', 'take']) {
+      const b = await brain()
+      const { sleep } = await open(b, cole.key)
+      w.advance(24 * HOUR)
+      const { ended } = await w.db.tx(async (db) => {
+        // Both come to the session of the Sleep, one behind the other.
+        await db.query('SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE', [sleep.session])
+        const calls: (() => Promise<unknown>)[] = [() => closeIdle(w.db, w.clock()), () => open(b, fab.key)]
+        if (first === 'take') calls.reverse()
+        const ended: Promise<unknown>[] = []
+        for (const call of calls) {
+          ended.push(outside(call))
+          // The second waits for the first, and not for this.
+          while ((await outside(waiting)) < ended.length) await new Promise((r) => setTimeout(r, 10))
+        }
+        return { ended }
+      })
+      await Promise.all(ended)
+      assert.equal((await row(sleep.id)).state, 'left')
+      const said = await w.db.query("SELECT 1 FROM events WHERE kind = 'session.closed' AND target_id = $1", [
+        sleep.session,
+      ])
+      assert.equal(said.length, 1, first)
+    }
+  })
+
+  it('the second one that is closed starts the hours again, and nothing is due any more', async () => {
+    const b = await brain()
+    await done((await open(b, cole.key)).sleep.id, cole.key)
+    const { since } = (await stateOf(b)) as { since: Date }
+    w.advance(25 * HOUR)
+    cole.key = await w.token(cole.id, { days: 365 })
+    await w.db.query(
+      'UPDATE sleep_state SET due_since = $2, due_why = \'{"entries": 20}\' WHERE brain_id = $1',
+      [b.id, w.clock()],
+    )
+    const { sleep } = await open(b, cole.key)
+    // As the close itself leaves it, before anybody looks at whether another is due.
+    const ctx = await kit.ctxOf(cole.key)
+    const s = await w.db.tx(async (db) => {
+      await doneSleep({ ...ctx, db }, sleep.id, { summary: 'Done.' })
+      return db.one('SELECT * FROM sleep_state WHERE brain_id = $1', [b.id])
+    })
+    assert.deepEqual(
+      [s?.last_closed_at, s?.last_sleep_id, s?.due_since, s?.due_why, s?.since],
+      [w.clock(), sleep.id, null, null, since],
+    )
+  })
+
+  it('the database itself keeps two from being open in a brain', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    const other = await kit.session(b, fab.key)
+    const copy = (state: string) =>
+      w.db.query(
+        `INSERT INTO sleeps (id, brain_id, session_id, account_id, credential_id, key_id, key_name, state, opened_at, ends_at, ended_at)
+         SELECT 'slp_other', brain_id, $2, account_id, credential_id, key_id, key_name, $3, opened_at, ends_at,
+                CASE WHEN $3 <> 'open' THEN opened_at END FROM sleeps WHERE id = $1`,
+        [sleep.id, other, state],
+      )
+    await assert.rejects(copy('open'), /sleeps_open/)
+    await copy('left')
   })
 
   it('a text purged while the close waited may be in its words: nothing is closed, and it is written anew', async () => {

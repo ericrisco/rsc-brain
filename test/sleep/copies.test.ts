@@ -128,10 +128,39 @@ describe('Sleep in copies, exports, purges and deletions', { skip: skipPg }, () 
       (await w.db.one('SELECT left_note AS n FROM sleeps WHERE id = $1', [id]))?.n
     assert.equal(await note(quotes.id), '[purged]')
     assert.equal(await count(w.db, 'entry_suspects', quotes.b), 0)
+    // Whichever of the two sides of the pair it is.
+    for (const side of ['a', 'b']) {
+      const { b } = await slept('Nothing.')
+      const pair = await w.db.one(`SELECT ${side} AS id FROM entry_suspects WHERE brain_id = $1`, [b.id])
+      kit.ok(await w.callWeb(boss, 'POST', `/v1/entries/${pair?.id}/purge`, { reason: 'Private.' }))
+      assert.equal(await count(w.db, 'entry_suspects', b), 0, side)
+    }
     assert.equal(await count(w.db, 'entry_bands', quotes.b), 1)
     assert.equal(await count(w.db, 'entry_sketches', quotes.b), 1)
     kit.ok(await w.callWeb(boss, 'POST', `/v1/entries/${other.one}/purge`, { reason: 'Private.' }))
     assert.equal(await note(other.id), 'Ask who holds the keys.')
+  })
+
+  it('purging the summary of a Sleep empties what it left for a person too; its title, which all have, is of nobody', async () => {
+    const b = await brain()
+    const { sleep } = await kit.open(b, kit.cole.key)
+    const out = await kit.done(sleep.id, kit.cole.key, {
+      summary: 'Joined two.',
+      left: 'Ask who holds the keys.',
+    })
+    const other = await kit.open(b, kit.cole.key)
+    await kit.done(other.sleep.id, kit.cole.key, { left: 'The page "Sleep" is long.' })
+    kit.ok(
+      await w.callWeb(boss, 'POST', `/v1/entries/${(out.receipt as { entryId: string }).entryId}/purge`, {
+        reason: 'Private.',
+      }),
+    )
+    assert.equal((await kit.row(sleep.id)).left_note, '[purged]')
+    assert.equal((await kit.row(other.sleep.id)).left_note, 'The page "Sleep" is long.')
+    // The words of a title somebody gave are theirs, also when the title is that one.
+    const named = await entry(b, kit.cole.key, 'Sleep')
+    kit.ok(await w.callWeb(boss, 'POST', `/v1/entries/${named}/purge`, { reason: 'Private.' }))
+    assert.equal((await kit.row(other.sleep.id)).left_note, '[purged]')
   })
 
   it('purging a text of the wiki takes it out of the note, however many times it says it', async () => {

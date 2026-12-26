@@ -163,6 +163,7 @@ export const V1 = [
   'POST /v1/sessions/{id}/end',
   'POST /v1/sessions/{id}/summary',
   'POST /v1/sleeps/{id}/done',
+  'POST /v1/sleeps/{id}/end',
   'POST /v1/setup',
   'POST /v1/setup/companion',
   'POST /v1/setup/companion/reconnect',

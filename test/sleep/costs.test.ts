@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { getEntry, saveEntry } from '../../src/domain/entries.ts'
-import { doneSleep, openSleep } from '../../src/domain/sleep.ts'
+import { endSession } from '../../src/domain/sessions.ts'
+import { doneSleep, endSleep, openSleep } from '../../src/domain/sleep.ts'
 import { sleepStatus } from '../../src/domain/sleep-due.ts'
 import { beginSleep } from '../../src/domain/sleep-pack.ts'
 import { problemsNow } from '../../src/domain/wiki/health.ts'
@@ -28,6 +29,7 @@ describe('what another brain has costs a Sleep, a save and a read nothing', { sk
     const [loud, b] = [await brain(), await brain()]
     const one = await entry(b, cole.key, 'One')
     const ctx = await kit.ctxOf(cole.key)
+    const [theirs, curator] = [await kit.ctxOf(kit.fab.key), await kit.ctxOf(kit.cora.key)]
     const { id: key } = ctx.who.credential
     const many = 4000
     await w.db.query(
@@ -78,6 +80,18 @@ describe('what another brain has costs a Sleep, a save and a read nothing', { sk
           await getEntry(c, one)
           await submitProposal(c, b.slug, page)
           await doneSleep(c, sleep.id, { summary: 'Done.' })
+        }),
+        end: await read(async (c) => endSession(c, (await openSleep(c, b.slug)).sleep.session)),
+        takeOver: await read(async (c) => {
+          await openSleep(c, b.slug)
+          await openSleep(
+            { ...theirs, db: c.db, clock: () => new Date(w.clock().getTime() + 3 * HOUR) },
+            b.slug,
+          )
+        }),
+        takeAway: await read(async (c) => {
+          const { sleep } = await openSleep(c, b.slug)
+          await endSleep({ ...curator, db: c.db }, sleep.id)
         }),
       }
       for (const [k, n] of Object.entries(rows)) assert.ok(n < 100, `${k}, analyzed: ${analyzed}: ${n} rows`)

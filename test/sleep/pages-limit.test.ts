@@ -225,6 +225,74 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     assert.equal(((await kit.row(sleep.id)).page_ids as string[]).length, 3)
   })
 
+  it('a connection that changes its key halfway is held to the same: its pages, its group and what it may not do', async () => {
+    const b = await brain()
+    await pages(b, 21)
+    const first = await w.app(cole.id, [b.id])
+    const { sleep } = await open(b, first)
+    ok(await propose(b, first, edits(0, 19)))
+    const second = await kit.refreshed(first)
+    ok(await propose(b, second, edits(19, 20)))
+    assert.deepEqual(await changes(b), [sleep.id, sleep.id])
+    refused(await propose(b, second, edits(20, 21)), 409, 'sleep_full')
+    const mine = await kit.entry(b, second, 'Mine')
+    refused(
+      await w.call(second, 'POST', `/v1/entries/${mine}/forget`, { reason: 'Old.' }),
+      403,
+      'sleep_may_not',
+    )
+    assert.deepEqual(await changed(b, second), { changed: 20, left: 0 })
+  })
+
+  it('a session of the caller in another brain says nothing here, nor does the Sleep of another brain', async () => {
+    const [a, b] = [await brain(), await brain()]
+    await pages(b, 2)
+    const there = (await open(a, cole.key)).sleep
+    const elsewhere = await kit.session(a, cole.key)
+    ok(await propose(b, cole.key, edits(0, 1), { session: there.session }))
+    assert.deepEqual(await changes(b), [null])
+    const { sleep } = await open(b, cole.key)
+    for (const session of [elsewhere, there.session])
+      ok(await propose(b, cole.key, [edit('p/1', await revision(b, 'p/1'))], { session }))
+    assert.deepEqual(await changes(b), [null, sleep.id, sleep.id])
+    assert.deepEqual((await kit.row(there.id)).page_ids, [])
+  })
+
+  it('writing, deciding, returning, saving with a date and purging take the session they name', async () => {
+    const boss = await w.person('Ada', { isAdmin: true })
+    const b = await brain()
+    await w.member(b.slug, boss.id, 'curator')
+    await pages(b, 4)
+    await kit.letWrite(b, boss.key)
+    for (const i of [1, 2, 3])
+      ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/protection/p/${i}`, { protected: true }))
+    const held = async (i: number) =>
+      (ok(await propose(b, fab.key, edits(i, i + 1))).proposal as { id: string }).id
+    const [one, two, three] = [await held(1), await held(2), await held(3)]
+    const mine = { session: await kit.session(b, boss.key) }
+    const hours = { topic: 'port/hours', sessionId: mine.session }
+    const kept = await kit.entry(b, boss.key, 'Hours', hours)
+    const { sleep } = await open(b, boss.key)
+    const decide = async (id: string, what: 'approve' | 'return', o: Json) => {
+      const { fingerprint } = ok(await w.call(boss.key, 'GET', `/v1/proposals/${id}/review?view=compact`))
+      return w.call(boss.key, 'POST', `/v1/proposals/${id}/${what}`, { fingerprint, ...o })
+    }
+    ok(await write(b, boss.key, edits(0, 1), mine))
+    ok(await decide(one, 'approve', mine))
+    ok(await decide(two, 'return', { comment: 'No.', ...mine }))
+    assert.deepEqual(await changes(b), [null, null])
+    const dated = { ...hours, content: 'From nine.', expiresAt: '2027-01-01' }
+    assert.equal(await kit.entry(b, boss.key, 'Hours', dated), kept)
+    // Without it, all of them are of the Sleep.
+    const purge = (o: Json) =>
+      w.call(boss.key, 'POST', `/v1/entries/${kept}/purge`, { reason: 'Private.', ...o })
+    refused(await decide(three, 'return', { comment: 'No.' }), 403, 'sleep_may_not')
+    refused(await purge({}), 403, 'sleep_may_not')
+    ok(await purge(mine))
+    ok(await decide(three, 'approve', {}))
+    assert.deepEqual(await changes(b), [null, null, sleep.id])
+  })
+
   it('a retry with the same request key counts once, and is answered the same once the Sleep is over', async () => {
     const b = await brain()
     await pages(b, 1)
@@ -270,6 +338,17 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     assert.equal(await revision(b, 'p/0'), 2)
     assert.equal(((await kit.row(sleep.id)).page_ids as string[]).length, 1)
     assert.deepEqual(await changes(b), [sleep.id])
+  })
+
+  it('closing says every proposal that waits, also one that waits whole, and none that was applied', async () => {
+    const b = await brain()
+    await pages(b, 2)
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/protection/p/0`, { protected: true }))
+    const { sleep } = await open(b, cole.key)
+    const whole = ok(await propose(b, cole.key, edits(0, 1))) as { status: string; proposal: { id: string } }
+    assert.equal(whole.status, 'held')
+    ok(await propose(b, cole.key, edits(1, 2)))
+    assert.deepEqual((await kit.done(sleep.id, cole.key)).waiting, [whole.proposal.id])
   })
 
   it('S11: also what a key with the permission writes over a person’s correction', async () => {

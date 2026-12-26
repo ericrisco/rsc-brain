@@ -347,6 +347,29 @@ async function lockAll(
 }
 
 // The heart of saving, shared by agents (`saveEntry`) and by the correction relay.
+const requestHashOf = (
+  brainId: string,
+  p: Prepared,
+  w: Writer,
+  o: { sessionId?: string; used?: string[]; left?: string },
+) =>
+  sha(
+    JSON.stringify([
+      brainId,
+      p,
+      w.onBehalfId,
+      o.sessionId ?? null,
+      ...(o.used === undefined ? [] : [o.used]),
+      ...(o.left === undefined ? [] : [{ left: o.left }]),
+    ]),
+  )
+const keyReused = () =>
+  conflict(
+    'request_key_reused',
+    'This request key was already used for a different request.',
+    'Use a new request key for a new entry; reuse a key only to retry the very same request.',
+  )
+
 async function write(
   ctx: Ctx,
   db: Db,
@@ -354,7 +377,15 @@ async function write(
   p: Prepared,
   w: Writer,
   // `alike`: whether its receipt names the entries that share words with it.
-  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning; alike?: boolean },
+  // `left`: what a Sleep leaves for a person, said in the same request.
+  o: {
+    sessionId?: string
+    requestKey?: string
+    used?: string[]
+    near?: NearMeaning
+    alike?: boolean
+    left?: string
+  },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -370,15 +401,7 @@ async function write(
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
     // What it used is part of it only when it says so: a request 0.10.0 kept is the same one after the update.
-    requestHash = sha(
-      JSON.stringify([
-        brainId,
-        p,
-        w.onBehalfId,
-        o.sessionId ?? null,
-        ...(o.used === undefined ? [] : [o.used]),
-      ]),
-    )
+    requestHash = requestHashOf(brainId, p, w, o)
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -390,11 +413,7 @@ async function write(
     )
     if (seen) {
       if (seen.request_hash === requestHash) return canonical(seen.receipt)
-      throw conflict(
-        'request_key_reused',
-        'This request key was already used for a different request.',
-        'Use a new request key for a new entry; reuse a key only to retry the very same request.',
-      )
+      throw keyReused()
     }
   }
   const sessionId = await sessionFor(db, c, brainId, o.sessionId)
@@ -1124,13 +1143,17 @@ export async function summarizeSession(
       : says
         ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
         : { ...(await may(true)), purged: false }
+    const asked = { sessionId, ...(input.left === undefined ? {} : { left: input.left }) }
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
-        const seen = await db.one<{ receipt: Receipt & { closed?: Closed } }>(
-          'SELECT receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
+        const seen = await db.one<{ request_hash: string; receipt: Receipt & { closed?: Closed } }>(
+          'SELECT request_hash, receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
           [ctx.who.credential.id, sha(input.requestKey)],
         )
+        // Whoever closes a Sleep with other words is not told that they were kept.
+        if (seen && sleep && seen.request_hash !== requestHashOf(brain.id, p, agentWriter(ctx), asked))
+          throw keyReused()
         if (seen && seen.receipt.entryId === s.summary_entry_id)
           return {
             ...canonical(seen.receipt),
@@ -1152,7 +1175,7 @@ export async function summarizeSession(
     )
     const shown = counts.filter((x) => there.has(x.id))
     const receipt = await write(ctx, db, brain.id, p, agentWriter(ctx), {
-      sessionId,
+      ...asked,
       ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
     })
     const learnings: Closed['learnings'] = []
