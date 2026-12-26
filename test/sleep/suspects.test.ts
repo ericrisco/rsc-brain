@@ -168,7 +168,7 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     await compare(b)
     const [p] = await openPairs(w.db, b.id, w.clock())
     assert.ok(p)
-    await leavePairs(w.db, [p.key], w.clock())
+    await leavePairs(w.db, b.id, [p.key], w.clock())
     assert.deepEqual(await pairs(b), [])
     // Compared again with the same text (it was forgotten and brought back): it is still left.
     ok(await w.call(cole.key, 'POST', `/v1/entries/${y}/forget`, { reason: 'No.' }))
@@ -181,7 +181,7 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     assert.deepEqual(await pairs(b), [], 'not compared yet')
     await compare(b)
     assert.deepEqual(await pairs(b), [pair(x, y)])
-    await leavePairs(w.db, [p.key], w.clock())
+    await leavePairs(w.db, b.id, [p.key], w.clock())
     assert.deepEqual(await pairs(b), [pair(x, y)])
   })
 

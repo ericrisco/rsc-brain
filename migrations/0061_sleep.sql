@@ -114,6 +114,9 @@ ALTER TABLE wiki_settings
   ADD COLUMN sleep_hours   integer NOT NULL DEFAULT 24 CHECK (sleep_hours BETWEEN 1 AND 720),
   ADD COLUMN sleep_entries integer NOT NULL DEFAULT 20 CHECK (sleep_entries BETWEEN 1 AND 1000);
 
+-- The entries of a brain in the order of their ids: whoever goes through them in parts (the health of the wiki) does not go
+-- through those of the others.
+CREATE INDEX entries_brain_id ON entries (brain_id, id);
 -- What was marked as misleading in a brain, without the rest of what was said of its entries.
 CREATE INDEX evidence_misleading ON evidence (brain_id, at) WHERE fact = 'misleading';
 

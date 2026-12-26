@@ -337,12 +337,11 @@ export async function openPairs(db: Db, brainId: string, now: Date): Promise<Sus
 
 // A Sleep saw these and left them as they are (their keys): they are not given again until one of the two says something
 // else. One that did meanwhile is not what it saw.
-export async function leavePairs(db: Db, keys: string[], now: Date): Promise<void> {
+export async function leavePairs(db: Db, brainId: string, keys: string[], now: Date): Promise<void> {
   if (keys.length === 0) return
   await db.query(
-    `UPDATE entry_suspects s SET left_at = $2 FROM unnest($1::text[]) k(key)
-      WHERE s.a = split_part(k.key, ':', 1) AND s.b = split_part(split_part(k.key, ' ', 2), ':', 1)
-        AND s.a || ':' || s.rev_a || ' ' || s.b || ':' || s.rev_b = k.key AND s.left_at IS NULL`,
-    [keys, now],
+    `UPDATE entry_suspects s SET left_at = $3 WHERE s.brain_id = $1 AND s.left_at IS NULL
+        AND s.a || ':' || s.rev_a || ' ' || s.b || ':' || s.rev_b = ANY($2)`,
+    [brainId, keys, now],
   )
 }

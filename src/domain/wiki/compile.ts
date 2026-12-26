@@ -48,10 +48,11 @@ const size = (e: Entry) => e.title.length + e.content.length + LINE
 
 // Of these entries (SQL that gives them whole, with their place in `nth`), as many as may fit in so many characters, and
 // one more: the text of the rest does not leave the database. PostgreSQL counts no more characters than JavaScript does.
-const near = (rows: string, maxChars: string) =>
+// `each`: how much one may count for, for whoever cuts the long ones.
+const near = (rows: string, maxChars: string, each: string) =>
   `SELECT * FROM (
      SELECT x.*, sum(x.chars) OVER (ORDER BY x.nth) - x.chars AS ahead
-       FROM (SELECT r.*, length(r.title) + length(r.content) + ${LINE} AS chars FROM (${rows}) r) x) y
+       FROM (SELECT r.*, least(length(r.title) + length(r.content), ${each}::int) + ${LINE} AS chars FROM (${rows}) r) x) y
     WHERE y.ahead <= ${maxChars}::int ORDER BY y.nth`
 const most = (maxChars: number) => Math.floor(maxChars / LINE) + 1
 
@@ -62,14 +63,16 @@ export async function entriesNear(
   brainId: string,
   ids: string[],
   maxChars: number,
+  each = maxChars,
 ): Promise<Entry[]> {
   const rows = await db.query(
     near(
       `SELECT e.*, array_position($1::text[], e.id) AS nth FROM entries e
         WHERE e.brain_id = $2 AND e.state = 'active' AND e.id = ANY($1)`,
       '$3',
+      '$4',
     ),
-    [ids.slice(0, most(maxChars)), brainId, maxChars],
+    [ids.slice(0, most(maxChars)), brainId, maxChars, each],
   )
   return rows.map(entryOf)
 }
@@ -83,6 +86,7 @@ export async function waitingNear(
   now: Date,
   o: { corrections: boolean; but?: string[]; seen?: { keys: string[]; only: boolean } },
   maxChars: number,
+  each = maxChars,
 ): Promise<{ count: number; entries: Entry[] }> {
   const params: unknown[] = [brainId, now, o.but ?? [], ...(o.seen ? [o.seen.keys] : [])]
   // Said as its index says it (entries_uncompiled, 0061), so it is not looked for among all the rest.
@@ -98,17 +102,33 @@ export async function waitingNear(
       `SELECT f.*, row_number() OVER (ORDER BY f.created_at, f.id) AS nth
          FROM (SELECT e.* ${from} ORDER BY e.created_at, e.id LIMIT $${params.length + 1}) f`,
       `$${params.length + 2}`,
+      `$${params.length + 3}`,
     ),
-    [...params, most(maxChars), maxChars],
+    [...params, most(maxChars), maxChars, each],
   )
   return { count, entries: rows.map(entryOf) }
 }
+
+// The pages in force at these addresses. The addresses are looked for first, by themselves: asked for together with the pages,
+// PostgreSQL goes through those of every brain.
+const AT_ADDRESSES = `SELECT p.* FROM pages p WHERE p.status <> 'retired' AND p.id = ANY(ARRAY(
+    SELECT a.page_id FROM page_addresses a WHERE a.brain_id = $1 AND a.address = ANY($2))) ORDER BY p.id`
+
+// The pages about the titles of these entries, by their words, the best first (meaning search comes with B3).
+export const pagesAboutTitles = (db: Db, brainId: string, all: { title: string }[]): Promise<string[]> =>
+  pagesAbout(db, brainId, all.map((e) => e.title).join('. '), {
+    where: "p.status <> 'retired'",
+    params: [],
+    limit: 15,
+  })
 
 // The pages these entries touch, up to 40: those they name, those at their topic, and those about their titles.
 export async function relatedPages(
   db: Db,
   brainId: string,
   all: Pick<Entry, 'title' | 'content' | 'topic'>[],
+  // The pages about their titles, when they were looked for already.
+  about?: string[],
 ): Promise<RelatedPage[]> {
   const related = new Map<string, RelatedPage>()
   const add = (r: Row, why: RelatedPage['why']) => {
@@ -135,31 +155,19 @@ export async function relatedPages(
     }
   }
   if (named.size > 0) {
-    for (const r of await db.query(
-      `SELECT DISTINCT p.* FROM page_addresses a JOIN pages p ON p.id = a.page_id
-        WHERE a.brain_id = $1 AND a.address = ANY($2) AND p.status <> 'retired'`,
-      [brainId, [...named].slice(0, 200)],
-    )) {
+    for (const r of await db.query(AT_ADDRESSES, [brainId, [...named].slice(0, 200)])) {
       add(r, 'mentioned')
     }
   }
   // 2. Pages whose address is an entry's topic.
   const topics = [...new Set(all.map((e) => e.topic).filter((t): t is string => t !== null))]
   if (topics.length > 0) {
-    for (const r of await db.query(
-      `SELECT DISTINCT p.* FROM page_addresses a JOIN pages p ON p.id = a.page_id
-        WHERE a.brain_id = $1 AND a.address = ANY($2) AND p.status <> 'retired'`,
-      [brainId, topics],
-    )) {
+    for (const r of await db.query(AT_ADDRESSES, [brainId, topics])) {
       add(r, 'topic')
     }
   }
-  // 3. Pages found by the words of the entries' titles (meaning search comes with B3).
-  const found = await pagesAbout(db, brainId, all.map((e) => e.title).join('. '), {
-    where: "p.status <> 'retired'",
-    params: [],
-    limit: 15,
-  })
+  // 3. Pages about the entries' titles.
+  const found = about ?? (await pagesAboutTitles(db, brainId, all))
   if (found.length > 0) {
     for (const r of await db.query(
       'SELECT p.* FROM pages p WHERE p.brain_id = $1 AND p.id = ANY($2) ORDER BY array_position($2::text[], p.id)',

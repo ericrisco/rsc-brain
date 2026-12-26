@@ -13,7 +13,9 @@
 // entries, each in the order of their ids (lockItems, in evidence.ts); who writes the wiki waits for them, and they for
 // it, because it takes its pages and what they cite as it goes, in no order.
 // What takes no turn (the settings of the wiki, the journal, the members, the sessions, the sweeps) locks the brain
-// before what is under it. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
+// before what is under it: whoever compares the entries (suspects.ts), the entries in the order of their ids, and then what
+// it writes of them; whoever looks at whether a Sleep is due (sleep-due.ts), the state of the Sleeps of the brain and nothing
+// else. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
 // (purgeTurn): whoever has the brain ends first, and whoever comes later waits. It takes it the way that lets others
 // go on adding rows of the brain — the trail of a read, a vector of meaning — so a purge never stops the reads.
 //

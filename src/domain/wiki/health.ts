@@ -259,30 +259,28 @@ type Said = { id: string; n: number; last: string; person: string | null }
 const ENTRIES_AT_ONCE = 1000
 async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said[]> {
   const out = new Map<string, Said & { us: number; personUs: number }>()
+  // The text of the oldest page there is: read once, as it goes through all of them.
+  const oldest = (
+    await db.one<{ at: string | null }>(
+      `SELECT min(${TEXT_AT})::text AS at FROM pages p ${UNDONE_TEXT} WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2`,
+      [brainId, cutoff],
+    )
+  )?.at
+  if (oldest == null) return []
   let after = ''
   for (;;) {
-    // Moments in millionths of a second, as the database keeps them.
-    const entries = await db.query(
-      `SELECT e.id, e.topic, e.content, w.at::text AS at, (extract(epoch FROM w.at) * 1000000)::bigint AS us,
-              v.at::text AS person, (extract(epoch FROM v.at) * 1000000)::bigint AS person_us
-         FROM entries e CROSS JOIN LATERAL (SELECT ${WRITTEN_AT} AS at) w
-              -- The last time a person wrote it, in the web, though a key revised it after.
-              CROSS JOIN LATERAL (
-                SELECT coalesce(max(r.created_at) FILTER (WHERE c.kind = 'web'),
-                                CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
-                                                              WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
-                  FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
-        WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.id > $3
-          AND e.updated_at > (SELECT min(${TEXT_AT}) FROM pages p ${UNDONE_TEXT} WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2)
+    const entries = await db.query<{ id: string; topic: string | null; content: string }>(
+      `SELECT e.id, e.topic, e.content FROM entries e
+        WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.updated_at > $2::timestamptz AND e.id > $3
         ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
-      [brainId, cutoff, after],
+      [brainId, oldest, after],
     )
-    const named = new Map<string, Row[]>()
+    const named = new Map<string, string[]>()
     for (const e of entries)
-      for (const word of new Set([e.topic as string, ...namedIn(String(e.content))])) {
-        const list = named.get(word)
-        if (list) list.push(e)
-        else if (word) named.set(word, [e])
+      for (const word of new Set([e.topic, ...namedIn(e.content)])) {
+        const list = named.get(word ?? '')
+        if (list) list.push(e.id)
+        else if (word) named.set(word, [e.id])
       }
     const pages = named.size
       ? await db.query(
@@ -291,10 +289,32 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
           [brainId, cutoff, [...named.keys()]],
         )
       : []
+    // When they were written is asked only of those that name such a page: of every entry, it is most of what the health takes.
+    // Moments in millionths of a second, as the database keeps them.
+    const about = [...new Set(pages.flatMap((p) => named.get(String(p.address)) ?? []))]
+    const written = new Map(
+      (about.length
+        ? await db.query(
+            `SELECT e.id, w.at::text AS at, (extract(epoch FROM w.at) * 1000000)::bigint AS us,
+                    v.at::text AS person, (extract(epoch FROM v.at) * 1000000)::bigint AS person_us
+               FROM entries e CROSS JOIN LATERAL (SELECT ${WRITTEN_AT} AS at) w
+                    -- The last time a person wrote it, in the web, though a key revised it after.
+                    CROSS JOIN LATERAL (
+                      SELECT coalesce(max(r.created_at) FILTER (WHERE c.kind = 'web'),
+                                      CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
+                                                                    WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
+                        FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
+              WHERE e.id = ANY($1)`,
+            [about],
+          )
+        : []
+      ).map((r) => [String(r.id), r]),
+    )
     for (const p of pages)
-      for (const e of named.get(String(p.address)) ?? []) {
-        const us = Number(e.us)
-        if (us <= Number(p.us)) continue
+      for (const id of named.get(String(p.address)) ?? []) {
+        const e = written.get(id)
+        const us = Number(e?.us)
+        if (!e || us <= Number(p.us)) continue
         const x = out.get(String(p.id)) ?? {
           id: String(p.id),
           n: 0,
@@ -929,7 +949,7 @@ async function aFew(
 // names showed, and anything else is new, however it came to be there: written since, or because time passed, a limit
 // changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept.
 const REPORTS_KEPT = 20
-async function rememberShown(
+export async function rememberShown(
   ctx: Ctx,
   brainId: string,
   shownAt: string,

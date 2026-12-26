@@ -274,7 +274,7 @@ export async function sleepClosed(ctx: Ctx, brainId: string, sessionId: string, 
        seen = EXCLUDED.seen, due_since = NULL, due_why = NULL`,
     [brainId, now, s?.id, JSON.stringify(together(seenOf(before?.seen), seenOf(s?.shown)))],
   )
-  await leavePairs(ctx.db, (s?.shown as { pairs?: string[] } | undefined)?.pairs ?? [], now)
+  await leavePairs(ctx.db, brainId, (s?.shown as { pairs?: string[] } | undefined)?.pairs ?? [], now)
   // Once it is over, and without the turn: what it repaired is new if it breaks again.
   await ctx.db.after((db) => lookAt({ db, clock: ctx.clock }, brainId).then(() => {}))
 }
