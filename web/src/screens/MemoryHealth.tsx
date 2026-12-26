@@ -8,6 +8,7 @@ import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { resource } from '../api/resource.ts'
 import { clip } from '../lib/clip.ts'
+import { type Candidates, notAllOf, usefulness } from '../lib/memory.ts'
 import { online } from '../session.ts'
 import { T } from '../text.ts'
 import { Dash } from '../ui/Dash.tsx'
@@ -26,20 +27,22 @@ type Week = {
   undeclared: number
   facts: number
 }
+type Rated = {
+  kind: 'entry' | 'page'
+  id: string
+  title: string
+  for: string
+  against: string
+  address?: string
+}
 export type MemoryHealth = {
   window: { from: string; to: string; weeks: number }
   usage: { rate: number | null; used: number; shown: number; byType: Cut[]; byVia: Cut[]; byOrigin: Cut[] }
   sessions: { declared: number; undeclared: number }
   weeks: Week[]
   moved: { entries: number; pages: number }
-  mostUsed: {
-    kind: 'entry' | 'page'
-    id: string
-    title: string
-    for: string
-    against: string
-    address?: string
-  }[]
+  mostUsed: Rated[]
+  mostUseful: (Rated & { usefulness: number })[]
   misleading: {
     kind: 'entry' | 'page'
     id: string
@@ -52,9 +55,9 @@ export type MemoryHealth = {
     state: 'open' | 'corrected' | 'forgotten'
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
-  candidates: null
+  candidates: Candidates
   sleep: null
-  availableFrom: { candidates: string; sleep: string }
+  availableFrom: { sleep: string }
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -261,12 +264,7 @@ function Later() {
     <section class="memory-section" aria-labelledby="memory-later">
       <SectionHead id="memory-later" title={m.later} />
       <ul class="tiles memory-later">
-        {(
-          [
-            [m.candidates, m.candidatesAbout],
-            [m.sleep, m.sleepAbout],
-          ] as const
-        ).map(([label, about]) => (
+        {([[m.sleep, m.sleepAbout]] as const).map(([label, about]) => (
           <li key={label}>
             <span class="tile">
               <span class="tile-label">{label}</span>
@@ -296,6 +294,7 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
   const t = trend(data.weeks)
   const sessions = `/b/${encodeURIComponent(slug)}/journal`
   const back = `from=memory`
+  const more = notAllOf(data.candidates)
   return (
     <>
       {data.silence.alert ? (
@@ -398,6 +397,64 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
               )
             })}
           </ul>
+        )}
+      </section>
+
+      <section class="memory-section" aria-labelledby="memory-candidates">
+        <SectionHead
+          id="memory-candidates"
+          title={m.candidates}
+          about={m.candidatesAbout}
+          meta={String(data.candidates.count)}
+        />
+        {data.candidates.items.length === 0 ? (
+          <p class="muted">{m.noCandidates}</p>
+        ) : (
+          <>
+            <p>{m.candidatesHow}</p>
+            {more ? <p class="muted">{more}</p> : null}
+            <ol class="list">
+              {data.candidates.items.map((x) => (
+                <li key={x.id}>
+                  <p class="list-title">
+                    <a href={entryHref(slug, x.id)} {...clip(x.title)}>
+                      {x.title}
+                    </a>
+                  </p>
+                  <p class="meta">
+                    {x.type} · {usefulness(x.usefulness)} · {m.usedIn(x.sessions)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+
+      <section class="memory-section" aria-labelledby="memory-useful">
+        <SectionHead
+          id="memory-useful"
+          title={m.mostUseful}
+          about={m.mostUsefulAbout}
+          meta={String(data.mostUseful.length)}
+        />
+        {data.mostUseful.length === 0 ? (
+          <p class="muted">{m.noMostUseful}</p>
+        ) : (
+          <ol class="list">
+            {data.mostUseful.map((x) => (
+              <li key={x.id}>
+                <p class="list-title">
+                  <a href={itemHref(slug, x)} {...clip(x.title)}>
+                    {x.title}
+                  </a>
+                </p>
+                <p class="meta">
+                  {usefulness(x.usefulness)} · <a href={`${itemHref(slug, x)}#evidence`}>{m.howRated}</a>
+                </p>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
 

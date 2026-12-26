@@ -434,6 +434,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
         ...(byKey ? { keyName: byKey.key } : {}),
         // An approved maintenance proposal is a cleanup (spec v0.6 «Limpieza diaria»).
         maintenance: Boolean(row.maintenance),
+        entries: row.collected as string[],
       })
       applied = done.revised
       written = done

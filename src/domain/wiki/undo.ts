@@ -16,13 +16,16 @@
 //   - An address another page took since is a conflict too, which «overwrite» does not force: it stays with that page.
 //   - Parts of the proposal still waiting that need an undone part are discarded with it ("discarded").
 //   - Twice: 200 {alreadyUndone: true}, nothing changes (CA-A21); a request key returns the same answer.
+//   - A person's undo speaks against the entries the undone parts had added as sources (CA-A15); a key's does not (CA-A16).
 //   - A comment becomes a correction for whoever made the change (CA-A25), redacted, as when a proposal is returned.
 import { createHash } from 'node:crypto'
 import { AppError, conflict, invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
-import { type ApplyItem, applyOps, type RestoreOp, settledWords } from './apply.ts'
+import { errorsOfUndo, lockItems, personUndid } from '../evidence.ts'
+import { lift, marksOfUndo, markUndone, sourcesOf } from '../undone-sources.ts'
+import { type ApplyItem, applyOps, inForceBefore, type RestoreOp, settledWords } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
   afterState,
@@ -502,8 +505,13 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
           brain.id,
           restore.map((r) => r.op.pageId),
         )
+    const these = { brainId: brain.id, changeId: id, parts: restore.map((r) => r.part) }
+    const errors = byKey ? [] : await errorsOfUndo(db, these)
+    // Its sources are undone, whoever did it: those of the errors, and more.
+    const sources = await sourcesOf(db, these)
     const applied = await applyOps(c, db, brain.id, items, {
       kind: 'undo',
+      entries: sources.map((r) => r.id),
       ...(root === null ? {} : { proposalId: root }),
       summary: `${all ? 'Undone' : 'Partly undone'}: ${title}${discarded.length ? ` (${discarded.length} waiting part${discarded.length === 1 ? '' : 's'} discarded)` : ''}`,
       reason: comment ?? '',
@@ -533,6 +541,13 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         applied.logId,
       ],
     )
+    // A key that undoes an undo brings back what that one had undone, and nothing else; a curator's hand did more
+    // already, in applyOps. All the entries are locked together, and in order.
+    const lifted = byKey ? await marksOfUndo(db, id, inForceBefore(applied.before)) : []
+    await lockItems(db, brain.id, [...sources.map((r) => r.id), ...lifted.map((m) => m.entry_id)])
+    if (!byKey) await personUndid(db, c, these, errors)
+    await lift(db, lifted)
+    await markUndone(db, { ...these, at: ctx.clock() }, sources)
     // The log line of the undo belongs to this change; a key's undo is itself a change, which can be undone (plan §2.4).
     if (byKey)
       await recordChange(db, c, {
@@ -540,6 +555,7 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
         logId: applied.logId,
         before: applied.before,
         revised: applied.revised,
+        undo: true,
       })
     else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])
     const undone = restore.map((r) => {

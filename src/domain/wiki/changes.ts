@@ -29,7 +29,15 @@ import { hasPermission, keyName } from './writers.ts'
 export async function recordChange(
   db: Db,
   ctx: Ctx,
-  c: { brainId: string; logId: string; proposalId?: string | null; before: PageBefore[]; revised: Revised[] },
+  c: {
+    brainId: string
+    logId: string
+    proposalId?: string | null
+    before: PageBefore[]
+    revised: Revised[]
+    // An undo: a page it puts in force again has all its sources from it, as when it was made.
+    undo?: true
+  },
 ): Promise<string | null> {
   if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
@@ -70,7 +78,7 @@ export async function recordChange(
       [b.pageId],
     )
     let sourcesBefore = new Set<string>()
-    if (b.revision !== null) {
+    if (b.revision !== null && !(c.undo && b.status !== 'current' && b.status !== 'stale')) {
       const r = await db.one<{ sources: Source[] }>(
         'SELECT sources FROM page_revisions WHERE page_id = $1 AND revision = $2',
         [b.pageId, b.revision],

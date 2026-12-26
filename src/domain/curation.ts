@@ -364,13 +364,15 @@ export async function scrubUse(db: Db, kind: 'entry' | 'page', id: string): Prom
   await db.query('DELETE FROM evidence WHERE item_id = $1', [id])
   await db.query("SET LOCAL rsc.purge = 'off'")
   for (const t of USE) await db.query(`DELETE FROM ${t} WHERE item_id = $1`, [id])
+  await db.query('DELETE FROM undone_sources WHERE entry_id = $1', [id])
   await db.query(
     'UPDATE entry_declarations SET used = array_remove(used, $1) WHERE used @> ARRAY[$1::text]',
     [id],
   )
   await db.query(
     `UPDATE ${kind === 'entry' ? 'entries' : 'pages'}
-        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0 WHERE id = $1`,
+        SET ev_for = 1, ev_against = 1, ev_against_error = 1, ev_used = 0, ev_misleading = 0${kind === 'entry' ? ', undone_at = NULL' : ''}
+      WHERE id = $1`,
     [id],
   )
 }

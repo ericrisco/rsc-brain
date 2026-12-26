@@ -606,8 +606,9 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
 Settings → Memory sets, per brain and per entry type, how many days an entry lasts without use: by default steps 7,
 attempts 14, summaries and notes 30, learnings 60; decisions, facts, preferences and corrections never expire. An
 entry past its days leaves search and the context agents get; it is not deleted, search can still ask for it, and a
-pinned entry or one a current page cites stays. The list goes from what lasts least to what never expires; what you
-changed says **Not saved** until you save or discard it, and a type away from its default offers the way back. Entries written before 0.8.0 count from the update.
+pinned entry, one a current page cites or a candidate to a page (below) stays. The list goes from what lasts least to what
+never expires; what you changed says **Not saved** until you save or discard it, and a type away from its default offers
+the way back. Entries written before 0.8.0 count from the update.
 
 ### Memory use and evidence
 
@@ -642,13 +643,31 @@ moves it:
 - **Using renews.** An entry used or rated useful in ordinary work starts its days again. A date set by hand wins.
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
-  moved; the most used; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
+  moved; the most used and the most useful; the candidates to a page; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
   it; what lapses soon.
+- **Candidates to a page.** An entry that agents keep using has earned a page of the wiki: its usefulness is 1.5 or more
+  (2 × for ÷ (for + against)) and 3 sessions or more used it, a whole run counting as one. Summaries and corrections never
+  are. A candidate does not lapse, unless it has a date by hand, and goes first in what an agent is given to compile
+  (`brain_compile_pack`, `GET /v1/brains/:slug/wiki/compile`: the ids in `candidates`), even if it was collected before and
+  reached no page. While other entries wait, candidates take half of the room at most, and `remainingCandidates` says how
+  many did not fit. It waits for nobody: the agent writes the page as any other, and the entry stops being a candidate
+  when a page in force cites it. Memory use counts them and lists the 20 most useful (`candidates`).
+- **What a person undoes.** When a curator undoes a change of the wiki in the web, each entry that change had added as a
+  source gets 1 against, as an error (`person_error`), once for each change. What a page of the change cited before it, in a
+  merge or a split, gets nothing. If a curator brings it back (goes back to that revision, or writes or approves the page
+  with that source again), it is taken back. The undo of a key says nothing of the sources. Whoever undid it, they do not
+  come back to what is compiled on their own, not even with a new text: only as candidates, once 3 sessions opened after the
+  undo have used them (of a run, its later steps count), or when the change is brought back: the undo that a key made is
+  undone, or a curator does it by hand in the web. What a page in force cites does go when its text is new, so no page
+  stays behind. A person's corrections always go. What waits to be compiled is counted
+  the same way everywhere (the overview, `GET /v1/brains/:slug/uncompiled`, the sessions with `uncompiled=1`): it is what an
+  agent is given, and what does not fit.
 - **One item's evidence:** "How agents rated this" on every entry and page, `GET /v1/brains/:slug/items/:id/evidence`.
   A curator sees every line and the counts; anyone else only the lines of their own sessions (a short key, only its
   own), and a forgotten entry is `404` for them.
 - **Silence.** When sessions of ordinary work kept closing for 7 days and none said what it used, each curator gets a
-  notice, at most once a week, never in the brain's first 7 days.
+  notice, at most once a week, never in the brain's first 7 days. What a person says by undoing a change does not count: it
+  is not agents saying what they used.
 - **Forgetting.** Purging an entry removes its evidence lines and empties the notes that quote any version of it: six
   words in a row of its text, its whole title when that is long, or a short title or text between quotation marks.
   A note that only uses one of its words stays. A purge of wiki text empties the notes that hold it, and a page with no

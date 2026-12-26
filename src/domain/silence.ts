@@ -5,6 +5,7 @@
 import type { Clock } from '../core/clock.ts'
 import type { Db } from '../db/db.ts'
 import { type Outbox, sendAll } from '../mail/mail.ts'
+import { saidByAgents } from './evidence.ts'
 import { curatorsOf, notify } from './notices.ts'
 
 export async function warnSilence(db: Db, clock: Clock, outbox: Outbox | undefined): Promise<number> {
@@ -16,7 +17,8 @@ export async function warnSilence(db: Db, clock: Clock, outbox: Outbox | undefin
         AND greatest((SELECT memory_since FROM installation WHERE id = 1), b.created_at) <= $1::timestamptz - interval '7 days'
         AND EXISTS (SELECT 1 FROM sessions s WHERE s.brain_id = b.id AND s.work = 'task' AND s.status <> 'open'
                      AND s.closed_at > $1::timestamptz - interval '7 days')
-        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.brain_id = b.id AND e.at > $1::timestamptz - interval '7 days')
+        AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.brain_id = b.id AND e.at > $1::timestamptz - interval '7 days'
+                         AND ${saidByAgents('e')})
       ORDER BY b.id`,
     [now],
   )

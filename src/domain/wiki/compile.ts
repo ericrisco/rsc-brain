@@ -1,8 +1,9 @@
-// What a compiling agent receives (spec B2 «Lo que el agente compilador recibe»): the uncompiled
-// entries oldest first up to a size budget, the people's corrections not yet collected, the map, the
+// What a compiling agent receives (spec B2 «Lo que el agente compilador recibe»): the candidates (spec
+// learning-memory A5), then the uncompiled entries oldest first, up to a size budget, the people's corrections not yet collected, the map, the
 // pages those entries touch, and the brain's compile guide. The server compiles nothing (P2).
 import { invalid } from '../../core/errors.ts'
 import type { Row } from '../../db/db.ts'
+import { candidatesOf, waitsToCompile } from '../candidates.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { type Entry, entryOf } from '../entries.ts'
 import { pagesAbout } from '../rarity.ts'
@@ -27,8 +28,12 @@ export type CompilePack = {
   guide: string
   // One example of each operation brain_propose, brain_check and brain_write take.
   operations: typeof OP_EXAMPLES
+  // The candidates first; which of them are, by id, in `candidates`.
   entries: Entry[]
+  candidates: string[]
+  // How many entries did not fit, and how many of those are candidates.
   remaining: number
+  remainingCandidates: number
   remainingCorrections: number
   corrections: Entry[]
   map: Awaited<ReturnType<typeof wikiMap>>
@@ -36,7 +41,9 @@ export type CompilePack = {
   maxChars: number
 }
 
-const size = (e: Entry) => e.title.length + e.content.length + 200
+// What an entry takes besides its title and its text.
+const LINE = 200
+const size = (e: Entry) => e.title.length + e.content.length + LINE
 
 export async function compilePack(
   ctx: Ctx,
@@ -50,11 +57,26 @@ export async function compilePack(
   if (!Number.isSafeInteger(maxChars) || maxChars < PACK.min || maxChars > PACK.max) {
     throw invalid(`"maxChars" goes from ${PACK.min} to ${PACK.max}.`, `Ask for ${PACK.default}, the default.`)
   }
-  const rows = await ctx.db.query(
-    `SELECT * FROM entries WHERE brain_id = $1 AND state = 'active' AND NOT compiled AND type NOT IN ('summary', 'correction')
-      ORDER BY created_at, id`,
-    [brain.id],
+  const candidates = (await candidatesOf(ctx.db, brain.id, ctx.clock())).map((e) => e.id)
+  const first = new Set(candidates)
+  // The text only of as many as could fit, one more to see that no more do. Their state is asked again: this reads after
+  // the list, and one may have been forgotten or purged in between.
+  const near = (
+    await ctx.db.query(
+      `SELECT * FROM entries WHERE brain_id = $2 AND state = 'active' AND id = ANY($1)
+        ORDER BY array_position($1::text[], id)`,
+      [candidates.slice(0, Math.floor(maxChars / LINE) + 1), brain.id],
+    )
+  ).map(entryOf)
+  const rest = (
+    await ctx.db.query(
+      `SELECT * FROM entries e WHERE brain_id = $1 AND type <> 'correction' AND NOT compiled
+          AND ${waitsToCompile('e', 'ARRAY[$1]', '$2')} ORDER BY created_at, id`,
+      [brain.id, ctx.clock()],
+    )
   )
+    .filter((r) => !first.has(String(r.id)))
+    .map(entryOf)
   const allCorrections = (
     await ctx.db.query(
       `SELECT * FROM entries WHERE brain_id = $1 AND state = 'active' AND NOT compiled AND type = 'correction'
@@ -62,8 +84,9 @@ export async function compilePack(
       [brain.id],
     )
   ).map(entryOf)
-  // People's corrections first, up to half the budget, then entries, oldest first, with what is left:
-  // corrections never collected cannot starve the entries. One item of each always goes, even over
+  // People's corrections first, up to half the budget; then the candidates, up to half of what is left while other
+  // entries wait; then those, oldest first, with the rest: corrections never collected, and candidates nobody takes to
+  // a page, cannot starve the entries. One item of each always goes, even over
   // its share, so an item larger than the budget can still be compiled.
   let used = 0
   const take = <T extends Entry>(list: T[], limit: number): T[] => {
@@ -76,10 +99,8 @@ export async function compilePack(
     return out
   }
   const corrections = take(allCorrections, Math.floor(maxChars / 2))
-  const entries = take(
-    rows.map((r) => entryOf(r as Row)),
-    maxChars,
-  )
+  const promoted = take(near, rest.length > 0 ? used + Math.floor((maxChars - used) / 2) : maxChars)
+  const entries = [...promoted, ...take(rest, maxChars)]
   const all = [...corrections, ...entries]
   const related = new Map<string, RelatedPage>()
   const add = (r: Row, why: RelatedPage['why']) => {
@@ -145,7 +166,9 @@ export async function compilePack(
     guide: settings.guide,
     operations: OP_EXAMPLES,
     entries,
-    remaining: rows.length - entries.length,
+    candidates: promoted.map((e) => e.id),
+    remaining: candidates.length + rest.length - entries.length,
+    remainingCandidates: candidates.length - promoted.length,
     remainingCorrections: allCorrections.length - corrections.length,
     corrections,
     map: await wikiMap(ctx, slug),

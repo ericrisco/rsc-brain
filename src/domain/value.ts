@@ -58,7 +58,7 @@ export function usefulness(c: Counts): number {
 // PostgreSQL refuses to write: an entry brought from elsewhere may be of any date.
 const HALVES = 60
 
-const usefulSql = (x: string) =>
+export const usefulSql = (x: string) =>
   `public.brain_usefulness(${x}.ev_for, ${x}.ev_against, ${x}.ev_against_error, ${x}.ev_used, ${x}.ev_misleading)`
 const byType = (x: string, of: (t: EntryType) => string | null, rest: string) => {
   const cases = ENTRY_TYPES.flatMap((t) => {

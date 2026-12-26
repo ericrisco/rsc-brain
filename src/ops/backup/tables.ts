@@ -54,7 +54,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     `id brain_id session_id type topic title content applies_to tags refs author_id credential_id on_behalf_id
      stamped_ref revision repeat_count norm_hash pinned review_after expires_at state forgotten_by
      forgotten_reason forgotten_at purged_by purged_reason purged_at superseded_by compiled created_at updated_at
-     client lapse_from near_hash ev_for ev_against ev_against_error ev_used ev_misleading`,
+     client lapse_from near_hash ev_for ev_against ev_against_error ev_used ev_misleading
+     undone_at`,
   ),
   t(
     'entry_declarations',
@@ -151,7 +152,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'account_id item_id day lane brain_id state unused_line',
     'account_id item_id day lane',
   ),
-  t('evidence_guards', 'evidence_key item_id lane brain_id state unused_line', 'evidence_key item_id lane'),
+  t(
+    'evidence_guards',
+    'evidence_key item_id lane brain_id state unused_line used_at',
+    'evidence_key item_id lane',
+  ),
   t('session_marks', 'evidence_key item_id mark brain_id at', 'evidence_key item_id mark'),
   t('session_writes', 'brain_id evidence_key item_id', 'brain_id evidence_key item_id'),
   t(
@@ -177,6 +182,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
      undo_revision links_in_after status_after superseded_by_after addresses_after links_out_after`,
     'change_id part',
   ),
+  t('undone_sources', 'brain_id entry_id change_id part page_id at', 'entry_id change_id part'),
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded

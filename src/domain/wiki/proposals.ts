@@ -671,6 +671,7 @@ export async function keepPackage(
           ...how,
           proposalId: id,
           maintenance: o.maintenance,
+          entries: collected,
         },
       },
     )

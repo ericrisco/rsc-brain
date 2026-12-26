@@ -1,13 +1,16 @@
 // Memory health (spec learning-memory E, plan §11.2.8): how much of what the brain shows its agents is used, cut by
-// type, way and origin; the weekly series; the sessions that did not say; what moved from neutral; the most used; what
-// misled with its note; what lapses soon; and the silence. Figures of later tranches (candidates,
-// the last Sleep) are null, with the tranche they arrive in. One function for the web and the API (CA-E2); curators only
+// type, way and origin; the weekly series; the sessions that did not say; what moved from neutral; the most used and the
+// most useful; the candidates to a page of the wiki; what misled with its note; what lapses soon; and the silence. The last
+// Sleep is null, with the tranche it arrives in. One function for the web and the API (CA-E2); curators only
 // (CA-E3). The evidence of one item (CA-C19): everything for a curator, only one's own facts and no counts for others.
 import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Row } from '../db/db.ts'
+import { type CandidateLine, candidatesOf } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
+import { saidByAgents } from './evidence.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
+import { short, usefulSql } from './value.ts'
 
 export type Cut = { key: string; used: number; shown: number; rate: number | null }
 export type MemoryHealth = {
@@ -33,6 +36,16 @@ export type MemoryHealth = {
     against: string
     address?: string
   }[]
+  // The entries in force and the pages worth more than neutral for what use says of them (C3), up to 10.
+  mostUseful: {
+    kind: 'entry' | 'page'
+    id: string
+    title: string
+    for: string
+    against: string
+    address?: string
+    usefulness: number
+  }[]
   misleading: {
     kind: 'entry' | 'page'
     id: string
@@ -46,9 +59,13 @@ export type MemoryHealth = {
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
   awaitingReview: 0 // no change waits for a review; for the clients that read it
-  candidates: null
+  // The entries use has earned a page for (candidates.ts), the most useful first: how many, and up to 20 of them.
+  candidates: {
+    count: number
+    items: CandidateLine[]
+  }
   sleep: null
-  availableFrom: { candidates: 'tranche 3'; sleep: 'tranche 4' }
+  availableFrom: { sleep: 'tranche 4' }
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -122,8 +139,8 @@ export async function memoryHealth(
     p,
   )
   const facts = await db.query<{ week: string; n: number }>(
-    `SELECT date_trunc('week', (at AT TIME ZONE $4))::date::text AS week, count(*)::int AS n FROM evidence
-      WHERE brain_id = $1 AND date_trunc('week', (at AT TIME ZONE $4))::date BETWEEN $2::date AND $3::date GROUP BY 1`,
+    `SELECT date_trunc('week', (at AT TIME ZONE $4))::date::text AS week, count(*)::int AS n FROM evidence e
+      WHERE ${saidByAgents('e')} AND brain_id = $1 AND date_trunc('week', (at AT TIME ZONE $4))::date BETWEEN $2::date AND $3::date GROUP BY 1`,
     p,
   )
   const series = Array.from({ length: weeks }, (_, i) => {
@@ -148,7 +165,6 @@ export async function memoryHealth(
             (SELECT count(*)::int FROM pages WHERE brain_id = $1 AND (ev_for <> 1 OR ev_against <> 1)) AS pages`,
     [brain.id],
   )
-  // «Most used» in this tranche (the spec reads R6's «most useful» as most used until tranche 3).
   const mostUsed = await db.query<{
     kind: 'entry' | 'page'
     id: string
@@ -165,6 +181,25 @@ export async function memoryHealth(
      ) x ORDER BY n DESC, id LIMIT 10`,
     [brain.id],
   )
+  const mostUseful = await db.query<{
+    kind: 'entry' | 'page'
+    id: string
+    title: string
+    for: string
+    against: string
+    address: string | null
+    usefulness: number
+  }>(
+    `SELECT kind, id, title, f::text AS for, a::text AS against, address, usefulness FROM (
+       SELECT 'entry' AS kind, e.id, e.title, e.ev_for AS f, e.ev_against AS a, NULL::text AS address, ${usefulSql('e')} AS usefulness
+         FROM entries e WHERE e.brain_id = $1 AND e.ev_for > e.ev_against AND ${vigentEntry('e', '$2::timestamptz')}
+       UNION ALL
+       SELECT 'page', p.id, p.title, p.ev_for, p.ev_against, p.address, ${usefulSql('p')}
+         FROM pages p WHERE p.brain_id = $1 AND p.ev_for > p.ev_against AND p.status IN ('current', 'stale')
+     ) x ORDER BY usefulness DESC, f DESC, id LIMIT 10`,
+    [brain.id, now],
+  )
+  const candidates = await candidatesOf(db, brain.id, now)
   const misleading = (
     await db.query<Row>(
       `SELECT e.item_kind, e.item_id, e.note, e.at, coalesce(n.title, g.title) AS title, g.address, a.name AS by_name,
@@ -222,7 +257,7 @@ export async function memoryHealth(
     )
   ).map((r) => ({ id: String(r.id), title: String(r.title), type: String(r.type), lapsesAt: iso(r.lapses) }))
   const silence = await db.one<{ last: Date | null; alert: boolean }>(
-    `SELECT (SELECT max(at) FROM evidence WHERE brain_id = $1) AS last,
+    `SELECT (SELECT max(at) FROM evidence e WHERE brain_id = $1 AND ${saidByAgents('e')}) AS last,
             coalesce((SELECT silence_at > $2::timestamptz - interval '7 days' FROM memory_alerts WHERE brain_id = $1), false) AS alert`,
     [brain.id, now],
   )
@@ -250,12 +285,20 @@ export async function memoryHealth(
       against: r.against,
       ...(r.address ? { address: r.address } : {}),
     })),
+    mostUseful: mostUseful.map(({ address, usefulness, ...r }) => ({
+      ...r,
+      ...(address ? { address } : {}),
+      usefulness: short(usefulness),
+    })),
     misleading,
     expiringSoon,
     awaitingReview: 0,
-    candidates: null,
+    candidates: {
+      count: candidates.length,
+      items: candidates.slice(0, 20).map((x) => ({ ...x, usefulness: short(x.usefulness) })),
+    },
     sleep: null,
-    availableFrom: { candidates: 'tranche 3', sleep: 'tranche 4' },
+    availableFrom: { sleep: 'tranche 4' },
     silence: { lastFactAt: silence?.last ? iso(silence.last) : null, alert: Boolean(silence?.alert) },
   }
 }
