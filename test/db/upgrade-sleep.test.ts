@@ -1,0 +1,72 @@
+// The update that brings Sleep (migration 0061; spec rsc-brain-sleep, S17), on an installation of v0.23.0 with brains: it is
+// on in each of them, and what they already hold makes none due until its hours are over. What was changed before belongs
+// to no Sleep.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { migrate } from '../../src/db/migrate.ts'
+import { settingsOf } from '../../src/domain/wiki/pages.ts'
+import { skipPg } from '../helpers/pg.ts'
+import type { World } from '../helpers/world.ts'
+import { type B, sleepKit } from '../sleep/kit.ts'
+
+const kit = sleepKit()
+
+describe('the update to 0061: Sleep', { skip: skipPg }, () => {
+  let w: World
+  let used: B
+  let untouched: B
+  before(async () => {
+    w = await kit.start()
+    used = await kit.brain()
+    untouched = await kit.brain()
+    await kit.entry(used, kit.cole.key, 'One')
+    kit.ok(await kit.propose(used, kit.cole.key, [kit.create('a')]))
+    kit.ok(await w.callWeb(kit.cora.web, 'PUT', `/v1/brains/${used.slug}/wiki/settings`, { staleDays: 30 }))
+    kit.ok(await w.call(kit.cora.key, 'POST', `/v1/brains/${untouched.slug}/archive`))
+    // As the version before left it, and the update.
+    for (const t of ['wiki_changes', 'proposals', 'relations'])
+      await w.db.query(`ALTER TABLE ${t} DROP COLUMN sleep_id`)
+    await w.db.query('DROP TABLE sleep_state, sleeps, entry_bands, entry_sketches, entry_suspects')
+    await w.db.query('DROP INDEX entries_uncompiled')
+    await w.db.query(
+      'ALTER TABLE wiki_settings DROP COLUMN sleep_enabled, DROP COLUMN sleep_hours, DROP COLUMN sleep_entries',
+    )
+    await w.db.query("DELETE FROM schema_migrations WHERE id = '0061_sleep'")
+    assert.deepEqual(await migrate(w.db), ['0061_sleep'])
+  })
+  after(async () => w?.close())
+
+  it('S17: it counts from the update in every brain, archived or not, and none is due', async () => {
+    const rows = await w.db.query(
+      `SELECT brain_id, now() - since < interval '1 minute' AS now, last_closed_at, seen, due_since, keeper_account_id
+         FROM sleep_state ORDER BY brain_id`,
+    )
+    assert.deepEqual(
+      rows.map((r) => ({ ...r })),
+      [used.id, untouched.id].sort().map((brain_id) => ({
+        brain_id,
+        now: true,
+        last_closed_at: null,
+        seen: {},
+        due_since: null,
+        keeper_account_id: null,
+      })),
+    )
+  })
+
+  it('S17: it is on, every 24 hours and with 20 entries, whether the brain had settings of its own or not', async () => {
+    assert.equal((await settingsOf(w.db, used.id)).staleDays, 30)
+    for (const b of [used, untouched]) {
+      const s = await settingsOf(w.db, b.id)
+      assert.deepEqual([s.sleepEnabled, s.sleepHours, s.sleepEntries], [true, 24, 20])
+    }
+  })
+
+  it('what was changed before belongs to no Sleep', async () => {
+    const c = await w.db.query('SELECT sleep_id FROM wiki_changes')
+    assert.deepEqual(
+      c.map((r) => r.sleep_id),
+      [null],
+    )
+  })
+})

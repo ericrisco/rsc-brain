@@ -1,4 +1,4 @@
-// From v0.15.1, with data, to this version: migrations 0049 to 0052 one after the other (0049 drops a column of the pages
+// From v0.15.1, with data, to this version: migrations 0049 to 0061 one after the other (0049 drops a column of the pages
 // and leaves its notices; 0052 reads the invitations, the accounts and the audit). And what 0049 tells the curators of a
 // brain that asked first is on their home, in English and in Spanish: until the people manager no screen showed it.
 import assert from 'node:assert/strict'
@@ -54,6 +54,7 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
       '0051_health_ok',
       '0052_invitation_givers',
       '0060_undone_sources',
+      '0061_sleep',
     ])
     const n = await w.db.one(
       'SELECT (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM invitations) AS invitations',

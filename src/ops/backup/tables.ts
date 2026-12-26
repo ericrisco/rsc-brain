@@ -50,6 +50,16 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
      last_activity_at closed_at client run_ref work evidence_key declared`,
   ),
   t(
+    'sleeps',
+    `id brain_id session_id account_id credential_id key_id key_name state opened_at ends_at ended_at page_ids shown
+     left_note undone_at undone_by`,
+  ),
+  t(
+    'sleep_state',
+    `brain_id since last_closed_at last_sleep_id seen due_since due_why checked_at keeper_account_id keeper_at`,
+    'brain_id',
+  ),
+  t(
     'entries',
     `id brain_id session_id type topic title content applies_to tags refs author_id credential_id on_behalf_id
      stamped_ref revision repeat_count norm_hash pinned review_after expires_at state forgotten_by
@@ -70,12 +80,13 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   ),
   t(
     'relations',
-    'id brain_id from_id to_id kind status reason created_by credential_id created_at decided_at',
+    'id brain_id from_id to_id kind status reason created_by credential_id created_at decided_at sleep_id',
   ),
+  t('entry_suspects', 'brain_id a b rev_a rev_b score why left_at', 'a b'),
   t(
     'proposals',
     `id brain_id title reason author_id credential_id agent status supersedes_id superseded_by collected comment
-     decided_by decided_at last_error created_at purged_by purged_at purged_reason maintenance`,
+     decided_by decided_at last_error created_at purged_by purged_at purged_reason maintenance sleep_id`,
   ),
   t(
     'proposal_ops',
@@ -173,7 +184,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_changes',
     `id brain_id log_id proposal_id actor_id credential_id key_name ref session_id created_at state decided_by
      decided_at comment undo_log_id correction_id agent_reviewed_by agent_reviewed_key agent_reviewed_reason
-     agent_reviewed_at`,
+     agent_reviewed_at sleep_id`,
   ),
   t(
     'wiki_change_parts',
@@ -186,7 +197,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-     write_mode entry_lifetimes`,
+     write_mode entry_lifetimes sleep_enabled sleep_hours sleep_entries`,
     'brain_id',
   ),
   t(
@@ -213,6 +224,8 @@ export const SKIP: Readonly<Record<string, string>> = {
     'Single-use sign-in codes of the standard sign-in that live for minutes; a restore ends every key anyway.',
   login_brakes:
     'Counters of failed sign-ins that slow down guessing; they reset on their own and mean nothing elsewhere.',
+  entry_bands: 'Worked out from the words of the entries; the sweep of the server works them out again.',
+  entry_sketches: 'Which entries were worked out and compared; a restore starts it over, with the bands.',
   request_keys:
     'Receipts that make a retried write answer the same for minutes; a restore ends the keys they belong to.',
 }

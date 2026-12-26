@@ -328,6 +328,10 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   await c.db.query('DELETE FROM trail_counts WHERE target_id = $1', [id])
   await c.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry' AND target_id = $1", [id])
   await c.db.query("DELETE FROM meaning_failures WHERE kind = 'entry' AND target_id = $1", [id])
+  // Nor what was worked out from its words to find the entries that say the same.
+  await c.db.query('DELETE FROM entry_bands WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_sketches WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_suspects WHERE a = $1 OR b = $1', [id])
   // A session it summed up closed with its title as the label: that label goes (the event stays).
   await c.db.query(
     `UPDATE events SET label = NULL
@@ -406,6 +410,7 @@ export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promis
     ['wiki_health_ended', 'reason'],
     ['wiki_health_undone', 'comment'],
     ['wiki_cleanup', 'note'],
+    ['sleeps', 'left_note'],
   ] as const) {
     const at = (
       await db.query<{ at: string; said: string }>(

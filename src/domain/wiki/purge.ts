@@ -147,6 +147,8 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // What a Sleep left for a person.
+  { table: 'sleeps', scope: 'brain_id = $1', key: ['id'], text: { left_note: 2600 }, arrays: [], json: [] },
   {
     table: 'wiki_debates',
     scope: 'brain_id = $1',

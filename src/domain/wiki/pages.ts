@@ -694,6 +694,11 @@ export type WikiSettings = {
   approvalsSince: number
   // How long each type of entry lasts without use, in days (null: never), as in force (spec learning-memory B2).
   entryLifetimes: Lifetimes
+  // Sleep (spec rsc-brain-sleep): whether it is offered and said to be due, every how many hours at most, and how many
+  // entries that wait to be compiled make it due.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
   // Always «auto», for the clients that read it: what an agent changes applies at once (spec rsc-brain-trust-valid-keys, D8).
   writeMode: 'auto'
 }
@@ -723,6 +728,9 @@ export async function settingsOf(db: Db, brainId: string): Promise<WikiSettings>
     maintenanceEvery: r ? Number(r.maintenance_every) : 20,
     approvalsSince: r ? Number(r.approvals_since) : 0,
     entryLifetimes: lifetimesOf(r?.entry_lifetimes),
+    sleepEnabled: r ? Boolean(r.sleep_enabled) : true,
+    sleepHours: r ? Number(r.sleep_hours) : 24,
+    sleepEntries: r ? Number(r.sleep_entries) : 20,
     writeMode: 'auto',
   }
 }
