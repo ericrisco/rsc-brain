@@ -27,6 +27,7 @@ import { embedRound } from '../domain/meaning.ts'
 import { remindExpiringTokens } from '../domain/notices.ts'
 import { closeIdle } from '../domain/sessions.ts'
 import { warnSilence } from '../domain/silence.ts'
+import { sleepRound } from '../domain/sleep-due.ts'
 import { foldTrail } from '../domain/trail.ts'
 import { createHandler } from '../http/app.ts'
 import { defaultGateway, dockerGateway } from '../http/conn.ts'
@@ -260,6 +261,20 @@ async function main(argv: string[]): Promise<number> {
       }).catch(failed)
     }, 10 * 60_000)
     sweep.unref()
+    // Which entries may say the same, and whether a Sleep is due in each brain (sleep-due.ts). In a large installation a round
+    // may take longer than the time to the next.
+    let sleeping = false
+    const sleeps = setInterval(() => {
+      if (sleeping) return
+      sleeping = true
+      const failed = (err: unknown) => log.warn('sweep_failed', failureFields(err))
+      whenOpen(db, systemClock, () => sleepRound(db, systemClock, { failed }))
+        .catch(failed)
+        .finally(() => {
+          sleeping = false
+        })
+    }, 10 * 60_000)
+    sleeps.unref()
     // What has no vector yet is sent to the provider in batches, one run a minute at most.
     let embedding = false
     const embed = setInterval(() => {

@@ -1,10 +1,15 @@
-// Sleep (spec rsc-brain-sleep): an agent opens one, or goes on with the one its key is doing, and closes it with a summary.
+// Sleep (spec rsc-brain-sleep): whether one is due; an agent opens one, or goes on with the one its key is doing, and closes it with a summary.
 import { doneSleep, openSleep } from '../../domain/sleep.ts'
+import { sleepStatus } from '../../domain/sleep-due.ts'
 import { compact, obj, reqStr, str } from '../input.ts'
 import { type Route, route } from '../router.ts'
+import { inTurn } from '../turns.ts'
 import { ctxOf } from './brains.ts'
 
 export const sleepRoutes: Route[] = [
+  route('GET /v1/brains/:slug/sleep', async (r) => ({
+    body: await inTurn(r, () => sleepStatus(ctxOf(r), r.params.slug as string)),
+  })),
   route('POST /v1/brains/:slug/sleep', async (r) => ({
     body: await openSleep(ctxOf(r), r.params.slug as string),
   })),

@@ -3,6 +3,7 @@
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
 import { LEFT_MAX } from '../domain/sleep.ts'
+import { REASONS } from '../domain/sleep-due.ts'
 import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
 import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
@@ -2396,6 +2397,37 @@ const HAND: Record<string, Op> = {
         }),
       ),
     }),
+  },
+  'GET /v1/brains/{slug}/sleep': {
+    summary:
+      'Whether a Sleep is due in the brain, for whoever may propose changes (403 otherwise): its hours are over since the last one that was closed, and there is something new. "why" says what: candidates to a page; entries, as many as the brain asks for that wait to be compiled; misleading, something marked so that nobody saw to; health, problems of the wiki that an agent can see to. What the last Sleeps were given and left is not new. Curators get the figures too ("counts", "nextFrom", "last"), also when the brain is archived.',
+    reply: obj(
+      {
+        enabled: b('Sleep is on in this brain. Off, it is never due; a person may still ask for one.'),
+        due: b('One is due now.'),
+        since: nul(s('Since when.', { format: 'date-time' })),
+        why: list(s('candidates, entries, misleading or health.', { enum: [...REASONS] })),
+        running: nul(
+          obj({
+            by: obj({ id: s('Account id.'), name: s('Name.') }),
+            key: s('The name of the key.'),
+            since: DATE,
+            until: s('Until when nobody else can start one.', { format: 'date-time' }),
+          }),
+        ),
+        counts: nul(
+          obj({
+            candidates: n('New candidates to a page.'),
+            entries: n('New entries that wait to be compiled, counted up to as many as make it due.'),
+            misleading: n('New marks of misleading.'),
+            health: n('New problems of the health of the wiki.'),
+          }),
+        ),
+        nextFrom: nul(s('From when it may be due; null when it is off.', { format: 'date-time' })),
+        last: nul(SLEEP_VIEW),
+      },
+      ['counts', 'nextFrom', 'last'],
+    ),
   },
   'POST /v1/brains/{slug}/sleep': {
     summary:

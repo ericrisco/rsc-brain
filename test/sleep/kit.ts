@@ -2,6 +2,8 @@
 // and Rita reads it.
 import assert from 'node:assert/strict'
 import type { Ctx } from '../../src/domain/context.ts'
+import { candidateKeys, entryKey, openMarks, type Seen } from '../../src/domain/sleep-due.ts'
+import { problemsNow } from '../../src/domain/wiki/health.ts'
 import { principalOfKey, principalOfSession } from '../helpers/principal.ts'
 import { type Call, type World, world } from '../helpers/world.ts'
 
@@ -128,6 +130,20 @@ export function sleepKit() {
       ),
     )
   }
+  // What there is in a brain now, as a Sleep that was given all of it would say.
+  const thereIs = async (b: B): Promise<Seen> => {
+    const at = { db: w.db, clock: w.clock }
+    const entries = await w.db.query<{ id: string; revision: number }>(
+      `SELECT id, revision FROM entries WHERE brain_id = $1 AND state = 'active' AND NOT compiled AND type <> 'summary'`,
+      [b.id],
+    )
+    return {
+      candidates: (await candidateKeys(at, b.id)).map((c) => c.key),
+      entries: entries.map(entryKey),
+      marks: (await openMarks(at, b.id)).map((m) => m.key),
+      health: (await problemsNow(at, b.id)).map((p) => p.key),
+    }
+  }
   const ctxOf = async (key: string): Promise<Ctx> => ({
     db: w.db,
     clock: w.clock,
@@ -167,6 +183,7 @@ export function sleepKit() {
     write,
     revision,
     letWrite,
+    thereIs,
     ctxOf,
     ctxOfWeb,
   }

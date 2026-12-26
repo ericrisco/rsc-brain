@@ -114,6 +114,9 @@ ALTER TABLE wiki_settings
   ADD COLUMN sleep_hours   integer NOT NULL DEFAULT 24 CHECK (sleep_hours BETWEEN 1 AND 720),
   ADD COLUMN sleep_entries integer NOT NULL DEFAULT 20 CHECK (sleep_entries BETWEEN 1 AND 1000);
 
+-- What was marked as misleading in a brain, without the rest of what was said of its entries.
+CREATE INDEX evidence_misleading ON evidence (brain_id, at) WHERE fact = 'misleading';
+
 -- The entries that wait to be compiled, by when they were saved: whether there are enough is read without the rest.
 CREATE INDEX entries_uncompiled ON entries (brain_id, created_at)
   WHERE state = 'active' AND NOT compiled AND type <> 'summary';

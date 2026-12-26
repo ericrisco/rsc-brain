@@ -13,6 +13,8 @@ import { allow, type Ctx, inBrain } from './context.ts'
 import { type Receipt, summarizeSession } from './entries.ts'
 import { emit } from './events.ts'
 import { newSession, ownsSession, sleeperOf } from './sessions.ts'
+import { lookAt, seenOf, together } from './sleep-due.ts'
+import { leavePairs } from './suspects.ts'
 import { settingsOf } from './wiki/pages.ts'
 import { inTurn } from './wiki/turn.ts'
 import { keyName } from './wiki/writers.ts'
@@ -35,7 +37,7 @@ export type Sleep = {
   left: string | null
 }
 
-async function viewOf(db: Db, id: string): Promise<Sleep> {
+export async function sleepView(db: Db, id: string): Promise<Sleep> {
   const r = (await db.one(
     'SELECT p.*, a.name AS account_name FROM sleeps p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1',
     [id],
@@ -164,7 +166,7 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
     const keyId = sleeperOf(ctx.who.credential)
     const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
     if (there && (there.ends_at as Date) > now) {
-      const sleep = await viewOf(db, String(there.id))
+      const sleep = await sleepView(db, String(there.id))
       if (there.key_id === keyId) return { sleep, resumed: true }
       const err = conflict(
         'sleep_taken',
@@ -214,7 +216,7 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
         new Date(now.getTime() + SLEEP.ms),
       ],
     )
-    return { sleep: await viewOf(db, id), resumed: false }
+    return { sleep: await sleepView(db, id), resumed: false }
   })
 }
 
@@ -238,7 +240,7 @@ export async function doneSleep(
       left,
       ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
     })
-    const sleep = await viewOf(db, String(at.id))
+    const sleep = await sleepView(db, String(at.id))
     const s = await settingsOf(db, String(at.brain_id))
     // When there may be another, if there is something new by then.
     const next = new Date(new Date(String(sleep.endedAt)).getTime() + s.sleepHours * 3_600_000)
@@ -259,15 +261,20 @@ export async function doneSleep(
 // The session of a Sleep closed with its summary (entries.ts), in the turn: it is done, and its hours start again.
 export async function sleepClosed(ctx: Ctx, brainId: string, sessionId: string, left: string): Promise<void> {
   const now = ctx.clock()
-  const s = await ctx.db.one(
-    "UPDATE sleeps SET state = 'closed', ended_at = $2, left_note = $3 WHERE session_id = $1 RETURNING id",
+  const s = await ctx.db.one<{ id: string; shown: unknown }>(
+    "UPDATE sleeps SET state = 'closed', ended_at = $2, left_note = $3 WHERE session_id = $1 RETURNING id, shown",
     [sessionId, now, left || null],
   )
+  // What it was given, with what those before left, is not new for the next one.
+  const before = await ctx.db.one('SELECT seen FROM sleep_state WHERE brain_id = $1 FOR UPDATE', [brainId])
   await ctx.db.query(
-    `INSERT INTO sleep_state (brain_id, since, last_closed_at, last_sleep_id)
-     SELECT id, created_at, $2, $3 FROM brains WHERE id = $1
+    `INSERT INTO sleep_state (brain_id, since, last_closed_at, last_sleep_id, seen)
+     SELECT id, created_at, $2, $3, $4 FROM brains WHERE id = $1
      ON CONFLICT (brain_id) DO UPDATE SET last_closed_at = EXCLUDED.last_closed_at, last_sleep_id = EXCLUDED.last_sleep_id,
-       due_since = NULL, due_why = NULL`,
-    [brainId, now, s?.id],
+       seen = EXCLUDED.seen, due_since = NULL, due_why = NULL`,
+    [brainId, now, s?.id, JSON.stringify(together(seenOf(before?.seen), seenOf(s?.shown)))],
   )
+  await leavePairs(ctx.db, (s?.shown as { pairs?: string[] } | undefined)?.pairs ?? [], now)
+  // Once it is over, and without the turn: what it repaired is new if it breaks again.
+  await ctx.db.after((db) => lookAt({ db, clock: ctx.clock }, brainId).then(() => {}))
 }

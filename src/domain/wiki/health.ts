@@ -321,8 +321,10 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
 // What the checks go by in this brain, read once for all of them.
 type Facts = { corrected: string[]; longChars: number; said: Said[] }
+// Nobody has to be asking: the server looks by itself too.
+type Checking = Pick<Ctx, 'db' | 'clock'>
 // `journal`: with what it has said since, for the stale pages.
-async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
+async function factsFor(ctx: Checking, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
   return {
     corrected: await correctedPages(ctx.db, brainId, ctx.clock()),
@@ -474,7 +476,7 @@ export type Case = {
   saidAt?: Date
 }
 export async function casesOf(
-  ctx: Ctx,
+  ctx: Checking,
   brainId: string,
   kind: HealthKind,
   // `facts`: read already, for who asks for one kind after another.
@@ -731,7 +733,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const agent = person && ctx.who.credential.kind !== 'web'
   const last = person && !small ? await lastLooked(db, brain.id) : undefined
   const now =
-    agent && !small ? await problemKeys(ctx, brain.id) : last ? await problemKeys(ctx, brain.id) : []
+    agent && !small ? await problemsNow(ctx, brain.id) : last ? await problemsNow(ctx, brain.id) : []
   if (agent)
     await rememberShown(
       ctx,
@@ -878,13 +880,15 @@ const keyOf = (kind: HealthKind, x: Case): string =>
     .digest('base64url')
     .slice(0, 16)
 
-// Every problem there is now that nobody marked, and whether it waits for a person.
-async function problemKeys(ctx: Ctx, brainId: string): Promise<{ key: string; waits: boolean }[]> {
-  const out: { key: string; waits: boolean }[] = []
+// Every problem there is now that nobody marked, in order of importance, worked out once: with its digest, and whether it
+// waits for a person.
+export type Problem = Case & { kind: HealthKind; key: string }
+export async function problemsNow(ctx: Checking, brainId: string): Promise<Problem[]> {
+  const out: Problem[] = []
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
-      out.push({ key: keyOf(kind, x), waits: Boolean(x.waits) })
+      out.push({ ...x, kind, key: keyOf(kind, x) })
   return out
 }
 
@@ -1152,7 +1156,7 @@ export async function cleanupDone(
         'That report is not one of the last of this brain. Nothing was written down.',
         'Call brain_health again, look at what it has now, and send its "checkedAt".',
       )
-    const there = await problemKeys(c, brain.id)
+    const there = await problemsNow(c, brain.id)
     const now = there.filter((x) => !x.waits).map((x) => x.key)
     const shown = new Set(report.keys)
     const keys = now.filter((k) => shown.has(k))
