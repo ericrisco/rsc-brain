@@ -1,0 +1,216 @@
+// Sleep (spec rsc-brain-sleep): the pass an agent makes over the memory of a brain, in a session of its own. There is one
+// at a time in each brain. It has 2 hours, after which another key may begin one, and a limit of pages; what it changes is
+// kept together (`sleep_id`), so a person undoes it whole.
+//
+// Opening one and ending one take the turn of the wiki (wiki/turn.ts): two that open go one after the other, and neither
+// crosses a write. After the turn and the brain, the session is locked before the Sleep, as the sweep of the idle ones
+// does without the turn.
+import { AppError, conflict, denied, invalid, notFound } from '../core/errors.ts'
+import { newId } from '../core/ids.ts'
+import type { Db, Row } from '../db/db.ts'
+import { redact } from '../privacy/redact.ts'
+import { allow, type Ctx, inBrain } from './context.ts'
+import { type Receipt, summarizeSession } from './entries.ts'
+import { emit } from './events.ts'
+import { newSession, ownsSession, sleeperOf } from './sessions.ts'
+import { settingsOf } from './wiki/pages.ts'
+import { inTurn } from './wiki/turn.ts'
+import { keyName } from './wiki/writers.ts'
+
+export const SLEEP = { ms: 2 * 3_600_000, pages: 20 }
+export const LEFT_MAX = 2000
+
+export type Sleep = {
+  id: string
+  session: string
+  state: 'open' | 'closed' | 'left'
+  by: { id: string; name: string }
+  key: string
+  openedAt: string
+  // Until when nobody else can begin one.
+  until: string
+  endedAt: string | null
+  pages: { changed: number; left: number }
+  // What it leaves for a person, one thing a line.
+  left: string | null
+}
+
+async function viewOf(db: Db, id: string): Promise<Sleep> {
+  const r = (await db.one(
+    'SELECT p.*, a.name AS account_name FROM sleeps p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1',
+    [id],
+  )) as Row
+  const changed = (r.page_ids as string[]).length
+  return {
+    id: String(r.id),
+    session: String(r.session_id),
+    state: r.state as Sleep['state'],
+    by: { id: String(r.account_id), name: String(r.account_name) },
+    key: String(r.key_name),
+    openedAt: (r.opened_at as Date).toISOString(),
+    until: (r.ends_at as Date).toISOString(),
+    endedAt: r.ended_at == null ? null : (r.ended_at as Date).toISOString(),
+    pages: { changed, left: SLEEP.pages - changed },
+    left: r.left_note == null ? null : String(r.left_note),
+  }
+}
+
+export const sleepEnded = () =>
+  conflict(
+    'sleep_ended',
+    'That Sleep ended half done. What it changed is kept, all together.',
+    'Leave its session out. To go on, start another Sleep.',
+  )
+
+// The state of the Sleep a session is of; null when it is of none, which never changes: both are made at once.
+export const sleepStateOf = async (db: Db, sessionId: string): Promise<Sleep['state'] | null> =>
+  (await db.one<{ state: Sleep['state'] }>('SELECT state FROM sleeps WHERE session_id = $1', [sessionId]))
+    ?.state ?? null
+
+// The Sleep a call belongs to: by default, the one its key is doing, so an agent that forgets to name the session is held
+// to its limits too. Not when the call names another open session of the caller's: a person may work in a second window
+// with the same key. One that ran out of time is over for whoever does not name it. A session that is not the caller's, or
+// is closed, says nothing.
+export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session): Promise<Row | null> {
+  const { db, who } = ctx
+  if (who.credential.kind === 'web') return null
+  if (session !== undefined) {
+    const s = await db.one('SELECT * FROM sessions WHERE id = $1 AND brain_id = $2', [session, brainId])
+    if (s && (await ownsSession(db, who, s))) {
+      const named = await db.one('SELECT * FROM sleeps WHERE session_id = $1', [session])
+      if (named?.state === 'left') throw sleepEnded()
+      if (named?.state === 'open') return named
+      if (!named && s.status === 'open') return null
+    }
+  }
+  const own = await db.one(
+    "SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open' AND key_id = $2 AND ends_at > $3",
+    [brainId, sleeperOf(who.credential), ctx.clock()],
+  )
+  return own ?? null
+}
+
+// The Sleeps of these sessions end half done: their 24 hours do not start again (spec «Uno cada vez»).
+export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Promise<void> {
+  await db.query(
+    "UPDATE sleeps SET state = 'left', ended_at = $2 WHERE session_id = ANY($1::text[]) AND state = 'open'",
+    [sessionIds, at],
+  )
+}
+
+// Opens one, or goes on with the one this key is doing. A person asks for it whether it is due or not, or off.
+export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep; resumed: boolean }> {
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      // What a curator writes in the web is no change of its own, so it could not be kept with the rest nor counted.
+      if (ctx.who.credential.kind === 'web')
+        throw denied(
+          'A Sleep is done by an agent, with its key.',
+          'Ask your agent to do Sleep in this brain.',
+        )
+      return at
+    })
+    const now = ctx.clock()
+    const keyId = sleeperOf(ctx.who.credential)
+    const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
+    if (there && (there.ends_at as Date) > now) {
+      const sleep = await viewOf(db, String(there.id))
+      if (there.key_id === keyId) return { sleep, resumed: true }
+      const err = conflict(
+        'sleep_taken',
+        `${sleep.by.name} (${sleep.key}) is doing Sleep in "${brain.slug}" since ${sleep.openedAt}.`,
+        `Leave it to them. If they do not finish, you can start one from ${sleep.until}.`,
+      )
+      err.extra = { by: sleep.by, key: sleep.key, since: sleep.openedAt, until: sleep.until }
+      throw err
+    }
+    if (there) {
+      const s = await db.one(
+        `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,
+        [there.session_id, now],
+      )
+      await leaveHalfDone(db, [String(there.session_id)], now)
+      if (s)
+        await emit(db, c, {
+          brainId: brain.id,
+          kind: 'session.closed',
+          targetId: String(s.id),
+          label: 'Sleep left half done',
+        })
+    }
+    // Of a step of a run, it is of that run, as any session of its key.
+    const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
+      ctx.who.credential.id,
+    ])
+    const session = await newSession(c, brain.id, {
+      purpose: 'Sleep',
+      work: 'sleep',
+      ref: ctx.who.credential.ref,
+      runRef: key?.run_ref ?? null,
+    })
+    const id = newId('slp')
+    await db.query(
+      `INSERT INTO sleeps (id, brain_id, session_id, account_id, credential_id, key_id, key_name, opened_at, ends_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        brain.id,
+        session.id,
+        ctx.who.accountId,
+        ctx.who.credential.id,
+        keyId,
+        (await keyName(db, ctx)).slice(0, 200),
+        now,
+        new Date(now.getTime() + SLEEP.ms),
+      ],
+    )
+    return { sleep: await viewOf(db, id), resumed: false }
+  })
+}
+
+// Closes one with its summary and what it leaves for a person. `id`: its own, or that of its session.
+export async function doneSleep(
+  ctx: Ctx,
+  id: string,
+  input: { summary: string; left?: string; requestKey?: string },
+): Promise<{ sleep: Sleep; receipt: Receipt; nextFrom: string | null }> {
+  const left = redact((input.left ?? '').trim()).text
+  if (left.length > LEFT_MAX)
+    throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')
+  return ctx.db.tx(async (db) => {
+    const at = await db.one('SELECT id, brain_id, session_id FROM sleeps WHERE id = $1 OR session_id = $1', [
+      id,
+    ])
+    if (!at) throw notFound('session')
+    const { closed: _, ...receipt } = await summarizeSession({ ...ctx, db }, String(at.session_id), {
+      title: 'Sleep',
+      content: input.summary,
+      left,
+      ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
+    })
+    const sleep = await viewOf(db, String(at.id))
+    const s = await settingsOf(db, String(at.brain_id))
+    // When there may be another, if there is something new by then.
+    const next = new Date(new Date(String(sleep.endedAt)).getTime() + s.sleepHours * 3_600_000)
+    return { sleep, receipt, nextFrom: s.sleepEnabled ? next.toISOString() : null }
+  })
+}
+
+// The session of a Sleep closed with its summary (entries.ts), in the turn: it is done, and its hours start again.
+export async function sleepClosed(ctx: Ctx, brainId: string, sessionId: string, left: string): Promise<void> {
+  const now = ctx.clock()
+  const s = await ctx.db.one(
+    "UPDATE sleeps SET state = 'closed', ended_at = $2, left_note = $3 WHERE session_id = $1 RETURNING id",
+    [sessionId, now, left || null],
+  )
+  await ctx.db.query(
+    `INSERT INTO sleep_state (brain_id, since, last_closed_at, last_sleep_id)
+     SELECT id, created_at, $2, $3 FROM brains WHERE id = $1
+     ON CONFLICT (brain_id) DO UPDATE SET last_closed_at = EXCLUDED.last_closed_at, last_sleep_id = EXCLUDED.last_sleep_id,
+       due_since = NULL, due_why = NULL`,
+    [brainId, now, s?.id],
+  )
+}

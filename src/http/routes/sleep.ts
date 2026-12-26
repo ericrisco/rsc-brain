@@ -1,0 +1,25 @@
+// Sleep (spec rsc-brain-sleep): an agent opens one, or goes on with the one its key is doing, and closes it with a summary.
+import { doneSleep, openSleep } from '../../domain/sleep.ts'
+import { compact, obj, reqStr, str } from '../input.ts'
+import { type Route, route } from '../router.ts'
+import { ctxOf } from './brains.ts'
+
+export const sleepRoutes: Route[] = [
+  route('POST /v1/brains/:slug/sleep', async (r) => ({
+    body: await openSleep(ctxOf(r), r.params.slug as string),
+  })),
+  route('POST /v1/sleeps/:id/done', async (r) => {
+    const b = obj(r.body)
+    return {
+      body: await doneSleep(
+        ctxOf(r),
+        r.params.id as string,
+        compact({
+          summary: reqStr(b, 'summary'),
+          left: str(b, 'left'),
+          requestKey: str(b, 'requestKey'),
+        }),
+      ),
+    }
+  }),
+]

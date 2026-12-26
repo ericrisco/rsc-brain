@@ -2,6 +2,7 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
+import { LEFT_MAX } from '../domain/sleep.ts'
 import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
 import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
@@ -444,6 +445,18 @@ const USED_OUTCOMES = list(
     ['reason'],
   ),
 )
+const SLEEP_VIEW = obj({
+  id: s('Its id (slp_…).'),
+  session: s('Its session: name it in what you do.'),
+  state: s('open, closed, or left (it ended half done).', { enum: ['open', 'closed', 'left'] }),
+  by: obj({ id: s('Account id.'), name: s('Name.') }),
+  key: s('The name of the key.'),
+  openedAt: DATE,
+  until: s('Until when nobody else can start one.', { format: 'date-time' }),
+  endedAt: nul(DATE),
+  pages: obj({ changed: n('Pages it changed.'), left: n('Pages it may still change.') }),
+  left: nul(s('What it leaves for a person.')),
+})
 const RECEIPT = obj(
   {
     entryId: s('The entry written or revised.'),
@@ -2378,6 +2391,30 @@ const HAND: Record<string, Op> = {
           },
           youAreMember: b('You are a member (only members read it).'),
         }),
+      ),
+    }),
+  },
+  'POST /v1/brains/{slug}/sleep': {
+    summary:
+      'Do Sleep: go over the memory of a brain and tidy it. Opens one, or goes on with the one your key is doing ("resumed"), whether it is due or not. For whoever may propose changes, with a key; one at a time in each brain. 409 sleep_taken when another key has it, with who ("by", "key"), "since" and "until": from then on anyone may start another. What your key does meanwhile is of the Sleep, unless it names another open session of yours in "session".',
+    reply: obj({ sleep: SLEEP_VIEW, resumed: b('It was open already, by your key.') }),
+  },
+  'POST /v1/sleeps/{id}/done': {
+    summary:
+      'Close a Sleep, by its id or that of its session, with its summary (an entry of the journal) and what it leaves for a person. 409 sleep_ended when it ended half done (somebody started another after its 2 hours): what it changed is kept. 409 purged_meanwhile when text was purged from the brain while it waited: nothing is stored, write it again.',
+    body: obj(
+      {
+        summary: s('What was done.', { maxLength: 32000 }),
+        left: s('What it leaves for a person, one thing a line.', { maxLength: LEFT_MAX }),
+        requestKey: s('Repeating the request with the same key returns the same answer.'),
+      },
+      ['left', 'requestKey'],
+    ),
+    reply: obj({
+      sleep: SLEEP_VIEW,
+      receipt: RECEIPT,
+      nextFrom: nul(
+        s('From when another may be due; null when Sleep is off in the brain.', { format: 'date-time' }),
       ),
     }),
   },

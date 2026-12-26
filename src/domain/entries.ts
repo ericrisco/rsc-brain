@@ -20,9 +20,10 @@ import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
 import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
+import { sleepClosed, sleepEnded, sleepStateOf } from './sleep.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
-import { sharedTurn } from './wiki/turn.ts'
+import { inTurn, sharedTurn } from './wiki/turn.ts'
 
 export const ENTRY_TYPES = [
   'decision',
@@ -1021,6 +1022,8 @@ export type CloseInput = {
   learnings?: Lesson[]
   used?: string[]
   misleading?: { id: string; note?: string }[]
+  // What a Sleep leaves for a person, redacted (sleep.ts).
+  left?: string
 }
 export type Closed = {
   declared: boolean
@@ -1104,9 +1107,13 @@ export async function summarizeSession(
     }
     // What it used and what misled it are pages too: a close that says so shares the turn of the wiki (wiki/turn.ts).
     const says = input.used !== undefined || Boolean(input.misleading?.length)
-    const { s, brain, purged } = says
-      ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
-      : { ...(await may(true)), purged: false }
+    // A Sleep closes in the turn, as it was opened, and its words are of the whole memory (sleep.ts).
+    const sleep = await sleepStateOf(db, sessionId)
+    const { s, brain, purged } = sleep
+      ? await inTurn(c, may, { notes: true })
+      : says
+        ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
+        : { ...(await may(true)), purged: false }
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
@@ -1120,6 +1127,7 @@ export async function summarizeSession(
             ...(seen.receipt.closed ? { closed: canonicalClosed(seen.receipt.closed) } : {}),
           }
       }
+      if (sleep && (await sleepStateOf(db, sessionId)) === 'left') throw sleepEnded()
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
     if (purged) throw purgedMeanwhile()
@@ -1170,6 +1178,7 @@ export async function summarizeSession(
       "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3, declared = $4 WHERE id = $1",
       [sessionId, receipt.entryId, now, declared],
     )
+    if (sleep) await sleepClosed(c, brain.id, sessionId, input.left ?? '')
     if (declared)
       await snapshot(
         c,
