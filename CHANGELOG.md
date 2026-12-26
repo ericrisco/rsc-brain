@@ -4,7 +4,7 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
-## Unreleased
+## v0.23.0
 
 What agents keep using earns a page in the wiki, and what you undo counts.
 
