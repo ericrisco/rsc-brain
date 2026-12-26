@@ -24,6 +24,7 @@ import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { type Ctx, personInWeb } from '../context.ts'
 import { errorsOfUndo, lockItems, personUndid } from '../evidence.ts'
+import { refuseInSleep } from '../sleep.ts'
 import { lift, marksOfUndo, markUndone, sourcesOf } from '../undone-sources.ts'
 import { type ApplyItem, applyOps, inForceBefore, type RestoreOp, settledWords } from './apply.ts'
 import { rootProposal } from './chain.ts'
@@ -145,6 +146,8 @@ export async function undoChange(ctx: Ctx, id: string, input: UndoInput): Promis
       await keep(s)
       return 'alreadyUndone' in s ? s : answer(s)
     }
+    // Its comment becomes a correction: said before any work, and not at the end of it (webCorrection).
+    if (comment !== undefined) await refuseInSleep(c, brain.id, 'write corrections, and a comment is one')
     if (row.state === 'undone') return done({ alreadyUndone: true })
     // Its comment was written before the purge, and would put back what it took away.
     if (waited)

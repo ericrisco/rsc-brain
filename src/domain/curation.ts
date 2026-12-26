@@ -18,6 +18,7 @@ import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
 import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
+import { refuseInSleep } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -152,6 +153,7 @@ export async function forgetEntry(ctx: Ctx, id: string, reason: string): Promise
       { role: at.role, isOwner: isOwner(ctx, row), brainStatus: at.brain.status },
       at.brain.id,
     )
+    await refuseInSleep(c, at.brain.id, 'forget')
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
     if (row.state === 'forgotten') return entryOf(row)
     const out = await db.one(
@@ -242,6 +244,7 @@ export async function scheduleEntry(
     )
     // An expiry date takes a correction out of the context: the same as forgetting it.
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
+    if (expires) await refuseInSleep(c, at.brain.id, 'set when an entry expires')
     const out = await db.one(
       `UPDATE entries SET review_after = CASE WHEN $2 THEN $3::timestamptz ELSE review_after END,
               expires_at = CASE WHEN $4 THEN $5::timestamptz ELSE expires_at END, updated_at = $6
@@ -454,6 +457,7 @@ export async function purgeEntry(
     // It writes in the proposals that cite it, so it takes the turn of the wiki (wiki/turn.ts).
     const brainId = of.brain_id
     await wikiTurn(db, brainId)
+    await refuseInSleep(c, brainId, 'purge')
     const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
     if (!row) throw notFound('entry')
     const joined = await joinAsAdmin(c, brainId, 'joined to purge an entry')

@@ -120,6 +120,23 @@ export async function countInSleep(
   return String(sleep.id)
 }
 
+// What a Sleep may not do (spec «Límites»): correct, forget, purge. Whoever does it asks this first, after whether the caller
+// may at all. It is a brake for the agent and not a fence: with another session, or with no Sleep, the key could.
+export async function refuseInSleep(
+  ctx: Ctx,
+  brainId: string,
+  what: string,
+  session?: string,
+): Promise<void> {
+  if (!(await sleepOf(ctx, brainId, session ?? ctx.session))) return
+  throw new AppError(
+    403,
+    'sleep_may_not',
+    `A Sleep does not ${what}, and your key is doing one in this brain. Nothing was done.`,
+    'Say it in "left" when you close the Sleep, for a person to see to. If it is not of the Sleep, name in "session" the other session you opened for it.',
+  )
+}
+
 // The Sleeps of these sessions end half done: their 24 hours do not start again (spec «Uno cada vez»).
 export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Promise<void> {
   await db.query(

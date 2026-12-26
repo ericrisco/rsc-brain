@@ -20,7 +20,7 @@ import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
 import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
-import { sleepClosed, sleepEnded, sleepStateOf } from './sleep.ts'
+import { refuseInSleep, sleepClosed, sleepEnded, sleepStateOf } from './sleep.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
 import { inTurn, sharedTurn } from './wiki/turn.ts'
@@ -428,6 +428,8 @@ async function write(
     : undefined
 
   if (existingTopic) {
+    // An expiry date takes what the topic had out of sight: the same as forgetting it (curation.ts).
+    if (p.expiresAt) await refuseInSleep(c, brainId, 'set when an entry expires', o.sessionId)
     const revision = Number(existingTopic.revision) + 1
     // Who may not change its dates (as in scheduleEntry) revises the text and leaves each date as it is, unless it has
     // passed: the new text would be saved lapsed, and nobody would find it, or waiting for the review it just had.
@@ -808,6 +810,7 @@ export async function webCorrection(
   if (!o.decidedByKey && (ctx.who.credential.kind !== 'web' || ctx.who.kind !== 'person')) {
     throw invalid('Only a person in the web writes corrections this way.', 'Use the rsc-brain web.')
   }
+  await refuseInSleep({ ...ctx, db }, brainId, 'write corrections')
   return write(
     { ...ctx, db },
     db,
@@ -888,6 +891,7 @@ export async function relayCorrection(
       await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
       return { brain, role, person }
     })
+    await refuseInSleep(c, brain.id, 'write corrections', input.sessionId)
     return write(ctx, db, brain.id, p, { onBehalfId: person?.id ?? null }, compactO(input))
   })
 }

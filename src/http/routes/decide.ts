@@ -128,7 +128,7 @@ export const decideRoutes: Route[] = [
     const b = obj(r.body)
     return {
       body: await returnProposal(
-        ctxOf(r),
+        ctxIn(r, b),
         r.params.id as string,
         compact({
           fingerprint: reqStr(b, 'fingerprint', 64),

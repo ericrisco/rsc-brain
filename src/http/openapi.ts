@@ -446,7 +446,7 @@ const USED_OUTCOMES = list(
   ),
 )
 const IN_SLEEP = s(
-  'Only matters while your key does Sleep: another open session of yours, when this is not of the Sleep; or that of the Sleep, once its 2 hours are over. Past its 20 pages, 409 sleep_full with "pages"; when it ended half done, 409 sleep_ended.',
+  'Only matters while your key does Sleep: another open session of yours, when this is not of the Sleep; or that of the Sleep, once its 2 hours are over. Past its 20 pages, 409 sleep_full with "pages"; when it ended half done, 409 sleep_ended. A Sleep writes no correction (the comment of an undo, what is returned), forgets nothing and purges nothing: 403 sleep_may_not.',
 )
 const SLEEP_VIEW = obj({
   id: s('Its id (slp_…).'),
@@ -2738,7 +2738,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/entries/{id}/forget': {
     summary: 'Forget an entry (its author or a curator), saying why; curators can recover it.',
-    body: obj({ reason: s('Why, 1 to 500 characters.') }),
+    body: obj({ reason: s('Why, 1 to 500 characters.'), session: IN_SLEEP }, ['session']),
     reply: obj({ entry: ENTRY }),
   },
   'POST /v1/entries/{id}/recover': {
@@ -2759,8 +2759,9 @@ const HAND: Record<string, Op> = {
       {
         reviewAfter: nul(s('A day or instant; null clears it.')),
         expiresAt: nul(s('A day or instant; null clears it.')),
+        session: IN_SLEEP,
       },
-      ['reviewAfter', 'expiresAt'],
+      ['reviewAfter', 'expiresAt', 'session'],
     ),
     reply: obj({ entry: ENTRY }),
   },
@@ -3105,8 +3106,9 @@ const HAND: Record<string, Op> = {
         fingerprint: s('The fingerprint of the review you saw.'),
         comment: s('Why it goes back.'),
         requestKey: s('Repeating the request with the same key returns the same decision.'),
+        session: IN_SLEEP,
       },
-      ['requestKey'],
+      ['requestKey', 'session'],
     ),
     reply: DECISION,
   },
