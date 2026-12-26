@@ -255,6 +255,10 @@ type FxSettings = {
   approvalsSince: number
   // Spec learning-memory B2.
   entryLifetimes?: Record<string, number | null>
+  // Spec rsc-brain-sleep.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
 }
 type FxService = {
   id: string
@@ -1919,6 +1923,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         'maintenanceEvery',
         'writeMode',
         'entryLifetimes',
+        'sleepEnabled',
+        'sleepHours',
+        'sleepEntries',
       ]
       const base = body.base
       if (
@@ -1960,14 +1967,22 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             },
           }
       }
-      const range = (k: 'staleDays' | 'longChars' | 'maintenanceEvery', min: number, max: number) => {
+      const range = (
+        k: 'staleDays' | 'longChars' | 'maintenanceEvery' | 'sleepHours' | 'sleepEntries',
+        min: number,
+        max: number,
+      ) => {
         const v = body[k]
         return v === undefined || (Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max)
           ? null
           : err(400, 'invalid_request', `"${k}" goes from ${min} to ${max}.`, `Fix "${k}".`)
       }
       const bad =
-        range('staleDays', 1, 3650) ?? range('longChars', 1000, 100000) ?? range('maintenanceEvery', 1, 1000)
+        range('staleDays', 1, 3650) ??
+        range('longChars', 1000, 100000) ??
+        range('maintenanceEvery', 1, 1000) ??
+        range('sleepHours', 1, 720) ??
+        range('sleepEntries', 1, 1000)
       if (bad) return bad
       if (body.writeMode !== undefined && body.writeMode !== 'auto')
         return err(
@@ -1995,7 +2010,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
       if (typeof body.usageNote === 'string') x.usageNote = body.usageNote.trim()
       if (typeof body.meaningExcluded === 'boolean') x.meaningExcluded = body.meaningExcluded
-      for (const k of ['staleDays', 'longChars', 'maintenanceEvery'] as const)
+      if (typeof body.sleepEnabled === 'boolean') x.sleepEnabled = body.sleepEnabled
+      for (const k of ['staleDays', 'longChars', 'maintenanceEvery', 'sleepHours', 'sleepEntries'] as const)
         if (typeof body[k] === 'number') x[k] = body[k] as number
       if (body.entryLifetimes !== undefined) {
         const l = body.entryLifetimes as Record<string, unknown>
@@ -3800,6 +3816,9 @@ function settingsOf(s: Scen, slug: string): FxSettings {
       longChars: 20000,
       maintenanceEvery: 20,
       approvalsSince: 3,
+      sleepEnabled: true,
+      sleepHours: 24,
+      sleepEntries: 20,
     }
     s.settings.set(slug, x)
   }
@@ -3820,6 +3839,9 @@ const settingsView = (x: FxSettings) => ({
   // Spec learning-memory B2: the lifetimes of each type (the web edits them with T010).
   entryLifetimes: { ...ENTRY_LIFETIMES, ...(x.entryLifetimes ?? {}) },
   entryLifetimesDefault: { ...ENTRY_LIFETIMES },
+  sleepEnabled: x.sleepEnabled,
+  sleepHours: x.sleepHours,
+  sleepEntries: x.sleepEntries,
   writeMode: 'auto',
 })
 const ENTRY_LIFETIMES = {

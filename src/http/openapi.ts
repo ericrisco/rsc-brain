@@ -111,6 +111,11 @@ const WIKI_SETTINGS = obj({
     description:
       'How long each type of entry lasts without use, in days, as in force in this brain: {"step": 7, …}; null: never. A date set by hand on an entry wins; pinned entries and entries cited by a current page do not lapse.',
   },
+  sleepEnabled: b(
+    'Whether Sleep is offered to agents and said to be due. Off, a person can still ask for one.',
+  ),
+  sleepHours: n('How many hours after a Sleep another may be due.'),
+  sleepEntries: n('How many entries that wait to be compiled make a Sleep due.'),
   writeMode: s('Always auto: what an agent changes applies at once. It stays for older clients.', {
     enum: ['auto'],
   }),
@@ -3674,6 +3679,9 @@ const HAND: Record<string, Op> = {
         staleDays: n('Days after which a page with new entries counts as stale (1–3650).'),
         longChars: n('Characters after which a page counts as long (1000–100000).'),
         maintenanceEvery: n('Kept for API v1 (1–1000); since v0.6 it decides nothing.'),
+        sleepEnabled: b('Offer Sleep to agents, and say when it is due.'),
+        sleepHours: n('How many hours after a Sleep another may be due (1–720).'),
+        sleepEntries: n('How many entries that wait to be compiled make a Sleep due (1–1000).'),
         writeMode: s('Only auto, which it always is; anything else is a 400. Leave it out.', {
           enum: ['auto'],
         }),
@@ -3693,6 +3701,9 @@ const HAND: Record<string, Op> = {
         'longChars',
         'maintenanceEvery',
         'entryLifetimes',
+        'sleepEnabled',
+        'sleepHours',
+        'sleepEntries',
         'writeMode',
       ],
     ),
