@@ -1840,7 +1840,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/invitations/join': {
     summary:
-      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on if an administrator sent the invitation, or if no email of yours was confirmed before; if not, an administrator can confirm it. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
+      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on only if no email of yours was confirmed before; if not, an administrator can confirm it. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
     body: obj({ token: s('The token after #token= in the link.') }),
     reply: JOINED,
   },
@@ -2051,7 +2051,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/me/email': {
     summary:
-      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your other web sessions and the links for a new password that were not used yet, except one that an administrator, or the terminal, made while your email was not the last one that was confirmed. Tokens and connected apps go on. An email you put yourself is not confirmed: it signs you in, and whatever is given to it waits as an invitation, until you accept one with its link. It is confirmed by an administrator, or by accepting an invitation that one sent (POST /v1/invitations/join). At most 5 times in 24 hours; going back to the last email that was confirmed is never refused for that, nor counts.',
+      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your other web sessions and the links for a new password that were not used yet, except one that an administrator, or the terminal, made while your email was not the last one that was confirmed. Tokens and connected apps go on. An email you put yourself is not confirmed: it signs you in, and whatever is given to it waits as an invitation, until you accept one with its link. An administrator confirms it. At most 5 times in 24 hours; going back to the last email that was confirmed is never refused for that, nor counts.',
     body: obj(
       {
         current: s('The password you sign in with.'),

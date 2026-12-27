@@ -572,10 +572,11 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
 - An email a person put on themselves is **not confirmed**: it does not prove who reads it. It signs them in, and gives them no
   right. When a service or a curator gives a brain to that email, or asks who has it, the answer is the one of an email nobody
   has: an invitation waits (`invited`, `already`, a pending curator, `found: false`), and only its link gives it. Whoever signs
-  in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and has what it gives. If
-  an administrator sent the invitation, the email is confirmed too. If a curator or a service did, it is not: the last email
-  that was confirmed stays the one to go back to, unless there was none. A link they made themselves is not accepted. An
-  administrator can also confirm the email in People. An administrator's own counts as confirmed while they are one; for a
+  in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and has what it gives. The
+  email is not confirmed by that, whoever sent the invitation: the last email that was confirmed stays the one to go back to,
+  until an administrator confirms the new one in People. Only on an account that never had one confirmed does accepting
+  confirm it. When an email that was confirmed becomes the one of another account, the account that loses it is remembered as
+  one where somebody else may have been, until its next new password by link. A link they made themselves is not accepted. An administrator's own counts as confirmed while they are one; for a
   link for a new password not to put back the one before, another administrator confirms it in People. Going back to the
   email you had confirmed needs nothing. The accounts of before are all confirmed.
 - If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
@@ -597,8 +598,8 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   sessions, the tokens, the connected apps and the links for a new password that the account made for others, and turns the
   second factor off, as nobody can tell whose it is. The page of the link says it before, with the email to sign in with. If
   somebody else has that email by now, it is one ending in `@no-email.invalid`, and the person puts theirs in their profile.
-  Nothing the stranger does from that account meanwhile stops the link, nor does an invitation that a curator or a service
-  sends to their email. **If the stolen account administers**, it can: taking the administration from whoever made the link
+  Nothing the stranger does from that account meanwhile stops the link, nor does accepting an invitation, whoever
+  sent it. **If the stolen account administers**, it can: taking the administration from whoever made the link
   ends it, and changing the address of rsc-brain sends it to another page. So make that one at the terminal of the server, as
   below, which does not depend on who administers. The same happens to whoever changed the email themselves and lost the
   password: they are back on the one before, and are told on the page, by mail and in the web. If the new email is known to

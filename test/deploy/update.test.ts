@@ -715,6 +715,7 @@ describe('the launcher: a signal in the tail of a good update', () => {
     ended(c, { ...r, piped: '', images: [] })
   })
 
+  // The bound is 2: the launcher counts whole seconds, so 1 may be over before the call has written its pid.
   // A call that does not end must not hold the launcher for ever (signals are ignored here, so nothing else could
   // stop it): it is ended at the bound, said, and the update is counted as good.
   for (const [what, hang, pidFile, said] of [
@@ -724,7 +725,7 @@ describe('the launcher: a signal in the tail of a good update', () => {
     it(`${what} that hangs is ended at the bound, said, and the update goes on as good`, async () => {
       const c = await installed()
       const r = launch(c, update(c, '--image', 'rsc-brain:next'), {
-        env: { [hang]: '1', RSC_BRAIN_TEST_TAIL_WAIT: '1' },
+        env: { [hang]: '1', RSC_BRAIN_TEST_TAIL_WAIT: '2' },
       })
       assert.equal(r.code, 0, r.stderr)
       assert.match(r.stderr, said)
@@ -756,7 +757,7 @@ describe('the launcher: a signal in the tail of a good update', () => {
     }
     const p = spawn(shell(), [LAUNCHER, ...update(c, '--image', 'rsc-brain:next')], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: environment(c, c.tty, { FAKE_MAINT_OFF_FORK: '1', RSC_BRAIN_TEST_TAIL_WAIT: '1' }),
+      env: environment(c, c.tty, { FAKE_MAINT_OFF_FORK: '1', RSC_BRAIN_TEST_TAIL_WAIT: '2' }),
     })
     let stderr = ''
     p.stderr.on('data', (d) => {

@@ -42,8 +42,6 @@ export type Standing = Gives & {
   changed: boolean
   // Whether whoever has the link may still have it.
   linked: boolean
-  // Whether whoever sent it last administers now.
-  byAdmin: boolean
   // Whether the link opens anything: there is something it gives, or an active administrator holds it (they may invite to
   // the installation alone).
   valid: boolean
@@ -153,7 +151,6 @@ export async function standing(db: Db, r: Row, without?: string): Promise<Standi
     fell,
     changed,
     linked: typeof r.link_by === 'string' && (await mayHave(r.link_by)),
-    byAdmin: await administers(r.link_by),
     valid: something || (await administers(r.invited_by)),
     mayHave,
   }

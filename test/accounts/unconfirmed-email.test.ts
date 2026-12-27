@@ -1,6 +1,6 @@
 // An email a person put on themselves proves nothing about who they are (spec own-email-and-address, D19): it signs them
 // in, and gives them no right. Whatever is given to that email is given as if nobody had it, and is accepted with its
-// link. It counts as theirs once they accept an invitation an administrator sent to it, or once one confirms it. And whoever
+// link. It counts as theirs once an administrator confirms it; or by joining, if none ever was confirmed. And whoever
 // put it on themselves does not keep its true owner out for ever: an administrator frees it.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -276,9 +276,10 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
     })
   })
 
-  describe('becomes theirs with the link of an invitation sent to it', () => {
+  describe('with none confirmed before, becomes theirs with the link of an invitation sent to it', () => {
     it('being signed in with it accepts nothing; the link does, and gives what it says to that same account', async () => {
       const m = await taker('Nia', 'nia.true@example.com')
+      await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [m.id])
       const { slug } = await make('nia.true@example.com')
       const token = await linkFor('nia.true@example.com')
       await w.callWeb(await w.web(m.id), 'GET', '/v1/me')
@@ -361,17 +362,20 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       // Nor invited once it is theirs.
       const now = await invite(m, 'chief@example.com', { brains: [{ slug, role: 'reader' }] })
       assert.equal(now.status, 409, now.text)
-      // Whoever else sends it again gives a link that does.
+      // Whoever else sends it again gives a link that is accepted, and an administrator confirms the email.
       const again = await linkFor('chief@example.com')
       assert.equal((await join(m, again)).status, 200)
-      assert.equal(await confirmed(m), true)
+      assert.equal(await confirmed(m), false)
     })
   })
 
-  // Whoever got into an account and has a friend who may invite, but does not administer, could make their own email count.
-  describe('an invitation of nobody who administers gives what it says, and does not replace an email confirmed before', () => {
+  // Whoever got into an account could make their own email count, with an invitation of a friend or one that an
+  // administrator had sent to it before, for a newcomer.
+  describe('an invitation gives what it says, and does not replace an email confirmed before', () => {
     const row = (p: { id: string }) =>
       w.db.one('SELECT email, confirmed_email AS last FROM accounts WHERE id = $1', [p.id])
+    const last = (p: { id: string }) =>
+      w.db.one('SELECT confirmed_email AS last, email_unsure AS unsure FROM accounts WHERE id = $1', [p.id])
     const wordsOf = async (p: { id: string }) =>
       (await w.db.query("SELECT 1 FROM audit WHERE actor_id = $1 AND action = 'auth.email_confirm'", [p.id]))
         .length
@@ -429,16 +433,26 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal(await confirmed(vic), false)
     })
 
-    it('with none confirmed before, joining confirms it, as an administrator who hands the link does', async () => {
+    it('of an administrator, the same: only the button in People replaces the one before', async () => {
+      const vic = await person('Adv')
+      // Sent to that mailbox before it was on the account.
+      const r = await invite(admin, 'adv.moved@example.com')
+      const token = tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+      assert.equal((await change(vic, 'adv.moved@example.com')).status, 200)
+      assert.equal((await join(vic, token)).status, 200)
+      assert.deepEqual(await row(vic), { email: 'adv.moved@example.com', last: vic.email })
+      assert.deepEqual([await confirmed(vic), await wordsOf(vic)], [false, 0])
+      assert.equal(await recovers(vic), vic.email, 'the owner gets it back')
+      assert.equal((await confirm(vic, 'adv.moved@example.com')).status, 200)
+      assert.deepEqual([await confirmed(vic), await recovers(vic)], [true, null])
+    })
+
+    it('with none confirmed before, joining confirms it, whoever sent it', async () => {
       const c = await curates('Nun')
       const none = await taker('Nob', 'nob.moved@example.com')
       await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [none.id])
       assert.equal((await join(none, await linkBy(c, 'nob.moved@example.com', c.slug))).status, 200)
       assert.deepEqual([await confirmed(none), await wordsOf(none)], [true, 1])
-      const had = await taker('Had', 'had.moved@example.com')
-      await linkBy(c, 'had.moved@example.com', c.slug)
-      assert.equal((await join(had, await linkFor('had.moved@example.com'))).status, 200)
-      assert.deepEqual([await confirmed(had), await wordsOf(had)], [true, 1])
     })
 
     it('nor in two steps: the email of the owner given first to another account of theirs', async () => {
@@ -448,6 +462,52 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal((await join(vic, await linkBy(c, 'two.thief@example.com', c.slug))).status, 200)
       assert.equal(await confirmed(vic), false)
       assert.equal(await recovers(vic), `${vic.id}@no-email.invalid`, 'the thief does not keep it')
+    })
+
+    it('nor by joining: the second account had none confirmed', async () => {
+      const [vic, c, second] = [await person('Tri'), await curates('Tuc'), await person('Tre')]
+      assert.equal((await change(vic, 'tri.thief@example.com')).status, 200)
+      assert.equal((await change(second, vic.email)).status, 200)
+      await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [second.id])
+      assert.equal((await join(second, await linkBy(c, vic.email, c.slug))).status, 200)
+      assert.equal(await confirmed(second), true)
+      assert.equal((await join(vic, await linkBy(c, 'tri.thief@example.com', c.slug))).status, 200)
+      assert.equal(await confirmed(vic), false)
+    })
+
+    // On the word of an administrator too: they did not say whose the other account is.
+    for (const [how, name] of [
+      ['they invite somebody to it', 'qua'],
+      ['they confirm it on another account', 'quo'],
+    ] as const)
+      it(`nor when an administrator gives the email of the owner to another: ${how}`, async () => {
+        const [vic, c] = [await person('Qua'), await curates('Quc')]
+        assert.equal((await change(vic, `${name}.thief@example.com`)).status, 200)
+        if (name === 'qua') {
+          const r = await invite(admin, vic.email)
+          const token = tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+          assert.equal((await accept(token)).status, 201)
+        } else {
+          const second = await person('Qui')
+          assert.equal((await change(second, vic.email)).status, 200)
+          assert.equal((await confirm(second, vic.email)).status, 200)
+        }
+        assert.deepEqual(await last(vic), { last: null, unsure: true })
+        assert.equal((await join(vic, await linkBy(c, `${name}.thief@example.com`, c.slug))).status, 200)
+        assert.equal(await confirmed(vic), false)
+        assert.equal(await recovers(vic), `${vic.id}@no-email.invalid`, 'the thief does not keep it')
+      })
+
+    it('whoever joins as a curator does not end the wait of the brain for somebody else', async () => {
+      const { slug } = await make('the.first@example.com')
+      const vic = await taker('Pen', 'pen.moved@example.com')
+      const r = await invite(admin, 'pen.moved@example.com', { brains: [{ slug, role: 'curator' }] })
+      assert.equal(r.status, 201, r.text)
+      const token = tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+      assert.equal((await join(vic, token)).status, 200)
+      assert.equal(await roleIn(slug, vic.id), 'curator')
+      const b = await w.db.one('SELECT pending_curator_email AS e FROM brains WHERE slug = $1', [slug])
+      assert.equal(b?.e, 'the.first@example.com')
     })
   })
 
@@ -1004,6 +1064,20 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal(await deactivate(boss), 1)
       assert.equal((await accept(sent)).body.error?.code, 'invitation_invalid')
       assert.equal((await accept(kept)).status, 201)
+    })
+
+    it('what only they gave goes with them, whoever has the link', async () => {
+      const boss = await person('Sol', { isAdmin: true })
+      const { slug } = await make(boss.email)
+      const r = await invite(boss, 'sol.other@example.com', { brains: [{ slug, role: 'reader' }] })
+      assert.equal(r.status, 201, r.text)
+      await w.db.query("UPDATE invitations SET link_by = $1 WHERE email = 'sol.other@example.com'", [
+        admin.id,
+      ])
+      await change(boss, 'sol.other@example.com')
+      const said = await w.callWeb(await w.web(admin.id), 'GET', `/v1/admin/accounts/${boss.id}/to-check`)
+      assert.equal(said.status, 200, said.text)
+      assert.equal(said.body.staysOpen, null)
     })
 
     it('confirmed and deactivated: the page says so, and nobody is sent to sign in', async () => {

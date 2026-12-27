@@ -489,6 +489,8 @@ export function PersonPanel({
     try {
       const out = await api.call<{ link: string; recovery?: Recovery }>('resetLink', { path: { id: row.id } })
       const r = out.recovery
+      // With no address saved, the link is only its last part.
+      const address = out.link.slice(0, out.link.indexOf('/reset#'))
       links.put([
         {
           of: row.id,
@@ -496,7 +498,7 @@ export function PersonPanel({
           who: row.email ?? row.name,
           link: out.link,
           note: P.linkHour,
-          at: P.linkAt(out.link.slice(0, out.link.indexOf('/reset#'))),
+          at: address ? P.linkAt(address) : P.linkNoAddress,
           does: r
             ? [
                 (!r.emailBack ? P.linkSame : isNobodys(r.email) ? P.linkNobodys : P.linkBack)(
@@ -558,7 +560,7 @@ export function PersonPanel({
                 )}
               </div>
             ) : (
-              <p class="meta">{row.you ? P.toConfirmAsk : P.unconfirmedAsk}</p>
+              <p class="meta">{admin ? P.toConfirmAsk : P.unconfirmedAsk}</p>
             )}
           </div>
         ) : null}

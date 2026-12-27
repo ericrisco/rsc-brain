@@ -4,6 +4,20 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.26.0
+
+The email that is yours:
+
+- **Accepting an invitation no longer replaces an email that was confirmed before**, also when an administrator sent it. You join
+  the brain and get what it gives, and an administrator confirms your new email in People. Before, whoever got into an account
+  and changed its email could make theirs the confirmed one with an invitation. An account that never had a confirmed email
+  still gets it confirmed by accepting.
+- **When a confirmed email becomes the one of another account**, the account that loses it is always remembered as one where
+  somebody else may have been: its next new password by link ends its tokens and connected apps. Before, not when an
+  administrator had given the email away. It is also so for the accounts that lost theirs in v0.25.0.
+- In People, a curator who does not administer reads who can confirm their own email, and not “another administrator”. The box
+  with a link for a new password says how to open it when rsc-brain has no address saved.
+
 ## v0.25.0
 
 You change your own email and name, and whoever administers changes the address of the installation, all from the web. An email

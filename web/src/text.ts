@@ -722,8 +722,8 @@ const english = {
       'You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.',
     emailUnconfirmedHow: (admins: string) =>
       admins
-        ? `To confirm it, ask an administrator (${admins}). They do it in People. Accepting an invitation that one of them sent confirms it too.`
-        : 'To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.',
+        ? `To confirm it, ask an administrator (${admins}). They do it in People.`
+        : 'To confirm it, ask an administrator. They do it in People.',
     emailTaken:
       'An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.',
     emailTells: (old: string) => `We write to ${old} to say that it changed.`,
@@ -1194,6 +1194,8 @@ const english = {
     // An administrator who got in from outside may have changed the address, and the link goes to it.
     linkAt: (address: string) =>
       `It opens ${address}. Check that this is the address of your rsc-brain before you give it. If it is not, whoever runs that page can read the link and get into the account: do not give it. Open your own address with the part of the link from /reset on.`,
+    linkNoAddress:
+      'rsc-brain has no address saved, so this link is only its last part. Whoever gets it opens it at the address you all use for rsc-brain, with this part after it.',
     // What the link does besides, on an account whose email is not the last confirmed one.
     linkBack: (name: string, email: string) =>
       `Using it puts back the last confirmed email of ${name}: they sign in with ${email}.`,

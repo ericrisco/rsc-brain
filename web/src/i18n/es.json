@@ -2356,6 +2356,7 @@
     "Sending it again makes a new link: the one before stops working.": "Al volver a enviarla se crea un enlace nuevo: el anterior deja de funcionar.",
     "Make a new link": "Crear un enlace nuevo",
     "Send again": "Volver a enviar",
+    "rsc-brain has no address saved, so this link is only its last part. Whoever gets it opens it at the address you all use for rsc-brain, with this part after it.": "rsc-brain no tiene dirección guardada, así que este enlace es solo la parte final. Quien lo reciba abre la dirección que usáis para rsc-brain y le añade detrás esta parte.",
     "Shown only now. It works once, for 1 hour.": "Solo se muestra ahora. Funciona una vez, durante 1 hora.",
     "Copy all the links": "Copiar todos los enlaces",
     "Add someone": "Añadir a alguien",
@@ -2493,7 +2494,7 @@
     "That name has characters nobody can see. Type it again by hand, without pasting it.": "Ese nombre tiene caracteres que no se ven. Escríbelo a mano, sin pegarlo.",
     "The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.": "El correo nuevo empieza sin confirmar: si alguien le da acceso, lo aceptas con el enlace de la invitación.",
     "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla.",
-    "To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra.",
+    "To confirm it, ask an administrator. They do it in People.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas.",
     "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
     "Email not confirmed": "Correo sin confirmar",
     "An administrator can confirm it.": "Quien administra puede confirmarlo.",
@@ -10523,8 +10524,8 @@
       "args": ["admins"],
       "entries": [
         {
-          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People. Accepting an invitation that one of them sent confirms it too.",
-          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra."
+          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People.",
+          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas."
         }
       ]
     },
