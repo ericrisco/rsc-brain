@@ -4303,11 +4303,11 @@ dialog.search-dialog {
   min-width: 0;
 }
 
-/* Each thing of a tab in a panel, side by side while they fit and no wider than the eye follows; one with a list takes
+/* Each thing of a tab in a panel, side by side while they fit sharing the width; one with a list takes
    the whole row, and its list fills it. */
 .profile-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: var(--gap);
   align-items: start;
 }
@@ -4317,7 +4317,6 @@ dialog.search-dialog {
   gap: 12px;
   align-content: start;
   min-width: 0;
-  max-width: 760px;
   padding: var(--space-5);
   background: var(--surface);
   border: var(--line) solid var(--border);
@@ -4326,7 +4325,6 @@ dialog.search-dialog {
 
 .profile-card[data-wide="true"] {
   grid-column: 1 / -1;
-  max-width: none;
 }
 
 /* The two lists of the agents beside each other where both have room. */
@@ -4354,6 +4352,7 @@ dialog.search-dialog {
 
 .profile-card .form {
   gap: 12px;
+  max-width: 640px;
 }
 
 /* An agent is what it is called, what it reaches and the button that stops it, together. */

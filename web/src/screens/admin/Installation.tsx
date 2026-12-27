@@ -620,7 +620,7 @@ function Address({ account }: { account: string }) {
             <div class="actions">
               <Button
                 type="submit"
-                kind="primary"
+                kind="secondary"
                 pending={pending}
                 pendingLabel={A.saving}
                 blocked={blocked()}
