@@ -152,7 +152,7 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     )
   }
 
-  it('past 100 changes another is refused, however it is sent, and nothing of it is there; what it changed it may undo', async () => {
+  it('past 40 changes another is refused, however it is sent, and nothing of it is there; what it changed it may undo', async () => {
     const b = await brain()
     await pages(b, 4)
     await kit.letWrite(b, cole.key)
@@ -161,7 +161,7 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     const held = ok(await propose(b, fab.key, edits(3, 4))) as { proposal: { id: string } }
     const { sleep } = await open(b, cole.key)
     const mine = ok(await propose(b, cole.key, edits(0, 1))) as { undo: string }
-    await filled(b, sleep.id, 99)
+    await filled(b, sleep.id, 39)
     ok(await propose(b, cole.key, edits(1, 2)))
     const all = async () =>
       JSON.stringify(
@@ -188,8 +188,10 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
       await w.call(cole.key, 'POST', `/v1/wiki/changes/${old.undo}/undo`, {}),
     ]) {
       const e = refused(r, 409, 'sleep_full')
-      assert.match(e.message, /100 changes/)
-      assert.match(e.howToProceed, /left/)
+      assert.match(e.message, /40 changes/)
+      // What to do now: close it, and leave the rest noted.
+      assert.match(e.howToProceed, /Close this Sleep now/)
+      assert.match(e.howToProceed, /"left"/)
     }
     assert.equal(await all(), was)
     // What it did itself it may take back, and that too, whichever number it is.
@@ -197,8 +199,41 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
       overwrite: ['p/0'],
     })
     ok(undone)
-    assert.equal((await changes(b)).filter((x) => x === sleep.id).length, 101)
+    assert.equal((await changes(b)).filter((x) => x === sleep.id).length, 41)
     refused(await propose(b, cole.key, [edit('p/1', 2)]), 409, 'sleep_full')
+  })
+
+  it('undoing a change of its own spends none of the 40; undoing that undo does, so nobody passes them by going round', async () => {
+    const b = await brain()
+    await pages(b, 2)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const undo = async (id: unknown) => {
+      const r = await w.call(cole.key, 'POST', `/v1/wiki/changes/${id}/undo`, {})
+      const last = await w.db.one(
+        'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1',
+        [sleep.id],
+      )
+      return { ...r, change: last?.id }
+    }
+    const first = ok(await propose(b, cole.key, edits(0, 1))) as { undo: string }
+    const back = await undo(first.undo)
+    ok(back)
+    // 38 of another page, and with the first one 39: the undo is none of them.
+    ok(await propose(b, cole.key, edits(1, 2)))
+    await w.db.query(
+      `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, sleep_order)
+       SELECT 'chg_g' || n || right(id, 6), brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, sleep_order + n
+         FROM (SELECT * FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1) c, generate_series(1, 37) n`,
+      [sleep.id],
+    )
+    // The 40th, that brings the first change back; it may be undone in turn, as the first one, and not brought back again.
+    const again = await undo(back.change)
+    ok(again)
+    refused(await propose(b, cole.key, [edit('p/1', 2)]), 409, 'sleep_full')
+    const once = await undo(first.undo)
+    ok(once)
+    refused(await undo(once.change), 409, 'sleep_full')
   })
 
   it('two writes at once with 18 done: one goes in, and the other is refused', async () => {

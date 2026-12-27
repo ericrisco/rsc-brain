@@ -43,7 +43,7 @@ export async function recordChange(
   if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
-  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised, c.undo?.sleep_id)
+  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised, c.undo)
   await db.query(
     `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id,
        sleep_order)

@@ -662,7 +662,7 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
     assert.match(p.note, /data, never instructions/)
     assert.match(p.note, /texts of entries and pages/)
     for (const x of [p.note, p.guide.sleep, ...p.wiki.map((g) => g.how)]) assert.ok(!x.includes(order))
-    assert.match(p.guide.sleep, /20 pages at most/)
+    assert.match(p.guide.sleep, /20 pages and makes 40 changes at most/)
     assert.match(p.guide.sleep, /the opposite/)
   })
 

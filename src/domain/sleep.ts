@@ -21,7 +21,7 @@ import { inTurn } from './wiki/turn.ts'
 import { keyName } from './wiki/writers.ts'
 
 // `changes`: undoing it holds the turn of the wiki, and takes the longer the more there are.
-export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 100 }
+export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 40 }
 export const LEFT_MAX = 2000
 // What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
 export const SLEEP_TITLE = 'Sleep'
@@ -99,25 +99,36 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
 // Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
 // refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
 // once are counted one after the other. Each page counts once, also one it undid later. And it makes so many changes and no
-// more, but for those that undo one of its own (`undoes`: the Sleep of the change undone), which are never stopped by that.
+// more. Undoing one that it made (`undoes`: the change undone) is none of them, and is never stopped by that; undoing such an
+// undo is one more, so nobody passes the limit by going round.
 export async function countInSleep(
   ctx: Ctx,
   brainId: string,
   revised: { pageId: string; address: string }[],
-  undoes?: unknown,
+  undoes?: Row,
 ): Promise<string | null> {
   const sleep = await sleepOf(ctx, brainId)
   if (!sleep) return null
-  if (undoes !== sleep.id) {
+  const itself =
+    undoes?.sleep_id === sleep.id &&
+    (await ctx.db.one("SELECT 1 FROM wiki_log WHERE id = $1 AND kind <> 'undo'", [undoes?.log_id]))
+  if (!itself) {
+    // What an undo undid, its revisions say.
     const made = await ctx.db.one<{ n: number }>(
-      'SELECT count(*)::int AS n FROM wiki_changes WHERE sleep_id = $1',
+      `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
+        WHERE c.sleep_id = $1 AND NOT (l.kind = 'undo' AND EXISTS (
+          SELECT 1 FROM wiki_change_parts x
+            JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
+            JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
+            JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
+           WHERE x.change_id = c.id))`,
       [sleep.id],
     )
     if ((made?.n ?? 0) >= SLEEP.changes)
       throw conflict(
         'sleep_full',
         `A Sleep makes ${SLEEP.changes} changes at most, and this one has made them. Nothing of this one was written; what it changed before stays.`,
-        'Close it and say in "left" what is still to do. What it changed itself you may still undo.',
+        'Close this Sleep now (brain_sleep_done), and note in "left" what is still to do. What it changed itself you may still undo.',
       )
   }
   const had = sleep.page_ids as string[]
