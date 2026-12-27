@@ -58,6 +58,34 @@ describe('undoing parts of an undo, and of what is none', { skip: skipPg }, () =
     assert.equal(await holder(b, 'p/0'), 'p/2')
   })
 
+  // Out of a Sleep: v0.23.0 took the address from the page that stayed.
+  it('one part, whose address the page of another part has now: that page stays as it is, with it', async () => {
+    const b = await prepared(2)
+    const made = ok(await propose(b, cole.key, [create('n/new'), edit('p/1', 1)]))
+    ok(await kit.undoChange(made.undo, cole.key))
+    await byHand(b, { op: 'move', address: 'p/1', to: 'n/new', reason: 'Mine.' })
+    const u = await w.db.one(
+      `SELECT c.id, x.part FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id JOIN wiki_log l ON l.id = c.log_id
+        JOIN pages p ON p.id = x.page_id WHERE c.brain_id = $1 AND l.kind = 'undo' AND p.status = 'retired'`,
+      [b.id],
+    )
+    const wiki = await kit.whole(b)
+    const e = refused(await undo(u?.id, { parts: [u?.part], overwrite: ['n/new'] }), 409, 'undo_conflict')
+    assert.deepEqual(e.addresses, [{ address: 'n/new', heldBy: 'n/new' }])
+    assert.deepEqual(await kit.whole(b), wiki)
+    // With both, each has its own.
+    ok(await undo(u?.id, { overwrite: ['n/new'] }))
+    assert.deepEqual(
+      (
+        await w.db.query('SELECT address FROM pages WHERE brain_id = $1 AND status = $2 ORDER BY 1', [
+          b.id,
+          'current',
+        ])
+      ).map((p) => p.address),
+      ['n/new', 'p/0', 'p/1'],
+    )
+  })
+
   it('the undo of a merge, in a Sleep: with an address that others took since, all of it is refused', async () => {
     const b = await prepared(3)
     const { sleep } = await kit.open(b, cole.key)

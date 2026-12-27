@@ -433,10 +433,12 @@ export async function undoParts(
       )
     ).map((h) => [h.a, h]),
   )
+  // Also one of the change itself that is not undone now: it stays as it is, with its addresses.
+  const goes = new Set(todo.map((p) => p.pageId))
   for (const p of back) {
     for (const a of had(p)) {
       const h = holders.get(a)
-      if (h && h.id !== p.pageId && !partPages.has(h.id))
+      if (h && h.id !== p.pageId && !goes.has(h.id))
         taken.push({ part: p.part, address: a, heldBy: h.address, holder: h.id })
     }
   }
