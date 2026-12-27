@@ -148,6 +148,55 @@ function linksOutBefore(b: PageBefore, all: PageBefore[]): PageBefore['linksOut'
   ]
 }
 
+// An undo keeps how all its pages were before the first of them was put back, so that the undo of all of it gives a page that
+// was merged its address back to the one that had taken it in. But each was put back over what the ones before it did, and a
+// page undone without those finds it done: what they gave their pages (an address, links) is theirs still. The same for an
+// address that a page of no part of it has taken since. Changes the rows of the parts of an undo to what each of those in
+// `going` found. In a Sleep the pages of a merge go together (partsOf), and all is as it was before.
+export async function asEachFound(
+  db: Db,
+  brainId: string,
+  undos: { change: Row; rows: Row[]; going: ReadonlySet<number> }[],
+): Promise<void> {
+  type L = { fromPage: string; kind: string }
+  const given = (rows: Row[]) => new Set(rows.flatMap((r) => (r.addresses_added as string[] | null) ?? []))
+  const some = undos.filter((u) => u.change.sleep_id == null && given(u.rows).size > 0)
+  if (some.length === 0) return
+  const kinds = await db.query<{ id: string }>(
+    "SELECT id FROM wiki_log WHERE id = ANY($1) AND kind = 'undo'",
+    [some.map((u) => u.change.log_id)],
+  )
+  const its = some.filter((u) => kinds.some((l) => l.id === u.change.log_id))
+  if (its.length === 0) return
+  const holders = new Map(
+    (
+      await db.query<{ address: string; page_id: string }>(
+        'SELECT address, page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)',
+        [brainId, its.flatMap((u) => [...given(u.rows)])],
+      )
+    ).map((r) => [r.address, r.page_id]),
+  )
+  for (const { rows, going } of its) {
+    const pages = new Set(rows.map((r) => String(r.page_id)))
+    const ofOthers = (a: string) => holders.has(a) && !pages.has(holders.get(a) as string)
+    for (const r of rows.filter((x) => going.has(Number(x.part)))) {
+      const sooner = rows.filter((x) => Number(x.part) < Number(r.part))
+      const stay = sooner.filter((x) => !going.has(Number(x.part)))
+      const [theirs, all] = [given(stay), given(sooner)]
+      r.addresses_before = ((r.addresses_before as string[] | null) ?? []).filter(
+        (a) => !theirs.has(a) && !(all.has(a) && ofOthers(a)),
+      )
+      const after = r.links_in_after as L[] | null
+      if (!after) continue
+      const from = new Set(stay.map((x) => String(x.page_id)))
+      r.links_in_before = [
+        ...((r.links_in_before as L[] | null) ?? []).filter((l) => !from.has(l.fromPage)),
+        ...after.filter((l) => from.has(l.fromPage)),
+      ]
+    }
+  }
+}
+
 // The state of a page an undo compares (replanteo of CA-A10): status, what supersedes it, its addresses and its links
 // out (kind and the page, or the address of a mention that names no page), each sorted.
 export type AfterState = {

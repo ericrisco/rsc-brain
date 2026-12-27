@@ -8,7 +8,7 @@ import { type Ctx, inBrain, personInWeb } from '../context.ts'
 import { installation } from '../installation.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { mayWithChanges } from './changes.ts'
+import { asEachFound, mayWithChanges } from './changes.ts'
 import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
 import { marksInUndo } from './marks-in-undo.ts'
@@ -572,6 +572,34 @@ export type LogLine = {
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
 
+// Of the undos among these changes, what the parts that are left of each would put back (asEachFound).
+async function inUndos(db: Db, brainId: string, ids: string[], applied: Row[]): Promise<void> {
+  const rows = await db.query(
+    `SELECT x.change_id, x.part, x.page_id, x.state, x.addresses_before, x.addresses_added, c.log_id, c.sleep_id
+       FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id JOIN wiki_log l ON l.id = c.log_id AND l.kind = 'undo'
+      WHERE x.change_id = ANY($1)`,
+    [ids],
+  )
+  if (rows.length === 0) return
+  const going = (r: Row) => r.state === 'applied'
+  await asEachFound(
+    db,
+    brainId,
+    [...new Set(rows.map((r) => r.change_id))].map((id) => {
+      const its = rows.filter((r) => r.change_id === id)
+      return {
+        change: its[0] as Row,
+        rows: its,
+        going: new Set(its.filter(going).map((r) => Number(r.part))),
+      }
+    }),
+  )
+  const found = new Map(rows.map((r) => [`${r.change_id} ${r.page_id}`, r.addresses_before]))
+  for (const r of applied)
+    if (found.has(`${r.change_id} ${r.page_id}`))
+      r.addresses_before = found.get(`${r.change_id} ${r.page_id}`)
+}
+
 // The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for
 // a person in the web.
 async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<Set<string>> {
@@ -585,6 +613,7 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
          FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
     [ids],
   )
+  await inUndos(ctx.db, brainId, ids, rows)
   // All the pages of a change, undone or not, read once for it and only when it moved links.
   const moved = [...new Set(rows.filter((r) => r.links_in_after != null).map((r) => String(r.change_id)))]
   const pagesOf = new Map<string, Set<string>>(moved.map((id) => [id, new Set()]))

@@ -54,6 +54,114 @@ describe('whoever opens no Sleep (S14)', { skip: skipPg }, () => {
     assert.deepEqual({ ...of }, { free: 6, all: 6 })
   })
 
+  // A merge of p/0 into p/1 by a key, undone by the key. `undid`: that undo, and the part of each page in it.
+  const mergedAndBack = async () => {
+    const b = await brain()
+    await kit.pages(b, 3)
+    await kit.letWrite(b, cole.key)
+    await kit.byHand(b, { op: 'link', address: 'p/2', kind: 'related', to: 'p/0', reason: 'So.' })
+    const was = await kit.whole(b)
+    const merge = {
+      op: 'merge',
+      address: 'p/1',
+      from: 'p/0',
+      baseRevision: 1,
+      body: 'Both.',
+      reason: 'The same.',
+    }
+    ok(await kit.undoChange((ok(await kit.propose(b, cole.key, [merge])) as Json).undo, cole.key))
+    assert.deepEqual(await kit.notAsWas(b, was), [])
+    const parts = await w.db.query(
+      `SELECT x.change_id, x.part, p.address FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id
+         JOIN wiki_log l ON l.id = c.log_id AND l.kind = 'undo' JOIN pages p ON p.id = x.page_id WHERE c.brain_id = $1`,
+      [b.id],
+    )
+    const part = (address: string) => Number(parts.find((x) => x.address === address)?.part)
+    return { b, undid: String(parts[0]?.change_id), into: part('p/1'), from: part('p/0') }
+  }
+  const pageAt = async (b: B, address: string) => {
+    const r = await w.call(cole.key, 'GET', `/v1/brains/${b.slug}/pages/${address}`)
+    return r.status === 200 ? String((r.body.page as Json).address) : r.status
+  }
+  const holder = async (b: B, address: string) =>
+    (
+      await w.db.one(
+        'SELECT p.address FROM page_addresses a JOIN pages p ON p.id = a.page_id WHERE a.brain_id = $1 AND a.address = $2',
+        [b.id, address],
+      )
+    )?.address
+
+  it('the undo of a merge, undone in one of its two pages: the other holds its address still, and what is done to it is done to it', async () => {
+    for (const by of ['a key', 'the web']) {
+      const { b, undid, into } = await mergedAndBack()
+      const path = `/v1/wiki/changes/${undid}/undo`
+      const r =
+        by === 'a key'
+          ? await w.call(cole.key, 'POST', path, { parts: [into] })
+          : await w.callWeb(cora.web, 'POST', path, { parts: [into] })
+      assert.equal(r.status, 200, r.text)
+      assert.deepEqual([await pageAt(b, 'p/0'), await pageAt(b, 'p/1')], ['p/0', 'p/1'], by)
+      await kit.byHand(b, { op: 'status', address: 'p/0', status: 'stale', reason: 'Old.' })
+      const states = await w.db.query(
+        "SELECT address, status FROM pages WHERE brain_id = $1 AND address <> 'p/2' ORDER BY address",
+        [b.id],
+      )
+      assert.deepEqual(
+        states.map((x) => [x.address, x.status]),
+        [
+          ['p/0', 'stale'],
+          ['p/1', 'current'],
+        ],
+        by,
+      )
+    }
+  })
+
+  it('and undone whole, it is merged again: its address, and who links there, lead to the page that took it in', async () => {
+    const { b, undid, into, from } = await mergedAndBack()
+    // Also asked by its two parts, one by one named.
+    ok(await kit.undoChange(undid, cole.key, { parts: [into, from] }))
+    assert.deepEqual([await holder(b, 'p/0'), await pageAt(b, 'p/0')], ['p/1', 'p/1'])
+    const links = await w.db.query(
+      `SELECT t.address FROM page_links l JOIN pages f ON f.id = l.from_page JOIN pages t ON t.id = l.to_page
+        WHERE f.brain_id = $1 AND f.address = 'p/2'`,
+      [b.id],
+    )
+    assert.deepEqual(
+      links.map((l) => l.address),
+      ['p/1'],
+    )
+  })
+
+  it('one that others took the address of since is undone whole as before, and they keep it', async () => {
+    const { b, undid } = await mergedAndBack()
+    await kit.byHand(b, {
+      op: 'merge',
+      address: 'p/2',
+      from: 'p/0',
+      baseRevision: 2,
+      body: 'All.',
+      reason: 'So.',
+    })
+    ok(await kit.undoChange(undid, cole.key, { overwrite: ['p/0', 'p/1'] }))
+    assert.equal(await holder(b, 'p/0'), 'p/2')
+  })
+
+  it('what is left of one may be undone by a key though a person corrected the other page, and the log says so', async () => {
+    const { b, undid, into, from } = await mergedAndBack()
+    const correction = { title: 'It is so', content: 'As I say.', page: 'p/0' }
+    ok(await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/corrections`, correction))
+    const offered = async () =>
+      (ok(await w.call(cole.key, 'GET', `/v1/brains/${b.slug}/wiki/log`)).items as Json[]).some(
+        (l) => l.change === undid && l.undoable === true,
+      )
+    assert.equal(await offered(), false)
+    kit.refused(await kit.undoChange(undid, cole.key), 403, 'undo_needs_person')
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${undid}/undo`, { parts: [from] }))
+    assert.equal(await offered(), true)
+    ok(await kit.undoChange(undid, cole.key, { parts: [into] }))
+  })
+
   // What a Sleep made faster, or took out to share, says what it said.
   it('the pages given to compile: those of the corrections too, none retired, by their ids', async () => {
     const b = await brain()

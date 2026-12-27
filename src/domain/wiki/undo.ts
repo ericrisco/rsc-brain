@@ -37,6 +37,7 @@ import {
 import { rootProposal } from './chain.ts'
 import {
   afterState,
+  asEachFound,
   type ChangeView,
   changedSince,
   mayUndoChange,
@@ -398,6 +399,7 @@ export async function undoParts(
     ).map((p) => [p.id, p]),
   )
   const partPages = new Set(parts.map((p) => p.pageId))
+  await asEachFound(db, brain.id, [{ change: row, rows: [...rows.values()], going }])
   // A revision before that was purged: the whole undo is refused, so a merge is never split (review round 1, U2).
   const purged: Refusal['purged'] = []
   for (const p of todo) {
