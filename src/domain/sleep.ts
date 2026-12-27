@@ -1,5 +1,5 @@
 // Sleep (spec rsc-brain-sleep): the pass an agent makes over the memory of a brain, in a session of its own. There is one
-// at a time in each brain. It has 2 hours, after which another key may begin one, and a limit of pages; what it changes is
+// at a time in each brain. It has 2 hours, after which another key may begin one, and a limit of pages and changes; what it changes is
 // kept together (`sleep_id`), so a person undoes it whole.
 //
 // Opening one and ending one take the turn of the wiki (wiki/turn.ts): two that open go one after the other, and neither
@@ -20,7 +20,8 @@ import { settingsOf } from './wiki/pages.ts'
 import { inTurn } from './wiki/turn.ts'
 import { keyName } from './wiki/writers.ts'
 
-export const SLEEP = { ms: 2 * 3_600_000, pages: 20 }
+// `changes`: undoing it holds the turn of the wiki, and takes the longer the more there are.
+export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 100 }
 export const LEFT_MAX = 2000
 // What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
 export const SLEEP_TITLE = 'Sleep'
@@ -97,14 +98,28 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
 
 // Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
 // refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
-// once are counted one after the other. Each page counts once, also one it undid later.
+// once are counted one after the other. Each page counts once, also one it undid later. And it makes so many changes and no
+// more, but for those that undo one of its own (`undoes`: the Sleep of the change undone), which are never stopped by that.
 export async function countInSleep(
   ctx: Ctx,
   brainId: string,
   revised: { pageId: string; address: string }[],
+  undoes?: unknown,
 ): Promise<string | null> {
   const sleep = await sleepOf(ctx, brainId)
   if (!sleep) return null
+  if (undoes !== sleep.id) {
+    const made = await ctx.db.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM wiki_changes WHERE sleep_id = $1',
+      [sleep.id],
+    )
+    if ((made?.n ?? 0) >= SLEEP.changes)
+      throw conflict(
+        'sleep_full',
+        `A Sleep makes ${SLEEP.changes} changes at most, and this one has made them. Nothing of this one was written; what it changed before stays.`,
+        'Close it and say in "left" what is still to do. What it changed itself you may still undo.',
+      )
+  }
   const had = sleep.page_ids as string[]
   const fresh = new Map(revised.filter((r) => !had.includes(r.pageId)).map((r) => [r.pageId, r.address]))
   if (had.length + fresh.size > SLEEP.pages) {
@@ -165,8 +180,8 @@ export async function runningIn(
   return r && (await stillHeld(db, r, clock())) ? String(r.id) : null
 }
 
-// Ends an open one that its key did not: it is half done, and its session is over. In the turn; the session first.
-async function takeAway(c: Ctx, sleep: Row): Promise<void> {
+// Ends an open one that its key did not close: it is half done, and its session is over. In the turn; the session first.
+export async function takeAway(c: Ctx, sleep: Row): Promise<void> {
   const now = c.clock()
   const s = await c.db.one(
     `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,

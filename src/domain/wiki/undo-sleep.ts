@@ -9,15 +9,17 @@
 //   - The Sleep may have undone one of its own changes. That undo is not undone: both are left as they are, and what was
 //     before them is already there. The undo of that undo is, and so on, by turns. When one of them went over something else,
 //     they are undone one after the other, as they were done.
+//   - One that is open still ends here, half done, before the first change is undone: what a key undoes is no change of the
+//     Sleep, or undoing it again would undo that. A refusal ends nothing.
 //   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
 //     entry goes back to whatever superseded it before, if anything did.
 import { AppError, conflict, notFound } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
-import { type Brain, brainWith, type Ctx, personInWeb } from '../context.ts'
+import { type Brain, brainWith, type Ctx, ok, personInWeb } from '../context.ts'
 import { emit } from '../events.ts'
 import { lockItems } from '../evidence.ts'
-import { refuseInSleep } from '../sleep.ts'
-import { mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
+import { refuseInSleep, takeAway } from '../sleep.ts'
+import { keptLinks, mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
 import { inTurn } from './turn.ts'
 import {
   type InGroup,
@@ -164,7 +166,15 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
         'Text was purged from this brain while your undo waited; nothing was undone.',
         'Look at the Sleep as it is now and undo it again, with the comment written anew.',
       )
-    const out = await undoAll(c, brain, sleep, { ...input, ...(comment === undefined ? {} : { comment }) })
+    // The session first, as whoever closes it: the entries come after (turn.ts).
+    if (sleep.state === 'open') {
+      await takeAway(c, sleep)
+      await ok(c, 'sleep.end', brain.id, String(sleep.id))
+    }
+    // Its session is over, and nothing of this is of it.
+    const { session, ...rest } = c
+    const mine = session === undefined || session === sleep.session_id ? rest : c
+    const out = await undoAll(mine, brain, sleep, { ...input, ...(comment === undefined ? {} : { comment }) })
     await keep(out)
     return answer(out)
   })
@@ -176,9 +186,8 @@ async function mayUndoSleep(c: Ctx, id: string, lock: boolean): Promise<{ sleep:
   if (!of) throw notFound('Sleep')
   const at = await brainWith(c, 'Sleep', of.brain_id, lock ? 'share' : null)
   await mayUndoIn(c, at, lock)
-  const sleep = (await c.db.one(`SELECT * FROM sleeps WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [
-    of.id,
-  ])) as Row
+  // Not locked: whoever writes in it has the turn, or its session (the sweep), which comes before it.
+  const sleep = (await c.db.one('SELECT * FROM sleeps WHERE id = $1', [of.id])) as Row
   return { sleep, brain: at.brain }
 }
 
@@ -211,7 +220,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
         ...[r.links_in_before, r.links_in_after].flatMap((l) =>
           ((l as { fromPage: string }[] | null) ?? []).map((x) => x.fromPage),
         ),
-        ...((r.links_out_before as { toPage: string }[] | null) ?? []).map((x) => x.toPage),
+        ...(keptLinks(r)?.typed ?? []).map((x) => x.toPage),
         ...typed(r.links_out_after).map((x) => x.split(' ')[1] as string),
       ],
       found: r.created
@@ -220,9 +229,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
             r.status_before,
             r.superseded_by_before,
             r.addresses_before,
-            ((r.links_out_before as { toPage: string; kind: string }[] | null) ?? []).map(
-              (l) => `${l.kind} ${l.toPage}`,
-            ),
+            (keptLinks(r)?.typed ?? []).map((l) => `${l.kind} ${l.toPage}`),
             r.links_in_before,
           ),
       leaves: stateOf(
@@ -320,6 +327,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
       isAt,
       again,
       own,
+      over,
       was: new Map([...pages.values()].map((p) => [p.id, p.revision])),
     }
     const out = await (async () => {
@@ -333,7 +341,6 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
             { row: change, brain },
             {
               parts: [...going],
-              overwrite: mine.filter((p) => over.has(p.page)).map((p) => p.address),
               // Said once, with the last change: whoever purges any of them takes it away (purge.ts).
               ...(input.comment !== undefined && done.length === 0 ? { comment: input.comment } : {}),
             },
@@ -552,7 +559,8 @@ const holders = async (db: Db, brainId: string, addresses: string[]): Promise<Ma
       : []
     ).map((r) => [r.address, r.page_id]),
   )
-// The pages of the Sleep that these addresses name: now, or as the Sleep left them.
+// The pages of the Sleep that these addresses name. First as a refusal names them, by the address each says it has, though it
+// leads to another: one that was merged since. Else by where the address leads now, or as the Sleep left them.
 function pagesNamed(
   addresses: string[],
   parts: Part[],
@@ -561,6 +569,9 @@ function pagesNamed(
 ): Set<string> {
   const out = new Set<string>()
   for (const a of addresses) {
+    const named = [...pages].filter(([, p]) => p.address === a).map(([id]) => id)
+    for (const id of named) out.add(id)
+    if (named.length > 0) continue
     const holder = held.get(a)
     if (holder && pages.has(holder)) out.add(holder)
     else for (const p of parts) if (p.address === a) out.add(p.page)
@@ -676,9 +687,19 @@ async function separate(
     joined.map((r) => r.id),
     c.clock(),
   ])
+  // First all of them are free of it, and then each goes back to what it lost to: that one may have been joined in turn.
+  const its = new Map<string, string | null>()
   for (const to of new Set(joined.map((r) => String(r.to_id)))) {
-    const mine = joined.filter((r) => r.to_id === to)
     const by = await supersededBy(db, to)
+    its.set(to, by)
+    if (joined.some((r) => r.to_id === to && r.from_id === by))
+      await db.query('UPDATE entries SET superseded_by = NULL, updated_at = $2 WHERE id = $1', [
+        to,
+        c.clock(),
+      ])
+  }
+  for (const [to, by] of its) {
+    const mine = joined.filter((r) => r.to_id === to)
     // What others say of it: the last of them holds.
     const said = await db.one<{ from_id: string; at: Date }>(
       `SELECT from_id, coalesce(decided_at, created_at) AS at FROM relations
@@ -687,11 +708,7 @@ async function separate(
     )
     if (mine.some((r) => r.from_id === by)) {
       const back = said && !(await leadsTo(db, said.from_id, to)) ? said.from_id : null
-      await db.query('UPDATE entries SET superseded_by = $2, updated_at = $3 WHERE id = $1', [
-        to,
-        back,
-        c.clock(),
-      ])
+      if (back !== null) await db.query('UPDATE entries SET superseded_by = $2 WHERE id = $1', [to, back])
       await emit(db, c, { brainId, kind: 'entry.changed', targetId: to, label: 'supersedes (rejected)' })
     }
     const now = await supersededBy(db, to)

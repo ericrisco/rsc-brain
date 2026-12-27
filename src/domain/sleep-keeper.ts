@@ -1,7 +1,7 @@
 // The party in charge of the Sleep of a brain (spec rsc-brain-sleep, «Quién lo hace»; plan §10): a service that says that it
 // will do it, such as a factory of agents in the brains of its projects. While there is one, no other agent is offered the
 // small care of a save; but when a Sleep is due for 72 hours and it was not done, they are again. It counts only while it may
-// do one. And when that small care is offered at all, and with what (health.ts).
+// do one, with a main key that works. And when that small care is offered at all, and with what (health.ts).
 import { conflict, denied } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { allow, type Ctx, inBrain, ok } from './context.ts'
@@ -15,15 +15,20 @@ const AFTER_MS = 24 * HOUR
 // `late`: one is due for so long and it did not do it.
 export type Keeper = { by: { id: string; name: string }; since: string; late: boolean }
 
-// Whether it may still do one, of a row of sleep_state `s` (SQL).
-const VALID = `EXISTS (SELECT 1 FROM accounts a JOIN memberships m ON m.account_id = a.id AND m.brain_id = s.brain_id
+// Whether it may still do one, of a row of sleep_state `s` (SQL; `now`: a placeholder): its account, its role, and one main
+// key at least that works, as resolveKey would say (principal.ts).
+const valid = (now: string) =>
+  `EXISTS (SELECT 1 FROM accounts a JOIN memberships m ON m.account_id = a.id AND m.brain_id = s.brain_id
+                JOIN credentials k ON k.account_id = a.id AND k.kind = 'main' AND k.revoked_at IS NULL
+                  AND (k.expires_at IS NULL OR k.expires_at > ${now}::timestamptz)
+                JOIN installation i ON i.key_epoch = k.epoch
                 WHERE a.id = s.keeper_account_id AND a.status = 'active' AND m.role IN ('contributor', 'curator'))`
 
-const keeperOf = (db: Db, brainId: string) =>
+const keeperOf = (db: Db, brainId: string, now: Date) =>
   db.one<{ id: string; name: string; at: Date }>(
     `SELECT a.id, a.name, s.keeper_at AS at FROM sleep_state s JOIN accounts a ON a.id = s.keeper_account_id
-      WHERE s.brain_id = $1 AND ${VALID}`,
-    [brainId],
+      WHERE s.brain_id = $1 AND ${valid('$2')}`,
+    [brainId, now],
   )
 
 const isLate = (dueSince: Date | null, now: Date) =>
@@ -34,7 +39,7 @@ export async function keeperView(
   brainId: string,
   dueSince: Date | null,
 ): Promise<Keeper | null> {
-  const k = await keeperOf(db, brainId)
+  const k = await keeperOf(db, brainId, clock())
   return k
     ? { by: { id: k.id, name: k.name }, since: k.at.toISOString(), late: isLate(dueSince, clock()) }
     : null
@@ -66,16 +71,14 @@ export async function takeCharge(ctx: Ctx, slug: string): Promise<{ keeper: Keep
        ON CONFLICT (brain_id) DO UPDATE SET brain_id = EXCLUDED.brain_id`,
       [brain.id],
     )
-    const now = await keeperOf(db, brain.id)
-    if (now && now.id !== ctx.who.accountId) {
-      const err = conflict(
+    const now = await keeperOf(db, brain.id, ctx.clock())
+    // Not who: only a service comes here, which is never a curator, and the state of the Sleep does not tell it either.
+    if (now && now.id !== ctx.who.accountId)
+      throw conflict(
         'keeper_taken',
-        `${now.name} is in charge of the Sleep of "${brain.slug}" since ${now.at.toISOString()}.`,
-        'Leave it to them, or ask a curator of the brain to take them out of it.',
+        `Another service is in charge of the Sleep of "${brain.slug}".`,
+        'Leave it to them, or ask a curator of the brain, who sees which one it is, to take it out.',
       )
-      err.extra = { by: { id: now.id, name: now.name }, since: now.at.toISOString() }
-      throw err
-    }
     if (!now) {
       await db.query('UPDATE sleep_state SET keeper_account_id = $2, keeper_at = $3 WHERE brain_id = $1', [
         brain.id,
@@ -115,9 +118,10 @@ export async function leaveCharge(ctx: Ctx, slug: string): Promise<{ keeper: nul
 }
 
 // Those that may not do one any more are not in charge, nor are they when they may again (the sweep of the server).
-export async function forgetKeepers(db: Db): Promise<void> {
+export async function forgetKeepers(db: Db, now: Date): Promise<void> {
   await db.query(
-    `UPDATE sleep_state s SET keeper_account_id = NULL, keeper_at = NULL WHERE s.keeper_account_id IS NOT NULL AND NOT ${VALID}`,
+    `UPDATE sleep_state s SET keeper_account_id = NULL, keeper_at = NULL WHERE s.keeper_account_id IS NOT NULL AND NOT ${valid('$1')}`,
+    [now],
   )
 }
 
@@ -128,9 +132,9 @@ export async function mayOffer(ctx: Ctx, brainId: string): Promise<boolean> {
   if (!(await settingsOf(db, brainId)).sleepEnabled) return true
   const now = ctx.clock()
   const s = await db.one<{ closed: Date | null; due: Date | null; keeper: string | null }>(
-    `SELECT s.last_closed_at AS closed, s.due_since AS due, CASE WHEN ${VALID} THEN s.keeper_account_id END AS keeper
+    `SELECT s.last_closed_at AS closed, s.due_since AS due, CASE WHEN ${valid('$2')} THEN s.keeper_account_id END AS keeper
        FROM sleep_state s WHERE s.brain_id = $1`,
-    [brainId],
+    [brainId, now],
   )
   if (s?.closed && now.getTime() - s.closed.getTime() < AFTER_MS) return false
   if (s?.keeper && s.keeper !== ctx.who.accountId && !isLate(s.due, now)) return false

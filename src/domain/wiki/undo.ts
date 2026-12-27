@@ -36,10 +36,12 @@ import {
 } from './apply.ts'
 import { rootProposal } from './chain.ts'
 import {
-  afterState,
+  type AfterState,
+  afterStates,
   asEachFound,
   type ChangeView,
   changedSince,
+  keptLinks,
   mayUndoChange,
   partsOf,
   recordChange,
@@ -226,6 +228,8 @@ export type InGroup = {
   // The revision each page was at before the group, and those that are of the Sleep or of its undo, and of nobody else.
   was: ReadonlyMap<string, number>
   own: ReadonlyMap<string, ReadonlySet<number>>
+  // The pages to undo over what came after.
+  over: ReadonlySet<string>
 }
 
 // A page that changed after what is undone, and how.
@@ -402,29 +406,36 @@ export async function undoParts(
   await asEachFound(db, brain.id, [{ change: row, rows: [...rows.values()], going }])
   // A revision before that was purged: the whole undo is refused, so a merge is never split (review round 1, U2).
   const purged: Refusal['purged'] = []
-  for (const p of todo) {
-    const r = rows.get(p.part) as Row
-    if (r.created) continue
-    const before = await db.one<{ purged: boolean }>(
-      'SELECT purged_at IS NOT NULL AS purged FROM page_revisions WHERE page_id = $1 AND revision = $2',
-      [p.pageId, r.revision_before],
-    )
-    if (!before || before.purged) purged.push({ part: p.part, address: p.address })
-  }
+  // Asked for all of them at once, here and below: a whole Sleep is undone one change after another, in the turn.
+  const back = todo.filter((p) => !rows.get(p.part)?.created)
+  const there = new Set(
+    (
+      await db.query<{ page_id: string }>(
+        `SELECT r.page_id FROM unnest($1::text[], $2::int[]) x(page, revision)
+           JOIN page_revisions r ON r.page_id = x.page AND r.revision = x.revision WHERE r.purged_at IS NULL`,
+        [back.map((p) => p.pageId), back.map((p) => rows.get(p.part)?.revision_before)],
+      )
+    ).map((r) => r.page_id),
+  )
+  for (const p of back) if (!there.has(p.pageId)) purged.push({ part: p.part, address: p.address })
   if (purged.length) throw refusalOf({ ...REFUSED, purged })
   // Written again since: a person decides (CA-A10). An address another page took since stays with it: overwrite does
   // not take it away (review round 1, U4).
   const overwrite = new Set(input.overwrite ?? [])
   const taken: Refusal['taken'] = []
-  for (const p of todo) {
-    const r = rows.get(p.part) as Row
-    if (r.created) continue
-    for (const a of (r.addresses_before as string[]) ?? []) {
-      const h = await db.one<{ id: string; address: string }>(
-        `SELECT p.id, p.address FROM page_addresses a JOIN pages p ON p.id = a.page_id
-          WHERE a.brain_id = $1 AND a.address = $2`,
-        [brain.id, a],
+  const had = (p: { part: number }) => (rows.get(p.part)?.addresses_before as string[] | null) ?? []
+  const holders = new Map(
+    (
+      await db.query<{ a: string; id: string; address: string }>(
+        `SELECT a.address AS a, p.id, p.address FROM page_addresses a JOIN pages p ON p.id = a.page_id
+          WHERE a.brain_id = $1 AND a.address = ANY($2)`,
+        [brain.id, back.flatMap(had)],
       )
+    ).map((h) => [h.a, h]),
+  )
+  for (const p of back) {
+    for (const a of had(p)) {
+      const h = holders.get(a)
       if (h && h.id !== p.pageId && !partPages.has(h.id))
         taken.push({ part: p.part, address: a, heldBy: h.address, holder: h.id })
     }
@@ -475,6 +486,16 @@ export async function undoParts(
   const conflicts: Refusal['conflicts'] = []
   const overwritten: (OverwrittenKept & { part: number })[] = []
   const incoming = new Map<string, boolean>()
+  const states = await afterStates(
+    db,
+    todo.map((p) => p.pageId),
+  )
+  const into = new Map(todo.map((p) => [p.pageId, [] as { fromPage: string; kind: string }[]]))
+  for (const l of await db.query<{ to_page: string; from_page: string; kind: string }>(
+    'SELECT to_page, from_page, kind FROM page_links WHERE to_page = ANY($1)',
+    [todo.map((p) => p.pageId)],
+  ))
+    into.get(l.to_page)?.push({ fromPage: l.from_page, kind: l.kind })
   for (const p of todo) {
     const r = rows.get(p.part) as Row
     const now = pages.get(p.pageId)
@@ -486,7 +507,7 @@ export async function undoParts(
       blame.add(p.pageId)
     }
     if (r.status_after != null || r.addresses_after != null || r.links_out_after != null) {
-      const st = await afterState(db, p.pageId)
+      const st = states.get(p.pageId) as AfterState
       if (
         r.status_after != null &&
         (st.status !== r.status_after || st.supersededBy !== (r.superseded_by_after ?? null))
@@ -500,12 +521,7 @@ export async function undoParts(
     type L = { fromPage: string; kind: string }
     const before = (r.links_in_before as L[] | null) ?? []
     const after = (r.links_in_after as L[] | null) ?? null
-    const nowIn = (
-      await db.query<{ from_page: string; kind: string }>(
-        'SELECT from_page, kind FROM page_links WHERE to_page = $1',
-        [p.pageId],
-      )
-    ).map((l) => ({ fromPage: l.from_page, kind: l.kind }))
+    const nowIn = into.get(p.pageId) ?? []
     if (after) {
       const outside = (l: L) => l.fromPage !== p.pageId && !partPages.has(l.fromPage)
       const k = (l: L) => `${l.fromPage} ${l.kind}`
@@ -544,7 +560,9 @@ export async function undoParts(
     const address = now?.address ?? p.address
     // In a group, a page is named for all its changes, and only those that are not as they were left go over anything.
     const forced =
-      (overwrite.has(p.address) || overwrite.has(address)) && (group === undefined || differs.length > 0)
+      group === undefined
+        ? overwrite.has(p.address) || overwrite.has(address)
+        : group.over.has(p.pageId) && differs.length > 0
     incoming.set(p.pageId, !forced)
     // The other pages whose links it would write; none with «overwrite», which leaves them as they are.
     for (const o of forced ? [] : (outside.get(asked.get(p.part) as PartOfChange) ?? [])) {
@@ -615,13 +633,8 @@ export async function undoParts(
     const r = rows.get(p.part) as Row
     const addressesBefore = (r.addresses_before as string[]) ?? []
     // A page whose addresses another page of the change now holds (a merge) goes first, so the others' links find it.
-    const held = addressesBefore.length
-      ? await db.one<{ n: number }>(
-          'SELECT count(*)::int AS n FROM page_addresses WHERE brain_id = $1 AND address = ANY($2) AND page_id <> $3',
-          [brain.id, addressesBefore, p.pageId],
-        )
-      : { n: 0 }
-    const lost = (held?.n ?? 0) > 0
+    const lost = addressesBefore.some((a) => holders.has(a) && holders.get(a)?.id !== p.pageId)
+    const kept = keptLinks(r)
     restore.push({
       part: p.part,
       lost,
@@ -642,7 +655,9 @@ export async function undoParts(
         restoreIncoming: incoming.get(p.pageId) ?? false,
         changePages: [...partPages],
         ownersBefore,
-        linksOutBefore: group ? ((r.links_out_before as RestoreOp['linksOutBefore']) ?? null) : null,
+        gone: row.sleep_id != null && r.status_before === 'retired' && addressesBefore.length === 0,
+        linksOutBefore: kept?.typed ?? null,
+        mentionsBefore: kept?.mentions ?? null,
         note: `undo of change ${id}`,
       },
     })
@@ -678,13 +693,11 @@ export async function undoParts(
   })
   if (was) await broughtBack(c, brain.id, was, comment ?? '')
   const last = new Map(applied.revised.map((r) => [r.pageId, r]))
-  for (const r of restore) {
-    await db.query(
-      `UPDATE wiki_change_parts SET state = 'undone', undone_by_person = $3, undo_revision = $4
-        WHERE change_id = $1 AND part = $2`,
-      [id, r.part, !byKey, last.get(r.op.pageId)?.revision ?? null],
-    )
-  }
+  await db.query(
+    `UPDATE wiki_change_parts x SET state = 'undone', undone_by_person = $4, undo_revision = u.revision
+       FROM unnest($2::int[], $3::int[]) u(part, revision) WHERE x.change_id = $1 AND x.part = u.part`,
+    [id, restore.map((r) => r.part), restore.map((r) => last.get(r.op.pageId)?.revision ?? null), !byKey],
+  )
   const left = await db.one<{ n: number }>(
     "SELECT count(*)::int AS n FROM wiki_change_parts WHERE change_id = $1 AND state = 'applied'",
     [id],
@@ -708,7 +721,7 @@ export async function undoParts(
       logId: applied.logId,
       before: applied.before,
       revised: applied.revised,
-      undo: true,
+      undo: row,
     })
   else await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [applied.logId, id])
   const undone = restore.map((r) => {
@@ -732,11 +745,10 @@ async function discardWith(
     [proposalId],
   )
   const undone = new Set(todo.flatMap((p) => (p.opIndex == null ? [] : [p.opIndex])))
-  for (const i of undone)
-    await db.query(
-      "UPDATE proposal_ops SET status = 'undone' WHERE proposal_id = $1 AND idx = $2 AND status = 'applied'",
-      [proposalId, i],
-    )
+  await db.query(
+    "UPDATE proposal_ops SET status = 'undone' WHERE proposal_id = $1 AND idx = ANY($2) AND status = 'applied'",
+    [proposalId, [...undone]],
+  )
   const deps = dependencies(rows.map((r) => r.op))
   const gone = new Set(undone)
   const out: number[] = []

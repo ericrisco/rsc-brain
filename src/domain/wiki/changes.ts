@@ -36,14 +36,14 @@ export async function recordChange(
     proposalId?: string | null
     before: PageBefore[]
     revised: Revised[]
-    // An undo: a page it puts in force again has all its sources from it, as when it was made.
-    undo?: true
+    // An undo, and the change it undoes: a page it puts in force again has all its sources from it, as when it was made.
+    undo?: Row
   },
 ): Promise<string | null> {
   if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
-  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised)
+  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised, c.undo?.sleep_id)
   await db.query(
     `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id,
        sleep_order)
@@ -68,6 +68,7 @@ export async function recordChange(
     last.set(r.pageId, r)
     if (!first.has(r.pageId)) first.set(r.pageId, r)
   }
+  const states = await afterStates(db, [...last.keys()])
   // One part per page the change revised, in the order the writer first locked them.
   let part = 0
   for (const b of c.before) {
@@ -97,7 +98,7 @@ export async function recordChange(
       [b.pageId],
     )
     // The rest of the state the change left the page in: an undo compares it with the page now (replanteo of CA-A10).
-    const state = await afterState(db, b.pageId)
+    const state = states.get(b.pageId) as AfterState
     await db.query(
       `INSERT INTO wiki_change_parts (change_id, part, op_index, page_id, created, revision_before, revision_after,
          address_before, address_after, status_before, superseded_by_before, addresses_before, addresses_added,
@@ -125,7 +126,12 @@ export async function recordChange(
         state.supersededBy,
         JSON.stringify(state.addresses),
         JSON.stringify(state.linksOut),
-        sleepId === null || b.created ? null : JSON.stringify(linksOutBefore(b, c.before)),
+        sleepId === null || b.created
+          ? null
+          : JSON.stringify([
+              ...linksOutBefore(b, c.before),
+              ...b.mentions.map((address) => ({ kind: 'mentions', address })),
+            ]),
       ],
     )
     part += 1
@@ -197,6 +203,18 @@ export async function asEachFound(
   }
 }
 
+// What a change of a Sleep kept of where the links of a page led: the typed ones, by page, and the addresses it mentioned. Null
+// when it kept nothing.
+export function keptLinks(row: Row): { typed: PageBefore['linksOut']; mentions: string[] } | null {
+  const all = row.links_out_before as (PageBefore['linksOut'][number] & { address?: string })[] | null
+  return (
+    all && {
+      typed: all.filter((l) => l.address === undefined),
+      mentions: all.flatMap((l) => l.address ?? []),
+    }
+  )
+}
+
 // The state of a page an undo compares (replanteo of CA-A10): status, what supersedes it, its addresses and its links
 // out (kind and the page, or the address of a mention that names no page), each sorted.
 export type AfterState = {
@@ -205,25 +223,25 @@ export type AfterState = {
   addresses: string[]
   linksOut: string[]
 }
-export async function afterState(db: Db, pageId: string): Promise<AfterState> {
-  const p = await db.one<{ status: string; superseded_by: string | null }>(
-    'SELECT status, superseded_by FROM pages WHERE id = $1',
-    [pageId],
+export async function afterStates(db: Db, pageIds: string[]): Promise<Map<string, AfterState>> {
+  const rows = await db.query<Row>(
+    `SELECT p.id, p.status, p.superseded_by,
+            ARRAY(SELECT address FROM page_addresses WHERE page_id = p.id ORDER BY address) AS addresses,
+            ARRAY(SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = p.id ORDER BY 1) AS out
+       FROM pages p WHERE p.id = ANY($1)`,
+    [pageIds],
   )
-  const addresses = await db.query<{ address: string }>(
-    'SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address',
-    [pageId],
+  return new Map(
+    rows.map((p) => [
+      String(p.id),
+      {
+        status: String(p.status),
+        supersededBy: p.superseded_by == null ? null : String(p.superseded_by),
+        addresses: p.addresses as string[],
+        linksOut: p.out as string[],
+      },
+    ]),
   )
-  const out = await db.query<{ k: string }>(
-    `SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = $1 ORDER BY 1`,
-    [pageId],
-  )
-  return {
-    status: String(p?.status ?? ''),
-    supersededBy: p?.superseded_by == null ? null : String(p.superseded_by),
-    addresses: addresses.map((a) => a.address),
-    linksOut: out.map((l) => l.k),
-  }
 }
 
 // What a correction left by a return or an undo says of it, in its own words: teach() ends with it.

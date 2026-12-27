@@ -104,7 +104,9 @@ describe('the party in charge (S13)', { skip: skipPg }, () => {
     w.advance(HOUR)
     assert.deepEqual(ok(await take(b)).keeper, mine)
     const e = refused(await take(b, other.key), 409, 'keeper_taken')
-    assert.deepEqual([e.by, e.since], [mine.by, since])
+    // As who asks how it is: whose turn it is is known to the curators, and to whoever is in charge.
+    assert.ok(!('by' in e) && !('since' in e))
+    for (const said of ['Fab', fab.id, since]) assert.ok(!JSON.stringify(e).includes(said), said)
     assert.deepEqual(await audited(b), [['sleep.keeper.set', fab.id, fab.id]])
     // Two at once: one.
     const c = await brain()
@@ -134,11 +136,88 @@ describe('the party in charge (S13)', { skip: skipPg }, () => {
     ])
   })
 
+  it('a short key takes nobody out, also of its own service; in an archived brain they may be taken out, and nobody put in', async () => {
+    const b = await kept()
+    const short = ok(
+      await w.call(fab.key, 'POST', '/v1/keys/short', { writeBrain: b.slug, ttlMinutes: 60, ref: 'r 1' }),
+    ).key as { secret: string }
+    refused(await w.call(short.secret, 'DELETE', path(b)), 403, 'forbidden')
+    assert.equal((await status(b)).keeper?.by.id, fab.id)
+    ok(await w.call(cora.key, 'POST', `/v1/brains/${b.slug}/archive`))
+    ok(await w.call(cora.key, 'DELETE', path(b)))
+    assert.equal((await stateOf(b))?.keeper_account_id, null)
+    refused(await take(b), 403, 'forbidden')
+  })
+
+  it('turned off when it was late, it is late no more; and the last one is never the one going on', async () => {
+    const b = await kept()
+    await later(24)
+    assert.equal((await status(b)).due, true)
+    await later(72)
+    assert.equal((await status(b)).keeper?.late, true)
+    cora.web = await w.web(cora.id)
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/wiki/settings`, { sleepEnabled: false }))
+    assert.equal((await status(b)).keeper?.late, false)
+    const one = (await open(b, fab.key)).sleep
+    await done(one.id, fab.key)
+    w.advance(1000)
+    const two = (await open(b, fab.key)).sleep
+    const s = await status(b)
+    assert.deepEqual([(s.last as Json).id, (s.running as Json).since], [one.id, two.openedAt])
+  })
+
   it('it is known to the curators and to itself, and to no other', async () => {
     const b = await kept()
     assert.equal((await status(b)).keeper?.by.name, 'Fab')
     assert.equal((await status(b, fab.key)).keeper?.by.id, fab.id)
     assert.ok(!('keeper' in (await status(b, cole.key))))
+  })
+
+  it('it counts only while a main key of it works: revoked, run out or from before a restore, another takes its place', async () => {
+    const other = await w.service('Olga')
+    const ways: Record<string, string> = {
+      revoked: 'revoked_at = $2',
+      'run out': 'expires_at = $2',
+      restored: 'epoch = epoch - 1 + 0 * extract(epoch FROM $2::timestamptz)::int',
+    }
+    for (const [why, set] of Object.entries(ways)) {
+      const b = await kept()
+      await later(25)
+      await w.member(b.slug, other.id, 'contributor')
+      refused(await take(b, other.key), 409, 'keeper_taken')
+      assert.equal(await offered(b), false, why)
+      // A short key of it does not count: it goes with the main one.
+      ok(await w.call(fab.key, 'POST', '/v1/keys/short', { writeBrain: b.slug, ttlMinutes: 60, ref: 'r 1' }))
+      await w.db.query(`UPDATE credentials SET ${set} WHERE account_id = $1 AND kind = 'main'`, [
+        fab.id,
+        w.clock(),
+      ])
+      assert.equal((await status(b)).keeper, null, why)
+      assert.equal(await offered(b), true, why)
+      assert.equal((ok(await take(b, other.key)).keeper as Keeper).by.id, other.id, why)
+      ok(await w.call(other.key, 'DELETE', path(b)))
+      await w.db.query(
+        `UPDATE credentials SET revoked_at = NULL, expires_at = NULL, epoch = (SELECT key_epoch FROM installation)
+          WHERE account_id = $1 AND kind = 'main'`,
+        [fab.id],
+      )
+      // With its key changed for another, it is still in charge.
+      ok(await take(b))
+      const { credential } = (await kit.ctxOf(fab.key)).who
+      await w.db.query('UPDATE credentials SET revoked_at = $2 WHERE id = $1', [credential.id, w.clock()])
+      await w.db.query(
+        `INSERT INTO credentials (id, account_id, kind, name, secret_hash, last4, perm, all_brains, brain_ids, created_at, epoch)
+         SELECT id || 'n', account_id, kind, name || ' new', secret_hash || 'n', last4, perm, all_brains, brain_ids, $2, epoch
+           FROM credentials WHERE id = $1`,
+        [credential.id, w.clock()],
+      )
+      assert.equal((await status(b)).keeper?.by.id, fab.id, why)
+      await w.db.query('DELETE FROM credentials WHERE id = $1', [`${credential.id}n`])
+      // The sweep forgets it, and its key back does not put it in charge again.
+      await sleepRound(w.db, w.clock, { compareMs: 0 })
+      assert.equal((await stateOf(b))?.keeper_account_id, null, why)
+      await w.db.query('UPDATE credentials SET revoked_at = NULL WHERE id = $1', [credential.id])
+    }
   })
 
   it('it counts only while it may do one: the sweep forgets it, and coming back does not put it in charge again', async () => {

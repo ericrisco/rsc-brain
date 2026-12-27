@@ -4,9 +4,10 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { closeIdle } from '../../src/domain/sessions.ts'
+import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import type { Call, World } from '../helpers/world.ts'
-import { type B, type Json, sleepKit } from './kit.ts'
+import { type B, HOUR, type Json, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
 const { brain, open, done, ok, pages, propose, edit, create, entry, relate, undoSleep, cole, cora, fab } = kit
@@ -18,6 +19,17 @@ describe('undoing a Sleep while others work', { skip: skipPg }, () => {
   })
   after(async () => w?.close())
 
+  // Until so many wait for a lock in this database, and not for more than 10 seconds.
+  const blocked = (many: number) =>
+    outside(async () => {
+      for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) {
+        const rows = await w.db.query(
+          'SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND a.datname = current_database()',
+        )
+        if (rows.length >= many) return
+      }
+      throw new Error(`${many} do not wait`)
+    })
   const cites = (...ids: (string | undefined)[]) => ids.map((entryId) => ({ entryId }))
   const some = async (b: B, many: number) => {
     const out: string[] = []
@@ -57,6 +69,93 @@ describe('undoing a Sleep while others work', { skip: skipPg }, () => {
       return { going }
     })
     ok(await again.going)
+  })
+
+  it('the entries that its pages cited before it are taken with them, in the same order', async () => {
+    const b = await brain()
+    const [before, now] = (await some(b, 2)) as [string, string]
+    await kit.byHand(b, create('p/0', { sources: cites(before) }))
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [{ ...edit('p/0', 1), sources: cites(now) }]))
+    await done(sleep.id, cole.key)
+    const { going } = await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [before])
+      const going = outside(() => undoSleep(sleep.id))
+      assert.ok(await waitsFor(db, going))
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [now])
+      return { going }
+    })
+    ok(await going)
+  })
+
+  it('text purged while it waited: nothing is undone nor ended, when it has a comment also if it was of an entry', async () => {
+    for (const [what, comment, stops] of [
+      ['page', undefined, true],
+      ['page', 'It quotes.', true],
+      ['entry', 'It quotes.', true],
+      ['entry', undefined, false],
+    ] as const) {
+      const b = await brain()
+      await pages(b, 1)
+      const { sleep } = await open(b, cole.key)
+      ok(await propose(b, cole.key, [edit('p/0', 1)]))
+      const e = await entry(b, cora.key, `Private ${b.slug}`)
+      const { going } = await w.db.tx(async (db) => {
+        await wikiTurn(db, b.id)
+        const going = outside(() => undoSleep(sleep.id, comment ? { comment } : {}))
+        assert.ok(await waitsFor(db, going))
+        if (what === 'page')
+          await db.query('UPDATE brains SET wiki_purges = wiki_purges + 1 WHERE id = $1', [b.id])
+        else await db.query("UPDATE entries SET state = 'purged' WHERE id = $1", [e])
+        return { going }
+      })
+      const r = await going
+      const where = `${what}, ${comment}`
+      if (stops) kit.refused(r, 409, 'purged_meanwhile')
+      else ok(r)
+      assert.equal(await kit.revision(b, 'p/0'), stops ? 2 : 3, where)
+      assert.equal((await kit.row(sleep.id)).state, stops ? 'open' : 'left', where)
+    }
+  })
+
+  it('one still open, and the sweep of the idle sessions or its own close at once: it ends once, and nobody waits for ever', async () => {
+    for (const other of ['sweep', 'close'])
+      for (const first of ['undo', other]) {
+        const b = await brain()
+        await pages(b, 1)
+        const { sleep } = await open(b, cole.key)
+        ok(await propose(b, cole.key, [edit('p/0', 1)]))
+        if (other === 'sweep') w.advance(24 * HOUR)
+        const calls: (() => Promise<unknown>)[] = [
+          () => undoSleep(sleep.id),
+          () => (other === 'sweep' ? closeIdle(w.db, w.clock()) : kit.tryDone(sleep.id, cole.key)),
+        ]
+        if (first !== 'undo') calls.reverse()
+        const { going } = await w.db.tx(async (db) => {
+          // Both come to the session, or to the turn, one behind the other.
+          if (other === 'close') await wikiTurn(db, b.id)
+          else await db.query('SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE', [sleep.session])
+          const going: Promise<unknown>[] = []
+          for (const call of calls) {
+            const one = outside(call)
+            going.push(one)
+            if (other === 'close') assert.ok(await waitsFor(db, one, going.length))
+            else await blocked(going.length)
+          }
+          return { going }
+        })
+        const out = await Promise.all(going)
+        const where = `${other}, ${first} first`
+        assert.equal((out[calls.length === 2 && first === 'undo' ? 0 : 1] as Call).status, 200, where)
+        assert.equal(await kit.revision(b, 'p/0'), 3, where)
+        const state = other === 'close' && first !== 'undo' ? 'closed' : 'left'
+        assert.equal((await kit.row(sleep.id)).state, state, where)
+        const said = await w.db.query(
+          "SELECT 1 FROM events WHERE kind = 'session.closed' AND target_id = $1",
+          [sleep.session],
+        )
+        assert.equal(said.length, 1, where)
+      }
   })
 
   it('crossed with whoever relates, saves, proposes and closes, many times over the same entries, nobody waits for ever', async () => {

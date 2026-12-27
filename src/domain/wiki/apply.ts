@@ -58,6 +58,11 @@ export type RestoreOp = {
   // Its typed links out as the change found them, when it kept them (those of a Sleep): then its revision is not asked, which
   // names them by addresses that may be of others, or of nobody, since.
   linksOutBefore: { toPage: string; kind: LinkKind }[] | null
+  // The addresses its text mentioned then, also only when they were kept. The text does not say it: the address a page had when
+  // it was written is no link of it, though it moved since.
+  mentionsBefore: string[] | null
+  // It goes back to being taken away, as the undo of what made it leaves it: with no address, and no link of its text.
+  gone: boolean
   note: string
 }
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
@@ -94,6 +99,7 @@ export type PageBefore = {
   addresses: string[]
   linksIn: { fromPage: string; kind: LinkKind }[]
   linksOut: { toPage: string; kind: LinkKind }[]
+  mentions: string[]
   created: boolean
 }
 
@@ -300,29 +306,33 @@ export async function applyOps(
   const startRevision = new Map<string, number>()
   const before: PageBefore[] = []
   const snapped = new Set<string>()
+  type Around = {
+    addresses: string[]
+    links_in: LinkIn[]
+    links_out: PageBefore['linksOut']
+    mentions: string[]
+  }
   const snapshot = async (r: Row) => {
     const id = String(r.id)
-    const addresses = await db.query<{ address: string }>(
-      'SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address',
+    const x = (await db.one<Around>(
+      `SELECT ARRAY(SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address) AS addresses,
+              coalesce((SELECT json_agg(json_build_object('fromPage', from_page, 'kind', kind) ORDER BY from_page, kind)
+                          FROM page_links WHERE to_page = $1), '[]') AS links_in,
+              coalesce((SELECT json_agg(json_build_object('toPage', to_page, 'kind', kind) ORDER BY to_page, kind)
+                          FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL), '[]') AS links_out,
+              ARRAY(SELECT to_address FROM page_links WHERE from_page = $1 AND to_address IS NOT NULL ORDER BY 1) AS mentions`,
       [id],
-    )
-    const linksIn = await db.query<{ from_page: string; kind: LinkKind }>(
-      'SELECT from_page, kind FROM page_links WHERE to_page = $1 ORDER BY from_page, kind',
-      [id],
-    )
-    const linksOut = await db.query<{ to_page: string; kind: LinkKind }>(
-      'SELECT to_page, kind FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL ORDER BY to_page, kind',
-      [id],
-    )
+    )) as Around
     before.push({
       pageId: id,
       revision: Number(r.revision),
       address: String(r.address),
       status: String(r.status),
       supersededBy: r.superseded_by == null ? null : String(r.superseded_by),
-      addresses: addresses.map((a) => a.address),
-      linksIn: linksIn.map((l) => ({ fromPage: l.from_page, kind: l.kind })),
-      linksOut: linksOut.map((l) => ({ toPage: l.to_page, kind: l.kind })),
+      addresses: x.addresses,
+      linksIn: x.links_in,
+      linksOut: x.links_out,
+      mentions: x.mentions,
       created: false,
     })
   }
@@ -360,9 +370,33 @@ export async function applyOps(
     const found = new Set(rows.map((r) => String(r.id)))
     for (const id of ids) if (!found.has(id)) fail(it, `the source ${id} is not an entry of this brain.`)
   }
-  const setSources = async (pageId: string, sources: Source[]) => {
-    await db.query('DELETE FROM page_sources WHERE page_id = $1', [pageId])
-    await addSources(pageId, sources)
+  // What stays is not written again: the undo of a whole Sleep goes over the same pages many times in one transaction, and each
+  // row it writes for nothing is one more that the next has to pass over.
+  const setSources = async (pageId: string, all: Source[]) => {
+    const sources = [...new Map([...all].reverse().map((s) => [sourceKey(s), s])).values()].reverse()
+    await db.query(
+      `DELETE FROM page_sources WHERE page_id = $1 AND NOT coalesce(entry_id = ANY($2::text[]), false)
+          AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::text[]) w(url, title)
+                           WHERE w.url = page_sources.url AND w.title IS NOT DISTINCT FROM page_sources.title)`,
+      [
+        pageId,
+        sources.flatMap((s) => ('entryId' in s ? [s.entryId] : [])),
+        sources.flatMap((s) => ('entryId' in s ? [] : [s.url])),
+        sources.flatMap((s) => ('entryId' in s ? [] : [s.title ?? null])),
+      ],
+    )
+    const has = new Set(
+      (
+        await db.query<{ k: string }>(
+          'SELECT coalesce(entry_id, url) AS k FROM page_sources WHERE page_id = $1',
+          [pageId],
+        )
+      ).map((r) => r.k),
+    )
+    await addSources(
+      pageId,
+      sources.filter((s) => !has.has('entryId' in s ? s.entryId : s.url)),
+    )
   }
   const addSources = async (pageId: string, sources: Source[]) => {
     for (const s of sources) {
@@ -379,16 +413,20 @@ export async function applyOps(
       }
     }
   }
-  const setMentions = async (p: { id: string; address: string }, body: string) => {
-    await db.query("DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions'", [p.id])
-    for (const a of mentionsOf(body)) {
-      if (a === p.address) continue
+  const setMentions = async (p: { id: string; address: string }, body: string, known?: string[] | null) => {
+    const to = known ?? mentionsOf(body).filter((a) => a !== p.address)
+    await db.query(
+      "DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions' AND NOT coalesce(to_address = ANY($2::text[]), false)",
+      [p.id, to],
+    )
+    if (to.length > 0)
       await db.query(
-        `INSERT INTO page_links (brain_id, from_page, kind, to_address) VALUES ($1, $2, 'mentions', $3)
+        `INSERT INTO page_links (brain_id, from_page, kind, to_address)
+         SELECT $1, $2, 'mentions', a FROM unnest($3::text[]) WITH ORDINALITY w(a, n)
+          WHERE NOT EXISTS (SELECT 1 FROM page_links WHERE from_page = $2 AND to_address = a) ORDER BY n
          ON CONFLICT (from_page, to_address) WHERE to_address IS NOT NULL DO NOTHING`,
-        [brainId, p.id, a],
+        [brainId, p.id, to],
       )
-    }
   }
   const addLink = async (it: ApplyItem, from: Row, kind: LinkKind, to: Row) => {
     if (from.id === to.id) fail(it, 'a page cannot link to itself.')
@@ -516,6 +554,7 @@ export async function applyOps(
             addresses: [],
             linksIn: [],
             linksOut: [],
+            mentions: [],
             created: true,
           })
           await addSources(id, o.sources)
@@ -743,7 +782,7 @@ export async function applyOps(
             // Only from a page of the change (a merge): an address another page took since is a conflict undo.ts
             // refused before getting here (review round 1, U4).
             await db.query(
-              'UPDATE page_addresses SET page_id = $3 WHERE brain_id = $1 AND address = $2 AND page_id = ANY($4)',
+              'UPDATE page_addresses SET page_id = $3 WHERE brain_id = $1 AND address = $2 AND page_id = ANY($4) AND page_id <> $3',
               [brainId, a, id, o.changePages],
             )
             await db.query(
@@ -756,19 +795,21 @@ export async function applyOps(
           const drop = o.addressesAdded.filter((a) => !keep.has(a))
           if (drop.length)
             await db.query('DELETE FROM page_addresses WHERE page_id = $1 AND address = ANY($2)', [id, drop])
+          // Only what is not so already: its words are made ready to be searched again whenever any of them is written.
+          const goes = Object.entries({
+            type: was.type,
+            title: was.title,
+            summary: was.summary,
+            body: was.body,
+            tags: was.tags,
+            status: o.statusBefore ?? was.status,
+            superseded_by: o.supersededByBefore,
+            address: o.addressBefore ?? row.address,
+          }).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(row[k]))
           await bump(
             id,
-            'type = $3, title = $4, summary = $5, body = $6, tags = $7, status = $8, superseded_by = $9, address = $10',
-            [
-              was.type,
-              was.title,
-              was.summary,
-              was.body,
-              was.tags,
-              o.statusBefore ?? was.status,
-              o.supersededByBefore,
-              o.addressBefore ?? row.address,
-            ],
+            goes.map(([k], n) => `${k} = $${n + 3}`).join(', '),
+            goes.map(([, v]) => v),
           )
           // Sources purged since do not come back.
           const before = (was.sources as Source[]) ?? []
@@ -847,7 +888,11 @@ export async function applyOps(
               )
             }
           }
-          await setMentions({ id, address: String(o.addressBefore ?? row.address) }, String(was.body))
+          await setMentions(
+            { id, address: String(o.addressBefore ?? row.address) },
+            o.gone ? '' : String(was.body),
+            o.mentionsBefore,
+          )
           await revise(it, id, o.note, Number(was.revision))
           break
         }
@@ -994,7 +1039,7 @@ export async function applyOps(
     )
     const was = inForceBefore(before)
     const errors = await errorsBroughtBack(db, brainId, was)
-    const marks = await marksByHand(db, brainId, was)
+    const marks = await marksByHand(db, was)
     if (errors.length > 0 || marks.length > 0) {
       // With what else of the journal this transaction will lock, all together and in order, or it could wait for
       // whoever has one of them and waits for another (relate).

@@ -2,7 +2,7 @@
 // generated from the route table, so no route is left out, with hand-written shapes for the answers a
 // program relies on most. Served at GET /v1/openapi.json without a key: it describes, it holds no data.
 // The routes and the pinned fields are a contract (CA18, test/api/contract.test.ts).
-import { LEFT_MAX } from '../domain/sleep.ts'
+import { LEFT_MAX, SLEEP } from '../domain/sleep.ts'
 import { REASONS } from '../domain/sleep-due.ts'
 import { SLEEP_PACK } from '../domain/sleep-pack.ts'
 import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
@@ -449,7 +449,7 @@ const USED_OUTCOMES = list(
   ),
 )
 const IN_SLEEP = s(
-  'Only matters while your key does Sleep: another open session of yours, when this is not of the Sleep; or that of the Sleep, once its 2 hours are over. Past its 20 pages, 409 sleep_full with "pages"; when it ended half done, 409 sleep_ended. A Sleep writes no correction (the comment of an undo, what is returned), forgets nothing and purges nothing: 403 sleep_may_not.',
+  `Only matters while your key does Sleep: another open session of yours, when this is not of the Sleep; or that of the Sleep, once its 2 hours are over. Past its ${SLEEP.pages} pages, 409 sleep_full with "pages"; past its ${SLEEP.changes} changes, 409 sleep_full without them, though it may still undo what it changed itself; when it ended half done, 409 sleep_ended. A Sleep writes no correction (the comment of an undo, what is returned), forgets nothing and purges nothing: 403 sleep_may_not.`,
 )
 // A text that was cut ends in "[cut 1234]", with how many characters are missing.
 const SLEEP_MARKS = {
@@ -2463,7 +2463,7 @@ const HAND: Record<string, Op> = {
   },
   'PUT /v1/brains/{slug}/sleep/keeper': {
     summary:
-      'Put yourself in charge of the Sleep of a brain, for a service that may propose changes there, with its main key. While you are, no other agent is offered the small care of the wiki when it saves, unless a Sleep is due for 72 hours and was not done ("late"). It does not start any: ask whether one is due, and do it. Saying it again changes nothing. It counts while you may propose changes in the brain. 409 keeper_taken when another is in charge, with who ("by") and "since".',
+      'Put yourself in charge of the Sleep of a brain, for a service that may propose changes there, with its main key. While you are, no other agent is offered the small care of the wiki when it saves, unless a Sleep is due for 72 hours and was not done ("late"). It does not start any: ask whether one is due, and do it. Saying it again changes nothing. It counts while you may propose changes in the brain and have a main key that works. 409 keeper_taken when another is in charge: which one, only the curators see.',
     reply: obj({ keeper: SLEEP_KEEPER }),
   },
   'DELETE /v1/brains/{slug}/sleep/keeper': {
@@ -2614,7 +2614,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/sleeps/{id}/undo': {
     summary:
-      'Undo a whole Sleep, by its id or that of its session (whoever may undo a change: curators in the web, or a key with the permission to write to the wiki): every change it made in the wiki goes back, from the last to the first, and the entries it joined are apart again. All at once: when something stands in the way, nothing is undone and the answer says all of it in "notUndone": 409 undo_conflict for the pages that changed after it ("pages") and the addresses that another page took ("addresses"), 409 undo_purged for text that was purged, 403 undo_needs_person for what a person corrected, protected or marked, with a key. "overwrite" undoes those pages over what came after; "partial" undoes the rest and leaves them. What a page that stays needs stays with it. 409 purged_meanwhile when text was purged from the brain while it waited. A "comment" becomes one correction for whoever did the Sleep. Undoing it again answers alreadyUndone when there is nothing left to undo.',
+      'Undo a whole Sleep, by its id or that of its session (whoever may undo a change: curators in the web, or a key with the permission to write to the wiki): every change it made in the wiki goes back, from the last to the first, and the entries it joined are apart again. All at once: when something stands in the way, nothing is undone and the answer says all of it in "notUndone": 409 undo_conflict for the pages that changed after it ("pages") and the addresses that another page took ("addresses"), 409 undo_purged for text that was purged, 403 undo_needs_person for what a person corrected, protected or marked, with a key. "overwrite" undoes those pages over what came after; "partial" undoes the rest and leaves them. What a page that stays needs stays with it. One that is open still ends with it, half done: its hours do not start again, and the undo is no part of it. 409 purged_meanwhile when text was purged from the brain while it waited. A "comment" becomes one correction for whoever did the Sleep. Undoing it again looks only at what stayed, and answers alreadyUndone when nothing did.',
     body: obj(
       {
         comment: s('Why; it becomes a correction for whoever did the Sleep.'),

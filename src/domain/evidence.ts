@@ -507,7 +507,7 @@ const takenBack = (e: string) => `EXISTS (SELECT 1 FROM evidence t WHERE t.retra
 type TakenBack = { id: string; item_id: string }
 export const errorsBroughtBack = (db: Db, brainId: string, before: Before): Promise<TakenBack[]> =>
   db.query<TakenBack>(
-    `SELECT DISTINCT l.id, l.item_id FROM ${citedAgain}
+    `SELECT DISTINCT l.id, l.item_id FROM ${citedAgain('$2', '$3')}
        JOIN evidence l ON l.brain_id = $1 AND l.item_id = s.entry_id AND l.fact = 'person_error' AND NOT ${takenBack('l')}
        JOIN wiki_change_parts x ON x.change_id = split_part(l.cause, ':', 2) AND x.undone_by_person
         AND x.sources_added ? s.entry_id AND ${samePlace}`,

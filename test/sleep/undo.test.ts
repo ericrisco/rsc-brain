@@ -96,6 +96,29 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
     assert.notDeepEqual((await kit.row(sleep.id)).undone_at, w.clock())
   })
 
+  it('the same request key with other pages to go over, or another comment, is another request', async () => {
+    const { sleep } = await slept(1, async (b) => {
+      await does(b, [edit('p/0', 1)])
+    })
+    const said = await undo(sleep, { requestKey: 'r', overwrite: ['p/0'] })
+    assert.deepEqual(await undo(sleep, { requestKey: 'r', overwrite: ['p/0'] }), said)
+    for (const o of [{}, { overwrite: [] }, { overwrite: ['p/1'] }, { overwrite: ['p/0'], comment: 'No.' }])
+      refused(await undoSleep(sleep.id, { requestKey: 'r', ...o }), 409, 'request_key_reused')
+  })
+
+  it('a page that mentions itself, moved and then changed: the address it had is no link of it when it is moved back', async () => {
+    const b = await brain()
+    await byHand(b, create('p/0', { body: 'This is [[p/0]].' }))
+    const was = await whole(b)
+    const { sleep } = await open(b, cole.key)
+    await does(b, [{ op: 'move', address: 'p/0', to: 'm/0', reason: 'So.' }])
+    await does(b, [edit('m/0', 2, 'It was [[p/0]].')])
+    await does(b, [edit('m/0', 3, 'It is here.')])
+    await done(sleep.id, cole.key)
+    const out = await undo(sleep)
+    assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []])
+  })
+
   it('one that changed nothing has nothing to undo', async () => {
     const { sleep } = await slept(1, async () => {})
     assert.deepEqual(await undo(sleep), { alreadyUndone: true })
@@ -150,6 +173,62 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual([await notAsWas(b, was), addresses(out)], [[], ['p/1']])
       assert.equal(await revision(b, 'p/0'), at)
       assert.deepEqual(await undo(sleep), { alreadyUndone: true })
+    })
+
+    // How many revisions the pages of a brain have in all: what is left alone gets none.
+    const written = async (b: B) =>
+      Number(
+        (
+          await w.db.one(
+            'SELECT count(*)::int AS n FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE p.brain_id = $1',
+            [b.id],
+          )
+        )?.n,
+      )
+
+    it('a page it made and took away is left alone: it is not taken away again', async () => {
+      const { b, was, sleep } = await slept(1, async (b) => {
+        await kit.letWrite(b, cole.key)
+        ok(await undoChange(await does(b, [create('n/a')]), cole.key))
+      })
+      const had = await written(b)
+      assert.deepEqual(await undo(sleep), { alreadyUndone: true })
+      assert.deepEqual([await notAsWas(b, was), await written(b)], [[], had])
+    })
+
+    it('also in a page whose own text links others, there or not', async () => {
+      const b = await brain()
+      await pages(b, 2)
+      await kit.letWrite(b, cole.key)
+      await byHand(b, create('n/a', { body: 'See [[p/1]] and [[no/where]].' }))
+      const was = await whole(b)
+      const { sleep } = await open(b, cole.key)
+      ok(await undoChange(await does(b, [edit('n/a', 1, 'Wrong.')]), cole.key))
+      await does(b, [edit('p/0', 1)])
+      await done(sleep.id, cole.key)
+      const at = await revision(b, 'n/a')
+      const out = await undo(sleep)
+      assert.deepEqual([await notAsWas(b, was), addresses(out)], [[], ['p/0']])
+      assert.equal(await revision(b, 'n/a'), at)
+    })
+
+    it('and known by what it undid though a purge took away the note that says it', async () => {
+      const { b, was, sleep } = await slept(2, async (b) => {
+        await kit.letWrite(b, cole.key)
+        ok(await undoChange(await does(b, [edit('p/0', 1, 'Wrong.')]), cole.key))
+        await does(b, [edit('p/1', 1)])
+      })
+      await w.db.tx(async (db) => {
+        await db.query("SELECT set_config('rsc.purge', 'on', true)")
+        await db.query(
+          "UPDATE page_revisions r SET note = NULL FROM pages p WHERE p.id = r.page_id AND p.brain_id = $1 AND r.kind = 'undo'",
+          [b.id],
+        )
+      })
+      const at = await revision(b, 'p/0')
+      const out = await undo(sleep)
+      assert.deepEqual([await notAsWas(b, was), addresses(out)], [[], ['p/1']])
+      assert.equal(await revision(b, 'p/0'), at)
     })
 
     it('with other changes of the page before and after', async () => {
@@ -388,6 +467,20 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(await undo(sleep), { alreadyUndone: true })
     })
 
+    it('a page it made, taken away, brought back and taken away again leaves no link behind', async () => {
+      const { b, was, sleep } = await slept(1, async (b) => {
+        await kit.letWrite(b, cole.key)
+        let last = await does(b, [create('n/a', { body: 'See [[p/0]].' })])
+        for (let i = 0; i < 3; i++) {
+          ok(await undoChange(last, cole.key))
+          last = await lastOf(b)
+        }
+      })
+      assert.deepEqual(await notAsWas(b, was), [])
+      await undo(sleep)
+      assert.deepEqual(await notAsWas(b, was), [])
+    })
+
     it('a change from before the Sleep that it undid is there again', async () => {
       const b = await brain()
       await pages(b, 1)
@@ -522,6 +615,24 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(await notAsWas(b, was), [])
     })
 
+    it('of what it went over, only what others wrote is told, and by whom: nothing of its own, before the undo or in it', async () => {
+      const b = await brain()
+      await pages(b, 1)
+      const { sleep } = await open(b, cole.key)
+      await does(b, [edit('p/0', 1)])
+      await hand(b, 'p/0')
+      w.advance(1000)
+      await does(b, [edit('p/0', 3, 'Again.')])
+      await done(sleep.id, cole.key)
+      const e = refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+      assert.deepEqual(
+        (e.notUndone as Stays[]).map((x) => x.editedBy),
+        ['Cora'],
+      )
+      const out = await undo(sleep, { overwrite: ['p/0'] })
+      assert.deepEqual(out.overwritten, [{ address: 'p/0', revisions: [3], leftAsIs: [] }])
+    })
+
     it('stays when they ask for the rest, and the answer says so', async () => {
       const { b, was, sleep } = await three()
       await hand(b, 'p/0')
@@ -615,6 +726,36 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(await notAsWas(b, was), ['p/1'])
     })
 
+    it('a page that somebody merged since into another of its pages goes with «overwrite», named as the refusal names it', async () => {
+      const { b, was, sleep } = await slept(3, async (b) => {
+        await does(b, [edit('p/0', 1), edit('p/1', 1)])
+        await does(b, [edit('p/2', 1)])
+      })
+      await byHand(b, {
+        op: 'merge',
+        address: 'p/0',
+        from: 'p/1',
+        baseRevision: 2,
+        body: 'All.',
+        reason: 'The same.',
+      })
+      const e = refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+      assert.match(e.howToProceed, /"overwrite": the addresses of those pages/)
+      const named = (e.pages as Json[]).map((p) => String(p.address))
+      assert.deepEqual([named.sort(), e.addresses], [['p/0', 'p/1'], undefined])
+      // Each of them by itself, too.
+      const one = refused(await undoSleep(sleep.id, { overwrite: ['p/1'] }), 409, 'undo_conflict')
+      assert.deepEqual(
+        (one.pages as Json[]).map((p) => p.address),
+        ['p/0'],
+      )
+      const out = await undo(sleep, { overwrite: named })
+      assert.deepEqual(
+        [await notAsWas(b, was), out.notUndone, addresses(out)],
+        [[], [], ['p/0', 'p/1', 'p/2']],
+      )
+    })
+
     it('an address that another page took is of that page, whatever they say', async () => {
       const { b, sleep } = await slept(2, async (b) => {
         ok(
@@ -670,7 +811,8 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(ok(await byKey(sleep)), { alreadyUndone: true })
     })
 
-    it('that of the key itself while it does it: it is of the Sleep, and undoes nothing of its own twice', async () => {
+    // One with two changes of the key, still open.
+    const going = async () => {
       const b = await brain()
       await pages(b, 2)
       await kit.letWrite(b, cole.key)
@@ -678,15 +820,80 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       const { sleep } = await open(b, cole.key)
       await does(b, [edit('p/0', 1), edit('p/1', 1)])
       await does(b, [edit('p/0', 2, 'Twice.')])
+      return { b, was, sleep }
+    }
+    const kept = async (b: B) =>
+      (
+        await w.db.query(
+          'SELECT sleep_id IS NOT NULL AS its FROM wiki_changes WHERE brain_id = $1 ORDER BY sleep_order NULLS LAST',
+          [b.id],
+        )
+      ).map((r) => r.its)
+
+    it('that of the key itself while it does it: it ends there, half done, and its undos are of no Sleep', async () => {
+      for (const named of [false, true]) {
+        const { b, was, sleep } = await going()
+        const before = await kit.stateOf(b)
+        refused(await byKey(sleep, { comment: 'No.' }, cole.key), 403, 'sleep_may_not')
+        const out = ok(await byKey(sleep, named ? { session: sleep.session } : {}, cole.key))
+        assert.equal((out.undone as Json[]).length, 2)
+        assert.deepEqual([await notAsWas(b, was), await kept(b)], [[], [true, true, false, false]])
+        const s = await kit.row(sleep.id)
+        assert.deepEqual([s.state, s.ended_at, s.undone_by], ['left', w.clock(), cole.id])
+        const session = await w.db.one('SELECT status, closed_at FROM sessions WHERE id = $1', [
+          sleep.session,
+        ])
+        assert.deepEqual({ ...session }, { status: 'closed_no_summary', closed_at: w.clock() })
+        const said = await w.db.query(
+          "SELECT 1 FROM events WHERE kind = 'session.closed' AND target_id = $1",
+          [sleep.session],
+        )
+        assert.equal(said.length, 1)
+        // The 24 hours do not start again, and another may begin.
+        assert.deepEqual(await kit.stateOf(b), before)
+        assert.deepEqual(ok(await byKey(sleep, {}, cole.key)), { alreadyUndone: true })
+        assert.deepEqual(await kept(b), [true, true, false, false])
+        refused(await kit.tryDone(sleep.id, cole.key), 409, 'sleep_ended')
+        assert.equal((await open(b, cole.key)).resumed, false)
+      }
+    })
+
+    it('one still open that a person undoes ends too, also when it changed nothing; refused, it goes on', async () => {
+      const { b, was, sleep } = await going()
+      await hand(b, 'p/0')
+      refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+      assert.equal((await kit.row(sleep.id)).state, 'open')
+      const session = async (id: string) =>
+        (await w.db.one('SELECT status FROM sessions WHERE id = $1', [id]))?.status
+      assert.equal(await session(sleep.session), 'open')
+      const first = await undo(sleep, { partial: true })
+      assert.deepEqual([addresses(first), whyOf(first)], [['p/1'], { 'p/0': 'changed' }])
+      assert.equal((await kit.row(sleep.id)).state, 'left')
+      assert.equal(await session(sleep.session), 'closed_no_summary')
+      // Again: only what stayed is looked at.
+      const at = await revision(b, 'p/1')
+      const again = await undo(sleep, { partial: true })
+      assert.deepEqual([addresses(again), whyOf(again)], [[], { 'p/0': 'changed' }])
+      assert.deepEqual(addresses(await undo(sleep, { overwrite: ['p/0'] })), ['p/0'])
+      assert.deepEqual([await notAsWas(b, was), await revision(b, 'p/1')], [[], at])
+      const none = (await open(b, fab.key)).sleep
+      assert.deepEqual(await undo(none), { alreadyUndone: true })
+      assert.deepEqual(
+        [(await kit.row(none.id)).state, await session(none.session)],
+        ['left', 'closed_no_summary'],
+      )
+    })
+
+    it('one before, undone in another Sleep of the key: that one goes on, and what is undone counts in it', async () => {
+      const { b, was, sleep } = await going()
+      await done(sleep.id, cole.key)
+      const next = (await open(b, cole.key)).sleep
       ok(await byKey(sleep, {}, cole.key))
       assert.deepEqual(await notAsWas(b, was), [])
-      assert.deepEqual(ok(await byKey(sleep, {}, cole.key)), { alreadyUndone: true })
-      refused(await byKey(sleep, { comment: 'No.' }, cole.key), 403, 'sleep_may_not')
-      // It goes on, and is undone again with what it did since.
-      await does(b, [edit('p/1', await revision(b, 'p/1'), 'More.')])
-      await done(sleep.id, cole.key)
-      await undo(sleep)
-      assert.deepEqual(await notAsWas(b, was), [])
+      assert.equal((await kit.row(next.id)).state, 'open')
+      assert.equal((await open(b, cole.key)).sleep.pages.changed, 2)
+      await undo(next)
+      assert.equal((await notAsWas(b, was)).length, 2)
     })
 
     it('not over what a person corrected, protected or marked; the rest, if it asks for it', async () => {
@@ -752,6 +959,51 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(await undo(sleep), { alreadyUndone: true })
       // And they may be joined again, either way.
       ok(await relate(b, cole.key, y, x))
+    })
+
+    it('with nothing changed in the wiki, it says when and by whom it was undone; what was last said before it holds', async () => {
+      const b = await brain()
+      const [x, y, z, v] = await four(b)
+      await joins(b, cora.key, z, y)
+      await joins(b, cora.key, v, y)
+      const { sleep } = await open(b, cole.key)
+      await joins(b, cole.key, x, y)
+      await done(sleep.id, cole.key)
+      w.advance(1000)
+      await undo(sleep)
+      const s = await kit.row(sleep.id)
+      assert.deepEqual([s.undone_by, s.undone_at, await by(y)], [cora.id, w.clock(), v])
+    })
+
+    it('one that a person turned down since is not said to be still there', async () => {
+      const b = await brain()
+      const x = await entry(b, cora.key, 'X')
+      const made = ok(
+        await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/corrections`, {
+          title: 'So',
+          content: 'So.',
+        }),
+      )
+      const correction = String((made.receipt as Json).entryId)
+      await pages(b, 1)
+      const { sleep } = await open(b, cole.key)
+      await does(b, [edit('p/0', 1)])
+      await joins(b, cole.key, x, correction)
+      await done(sleep.id, cole.key)
+      const no = { from: x, to: correction, kind: 'not_related' }
+      ok(await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/relations`, no))
+      assert.deepEqual((await undo(sleep)).stillRelated, [])
+    })
+
+    it('one after another: each goes back to what superseded it, though that one was joined in turn', async () => {
+      const b = await brain()
+      const [x, y, z] = await four(b)
+      await joins(b, cora.key, x, y)
+      const { sleep } = await open(b, cole.key)
+      await joins(b, cole.key, z, y)
+      await joins(b, cole.key, y, x)
+      await undo(sleep)
+      assert.deepEqual([await by(x), await by(y), await by(z)], [null, x, null])
     })
 
     it('are left as somebody else says since, and the answer names it', async () => {
@@ -1022,6 +1274,74 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
     const out = await undo(sleep)
     assert.deepEqual(out.discarded, [{ proposal: id(needs), parts: [1] }])
     assert.deepEqual(out.waiting, [id(waits)])
+  })
+
+  it('a proposal of it of which only a part applied waits still for the rest', async () => {
+    const b = await brain()
+    await pages(b, 2)
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/protection/p/0`, { protected: true }))
+    const { sleep } = await open(b, cole.key)
+    const r = ok(await propose(b, cole.key, [edit('p/0', 1), edit('p/1', 1)])) as Json
+    const out = await undo(sleep)
+    assert.deepEqual([addresses(out), out.waiting], [['p/1'], [(r.proposal as Json).id]])
+  })
+
+  it('a proposal that waited, approved in the Sleep, goes back with the rest of it', async () => {
+    const b = await brain()
+    await pages(b, 2)
+    ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/protection/p/0`, { protected: true }))
+    const held = ok(await propose(b, fab.key, [edit('p/0', 1)])) as Json
+    const id = String((held.proposal as Json).id)
+    await kit.letWrite(b, cole.key)
+    const was = await whole(b)
+    const { sleep } = await open(b, cole.key)
+    await does(b, [edit('p/1', 1)])
+    const seen = ok(await w.call(cole.key, 'GET', `/v1/proposals/${id}/review?view=compact`))
+    ok(await w.call(cole.key, 'POST', `/v1/proposals/${id}/approve`, { fingerprint: seen.fingerprint }))
+    assert.deepEqual(await notAsWas(b, was), ['p/0', 'p/1'])
+    await done(sleep.id, cole.key)
+    const out = await undo(sleep)
+    assert.deepEqual([await notAsWas(b, was), addresses(out), out.waiting], [[], ['p/0', 'p/1'], []])
+  })
+
+  it('what is purged after it was undone goes as ever, also from the revisions of its undo, and asking again changes nothing', async () => {
+    const boss = await w.web((await w.person(`Eve-${Date.now()}`, { isAdmin: true })).id)
+    const secret = 'Zoe holds the keys'
+    const holds = async (b: B) =>
+      w.db.query(
+        `SELECT 'page' AS t FROM pages WHERE brain_id = $1 AND body LIKE '%Zoe%'
+         UNION ALL SELECT 'revision' FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE p.brain_id = $1 AND r.body LIKE '%Zoe%'
+         UNION ALL SELECT 'proposal' FROM proposal_ops o JOIN proposals p ON p.id = o.proposal_id WHERE p.brain_id = $1 AND o.op::text LIKE '%Zoe%'`,
+        [b.id],
+      )
+    for (const what of ['proposal', 'page']) {
+      const { b, sleep } = await slept(2, async (b) => {
+        await does(b, [edit('p/0', 1, `${secret}.`)])
+        await does(b, [edit('p/0', 2, `${secret}, and more.`), edit('p/1', 1)])
+      })
+      await undo(sleep)
+      assert.ok((await holds(b)).length >= 4)
+      if (what === 'proposal')
+        for (const r of await w.db.query('SELECT proposal_id AS id FROM wiki_changes WHERE brain_id = $1', [
+          b.id,
+        ]))
+          ok(await w.callWeb(boss, 'POST', `/v1/proposals/${r.id}/purge`, { reason: 'Private.' }))
+      else
+        ok(
+          await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, {
+            address: 'p/0',
+            revision: 2,
+            text: [secret],
+            reason: 'Private.',
+          }),
+        )
+      // Of a proposal, its words go; the revisions of the pages, which are purged by themselves, stay.
+      const left = (await holds(b)).map((r) => r.t)
+      assert.deepEqual(what === 'page' ? left : left.filter((t) => t !== 'revision'), [], what)
+      const now = await whole(b)
+      assert.deepEqual(await undo(sleep), { alreadyUndone: true })
+      assert.deepEqual(await notAsWas(b, now), [])
+    }
   })
 
   describe('its comment', () => {

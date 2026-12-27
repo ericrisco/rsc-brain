@@ -313,7 +313,7 @@ export async function sleepRound(
     `UPDATE sleep_state s SET due_since = NULL, due_why = NULL FROM brains b LEFT JOIN wiki_settings w ON w.brain_id = b.id
       WHERE b.id = s.brain_id AND s.due_since IS NOT NULL AND (b.status <> 'active' OR NOT coalesce(w.sleep_enabled, true))`,
   )
-  await forgetKeepers(db).catch(failed)
+  await forgetKeepers(db, clock()).catch(failed)
   // As soon as its hours are over, though it was looked at a moment before.
   const brains = await db.query<{ id: string }>(
     `SELECT b.id FROM brains b LEFT JOIN sleep_state s ON s.brain_id = b.id LEFT JOIN wiki_settings w ON w.brain_id = b.id
