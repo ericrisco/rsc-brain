@@ -665,6 +665,29 @@ const english = {
     onlyCurators: 'Only curators get these',
     noBrains: 'You are not in any brain yet.',
     security: 'Security',
+    // Another email to sign in with.
+    email: 'Email',
+    emailNow: 'You sign in with',
+    emailChange: 'Change email',
+    emailForm: 'Change your email',
+    emailWhat: 'What happens when you change it:',
+    emailSignIn:
+      'You sign in with the new email and the same password. The old email no longer opens your account.',
+    emailSessions: 'You are signed out everywhere else. Here you stay signed in.',
+    emailAgents: 'Your agents go on working. You do not have to connect them again.',
+    emailTells: (old: string) => `We write to ${old} to say that it changed.`,
+    emailApp: 'Your authenticator app may go on showing the old email. Its codes still work.',
+    emailFactory:
+      'RSC Factory also knows you by your email. Change it there too, and ask an administrator of RSC Factory to confirm it.',
+    emailNew: 'New email',
+    emailNewHint: 'Check that it is written right: with a mistake in it you could not sign in.',
+    emailNeed: 'Type an email, such as ana@example.com.',
+    emailSame: 'That is already your email. Type another one.',
+    passwordNeed: 'Type your current password.',
+    emailChanged: (email: string) =>
+      `Your email changed. From now on you sign in with ${email} and the same password.`,
+    emailChangedTold: (email: string, old: string) =>
+      `Your email changed. From now on you sign in with ${email} and the same password. We wrote to ${old} to say so.`,
     password: 'Password',
     passwordForm: 'Change your password',
     current: 'Current password',
@@ -1836,6 +1859,37 @@ const english = {
     nameHint_: '1 to 80 characters.',
     saveName: 'Save the name',
     needName_: 'Give it a name of 1 to 80 characters.',
+    // The address people open.
+    siteTitle: 'Address',
+    siteLead:
+      'What people open in the browser to get here. Links, invitations and emails lead to it, and agents are told to use it.',
+    siteLabel: 'Address people open',
+    siteHint:
+      'Such as https://brain.example.com, with nothing after it. It has to lead to this server already.',
+    siteOther: (here: string, kept: string) =>
+      `You opened this page at ${here}, but links and invitations lead to ${kept}.`,
+    siteNone: (here: string) =>
+      `No address is set, so links and invitations lead nowhere. You opened this page at ${here}.`,
+    siteUse: (here: string) => `Use ${here}`,
+    saveSite: 'Change the address',
+    siteAsk: 'Change the address?',
+    siteTo: 'The new address:',
+    siteWhat: 'What happens when you change it:',
+    siteLinks: 'New links, invitations and emails lead to the new address.',
+    siteSent: 'Links you already sent lead to the old one. They work only while the old one does.',
+    siteAgents:
+      'Agents already connected go on calling the old address. When it stops working, give them the new one; apps you connected through the browser then have to be connected again.',
+    siteSessions: 'At the new address everyone signs in again, with the same email and password.',
+    siteTry: 'rsc-brain does not check that the new address works. Open it first, to see that it leads here:',
+    siteOpen: (address: string) => `Open ${address} in another tab`,
+    siteClear:
+      'This address is not encrypted: passwords would travel in clear over the network, so nobody can sign in there from another computer. Use one that starts with https://.',
+    siteLocal:
+      'This address opens only on this computer: links and invitations will not work for anyone else.',
+    siteSecret: 'Take the user and the password out of the address.',
+    siteLetters: 'Use only letters, digits, dots and hyphens in the address.',
+    sitePath: (start: string) => `Give only the start of the address: ${start}.`,
+    siteKeep: 'Keep the current one',
     logo: 'Logo',
     logoLead:
       'Shown in the header and at the top of every email. A PNG, JPEG or WebP of at most 2 MB; not SVG, which can carry scripts.',

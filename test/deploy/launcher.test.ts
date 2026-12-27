@@ -856,6 +856,47 @@ describe('the launcher: a server', () => {
   })
 })
 
+describe('the launcher: another domain (the address people open goes with it)', () => {
+  const at = async (c: Case, domain: string, o: Parameters<typeof launch>[2] = {}, ...more: string[]) => {
+    const ports = existsSync(c.dir)
+      ? []
+      : ['--port', String(await freePort()), '--http-port', String(await freePort()), '--https-port', '443']
+    return launch(c, ['install', '--domain', domain, '--yes', '--dir', c.dir, ...ports, ...more], o)
+  }
+  const asked = (r: Run) => r.calls.filter((l) => / rsc-brain address /.test(l))
+
+  it('says the domain before and the new one to rsc-brain, once it answers; a first install says nothing', async () => {
+    const c = fresh()
+    const first = await at(c, 'old.example.com', {}, ...IMAGE)
+    assert.equal(first.code, 0, first.stderr)
+    assert.deepEqual(asked(first), [])
+    const r = await at(c, 'brain.example.com', {}, '--json')
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(asked(r).length, 1, r.calls.join('\n'))
+    assert.match(
+      String(asked(r)[0]),
+      /exec -T app rsc-brain address --from https:\/\/old\.example\.com --to https:\/\/brain\.example\.com$/,
+    )
+    const last = r.calls.findLastIndex((l) => / up -d /.test(l))
+    assert.ok(r.calls.findIndex((l) => / rsc-brain address /.test(l)) > last, 'after it started')
+    // What it answered is for the person, never in the answer of --json.
+    assert.match(r.stderr, /The address people open is https:\/\/brain\.example\.com now/)
+    assert.equal(JSON.parse(r.stdout).url, 'https://brain.example.com')
+    // Again with the same domain: nothing to say.
+    assert.deepEqual(asked(await at(c, 'brain.example.com')), [])
+  })
+
+  it('a version that does not know how: the settings are applied, and it says where to change it', async () => {
+    const c = fresh()
+    assert.equal((await at(c, 'old.example.com', {}, ...IMAGE)).code, 0)
+    const r = await at(c, 'brain.example.com', { env: { FAKE_ADDRESS_EXIT: '2' } })
+    assert.equal(r.code, 0, r.stderr)
+    assert.match(r.stderr, /Administration > Branding/)
+    assert.doesNotMatch(r.stderr, /Unknown command/)
+    assert.equal(readEnv(c.dir).RSC_BRAIN_DOMAIN, 'brain.example.com')
+  })
+})
+
 describe('the launcher: building from the source', () => {
   it('clones the version asked into its own <dir>/.rsc-brain/src and builds rsc-brain:<version> from it', async () => {
     const c = fresh()

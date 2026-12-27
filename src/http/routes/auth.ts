@@ -9,6 +9,7 @@ import { runSetup, setupState } from '../../domain/installation.ts'
 import {
   adminResetLink,
   adminResetTotp,
+  changeEmail,
   changePassword,
   confirmReset,
   confirmTotp,
@@ -126,6 +127,17 @@ export const authRoutes: Route[] = [
     const b = obj(r.body)
     await changePassword(ctxOf(r), r.conn, r.secret, { current: b.current, next: b.next, code: b.code })
     return { status: 204, body: null }
+  }),
+  // Another email to sign in with; `told`: whether the old one was written to.
+  route('POST /v1/me/email', async (r) => {
+    const b = obj(r.body)
+    return {
+      body: await changeEmail(ctxOf(r), r.conn, r.secret, {
+        current: b.current,
+        email: b.email,
+        code: b.code,
+      }),
+    }
   }),
   route('POST /v1/me/totp', async (r) => ({
     body: await startTotp(ctxOf(r), r.secret, (r.body as { code?: unknown } | undefined)?.code),

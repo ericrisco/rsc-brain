@@ -1599,6 +1599,39 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: { notifyProposals: body.notifyProposals } }
     },
   },
+  'POST /v1/me/email': {
+    run: ({ s, who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        return err(400, 'invalid_request', 'The new email is not an email.', 'Type it like ana@example.com.')
+      if (body.current !== who.password)
+        return err(
+          400,
+          'wrong_password',
+          'The current password is not right.',
+          'Type it again. Forgot it? Sign out and reset it from the sign-in page ("Forgot your password?").',
+        )
+      if (who.totp && body.code !== CODE)
+        return body.code
+          ? NOT_THE_CODE
+          : err(
+              400,
+              'invalid_request',
+              'This account has a second factor: send the code of the authenticator app in "code" too.',
+              'Type the 6 digits your app shows now.',
+            )
+      if (s.accounts.some((a) => a.email === email))
+        return err(
+          409,
+          'email_taken',
+          'Another account here already uses that email.',
+          'Type another email. If that account is yours too, sign in with it, or ask an administrator.',
+        )
+      who.email = email
+      return { status: 200, body: { email, told: s.mail } }
+    },
+  },
   'POST /v1/me/password': {
     run: ({ who, body }) => {
       if (!who) return UNAUTHORIZED
@@ -3456,6 +3489,7 @@ const PRIVATE = new Set([
   'GET /v1/me/apps',
   'DELETE /v1/me/apps/{id}',
   'PUT /v1/brains/{slug}/notify',
+  'POST /v1/me/email',
   'POST /v1/me/password',
   'POST /v1/me/revoke-all',
   'POST /v1/me/totp',

@@ -310,8 +310,23 @@ server with a domain. The way that keeps everything is brain by brain:
 5. Connect the agents again with the server's address (Connect your agent).
 
 Restoring a whole copy on the server (`backup` here, then `restore --file … --key-file …` there) also works,
-but it brings this installation's address with it (`http://localhost:…`), which the web cannot change yet:
-links in invitations and emails would point to this machine. Use the brain-by-brain way.
+with everyone's accounts, but it brings this installation's address with it (`http://localhost:…`). Sign in on the server and
+put its own in Administration › Branding, before you invite anyone (see [Another address](#another-address)).
+
+### Another address
+
+The address people open goes in every link, invitation and email, and agents are told to use it. To change it:
+
+1. Point the new domain at the server, and run `sh rsc-brain.sh install --domain new.example.com` there: that gets its
+   certificate. If the address was the one of the domain before, this changes it too, and you are done; one you had set by hand
+   stays.
+2. If it did not change, or you have your own proxy: Administration › Branding › **Address**. If you opened the page at the
+   new address, one button uses it. An address goes without anything after the name; a port is fine.
+
+rsc-brain does not call the new address to see whether it works: open it first. What was made before keeps the old one: links
+already sent, and agents already connected, work while the old address does. When it stops, give each agent the new one
+(Connect your agent): a token stays the same, and an app connected through the browser is connected again. At the new
+address everyone signs in again. The other administrators are told of the change, and it is in the audit.
 
 ## Development
 
@@ -407,8 +422,9 @@ mean**, in the menu of your account, says what each word is, in one screen.
   entries last, import and export, and archive.
 - **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
-- **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
-  agent. **Administration** is for those who run the installation.
+- **Profile** holds your tokens and the apps you connected, and there you change your email, your password and the second
+  factor; **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
+  Its name, its address and its logo are in **Branding**.
 
 ## Searching, and listing
 
@@ -544,6 +560,13 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
+- People change the email they sign in with in Profile › Security › Email, with their password (and the code, with a second
+  factor), at most 5 times a day. The password stays, and so do their tokens and connected apps; their other sessions and any
+  link for a new password end. The old email is written to, when mail is set up. Nothing is sent to the new one to
+  confirm it, so an email here does not prove who reads it: an invitation to that email gives nothing to whoever takes it, and
+  its link then makes no second account. Nobody changes the email of someone else. If an email was changed by a stranger, an
+  administrator sees the new one in People and makes a link for a new password: with it the owner gets in, and changes the
+  email back. RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
 

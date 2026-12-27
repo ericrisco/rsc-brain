@@ -2429,7 +2429,48 @@
     "The largest areas": "Las áreas más grandes",
     "Back to the front page": "Volver a la portada",
     "the page about this area": "la página sobre esta área",
-    "the pages of this area": "las páginas de esta área"
+    "the pages of this area": "las páginas de esta área",
+    "You sign in with": "Entras con",
+    "Change email": "Cambiar correo",
+    "Change your email": "Cambia tu correo",
+    "What happens when you change it:": "Qué pasa al cambiarlo:",
+    "You sign in with the new email and the same password. The old email no longer opens your account.": "Entrarás con el correo nuevo y la misma contraseña. El correo antiguo dejará de abrir tu cuenta.",
+    "You are signed out everywhere else. Here you stay signed in.": "Se cierra tu sesión en los demás sitios. Aquí sigues dentro.",
+    "Your agents go on working. You do not have to connect them again.": "Tus agentes siguen funcionando. No tienes que volver a conectarlos.",
+    "Your authenticator app may go on showing the old email. Its codes still work.": "Puede que tu aplicación de autenticación siga mostrando el correo antiguo. Sus códigos siguen valiendo.",
+    "RSC Factory also knows you by your email. Change it there too, and ask an administrator of RSC Factory to confirm it.": "RSC Factory también te reconoce por tu correo. Cámbialo allí también y pide a quien administra RSC Factory que lo confirme.",
+    "New email": "Correo nuevo",
+    "Check that it is written right: with a mistake in it you could not sign in.": "Comprueba que está bien escrito: con un error no podrás entrar.",
+    "Type an email, such as ana@example.com.": "Escribe un correo, como ana@example.com.",
+    "That is already your email. Type another one.": "Ese ya es tu correo. Escribe otro.",
+    "Type your current password.": "Escribe tu contraseña actual.",
+    "What people open in the browser to get here. Links, invitations and emails lead to it, and agents are told to use it.": "La que abre la gente en el navegador para llegar aquí. A ella llevan los enlaces, las invitaciones y los correos, y es la que se da a los agentes.",
+    "Such as https://brain.example.com, with nothing after it. It has to lead to this server already.": "Por ejemplo https://brain.example.com, sin nada detrás. Tiene que llevar ya a este servidor.",
+    "Change the address": "Cambiar la dirección",
+    "Change the address?": "¿Cambiar la dirección?",
+    "The new address:": "La dirección nueva:",
+    "New links, invitations and emails lead to the new address.": "Los enlaces, las invitaciones y los correos nuevos llevan a la dirección nueva.",
+    "Links you already sent lead to the old one. They work only while the old one does.": "Los enlaces ya enviados llevan a la antigua. Solo funcionan mientras funcione ella.",
+    "Agents already connected go on calling the old address. When it stops working, give them the new one; apps you connected through the browser then have to be connected again.": "Los agentes ya conectados siguen llamando a la dirección antigua. Cuando deje de funcionar, dales la nueva; las aplicaciones que conectaste desde el navegador habrá que volver a conectarlas.",
+    "At the new address everyone signs in again, with the same email and password.": "En la dirección nueva todo el mundo inicia sesión otra vez, con el mismo correo y la misma contraseña.",
+    "rsc-brain does not check that the new address works. Open it first, to see that it leads here:": "rsc-brain no comprueba que la dirección nueva funcione. Ábrela antes para ver que lleva aquí:",
+    "This address is not encrypted: passwords would travel in clear over the network, so nobody can sign in there from another computer. Use one that starts with https://.": "Esta dirección no va cifrada: las contraseñas viajarían a la vista por la red, así que nadie podrá iniciar sesión en ella desde otro ordenador. Usa una que empiece por https://.",
+    "This address opens only on this computer: links and invitations will not work for anyone else.": "Esta dirección solo se abre en este ordenador: los enlaces y las invitaciones no funcionarán para nadie más.",
+    "Take the user and the password out of the address.": "Quita el usuario y la contraseña de la dirección.",
+    "Use only letters, digits, dots and hyphens in the address.": "Usa solo letras, números, puntos y guiones en la dirección.",
+    "Keep the current one": "Conservar la actual",
+    "The new email is not an email.": "El correo nuevo no es un correo.",
+    "Type it like ana@example.com.": "Escríbelo como ana@example.com.",
+    "That is already the email you sign in with.": "Ese ya es el correo con el que entras.",
+    "Type another one.": "Escribe otro.",
+    "Another account here already uses that email.": "Otra cuenta de aquí ya usa ese correo.",
+    "Type another email. If that account is yours too, sign in with it, or ask an administrator.": "Escribe otro correo. Si esa cuenta también es tuya, entra con ella o pregunta a quien administra.",
+    "Try again tomorrow. Your email stays as it is.": "Vuelve a intentarlo mañana. Tu correo se queda como está.",
+    "This email already has an account here, so this invitation cannot make another.": "Este correo ya tiene una cuenta aquí, así que esta invitación no puede crear otra.",
+    "If the account is yours, sign in and ask whoever invited you to add it to the brains. If not, tell them.": "Si la cuenta es tuya, inicia sesión y pide a quien te invitó que la añada a los cerebros. Si no, avísale.",
+    "\"publicUrl\" goes without a path: rsc-brain answers at the start of its address.": "La dirección va sin ninguna ruta detrás: rsc-brain responde en el principio.",
+    "Give only its start, such as https://brain.example.com.": "Da solo el principio, como https://brain.example.com.",
+    "an email another account has": "un correo que tiene otra cuenta"
   },
   "functions": {
     "shell.yourRole": {
@@ -8372,6 +8413,22 @@
         {
           "from": "with the key ⟦a0⟧ of ⟦a1⟧",
           "to": "con la clave ⟦a0⟧ de ⟦a1⟧"
+        },
+        {
+          "from": "You can change your email, or try to, ⟦a0⟧ times a day.",
+          "to": "Puedes cambiar tu correo, o intentarlo, ⟦a0⟧ veces al día."
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧, 1 other session ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧, se terminó 1 otra sesión"
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧, ⟦a2⟧ other sessions ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧, se terminaron otras ⟦a2⟧ sesiones"
+        },
+        {
+          "from": "⟦a0⟧ changed the address of rsc-brain to ⟦a1⟧ (it was ⟦a2⟧). Links and invitations use it from now on. If you did not expect it, look at Branding in the administration.",
+          "to": "⟦a0⟧ ha cambiado la dirección de rsc-brain a ⟦a1⟧ (antes era ⟦a2⟧). Los enlaces y las invitaciones la usan desde ahora. Si no te lo esperabas, mira Marca en la administración."
         }
       ]
     },
@@ -9805,6 +9862,78 @@
         {
           "from": "No area has «⟦a0⟧» in its name.",
           "to": "Ningún área tiene «⟦a0⟧» en su nombre."
+        }
+      ]
+    },
+    "profile.emailTells": {
+      "args": ["old"],
+      "entries": [
+        {
+          "from": "We write to ⟦a0⟧ to say that it changed.",
+          "to": "Escribimos a ⟦a0⟧ para avisar del cambio."
+        }
+      ]
+    },
+    "profile.emailChanged": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Your email changed. From now on you sign in with ⟦a0⟧ and the same password.",
+          "to": "Correo cambiado. A partir de ahora entras con ⟦a0⟧ y la misma contraseña."
+        }
+      ]
+    },
+    "profile.emailChangedTold": {
+      "args": ["email", "old"],
+      "entries": [
+        {
+          "from": "Your email changed. From now on you sign in with ⟦a0⟧ and the same password. We wrote to ⟦a1⟧ to say so.",
+          "to": "Correo cambiado. A partir de ahora entras con ⟦a0⟧ y la misma contraseña. Hemos escrito a ⟦a1⟧ para avisar."
+        }
+      ]
+    },
+    "admin.siteOther": {
+      "args": ["here", "kept"],
+      "entries": [
+        {
+          "from": "You opened this page at ⟦a0⟧, but links and invitations lead to ⟦a1⟧.",
+          "to": "Has abierto esta página en ⟦a0⟧, pero los enlaces y las invitaciones llevan a ⟦a1⟧."
+        }
+      ]
+    },
+    "admin.siteNone": {
+      "args": ["here"],
+      "entries": [
+        {
+          "from": "No address is set, so links and invitations lead nowhere. You opened this page at ⟦a0⟧.",
+          "to": "No hay ninguna dirección puesta, así que los enlaces y las invitaciones no llevan a ningún sitio. Has abierto esta página en ⟦a0⟧."
+        }
+      ]
+    },
+    "admin.siteUse": {
+      "args": ["here"],
+      "entries": [
+        {
+          "from": "Use ⟦a0⟧",
+          "to": "Usar ⟦a0⟧"
+        }
+      ]
+    },
+    "admin.siteOpen": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "Open ⟦a0⟧ in another tab",
+          "to": "Abrir ⟦a0⟧ en otra pestaña"
+        }
+      ]
+    },
+    "admin.sitePath": {
+      "args": ["start"],
+      "entries": [
+        {
+          "from": "Give only the start of the address: ⟦a0⟧.",
+          "to": "Solo el principio de la dirección: ⟦a0⟧."
         }
       ]
     }

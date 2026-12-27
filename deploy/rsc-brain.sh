@@ -1000,6 +1000,14 @@ said_web_updates() {
   return 0
 }
 
+# move_address FROM TO: the address people open is kept with the data, and links are made with it. rsc-brain changes it
+# only while it is the one these settings had before: another was set by hand. Never a failure: the rest is done.
+move_address() {
+  if moved=$(dc exec -T app rsc-brain address --from "$1" --to "$2" 2>/dev/null </dev/null); then say "$moved"; else
+    say "Links and invitations may still use $1: change the address in the web, in Administration > Branding."
+  fi
+}
+
 install() {
   # Where, and what is there already.
   if [ -z "$DIR" ]; then
@@ -1016,6 +1024,7 @@ install() {
     OLD_NAME=$(env_get RSC_BRAIN_NAME)
     OLD_DB=$(env_get RSC_BRAIN_DB)
     OLD_IMAGE=$(env_get RSC_BRAIN_IMAGE)
+    OLD_SITE=$(env_get RSC_BRAIN_SITE)
     [ -n "$NAME" ] && [ "$NAME" != "$OLD_NAME" ] && usage "The installation in \"$DIR\" is called $OLD_NAME; its name cannot change."
     NAME=$OLD_NAME
     [ -n "$DB" ] && [ "$DB" != "$OLD_DB" ] &&
@@ -1399,6 +1408,7 @@ install() {
   fi
   rm -f "${DIR:?}/${STATE:?}/env.previous" "${DIR:?}/last-failure.log"
   trap - HUP INT TERM
+  [ "$REINSTALL" = 0 ] || [ -z "$OLD_SITE" ] || [ "$OLD_SITE" = "$SITE" ] || move_address "$OLD_SITE" "$SITE"
   [ "$WEB_UPDATES" != 1 ] || install_web_updates
 
   if [ "$JSON" = 1 ]; then

@@ -1909,6 +1909,22 @@ const HAND: Record<string, Op> = {
       ['code'],
     ),
   },
+  'POST /v1/me/email': {
+    summary:
+      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your pending reset links and your other web sessions; tokens and connected apps go on. Taking an email that was invited gives nothing of that invitation. At most 5 times a day.',
+    body: obj(
+      {
+        current: s('The password you sign in with.'),
+        email: s('The new email.'),
+        code: s('The code of the authenticator app, when the account has a second factor.'),
+      },
+      ['code'],
+    ),
+    reply: obj({
+      email: s('The email you sign in with from now on.'),
+      told: b('The old email was written to (false: this installation sends no mail, or it failed).'),
+    }),
+  },
   'POST /v1/me/revoke-all': {
     summary:
       'Revoke every personal token and every connected app of yours at once (the rsc-brain web only). Web sessions stay.',
@@ -3249,14 +3265,18 @@ const HAND: Record<string, Op> = {
       {
         base: {
           type: 'object',
-          description: 'What each field was when you read it: name, curatorsInvite, rateLimit, factoryUrl.',
+          description:
+            'What each field was when you read it: name, publicUrl, curatorsInvite, rateLimit, factoryUrl.',
         },
         name: s('Name (1–80 characters).'),
+        publicUrl: s(
+          'The address people open, with no path: links, invitations and what agents are told use it from then on. It is not called to see whether it answers.',
+        ),
         curatorsInvite: b('Curators may invite.'),
         rateLimit: n('Requests per minute of each key (60–10000).'),
         factoryUrl: nul(s('The address of RSC Factory: https (or http on this machine); null for none.')),
       },
-      ['base', 'name', 'curatorsInvite', 'rateLimit', 'factoryUrl'],
+      ['base', 'name', 'publicUrl', 'curatorsInvite', 'rateLimit', 'factoryUrl'],
     ),
     reply: {
       ...INSTALLATION_SETTINGS,

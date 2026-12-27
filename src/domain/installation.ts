@@ -149,6 +149,45 @@ function publicUrlOf(v: unknown): string {
   return out
 }
 
+// The address as the administration changes it. The web is served from the start of an address and nowhere else, so one
+// with a path is a page somebody copied from the browser: every link made with it would be broken.
+export function addressOf(v: unknown): string {
+  const out = publicUrlOf(v)
+  if (new URL(out).pathname !== '/')
+    throw invalid(
+      '"publicUrl" goes without a path: rsc-brain answers at the start of its address.',
+      'Give only its start, such as https://brain.example.com.',
+    )
+  return out
+}
+
+// The installer, when it moves the installation to another address (rsc-brain address): only while the one there is is
+// that of before. Any other was set by hand, or the first-time setup is yet to say one.
+export async function moveAddress(
+  db: Db,
+  clock: Clock,
+  from: string,
+  to: string,
+): Promise<{ moved: boolean; address: string | null }> {
+  const [was, next] = [publicUrlOf(from), addressOf(to)]
+  return db.tx(async (tx) => {
+    await tx.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
+    const { publicUrl } = await installation(tx)
+    if (publicUrl !== was || was === next) return { moved: false, address: publicUrl }
+    await tx.query('UPDATE installation SET public_url = $1 WHERE id = 1', [next])
+    await audit(tx, {
+      at: clock(),
+      actorId: null,
+      credentialId: null,
+      action: 'settings.update',
+      target: 'installation',
+      outcome: 'ok',
+      detail: JSON.stringify({ publicUrl: next }),
+    })
+    return { moved: true, address: next }
+  })
+}
+
 const text = (v: unknown, field: string): string => {
   if (typeof v !== 'string') throw invalid(`"${field}" is text.`, `Give the ${field}.`)
   return v

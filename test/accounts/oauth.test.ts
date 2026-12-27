@@ -212,6 +212,50 @@ describe('connections with the standard sign-in', { skip: skipPg }, () => {
     assert.equal((await w.call(tok.access_token, 'GET', '/v1/me/tokens')).status, 403)
   })
 
+  it('a connection made before the address changed goes on; only new ones have to name the new address', async () => {
+    const redirect = 'http://127.0.0.1:43123/callback'
+    const client = String((await register(redirect)).body.client_id)
+    const verifier = randomBytes(40).toString('base64url')
+    const { code } = await consent(client, redirect, verifier, { brains: ['alpha'], perm: 'read' })
+    await w.db.query('UPDATE accounts SET is_admin = true WHERE id = $1', [eric.id])
+    const admin = await w.web(eric.id)
+    const move = (publicUrl: string) => w.callWeb(admin, 'PUT', '/v1/admin/settings', { publicUrl })
+    assert.equal((await move('https://brain.example.com')).status, 200)
+    try {
+      // The code of a sign-in that was under way, and what it gave, name the old address still.
+      const t = await exchange({
+        code,
+        code_verifier: verifier,
+        redirect_uri: redirect,
+        client_id: client,
+        resource: RESOURCE,
+      })
+      assert.equal(t.status, 200, t.text)
+      const refreshed = await form('/oauth/token', {
+        grant_type: 'refresh_token',
+        refresh_token: t.json().refresh_token,
+        client_id: client,
+        resource: RESOURCE,
+      })
+      assert.equal(refreshed.status, 200, refreshed.text)
+      const list = await w.raw('POST', '/mcp', {
+        headers: { authorization: `Bearer ${refreshed.json().access_token}` },
+        body: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      })
+      assert.equal(list.status, 200, list.text)
+      const ask = async (resource: string) => {
+        const q = authzQuery(client, redirect, s256(verifier), { resource })
+        const r = await get(`/oauth/authorize?${q}`)
+        return `${r.status} ${r.headers.get('location') ?? ''}`
+      }
+      assert.match(await ask(RESOURCE), /error=invalid_target/)
+      assert.match(await ask('https://brain.example.com/mcp'), /^200 /)
+    } finally {
+      await move('http://localhost')
+      await w.db.query('UPDATE accounts SET is_admin = false WHERE id = $1', [eric.id])
+    }
+  })
+
   it('F38: "all my brains, also later ones" reaches a brain made after the consent; without it, it does not; never a brain of someone else', async () => {
     const redirect = 'http://127.0.0.1:43130/cb'
     const client = String((await register(redirect)).body.client_id)

@@ -271,6 +271,7 @@ export const peopleRoutes: Route[] = [
       body: await updateSettings(ctxOf(r), {
         base: b.base,
         name: b.name,
+        publicUrl: b.publicUrl,
         curatorsInvite: b.curatorsInvite,
         rateLimit: b.rateLimit,
         factoryUrl: b.factoryUrl,

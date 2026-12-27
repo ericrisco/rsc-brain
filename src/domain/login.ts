@@ -7,13 +7,15 @@ import { hashSecret, newSecret } from '../auth/secrets.ts'
 import { checkTotp, newTotpSecret, otpauthUrl, stepOf } from '../auth/totp.ts'
 import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
-import { AppError, invalid, notFound, unauthorized } from '../core/errors.ts'
+import { AppError, conflict, invalid, notFound, unauthorized } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
+import { send } from '../mail/mail.ts'
 import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
-import { administrationOnly, inWeb } from './guards.ts'
+import { administrationOnly, emailOf, inWeb } from './guards.ts'
 import { type ConnFacts, installation, requireSecure } from './installation.ts'
+import { INVITATION_LOCK } from './invitations.ts'
 import { mintWebSession } from './keys.ts'
 import { webOnly } from './wiki/review.ts'
 
@@ -183,7 +185,9 @@ export async function signIn(
 // and is no failure of theirs. A code somebody used meanwhile was not right, and counts again. Nor was the password
 // (`verified`: the one kept when it was checked) if there is another by now, or the person is out: a reset saved meanwhile
 // ended every session, and nothing else is done on the word of the old one. The account is held until `work` is saved; the
-// turn of its links goes before, as whoever makes one takes them.
+// turn of its links goes before, as whoever makes one takes them. `o.before`: what `work` has to hold before that, in the
+// order everyone takes it. `o.email`: the one they signed in with, when that is what they did: one they left meanwhile
+// opens nothing.
 async function usingCode<T>(
   db: Db,
   accountId: string,
@@ -191,15 +195,18 @@ async function usingCode<T>(
   step: number | null,
   brake: { key: string; turn: Turn; now: Date },
   work: (tx: Db, account: Row) => Promise<T>,
+  o: { before?: (tx: Db) => Promise<unknown>; email?: string } = {},
 ): Promise<{ done: T } | { wrong: 'password' | 'code' }> {
   await giveBack(db, brake.key, brake.turn)
   const out = await db.tx(async (tx) => {
+    await o.before?.(tx)
     await lockResets(tx, accountId)
     const now = await tx.one<Row>(
-      "SELECT password_hash, name, is_admin FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
+      "SELECT password_hash, name, email, is_admin FROM accounts WHERE id = $1 AND status = 'active' FOR NO KEY UPDATE",
       [accountId],
     )
-    if (!now || now.password_hash !== verified) return { wrong: 'password' as const }
+    if (!now || now.password_hash !== verified || (o.email !== undefined && now.email !== o.email))
+      return { wrong: 'password' as const }
     if (
       step !== null &&
       !(await tx.one(
@@ -284,9 +291,15 @@ export async function withCredentials<T>(
     )
     if (step === null) throw await badCode()
   }
-  const r = await usingCode(db, id, a.password_hash, step, { key: email, turn, now }, (tx, now) =>
+  const r = await usingCode(
+    db,
+    id,
+    a.password_hash,
+    step,
+    { key: email, turn, now },
     // As it is while it is held, not as it was before the password was checked.
-    work(tx, { id, name: String(now.name), email, isAdmin: Boolean(now.is_admin) }),
+    (tx, now) => work(tx, { id, name: String(now.name), email, isAdmin: Boolean(now.is_admin) }),
+    { email },
   )
   if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
   return r.done
@@ -399,6 +412,8 @@ export async function requestReset(
     // Requests for one account take turns, so requests sent at once cannot pass the cap together.
     const token = await db.tx(async (tx) => {
       await lockResets(tx, id)
+      // They changed it meanwhile: a link sent there would open an account that is no longer of that email.
+      if (!(await tx.one('SELECT 1 FROM accounts WHERE id = $1 AND email = $2', [id, e]))) return null
       const recent = await tx.one<{ n: number }>(
         "SELECT count(*)::int AS n FROM password_resets WHERE account_id = $1 AND created_by IS NULL AND created_at > $2::timestamptz - interval '1 hour'",
         [id, now],
@@ -644,22 +659,23 @@ export async function afterCode<T>(withCode: boolean, said: string, fn: () => Pr
   }
 }
 
-// A new password from the profile (spec B6 «Profile», plan G6): only in the web, with the current
-// password. A wrong one takes its turn at the brake of signing in (same email, same count), so a stolen
-// session cannot guess the password without end. The change ends every pending reset link and every other
-// web session of the person; this one stays, and tokens and connected apps are not sessions.
-export async function changePassword(
+const noCurrent = () =>
+  invalid('Send your current password in "current".', 'Type the password you sign in with now.')
+
+// What a person changes about how they sign in, from their profile, asks for the password they have now, and the code too
+// with a second factor on: a stolen session, or a known password, is not enough. A wrong one, or a code that is missing,
+// takes its turn at the brake of signing in (same email, same count), so a stolen session cannot guess without end. The
+// answer does the change, as `usingCode` says.
+async function confirmed(
   ctx: Ctx,
   conn: ConnFacts,
   secret: string | undefined,
-  input: { current: unknown; next: unknown; code?: unknown },
-): Promise<void> {
-  inWeb(ctx, 'Changing a password')
+  input: { current: unknown; code?: unknown },
+): Promise<
+  <T>(work: (tx: Db, account: Row) => Promise<T>, before?: (tx: Db) => Promise<unknown>) => Promise<T>
+> {
   const current = typeof input.current === 'string' ? input.current : ''
-  if (!current || current.length > PASSWORD.max) {
-    throw invalid('Send your current password in "current".', 'Type the password you sign in with now.')
-  }
-  const next = checkPassword(input.next)
+  if (!current || current.length > PASSWORD.max) throw noCurrent()
   const key = ctx.who.email ?? `account:${ctx.who.accountId}`
   const now = ctx.clock()
   const turn = await attempt(ctx.db, key, now)
@@ -685,8 +701,6 @@ export async function changePassword(
   }
   if (!a?.password_hash || !(await verifyPassword(current, String(a.password_hash))))
     throw await badPassword()
-  // With a second factor on, a stolen session and a known password are not enough: the code too, as
-  // to replace the factor. A missing or wrong code took its turn at the brake already.
   const code = typeof input.code === 'string' ? input.code.trim() : ''
   const badCode = async () => {
     await failedAudit(ctx.db, ctx.who.accountId, now, code ? 'wrong code' : 'no code', conn)
@@ -705,32 +719,152 @@ export async function changePassword(
   }
   const step = stepFor(secret, a, code, now)
   if (a.totp_secret != null && step === null) throw await badCode()
+  return async (work, before) => {
+    const r = await usingCode(
+      ctx.db,
+      ctx.who.accountId,
+      a.password_hash,
+      step,
+      { key, turn, now },
+      work,
+      before ? { before } : {},
+    )
+    if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
+    return r.done
+  }
+}
+
+// Every other web session of the person ends; this one stays, and tokens and connected apps are not sessions. In words,
+// for the audit.
+async function endOtherSessions(ctx: Ctx, tx: Db, now: Date): Promise<string> {
+  const ended = await tx.query(
+    `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
+      AND revoked_at IS NULL RETURNING id`,
+    [ctx.who.accountId, ctx.who.credential.id, now],
+  )
+  return `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`
+}
+
+// A new password from the profile (spec B6 «Profile», plan G6): only in the web, confirmed as above. It ends every
+// pending reset link and every other web session of the person.
+export async function changePassword(
+  ctx: Ctx,
+  conn: ConnFacts,
+  secret: string | undefined,
+  input: { current: unknown; next: unknown; code?: unknown },
+): Promise<void> {
+  inWeb(ctx, 'Changing a password')
+  if (typeof input.current !== 'string' || !input.current) throw noCurrent()
+  const next = checkPassword(input.next)
+  const change = await confirmed(ctx, conn, secret, input)
   const hash = await hashPassword(next)
-  const r = await usingCode(
-    ctx.db,
-    ctx.who.accountId,
-    a.password_hash,
-    step,
-    { key, turn, now },
-    async (tx) => {
-      await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
-      await endResets(tx, ctx.who.accountId, now)
-      const ended = await tx.query(
-        `UPDATE credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'web' AND id <> $2
-          AND revoked_at IS NULL RETURNING id`,
-        [ctx.who.accountId, ctx.who.credential.id, now],
+  const now = ctx.clock()
+  await change(async (tx) => {
+    await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [ctx.who.accountId, hash])
+    await endResets(tx, ctx.who.accountId, now)
+    await audit(tx, {
+      at: now,
+      actorId: ctx.who.accountId,
+      credentialId: ctx.who.credential.id,
+      action: 'auth.password_change',
+      outcome: 'ok',
+      detail: await endOtherSessions(ctx, tx, now),
+    })
+  })
+}
+
+// How many times a day a person may change their email, or ask for one that is taken: whoever has an account could
+// otherwise ask, one by one, which emails have another.
+export const EMAIL_CHANGES_PER_DAY = 5
+const EMAIL_CHANGE = 'auth.email_change'
+
+// Enough for its owner to know which it is, and little for whoever reads the old mailbox now.
+const masked = (email: string) => `${[...email][0]}…${email.slice(email.lastIndexOf('@'))}`
+
+// Another email to sign in with, from the profile (spec own-email-and-address): only in the web, confirmed as above, with
+// the same password after. It ends what a new password ends: the links for a new one went to the old email. Nothing goes to
+// the new one to confirm it (many installations send no mail), so having an email here proves nothing about who reads it:
+// what waits for that email (an invitation, a brain without a curator) goes on waiting, and only its own link gives it.
+export async function changeEmail(
+  ctx: Ctx,
+  conn: ConnFacts,
+  secret: string | undefined,
+  input: { current: unknown; email: unknown; code?: unknown },
+): Promise<{ email: string; told: boolean }> {
+  inWeb(ctx, 'Changing an email')
+  const email = emailOf(input.email)
+  // Nor one with characters nobody sees: it would read as somebody else's.
+  if (!email || /[\p{C}\p{Z}]/u.test(email))
+    throw invalid('The new email is not an email.', 'Type it like ana@example.com.')
+  const same = () => invalid('That is already the email you sign in with.', 'Type another one.')
+  if (email === ctx.who.email) throw same()
+  const change = await confirmed(ctx, conn, secret, input)
+  const now = ctx.clock()
+  const me = ctx.who.accountId
+  const out = await change(
+    async (tx, account): Promise<{ before: string } | { refused: AppError }> => {
+      const line = (outcome: 'ok' | 'denied', detail: string) =>
+        audit(tx, {
+          at: now,
+          actorId: me,
+          credentialId: ctx.who.credential.id,
+          action: EMAIL_CHANGE,
+          outcome,
+          detail,
+        })
+      const before = String(account.email)
+      if (before === email) return { refused: same() }
+      const lately = await tx.one<{ n: number }>(
+        'SELECT count(*)::int AS n FROM audit WHERE actor_id = $1 AND action = $2 AND at > $3',
+        [me, EMAIL_CHANGE, new Date(now.getTime() - 24 * 3_600_000)],
       )
-      await audit(tx, {
-        at: now,
-        actorId: ctx.who.accountId,
-        credentialId: ctx.who.credential.id,
-        action: 'auth.password_change',
-        outcome: 'ok',
-        detail: `${ended.length} other ${ended.length === 1 ? 'session' : 'sessions'} ended`,
-      })
+      if ((lately?.n ?? 0) >= EMAIL_CHANGES_PER_DAY)
+        return {
+          refused: new AppError(
+            429,
+            'too_many_changes',
+            `You can change your email, or try to, ${EMAIL_CHANGES_PER_DAY} times a day.`,
+            'Try again tomorrow. Your email stays as it is.',
+          ),
+        }
+      if (await tx.one('SELECT 1 FROM accounts WHERE email = $1', [email])) {
+        await line('denied', 'an email another account has')
+        return {
+          refused: conflict(
+            'email_taken',
+            'Another account here already uses that email.',
+            'Type another email. If that account is yours too, sign in with it, or ask an administrator.',
+          ),
+        }
+      }
+      await tx.query('UPDATE accounts SET email = $2 WHERE id = $1', [me, email])
+      await endResets(tx, me, now)
+      // Nobody had it, so what failed with it before was nobody's.
+      await clearBrake(tx, email)
+      await line('ok', `${before} -> ${email}, ${await endOtherSessions(ctx, tx, now)}`)
+      return { before }
+    },
+    // The turn of the new email, as whoever invites it or accepts its invitation takes it, before the account. The account
+    // whole from the start: its email is a key of it, and taken later, whoever refers to it meanwhile would be waited for.
+    async (tx) => {
+      await tx.query(INVITATION_LOCK, [email])
+      await lockResets(tx, me)
+      await tx.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [me])
     },
   )
-  if ('wrong' in r) throw await (r.wrong === 'password' ? badPassword() : badCode())
+  if ('refused' in out) throw out.refused
+  const { name, publicUrl } = await installation(ctx.db)
+  const { sent } = await send(ctx.db, ctx.clock, ctx.mail, 'notice', {
+    to: out.before,
+    subject: `You sign in to ${name || 'rsc-brain'} with another email now`,
+    text: [
+      `The email of your account in ${name || 'rsc-brain'} (${publicUrl ?? ''}) was changed to ${masked(email)}.`,
+      'This one no longer opens it. The password is the same.',
+      '',
+      'If it was not you, tell an administrator at once: they can make you a link for a new password, which signs out whoever is in.',
+    ].join('\n'),
+  })
+  return { email, told: sent }
 }
 
 const codeUsed = () => invalid('The code was already used.', 'Type the next 6 digits your current app shows.')

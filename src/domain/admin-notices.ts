@@ -64,6 +64,33 @@ export async function tellOfMail(
   return notify(db, clock, of(true), n)
 }
 
+// Every link rsc-brain makes, those for a new password too, leads to its address: whoever changes it is told of to the other
+// administrators, as whoever changes the mail. They also have to know where to sign in from now on.
+export async function tellOfAddress(
+  db: Db,
+  clock: Clock,
+  by: { accountId: string; name: string },
+  from: string | null,
+  to: string,
+): Promise<Letter[]> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT id FROM accounts WHERE is_admin AND kind = 'person' AND status = 'active' AND id <> $1 ORDER BY id`,
+    [by.accountId],
+  )
+  return notify(
+    db,
+    clock,
+    rows.map((r) => r.id),
+    {
+      kind: 'address.changed',
+      brainId: null,
+      subject: 'The address of rsc-brain changed',
+      // Two addresses of 300 characters do not fit in a notice: the new one is what they need whole.
+      text: `${by.name} changed the address of rsc-brain to ${to.slice(0, 200)} (it was ${from?.slice(0, 100) ?? 'none'}). Links and invitations use it from now on. If you did not expect it, look at Branding in the administration.`,
+    },
+  )
+}
+
 // To someone who is an administrator from now on: the last change of the server, if it is in use, was not theirs and they
 // have not read of it. One that waited for them unread comes to today, so its days begin now.
 export async function tellLateOfMail(db: Db, clock: Clock, id: string): Promise<void> {

@@ -148,6 +148,7 @@ export const V1 = [
   'POST /v1/invitations/{id}/resend',
   'POST /v1/keys/short',
   'POST /v1/me/notices/read',
+  'POST /v1/me/email',
   'POST /v1/me/password',
   'POST /v1/me/revoke-all',
   'POST /v1/me/tokens',

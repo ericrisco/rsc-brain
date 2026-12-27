@@ -914,6 +914,13 @@ export async function acceptInvitation(
     const lost = await inWords(tx, stands.leftOut)
     const isAdmin = stands.adminBy.length > 0
     const email = String(r.email)
+    // Somebody here took it since (login.ts, changeEmail). What the invitation gives is not theirs by that.
+    if (await tx.one('SELECT 1 FROM accounts WHERE email = $1', [email]))
+      throw conflict(
+        'email_taken',
+        'This email already has an account here, so this invitation cannot make another.',
+        'If the account is yours, sign in and ask whoever invited you to add it to the brains. If not, tell them.',
+      )
     const id = await createAccount(tx, clock, {
       kind: 'person',
       name,

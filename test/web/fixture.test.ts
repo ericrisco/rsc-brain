@@ -1103,6 +1103,14 @@ describe('the fixture API', () => {
       ).status,
       204,
     )
+    const email = (current: string, to: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current, email: to } })
+    assert.equal((await email('nope nope nope', 'eric.new@example.test')).status, 400)
+    assert.equal((await email('a newer passphrase', 'Ana@example.test')).status, 409)
+    assert.deepEqual((await email('a newer passphrase', 'eric.new@example.test')).body, {
+      email: 'eric.new@example.test',
+      told: true,
+    })
     assert.equal((await call('POST', '/v1/me/totp/confirm', { ...o, body: { code: fx.code } })).status, 400)
     const started = (await call('POST', '/v1/me/totp', { ...o, body: {} })).body as { secret: string }
     assert.ok(started.secret)

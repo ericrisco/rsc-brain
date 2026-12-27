@@ -19,7 +19,7 @@ import { searchFeatures } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
 import { accountByEmail, createAccount } from '../domain/accounts.ts'
 import { tellLateOfMail } from '../domain/admin-notices.ts'
-import { companionSetup, setupDone } from '../domain/installation.ts'
+import { companionSetup, moveAddress, setupDone } from '../domain/installation.ts'
 import { mintMainKey, mintPersonToken } from '../domain/keys.ts'
 import { newReset, resetLink } from '../domain/login.ts'
 import { type MaintenanceReason, maintenance, whenOpen } from '../domain/maintenance.ts'
@@ -63,6 +63,10 @@ Usage:
                                                       RSC_BRAIN_SERVICE_NAME]; prints Factory's service key once
   rsc-brain admin bootstrap --email E --name N        create the first administrator and print a key
   rsc-brain admin reset-link --email E                print a single-use link to set a password
+  rsc-brain address --from OLD --to NEW               change the address people open (links and invitations use
+                                                      it), only while it is OLD: what the launcher runs when
+                                                      install changes the domain. Any other time, change it in
+                                                      the web: Administration > Branding
   rsc-brain service create --name N [--can-create-brains] [--can-invite]
                                                       create a service account and print its main key
   rsc-brain bridge --url U [--token-file F]           MCP over stdio for local agents, carried to the
@@ -167,6 +171,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'import') return importCommand([sub, ...rest].filter((x) => x !== undefined))
   if (cmd === 'bridge') return bridgeCommand([sub, ...rest].filter((x) => x !== undefined))
   if (cmd === 'hook') return hookCommand(sub, rest)
+  if (cmd === 'address') return addressCommand([sub, ...rest].filter((x) => x !== undefined))
   if (cmd === 'migrate') {
     return withDb(async (db) => {
       const applied = await migrate(db)
@@ -1027,6 +1032,28 @@ async function bridgeCommand(args: string[]): Promise<number> {
     }
     throw err
   }
+}
+
+async function addressCommand(args: string[]): Promise<number> {
+  const { values } = parseArgs({ args, options: { from: { type: 'string' }, to: { type: 'string' } } })
+  const { from, to } = values
+  if (!from || !to) {
+    process.stderr.write(
+      'Pass --from and --to, for example: rsc-brain address --from https://old.example.com --to https://brain.example.com\n',
+    )
+    return 2
+  }
+  return withDb(async (db) => {
+    const { moved, address } = await moveAddress(db, systemClock, from, to)
+    out(
+      moved
+        ? `The address people open is ${address} now: links and invitations use it.\n`
+        : address
+          ? `The address people open stays ${address}. To change it, open the web: Administration > Branding.\n`
+          : 'There is no address to change yet: the first-time setup asks for it.\n',
+    )
+    return 0
+  })
 }
 
 // The hooks never hold up the agent: any failure exits 0 with nothing on stdout (a note on stderr).

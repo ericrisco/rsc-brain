@@ -1,6 +1,6 @@
 // Profile (spec B6 «Profile», B4 «Tokens personales», plan T042). Who: anyone signed in. Jobs: make a
 // token for an agent or a script and copy it once; see and revoke tokens and connected apps; choose email
-// notices by brain; change the password; turn the second factor on or off; sign out everywhere. Done
+// notices by brain; change the email they sign in with and the password; turn the second factor on or off; sign out everywhere. Done
 // when: each says it is done, in words. Risks: a token or a second-factor key that leaks — each lives
 // only in this screen's memory, is shown once, and is gone when the person says it is copied (CA13).
 import type { ComponentChildren } from 'preact'
@@ -15,6 +15,7 @@ import { ago } from '../lib/brains.ts'
 import {
   brainsLabel,
   effectivePerm,
+  emailProblem,
   groupKey,
   lastUseLabel,
   notifyRows,
@@ -868,6 +869,175 @@ function Password({ who }: { who: Me }) {
   )
 }
 
+// Which field a refusal of the email is about.
+function emailFieldOf(e: ApiError): 'new' | 'current' | 'code' | null {
+  if (e.code === 'wrong_password') return 'current'
+  if (/code/i.test(e.rawMessage)) return 'code'
+  if (e.code === 'email_taken' || /email/i.test(e.rawMessage)) return e.status === 429 ? null : 'new'
+  return null
+}
+
+// The email the person signs in with: what there is, and a form to change it that first says what that brings.
+function Email({ who }: { who: Me }) {
+  const now = who.account.email ?? ''
+  const totp = who.account.totp === true
+  const [open, setOpen] = useState(false)
+  const [email, setEmail] = useState('')
+  const [current, setCurrent] = useState('')
+  const [code, setCode] = useState('')
+  const [problems, setProblems] = useState<Partial<Record<'new' | 'current' | 'code', string>>>({})
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  // Where the keyboard goes next: a field, what was done, or the button that opened the form.
+  const [land, setLand] = useState<string | null>(null)
+  useEffect(() => {
+    if (!land) return
+    document.getElementById(`email-${land}`)?.focus()
+    setLand(null)
+  }, [land])
+  const bad = error ? emailFieldOf(error) : null
+  const problem = (f: 'new' | 'current' | 'code') => problems[f] ?? (bad === f ? error?.message : null)
+  const close = (to: string) => {
+    setOpen(false)
+    setEmail('')
+    setCurrent('')
+    setCode('')
+    setProblems({})
+    setError(null)
+    setLand(to)
+  }
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    if (pending || !online.value) return
+    const wrongEmail = emailProblem(email, now)
+    const found = {
+      ...(wrongEmail ? { new: wrongEmail } : {}),
+      ...(current ? {} : { current: P.passwordNeed }),
+      ...(totp && !/^\d{6}$/.test(code.trim()) ? { code: P.codeNeeded } : {}),
+    }
+    setProblems(found)
+    setError(null)
+    const first = Object.keys(found)[0]
+    if (first) return setLand(first)
+    setPending(true)
+    try {
+      const r = await api.call<{ email: string; told: boolean }>('changeEmail', {
+        body: { email, current, ...(totp ? { code: code.trim() } : {}) },
+      })
+      setSaid(r.told ? P.emailChangedTold(r.email, now) : P.emailChanged(r.email))
+      close('said')
+      void me().reload()
+    } catch (err) {
+      // A code works once, and a refusal may have used it.
+      setCode('')
+      setError(err as ApiError)
+      setLand(emailFieldOf(err as ApiError))
+    } finally {
+      setPending(false)
+    }
+  }
+  const type = (f: 'new' | 'current' | 'code', set: (v: string) => void) => (v: string) => {
+    set(v)
+    if (problems[f]) setProblems({ ...problems, [f]: undefined })
+  }
+  return (
+    <section class="profile-sub" aria-labelledby="email-title">
+      <h3 id="email-title" class="part-title">
+        {P.email}
+      </h3>
+      <p class="breaks">
+        {P.emailNow} <strong>{now}</strong>
+      </p>
+      <p role="status" class="said breaks" id="email-said" tabIndex={-1}>
+        {said}
+      </p>
+      {open ? (
+        <form class="form" aria-label={P.emailForm} onSubmit={submit} noValidate>
+          <div class="what-happens">
+            <p>{P.emailWhat}</p>
+            <ul class="plain-list">
+              <li>{P.emailSignIn}</li>
+              <li>{P.emailSessions}</li>
+              <li>{P.emailAgents}</li>
+              {branding().data.value?.canSendMail ? <li>{P.emailTells(now)}</li> : null}
+              {totp ? <li>{P.emailApp}</li> : null}
+              {who.installation.factoryUrl ? <li>{P.emailFactory}</li> : null}
+            </ul>
+          </div>
+          <FormAlert error={error} focus={!bad} />
+          <Field
+            id="email-new"
+            label={P.emailNew}
+            hint={P.emailNewHint}
+            type="email"
+            name="new-email"
+            autocomplete="email"
+            autocapitalize="none"
+            spellcheck={false}
+            maxLength={320}
+            value={email}
+            onValue={type('new', setEmail)}
+            problem={problem('new')}
+          />
+          <PasswordField
+            id="email-current"
+            label={P.current}
+            name="current-password"
+            autocomplete="current-password"
+            maxLength={200}
+            value={current}
+            onValue={type('current', setCurrent)}
+            problem={problem('current')}
+          />
+          {totp ? (
+            <Field
+              id="email-code"
+              label={P.codeField}
+              hint={P.codeHint}
+              name="one-time-code"
+              autocomplete="one-time-code"
+              inputMode="numeric"
+              maxLength={6}
+              value={code}
+              onValue={type('code', setCode)}
+              problem={problem('code')}
+            />
+          ) : null}
+          <div class="actions">
+            <Button
+              type="submit"
+              kind="primary"
+              pending={pending}
+              pendingLabel={P.changing}
+              blocked={blocked()}
+            >
+              {P.emailChange}
+            </Button>
+            <Button kind="quiet" onClick={() => close('open')}>
+              {P.cancel}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div class="actions">
+          <Button
+            id="email-open"
+            blocked={blocked()}
+            onClick={() => {
+              setSaid(null)
+              setOpen(true)
+              setLand('new')
+            }}
+          >
+            {P.emailChange}
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function RevokeAll() {
   const [asking, setAsking] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1235,6 +1405,7 @@ export function Profile() {
             <h2 id="security-title" class="section-title flush">
               {P.security}
             </h2>
+            <Email who={who} />
             <Password who={who} />
             <RevokeAll />
             <SecondFactor who={who} forget={forget} />

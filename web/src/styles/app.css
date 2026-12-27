@@ -4746,6 +4746,27 @@ dialog.search-dialog {
   list-style: disc;
 }
 
+/* What a change brings, read before it is made. */
+.what-happens {
+  display: grid;
+  gap: 8px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* An email or an address in a sentence: long ones break, nothing is cut on a phone. */
+.breaks {
+  overflow-wrap: anywhere;
+}
+
+.breaks.said {
+  font-size: var(--fs-body);
+}
+
+.breaks.alert .actions {
+  margin-top: 8px;
+}
+
 .theirs-values {
   display: grid;
   gap: 2px;

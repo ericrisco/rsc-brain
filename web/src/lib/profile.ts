@@ -110,6 +110,14 @@ export function notifyRows(brains: readonly BrainNotice[]) {
   return brains.map((b) => ({ slug: b.slug, name: b.name, on: b.notifyProposals, can: b.role === 'curator' }))
 }
 
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+// Another email to sign in with, before it is sent; whether somebody has it already, only the server knows.
+export function emailProblem(text: string, now: string | null): string | null {
+  const e = text.trim().toLowerCase()
+  if (!EMAIL.test(e)) return T.profile.emailNeed
+  return e === now ? T.profile.emailSame : null
+}
+
 export function groupKey(secret: string): string {
   return (secret.match(/.{1,4}/g) ?? []).join(' ')
 }

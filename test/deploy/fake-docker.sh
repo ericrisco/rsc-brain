@@ -133,6 +133,12 @@ case "$args" in
   echo 'Resealed 3 values.'
   exit 0
   ;;
+*" rsc-brain address "*)
+  [ "${FAKE_ADDRESS_EXIT:-0}" = 0 ] || { echo 'Unknown command "address".' >&2 && exit "$FAKE_ADDRESS_EXIT"; }
+  for last; do :; done
+  echo "The address people open is $last now: links and invitations use it."
+  exit 0
+  ;;
 *" rsc-brain version "*)
   if [ "$1" = run ]; then
     # docker run --rm IMAGE rsc-brain version

@@ -17,6 +17,7 @@ export type Answer = {
 type Who = { id: string; name: string; email: string; isAdmin: boolean } | null
 export type AdminScen = {
   name: string
+  publicUrl: string
   factoryUrl: string | null
   mail: boolean
   accounts: Array<{ id: string; name: string; email: string; password?: string; totp?: boolean }>
@@ -473,7 +474,7 @@ const settingsView = (s: AdminScen) => {
   const f = fxOf(s)
   return {
     name: s.name,
-    publicUrl: 'http://127.0.0.1',
+    publicUrl: s.publicUrl,
     curatorsInvite: false,
     rateLimit: f.rateLimit,
     rateLimitDefault: 600,
@@ -684,7 +685,7 @@ export const ADMIN_OPS: Record<string, Op> = {
       (c) => {
         const { s, body: b } = c
         const f = fxOf(s)
-        const fields = ['name', 'curatorsInvite', 'rateLimit', 'factoryUrl']
+        const fields = ['name', 'publicUrl', 'curatorsInvite', 'rateLimit', 'factoryUrl']
         if (baseProblem(b.base, fields))
           return invalid(
             `"base" holds what each field was when you read it: ${fields.join(', ')}.`,
@@ -711,6 +712,16 @@ export const ADMIN_OPS: Record<string, Op> = {
           if (got !== null && typeof got === 'object') return got
           factory = got
         }
+        let address: string | undefined
+        if (b.publicUrl !== undefined) {
+          const got = String(b.publicUrl).replace(/\/+$/, '')
+          if (!SAFE_URL.test(got))
+            return invalid(
+              '"publicUrl" is not an address.',
+              'Give an address such as https://brain.example.com.',
+            )
+          address = got
+        }
         const now = settingsView(s) as Record<string, unknown>
         const base = (b.base ?? null) as Record<string, unknown> | null
         if (base) {
@@ -719,11 +730,13 @@ export const ADMIN_OPS: Record<string, Op> = {
         }
         const next: Record<string, unknown> = {}
         if (name !== undefined && name !== s.name) next.name = name
+        if (address !== undefined && address !== s.publicUrl) next.publicUrl = address
         if (lim !== undefined && lim !== f.rateLimit) next.rateLimit = lim
         if (factory !== undefined && factory !== s.factoryUrl) next.factoryUrl = factory
         if (!Object.keys(next).length)
           return { status: 200, body: { ...now, ...(base ? { unchanged: true } : {}) } }
         if (next.name !== undefined) s.name = next.name as string
+        if (next.publicUrl !== undefined) s.publicUrl = next.publicUrl as string
         if (next.rateLimit !== undefined) f.rateLimit = next.rateLimit as number
         if (next.factoryUrl !== undefined) s.factoryUrl = next.factoryUrl as string | null
         audited(c, 'settings.update', JSON.stringify(next))

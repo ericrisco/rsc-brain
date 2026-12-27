@@ -1311,6 +1311,12 @@ describe('the v1 contract', { skip: skipPg }, () => {
       next: 'a newer passphrase',
     })
     assert.deepEqual([changed.status, changed.text], [204, ''])
+    out['POST /v1/me/email'] = (
+      await w.callWeb(web, 'POST', '/v1/me/email', {
+        current: 'a newer passphrase',
+        email: 'contract.new@example.com',
+      })
+    ).body
     out['POST /v1/me/revoke-all'] = (await w.callWeb(web, 'POST', '/v1/me/revoke-all', {})).body
     out['POST /v1/auth/logout-everywhere'] = (
       await w.callWeb(web, 'POST', '/v1/auth/logout-everywhere', {})

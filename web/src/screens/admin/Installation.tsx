@@ -1,7 +1,7 @@
 // The installation as a whole (spec B6 «Admin»: Limits, Backups & system, Branding; plan G3, G4, G14; PR25b).
 // Who: the administration. Jobs: set how many requests each key may make; see that the service is healthy
 // and which version runs; say where RSC Factory is, so a run's sessions link to it (CA9); name the
-// installation and give it a logo (CA18). Done when: each save says so in words, and the header shows the
+// installation, say which address people open, and give it a logo (CA18). Done when: each save says so in words, and the header shows the
 // new name and logo at once. Risks: a limit so low the web itself stops (bounded, said beside the field);
 // a logo that is a script in disguise (SVG refused here and on the server; the server serves it inert);
 // B7 promised as if it were here (said plainly, without buttons that do nothing).
@@ -10,7 +10,17 @@ import type { ApiError } from '../../api/client.ts'
 import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { resource } from '../../api/resource.ts'
-import { factoryProblem, localWhen, logoProblem, progressLabel, rateProblem } from '../../lib/admin.ts'
+import {
+  addressElsewhere,
+  addressKept,
+  addressProblem,
+  addressWarning,
+  factoryProblem,
+  localWhen,
+  logoProblem,
+  progressLabel,
+  rateProblem,
+} from '../../lib/admin.ts'
 import { lastUpdateText, sizeLabel } from '../../lib/backups.ts'
 import { ago } from '../../lib/brains.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
@@ -517,6 +527,161 @@ function Name({ account }: { account: string }) {
   )
 }
 
+// The address people open. Every link is made with it, so what a change brings is read before it is saved; and whoever
+// opened the page at another one is told, with a button to use that one. Nothing here calls the new address.
+function Address({ account }: { account: string }) {
+  const { r, base, pending, error, said, theirs, save, follow } = useInstallPart()
+  const [v, setV] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  // The address asked about, as it would be kept.
+  const [asking, setAsking] = useState<string | null>(null)
+  const here = location.origin
+  useEffect(() => {
+    if (base && v === null) setV(adminDrafts.get(account, 'publicUrl') ?? base.publicUrl ?? '')
+    else
+      follow(
+        (x) => x.publicUrl ?? '',
+        (f) => setV((prev) => (prev === null ? prev : f(prev))),
+      )
+  }, [base])
+  const type = (x: string) => {
+    setV(x)
+    keepDraft(account, 'publicUrl', x, base?.publicUrl ?? '')
+    said.say(null)
+    setProblem(null)
+  }
+  const commit = (address: string) =>
+    void save({ publicUrl: address }).then((done) => {
+      if (!done) return
+      setV(done.publicUrl ?? '')
+      adminDrafts.clear(account, 'publicUrl')
+      // Whether invitation links open for others is said on other screens.
+      void branding().reload()
+    })
+  const warning = asking ? addressWarning(asking) : null
+  return (
+    <Part id="address" title={A.siteTitle} lead={A.siteLead}>
+      <PartBody r={r} rows={2} ready={base !== null && v !== null}>
+        {base && v !== null ? (
+          <form
+            class="settings-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              const p = addressProblem(v)
+              setProblem(p)
+              if (p) {
+                document.getElementById('public-address')?.focus()
+                return
+              }
+              const next = addressKept(v)
+              if (next === base.publicUrl) commit(next)
+              else setAsking(next)
+            }}
+          >
+            {addressElsewhere(base.publicUrl, here) ? (
+              <div class="alert warn breaks" role="note">
+                <p>{base.publicUrl ? A.siteOther(here, base.publicUrl) : A.siteNone(here)}</p>
+                <div class="actions">
+                  <Button
+                    blocked={blocked()}
+                    onClick={() => {
+                      type(here)
+                      setAsking(here)
+                    }}
+                  >
+                    {A.siteUse(here)}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <FormAlert error={error} />
+            {theirs ? (
+              <Conflict>
+                <p class="breaks">
+                  {A.siteLabel}: <strong>{theirs.publicUrl ?? <Dash />}</strong>
+                </p>
+              </Conflict>
+            ) : null}
+            <Field
+              id="public-address"
+              label={A.siteLabel}
+              hint={A.siteHint}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              value={v}
+              problem={problem}
+              onValue={type}
+            />
+            <Said text={said.said} id="address-said" focus={said.focus} />
+            <div class="actions">
+              <Button
+                type="submit"
+                kind="primary"
+                pending={pending}
+                pendingLabel={A.saving}
+                blocked={blocked()}
+              >
+                {A.saveSite}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </PartBody>
+      <Dialog open={asking !== null} title={A.siteAsk} onClose={() => setAsking(null)}>
+        {asking ? (
+          <>
+            <p class="breaks">
+              {A.siteTo} <strong>{asking}</strong>
+            </p>
+            {warning ? (
+              <p class="alert warn" role="note">
+                {warning}
+              </p>
+            ) : null}
+            <div class="what-happens">
+              <p>{A.siteWhat}</p>
+              <ul class="plain-list">
+                <li>{A.siteLinks}</li>
+                <li>{A.siteSent}</li>
+                <li>{A.siteAgents}</li>
+                <li>{A.siteSessions}</li>
+              </ul>
+            </div>
+            {asking === here ? null : (
+              <p class="breaks">
+                {A.siteTry}{' '}
+                <a href={asking} target="_blank" rel="noopener noreferrer">
+                  {A.siteOpen(asking)}
+                </a>
+              </p>
+            )}
+          </>
+        ) : null}
+        <div class="actions">
+          <Button
+            kind="primary"
+            blocked={blocked()}
+            onClick={() => {
+              const next = asking
+              setAsking(null)
+              if (next) commit(next)
+            }}
+          >
+            {A.saveSite}
+          </Button>
+          <Button kind="quiet" onClick={() => setAsking(null)}>
+            {A.siteKeep}
+          </Button>
+        </div>
+      </Dialog>
+    </Part>
+  )
+}
+
 const readAsBase64 = (f: File) =>
   new Promise<string>((resolve, reject) => {
     const fr = new FileReader()
@@ -685,6 +850,7 @@ export function AdminBranding() {
       {(who) => (
         <div class="settings-parts">
           <Name account={who.account.id} />
+          <Address account={who.account.id} />
           <Logo />
         </div>
       )}

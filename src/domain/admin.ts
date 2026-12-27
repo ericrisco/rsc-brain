@@ -15,13 +15,14 @@ import {
   storeMail,
 } from '../mail/mail.ts'
 import { createAccount } from './accounts.ts'
-import { tellAdmins, tellLateOfMail, tellOfMail } from './admin-notices.ts'
+import { tellAdmins, tellLateOfMail, tellOfAddress, tellOfMail } from './admin-notices.ts'
 import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { joinAsAdmin } from './curation.ts'
 import { adminOnly, EMAIL, emailOf } from './guards.ts'
 import {
+  addressOf,
   DEFAULT_RATE_LIMIT,
   factoryUrlOf,
   type Installation,
@@ -399,7 +400,7 @@ export async function joinBrain(ctx: Ctx, slug: string) {
 
 // The settings of the installation, as the administration reads and saves them: each field compared on
 // save with the value it was read at (per-field compare-and-set), like a brain's settings.
-const INSTALLATION_FIELDS = ['name', 'curatorsInvite', 'rateLimit', 'factoryUrl'] as const
+const INSTALLATION_FIELDS = ['name', 'publicUrl', 'curatorsInvite', 'rateLimit', 'factoryUrl'] as const
 type InstallationField = (typeof INSTALLATION_FIELDS)[number]
 
 function settingsView(i: Installation) {
@@ -451,13 +452,14 @@ const settingsChanged = (moved: string[], current: unknown) => {
 }
 
 // rateLimit: the requests per minute each key may make (spec B5). factoryUrl: where runs of RSC Factory
-// open (plan G4). `base`: what each field was when read; a field someone changed since refuses the whole
+// open (plan G4). publicUrl: the address people open, in every link; nothing calls it to see whether it answers. `base`: what each field was when read; a field someone changed since refuses the whole
 // save (409 with the values now); only a base, nothing to change, asks whether it is still so.
 export async function updateSettings(
   ctx: Ctx,
   input: {
     base?: unknown
     name?: unknown
+    publicUrl?: unknown
     curatorsInvite?: unknown
     rateLimit?: unknown
     factoryUrl?: unknown
@@ -488,7 +490,8 @@ export async function updateSettings(
       throw invalid('The installation name has 1 to 80 characters.', 'Shorten it.')
   }
   const factoryUrl = input.factoryUrl === undefined ? undefined : factoryUrlOf(input.factoryUrl)
-  return ctx.db.tx(async (db) => {
+  const publicUrl = input.publicUrl === undefined ? undefined : addressOf(input.publicUrl)
+  const { letters, ...out } = await ctx.db.tx(async (db) => {
     await asAdmin(db, ctx.who)
     // Saves of the installation's settings take turns, so two on the same value cannot both pass.
     await db.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
@@ -499,14 +502,17 @@ export async function updateSettings(
     }
     const next: Partial<Record<InstallationField, unknown>> = {}
     if (name !== undefined && name !== now.name) next.name = name
+    if (publicUrl !== undefined && publicUrl !== now.publicUrl) next.publicUrl = publicUrl
     if (input.curatorsInvite !== undefined && input.curatorsInvite !== now.curatorsInvite)
       next.curatorsInvite = input.curatorsInvite
     if (limit !== undefined && limit !== now.rateLimit) next.rateLimit = limit
     if (factoryUrl !== undefined && factoryUrl !== now.factoryUrl) next.factoryUrl = factoryUrl
     const changed = Object.keys(next) as InstallationField[]
-    if (changed.length === 0) return { ...settingsView(now), ...(base ? { unchanged: true as const } : {}) }
+    if (changed.length === 0)
+      return { ...settingsView(now), ...(base ? { unchanged: true as const } : {}), letters: [] as Letter[] }
     const column = {
       name: 'name',
+      publicUrl: 'public_url',
       curatorsInvite: 'curators_invite',
       rateLimit: 'rate_limit',
       factoryUrl: 'factory_url',
@@ -516,8 +522,14 @@ export async function updateSettings(
       changed.map((f) => next[f]),
     )
     await ok({ ...ctx, db }, 'settings.update', null, 'installation', JSON.stringify(next).slice(0, 300))
-    return settingsView(await installation(db))
+    const letters =
+      next.publicUrl === undefined
+        ? []
+        : await tellOfAddress(db, ctx.clock, ctx.who, now.publicUrl, String(next.publicUrl))
+    return { ...settingsView(await installation(db)), letters }
   })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, letters)
+  return out
 }
 
 // Service accounts: a name, brains with at most the contributor role, whether it may create brains and
