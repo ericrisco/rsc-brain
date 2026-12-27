@@ -16,6 +16,7 @@ import { emit } from './events.ts'
 import { newSession, ownSession, ownsSession, sleeperOf } from './sessions.ts'
 import { lookAt, seenOf, together } from './sleep-due.ts'
 import { leavePairs } from './suspects.ts'
+import { nameInMessage } from './wiki/labels.ts'
 import { settingsOf } from './wiki/pages.ts'
 import { inTurn } from './wiki/turn.ts'
 import { keyName } from './wiki/writers.ts'
@@ -287,7 +288,7 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
       if (there.key_id === keyId) return { sleep, resumed: true }
       const err = conflict(
         'sleep_taken',
-        `${sleep.by.name} (${sleep.key}) is doing Sleep in "${brain.slug}" since ${sleep.openedAt}.`,
+        `${nameInMessage(sleep.by.name)}, with the key ${nameInMessage(sleep.key)}, is doing Sleep in "${brain.slug}" since ${sleep.openedAt}.`,
         `Leave it to them. If they do not finish, you can start one from ${sleep.until}.`,
       )
       err.extra = { by: sleep.by, key: sleep.key, since: sleep.openedAt, until: sleep.until }
