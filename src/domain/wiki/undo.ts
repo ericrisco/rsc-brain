@@ -655,7 +655,6 @@ export async function undoParts(
         restoreIncoming: incoming.get(p.pageId) ?? false,
         changePages: [...partPages],
         ownersBefore,
-        gone: row.sleep_id != null && r.status_before === 'retired' && addressesBefore.length === 0,
         linksOutBefore: kept?.typed ?? null,
         mentionsBefore: kept?.mentions ?? null,
         note: `undo of change ${id}`,

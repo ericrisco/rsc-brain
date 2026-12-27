@@ -59,10 +59,8 @@ export type RestoreOp = {
   // names them by addresses that may be of others, or of nobody, since.
   linksOutBefore: { toPage: string; kind: LinkKind }[] | null
   // The addresses its text mentioned then, also only when they were kept. The text does not say it: the address a page had when
-  // it was written is no link of it, though it moved since.
+  // it was written is no link of it, though it moved since; and one that was taken away has none.
   mentionsBefore: string[] | null
-  // It goes back to being taken away, as the undo of what made it leaves it: with no address, and no link of its text.
-  gone: boolean
   note: string
 }
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
@@ -890,7 +888,7 @@ export async function applyOps(
           }
           await setMentions(
             { id, address: String(o.addressBefore ?? row.address) },
-            o.gone ? '' : String(was.body),
+            String(was.body),
             o.mentionsBefore,
           )
           await revise(it, id, o.note, Number(was.revision))
