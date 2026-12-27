@@ -56,7 +56,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   ),
   t(
     'sleep_state',
-    `brain_id since last_closed_at last_sleep_id seen due_since due_why checked_at keeper_account_id keeper_at`,
+    `brain_id since last_closed_at last_sleep_id seen due_since due_why checked_at health_new health_at
+     keeper_account_id keeper_at`,
     'brain_id',
   ),
   t(
@@ -131,7 +132,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_health_undone',
     'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at since',
   ),
-  t('wiki_health_shown', 'brain_id shown_at keys small', 'brain_id shown_at'),
+  t('wiki_health_shown', 'brain_id shown_at keys small sleep', 'brain_id shown_at'),
   t(
     'wiki_cleanup',
     'brain_id checked_at checked_plain_at looked_at looked_by key_name note left_keys',

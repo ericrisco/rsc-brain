@@ -270,6 +270,90 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     assert.deepEqual(await queued(c), [one], 'nothing changes in an archived one')
   })
 
+  it('a brain that cannot be compared does not stop the round of the others', async () => {
+    const those = [await brain(), await brain(), await brain()]
+    for (const b of those) await alike(b)
+    const bad = those[1] as B
+    await w.db.query(
+      `ALTER TABLE entry_bands ADD CONSTRAINT test_no CHECK (brain_id <> '${bad.id}') NOT VALID`,
+    )
+    const errs: unknown[] = []
+    try {
+      await compareRound(w.db, w.clock, 60_000, (e) => errs.push(e))
+    } finally {
+      await w.db.query('ALTER TABLE entry_bands DROP CONSTRAINT test_no')
+    }
+    assert.equal(errs.length, 1)
+    for (const b of those) assert.equal((await pairs(b)).length, b === bad ? 0 : 1, b.slug)
+    // It waits for the next round.
+    assert.equal((await queued(bad)).length, 2)
+    await compareRound(w.db, w.clock, 60_000)
+    assert.equal((await pairs(bad)).length, 1)
+  })
+
+  it('what is not in force takes no place in the bands: twenty that were forgotten or superseded hide nobody', async () => {
+    const b = await brain()
+    const same = async (i: number) => save(b, 'Harbour gates', `${HARBOUR} So said number ${i}.`)
+    const old: string[] = []
+    for (let i = 0; i < 24; i++) old.push(await same(i))
+    await compare(b)
+    const inBands = async () =>
+      (await w.db.query('SELECT DISTINCT entry_id AS id FROM entry_bands WHERE brain_id = $1', [b.id])).length
+    assert.equal(await inBands(), 24)
+    // They go before any other in the order of the bands.
+    const lamp = await save(b, 'Lamp', 'The lamp of the lighthouse turns twice a minute.')
+    for (const [i, id] of old.entries())
+      if (i % 2) ok(await w.call(cole.key, 'POST', `/v1/entries/${id}/forget`, { reason: 'No.' }))
+      else ok(await kit.relate(b, cole.key, lamp, id))
+    assert.equal(await inBands(), 0)
+    await w.db.query('DELETE FROM entry_suspects WHERE brain_id = $1', [b.id])
+    const x = await same(100)
+    await compare(b)
+    const y = await same(101)
+    await compare(b)
+    assert.deepEqual(await pairs(b), [pair(x, y)])
+    // One that is in force again is found again.
+    ok(await w.callWeb(await w.web(kit.cora.id), 'POST', `/v1/entries/${old[1]}/recover`, {}))
+    await compare(b)
+    assert.deepEqual(
+      (await pairs(b)).sort(),
+      [pair(x, y), pair(x, old[1] as string), pair(y, old[1] as string)].sort(),
+    )
+  })
+
+  it('what an entry said before does not take the place of another among those that are read', async () => {
+    const b = await brain()
+    const ws = (kind: string, many: number) =>
+      Array.from({ length: many }, (_, i) => `${kind}word${i}`).join(' ')
+    const x = await save(b, 'Base', ws('base', 20))
+    // As alike as they come, and it shares one band only, as one that is less alike may.
+    const z = await save(b, 'Base', `${ws('base', 20)} more`)
+    const y = await save(b, 'Other', ws('base', 20), { topic: 'other' })
+    // As many as are read of one, less one. Their words are others: they share the bands as they are written here.
+    const rest = SUSPECTS.read - 1
+    for (let i = 0; i < rest; i++) await save(b, `Lamp ${i}`, ws(`lamp${i}x`, 8))
+    await compare(b)
+    const bands = bandsOf('learning', new Set(['base', ...ws('base', 20).split(' ')]))
+    await w.db.query('DELETE FROM entry_bands WHERE brain_id = $1 AND entry_id NOT IN ($2, $3)', [b.id, x, y])
+    await w.db.query('INSERT INTO entry_bands (brain_id, band, entry_id) VALUES ($1, $2, $3)', [
+      b.id,
+      bands[11],
+      z,
+    ])
+    await w.db.query(
+      `INSERT INTO entry_bands (brain_id, band, entry_id)
+       SELECT $1, ($2::bigint[])[1 + ((n - 1) * 2 + k) % 10], id FROM (
+         SELECT id, row_number() OVER (ORDER BY id) AS n FROM entries WHERE brain_id = $1 AND title LIKE 'Lamp%') e, generate_series(0, 1) k`,
+      [b.id, bands],
+    )
+    await w.db.query('DELETE FROM entry_suspects WHERE brain_id = $1', [b.id])
+    // The two are compared at once: one says what it said, and the other something else.
+    await save(b, 'Other', ws('new', 20), { topic: 'other' })
+    await w.db.query('UPDATE entry_sketches SET compared_at = NULL WHERE entry_id = $1', [x])
+    await compare(b)
+    assert.deepEqual(await pairs(b), [pair(x, z)])
+  })
+
   it('a purge that comes meanwhile leaves nothing worked out from the text', async () => {
     const b = await brain()
     const [x] = await alike(b)
@@ -294,6 +378,156 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     ok(await w.callWeb(await w.web(ada), 'POST', `/v1/entries/${y}/purge`, { reason: 'Private.' }))
     await compare(b)
     assert.deepEqual(await w.db.query('SELECT 1 FROM entry_bands WHERE entry_id = $1', [y]), [])
+  })
+
+  it('one that is forgotten while it is compared again does not wait for ever, nor stays in the bands', async () => {
+    const b = await brain()
+    const [x] = await alike(b)
+    await compare(b)
+    await w.db.query('UPDATE entry_sketches SET compared_at = NULL WHERE entry_id = $1', [x])
+    // Whoever forgets it has the entry, and takes it out of the bands; whoever compares waits for the entry.
+    const { comparing } = await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [x])
+      const comparing = outside(() => compare(b))
+      assert.ok(await waitsFor(db, comparing))
+      await db.query("UPDATE entries SET state = 'forgotten' WHERE id = $1", [x])
+      return { comparing }
+    })
+    await comparing
+    assert.deepEqual(await w.db.query('SELECT 1 FROM entry_bands WHERE entry_id = $1', [x]), [])
+    assert.deepEqual(await pairs(b), [])
+  })
+
+  it('half of the words in common is enough, and less is not', async () => {
+    // Two texts with so many words in common, and as many of their own each, that share a band.
+    const two = (common: number, own: number): string[][] => {
+      for (let t = 0; ; t++) {
+        const both = Array.from({ length: common }, (_, i) => `c${t}w${i}z`)
+        const [x, y] = ['l', 'r'].map((s) => [
+          ...both,
+          ...Array.from({ length: own }, (_, i) => `${s}${t}w${i}z`),
+        ]) as [string[], string[]]
+        const of = new Set(bandsOf('learning', new Set(x)))
+        if (bandsOf('learning', new Set(y)).some((q) => of.has(q))) return [x, y]
+      }
+    }
+    for (const [common, own, want] of [
+      [10, 5, 1],
+      [11, 6, 0],
+    ] as const) {
+      const b = await brain()
+      for (const words of two(common, own))
+        await save(b, words.slice(0, 2).join(' '), words.slice(2).join(' '))
+      await compare(b)
+      assert.equal((await pairs(b)).length, want, `${common} and ${own}`)
+    }
+    // Five words are enough to be compared.
+    assert.equal(SUSPECTS.words, 5)
+    assert.equal(bandsOf('note', new Set('aaa bbb ccc ddd eee'.split(' '))).length, SUSPECTS.bands)
+  })
+
+  it('a text that is revised while it is compared waits to be compared again', async () => {
+    const b = await brain()
+    const x = await save(b, 'Harbour gates', HARBOUR)
+    const { comparing } = await w.db.tx(async (db) => {
+      await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [x])
+      const comparing = outside(() => compareSome(w.db, w.clock, b.id, { entries: 1, ms: 60_000 }))
+      assert.ok(await waitsFor(db, comparing))
+      await db.query("UPDATE entries SET revision = 2, content = 'Another thing.' WHERE id = $1", [x])
+      return { comparing }
+    })
+    await comparing
+    assert.deepEqual(await queued(b), [x])
+    assert.deepEqual(await w.db.query('SELECT 1 FROM entry_bands WHERE entry_id = $1', [x]), [])
+  })
+
+  it('while somebody compares in a brain, nobody else does', async () => {
+    const [b, c] = [await brain(), await brain()]
+    const x = await save(b, 'Harbour gates', HARBOUR)
+    await save(c, 'Harbour gates', HARBOUR)
+    await w.db.tx(async (db) => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`suspects:${b.id}`])
+      await outside(async () => {
+        await compare(b)
+        await compare(c)
+      })
+    })
+    assert.deepEqual([await queued(b), await queued(c)], [[x], []])
+  })
+
+  it('one that a Sleep left comes back when either side says something else: each side in its turn', async () => {
+    for (const side of [0, 1]) {
+      const b = await brain()
+      const topics = ['one', 'two']
+      const made = [
+        await save(b, 'Harbour gates', HARBOUR, { topic: 'one' }),
+        await save(b, 'The harbour gates', `${HARBOUR} Ask him.`, { topic: 'two' }),
+      ]
+      await compare(b)
+      const [p] = await openPairs(w.db, b.id, w.clock())
+      await leavePairs(w.db, b.id, [String(p?.key)], w.clock())
+      assert.deepEqual(await pairs(b), [])
+      const id = [...made].sort()[side] as string
+      await save(b, 'Harbour gates', `${HARBOUR} Ask her.`, { topic: topics[made.indexOf(id)] })
+      await compare(b)
+      assert.deepEqual(await pairs(b), [pair(...made)], `side ${side}`)
+    }
+  })
+
+  it('one forgotten while it waited waits no more; with no time left nothing is compared', async () => {
+    const b = await brain()
+    const x = await save(b, 'Harbour gates', HARBOUR)
+    await compareSome(w.db, w.clock, b.id, { entries: 50, ms: 0 })
+    await compareRound(w.db, w.clock, 0)
+    assert.deepEqual(await queued(b), [x])
+    ok(await w.call(cole.key, 'POST', `/v1/entries/${x}/forget`, { reason: 'No.' }))
+    await compare(b)
+    assert.deepEqual(await queued(b), [])
+  })
+
+  it('the most alike first, and none while either side has a text that was not compared', async () => {
+    const b = await brain()
+    await w.db.query('ALTER TABLE entries DISABLE TRIGGER entries_to_compare')
+    try {
+      const e = [await save(b, 'A', 'a'), await save(b, 'B', 'b'), await save(b, 'C', 'c')].sort()
+      for (const [x, y, score] of [
+        [0, 1, 0.6],
+        [0, 2, 0.9],
+        [1, 2, 0.7],
+      ] as const)
+        await w.db.query(
+          "INSERT INTO entry_suspects (brain_id, a, b, rev_a, rev_b, score, why) VALUES ($1, $2, $3, 1, 1, $4, 'words')",
+          [b.id, e[x], e[y], score],
+        )
+      const got = async () =>
+        (await openPairs(w.db, b.id, w.clock())).map((p) => `${e.indexOf(p.a)}${e.indexOf(p.b)}`)
+      assert.deepEqual(await got(), ['02', '12', '01'])
+      for (const [i, left] of ['12', '02', '01'].entries()) {
+        await w.db.query('UPDATE entries SET revision = 2 WHERE id = $1', [e[i]])
+        assert.deepEqual(await got(), [left])
+        await w.db.query('UPDATE entries SET revision = 1 WHERE id = $1', [e[i]])
+      }
+    } finally {
+      await w.db.query('ALTER TABLE entries ENABLE TRIGGER entries_to_compare')
+    }
+  })
+
+  it('what use and compiling change in an entry does not put it to be compared again; what puts it back in force does', async () => {
+    const b = await brain()
+    const [x, y] = [await save(b, 'One', HARBOUR), await save(b, 'Two', 'Another thing altogether.')]
+    await compare(b)
+    await w.db.query(
+      'UPDATE entries SET ev_for = 9, compiled = true, pinned = true, lapse_from = $2, repeat_count = 3 WHERE id = $1',
+      [x, w.clock()],
+    )
+    assert.deepEqual(await queued(b), [])
+    ok(await kit.relate(b, cole.key, y, x))
+    assert.deepEqual(await queued(b), [])
+    await w.db.query('UPDATE entries SET superseded_by = NULL WHERE id = $1', [x])
+    assert.deepEqual(await queued(b), [x])
+    await compare(b)
+    await w.db.query('UPDATE entries SET revision = 2 WHERE id = $1', [x])
+    assert.deepEqual(await queued(b), [x])
   })
 
   it('two that compare at once do not repeat the work nor stop each other', async () => {
@@ -336,6 +570,35 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     await save(c, 'Voice', 'The narrator.')
     await save(c, 'Voices', 'Voz.')
     assert.deepEqual(await pairs(c), [])
+  })
+
+  it('with search by meaning, they are pairs from 0.87 on, and not with less', async () => {
+    const turn = async (on: boolean) =>
+      ok(
+        await w.callWeb(
+          await w.web(ada),
+          on ? 'PUT' : 'DELETE',
+          '/v1/admin/meaning',
+          on ? { provider: 'test', accept: true } : undefined,
+        ),
+      )
+    await turn(true)
+    try {
+      // The cosine of (1, 0) with (7, 4) is 0.868, and with (9, 5), 0.874.
+      for (const [voices, brands, want] of [
+        [7, 4, 0],
+        [9, 5, 1],
+      ] as const) {
+        const b = await brain()
+        await save(b, 'Voice', 'Voice.')
+        await save(b, 'Voice', [...Array(voices - 1).fill('voice'), ...Array(brands).fill('brand')].join(' '))
+        const got = await openPairs(w.db, b.id, w.clock())
+        assert.equal(got.length, want, `${voices} and ${brands}`)
+        if (want) assert.ok((got[0]?.score ?? 0) > 0.87 && (got[0]?.score ?? 0) < 0.88, `${got[0]?.score}`)
+      }
+    } finally {
+      await turn(false)
+    }
   })
 })
 

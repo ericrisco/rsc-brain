@@ -7,6 +7,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { candidatesOf, waitsToCompile } from '../candidates.ts'
 import { allow, type Ctx, inBrain } from '../context.ts'
 import { type Entry, entryOf } from '../entries.ts'
+import { inForceIn } from '../lapse.ts'
 import { pagesAbout } from '../rarity.ts'
 import { mentionsOf } from './model.ts'
 import { OP_EXAMPLES } from './op-schema.ts'
@@ -79,22 +80,25 @@ export async function entriesNear(
 
 // What no change gathered and waits to be compiled, oldest first: how much there is, and as much of it as may fit.
 // `corrections`: those of people, which go apart, or the rest. `but`: without these entries. `seen`: only those among these
-// («id:revision»), or only the others.
+// («id:revision»), or only the others. `inForce`: without what was superseded or lapsed, which waits for who compiles, and has
+// nothing to do in a Sleep.
 export async function waitingNear(
   db: Db,
   brainId: string,
   now: Date,
-  o: { corrections: boolean; but?: string[]; seen?: { keys: string[]; only: boolean } },
+  o: { corrections: boolean; but?: string[]; seen?: { keys: string[]; only: boolean }; inForce?: boolean },
   maxChars: number,
   each = maxChars,
 ): Promise<{ count: number; entries: Entry[] }> {
-  const params: unknown[] = [brainId, now, o.but ?? [], ...(o.seen ? [o.seen.keys] : [])]
+  const params: unknown[] = [brainId, now, o.but ?? []]
+  const param = (v: unknown) => `$${params.push(v)}`
+  const inForce = o.inForce ? `AND ${(await inForceIn(db, brainId, now))('e', param)}` : ''
   // Said as its index says it (entries_uncompiled, 0061), so it is not looked for among all the rest.
   const from = `FROM entries e
       WHERE e.brain_id = $1 AND e.state = 'active' AND NOT e.compiled AND e.type <> 'summary'
         AND (e.type = 'correction') = ${o.corrections} AND ${waitsToCompile('e', 'ARRAY[$1]', '$2')}
         AND e.id <> ALL($3::text[])
-        ${o.seen ? `AND e.id || ':' || e.revision ${o.seen.only ? '= ANY' : '<> ALL'}($4::text[])` : ''}`
+        ${o.seen ? `AND e.id || ':' || e.revision ${o.seen.only ? '= ANY' : '<> ALL'}(${param(o.seen.keys)}::text[])` : ''} ${inForce}`
   const count = Number((await db.one(`SELECT count(*)::int AS n ${from}`, params))?.n)
   if (count === 0) return { count, entries: [] }
   const rows = await db.query(

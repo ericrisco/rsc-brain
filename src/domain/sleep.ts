@@ -315,7 +315,7 @@ export async function sleepClosed(ctx: Ctx, brainId: string, sessionId: string, 
     `INSERT INTO sleep_state (brain_id, since, last_closed_at, last_sleep_id, seen)
      SELECT id, created_at, $2, $3, $4 FROM brains WHERE id = $1
      ON CONFLICT (brain_id) DO UPDATE SET last_closed_at = EXCLUDED.last_closed_at, last_sleep_id = EXCLUDED.last_sleep_id,
-       seen = EXCLUDED.seen, due_since = NULL, due_why = NULL`,
+       seen = EXCLUDED.seen, due_since = NULL, due_why = NULL, health_new = NULL, health_at = NULL`,
     [brainId, now, s?.id, JSON.stringify(together(seenOf(before?.seen), seenOf(s?.shown)))],
   )
   await leavePairs(ctx.db, brainId, (s?.shown as { pairs?: string[] } | undefined)?.pairs ?? [], now)

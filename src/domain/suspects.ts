@@ -150,7 +150,8 @@ async function compareFew(db: Db, clock: Clock, brainId: string, many: number): 
     const add = (t: Text) => all.set(t.id, { text: t, words: wordsOf(t) })
     texts.forEach(add)
     const bands = texts.map((t) => bandsOf(t.type, all.get(t.id)?.words as Set<string>))
-    // Those that share a band with each: of this lot, and of what was compared before.
+    // Those that share a band with each: of this lot, and of what was compared before. The bands that one of this lot has are
+    // of what it said before: they go once its entry is locked, as whoever forgets it takes the entry first.
     const with_ = texts.map(() => new Map<string, number>())
     const shares = (n: number, id: string) => {
       const m = with_[n] as Map<string, number>
@@ -165,11 +166,11 @@ async function compareFew(db: Db, clock: Clock, brainId: string, many: number): 
     })
     for (const r of await tx.query<{ n: number; id: string }>(
       `SELECT q.n, x.entry_id AS id FROM unnest($2::int[], $3::bigint[]) q(n, band)
-         CROSS JOIN LATERAL (SELECT entry_id FROM entry_bands WHERE brain_id = $1 AND band = q.band
-                              ORDER BY entry_id LIMIT ${SUSPECTS.inBand + 1}) x`,
-      [brainId, bands.flatMap((of, n) => of.map(() => n)), bands.flat()],
+         CROSS JOIN LATERAL (SELECT entry_id FROM entry_bands WHERE brain_id = $1 AND band = q.band AND entry_id <> ALL($4)
+                              ORDER BY entry_id LIMIT ${SUSPECTS.inBand}) x`,
+      [brainId, bands.flatMap((of, n) => of.map(() => n)), bands.flat(), waiting],
     ))
-      if (!here.has(r.id)) shares(r.n, r.id)
+      shares(r.n, r.id)
     const near = with_.map((m) =>
       [...m]
         .sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
@@ -246,8 +247,14 @@ export async function compareSome(
   }
 }
 
-// A round of the sweep: a few of each brain in turn, for so long.
-export async function compareRound(db: Db, clock: Clock, ms: number): Promise<void> {
+// A round of the sweep: a few of each brain in turn, for so long. One that fails is left for the next round, and the others
+// go on.
+export async function compareRound(
+  db: Db,
+  clock: Clock,
+  ms: number,
+  failed: (err: unknown) => void = () => {},
+): Promise<void> {
   const until = performance.now() + ms
   let brains = (
     await db.query<{ id: string }>(
@@ -259,7 +266,11 @@ export async function compareRound(db: Db, clock: Clock, ms: number): Promise<vo
     const more: string[] = []
     for (const id of brains) {
       if (performance.now() >= until) return
-      if (await compareFew(db, clock, id, AT_ONCE)) more.push(id)
+      try {
+        if (await compareFew(db, clock, id, AT_ONCE)) more.push(id)
+      } catch (err) {
+        failed(err)
+      }
     }
     brains = more
   }

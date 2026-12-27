@@ -2519,12 +2519,20 @@ const HAND: Record<string, Op> = {
             title: s('Its title.'),
             content: s('The text of the entry, or the summary of the page.'),
             notes: list(
-              obj({ note: s('What was wrong.'), at: DATE, by: s('Who said it, for curators.') }, ['by']),
-              'The last three, the newest first.',
+              obj(
+                {
+                  note: s('What was wrong.'),
+                  at: s('When it was said, for curators.', { format: 'date-time' }),
+                  by: s('Who said it, for curators.'),
+                },
+                ['at', 'by'],
+              ),
+              'Three at most, the newest first, and before any other those that were not given yet.',
             ),
+            notesLeft: n('How many more notes it has. Those that were not given yet are new for the next.'),
             ...SLEEP_MARKS,
           },
-          ['address', 'seen', 'cut'],
+          ['address', 'notesLeft', 'seen', 'cut'],
         ),
         'What misled somebody and nobody saw to.',
       ),

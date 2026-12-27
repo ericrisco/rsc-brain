@@ -41,10 +41,15 @@ CREATE TABLE sleep_state (
   seen           jsonb NOT NULL DEFAULT '{}',
   due_since      timestamptz,
   due_why        jsonb,
+  -- The last look of the server, whether or not it was over in time.
   checked_at     timestamptz,
+  -- How many problems of the health were new, and when that was found out. Null: not known, which is not none.
+  health_new     integer,
+  health_at      timestamptz,
   keeper_account_id text REFERENCES accounts(id),
   keeper_at      timestamptz,
   CHECK ((due_since IS NULL) = (due_why IS NULL)),
+  CHECK ((health_new IS NULL) = (health_at IS NULL)),
   CHECK ((keeper_account_id IS NULL) = (keeper_at IS NULL))
 );
 CREATE INDEX sleep_state_last ON sleep_state (last_sleep_id) WHERE last_sleep_id IS NOT NULL;
@@ -65,7 +70,6 @@ CREATE INDEX entry_bands_entry ON entry_bands (entry_id);
 CREATE TABLE entry_sketches (
   entry_id    text PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
   brain_id    text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
-  revision    integer NOT NULL,
   -- When the entry was made.
   said_at     timestamptz NOT NULL,
   compared_at timestamptz
@@ -75,16 +79,26 @@ CREATE INDEX entry_sketches_waiting ON entry_sketches (brain_id, said_at DESC, e
 CREATE FUNCTION public.brain_to_compare() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
-  INSERT INTO public.entry_sketches (entry_id, brain_id, revision, said_at)
-  VALUES (NEW.id, NEW.brain_id, NEW.revision, NEW.created_at)
-  ON CONFLICT (entry_id) DO UPDATE SET revision = EXCLUDED.revision, compared_at = NULL;
+  INSERT INTO public.entry_sketches (entry_id, brain_id, said_at)
+  VALUES (NEW.id, NEW.brain_id, NEW.created_at)
+  ON CONFLICT (entry_id) DO UPDATE SET compared_at = NULL;
   RETURN NULL;
 END $$;
 CREATE TRIGGER entries_to_compare AFTER INSERT OR UPDATE OF revision, state, superseded_by ON entries
   FOR EACH ROW WHEN (NEW.state = 'active' AND NEW.superseded_by IS NULL AND NEW.type NOT IN ('summary', 'correction'))
   EXECUTE FUNCTION public.brain_to_compare();
-INSERT INTO entry_sketches (entry_id, brain_id, revision, said_at)
-SELECT id, brain_id, revision, created_at FROM entries WHERE state = 'active' AND type NOT IN ('summary', 'correction');
+-- What is not in force any more leaves its bands, however it goes: only a few of each band are looked at, and it would take the
+-- place of others.
+CREATE FUNCTION public.brain_not_compared() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  DELETE FROM public.entry_bands WHERE entry_id = NEW.id;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER entries_not_compared AFTER UPDATE OF state, superseded_by ON entries
+  FOR EACH ROW WHEN (NEW.state <> 'active' OR NEW.superseded_by IS NOT NULL) EXECUTE FUNCTION public.brain_not_compared();
+INSERT INTO entry_sketches (entry_id, brain_id, said_at)
+SELECT id, brain_id, created_at FROM entries WHERE state = 'active' AND type NOT IN ('summary', 'correction');
 CREATE TABLE entry_suspects (
   brain_id text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
   a        text NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
@@ -118,6 +132,9 @@ ALTER TABLE wiki_settings
   ADD COLUMN sleep_enabled boolean NOT NULL DEFAULT true,
   ADD COLUMN sleep_hours   integer NOT NULL DEFAULT 24 CHECK (sleep_hours BETWEEN 1 AND 720),
   ADD COLUMN sleep_entries integer NOT NULL DEFAULT 20 CHECK (sleep_entries BETWEEN 1 AND 1000);
+
+-- A report of the health that a Sleep was given: the last ones are kept apart from those of whoever asks for the health.
+ALTER TABLE wiki_health_shown ADD COLUMN sleep boolean NOT NULL DEFAULT false;
 
 -- The entries of a brain in the order of their ids: whoever goes through them in parts (the health of the wiki) does not go
 -- through those of the others.

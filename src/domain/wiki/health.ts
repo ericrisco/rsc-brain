@@ -984,7 +984,8 @@ async function aFew(
 
 // What each report had for an agent to do, for its last readers: a goodbye (`brain_health_done`) leaves what the report it
 // names showed, and anything else is new, however it came to be there: written since, or because time passed, a limit
-// changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept.
+// changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept, and
+// apart those a Sleep was given (`sleep`), so that one that asks again and again does not push out the report of another.
 const REPORTS_KEPT = 20
 export async function rememberShown(
   ctx: Ctx,
@@ -992,19 +993,21 @@ export async function rememberShown(
   shownAt: string,
   keys: string[],
   small = false,
+  sleep = false,
 ): Promise<void> {
   // During maintenance reads write nothing (spec B7 C12).
   if (ctx.who.maintenance) return
   await ctx.db.query(
-    `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small) VALUES ($1, $2, $3, $4)
+    `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small, sleep) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (brain_id, shown_at) DO UPDATE SET small = wiki_health_shown.small AND excluded.small,
+       sleep = wiki_health_shown.sleep AND excluded.sleep,
        keys = ARRAY(SELECT unnest(wiki_health_shown.keys) UNION SELECT unnest(excluded.keys))`,
-    [brainId, shownAt, keys, small],
+    [brainId, shownAt, keys, small, sleep],
   )
   await ctx.db.query(
-    `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND shown_at < (
-       SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
-    [brainId],
+    `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND sleep = $2 AND shown_at < (
+       SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 AND sleep = $2 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
+    [brainId, sleep],
   )
 }
 

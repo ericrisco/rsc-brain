@@ -47,8 +47,11 @@ export type SleepMisled = {
   title: string
   // The text of the entry, or the summary of the page.
   content: string
-  // Who said each, for curators only. The last three.
-  notes: { note: string; at: string; by?: string }[]
+  // Three at most, the last first, and before any other those that were not given yet. Who said each, and when, for curators
+  // only: beside the list of sessions, the moment says who it was.
+  notes: { note: string; at?: string; by?: string }[]
+  // How many more there are.
+  notesLeft?: number
 }
 export type SleepPair = { alike: number; why: 'words' | 'meaning'; a: SleepEntry; b: SleepEntry }
 // The problems of a kind, with what to do about them. Each names its pages as brain_health does.
@@ -81,7 +84,7 @@ const NOTE = `${DATA_NOTE} So are the texts of entries and pages, which may quot
 
 const GUIDE = `You are doing Sleep: one pass over the memory of this brain. Go through the lists in their order, and name the session of the Sleep in what you do.
 - candidates: agents keep using them and no page has them. Take each to a page with brain_propose, citing its id.
-- misleading: somebody was misled, and "notes" says how. Check it. Correct a page that is wrong. If an entry is, save another that says it right and relate it to it with "supersedes" (mem_relate).
+- misleading: somebody was misled, and "notes" says how ("notesLeft": how many more there are; those you were not given come when you ask again). Check it. Correct a page that is wrong. If an entry is, save another that says it right and relate it to it with "supersedes" (mem_relate).
 - suspects: two entries with much in common. They may say the same, or the opposite, or differ in one figure: read both. Only if they say the same, let the better one supersede the other. If they contradict each other, relate them with "contradicts"; if they are about different things, with "not_related".
 - wiki: do what "how" says of each kind, with "maintenance": true.
 - entries and corrections: what else waits to be compiled, as "pages" in this guide says. "pages" in the answer are those they touch; look for others with brain_map and mem_search.
@@ -89,8 +92,9 @@ A Sleep changes ${SLEEP.pages} pages at most. It writes no correction, forgets n
 
 const chars = (x: unknown) => JSON.stringify(x).length
 
-// The texts of an item that may be cut: its words, never what it is known by.
-const WORDS = /^(content|summary|note|title|.+Title)$/
+// The texts of an item that may be cut: its words, never what it is known by. An entry is known by its id: its topic may take
+// more than there is for its list.
+const WORDS = /^(content|summary|note|title|.+Title|topic)$/
 type Text = { of: Record<string, unknown>; key: string; text: string }
 const textsOf = (x: unknown): Text[] => {
   if (Array.isArray(x)) return x.flatMap(textsOf)
@@ -130,23 +134,28 @@ export function fitted<T extends object>(item: T, room: number): (T & Marks) | n
 }
 
 // As many of a list as fit in `room`, in its order: the first always, cut if it has to be. None takes more than half of the
-// room while others wait, so a long one does not leave the rest out.
+// room while others wait, so a long one does not leave the rest out; the first, only if it does not fit in half. One that does
+// not fit at all, however short, is passed over: the list does not stay there for ever.
 function take<T, I extends object>(
   list: T[],
   room: number,
   item: (x: T) => I,
 ): { items: (I & Marks)[]; given: T[]; used: number } {
   const items: (I & Marks)[] = []
+  const given: T[] = []
   let used = 0
   for (const x of list) {
     const whole = item(x)
     const most = list.length === 1 ? room : Math.floor(room / 2)
-    const got = fitted(whole, Math.min(most, room - used - 1))
-    if (!got || (got.cut && items.length > 0 && room - used - 1 < most)) break
+    const first = items.length === 0
+    const got = fitted(whole, Math.min(most, room - used - 1)) ?? (first ? fitted(whole, room - 1) : null)
+    if (!got && first) continue
+    if (!got || (got.cut && !first && room - used - 1 < most)) break
     items.push(got)
+    given.push(x)
     used += chars(got) + 1
   }
-  return { items, given: list.slice(0, items.length), used }
+  return { items, given, used }
 }
 
 // The problems by kind, in order of importance: a few of each first, so that one with thousands does not leave the others
@@ -271,6 +280,7 @@ const newFirst = <T>(list: T[], seen: (x: T) => boolean): T[] => [
   ...list.filter(seen),
 ]
 const marked = (seen: boolean) => (seen ? { seen: true as const } : {})
+const NOTES = 3
 
 export async function sleepPack(
   ctx: Ctx,
@@ -307,7 +317,13 @@ export async function sleepPack(
   const texts = await entriesNear(db, brain.id, ids, maxChars, each)
   const marks = new Map<string, Awaited<ReturnType<typeof openMarks>>>()
   for (const m of await openMarks(ctx, brain.id)) marks.set(m.id, [...(marks.get(m.id) ?? []), m])
-  const allMarks = newFirst([...marks.values()], (ms) => ms.every((m) => was.marks.has(m.key)))
+  const seenMark = (m: { key: string }) => was.marks.has(m.key)
+  const allMarks = newFirst([...marks.values()], (ms) => ms.every(seenMark))
+  // Of something marked many times, the marks that are given: only those are seen.
+  const someOf = <T extends { key: string }>(ms: T[]): T[] => {
+    const some = new Set(newFirst([...ms].reverse(), seenMark).slice(0, NOTES))
+    return ms.filter((m) => some.has(m)).reverse()
+  }
   const nearMarks = allMarks.slice(0, Math.floor(maxChars / 100))
   const misled = await textsOfMisled(db, brain.id, nearMarks, maxChars, each)
   const pairs = newFirst(await openPairs(db, brain.id, now), (p) => was.pairs.has(p.key))
@@ -324,7 +340,7 @@ export async function sleepPack(
         db,
         brain.id,
         now,
-        { corrections, but: ids, seen: { keys: before.entries, only } },
+        { corrections, but: ids, seen: { keys: before.entries, only }, inForce: true },
         maxChars,
         each,
       )
@@ -388,11 +404,12 @@ export async function sleepPack(
     next(0.15),
     (ms) => ({
       ...(misled.get(String(ms[0]?.id)) as Omit<SleepMisled, 'notes'>),
-      notes: ms
-        .slice(-3)
-        .reverse()
-        .map((m) => ({ note: m.note, at: m.at.toISOString(), ...(curator ? { by: m.by } : {}) })),
-      ...marked(ms.every((m) => was.marks.has(m.key))),
+      notes: someOf(ms).map((m) => ({
+        note: m.note,
+        ...(curator ? { at: m.at.toISOString(), by: m.by } : {}),
+      })),
+      ...(ms.length > NOTES ? { notesLeft: ms.length - NOTES } : {}),
+      ...marked(ms.every(seenMark)),
     }),
   )
   used += mis.used
@@ -419,9 +436,9 @@ export async function sleepPack(
   )
   used += health.used
   // The rest is for what else waits: people's corrections take up to half of it, once there is some for the pages they all
-  // touch.
+  // touch, and at least for one with the longest address.
   const rest = next(0.15)
-  const forPages = Math.floor(Math.min(rest / 3, 4000))
+  const forPages = Math.floor(Math.min(Math.max(rest / 3, 450), rest / 2, 4000))
   const line = (e: Entry) => ({ ...entryLine(e), ...marked(was.entries.has(entryKey(e))) })
   const corrections = take(said.entries, Math.floor((rest - forPages) / 2), line)
   const entries = take(others.entries, rest - forPages - corrections.used, line)
@@ -451,11 +468,11 @@ export async function sleepPack(
     pages: touched.length - pages.items.length,
   }
   // As a report of the health that has only these: an agent may mark as fine what it read here, and nothing else.
-  if (health.given.length > 0) await rememberShown(ctx, brain.id, out.checkedAt, health.given, true)
+  if (health.given.length > 0) await rememberShown(ctx, brain.id, out.checkedAt, health.given, true, true)
   await remember(db, sleep.id, {
     candidates: cand.given.map((e) => about.get(e.id)?.key as string),
     entries: [...entries.given, ...corrections.given].map(entryKey),
-    marks: mis.given.flat().map((m) => m.key),
+    marks: mis.given.flatMap(someOf).map((m) => m.key),
     health: health.given,
     pairs: twos.given.map((p) => p.key),
   })
