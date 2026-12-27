@@ -3,7 +3,7 @@ import { signal } from '@preact/signals'
 import { leftAdmin } from '../lib/flags.ts'
 import { maintenanceOn } from '../lib/maintenance.ts'
 import { textDrafts } from '../lib/settings.ts'
-import { helpOpen, searchOpen } from '../shell/keys.ts'
+import { searchOpen } from '../shell/keys.ts'
 import { createClient, type Upload, xhrFailure } from './client.ts'
 import { clearDrafts } from './draft.ts'
 import { lose, resetResources } from './resource.ts'
@@ -23,7 +23,6 @@ export function forgetSession(): void {
   textDrafts.clearAll()
   leftAdmin.value = false
   searchOpen.value = false
-  helpOpen.value = false
 }
 
 // An upload by XMLHttpRequest: fetch cannot say how much of a body has gone yet.

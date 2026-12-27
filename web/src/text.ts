@@ -188,7 +188,6 @@ const english = {
     closeMenu: 'Close menu',
     account: 'Account',
     signedInAs: 'Signed in as',
-    shortcuts: 'Keyboard shortcuts',
     language: 'Language',
     english: 'English',
     spanish: 'Spanish',
@@ -226,7 +225,6 @@ const english = {
     connect: 'Connect your agent',
     allBrains: 'All brains',
     mainNav: 'Main',
-    help: 'Help',
     expandRail: 'Expand the side bar',
     foldRail: 'Collapse the side bar',
     expandRailShort: 'Expand',
@@ -1978,9 +1976,6 @@ const english = {
     areasLeft: (n: number) => (n === 1 ? '1 area more' : `${fmt(n)} areas more`),
     findArea: 'Find them by their name in the box above.',
     results: 'Pages found',
-    keys: 'to look at a page',
-    keyOpen: 'to open it',
-    enter: 'Enter',
     look: 'Preview of the page',
     openPage: 'Open the page',
     toList: 'Back to the list',
@@ -2218,7 +2213,7 @@ const english = {
     tags: 'Tags',
     tagsHint: 'Split them with commas.',
     body: 'Body',
-    bodyHint: 'Markdown. Type [[ to link another page. Ctrl+Enter (⌘ Enter) saves.',
+    bodyHint: 'Markdown. Type [[ to link another page.',
     write: 'Write',
     preview: 'Preview',
     previewEmpty: 'Nothing to preview yet.',
@@ -2394,7 +2389,7 @@ const english = {
     canvasLabel: (n: number) => `Graph of ${plural(n, 'item')}`,
     canvasRole: 'graph',
     canvasHelp:
-      'Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.',
+      'Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.',
     touchHelp:
       'Tap a page to open it in the inspector. Drag a page to move it; drag the background to move the picture. Two fingers move and pinch it; Fit brings it back. The list shows the same as text.',
     zoomIn: 'Zoom in',
@@ -2407,7 +2402,7 @@ const english = {
     spinStop: 'Stop turning',
     spinStart: 'Turn by itself',
     cloudHelp:
-      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
+      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
     cloudTouchHelp:
       'Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.',
     amountGroups: 'Groups drawn',
@@ -2417,7 +2412,7 @@ const english = {
     amountFixed: (min: number, max: number) =>
       `Choose from ${fmt(min)} to ${fmt(max)}. The nearest is drawn.`,
     leftOut: (n: number) => `Left out: ${fmt(n)}.`,
-    keysHelp: 'Keys and gestures',
+    keysHelp: 'How to move around',
     legendSuperseded: 'Struck through and paler: superseded',
     // The strip over the canvas: what it is about, and how much it holds.
     stripMeta: (pages: number, links: number) => `${fmt(pages)} pages · ${fmt(links)} links`,
@@ -2839,7 +2834,6 @@ const english = {
     seenOf: (n: number, total: number) => `${fmt(n)} of ${fmt(total)} seen`,
     openAll: 'Open all',
     foldAll: 'Fold all',
-    partKeys: 'j and k go from part to part, v marks one as seen, d goes to Undo.',
     openPage: 'Open the page',
     asRead: 'As it reads',
     asWritten: 'As it was written',
@@ -3015,7 +3009,6 @@ const english = {
     together: 'These go together',
     choose: (n: number) => `Approve change ${n}`,
     goDecide: 'Go to the decision',
-    holdEnter: 'Press Enter to approve all of it.',
     chooseHint: 'Choose changes to approve part of the proposal; what it needs comes with it.',
     sources: 'Sources',
     openSource: 'Open',
@@ -3107,8 +3100,6 @@ const english = {
     alsoChose: (list: string, i: number) => `Also chose ${list}, which change ${i} needs.`,
     alsoLeftOut: (list: string, i: number) =>
       `Also left out ${list}, which ${list.startsWith('changes') ? 'need' : 'needs'} change ${i}.`,
-    holdChosen: 'You chose some changes: “a” does not approve them all. Approve the chosen ones here.',
-    holdComment: 'You wrote a comment: “a” does not approve it all. Finish the comment, then pick a button.',
     approveAllIgnoring: (n: number) => `Approve all ${n} (ignore my selection)`,
     nextPending: 'Next pending proposal →',
     notSent: (c: string) => `Your comment was not sent: “${c}”`,
@@ -3569,14 +3560,7 @@ const english = {
   },
 
   help: {
-    title: 'Keyboard shortcuts',
-    lead: 'Every shortcut has a visible control that does the same.',
     close: 'Close',
-    key: 'Keys',
-    does: 'What it does',
-    control: 'Same as',
-    nextKey: 'then',
-    or: 'or',
   },
 
   // Memory use (spec learning-memory E; plan §11.4.3; usability T2): curators only.

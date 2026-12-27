@@ -46,9 +46,10 @@ test.describe('members of a brain', () => {
     await audit(page, 'members')
     await page.goto('/b/growth')
     await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
-    await page.keyboard.press('g')
-    await page.keyboard.press('m')
+    await page
+      .getByRole('navigation', { name: 'Sections of this brain' })
+      .getByRole('link', { name: 'Members' })
+      .click()
     await expect(page).toHaveURL(/\/b\/growth\/members$/)
   })
 

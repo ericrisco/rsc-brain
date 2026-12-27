@@ -192,18 +192,6 @@
   opacity: 1;
 }
 
-.lib-find > .keyboard-only {
-  position: absolute;
-  top: 50%;
-  right: 16px;
-  translate: 0 -50%;
-  pointer-events: none;
-}
-
-.lib-find input:not(:placeholder-shown) ~ .keyboard-only {
-  display: none;
-}
-
 .lib-find input:not(:placeholder-shown) {
   padding-right: 14px;
 }
@@ -224,13 +212,6 @@
   min-height: 60px;
   padding: 0 var(--space-5);
   border-radius: 12px;
-}
-
-@media (any-hover: none) {
-  .lib-find .keyboard-only,
-  .lib-keys {
-    display: none;
-  }
 }
 
 /* ── The front page ───────────────────────────────────────────────────── */
@@ -889,11 +870,6 @@
   font-weight: 400;
 }
 
-.lib-keys {
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
 .lib-rows {
   border-top: var(--line) solid var(--rule);
 }
@@ -972,12 +948,6 @@
   background: color-mix(in srgb, var(--warning) 30%, transparent);
   color: inherit;
   border-radius: 2px;
-}
-
-@container found (max-width: 599px) {
-  .lib-keys {
-    display: none;
-  }
 }
 
 /* With room, what goes with a page is at the right, in line from row to row. */

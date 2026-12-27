@@ -26,18 +26,11 @@ export function QueueBar({
   const page = r.data.value
   const next = page?.items[0]
   const w = T.queue
-  const goBack = skip && !mine && !next && (page || r.error.value) ? 'next' : undefined
   return (
     <nav class="queue-bar" aria-label={w.title}>
-      <a href={queueHref(f)} data-shortcut={goBack} aria-keyshortcuts={goBack && 'n'}>
-        {w.back}
-      </a>
+      <a href={queueHref(f)}>{w.back}</a>
       {page && skip && page.total > 0 ? <span class="meta">{w.left(page.total)}</span> : null}
-      {skip && next ? (
-        <a href={queuedHref(next, f)} data-shortcut="next" aria-keyshortcuts="n">
-          {mine ? w.skip : w.next}
-        </a>
-      ) : null}
+      {skip && next ? <a href={queuedHref(next, f)}>{mine ? w.skip : w.next}</a> : null}
     </nav>
   )
 }
@@ -51,12 +44,7 @@ export function Onward({ id, f }: { id: string; f: QueueFilter }) {
   return (
     <div class="onward">
       <p>
-        <a
-          class="button primary"
-          href={next ? queuedHref(next, f) : queueHref(f)}
-          data-shortcut="next"
-          aria-keyshortcuts="n"
-        >
+        <a class="button primary" href={next ? queuedHref(next, f) : queueHref(f)}>
           {next ? w.next : w.finish}
         </a>
       </p>

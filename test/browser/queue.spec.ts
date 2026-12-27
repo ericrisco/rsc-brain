@@ -4,7 +4,7 @@
 // and goes on; the counter and the list say the same while things come and go; and every state of the screen.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { ended, expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
+import { ended, expect, keepMode, noSideScroll, scenario, tabTo, test } from './fixture.ts'
 
 const LIST = 'Waiting for you, the oldest first'
 const TITLES = [
@@ -104,8 +104,8 @@ test('C3: with the keyboard alone, from the list to the empty screen', async ({ 
   await scenario(context, baseURL as string, 'signed-in', {}, { queue: true })
   await page.goto('/')
   await expect(counter(page)).toBeVisible()
-  await page.keyboard.press('g')
-  await page.keyboard.press('q')
+  await tabTo(page, counter(page))
+  await page.keyboard.press('Enter')
   await expect(heading(page, 'To review in all your brains')).toBeFocused()
   await expect(items(page)).toHaveCount(5)
   // Brain, reason, and the first of the list.
@@ -114,9 +114,8 @@ test('C3: with the keyboard alone, from the list to the empty screen', async ({ 
   await page.keyboard.press('Enter')
   for (const [i, title] of TITLES.entries()) {
     await expect(heading(page, title)).toBeFocused()
-    // It asks for a comment: `r` goes to it, and from there to its button.
-    await page.keyboard.press('r')
-    await expect(page.getByLabel('Comment for the agent')).toBeFocused()
+    // It asks for a comment, and from there to its button.
+    await tabTo(page, page.getByLabel('Comment for the agent'))
     await page.keyboard.type('Not like this.')
     const back = page.getByRole('button', { name: 'Return', exact: true })
     for (let n = 0; n < 4 && !(await back.evaluate((el) => el === document.activeElement)); n++)
@@ -125,7 +124,8 @@ test('C3: with the keyboard alone, from the list to the empty screen', async ({ 
     await page.keyboard.press('Enter')
     await expect(next(page)).toHaveText(i < 4 ? 'Next proposal →' : 'Back to the list')
     await expect(page.locator('main .result')).toBeFocused()
-    await page.keyboard.press('n')
+    await tabTo(page, next(page))
+    await page.keyboard.press('Enter')
   }
   await expect(page.locator('main [data-state="empty"]')).toContainText('Nothing waits for you')
 })
@@ -155,7 +155,7 @@ test('one can be left for later, and the filter goes along and is there on comin
   await bar.getByRole('link', { name: 'Leave it for later, next →' }).click()
   await expect(heading(page, TITLES[4] as string)).toBeFocused()
   // What comes after the last is what is before it.
-  await page.keyboard.press('n')
+  await bar.getByRole('link', { name: 'Leave it for later, next →' }).press('Enter')
   await expect(heading(page, TITLES[3] as string)).toBeFocused()
   // A reload goes on with the same list.
   await page.reload()
@@ -461,13 +461,12 @@ test('one that waits and is no longer mine to decide leads to the next too', asy
   await behind(baseURL as string, s.id, 'role', { brain: 'growth', role: 'reader' })
   await page.goto('/b/growth/proposals/prp_growth3?queue=1')
   await expect(page.locator('main [data-state="read-only"]')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Next proposal →' })).toBeVisible()
-  await page.keyboard.press('n')
+  await page.getByRole('link', { name: 'Next proposal →' }).press('Enter')
   await expect(heading(page, TITLES[1])).toBeFocused()
-  // With nothing next, the same key goes back to the list.
+  // With nothing next, the way back goes to the list.
   await page.goto('/b/growth/proposals/prp_growth3?queue=1&reason=protected')
-  await expect(page.locator('main .queue-bar a')).toHaveAttribute('aria-keyshortcuts', 'n')
-  await page.keyboard.press('n')
+  await expect(page.locator('main .queue-bar a')).toHaveCount(1)
+  await page.locator('main .queue-bar a').press('Enter')
   await expect(page).toHaveURL(/\/review\?reason=protected$/)
 })
 

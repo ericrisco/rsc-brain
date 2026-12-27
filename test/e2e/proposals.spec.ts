@@ -310,9 +310,8 @@ test('another curator approves it while I look: «approved by … just now», re
   await e.waitForTimeout(500)
   await page.goto(`${INBOX}/${ids.live}`)
   await page.locator('main h1').focus()
-  // CA3 on the real server: `a` goes to the button and Enter approves.
-  await page.keyboard.press('a')
-  await expect(page.getByRole('button', { name: 'Approve all' })).toBeFocused()
+  // CA3 on the real server: from its button, Enter approves.
+  await page.getByRole('button', { name: 'Approve all' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('status').filter({ hasText: 'Approved. These pages changed:' })).toBeVisible()
   await expect(e.getByText('Approved by Eric just now. This proposal is read-only now.')).toBeVisible({

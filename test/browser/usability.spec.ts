@@ -1,7 +1,7 @@
 // The usability review of PR17 (ux skill: every screen says where you are, what it is, what you can do,
 // what just happened and what comes next; errors sit next to their field; the keyboard lands where the
 // work is). Each test walks a real task against the fixture API.
-import { CODE, expect, INVITE, keepTheKey, PASSWORD, RESET, scenario, test } from './fixture.ts'
+import { CODE, expect, INVITE, keepTheKey, openSearch, PASSWORD, RESET, scenario, test } from './fixture.ts'
 
 test.describe('U1: home with no brains', () => {
   test('right after the setup, the administrator sees it worked and what to do next', async ({
@@ -249,8 +249,7 @@ test.describe('U5: the small things', () => {
     await scenario(context, baseURL as string, 'member', { home: 'empty' })
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'You are not in any brain yet' })).toBeVisible()
-    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
-    await page.keyboard.press('Control+k')
+    await openSearch(page)
     const search = page.getByRole('dialog', { name: 'Search' })
     await expect(search).toContainText('There is nothing to search yet')
     await expect(search.getByLabel('Search for')).toHaveCount(0)
@@ -261,26 +260,5 @@ test.describe('U5: the small things', () => {
     await page.goto('/setup')
     await expect(page.getByRole('heading', { name: 'Set up rsc-brain' })).toBeVisible()
     await expect(page.locator('header').getByRole('link')).toHaveCount(0)
-  })
-})
-
-test.describe('U5: on a touch-only device', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
-  test('"Keyboard shortcuts" is not offered, and "?" still works', async ({ page, context, baseURL }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/')
-    await expect(page.getByRole('link', { name: 'Growth' })).toBeVisible()
-    await page.getByRole('button', { name: /Account/ }).click()
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Keyboard shortcuts/ })).toBeHidden()
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('?')
-    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await context.clearCookies()
-    await page.goto('/sign-in')
-    await expect(
-      page.getByRole('contentinfo').getByRole('button', { name: 'Keyboard shortcuts' }),
-    ).toBeHidden()
   })
 })

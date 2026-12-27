@@ -889,7 +889,6 @@ function EditForm({ slug, reading }: { slug: string; reading: Reading }) {
                 rows={16}
                 value={form.body}
                 aria-describedby="edit-body-hint"
-                aria-keyshortcuts="Control+Enter Meta+Enter"
                 {...comboOf(suggest)}
                 onInput={(e) => {
                   const el = e.currentTarget as HTMLTextAreaElement
@@ -989,14 +988,7 @@ function EditForm({ slug, reading }: { slug: string; reading: Reading }) {
           {said}
         </p>
         <p class="actions">
-          <Button
-            kind="primary"
-            type="submit"
-            pending={pending}
-            pendingLabel={w.saving}
-            blocked={blocked}
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-          >
+          <Button kind="primary" type="submit" pending={pending} pendingLabel={w.saving} blocked={blocked}>
             {w.save}
           </Button>
           <a class="button quiet" href={pageHref(slug, reading.page.address)}>

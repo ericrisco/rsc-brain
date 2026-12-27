@@ -1,7 +1,7 @@
 // The second review of PR17 (B6 web foundations): where the first steps point, how a session ends, what
 // a link says before anyone types, and the small things a person meets on the way. Each test walks a real
 // task against the fixture API.
-import { expect, INVITE, keepTheKey, PASSWORD, RESET, scenario, test } from './fixture.ts'
+import { expect, INVITE, keepTheKey, openSearch, PASSWORD, RESET, scenario, test } from './fixture.ts'
 
 const ENDED = 'Your session ended. Sign in again.'
 
@@ -89,8 +89,7 @@ test.describe('R4: a session that ends mid-use', () => {
     const s = await scenario(context, baseURL as string, 'signed-in')
     await page.goto('/?from=mail')
     await expect(page.getByRole('link', { name: 'Growth' })).toBeVisible()
-    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
-    await page.keyboard.press('Control+k')
+    await openSearch(page)
     await page.getByLabel('Search for').fill('retention')
     await s.endSessions()
     await page.keyboard.press('Enter')

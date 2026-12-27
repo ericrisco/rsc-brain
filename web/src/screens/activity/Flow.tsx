@@ -397,7 +397,7 @@ function Drawing({
             {[...d.ribbons]
               .sort((a, b) => b.h - a.h)
               .map((r) => (
-                // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut of the pointer; its two ends are the buttons
+                // biome-ignore lint/a11y/noStaticElementInteractions: a faster way for the pointer; its two ends are the buttons
                 <g
                   key={r.key}
                   class={`act-ribbon${ribbonLook(r)}`}

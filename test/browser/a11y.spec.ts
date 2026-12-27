@@ -2,7 +2,7 @@
 // critical, in the dark theme and in the light one. And the web answers with the headers of plan §0.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, INVITE, keepMode, MODES, RESET, scenario, test } from './fixture.ts'
+import { expect, INVITE, keepMode, MODES, openSearch, RESET, scenario, test } from './fixture.ts'
 
 // WCAG A and AA, and the best-practice rules (a dialog without a name, a page without one main landmark
 // or level-one heading, content outside a landmark): serious and critical ones fail the test.
@@ -82,14 +82,7 @@ for (const theme of MODES) {
     await page.goto('/b/growth')
     await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible()
     await audit(page, `${theme} brain`)
-    await page.keyboard.press('?')
-    // Each dialog has its name, and is open before it is audited.
-    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
-    await audit(page, `${theme} help`)
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
-    await page.keyboard.press('Control+k')
+    await openSearch(page)
     const search = page.getByRole('dialog', { name: 'Search' })
     await expect(search).toBeVisible()
     await audit(page, `${theme} search`)

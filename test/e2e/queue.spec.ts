@@ -153,21 +153,19 @@ test('one list for what waits in all my brains, from the first decision to the l
     await expect(q.getByRole('heading', { level: 1, name: title })).toBeFocused()
     // A2 was written before A1 was approved: it is an old edit now, which is looked at and sent back.
     if (title === 'A2 of Sales') {
-      await q.keyboard.press('r')
+      await q.getByLabel('Comment for the agent').focus()
       await q.keyboard.type('Superseded.')
       const back = q.getByRole('button', { name: 'Return', exact: true })
       await back.focus()
     } else {
-      await expect(q.getByRole('button', { name: 'Approve all' })).toBeVisible()
-      await q.keyboard.press('a')
-      await expect(q.getByRole('button', { name: 'Approve all' })).toBeFocused()
+      await q.getByRole('button', { name: 'Approve all' }).focus()
     }
     await q.keyboard.press('Enter')
     await expect(q.locator('main .result')).toBeFocused()
     await expect(q.locator('main .onward a')).toHaveText(
       title === 'D1 of Calm' ? 'Back to the list' : 'Next proposal →',
     )
-    await q.keyboard.press('n')
+    await q.locator('main .onward a').press('Enter')
   }
   await expect(q.locator('main [data-state="empty"]')).toContainText('The last one was decided on')
   await expect(counter).toHaveCount(0)

@@ -121,19 +121,14 @@ function Find({
           ref={finder.current.input}
           id="lib-q"
           type="search"
-          data-find=""
           value={words}
           autocomplete="off"
           spellcheck={false}
           maxLength={200}
           placeholder={l.findHint}
-          aria-keyshortcuts="/"
           onInput={(e) => type((e.currentTarget as HTMLInputElement).value)}
           onKeyDown={onKeyDown}
         />
-        <span class="keyboard-only" aria-hidden="true">
-          <kbd>/</kbd>
-        </span>
       </form>
     </search>
   )

@@ -358,7 +358,7 @@ throwaway database and times 100 varied searches; 95 % must answer in under a se
 run the first-time setup, sign in, accept an invitation or reset a password. `npm run build` builds it
 into `dist/web`; without that folder the server answers the API as usual and says the web is not built.
 The web only calls the API at `/v1` (with the same permissions a program has) and never answers on
-`/v1`, `/mcp`, `/oauth` or `/.well-known`. Press `?` on any screen for the keyboard shortcuts.
+`/v1`, `/mcp`, `/oauth` or `/.well-known`.
 
 For work on the web: `rsc-brain serve` on port 4100, then `npm run web:dev` (Vite on port 5173, which
 forwards the API to 4100).
@@ -386,24 +386,24 @@ mean**, in the menu of your account, says what each word is, in one screen.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
 - **Wiki**, in the side bar, is the compiled knowledge, in four entries of their own:
-  - **Pages** (`g w`) opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
+  - **Pages** opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
     others lead to. An area is the first part of an address. Up to 200 pages, each area shows its own; with more, the
     largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
-    name. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
+    name. Type in the box or open an area, and it is a list to filter by type, status, tag and area,
     each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
     What you see is in the address, to come back to or to send, and it follows what changes in the wiki while it is open.
-  - **Graph** (`g g`) is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
+  - **Graph** is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
 - **New page**, in Pages, writes one by hand, and it is in the wiki at once: a curator's directly, a contributor's as a
   proposal that applies. Each page keeps its history; a curator can protect it.
 - **The log** has a line for each change, newest first. **Undo** (curators), on the line of a change an
   agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
-  seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
+  seen.
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
   correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
-  curate, **To review in all**, at the foot of the side bar (`g q`), has it in one list, what has waited longest first, to
-  filter by brain and by why it waits. Each one you decide leads to the next (`n`), and you can leave one for later.
+  curate, **To review in all**, at the foot of the side bar, has it in one list, what has waited longest first, to
+  filter by brain and by why it waits. Each one you decide leads to the next, and you can leave one for later.
 - **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
   pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
   contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to

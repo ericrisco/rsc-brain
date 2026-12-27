@@ -419,7 +419,6 @@ function CorrectForm({
             void send(mine.base)
           }
         }}
-        aria-keyshortcuts="Control+Enter Meta+Enter"
       />
       <FormAlert error={error} />
       {theirs ? null : (

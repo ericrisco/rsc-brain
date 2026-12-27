@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { toReview } from '../../web/src/lib/brains.ts'
 import { newsOf } from '../../web/src/lib/home.ts'
 import { filterOf, queryOf, queuedHref, queueHref, queueOf } from '../../web/src/lib/queue.ts'
-import { createKeymap } from '../../web/src/lib/shortcuts.ts'
 import {
   AGAIN_MS,
   CHECK_MS,
@@ -316,17 +315,5 @@ describe('the live feed of the list', () => {
     assert.equal(forGood('no'), false)
     assert.equal(forGood('{}'), false)
     assert.equal(forGood('{"reason":"role_changed"}'), true)
-  })
-})
-
-describe('its keys', () => {
-  it('g q goes to the list and n to the next one; not while typing', () => {
-    const press = (map: ReturnType<typeof createKeymap>, key: string, typing = false) =>
-      map.handle({ key, metaKey: false, ctrlKey: false, altKey: false, typing })
-    const map = createKeymap(() => 0)
-    assert.equal(press(map, 'n'), 'next')
-    assert.equal(press(map, 'n', true), null)
-    press(map, 'g')
-    assert.equal(press(map, 'q'), 'go-queue')
   })
 })
