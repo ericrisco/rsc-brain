@@ -8,7 +8,7 @@ import { hashPassword } from '../../src/auth/password.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { INVITATION_LOCK } from '../../src/domain/invitations.ts'
 import { BRAKE, EMAIL_CHANGES_PER_DAY, newReset } from '../../src/domain/login.ts'
-import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
+import { behind, outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -394,10 +394,7 @@ describe('changing the email you sign in with', { skip: skipPg }, () => {
         assert.equal(await waitsFor(db, sent[0] as Promise<unknown>), true)
         // The second waits for the first, that has the turn of the email, and not for this.
         send()
-        const waiting = async () =>
-          Number((await db.one('SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted'))?.n)
-        for (const end = Date.now() + 10_000; (await waiting()) < 2 && Date.now() < end; )
-          await new Promise((r) => setTimeout(r, 10))
+        await behind(db, 2)
       })
       const got = await Promise.all(sent)
       assert.deepEqual(got.map((r) => r.status).sort(), [200, 400], got.map((r) => r.text).join('\n'))

@@ -2013,6 +2013,30 @@ describe('the fixture API', () => {
     assert.equal(reader.status, 403)
   })
 
+  it('a link for a new password says what it does besides, before, when it is made and after, and once', async () => {
+    const told = async (extra: object) => {
+      const made = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ preset: 'signed-in', ...extra }),
+      })
+      const { id } = (await made.json()) as { id: string }
+      const o = { scenario: id, cookie: 'rscb_session=fx.acc_eric' }
+      const given = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', { ...o, body: {} })
+      const token = String((given.body as { link: string }).link).split('token=')[1]
+      const looked = await call('POST', '/v1/auth/reset/look', { ...o, body: { token } })
+      const used = await call('POST', '/v1/auth/reset/confirm', {
+        ...o,
+        body: { token, password: 'a new long passphrase' },
+      })
+      return [given, looked, used].map((r) => (r.body as { recovery: unknown }).recovery)
+    }
+    assert.deepEqual(await told({}), [null, null, null])
+    const back = { email: 'ana@example.test', emailBack: true, secondFactorOff: true }
+    assert.deepEqual(await told({ unconfirmed: true }), [back, back, back])
+    const nobodys = { ...back, email: 'acc_ana@no-email.invalid' }
+    assert.deepEqual(await told({ unconfirmed: 'gone' }), [nobodys, nobodys, nobodys])
+  })
+
   it('every operation the fixture answers was checked against the description', () => {
     assert.deepEqual(
       [...fx.operations].filter((op) => !seen.has(op)),

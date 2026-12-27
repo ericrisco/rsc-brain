@@ -6,11 +6,12 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { hashPassword } from '../../src/auth/password.ts'
 import { stepOf, totpAt } from '../../src/auth/totp.ts'
 import { INVITATION_LOCK } from '../../src/domain/invitations.ts'
-import { EMAIL_CHANGES_PER_DAY } from '../../src/domain/login.ts'
-import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
+import { EMAIL_CHANGES_PER_DAY, newReset, RESETS_PER_HOUR } from '../../src/domain/login.ts'
+import { behind, outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 const WEB = { 'x-requested-with': 'rsc-brain-web' }
@@ -24,7 +25,7 @@ const terminal = (url: string, ...args: string[]) =>
   new Promise<{ code: number; out: string; err: string }>((done) =>
     execFile(
       process.execPath,
-      ['src/cli/main.ts', ...args],
+      [fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url)), ...args],
       { env: { ...process.env, RSC_BRAIN_DATABASE_URL: url, DATABASE_URL: url } },
       (e, out, err) => done({ code: e ? Number(e.code ?? 1) : 0, out, err }),
     ),
@@ -77,16 +78,30 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
     assert.equal(r.code, 0, r.err)
     return { token: tokenIn(r.out), said: r.err }
   }
-  // «Forgot password»: the mail that comes, or nothing. The taker of the same turn comes after it.
+  // «Forgot password»: the mail that comes, or nothing. It goes in the background, so nothing is said only once that is over:
+  // one more, of somebody who gets theirs, was asked for after it and went.
   const forgot = async (email: string): Promise<string | null> => {
     const had = w.mails.length
-    assert.equal((await w.raw('POST', '/v1/auth/reset', { headers: WEB, body: { email } })).status, 202)
-    for (let i = 0; i < 40; i++) {
-      const m = w.mails.slice(had).find((x) => x.to === email && /reset#token=/.test(x.text))
+    const ask = async (of: string) =>
+      assert.equal((await w.raw('POST', '/v1/auth/reset', { headers: WEB, body: { email: of } })).status, 202)
+    const came = (to: string) => w.mails.slice(had).find((x) => x.to === to && /reset#token=/.test(x.text))
+    await ask(email)
+    let after: string | null = null
+    for (const end = Date.now() + 10_000; Date.now() < end; ) {
+      const m = came(email)
       if (m) return tokenIn(m.text)
+      if (after === null && Date.now() > end - 9700) {
+        after = (await person('Later')).email
+        await ask(after)
+      }
+      if (after && came(after)) {
+        await new Promise((r) => setTimeout(r, 500))
+        const late = came(email)
+        return late ? tokenIn(late.text) : null
+      }
       await new Promise((r) => setTimeout(r, 10))
     }
-    return null
+    assert.fail('no mail goes out at all')
   }
   const noMail = () => w.db.query('UPDATE installation SET mail = NULL WHERE id = 1')
   const works = async (key: string) => (await w.call(key, 'GET', '/v1/me')).status === 200
@@ -577,20 +592,12 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
     it('a token on its way when the link is used is not left after it', async () => {
       const [admin, t] = [await person('Ada', { isAdmin: true }), await taken('Paz')]
       const link = await byAdmin(admin, t.vic)
-      const waiting = async (n: number) => {
-        for (let i = 0; i < 1000; i++) {
-          const r = await w.db.one('SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted')
-          if (Number(r?.n) >= n) return
-          await new Promise((r) => setTimeout(r, 10))
-        }
-        assert.fail(`${n} do not wait`)
-      }
       const coming: Array<Promise<{ status: number; text: string }>> = []
       await w.db.tx(async (db) => {
         // The keys are ended and nothing is saved yet: the email, which comes last, waits for this.
         await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [t.vic.id])
         coming.push(outside(() => use(link)))
-        await outside(() => waiting(1))
+        await behind(db, 1)
         coming.push(
           outside(() =>
             w.callWeb(t.s, 'POST', '/v1/me/tokens', {
@@ -601,7 +608,7 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
             }),
           ),
         )
-        await outside(() => waiting(2))
+        await behind(db, 2)
       })
       const [used, made] = await Promise.all(coming)
       assert.deepEqual([used?.status, made?.status], [200, 401], `${used?.text}\n${made?.text}`)
@@ -611,6 +618,175 @@ describe('an account that somebody took, and its owner back in it', { skip: skip
       )
       assert.deepEqual(left, [])
     })
+  })
+
+  describe('what the one of the thief, or the link on its way, may not do', () => {
+    const minted = (id: string, by: string | null = null, recovers?: boolean) =>
+      newReset(w.db, id, by, w.clock(), recovers)
+    const confirmed = async (admin: One, id: string, email: string) => {
+      const r = await w.callWeb(await w.web(admin.id), 'POST', `/v1/admin/accounts/${id}/email/confirm`, {
+        email,
+      })
+      assert.equal(r.status, 200, r.text)
+    }
+    const links = async (id: string) =>
+      (await w.db.query('SELECT 1 FROM password_resets WHERE account_id = $1 AND used_at IS NULL', [id]))
+        .length
+
+    it('a link asked for in the last instant of the recovery waits for it, and is not made', async () => {
+      await w.setUpMail()
+      // The recovery stops at its line of the audit: it ended the links, and nothing is saved.
+      await w.db.query(`CREATE FUNCTION hold_reset() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN PERFORM pg_advisory_xact_lock(777); RETURN NEW; END $$;
+        CREATE TRIGGER hold_reset BEFORE INSERT ON audit FOR EACH ROW
+          WHEN (NEW.action = 'auth.password_reset') EXECUTE FUNCTION hold_reset()`)
+      try {
+        const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Vim')]
+        const theirs = evil()
+        await changed(await w.web(vic.id), theirs)
+        const link = await byAdmin(admin, vic)
+        let using: ReturnType<typeof use> | undefined
+        await w.db.tx(async (db) => {
+          await db.query('SELECT pg_advisory_xact_lock(777)')
+          using = outside(() => use(link))
+          await behind(db, 1)
+          await outside(() => w.raw('POST', '/v1/auth/reset', { headers: WEB, body: { email: theirs } }))
+          await behind(db, 2)
+        })
+        assert.equal((await using)?.status, 200)
+        assert.equal(await forgot(theirs), null)
+        assert.equal(await links(vic.id), 0)
+      } finally {
+        await w.db.query('DROP TRIGGER hold_reset ON audit; DROP FUNCTION hold_reset()')
+        await noMail()
+      }
+    })
+
+    it('another email confirmed while the link was on its way: it says so, and the link still works', async () => {
+      const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Vea')]
+      await changed(await w.web(vic.id), evil())
+      const link = await byAdmin(admin, vic)
+      const second = 'vea.second@example.com'
+      let using: ReturnType<typeof use> | undefined
+      await w.db.tx(async (db) => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext('rsc-brain reset ' || $1))", [vic.id])
+        using = outside(() => use(link))
+        await behind(db, 1)
+        await db.query('UPDATE accounts SET confirmed_email = $2 WHERE id = $1', [vic.id, second])
+      })
+      const r = await using
+      assert.deepEqual([r?.status, r?.body.error?.code], [409, 'email_changed'], r?.text)
+      assert.equal(String(r?.body.error?.howToProceed), 'Try again: the link still works.')
+      assert.equal(((await use(link)).body.recovery as Recovery)?.email, second)
+    })
+
+    it('one they ask for themselves gives no five more changes of the day', async () => {
+      const p = await person('Pio')
+      const s = await w.web(p.id)
+      for (let i = 0; i < EMAIL_CHANGES_PER_DAY; i++) await changed(s, `pio.${i}@example.com`)
+      assert.equal((await use(await minted(p.id))).status, 200)
+      w.advance(1000)
+      assert.equal((await change(await w.web(p.id), 'pio.more@example.com', OWNERS)).status, 429)
+    })
+
+    it('a password by their own link, with an email nobody confirmed, leaves the doubt for the next', async () => {
+      const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Tom')]
+      const s = await w.web(vic.id)
+      const theirs = evil()
+      await changed(s, `one.${theirs}`)
+      await changed(s, theirs)
+      await use(await minted(vic.id), THIEFS)
+      const key = await w.token(vic.id)
+      await confirmed(admin, vic.id, theirs)
+      assert.ok((await use(await byAdmin(admin, vic))).body.recovery)
+      assert.equal(await works(key), false)
+    })
+
+    it('back with an email that is nobody’s, one confirmed after leaves no doubt', async () => {
+      const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Uli')]
+      // Twice: the first one left the doubt behind.
+      for (let i = 0; i < 2; i++) await changed(await w.web(vic.id), evil())
+      await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [vic.id])
+      assert.equal((await use(await byAdmin(admin, vic))).status, 200)
+      const next = 'uli.new@example.com'
+      await changed(await w.web(vic.id), next, OWNERS)
+      await confirmed(admin, vic.id, next)
+      const key = await w.token(vic.id)
+      assert.equal((await use(await byAdmin(admin, vic))).body.recovery, null)
+      assert.equal(await works(key), true)
+    })
+
+    it('those of the terminal leave the person theirs of the hour, and the email that comes back has no brake', async () => {
+      await w.setUpMail()
+      try {
+        const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Wil')]
+        for (let i = 0; i < 2 * RESETS_PER_HOUR; i++) await minted(vic.id, null, true)
+        assert.ok(await forgot(vic.email), 'they get theirs')
+        await changed(await w.web(vic.id), evil())
+        for (let i = 0; i < 5; i++) await login(vic.email, 'not the password at all')
+        assert.equal((await login(vic.email, PW)).status, 429, 'the thief filled the brake of the old email')
+        await use(await byAdmin(admin, vic))
+        await signIn(vic.email, OWNERS)
+      } finally {
+        await noMail()
+      }
+    })
+
+    // The page of consent of an app, with the session of the thief open.
+    for (const held of [true, false])
+      it(`a consent on its way when the link is used leaves the app nothing${held ? ', and waits for it' : ', at the same instant'}`, async () => {
+        const [admin, vic] = [await person('Ada', { isAdmin: true }), await person('Con')]
+        const s = await w.web(vic.id)
+        await changed(s, evil())
+        const link = await byAdmin(admin, vic)
+        const redirect = 'http://127.0.0.1:43999/cb'
+        const app = await w.raw('POST', '/oauth/register', {
+          body: { client_name: 'X', redirect_uris: [redirect], token_endpoint_auth_method: 'none' },
+        })
+        const asked = {
+          response_type: 'code',
+          client_id: String(app.body.client_id),
+          redirect_uri: redirect,
+          code_challenge: createHash('sha256').update('v'.repeat(43)).digest('base64url'),
+          code_challenge_method: 'S256',
+          resource: 'http://localhost/mcp',
+        }
+        const headers = { cookie: `rscb_session=${s}` }
+        const page = await fetch(`${w.base}/oauth/authorize?${new URLSearchParams(asked)}`, { headers })
+        const csrf = String(/name="csrf" value="([^"]*)"/.exec(await page.text())?.[1])
+        const consent = async () => {
+          const r = await fetch(`${w.base}/oauth/authorize`, {
+            method: 'POST',
+            redirect: 'manual',
+            headers,
+            body: new URLSearchParams({
+              ...asked,
+              csrf,
+              decision: 'approve',
+              perm: 'read',
+              all_brains: 'on',
+            }),
+          })
+          return r.status
+        }
+        const used = async () => (await use(link)).status
+        const coming: Array<Promise<number>> = []
+        if (held) {
+          await w.db.tx(async (db) => {
+            // The sessions are ended and nothing is saved yet: the email, which comes last, waits for this.
+            await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [vic.id])
+            coming.push(outside(used))
+            await behind(db, 1)
+            coming.push(outside(consent))
+            await behind(db, 2)
+          })
+          assert.deepEqual(await Promise.all(coming), [200, 401])
+        } else assert.equal((await Promise.all([used(), consent()]))[0], 200)
+        const open = await w.db.query('SELECT 1 FROM oauth_codes WHERE account_id = $1 AND used_at IS NULL', [
+          vic.id,
+        ])
+        assert.equal(open.length, 0)
+      })
   })
 
   it('an ordinary one, with nothing changed, ends the web sessions and nothing more', async () => {

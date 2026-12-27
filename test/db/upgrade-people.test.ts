@@ -34,6 +34,11 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
             [who, hashSecret(String(who)), who === 'admin', by, AT],
           )
         await db.query(
+          `INSERT INTO password_resets (token_hash, account_id, created_by, created_at, expires_at) VALUES
+             ($1, 'acc_ana000000', 'acc_eric00000', $3, '2030-01-01'), ($2, 'acc_ana000000', NULL, $3, '2030-01-01')`,
+          [hashSecret('by an administrator'), hashSecret('asked for'), AT],
+        )
+        await db.query(
           `INSERT INTO audit (at, actor_id, action, target, outcome, detail)
            VALUES ($1, 'acc_eric00000', 'settings.mail', 'mail', 'ok', 'smtp.example:465 from a@example.com; password set')`,
           [AT],
@@ -51,6 +56,19 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
     const all = await w.db.query('SELECT kind, email, confirmed_email FROM accounts')
     assert.ok(all.some((a) => a.kind === 'person'))
     for (const a of all) assert.equal(a.confirmed_email, a.email)
+  })
+
+  it('0062: a link for a new password from before does what it said when it was made: nothing besides', async () => {
+    const all = await w.db.query('SELECT used_at, recovers FROM password_resets')
+    assert.deepEqual(
+      all.map((r) => ({ ...r })),
+      [
+        { used_at: null, recovers: false },
+        { used_at: null, recovers: false },
+      ],
+    )
+    const left = await w.db.query('SELECT 1 FROM accounts WHERE email_unsure')
+    assert.equal(left.length, 0, 'nor is anybody in doubt')
   })
 
   it('all are applied, in their order, and the data is there', async () => {
