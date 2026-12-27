@@ -37,7 +37,7 @@ export function SleepCard({
         </p>
         <SleepSummary slug={slug} sleep={sleep} />
         <SleepUndone sleep={sleep} />
-        {sleep.undoable ? (
+        {sleep.undoable || sleep.state === 'open' ? (
           <div class="actions">
             <UndoSleep slug={slug} sleep={sleep} onSaid={onSaid} />
           </div>

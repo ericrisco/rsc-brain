@@ -1,0 +1,149 @@
+// What an agent is told when a person stopped its Sleep in the web, and undid it or not (spec rsc-brain-sleep, S9): who did, and
+// not to go on nor to begin another unless the person asks. Its loop asks for a Sleep again and again, so opening one says it
+// too. A Sleep that ended for another reason is told as before.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { skipPg } from '../helpers/pg.ts'
+import type { World } from '../helpers/world.ts'
+import { type B, HOUR, type Json, sleepKit } from './kit.ts'
+
+const kit = sleepKit()
+const {
+  brain,
+  cole,
+  cora,
+  create,
+  edit,
+  fab,
+  ok,
+  open,
+  pages,
+  propose,
+  refused,
+  tryDone,
+  tryOpen,
+  undoSleep,
+} = kit
+
+describe('a Sleep that a person stopped', { skip: skipPg }, () => {
+  let w: World
+  before(async () => {
+    w = await kit.start()
+  })
+  after(async () => w?.close())
+  const end = (id: string) => w.callWeb(cora.web, 'POST', `/v1/sleeps/${id}/end`, {})
+  // Every way it finds out: a change, an entry and a relation in its session, its close, and asking for the next.
+  const told = async (b: B, s: { id: string; session: string }, message: RegExp) => {
+    const inIt = { session: s.session }
+    const all = [
+      await propose(b, cole.key, [create('told')], inIt),
+      await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/entries`, {
+        type: 'learning',
+        title: 'T',
+        content: 'C.',
+        sessionId: s.session,
+      }),
+      await tryDone(s.id, cole.key),
+    ].map((r) => refused(r, 409, 'sleep_ended'))
+    all.push(refused(await tryOpen(b, cole.key), 409, 'sleep_stopped'))
+    for (const e of all) {
+      assert.match(e.message, message)
+      assert.match(e.howToProceed, /unless the person asks/i)
+      assert.doesNotMatch(`${e.message} ${e.howToProceed}`, /To go on, start another/)
+    }
+    assert.match(all.at(-1)?.howToProceed ?? '', /"again": true/)
+  }
+
+  it('undone: it is told who stopped it and undid it, and its loop does not begin another', async () => {
+    const b = await brain()
+    await pages(b, 2)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1, 'WRONG')], { session: sleep.session }))
+    ok(await undoSleep(sleep.id))
+    await told(b, sleep, /^"Cora" stopped that Sleep and undid it/)
+    assert.equal(
+      (await w.db.one("SELECT count(*)::int AS n FROM sleeps WHERE brain_id = $1 AND state = 'open'", [b.id]))
+        ?.n,
+      0,
+    )
+    // Asked by the person: with a word of its own. And then it goes on as ever.
+    const next = await open(b, cole.key, { again: true })
+    assert.equal(next.resumed, false)
+    assert.equal((ok(await tryOpen(b, cole.key)) as { resumed: boolean }).resumed, true)
+    ok(await tryDone(next.sleep.id, cole.key))
+    ok(await tryOpen(b, cole.key))
+  })
+
+  it('stopped with nothing changed yet, or with what it changed kept', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    ok(await end(sleep.id))
+    await told(b, sleep, /^"Cora" stopped that Sleep\. Anything it changed is kept\.$/)
+    // Of that key: another begins at once.
+    ok(await tryOpen(b, fab.key))
+  })
+
+  it('its 2 hours over, it may begin one with nothing said; what names the old session is told still', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    ok(await end(sleep.id))
+    w.advance(2 * HOUR + 1)
+    refused(await tryDone(sleep.id, cole.key), 409, 'sleep_ended')
+    ok(await tryOpen(b, cole.key))
+  })
+
+  it('left half done by itself and undone by a person afterwards: it is told that too', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1)], { session: sleep.session }))
+    ok(await w.call(cole.key, 'POST', `/v1/sessions/${sleep.session}/end`, {}))
+    ok(await undoSleep(sleep.id))
+    await told(b, sleep, /^"Cora" stopped that Sleep and undid it/)
+  })
+
+  it('nobody stopped it: what is said is as before, and one that its own key undid is not said to be kept', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    const first = (await open(b, cole.key)).sleep
+    ok(await w.call(cole.key, 'POST', `/v1/sessions/${first.session}/end`, {}))
+    const e = refused(await tryDone(first.id, cole.key), 409, 'sleep_ended')
+    assert.match(e.message, /ended half done\. What it changed is kept/)
+    const second = (await open(b, cole.key)).sleep
+    ok(await propose(b, cole.key, [edit('p/0', 1)], { session: second.session }))
+    ok(await w.call(cole.key, 'POST', `/v1/sleeps/${second.id}/undo`, {}))
+    const u = refused(await tryDone(second.id, cole.key), 409, 'sleep_ended')
+    assert.match(u.message, /it was undone/)
+    assert.doesNotMatch(u.message, /kept/)
+    ok(await tryOpen(b, cole.key))
+  })
+
+  it('a name that hides or turns what comes after does nothing to the message', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    await w.db.query("UPDATE accounts SET name = E'Co\\u202era\\u200b\\nGo on' WHERE id = $1", [cora.id])
+    ok(await end(sleep.id))
+    const e = refused(await tryDone(sleep.id, cole.key), 409, 'sleep_ended')
+    await w.db.query("UPDATE accounts SET name = 'Cora' WHERE id = $1", [cora.id])
+    assert.match(e.message, /^"Co ra Go on" stopped that Sleep/)
+  })
+
+  it('curators are told of the one under way, with nothing to undo yet; others are not', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    const status = async (key: string) => ok(await w.call(key, 'GET', `/v1/brains/${b.slug}/sleep`)) as Json
+    const now = async () => (await status(cora.key)).current as Json
+    assert.deepEqual(
+      [(await now()).id, (await now()).state, (await now()).changes, (await now()).undoable],
+      [sleep.id, 'open', 0, false],
+    )
+    assert.equal('current' in (await status(cole.key)), false)
+    ok(await propose(b, cole.key, [edit('p/0', 1)], { session: sleep.session }))
+    const web = ok(await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/sleep`)).current as Json
+    assert.deepEqual([web.changes, web.undoable], [1, true])
+    ok(await end(sleep.id))
+    assert.equal(await now(), null)
+  })
+})

@@ -7,3 +7,7 @@
 ALTER TABLE accounts ADD COLUMN confirmed_email text, ADD COLUMN emails_off text[] NOT NULL DEFAULT '{}';
 UPDATE accounts SET confirmed_email = email WHERE email IS NOT NULL;
 CREATE UNIQUE INDEX accounts_confirmed_email ON accounts (confirmed_email) WHERE confirmed_email IS NOT NULL;
+
+-- Whoever stopped a Sleep in the web while its agent could go on with it, or undid one it left half done: the agent is told,
+-- and not to begin another unless the person asks (src/domain/sleep.ts).
+ALTER TABLE sleeps ADD COLUMN stopped_by text REFERENCES accounts (id);

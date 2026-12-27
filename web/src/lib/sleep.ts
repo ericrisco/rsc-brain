@@ -33,6 +33,8 @@ export type SleepStatus = {
   counts?: Record<string, number> | null
   nextFrom?: string | null
   last?: SleepTold | null
+  // The one under way, for the curators.
+  current?: SleepTold | null
   keeper?: Keeper | null
 }
 export type NotUndone = {
@@ -49,6 +51,8 @@ export type SleepUndone =
       separated: { from: string; to: string }[]
     }
   | { alreadyUndone: true }
+// What stopping one with nothing to undo answers: it may have changed something meanwhile.
+export type SleepStopped = { sleep: { state: string; pages: { changed: number } } }
 
 // A brain's name in the instruction is its slug, an address-like word; anything else is left out.
 export const askSleep = (slug: string): string =>

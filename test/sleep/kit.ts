@@ -65,9 +65,10 @@ export function sleepKit() {
     assert.ok(r.body.error?.howToProceed)
     return r.body.error as Json & { message: string; howToProceed: string }
   }
-  const tryOpen = (b: B, key: string) => w.call(key, 'POST', `/v1/brains/${b.slug}/sleep`, {})
-  const open = async (b: B, key: string) =>
-    ok(await tryOpen(b, key)) as unknown as { sleep: Sleep; resumed: boolean }
+  // `o.again`: the person asks for it after they stopped the one before of that key.
+  const tryOpen = (b: B, key: string, o: Json = {}) => w.call(key, 'POST', `/v1/brains/${b.slug}/sleep`, o)
+  const open = async (b: B, key: string, o: Json = {}) =>
+    ok(await tryOpen(b, key, o)) as unknown as { sleep: Sleep; resumed: boolean }
   const tryDone = (id: string, key: string, body: Json = {}) =>
     w.call(key, 'POST', `/v1/sleeps/${id}/done`, { summary: 'Went through it.', ...body })
   const done = async (id: string, key: string, body: Json = {}) => ok(await tryDone(id, key, body))

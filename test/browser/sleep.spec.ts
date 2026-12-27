@@ -351,6 +351,83 @@ test.describe('undoing one', () => {
     await expect(card.getByRole('button', { name: /undo/i })).toHaveCount(0)
   })
 
+  test('the card of the one under way says since when, and not when it would end', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const [since, until] = ['2026-10-29T07:11:00.000Z', '2026-10-29T09:22:00.000Z']
+    await page.route('**/wiki/log?**', async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as { sleeps: Record<string, object> }
+      for (const s of Object.values(json.sleeps)) Object.assign(s, { openedAt: since, until, endedAt: null })
+      await r.fulfill({ response, json })
+    })
+    await go(page, context, baseURL, 'doing', LOG)
+    const minutes = await page
+      .locator('.log-sleep')
+      .getByText(/is doing it now/)
+      .textContent()
+    expect(minutes).toMatch(/since .*:11\.$/)
+    await expect(page.locator('.log-sleep').getByText(/another agent can start one/)).toContainText(':22')
+  })
+
+  test('from Memory use: one under way is stopped there too, also with nothing changed yet', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const sent: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'POST') sent.push(new URL(r.url()).pathname.split('/').at(-1) as string)
+    })
+    await go(page, context, baseURL, 'running')
+    await panel(page).getByRole('button', { name: 'Stop this Sleep…' }).click()
+    const only = page.getByRole('dialog', { name: 'Stop this Sleep' })
+    await expect(only.getByText(/there is nothing of it to undo now/)).toBeVisible()
+    await expect(only.getByRole('textbox')).toHaveCount(0)
+    await audit(page)
+    await only.getByRole('button', { name: 'Stop it' }).press('Enter')
+    await expect(panel(page).getByRole('status').filter({ hasText: 'The Sleep is stopped.' })).toBeFocused()
+    await expect(panel(page).getByText('Under way')).toHaveCount(0)
+    await expect(panel(page).getByText('Left half done')).toBeVisible()
+    await expect(panel(page).getByRole('button', { name: /^Stop/ })).toHaveCount(0)
+    expect(sent.filter((x) => x === 'end' || x === 'undo')).toEqual(['end'])
+
+    sent.length = 0
+    await go(page, context, baseURL, 'doing')
+    await panel(page).getByRole('button', { name: 'Stop this Sleep and undo it…' }).click()
+    await page.getByRole('button', { name: 'Stop it and undo all of it' }).click()
+    await expect(
+      panel(page)
+        .getByRole('status')
+        .filter({ hasText: /^Undone: 5 pages/ }),
+    ).toBeFocused()
+    await expect(panel(page).getByRole('button', { name: /^Stop/ })).toHaveCount(0)
+    expect(sent.filter((x) => x === 'end' || x === 'undo')).toEqual(['undo'])
+  })
+
+  test('stopping it when its agent has just undone the last of it stops it all the same', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    let ended = 0
+    await page.route('**/v1/sleeps/*/undo', (r) => r.fulfill({ json: { alreadyUndone: true } }))
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith('/end')) ended += 1
+    })
+    await go(page, context, baseURL, 'doing')
+    await panel(page).getByRole('button', { name: 'Stop this Sleep and undo it…' }).click()
+    await page.getByRole('button', { name: 'Stop it and undo all of it' }).click()
+    await expect(
+      panel(page)
+        .getByRole('status')
+        .filter({ hasText: /^The Sleep is stopped\./ }),
+    ).toBeFocused()
+    expect(ended).toBe(1)
+  })
+
   test('while an agent does it, in Spanish at 390 px: the same is said', async ({
     page,
     context,

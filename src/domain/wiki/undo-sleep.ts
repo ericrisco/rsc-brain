@@ -178,7 +178,7 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
     const running = sleep.state === 'open'
     if (running) {
       await db.query('SAVEPOINT brain_sleep_ends')
-      await takeAway(c, sleep)
+      await takeAway(c, sleep, true)
       await ok(c, 'sleep.end', brain.id, String(sleep.id))
     }
     // Its session is over, and nothing of this is of it.
@@ -429,11 +429,11 @@ async function undoAll(
       ? await teachOf(c, brain.id, sleep, done, [...undone.values()], input.comment)
       : null
   if (done.length > 0 || separated.length > 0)
-    await db.query('UPDATE sleeps SET undone_at = $2, undone_by = $3 WHERE id = $1', [
-      sleep.id,
-      c.clock(),
-      c.who.accountId,
-    ])
+    await db.query(
+      `UPDATE sleeps SET undone_at = $2, undone_by = $3,
+              stopped_by = CASE WHEN state = 'left' AND $4 THEN coalesce(stopped_by, $3) ELSE stopped_by END WHERE id = $1`,
+      [sleep.id, c.clock(), c.who.accountId, personInWeb(c)],
+    )
   const waiting = await db.query<{ id: string }>(
     "SELECT id FROM proposals WHERE sleep_id = $1 AND status IN ('pending', 'partially_applied') ORDER BY created_at, id",
     [sleep.id],

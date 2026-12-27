@@ -844,7 +844,10 @@ are apart again.
   to replace a wrong one, both are there after the undo: forget the one that is not true.
 - Its entries do not go back by themselves to what is compiled, as with any change you undo
   ([What a person undoes](#memory-use-and-evidence)).
-- Undoing one that is still open ends it: its card in the log says so, and it is how you stop one that goes wrong.
+- You stop one that is under way with the button in **Memory use**, or on its card in the **Log** once it has changed
+  something. It undoes what it changed. If it has changed nothing yet, it only ends it. The agent is told who stopped it, and
+  whether it was undone (`409 sleep_ended`), and that it is not to begin another unless you ask: until the 2 hours of the
+  one you stopped are over, `brain_sleep` with the same key answers `409 sleep_stopped`, unless it says `"again": true`.
 
 **In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)
 and how many entries make one due (1 to 1,000). Off, nobody is told that one is due and nobody is offered it; you may still ask
@@ -870,10 +873,10 @@ For agents and programs:
 - `brain_sleep_done` (`POST /v1/sleeps/:id/done`) closes it with a `summary` and, in `left`, what is for a person, one thing a
   line.
 - `brain_sleep` with `"status": true` (`GET /v1/brains/:slug/sleep`) says whether one is due and why, and who is doing one,
-  without opening any. Curators get since when, the figures and the last one too. It is for who may propose changes; anybody else in the
+  without opening any. Curators get since when, the figures, the last one and the one under way (`current`) too. It is for who may propose changes; anybody else in the
   brain gets a `403`.
 - What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
-- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends the one of somebody else (curators), and
+- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends one and keeps what it changed (curators), and
   `PUT` and `DELETE /v1/brains/:slug/sleep/keeper` put a service in charge and take it out.
 - In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
   false in the line of an undo by hand, which names the change that it undid.

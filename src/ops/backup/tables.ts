@@ -52,7 +52,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'sleeps',
     `id brain_id session_id account_id credential_id key_id key_name state opened_at ends_at ended_at page_ids shown
-     left_note undone_at undone_by`,
+     left_note undone_at undone_by stopped_by`,
   ),
   t(
     'sleep_state',

@@ -47,7 +47,7 @@ export const PROMPTS: PromptDef[] = [
     text: (a) =>
       [
         `Do Sleep in the brain${a.brain ? ` "${a.brain}"` : ''}: one pass over its memory, to leave it tidy.`,
-        '1. Call brain_sleep. It gives what to go through, in order, and in "guide" how to go about it. If somebody else is doing one (sleep_taken), tell the person who and until when, and stop.',
+        '1. Call brain_sleep. It gives what to go through, in order, and in "guide" how to go about it. If somebody else is doing one (sleep_taken), tell the person who and until when, and stop. If a person stopped yours (sleep_stopped), tell them, and stop too.',
         '2. Follow the guide, list by list, and name the session of the Sleep in what you do. Read each thing before you change anything for it. When in doubt, leave it as it is and note it.',
         '3. While "remaining" is not all 0 and you may still change pages, call brain_sleep again for the next.',
         '4. Close it with brain_sleep_done: what you did, and in "left" what a person has to decide, one thing a line.',

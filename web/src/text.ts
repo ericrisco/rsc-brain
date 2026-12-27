@@ -3809,8 +3809,20 @@ const english = {
     stop: 'Stop this Sleep and undo it…',
     stopTitle: 'Stop this Sleep and undo it',
     stopLead:
-      'The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
+      'The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. It is told that you stopped it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
     stopAll: 'Stop it and undo all of it',
+    // One that has nothing to undo yet.
+    stopOnly: 'Stop this Sleep…',
+    stopOnlyTitle: 'Stop this Sleep',
+    stopOnlyLead:
+      'The agent is still doing it, and there is nothing of it to undo now. Its Sleep ends here, and it cannot go on with it. It is told that you stopped it.',
+    stopIt: 'Stop it',
+    stopped: 'The Sleep is stopped.',
+    stoppedChanged: (n: number) =>
+      n === 1
+        ? 'The Sleep is stopped. It had changed 1 page: you can undo it here.'
+        : `The Sleep is stopped. It had changed ${fmt(n)} pages: you can undo them here.`,
+    wasOver: 'The agent had finished it already.',
     conflictTitle: 'Nothing is undone yet: part of it has changed',
     conflictLead:
       'These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',

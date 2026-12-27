@@ -3226,6 +3226,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: { keeper: null } }
     },
   },
+  'POST /v1/sleeps/{id}/end': {
+    run: (c) => Z.endSleepOf(c.s.sleep, String(c.params.id)),
+  },
   'POST /v1/sleeps/{id}/undo': {
     run: (c) => Z.undoSleepOf(c.s.sleep, c.body),
   },
@@ -3252,7 +3255,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           journalOf(c.s, b.slug, c.s.states.get('entries') === 'much-data'),
           c.s.states.get('memory'),
           weeks,
-          b.slug === 'growth' && !(c.s.sleep.state === 'doing' && !c.s.sleep.undoneAt)
+          b.slug === 'growth' && !(c.s.sleep.state === 'doing' && !c.s.sleep.undoneAt && !c.s.sleep.stopped)
             ? Z.toldOf(c.s.sleep)
             : null,
         ),
@@ -3667,6 +3670,7 @@ const PRIVATE = new Set([
   'GET /v1/brains/{slug}/memory/health',
   'GET /v1/brains/{slug}/sleep',
   'DELETE /v1/brains/{slug}/sleep/keeper',
+  'POST /v1/sleeps/{id}/end',
   'POST /v1/sleeps/{id}/undo',
   'GET /v1/brains/{slug}/items/{id}/evidence',
   'GET /v1/people',

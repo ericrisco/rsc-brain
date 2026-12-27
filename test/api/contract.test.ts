@@ -1739,6 +1739,10 @@ describe('the v1 contract', { skip: skipPg }, () => {
       'email_taken_off',
       w.callWeb(await w.web(off.id), 'POST', '/v1/me/email', { current: PW, email: 'off.true@example.com' }),
     )
+    // A Sleep of a key that a person stopped.
+    const asleep = ((await w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {})).body.sleep as Json).id
+    await w.callWeb(await w.web(eric.id), 'POST', `/v1/sleeps/${asleep}/end`, {})
+    await add('sleep_stopped', w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {}))
     const emailOfLou = `/v1/admin/accounts/${lou.id}/email`
     await add(
       'email_changed',

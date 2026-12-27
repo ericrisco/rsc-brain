@@ -116,6 +116,7 @@ export const ROUTE_TABLE = {
   memoryHealth: { route: 'GET /v1/brains/{slug}/memory/health' },
   // Sleep: how it is, undoing one, and taking out who is in charge of it.
   sleep: { route: 'GET /v1/brains/{slug}/sleep' },
+  endSleep: { route: 'POST /v1/sleeps/{id}/end' },
   undoSleep: { route: 'POST /v1/sleeps/{id}/undo' },
   removeKeeper: { route: 'DELETE /v1/brains/{slug}/sleep/keeper' },
   itemEvidence: { route: 'GET /v1/brains/{slug}/items/{id}/evidence' },

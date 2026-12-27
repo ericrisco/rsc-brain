@@ -2095,8 +2095,14 @@
     "Left half done": "A medias",
     "Stop this Sleep and undo it…": "Parar este Sleep y deshacerlo…",
     "Stop this Sleep and undo it": "Parar este Sleep y deshacerlo",
-    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. It is told that you stopped it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Se le dice que lo has parado. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
     "Stop it and undo all of it": "Pararlo y deshacerlo todo",
+    "Stop this Sleep…": "Parar este Sleep…",
+    "Stop this Sleep": "Parar este Sleep",
+    "The agent is still doing it, and there is nothing of it to undo now. Its Sleep ends here, and it cannot go on with it. It is told that you stopped it.": "El agente todavía lo está haciendo, y ahora no hay nada suyo que deshacer. Su Sleep termina aquí, y no podrá seguir con él. Se le dice que lo has parado.",
+    "Stop it": "Pararlo",
+    "The Sleep is stopped.": "El Sleep está parado.",
+    "The agent had finished it already.": "El agente ya lo había terminado.",
     "It changed after the Sleep.": "Cambió después del Sleep.",
     "It was not finished, so it does not count as done.": "No se terminó, así que no cuenta como hecho.",
     "It was not finished, so it does not count as done. What it changed stays, and you can undo it.": "No se terminó, así que no cuenta como hecho. Lo que cambió se queda, y puedes deshacerlo.",
@@ -10134,6 +10140,19 @@
         {
           "from": "⟦a0⟧ changes of it wait for your decision",
           "to": "⟦a0⟧ cambios suyos esperan tu decisión"
+        }
+      ]
+    },
+    "sleep.stoppedChanged": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The Sleep is stopped. It had changed 1 page: you can undo it here.",
+          "to": "El Sleep está parado. Había cambiado 1 página: puedes deshacerlo aquí."
+        },
+        {
+          "from": "The Sleep is stopped. It had changed ⟦a0⟧ pages: you can undo them here.",
+          "to": "El Sleep está parado. Había cambiado ⟦a0⟧ páginas: puedes deshacerlas aquí."
         }
       ]
     },

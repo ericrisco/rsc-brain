@@ -1161,7 +1161,7 @@ export async function summarizeSession(
             ...(seen.receipt.closed ? { closed: canonicalClosed(seen.receipt.closed) } : {}),
           }
       }
-      if (sleep && (await sleepStateOf(db, sessionId)) === 'left') throw sleepEnded()
+      if (sleep && (await sleepStateOf(db, sessionId)) === 'left') throw await sleepEnded(db, sessionId)
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
     if (purged) throw purgedMeanwhile()

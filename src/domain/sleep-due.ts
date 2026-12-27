@@ -13,7 +13,7 @@ import { inForceIn, vigentEntry } from './lapse.ts'
 import { markedMisleading } from './memory-health.ts'
 import { runningIn, type Sleep, sleepView } from './sleep.ts'
 import { forgetKeepers, type Keeper, keeperView } from './sleep-keeper.ts'
-import { lastSleep, type SleepTold } from './sleep-told.ts'
+import { lastSleep, type SleepTold, tellSleeps } from './sleep-told.ts'
 import { compareRound } from './suspects.ts'
 import { problemsNow } from './wiki/health.ts'
 import { settingsOf } from './wiki/pages.ts'
@@ -233,6 +233,8 @@ export type SleepStatus = {
   counts?: Counts | null
   nextFrom?: string | null
   last?: SleepTold | null
+  // The one that somebody is doing now, with what it has changed so far.
+  current?: SleepTold | null
   // Who is in charge of doing it: for the curators, and for whoever is.
   keeper?: Keeper | null
 }
@@ -282,6 +284,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
           counts: look.counts,
           nextFrom: on ? s.from.toISOString() : null,
           last: await lastSleep(ctx, brain, role),
+          current: open === null ? null : ((await tellSleeps(ctx, brain, role, [open])).get(open) ?? null),
         }
       : {}),
     ...(role === 'curator' || keeper?.by.id === ctx.who.accountId ? { keeper } : {}),

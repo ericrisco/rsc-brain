@@ -248,7 +248,7 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
     const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [sessionId])
     if (!s || s.brain_id !== brainId || !(await owns(db, ctx.who, s))) throw notFound('session')
     if (s.status !== 'open') {
-      if ((await sleepStateOf(db, sessionId)) === 'left') throw sleepEnded()
+      if ((await sleepStateOf(db, sessionId)) === 'left') throw await sleepEnded(db, sessionId)
       throw conflict('session_closed', 'That session is closed.', 'Open a new session, or write without one.')
     }
     return String(s.id)

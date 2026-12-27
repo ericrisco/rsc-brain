@@ -1,10 +1,16 @@
 // Undoing a whole Sleep, asked first in a dialog (spec rsc-brain-sleep, S9): with a comment that teaches the agent if the
-// person wants. When something changed after it, nothing is undone yet: the person ticks the pages to undo anyway, and undoes
+// person wants. One under way is stopped with it, and also when it has nothing to undo yet. When something changed after it, nothing is undone yet: the person ticks the pages to undo anyway, and undoes
 // the others with the same button, which says whether those ticked go too. What cannot go back at all is said, with why.
 import { useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
-import { inTheWay, type NotUndone, type SleepTold, type SleepUndone } from '../../lib/sleep.ts'
+import {
+  inTheWay,
+  type NotUndone,
+  type SleepStopped,
+  type SleepTold,
+  type SleepUndone,
+} from '../../lib/sleep.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dialog } from '../../ui/Dialog.tsx'
@@ -15,7 +21,16 @@ import { sleepUndone } from './data.ts'
 const w = T.review
 const z = T.sleep
 
-const said = (a: SleepUndone): string =>
+const said = (a: SleepUndone | SleepStopped): string =>
+  'sleep' in a && typeof a.sleep === 'object'
+    ? a.sleep.state === 'closed'
+      ? z.wasOver
+      : a.sleep.pages.changed
+        ? z.stoppedChanged(a.sleep.pages.changed)
+        : z.stopped
+    : whatWent(a as SleepUndone)
+
+const whatWent = (a: SleepUndone): string =>
   'alreadyUndone' in a
     ? w.alreadyUndone
     : [
@@ -33,7 +48,7 @@ function Dialogue({
   onPending,
 }: {
   sleep: SleepTold
-  onDone: (a: SleepUndone) => void
+  onDone: (a: SleepUndone | SleepStopped) => void
   onClose: () => void
   onPending: (on: boolean) => void
 }) {
@@ -46,6 +61,7 @@ function Dialogue({
   const { ask, stay } = inTheWay(stays)
   const conflict = stays.length > 0
   const running = sleep.state === 'open'
+  const onlyStop = running && !sleep.undoable
   // A page ticked goes, and those that only stayed because of it.
   const going = (x: NotUndone) =>
     over.includes(x.address) || (x.why === 'linked' && over.includes(x.other ?? ''))
@@ -60,6 +76,8 @@ function Dialogue({
     onPending(true)
     setError(null)
     try {
+      const end = () => api.call<SleepStopped>('endSleep', { path: { id: sleep.id }, body: {} })
+      if (onlyStop) return onDone(await end())
       const a = await api.call<SleepUndone>('undoSleep', {
         path: { id: sleep.id },
         body: {
@@ -69,7 +87,8 @@ function Dialogue({
           ...(conflict ? { partial: true } : {}),
         },
       })
-      onDone(a)
+      // Its agent undid the last of it meanwhile: then the undo had nothing to do, and ended nothing.
+      onDone(running && 'alreadyUndone' in a ? await end() : a)
     } catch (e) {
       const x = e as ApiError
       const found = (x.fields as { notUndone?: NotUndone[] } | undefined)?.notUndone ?? []
@@ -149,41 +168,47 @@ function Dialogue({
           ) : null}
         </div>
       ) : (
-        <p>{running ? z.stopLead : z.undoLead}</p>
+        <p>{onlyStop ? z.stopOnlyLead : running ? z.stopLead : z.undoLead}</p>
       )}
       <FormAlert error={error} />
-      <label class="field-label" for="sleep-undo-comment">
-        {w.comment}
-      </label>
-      <textarea
-        id="sleep-undo-comment"
-        class="input"
-        rows={3}
-        maxLength={2000}
-        aria-describedby="sleep-undo-comment-hint"
-        value={comment}
-        onInput={(e) => setComment(e.currentTarget.value)}
-      />
-      <p class="hint" id="sleep-undo-comment-hint">
-        {w.commentHint}
-      </p>
+      {onlyStop ? null : (
+        <>
+          <label class="field-label" for="sleep-undo-comment">
+            {w.comment}
+          </label>
+          <textarea
+            id="sleep-undo-comment"
+            class="input"
+            rows={3}
+            maxLength={2000}
+            aria-describedby="sleep-undo-comment-hint"
+            value={comment}
+            onInput={(e) => setComment(e.currentTarget.value)}
+          />
+          <p class="hint" id="sleep-undo-comment-hint">
+            {w.commentHint}
+          </p>
+        </>
+      )}
       <div class="actions">
         <Button
           type="submit"
           kind="danger"
           pending={pending}
-          pendingLabel={w.undoing}
+          pendingLabel={onlyStop ? T.states.pending : w.undoing}
           blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
         >
-          {!conflict || left === 0
-            ? running
-              ? z.stopAll
-              : z.undoAll
-            : !over.length
-              ? z.undoOthers
-              : more
-                ? z.undoBoth
-                : z.undoTicked}
+          {onlyStop
+            ? z.stopIt
+            : !conflict || left === 0
+              ? running
+                ? z.stopAll
+                : z.undoAll
+              : !over.length
+                ? z.undoOthers
+                : more
+                  ? z.undoBoth
+                  : z.undoTicked}
         </Button>
         <Button kind="quiet" onClick={onClose}>
           {w.cancel}
@@ -207,14 +232,15 @@ export function UndoSleep({
   const [pending, setPending] = useState(false)
   // Undoing one that an agent is doing ends it: the person is told so, and it is how they stop one that goes wrong.
   const running = sleep.state === 'open'
+  const onlyStop = running && !sleep.undoable
   return (
     <>
       <Button blocked={blockedNow(false)} onClick={() => setOpen(true)}>
-        {running ? z.stop : z.undo}
+        {onlyStop ? z.stopOnly : running ? z.stop : z.undo}
       </Button>
       <Dialog
         open={open}
-        title={running ? z.stopTitle : z.undoTitle}
+        title={onlyStop ? z.stopOnlyTitle : running ? z.stopTitle : z.undoTitle}
         onClose={() => setOpen(false)}
         locked={pending}
       >

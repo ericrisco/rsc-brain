@@ -265,14 +265,18 @@ const entryLine = (e: Entry): SleepEntry => ({
 })
 
 // Opens a Sleep, or goes on with the one the key is doing, and gives what to go through.
-export async function beginSleep(ctx: Ctx, slug: string, o: { maxChars?: number } = {}): Promise<SleepPack> {
+export async function beginSleep(
+  ctx: Ctx,
+  slug: string,
+  o: { maxChars?: number; again?: boolean } = {},
+): Promise<SleepPack> {
   const maxChars = o.maxChars ?? SLEEP_PACK.default
   if (!Number.isSafeInteger(maxChars) || maxChars < SLEEP_PACK.min || maxChars > SLEEP_PACK.max)
     throw invalid(
       `"maxChars" goes from ${SLEEP_PACK.min} to ${SLEEP_PACK.max}.`,
       `Ask for ${SLEEP_PACK.default}, the default.`,
     )
-  const { sleep, resumed } = await openSleep(ctx, slug)
+  const { sleep, resumed } = await openSleep(ctx, slug, o.again)
   return sleepPack(ctx, slug, { sleep, resumed }, maxChars)
 }
 

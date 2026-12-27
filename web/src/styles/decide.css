@@ -748,6 +748,7 @@ section + section:has(> .section-title) {
 }
 
 .undo-form .hint + .actions,
+.sleep-undo > p + .actions,
 .said.ok + .meta {
   margin-top: var(--space-4);
 }

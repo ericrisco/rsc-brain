@@ -692,6 +692,23 @@ describe('the fixture API', () => {
       assert.equal((await undo({ partial: true })).status, 200)
       assert.equal((await last())?.undoable, state === 'conflict')
     }
+    // Stopping one that has changed nothing: it is under way no more, and is the last there was.
+    const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'signed-in', sleep: 'running' }),
+    })
+    const on = { scenario: ((await res.json()) as { id: string }).id, cookie: 'rscb_session=fx.acc_eric' }
+    type Now = { running: unknown; current: { id: string } | null; last: { id: string; state: string } }
+    const how = async () => (await call('GET', '/v1/brains/growth/sleep', on)).body as Now
+    const { current } = await how()
+    const end = await call('POST', `/v1/sleeps/${current?.id}/end`, { ...on, body: {} })
+    assert.equal((end.body as { sleep: { state: string } }).sleep.state, 'left')
+    const then = await how()
+    assert.deepEqual(
+      [then.running, then.current, then.last.id, then.last.state],
+      [null, null, current?.id, 'left'],
+    )
     const cur = fx.scenario('signed-in')
     const gone = await call('DELETE', '/v1/brains/growth/sleep/keeper', {
       scenario: cur.id,
