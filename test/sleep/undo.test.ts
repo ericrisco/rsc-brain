@@ -297,6 +297,97 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual(await undo(sleep), { alreadyUndone: true })
     })
 
+    it('a move, whose address was linked: what was put back links to that page still, though it is free or of another', async () => {
+      for (const taken of [false, true]) {
+        const { b, was, sleep } = await slept(2, async (b) => {
+          await kit.letWrite(b, cole.key)
+          const moved = await does(b, [
+            { op: 'move', address: 'p/0', to: 'm/0', reason: 'So.' },
+            edit('p/1', 1, 'First.'),
+          ])
+          await does(b, [{ op: 'link', address: 'p/1', kind: 'related', to: 'm/0', reason: 'So.' }])
+          ok(await undoChange(moved, cole.key, { parts: [0], overwrite: ['m/0'] }))
+          if (taken) await does(b, [create('m/0')])
+          await does(b, [edit('p/1', 3, 'Second.')])
+        })
+        const out = await undo(sleep)
+        assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []], `taken: ${taken}`)
+      }
+    })
+
+    it('a link, into a page that changed between: that page finds the link as it left it', async () => {
+      const { b, was, sleep } = await slept(2, async (b) => {
+        await kit.letWrite(b, cole.key)
+        const link = { address: 'p/0', kind: 'related', to: 'p/1', reason: 'So.' }
+        await does(b, [{ op: 'link', ...link }])
+        const without = await does(b, [{ op: 'unlink', ...link }])
+        await does(b, [edit('p/1', 1)])
+        ok(await undoChange(without, cole.key))
+      })
+      const out = await undo(sleep)
+      assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []])
+    })
+
+    it('and a person brought that back after: undone again, asking twice changes nothing', async () => {
+      const { b, was, sleep } = await slept(3, async (b) => {
+        await kit.letWrite(b, cole.key)
+        await does(b, [{ op: 'link', address: 'p/0', kind: 'related', to: 'p/1', reason: 'So.' }])
+        const wrong = await does(b, [edit('p/1', 1, 'Wrong.'), edit('p/2', 1, 'Wrong.')])
+        const inner = await does(b, [edit('p/0', 2, 'Inner.')])
+        ok(await undoChange(inner, cole.key))
+        ok(await undoChange(wrong, cole.key))
+      })
+      const its = await w.db.query('SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order', [
+        sleep.id,
+      ])
+      ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${its[3]?.id}/undo`, {}))
+      await undo(sleep)
+      assert.deepEqual(await notAsWas(b, was), [])
+      const at = [await revision(b, 'p/0'), await revision(b, 'p/1')]
+      assert.deepEqual(await undo(sleep), { alreadyUndone: true })
+      assert.deepEqual([await revision(b, 'p/0'), await revision(b, 'p/1')], at)
+    })
+
+    it('a merge that took a link to it with it, in a page it wrote after: the link is there as it was', async () => {
+      const { b, was, sleep } = await slept(3, async (b) => {
+        await kit.letWrite(b, cole.key)
+        const merge = { op: 'merge', address: 'p/0', from: 'p/1', body: 'Both.', reason: 'The same.' }
+        const merged = await does(b, [{ ...merge, baseRevision: 1 }])
+        ok(await undoChange(merged, cole.key))
+        const link = { op: 'link', address: 'p/2', kind: 'related', to: 'p/1', reason: 'So.' }
+        await does(b, [link])
+        // That undo is undone, over the link: it stays with the page that has no address now.
+        const [, undid] = await w.db.query(
+          'SELECT id FROM wiki_changes WHERE brain_id = $1 ORDER BY sleep_order',
+          [b.id],
+        )
+        ok(await undoChange(undid?.id, cole.key, { overwrite: ['p/0', 'p/1'] }))
+        await does(b, [edit('p/2', 2)])
+      })
+      const out = await undo(sleep)
+      assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []])
+    })
+
+    it('a merge, but not all of it: the links it left with the other page go back too', async () => {
+      const { b, was, sleep } = await slept(3, async (b) => {
+        await kit.letWrite(b, cole.key)
+        await does(b, [{ op: 'link', address: 'p/2', kind: 'related', to: 'p/1', reason: 'So.' }])
+        const merge = {
+          op: 'merge',
+          address: 'p/0',
+          from: 'p/1',
+          baseRevision: 1,
+          body: 'Both.',
+          reason: 'R.',
+        }
+        // «overwrite» leaves the links into a page as they are: those that the merge brought stay, beside those put back.
+        ok(await undoChange(await does(b, [merge]), cole.key, { overwrite: ['p/0'] }))
+      })
+      const out = await undo(sleep)
+      assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []])
+      assert.deepEqual(await undo(sleep), { alreadyUndone: true })
+    })
+
     it('a change from before the Sleep that it undid is there again', async () => {
       const b = await brain()
       await pages(b, 1)
@@ -749,6 +840,49 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
   })
 
   // What a person undid, or an agent, of what each entry was a source of: as when each change is undone by itself.
+  it('a merge and what else it does in the same change: each link, in and out, leads where it led', async () => {
+    const b = await brain()
+    await pages(b, 5)
+    await kit.byHand(b, { op: 'link', address: 'p/0', kind: 'related', to: 'p/2', reason: 'So.' })
+    await kit.byHand(b, { op: 'link', address: 'p/2', kind: 'part-of', to: 'p/3', reason: 'So.' })
+    const was = await whole(b)
+    const { sleep } = await open(b, cole.key)
+    await does(b, [
+      { op: 'merge', address: 'p/1', from: 'p/2', baseRevision: 1, body: 'Both.', reason: 'The same.' },
+      { op: 'status', address: 'p/0', status: 'stale', reason: 'Old.' },
+      { op: 'move', address: 'p/3', to: 'm/3', reason: 'So.' },
+    ])
+    await done(sleep.id, cole.key)
+    await undo(sleep)
+    assert.deepEqual(await notAsWas(b, was), [])
+  })
+
+  it('a page that somebody merged since into another: what goes back links to the one that took it in', async () => {
+    const b = await brain()
+    await pages(b, 3)
+    await kit.byHand(b, { op: 'link', address: 'p/0', kind: 'related', to: 'p/1', reason: 'So.' })
+    const { sleep } = await open(b, cole.key)
+    await does(b, [edit('p/0', 2)])
+    await done(sleep.id, cole.key)
+    await kit.byHand(b, {
+      op: 'merge',
+      address: 'p/2',
+      from: 'p/1',
+      baseRevision: 1,
+      body: 'Both.',
+      reason: 'R.',
+    })
+    await undo(sleep, { overwrite: ['p/0'] })
+    const links = await w.db.query(
+      'SELECT t.address FROM page_links l JOIN pages f ON f.id = l.from_page JOIN pages t ON t.id = l.to_page WHERE f.brain_id = $1',
+      [b.id],
+    )
+    assert.deepEqual(
+      links.map((l) => l.address),
+      ['p/2'],
+    )
+  })
+
   it('its sources are marked, and count, exactly as when they undo its changes one by one, by a person and by a key', async () => {
     const said: string[] = []
     for (const who of ['person', 'key'] as const)

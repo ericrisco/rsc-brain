@@ -55,6 +55,9 @@ export type RestoreOp = {
   // Who held each address before the change, among the pages undone with it: a link out named by address goes to that
   // page even while another page undone in the same call still holds the address (two merges undone together).
   ownersBefore: Record<string, string>
+  // Its typed links out as the change found them, when it kept them (those of a Sleep): then its revision is not asked, which
+  // names them by addresses that may be of others, or of nobody, since.
+  linksOutBefore: { toPage: string; kind: LinkKind }[] | null
   note: string
 }
 export type ApplyItem = { op: Op | RestoreOp; index?: number; corrected?: boolean; baseReviewed?: boolean }
@@ -90,6 +93,7 @@ export type PageBefore = {
   supersededBy: string | null
   addresses: string[]
   linksIn: { fromPage: string; kind: LinkKind }[]
+  linksOut: { toPage: string; kind: LinkKind }[]
   created: boolean
 }
 
@@ -306,6 +310,10 @@ export async function applyOps(
       'SELECT from_page, kind FROM page_links WHERE to_page = $1 ORDER BY from_page, kind',
       [id],
     )
+    const linksOut = await db.query<{ to_page: string; kind: LinkKind }>(
+      'SELECT to_page, kind FROM page_links WHERE from_page = $1 AND to_page IS NOT NULL ORDER BY to_page, kind',
+      [id],
+    )
     before.push({
       pageId: id,
       revision: Number(r.revision),
@@ -314,6 +322,7 @@ export async function applyOps(
       supersededBy: r.superseded_by == null ? null : String(r.superseded_by),
       addresses: addresses.map((a) => a.address),
       linksIn: linksIn.map((l) => ({ fromPage: l.from_page, kind: l.kind })),
+      linksOut: linksOut.map((l) => ({ toPage: l.to_page, kind: l.kind })),
       created: false,
     })
   }
@@ -506,6 +515,7 @@ export async function applyOps(
             supersededBy: null,
             addresses: [],
             linksIn: [],
+            linksOut: [],
             created: true,
           })
           await addSources(id, o.sources)
@@ -779,7 +789,21 @@ export async function applyOps(
           )
           // Its typed links out, as the revision lists them.
           const want: { kind: LinkKind; to: string }[] = []
-          for (const l of (was.links as { kind: LinkKind; to: string }[]) ?? []) {
+          const undone = new Set(Object.values(o.ownersBefore))
+          for (const l of o.linksOutBefore ?? []) {
+            // A page that others merged since into another has no address: its links went to the one that took it in.
+            const t = undone.has(l.toPage)
+              ? null
+              : await db.one(
+                  `SELECT a.page_id AS id FROM pages p JOIN page_addresses a ON a.brain_id = p.brain_id AND a.address = p.address
+                    WHERE p.id = $1 AND NOT EXISTS (SELECT 1 FROM page_addresses WHERE page_id = p.id)
+                      AND NOT EXISTS (SELECT 1 FROM page_links WHERE from_page = $2 AND kind = $3 AND to_page = p.id)`,
+                  [l.toPage, id, l.kind],
+                )
+            const to = t ? String(t.id) : l.toPage
+            if (to !== id) want.push({ kind: l.kind, to })
+          }
+          for (const l of o.linksOutBefore ? [] : ((was.links as { kind: LinkKind; to: string }[]) ?? [])) {
             const owner = o.ownersBefore[l.to]
             if (owner) {
               if (owner !== id) want.push({ kind: l.kind, to: owner })

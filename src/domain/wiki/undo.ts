@@ -640,6 +640,7 @@ export async function undoParts(
         restoreIncoming: incoming.get(p.pageId) ?? false,
         changePages: [...partPages],
         ownersBefore,
+        linksOutBefore: group ? ((r.links_out_before as RestoreOp['linksOutBefore']) ?? null) : null,
         note: `undo of change ${id}`,
       },
     })

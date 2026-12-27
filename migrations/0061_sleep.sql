@@ -105,6 +105,9 @@ CREATE INDEX entry_suspects_waiting ON entry_suspects (brain_id, score DESC) WHE
 ALTER TABLE wiki_changes ADD COLUMN sleep_id text REFERENCES sleeps(id) ON DELETE SET NULL;
 -- Which one it was of those of its Sleep: they are undone from the last to the first, and two may have the same date.
 ALTER TABLE wiki_changes ADD COLUMN sleep_order integer;
+-- Where the links of a page led before a change of a Sleep, by page (null in any other). A revision keeps them by address, and
+-- the Sleep may have taken that address away since, or moved the links with a merge.
+ALTER TABLE wiki_change_parts ADD COLUMN links_out_before jsonb;
 ALTER TABLE proposals    ADD COLUMN sleep_id text REFERENCES sleeps(id) ON DELETE SET NULL;
 ALTER TABLE relations    ADD COLUMN sleep_id text REFERENCES sleeps(id) ON DELETE SET NULL;
 CREATE INDEX wiki_changes_sleep ON wiki_changes (sleep_id) WHERE sleep_id IS NOT NULL;

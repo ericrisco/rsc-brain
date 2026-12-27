@@ -113,9 +113,30 @@ type Part = {
   before: number | null
   after: number
   undoneAt: number | null
+  // The part of the Sleep that it undid, if any.
+  undid?: Part | undefined
   address: string
-  // The pages that linked to it, before the change or after it.
-  linkedBy: string[]
+  // The pages at the other end of its links, in or out, before the change or after it.
+  linked: string[]
+  // Its state, its addresses and its links out and in, as the change found them and as it left them.
+  found: string
+  leaves: string
+}
+
+// The links out as a change left them, but for those of the text, which go with it.
+const typed = (links: unknown): string[] =>
+  ((links as string[] | null) ?? []).filter((l) => !l.startsWith('mentions '))
+function stateOf(status: unknown, by: unknown, addresses: unknown, out: string[], into: unknown): string {
+  const from = ((into as { fromPage: string; kind: string }[] | null) ?? []).map(
+    (l) => `${l.kind} ${l.fromPage}`,
+  )
+  return JSON.stringify([
+    status,
+    by,
+    [...((addresses as string[] | null) ?? [])].sort(),
+    out.sort(),
+    from.sort(),
+  ])
 }
 
 export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Promise<SleepUndone> {
@@ -169,7 +190,9 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
   const parts = (
     await db.query(
       `SELECT change_id, part, page_id, created, state, revision_before, revision_after, undo_revision, address_after,
-              links_in_before, links_in_after
+              links_in_before, links_in_after,
+              status_before, status_after, superseded_by_before, superseded_by_after, addresses_before, addresses_after,
+              links_out_before, links_out_after
          FROM wiki_change_parts WHERE change_id = ANY($1) ORDER BY change_id, part`,
       [changes.map((x) => x.id)],
     )
@@ -184,8 +207,30 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
       after: Number(r.revision_after),
       undoneAt: r.undo_revision == null ? null : Number(r.undo_revision),
       address: String(r.address_after),
-      linkedBy: [r.links_in_before, r.links_in_after].flatMap((l) =>
-        ((l as { fromPage: string }[] | null) ?? []).map((x) => x.fromPage),
+      linked: [
+        ...[r.links_in_before, r.links_in_after].flatMap((l) =>
+          ((l as { fromPage: string }[] | null) ?? []).map((x) => x.fromPage),
+        ),
+        ...((r.links_out_before as { toPage: string }[] | null) ?? []).map((x) => x.toPage),
+        ...typed(r.links_out_after).map((x) => x.split(' ')[1] as string),
+      ],
+      found: r.created
+        ? stateOf('retired', null, [], [], [])
+        : stateOf(
+            r.status_before,
+            r.superseded_by_before,
+            r.addresses_before,
+            ((r.links_out_before as { toPage: string; kind: string }[] | null) ?? []).map(
+              (l) => `${l.kind} ${l.toPage}`,
+            ),
+            r.links_in_before,
+          ),
+      leaves: stateOf(
+        r.status_after,
+        r.superseded_by_after,
+        r.addresses_after,
+        typed(r.links_out_after),
+        r.links_in_after,
       ),
     }),
   )
@@ -207,11 +252,19 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
   // Which revision each page is as. What an undo wrote is as what it put back.
   const restores = new Map<string, number>()
   for (const r of await db.query(
-    `SELECT page_id, revision, restores FROM page_revisions
-      WHERE page_id = ANY($1) AND kind = 'undo' AND restores IS NOT NULL`,
+    `SELECT page_id, revision, restores, substr(note, length('undo of change ') + 1) AS undid FROM page_revisions
+      WHERE page_id = ANY($1) AND kind = 'undo'`,
     [[...pages.keys()]],
-  ))
-    restores.set(`${r.page_id} ${r.revision}`, Number(r.restores))
+  )) {
+    if (r.restores != null) restores.set(`${r.page_id} ${r.revision}`, Number(r.restores))
+    // By what the revision says, for the part that was undone only says who undid it last; that goes in a purge.
+    const u = parts.find((p) => p.page === r.page_id && p.after === Number(r.revision))
+    if (u)
+      u.undid = parts.find(
+        (p) =>
+          p.page === u.page && p !== u && (r.undid == null ? p.undoneAt === u.after : p.change === r.undid),
+      )
+  }
   const at = new Map<string, Set<number>>()
   const now = (page: string, ...revisions: number[]) => {
     const all = new Set<number>()
@@ -308,8 +361,9 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
       own.get(p.page)?.add(u.revision)
       now(p.page, u.revision, ...(p.before === null ? [] : [p.before]))
       undone.set(p.page, { address: u.address, revision: u.revision })
-      const undid = parts.find((x) => x.page === p.page && x.undoneAt === p.after && x !== p)
-      if (undid) returned.add(undid)
+      // What it had undone is back; and if that was an undo, what that one had undone is not.
+      if (p.undid) returned.add(p.undid)
+      if (p.undid?.undid) returned.delete(p.undid.undid)
     }
     for (const o of out.overwritten) {
       const page = String(mine.find((p) => p.part === o.part)?.page)
@@ -392,27 +446,34 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
 
 // The undos the Sleep made of its own changes that are left alone: with what they undid, they change nothing. By turns: of a
 // change undone, brought back and undone again, the last. Only when what the Sleep did between the two has nothing to do with
-// their pages, nor with the links into them, so that it would have been the same without them. Else all of it is undone one
+// their pages, nor with those linked with them, so that it would have been the same without them. Else all of it is undone one
 // after the other, as it was done, and each finds its pages as it left them.
 function ownUndos(changes: Row[], partsBy: Map<string, Part[]>): Set<string> {
   const order = changes.map((x) => String(x.id)).reverse()
   const place = new Map(order.map((id, i) => [id, i]))
   const partsOfAll = (ids: string[]) => ids.flatMap((id) => partsBy.get(id) ?? [])
-  const undid = new Map<string, Part>()
-  for (const p of partsOfAll(order)) if (p.undoneAt !== null) undid.set(`${p.page} ${p.undoneAt}`, p)
-  // Each change with its undos, the undos of those, and so on. `steps`: a page as it was left, and as it was when that was undone.
-  type Chain = { ids: string[]; steps: { page: string; left: number; found: number | null }[] }
+  // Each change with its undos, the undos of those, and so on. `steps`: a page as the one before left it, as this one found it
+  // and as it left it, and whether it was then all as before what it undid: «overwrite» leaves some things as they are.
+  type Step = { page: string; left: number; found: number | null; after: number; whole: boolean }
+  type Chain = { ids: string[]; steps: Step[] }
   // How many undos there are from the first: those in odd places are left alone.
   const depth = new Map<string, number>()
   const chains = new Map<string, Chain>()
   for (const id of order)
     for (const u of partsBy.get(id) ?? []) {
-      const p = undid.get(`${u.page} ${u.after}`)
-      if (!p || p.change === id) continue
+      const p = u.undid
+      if (!p) continue
       const chain = chains.get(p.change) ?? { ids: [p.change], steps: [] }
       if (!chain.ids.includes(id)) chain.ids.push(id)
-      chain.steps.push({ page: u.page, left: p.after, found: u.before })
-      depth.set(id, (depth.get(p.change) ?? 0) + 1)
+      const before = chain.steps.filter((x) => x.page === u.page)
+      chain.steps.push({
+        page: u.page,
+        left: before.at(-1)?.after ?? p.after,
+        found: u.before,
+        after: u.after,
+        whole: u.leaves === p.found,
+      })
+      depth.set(id, before.length + 1)
       for (const x of chain.ids) chains.set(x, chain)
     }
   const at = (id: string) => place.get(id) as number
@@ -420,14 +481,15 @@ function ownUndos(changes: Row[], partsBy: Map<string, Part[]>): Set<string> {
   const span = (c: Chain) => ends(c)[1] - ends(c)[0]
   const touch = (a: Part[], b: Part[]) => {
     const pages = new Set(a.map((p) => p.page))
-    return b.some((p) => pages.has(p.page) || p.linkedBy.some((x) => pages.has(x)))
+    return b.some((p) => pages.has(p.page) || p.linked.some((x) => pages.has(x)))
   }
   const out = new Set<string>()
   const nothing = new Set<string>()
   // The revisions of each page that change nothing, together.
   const idle = new Set<string>()
   const over = (c: Chain) =>
-    c.steps.some(({ page, left, found }) => {
+    c.steps.some(({ page, left, found, whole }) => {
+      if (!whole) return true
       for (let n = left + 1; n <= (found ?? 0); n++) if (!idle.has(`${page} ${n}`)) return true
       return false
     })

@@ -102,8 +102,8 @@ export async function recordChange(
       `INSERT INTO wiki_change_parts (change_id, part, op_index, page_id, created, revision_before, revision_after,
          address_before, address_after, status_before, superseded_by_before, addresses_before, addresses_added,
          links_in_before, sources_added, links_in_after, status_after, superseded_by_after, addresses_after,
-         links_out_after)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+         links_out_after, links_out_before)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [
         id,
         part,
@@ -125,12 +125,27 @@ export async function recordChange(
         state.supersededBy,
         JSON.stringify(state.addresses),
         JSON.stringify(state.linksOut),
+        sleepId === null || b.created ? null : JSON.stringify(linksOutBefore(b, c.before)),
       ],
     )
     part += 1
   }
   await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [c.logId, id])
   return id
+}
+
+// Where the links of a page led before a change. Each page was looked at when the change first needed it, and what the change
+// did before to others (a merge) may have moved links of this one: a link between two of them is as the first one looked at
+// had it, for nothing changes a link without looking at one of its ends.
+function linksOutBefore(b: PageBefore, all: PageBefore[]): PageBefore['linksOut'] {
+  const sooner = all.slice(0, all.indexOf(b))
+  const its = new Set(sooner.map((x) => x.pageId))
+  return [
+    ...b.linksOut.filter((l) => !its.has(l.toPage)),
+    ...sooner.flatMap((x) =>
+      x.linksIn.filter((l) => l.fromPage === b.pageId).map((l) => ({ toPage: x.pageId, kind: l.kind })),
+    ),
+  ]
 }
 
 // The state of a page an undo compares (replanteo of CA-A10): status, what supersedes it, its addresses and its links

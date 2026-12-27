@@ -186,7 +186,8 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       }
       await done(sleep.id, cole.key)
 
-      // What others do after it.
+      // What others do after it. `leftBefore`: the pages that a person who undid a change was told keep another's.
+      const leftBefore: string[] = []
       if (others)
         for (let i = 0, many = 1 + rnd(3); i < many; i++) {
           w.advance(1000)
@@ -196,13 +197,20 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
             continue
           }
           if (rnd(4) === 0) {
-            const mine = await w.db.query('SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY id', [
-              sleep.id,
-            ])
-            if (mine.length > 0)
-              await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${pick(mine).id}/undo`, {
-                overwrite: (await live()).map((p) => p.address),
+            const mine = await w.db.query(
+              'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order',
+              [sleep.id],
+            )
+            if (mine.length > 0) {
+              const pages = await live()
+              const r = await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${pick(mine).id}/undo`, {
+                overwrite: pages.map((p) => p.address),
               })
+              steps.push(`later ${r.status} undo ${r.text}`)
+              for (const x of (r.body.overwritten ?? []) as { address: string; leftAsIs: string[] }[])
+                if (x.leftAsIs.includes('addresses'))
+                  leftBefore.push(...pages.filter((p) => p.address === x.address).map((p) => p.id))
+            }
             continue
           }
           const op = await draw(await live())
@@ -269,13 +277,16 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
         const own = (says: string | undefined, loose: boolean) => {
           if (says === undefined) return 'none'
           const { links: _l, by: _b, ...rest } = JSON.parse(says) as Json
+          // One that the Sleep made is retired: with an address of others, it is there to read.
+          if (loose && rest.status === 'retired') return 'none'
           if (loose) delete rest.addresses
           return 'gone' in rest ? 'none' : JSON.stringify(rest)
         }
-        // An address that others gave it stays, and is said.
-        const kept = new Set(
-          (out.overwritten ?? []).flatMap((x) => (x.leftAsIs.includes('addresses') ? [x.address] : [])),
-        )
+        // An address that others gave it stays, and is said: here, or to who undid that change before.
+        const kept = new Set([
+          ...(out.overwritten ?? []).flatMap((x) => (x.leftAsIs.includes('addresses') ? [x.address] : [])),
+          ...its.filter((p) => leftBefore.includes(p.id)).map((p) => p.address),
+        ])
         for (const p of its)
           if (!stays.includes(p.address) && !theirs.has(p.id))
             assert.equal(
@@ -285,8 +296,8 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
             )
       }
       if (stays.length === 0 && !out.alreadyUndone) {
-        const again = ok(await undo())
-        assert.deepEqual(again, { alreadyUndone: true }, where)
+        const again = await undo()
+        assert.equal(again.text, JSON.stringify({ alreadyUndone: true }), `${where}${r.text}`)
       }
     }
     assert.deepEqual(await recount(w.db), [])
