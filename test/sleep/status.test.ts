@@ -3,9 +3,12 @@
 // wiki. Who does not curate the brain is told nothing of it (S12).
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { ROUTES } from '../../src/http/app.ts'
+import { openapi } from '../../src/http/openapi.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
-import { type B, HOUR, type Json, type Sleep, sleepKit } from './kit.ts'
+import { validate } from '../web/fixture/schema.ts'
+import { type B, HOUR, type Sleep, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
 const { brain, open, done, ok, refused, propose, edit, entry, relate, undoSleep, cole, cora, fab, rita } = kit
@@ -130,10 +133,46 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     ok(await w.callWeb(boss, 'POST', `/v1/entries/${summary?.id}/purge`, { reason: 'Private.' }))
     assert.deepEqual([(await last(b))?.summary, (await last(b))?.left], [null, null])
 
-    const c = await slept()
-    await done(c.sleep.id, cole.key)
-    ok(await undoSleep(c.sleep.id))
-    assert.equal((await last(c.b))?.undoable, false)
+    // Nor is what cannot go back offered: the only page it changed, whose text before was purged.
+    const c = await brain()
+    await kit.pages(c, 1)
+    const other = (await open(c, cole.key)).sleep
+    ok(await propose(c, cole.key, [edit('p/0', 1)]))
+    await done(other.id, cole.key)
+    assert.equal((await last(c))?.undoable, true)
+    const purge = { address: 'p/0', revision: 1, text: ['Text of p/0'], reason: 'Private.' }
+    ok(await w.callWeb(boss, 'POST', `/v1/brains/${c.slug}/wiki/purge`, purge))
+    assert.equal((await last(c))?.undoable, false)
+  })
+
+  it('one that only joined two entries has that to undo', async () => {
+    const b = await brain()
+    const [one, two] = [await entry(b, cole.key, 'One'), await entry(b, cole.key, 'Same')]
+    const { sleep } = await open(b, cole.key)
+    ok(await relate(b, cole.key, one, two))
+    await done(sleep.id, cole.key)
+    let t = await last(b)
+    assert.deepEqual([t?.changes, t?.joined, t?.undoable], [0, 1, true])
+    ok(await undoSleep(sleep.id))
+    t = await last(b)
+    assert.deepEqual([t?.separated, t?.undoable], [1, false])
+  })
+
+  it('its answers are as the description of the API says, before and after undoing it', async () => {
+    const doc = openapi(ROUTES, 'http://localhost')
+    const { b, sleep } = await slept()
+    await done(sleep.id, cole.key, { left: 'One.' })
+    const asDescribed = async () => {
+      for (const path of ['sleep', 'wiki/log']) {
+        const r = await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/${path}`)
+        assert.deepEqual(validate(doc, 'GET', `/v1/brains/${b.slug}/${path}`, r.status, r.body), [], path)
+      }
+    }
+    await asDescribed()
+    const undo = `/v1/sleeps/${sleep.id}/undo`
+    const r = await w.callWeb(cora.web, 'POST', undo, {})
+    assert.deepEqual(validate(doc, 'POST', undo, r.status, r.body), [])
+    await asDescribed()
   })
 
   it('one left half done is the last there was, with what it changed', async () => {
@@ -169,6 +208,8 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     const { b, sleep } = await slept()
     await done(sleep.id, cole.key)
     const read = await w.token(cora.id, { perm: 'read' })
+    // Not even with the permission to write to the wiki, which reads the changes.
+    await kit.letWrite(b, cole.key)
     for (const key of [rita.key, cole.key, read]) {
       const { items, sleeps } = await log(b, key)
       assert.deepEqual([sleeps, items.filter((l) => l.sleep !== null)], [{}, []])

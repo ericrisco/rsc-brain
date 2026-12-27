@@ -12,7 +12,7 @@ export function SleepForYou({ slug }: { slug: string }) {
   const r = sleepResource(slug)
   useFresh(r)
   const last = r.data.value?.last
-  if (!last || last.state !== 'closed' || undoneOf(last).how === 'all') return null
+  if (last?.state !== 'closed' || undoneOf(last).how === 'all') return null
   if (leftOf(last.left).length === 0 && last.waiting.length === 0) return null
   const z = T.sleep
   return (

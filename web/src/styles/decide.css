@@ -839,8 +839,7 @@ section + section:has(> .section-title) {
 
 /* Sleep (spec rsc-brain-sleep): its panel in Memory use, its card in the log, and what it leaves for a person. */
 .sleep > p,
-.sleep-text,
-.sleep-leaves li {
+.sleep-text {
   max-width: 72ch;
 }
 
@@ -910,6 +909,7 @@ section + section:has(> .section-title) {
 }
 
 .sleep-leaves li {
+  max-width: 72ch;
   overflow-wrap: anywhere;
 }
 
