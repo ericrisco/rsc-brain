@@ -284,6 +284,8 @@ type FxSettings = {
   sleepEnabled: boolean
   sleepHours: number
   sleepEntries: number
+  // Spec rsc-brain-cleanup-with-permission.
+  cleanupEnabled: boolean
 }
 type FxService = {
   id: string
@@ -2122,6 +2124,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         'sleepEnabled',
         'sleepHours',
         'sleepEntries',
+        'cleanupEnabled',
       ]
       const base = body.base
       if (
@@ -2207,6 +2210,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (typeof body.usageNote === 'string') x.usageNote = body.usageNote.trim()
       if (typeof body.meaningExcluded === 'boolean') x.meaningExcluded = body.meaningExcluded
       if (typeof body.sleepEnabled === 'boolean') x.sleepEnabled = body.sleepEnabled
+      if (typeof body.cleanupEnabled === 'boolean') x.cleanupEnabled = body.cleanupEnabled
       for (const k of ['staleDays', 'longChars', 'maintenanceEvery', 'sleepHours', 'sleepEntries'] as const)
         if (typeof body[k] === 'number') x[k] = body[k] as number
       if (body.entryLifetimes !== undefined) {
@@ -4074,6 +4078,7 @@ function settingsOf(s: Scen, slug: string): FxSettings {
       sleepEnabled: true,
       sleepHours: 24,
       sleepEntries: 20,
+      cleanupEnabled: true,
     }
     s.settings.set(slug, x)
   }
@@ -4097,6 +4102,7 @@ const settingsView = (x: FxSettings) => ({
   sleepEnabled: x.sleepEnabled,
   sleepHours: x.sleepHours,
   sleepEntries: x.sleepEntries,
+  cleanupEnabled: x.cleanupEnabled,
   writeMode: 'auto',
 })
 const ENTRY_LIFETIMES = {

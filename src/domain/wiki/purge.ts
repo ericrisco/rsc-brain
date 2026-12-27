@@ -150,6 +150,15 @@ const TARGETS: Target[] = [
     arrays: [],
     json: [],
   },
+  // With which words a person allowed a cleanup.
+  {
+    table: 'cleanup_permits',
+    scope: 'brain_id = $1',
+    key: ['id'],
+    text: { words: 650 },
+    arrays: [],
+    json: [],
+  },
   // What a Sleep left for a person.
   { table: 'sleeps', scope: 'brain_id = $1', key: ['id'], text: { left_note: 2600 }, arrays: [], json: [] },
   {

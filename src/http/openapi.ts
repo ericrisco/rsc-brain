@@ -120,6 +120,9 @@ const WIKI_SETTINGS = obj({
   ),
   sleepHours: n('How many hours after a Sleep another may be due.'),
   sleepEntries: n('How many entries that wait to be compiled make a Sleep due.'),
+  cleanupEnabled: b(
+    'Whether the agent of a curator may clean what is blocked when they say so, for one cleanup.',
+  ),
   writeMode: s('Always auto: what an agent changes applies at once. It stays for older clients.', {
     enum: ['auto'],
   }),
@@ -4120,6 +4123,7 @@ const HAND: Record<string, Op> = {
         sleepEnabled: b('Offer Sleep to agents, and say when it is due.'),
         sleepHours: n('How many hours after a Sleep another may be due (1–720).'),
         sleepEntries: n('How many entries that wait to be compiled make a Sleep due (1–1000).'),
+        cleanupEnabled: b('Let the agent of a curator clean what is blocked when they say so.'),
         writeMode: s('Only auto, which it always is; anything else is a 400. Leave it out.', {
           enum: ['auto'],
         }),
@@ -4142,6 +4146,7 @@ const HAND: Record<string, Op> = {
         'sleepEnabled',
         'sleepHours',
         'sleepEntries',
+        'cleanupEnabled',
         'writeMode',
       ],
     ),

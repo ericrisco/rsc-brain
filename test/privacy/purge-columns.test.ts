@@ -59,6 +59,13 @@ const NONE: Record<string, string> = {
     'what a brain is called and is for: its curators change it',
   ),
   ...of('brains', 'pending_curator_email', PEOPLE),
+  ...of('cleanup_lists', 'key_id', ID),
+  ...of('cleanup_lists', 'items asked_for', 'ids, with the revision of each page'),
+  ...of('cleanup_lists', 'state_hash', SECRET),
+  ...of('cleanup_permits', 'key_id seen_in', ID),
+  ...of('cleanup_permit_items', 'target_id', ID),
+  ...of('cleanup_permit_items', 'version', 'a digest'),
+  ...of('cleanup_permit_items', 'pages', 'pages by their ids, and the revision of each'),
   ...of('credentials', 'name', KEY),
   ...of('credentials', 'secret_hash last4', SECRET),
   ...of('credentials', 'brain_ids read_brain_ids', ID),
@@ -285,6 +292,11 @@ describe('every column with words is reached by a purge, or says why not', { ski
       `INSERT INTO wiki_cleanup (brain_id, looked_at, looked_by, note) VALUES ($1, $3, $2, 'x')
        ON CONFLICT (brain_id) DO UPDATE SET looked_at = $3, looked_by = $2, note = 'x'`,
       [b.id, cora.id, w.clock()],
+    )
+    await w.db.query(
+      `INSERT INTO cleanup_permits (id, brain_id, sleep_id, account_id, key_id, at, how, scope, words)
+       VALUES ('prm_1', $1, $2, $3, 'x', $4, 'told', 'all', 'x')`,
+      [b.id, sleep.id, cora.id, w.clock()],
     )
     await w.db.query('INSERT INTO wiki_settings (brain_id) VALUES ($1) ON CONFLICT DO NOTHING', [b.id])
     await w.db.query(

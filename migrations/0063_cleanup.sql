@@ -1,0 +1,66 @@
+-- Spec rsc-brain-cleanup-with-permission: whoever curates a brain tells their agent to clean also what waits for a person, and
+-- it may, for that one cleanup: what they were shown, as it was, for 2 hours at most. What it changes is kept together as
+-- what a Sleep changes is, and undone whole in the same way.
+ALTER TABLE sleeps ADD COLUMN kind text NOT NULL DEFAULT 'sleep' CHECK (kind IN ('sleep', 'cleanup'));
+ALTER TABLE wiki_settings ADD COLUMN cleanup_enabled boolean NOT NULL DEFAULT true;
+
+-- What each key was shown last of what is blocked in a brain. It holds ids and numbers, never a text.
+CREATE TABLE cleanup_lists (
+  id          text NOT NULL UNIQUE,
+  brain_id    text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  -- As in sleeps: a connection is one key across those its refreshes hand out.
+  key_id      text NOT NULL,
+  account_id  text NOT NULL REFERENCES accounts(id),
+  made_at     timestamptz NOT NULL,
+  -- How many purges the wiki had: any since, and all of it is shown again.
+  purges      integer NOT NULL,
+  -- [{kind, id, version, pages}]: `pages`, each page that it would write by its id, with the revision it was shown at.
+  items       jsonb NOT NULL,
+  -- The question that the program of the agent shows the person, if it can: its answer comes back with a secret, used once.
+  state_hash  text,
+  asked_at    timestamptz,
+  asked_for   jsonb,
+  answer      text CHECK (answer IN ('accept', 'decline', 'cancel')),
+  answered_at timestamptz,
+  PRIMARY KEY (brain_id, key_id),
+  CHECK (answer IS NULL OR asked_at IS NOT NULL),
+  CHECK ((answer IS NULL) = (answered_at IS NULL))
+);
+
+-- Each yes of a person, in the cleanup or the Sleep it was given for. It is over with it.
+CREATE TABLE cleanup_permits (
+  id         text PRIMARY KEY,
+  brain_id   text NOT NULL REFERENCES brains(id) ON DELETE CASCADE,
+  sleep_id   text NOT NULL REFERENCES sleeps(id) ON DELETE CASCADE,
+  account_id text NOT NULL REFERENCES accounts(id),
+  key_id     text NOT NULL,
+  at         timestamptz NOT NULL,
+  -- told: the agent says that the person did. asked: they answered the question that rsc-brain put to them.
+  how        text NOT NULL CHECK (how IN ('asked', 'told')),
+  -- all: all that was on the list.
+  scope      text NOT NULL CHECK (scope IN ('all', 'some')),
+  -- With which words. With room for the marks of a purge.
+  words      text NOT NULL CHECK (length(words) <= 650),
+  -- The entry or the page that says those same words, when the agent had read it.
+  seen_in    text
+);
+CREATE INDEX cleanup_permits_sleep ON cleanup_permits (sleep_id);
+CREATE INDEX cleanup_permits_brain ON cleanup_permits (brain_id);
+
+-- What each yes covers, as it was shown.
+CREATE TABLE cleanup_permit_items (
+  permit_id text NOT NULL REFERENCES cleanup_permits(id) ON DELETE CASCADE,
+  kind      text NOT NULL CHECK (kind IN ('proposal', 'page')),
+  target_id text NOT NULL,
+  -- Of a proposal, a digest of what it says and of how its parts were.
+  version   text,
+  -- The revision of each page that it may write, by its id. Of what the cleanup itself writes, the new one.
+  pages     jsonb NOT NULL DEFAULT '{}',
+  outcome   text CHECK (outcome IN ('approved', 'returned', 'changed')),
+  PRIMARY KEY (permit_id, kind, target_id),
+  CHECK ((kind = 'proposal') = (version IS NOT NULL))
+);
+
+-- In v0.25.0 an account that lost its confirmed email because an administrator gave it to another was not left in doubt
+-- (src/domain/accounts.ts, notOthers). Every person had one until then, so whoever has none lost it.
+UPDATE accounts SET email_unsure = true WHERE kind = 'person' AND confirmed_email IS NULL;

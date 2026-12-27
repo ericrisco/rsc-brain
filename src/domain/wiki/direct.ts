@@ -84,6 +84,8 @@ export type SettingsInput = {
   sleepEnabled?: boolean
   sleepHours?: number
   sleepEntries?: number
+  // Whether a curator's agent may clean what is blocked when they say so (spec rsc-brain-cleanup-with-permission).
+  cleanupEnabled?: boolean
   // Only «auto», which it always is (spec rsc-brain-trust-valid-keys, D8).
   writeMode?: string
 }
@@ -101,6 +103,7 @@ export const SETTINGS_FIELDS = [
   'sleepEnabled',
   'sleepHours',
   'sleepEntries',
+  'cleanupEnabled',
   'writeMode',
 ] as const
 export type SettingsField = (typeof SETTINGS_FIELDS)[number]
@@ -218,6 +221,7 @@ export async function setWikiSettings(
     set('sleep_enabled', s.sleepEnabled)
     set('sleep_hours', s.sleepHours)
     set('sleep_entries', s.sleepEntries)
+    set('cleanup_enabled', s.cleanupEnabled)
     set('write_mode', s.writeMode)
     // The types sent replace their value; the others keep theirs.
     if (s.entryLifetimes !== undefined) {
@@ -230,7 +234,7 @@ export async function setWikiSettings(
     if (sets.length === 0)
       throw invalid(
         'Nothing to change.',
-        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery, entryLifetimes, sleepEnabled, sleepHours or sleepEntries.',
+        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery, entryLifetimes, sleepEnabled, sleepHours, sleepEntries or cleanupEnabled.',
       )
     // Waits for any vector being stored for this brain, so none lands after the exclusion.
     if (s.meaningExcluded !== undefined) await lockMeaning(db, brain.id)

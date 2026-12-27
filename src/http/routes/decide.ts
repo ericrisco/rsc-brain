@@ -192,6 +192,7 @@ export const decideRoutes: Route[] = [
           sleepEnabled: bool(b, 'sleepEnabled'),
           sleepHours: int(b, 'sleepHours'),
           sleepEntries: int(b, 'sleepEntries'),
+          cleanupEnabled: bool(b, 'cleanupEnabled'),
           writeMode: str(b, 'writeMode'),
         }),
       ),

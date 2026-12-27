@@ -744,6 +744,8 @@ export type WikiSettings = {
   sleepEnabled: boolean
   sleepHours: number
   sleepEntries: number
+  // Whether a curator's agent may clean what is blocked when they say so (spec rsc-brain-cleanup-with-permission).
+  cleanupEnabled: boolean
   // Always «auto», for the clients that read it: what an agent changes applies at once (spec rsc-brain-trust-valid-keys, D8).
   writeMode: 'auto'
 }
@@ -776,6 +778,7 @@ export async function settingsOf(db: Db, brainId: string): Promise<WikiSettings>
     sleepEnabled: r ? Boolean(r.sleep_enabled) : true,
     sleepHours: r ? Number(r.sleep_hours) : 24,
     sleepEntries: r ? Number(r.sleep_entries) : 20,
+    cleanupEnabled: r ? Boolean(r.cleanup_enabled) : true,
     writeMode: 'auto',
   }
 }
