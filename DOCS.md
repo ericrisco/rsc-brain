@@ -566,6 +566,7 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   part another part needs is undone with it. Each page goes back exactly as it was; a page the change created is retired
   and its address freed. An undo detects, it never merges: if anything about a page changed since the change (its
   revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it),
+  or another page has one of its addresses now, be it a page of the same change that is not undone with it,
   the undo is refused whole (`409 undo_conflict`, with what differs and who wrote last) and nothing changes. `overwrite`
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
@@ -605,7 +606,9 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
     the page that address: moving it leaves the old one leading to it. Or name longer words, that are in no address. An address
     that only the history still tells of (that of a page, or of a move, that was undone, or one that a text mentioned once)
     cannot be moved by anybody, so it goes with the words: `purged/` and some letters and digits at random take its place in the
-    history, and a mention of it goes. The mentions of every page that had the words are those that its text still has.
+    history, and a mention of it goes. This is done in the old addresses of every page of the brain, and the exact words count
+    also inside others: purging a very short word (`ana`) changes too the past addresses of other pages that have it in them
+    (`plans/banana`), as it changes their text. Name longer words if you do not want that. The mentions of every page that had the words are those that its text still has.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
 
@@ -791,12 +794,13 @@ left half done does not count as made: its changes are kept together and can be 
 are apart again.
 
 - If somebody changed one of its pages later, nothing is undone yet: you are told which pages, and tick those to undo anyway or
-  leave them as they are (`overwrite` and `partial`).
+  leave them as they are (`overwrite` and `partial`). A page of the Sleep that was undone and that somebody restored from its
+  history counts as changed later too.
 - What stays: the entries it wrote in the journal, with its summary, and what waits in **To review**. If it wrote an entry
   to replace a wrong one, both are there after the undo: forget the one that is not true.
 - Its entries do not go back by themselves to what is compiled, as with any change you undo
   ([What a person undoes](#memory-use-and-evidence)).
-- Undoing one that is still open ends it.
+- Undoing one that is still open ends it: its card in the log says so, and it is how you stop one that goes wrong.
 
 **In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)
 and how many entries make one due (1 to 1,000). Off, nobody is told that one is due and nobody is offered it; you may still ask
@@ -816,13 +820,13 @@ entries takes an hour or two. Words are told by the letters a to z and digits, s
 For agents and programs:
 
 - `brain_sleep` (`POST /v1/brains/:slug/sleep`) opens one, or goes on with yours, and gives in one answer, in this order:
-  `candidates`, `misleading` (with the notes, and not who wrote them), `suspects`, `wiki`, `entries`, `corrections`, the `pages`
+  `candidates`, `misleading` (with the notes, and neither who wrote them nor when), `suspects`, `wiki`, `entries`, `corrections`, the `pages`
   they touch and the `guide`. `maxChars` is its size (60,000; from 10,000 to 240,000, or 120,000 over MCP), and `remaining` how
   much of each list did not fit: call again for the next. What an earlier look left comes last, with `seen`.
 - `brain_sleep_done` (`POST /v1/sleeps/:id/done`) closes it with a `summary` and, in `left`, what is for a person, one thing a
   line.
 - `brain_sleep` with `"status": true` (`GET /v1/brains/:slug/sleep`) says whether one is due and why, and who is doing one,
-  without opening any. Curators get the figures and the last one too. It is for who may propose changes; anybody else in the
+  without opening any. Curators get since when, the figures and the last one too. It is for who may propose changes; anybody else in the
   brain gets a `403`.
 - What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
 - `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends the one of somebody else (curators), and
@@ -1062,8 +1066,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   ends, each request with a connection of its own, and is then told `404 brain_not_found`; a change to its wiki waits 15
   seconds at most (`503 busy`). If your client gives up before the answer, the brain is deleted all the same: look at the
   list before you ask again.
-- **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
-  API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
+- **Four searches at once per caller:** the searches, the start contexts, the packs to compile, whatever is asked of a Sleep
+  and the undos of one caller, by the API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
   503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a
   person in the web, over all the sessions; a connected app; or, for a service, each person its short keys work for
   (those that name nobody count with its main key). A search whose client has left keeps its turn until it ends.

@@ -730,7 +730,7 @@ export const TOOLS: Tool[] = [
     name: 'brain_sleep_done',
     title: 'Close your Sleep',
     description:
-      'Closes your Sleep with a summary of what you did and, in "left", what a person has to see to. People read both in the web. Answers the pages it changed, the proposals of it that still wait for a person ("waiting") and from when another may be due ("nextFrom"). Then tell the person, in a few lines: what you tidied, what is left for them, and that a curator can undo all of it at once in the web. One that is not closed ends half done after its 2 hours, and does not count as made.',
+      'Closes your Sleep with a summary of what you did and, in "left", what a person has to see to. In the web, everybody in the brain reads the summary, and the curators what is left. Answers how many pages it changed, the proposals of it that still wait for a person ("waiting") and from when another may be due ("nextFrom"). Then tell the person, in a few lines: what you tidied, what is left for them, and that a curator can undo all of it at once in the web. If it is not closed in 2 hours another agent may start one, and yours then ends half done, which does not count as made.',
     inputSchema: obj(
       {
         session: str('The session of your Sleep ("sleep.session").', { maxLength: 40 }),

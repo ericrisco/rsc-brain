@@ -89,7 +89,8 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
       /in "left", what a person has to see to/,
       /tell the person, in a few lines/,
       /a curator can undo all of it at once/,
-      /ends half done after its 2 hours/,
+      /the summary, and the curators what is left\. Answers how many pages it changed/,
+      /not closed in 2 hours another agent may start one, and yours then ends half done/,
     ])
       assert.match(say('brain_sleep_done'), rule)
   })

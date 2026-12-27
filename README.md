@@ -144,7 +144,7 @@ in the agent's journal. All or nothing when it applies.
 Orphan pages, broken links, open contradictions, stale pages the journal keeps mentioning, sources no longer
 available, pages grown too long, near-duplicate titles. Whoever proposes or writes is warned before sending and
 gets the neighbouring pages to check for contradictions in meaning; and when nobody has cleaned up for a day, the
-next agent to start a session is asked to.
+next agent that saves something is asked to tidy up to three small things, once it has answered you.
 
 Say *"do Sleep"* and your agent goes over the whole memory once: what is useful goes to pages, what is said twice is
 joined, what misled somebody is corrected, and what needs a person is left on a list. It has limits, and you undo it whole.

@@ -18,7 +18,8 @@ Say «do Sleep», and an agent goes over the whole memory of a brain and leaves 
   corrections, forgets nothing and purges nothing. What touches a protected page or goes against a person's correction waits for
   you, as with any agent.
 - **You undo it whole**, with one button, in Memory use or in the log of the wiki. The pages go back to how they were and the
-  entries it joined are apart again. If somebody changed one of those pages later, you are asked first. What it wrote in the
+  entries it joined are apart again. If somebody changed one of those pages later, you are asked first. While an agent is still doing it, the
+  same button stops it. What it wrote in the
   journal stays, and what it took from there does not go back to what is compiled by itself, as with any change you undo.
 - **What it leaves for you** shows in Memory use and in Health. It does not count in To review, which only has what waits for
   a decision.
@@ -33,10 +34,14 @@ What changes if you never ask for a Sleep:
   what is safe to fix. It is still once a day, three things at most, after your answer. Turn Sleep off to have it as before.
 - **The address of a merged page is not lost.** If you undo a merge, and then undo that undo, the old address and the links to it
   lead again to the page it was merged into. They used to be lost.
+- **An address that a page has now is not taken from it**, when you undo parts of a change, or part of it was undone before. If a
+  page of the same change that stays as it is has the address since, the undo is refused, and says which page has it. It used to
+  take the address from that page without a word. Undo that page too, or move it first.
 - **A purge also cleans the addresses that only the history keeps**: the one of a page, or of a move, that was undone, or one
   that a text mentioned once. Nobody could move those, so the words stayed there. Another address, made at random, takes the
   place of each. An address in use still stops the purge, and says which and what can be done: it used to send you to purge or
-  withdraw a proposal, or to move the page, and that was not enough.
+  withdraw a proposal, or to move the page, and that was not enough. A very short word may be part of many of those old
+  addresses, of other pages too: all of them change.
 - **A mention that went with the text a purge takes is off every page that had it**, and not only off the one you name.
 - **A purge of a proposal also empties the comment** that the health of the wiki keeps of its undo.
 
@@ -54,6 +59,7 @@ API and MCP:
   are given. It only matters while your key does a Sleep: what names no other session of yours is of the Sleep.
 - `brain_health` with `"small": true` may have `candidates`. The log of a wiki says of which Sleep each line is (`sleep`,
   `sleeps`) and whether it is the line of the change itself (`own`), and `GET …/memory/health` gives the last one in `sleep`, which was `null`; `availableFrom` is empty now.
+- Undoing a change goes in the turn of its caller, as a search does: four at once, and the rest wait.
 - `PUT …/wiki/settings` takes `sleepEnabled`, `sleepHours` and `sleepEntries`. An export brings them.
 
 ## v0.23.0
