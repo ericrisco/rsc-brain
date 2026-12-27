@@ -613,7 +613,7 @@ test.describe('an administrator and the curators of a brain', () => {
     await expect(status(page, '2 open invitations were withdrawn.')).toBeFocused()
     await side.getByRole('button', { name: 'Deactivate Ana' }).click()
     await expect(page.getByRole('dialog', { name: 'Deactivate Ana?' })).toContainText(
-      'The open invitations they sent, and any for their email, are withdrawn.',
+      'The open invitations they sent, and any for their confirmed email, are withdrawn.',
     )
   })
 })

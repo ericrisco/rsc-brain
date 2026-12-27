@@ -311,7 +311,7 @@ describe('the fixture API', () => {
     )
     assert.deepEqual(
       (await call('POST', '/v1/auth/reset/look', { scenario: s.id, body: { token: fx.resetToken } })).body,
-      { valid: true },
+      { valid: true, recovery: null },
     )
     assert.equal(
       (

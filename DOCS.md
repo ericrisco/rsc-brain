@@ -565,7 +565,7 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
 - People change the email they sign in with in Profile › Account, with their password (and the code, with a second
-  factor), at most 5 times in 24 hours. The password stays, and so do their tokens and connected apps; their other sessions and
+  factor), at most 5 times in 24 hours. Going back to the last email that was confirmed is never refused for that, nor counts. The password stays, and so do their tokens and connected apps; their other sessions and
   any link for a new password end. The old email is written to, when mail is set up. Nobody writes an email for someone else.
 - An email a person put on themselves is **not confirmed**: it does not prove who reads it. It signs them in, and gives them no
   right. When a service or a curator gives a brain to that email, or asks who has it, the answer is the one of an email nobody
@@ -576,19 +576,31 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   all confirmed.
 - If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
   administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
-  somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. It is also how an email
-  that a stranger changed is put back; make a link for a new password after it. Deactivating that person frees it too. They
+  somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. Deactivating that person frees it too. They
   cannot put that email on again, until an administrator lets them (on that person, **Let them use it**), or its owner has
   come in and then left it.
 - Confirming an email does not touch an invitation that was open for it: it stays in People, where it can be sent again or
   withdrawn, and the question before confirming says what it gives. Deactivating a person withdraws the open invitations for
-  the email that counts as theirs, and a brain that waited for them as its first curator waits no longer.
+  the last email that was confirmed as theirs, and a brain that waited for it as its first curator waits no longer. The
+  invitation for an email they put on themselves, also an administrator, stays open, as it may be for somebody else: the
+  question before says so, and leads to it.
 - A new password made with a link leaves the tokens and connected apps of an account as they are, also an administrator's,
-  while its email is the last one somebody else confirmed. If it is another, because they changed it or somebody who got in
-  did, it ends them. The terminal says which of the two it will be.
+  while its email is the last one somebody else confirmed, and was all the time since the last such password. If it is, or
+  was, another, because they changed it or somebody who got in did, the first new password with a link ends them, whatever
+  was done with the email before. The page of the link says so.
+- **If a stranger got into an account and changed its email**, an administrator makes a link for a new password, in People on
+  that person. Nothing has to be done before: when it is used, the link puts back the last confirmed email, ends the
+  sessions, the tokens, the connected apps and the links for a new password that the account made for others, and turns the
+  second factor off, as nobody can tell whose it is. The page of the link says it before, with the email to sign in with. If
+  somebody else has that email by now, it is one ending in `@no-email.invalid`, and the person puts theirs in their profile.
+  Nothing the stranger does from that account meanwhile stops the link. The same happens to whoever changed the email themselves and lost the
+  password: they are back on the one before, and are told on the page, by mail and in the web. If the new email is known to
+  be theirs, confirm it first, and the link leaves it.
+- The link a person asks for with **Forgot your password?** changes no email and leaves the second factor as it is.
 - If whoever administers cannot get in because their email was changed, at the terminal of the server
   `docker compose exec app rsc-brain admin reset-link --email THEIRS`, with an email nobody has, lists the accounts that
-  administer, with the email each has now and the command that makes a link for a new password.
+  administer, with the email each has now and the command that makes such a link. It says what the link does. Once in, look in
+  People at who administers and at the open invitations: whoever was in may have added somebody.
 - RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
@@ -845,8 +857,9 @@ are apart again.
 - Its entries do not go back by themselves to what is compiled, as with any change you undo
   ([What a person undoes](#memory-use-and-evidence)).
 - You stop one that is under way with the button in **Memory use**, or on its card in the **Log** once it has changed
-  something. It undoes what it changed. If it has changed nothing yet, it only ends it. The agent is told who stopped it, and
-  whether it was undone (`409 sleep_ended`), and that it is not to begin another unless you ask: until the 2 hours of the
+  something. It undoes what it changed. If it has changed nothing yet, it only ends it. If something changed after it, such as a
+  page you corrected by hand, you can also stop it and leave it as it is. The agent is told who stopped it, and
+  whether it was undone (`409 sleep_ended`), and that it is not to begin another unless you ask for one after that: until the 2 hours of the
   one you stopped are over, `brain_sleep` with the same key answers `409 sleep_stopped`, unless it says `"again": true`.
 
 **In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)

@@ -14,7 +14,7 @@ import {
   sendAll,
   storeMail,
 } from '../mail/mail.ts'
-import { concerns, confirmEmail, createAccount, freeEmail, isConfirmed } from './accounts.ts'
+import { concerns, confirmEmail, createAccount, freeEmail, isConfirmed, isLast } from './accounts.ts'
 import { tellAdmins, tellLateOfMail, tellOfAddress, tellOfMail } from './admin-notices.ts'
 import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
@@ -329,14 +329,14 @@ export async function removeAccount(ctx: Ctx, id: string) {
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
     await adminTurn(db, ctx.who, true)
-    // The emails that count as theirs: what waits for them ends with this.
+    // The email somebody else confirmed as theirs: what waits for it ends with this. One they put on themselves may be of
+    // another person, who goes on being invited; an administrator's own too (toCheck, staysOpen).
     const theirs = async () => {
-      const e = await db.one<{ emails: string[] }>(
-        `SELECT array_remove(ARRAY[confirmed_email, CASE WHEN ${isConfirmed()} THEN email END], NULL) AS emails
-           FROM accounts WHERE id = $1`,
+      const e = await db.one<{ email: string | null }>(
+        'SELECT confirmed_email AS email FROM accounts WHERE id = $1',
         [id],
       )
-      return [...new Set(e?.emails ?? [])].sort()
+      return e?.email ? [e.email] : []
     }
     const emails = await theirs()
     await lockSentInvitations(db, id, emails)
@@ -1016,8 +1016,8 @@ export async function deleteMail(ctx: Ctx) {
 }
 
 // What another administrator should look at when this person stops being one: whether they were the last to change the
-// server the mail goes through, and the services that work with a key they made (whoever makes a key sees it). Nothing is
-// changed.
+// server the mail goes through, and the services that work with a key they made (whoever makes a key sees it). And, of anybody,
+// the open invitation for an email they put on themselves, which outlives them (removeAccount). Nothing is changed.
 export async function toCheck(ctx: Ctx, id: string) {
   adminOnly(ctx)
   if (!(await ctx.db.one("SELECT 1 FROM accounts WHERE id = $1 AND kind <> 'author'", [id])))
@@ -1037,7 +1037,13 @@ export async function toCheck(ctx: Ctx, id: string) {
       ORDER BY lower(s.name), s.id`,
     [id],
   )
+  const stays = await ctx.db.one<{ id: string; email: string }>(
+    `SELECT id, email FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL
+        AND email = (SELECT email FROM accounts WHERE id = $1 AND NOT ${isLast}) LIMIT 1`,
+    [id],
+  )
   return {
+    staysOpen: stays ? { id: stays.id, email: stays.email } : null,
     mail:
       last?.at && last.by === id
         ? { at: last.at.toISOString(), host: (await mailSettings(ctx.db))?.host ?? null }

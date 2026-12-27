@@ -25,7 +25,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'accounts',
     `id kind email name is_admin can_create_brains can_invite status created_at password_hash totp_secret
-     totp_pending totp_last_step removed_at away_from away_until admin_until confirmed_email emails_off`,
+     totp_pending totp_last_step removed_at away_from away_until admin_until confirmed_email emails_off
+     email_unsure`,
   ),
   t(
     'brains',
@@ -143,7 +144,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     `id email token_hash grants is_admin can_create_brains invited_by created_at expires_at used_at revoked_at
      account_id resent_at admin_by create_by left_out link_by`,
   ),
-  t('password_resets', 'token_hash account_id created_by created_at expires_at used_at', 'token_hash'),
+  t(
+    'password_resets',
+    'token_hash account_id created_by created_at expires_at used_at recovers',
+    'token_hash',
+  ),
   t('oauth_used_refresh', 'hash grant_id used_at', 'hash'),
   t('notices', 'id account_id at kind brain_id text read_at'),
   t('events', 'id brain_id at kind account_id credential_id ref target_id label query result_ids seq client'),

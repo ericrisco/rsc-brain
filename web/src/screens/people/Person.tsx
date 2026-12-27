@@ -8,7 +8,16 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { rightsChanged } from '../../lib/flags.ts'
-import { isNobodys, type Managed, ROLES, type Role, type Row, rowsOf, whyNot } from '../../lib/people.ts'
+import {
+  isNobodys,
+  type Managed,
+  type Recovery,
+  ROLES,
+  type Role,
+  type Row,
+  rowsOf,
+  whyNot,
+} from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -478,7 +487,8 @@ export function PersonPanel({
   const reset = async () => {
     begin('reset')
     try {
-      const out = await api.call<{ link: string }>('resetLink', { path: { id: row.id } })
+      const out = await api.call<{ link: string; recovery?: Recovery }>('resetLink', { path: { id: row.id } })
+      const r = out.recovery
       links.put([
         {
           of: row.id,
@@ -486,6 +496,16 @@ export function PersonPanel({
           who: row.email ?? row.name,
           link: out.link,
           note: P.linkHour,
+          does: r
+            ? [
+                (!r.emailBack ? P.linkSame : isNobodys(r.email) ? P.linkNobodys : P.linkBack)(
+                  row.name,
+                  r.email,
+                ),
+                P.linkEnds,
+                ...(r.secondFactorOff ? [P.linkFactor] : []),
+              ]
+            : [],
         },
       ])
       if (!here(row.id)) return late.say(P.linkMade(row.name))

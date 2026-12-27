@@ -7,6 +7,7 @@ import { api } from '../../api/index.ts'
 import {
   inTheWay,
   type NotUndone,
+  type SleepStatus,
   type SleepStopped,
   type SleepTold,
   type SleepUndone,
@@ -21,13 +22,17 @@ import { sleepUndone } from './data.ts'
 const w = T.review
 const z = T.sleep
 
-const said = (a: SleepUndone | SleepStopped): string =>
+// `undoable`: whether something of one that was stopped can be undone now. `left`: the person chose to leave it as it is.
+type Ended = SleepStopped & { undoable: boolean; left?: boolean }
+const said = (a: SleepUndone | Ended): string =>
   'sleep' in a && typeof a.sleep === 'object'
     ? a.sleep.state === 'closed'
       ? z.wasOver
-      : a.sleep.pages.changed
-        ? z.stoppedChanged(a.sleep.pages.changed)
-        : z.stopped
+      : a.left
+        ? z.stoppedLeft
+        : a.sleep.pages.changed && a.undoable
+          ? z.stoppedChanged(a.sleep.pages.changed)
+          : z.stopped
     : whatWent(a as SleepUndone)
 
 const whatWent = (a: SleepUndone): string =>
@@ -42,13 +47,15 @@ const whatWent = (a: SleepUndone): string =>
         .join(' ')
 
 function Dialogue({
+  slug,
   sleep,
   onDone,
   onClose,
   onPending,
 }: {
+  slug: string
   sleep: SleepTold
-  onDone: (a: SleepUndone | SleepStopped) => void
+  onDone: (a: SleepUndone | Ended) => void
   onClose: () => void
   onPending: (on: boolean) => void
 }) {
@@ -56,7 +63,7 @@ function Dialogue({
   const [stays, setStays] = useState<NotUndone[]>([])
   const [over, setOver] = useState<string[]>([])
   const [error, setError] = useState<ApiError | null>(null)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<'send' | 'leave' | null>(null)
   const warned = useRef<HTMLDivElement>(null)
   const { ask, stay } = inTheWay(stays)
   const conflict = stays.length > 0
@@ -70,13 +77,21 @@ function Dialogue({
   // Whether anything goes besides the pages ticked: other pages, or entries that it joined.
   const more = others > 0 || sleep.joined > sleep.separated
   const nothing = conflict && !more && over.length === 0
-  const send = async () => {
-    if (pending || nothing) return
-    setPending(true)
+  // Its agent may have changed something since this opened, or a person undone it: whether anything of it can be undone is
+  // asked once it is over. With no answer, nothing is said of it.
+  const end = async (left = false): Promise<Ended> => {
+    const a = await api.call<SleepStopped>('endSleep', { path: { id: sleep.id }, body: {} })
+    if (left || !a.sleep.pages.changed) return { ...a, undoable: false, left }
+    const now = await api.call<SleepStatus>('sleep', { path: { slug } }).catch(() => null)
+    return { ...a, undoable: now?.last?.id === sleep.id && now.last.undoable }
+  }
+  const send = async (what: 'send' | 'leave' = 'send') => {
+    if (pending || (what === 'send' && nothing)) return
+    setPending(what)
     onPending(true)
     setError(null)
     try {
-      const end = () => api.call<SleepStopped>('endSleep', { path: { id: sleep.id }, body: {} })
+      if (what === 'leave') return onDone(await end(true))
       if (onlyStop) return onDone(await end())
       const a = await api.call<SleepUndone>('undoSleep', {
         path: { id: sleep.id },
@@ -97,7 +112,7 @@ function Dialogue({
         setTimeout(() => warned.current?.focus())
       } else setError(x)
     } finally {
-      setPending(false)
+      setPending(null)
       onPending(false)
     }
   }
@@ -166,6 +181,7 @@ function Dialogue({
               </ul>
             </>
           ) : null}
+          {running ? <p>{z.conflictRunning}</p> : null}
         </div>
       ) : (
         <p>{onlyStop ? z.stopOnlyLead : running ? z.stopLead : z.undoLead}</p>
@@ -194,7 +210,7 @@ function Dialogue({
         <Button
           type="submit"
           kind="danger"
-          pending={pending}
+          pending={pending === 'send'}
           pendingLabel={onlyStop ? T.states.pending : w.undoing}
           blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
         >
@@ -210,6 +226,16 @@ function Dialogue({
                   ? z.undoBoth
                   : z.undoTicked}
         </Button>
+        {conflict && running ? (
+          <Button
+            pending={pending === 'leave'}
+            pendingLabel={T.states.pending}
+            blocked={blockedNow(false)}
+            onClick={() => void send('leave')}
+          >
+            {z.stopLeave}
+          </Button>
+        ) : null}
         <Button kind="quiet" onClick={onClose}>
           {w.cancel}
         </Button>
@@ -245,6 +271,7 @@ export function UndoSleep({
         locked={pending}
       >
         <Dialogue
+          slug={slug}
           sleep={sleep}
           onClose={() => setOpen(false)}
           onPending={setPending}

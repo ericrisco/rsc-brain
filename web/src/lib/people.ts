@@ -99,6 +99,10 @@ export const accountsByEmail = (people: readonly ManagedPerson[]) =>
 // The one rsc-brain gives to sign in with, when theirs was taken off them and the one before is in use (accounts.ts).
 export const isNobodys = (email: string | null) => email?.endsWith('@no-email.invalid') === true
 
+// What a link for a new password does besides, on an account whose email is not the last confirmed one (src/domain/login.ts, Recovery). Null for
+// any other: a new password, and nothing else.
+export type Recovery = { email: string; emailBack: boolean; secondFactorOff: boolean } | null
+
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 // Who has not come in yet goes first, since something waits there; then everyone by name, whoever cannot sign in last.

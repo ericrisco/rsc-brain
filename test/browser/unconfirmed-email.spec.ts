@@ -6,7 +6,7 @@
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { CODE, expect, INVITE, keepMode, noSideScroll, PASSWORD, scenario, test } from './fixture.ts'
+import { CODE, expect, INVITE, keepMode, noSideScroll, PASSWORD, RESET, scenario, test } from './fixture.ts'
 
 const THEIRS = 'marta@example.test'
 const SHOTS = process.env.SHOTS_DIR
@@ -270,12 +270,25 @@ test('the account of that email is deactivated: the page says who brings it back
 })
 
 const T = {
-  en: { email: 'Email', confirm: 'Confirm the email', free: 'Take this email off them', keep: 'Cancel' },
+  en: {
+    email: 'Email',
+    confirm: 'Confirm the email',
+    free: 'Take this email off them',
+    keep: 'Cancel',
+    link: 'Link for a new password',
+    off: 'Deactivate',
+    password: 'New password',
+    save: 'Save the new password',
+  },
   es: {
     email: 'Correo electrónico',
     confirm: 'Confirmar el correo',
     free: 'Quitarle este correo',
     keep: 'Cancelar',
+    link: 'Enlace para nueva contraseña',
+    off: 'Desactivar',
+    password: 'Nueva contraseña',
+    save: 'Guardar la contraseña nueva',
   },
 }
 for (const mode of ['light', 'dark'] as const)
@@ -346,4 +359,136 @@ for (const mode of ['light', 'dark'] as const)
         await page.goto(`/invite#token=${INVITE}`)
         await expect(door.locator('div.form')).toBeVisible()
         await check('invite-off', door)
+
+        // A link that recovers the account: whoever makes it, and whoever opens it, with each of the emails it may leave.
+        for (const what of [true, 'gone'] as const) {
+          const of = what === 'gone' ? 'nobodys' : 'back'
+          await context.clearCookies()
+          await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: what })
+          await page.goto('/people?who=acc_ana')
+          await card(page).getByRole('button', { name: t.link, exact: true }).click()
+          await expect(card(page).locator('.link-box')).toBeVisible()
+          await check(`link-${of}`, card(page).locator('.link-box'))
+          if (what === true) {
+            await card(page).getByRole('button', { name: t.off }).click()
+            await expect(ask.locator('.to-check a')).toBeVisible()
+            await check('deactivate-stays', ask)
+          }
+          await context.clearCookies()
+          await page.goto(`/reset#token=${RESET}`)
+          await expect(page.locator('[data-state="recovers"]')).toBeVisible()
+          await check(`reset-${of}`, door)
+          await page.getByLabel(t.password, { exact: true }).fill('a new long passphrase')
+          await page.getByRole('button', { name: t.save }).click()
+          await expect(door.getByRole('heading')).toBeFocused()
+          await check(`reset-${of}-done`, door)
+        }
       })
+
+// A link for a new password that an administrator made, on an account whose email is not its last confirmed one: it puts
+// that one back, and whoever has it is told before they use it (D20).
+test.describe('a link for a new password that recovers the account', () => {
+  const main = (page: Page) => page.getByRole('main')
+  test('whoever makes it is told what it does, and so is whoever opens it, before and after', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+    await openAna(page)
+    await card(page).getByRole('button', { name: 'Link for a new password' }).click()
+    const box = card(page).getByRole('region', { name: 'New password for Ana' })
+    await expect(box).toContainText('puts back the last confirmed email of Ana')
+    await expect(box).toContainText('they sign in with ana@example.test')
+    await expect(box).toContainText('ends their tokens and connected apps')
+    await expect(box).toContainText('turns their second factor off')
+
+    await page.goto(`/reset#token=${RESET}`)
+    await expect(main(page)).toContainText('You will sign in with ana@example.test and the new password.')
+    await expect(main(page)).toContainText('its tokens and connected apps stop too')
+    await expect(main(page)).toContainText('The second factor is turned off')
+    await page.getByLabel('New password').fill('a new long passphrase')
+    await page.getByRole('button', { name: 'Save the new password' }).click()
+    await expect(page.getByRole('heading', { name: 'Your password is changed' })).toBeFocused()
+    await expect(main(page)).toContainText('Sign in with ana@example.test and the new password.')
+    await expect(main(page)).toContainText('the connected apps of your account stopped')
+    await expect(main(page)).not.toContainText('did not stop')
+    await expect(main(page)).toContainText('The second factor is off')
+  })
+
+  test('with that email of somebody else by now, it says the one to sign in with, and it can be copied', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'gone' })
+    await page.goto(`/reset#token=${RESET}`)
+    await expect(main(page)).toContainText(
+      'Somebody else has the last confirmed email of your account by now',
+    )
+    await expect(main(page)).toContainText('acc_ana@no-email.invalid')
+    await page.getByLabel('New password').fill('a new long passphrase')
+    await page.getByRole('button', { name: 'Save the new password' }).click()
+    await expect(main(page)).toContainText('Sign in with acc_ana@no-email.invalid')
+    await expect(main(page)).toContainText('put your own email in your profile')
+    await expect(main(page).getByRole('button', { name: 'Copy email' })).toBeVisible()
+  })
+  test('on any other account it says none of it', async ({ page, context, baseURL }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await openAna(page)
+    await card(page).getByRole('button', { name: 'Link for a new password' }).click()
+    const box = card(page).getByRole('region', { name: 'New password for Ana' })
+    await expect(box).toContainText('Shown only now')
+    await expect(box).not.toContainText('sign in with')
+    await page.goto(`/reset#token=${RESET}`)
+    await expect(page.getByLabel('New password')).toBeVisible()
+    await expect(main(page)).not.toContainText(/sign in with \S+@|second factor|tokens/)
+  })
+})
+
+test('deactivating whoever put that email on says that its invitation stays, whose it is and where to withdraw it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Deactivate' }).click()
+  const ask = page.getByRole('dialog', { name: 'Deactivate Ana?' })
+  await expect(ask).toContainText('any for their confirmed email, are withdrawn')
+  await expect(ask).toContainText(`The invitation for ${THEIRS} stays open.`)
+  await ask.getByRole('link', { name: 'See the invitation' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(card(page)).toContainText(THEIRS)
+  await expect(card(page).getByRole('button', { name: 'Withdraw' })).toBeVisible()
+  // It does stay, as said; and of one confirmed there is nothing to say.
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Deactivate' }).click()
+  await ask.getByRole('button', { name: 'Deactivate Ana' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(page.locator('[data-row="inv_pending_marta"]')).toHaveCount(1)
+  await scenario(context, baseURL as string, 'signed-in')
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Deactivate' }).click()
+  await expect(ask).toContainText('are withdrawn')
+  await expect(ask).not.toContainText('stays open')
+})
+
+test('with an email of nobody, the form to change it does not promise to write to it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member')
+  await page.route('**/v1/me', async (r) => {
+    const response = await r.fetch()
+    const json = await response.json()
+    json.account.email = 'acc_ana@no-email.invalid'
+    json.account.emailConfirmed = false
+    await r.fulfill({ response, json })
+  })
+  await page.goto('/profile')
+  await email(page).getByRole('button', { name: 'Change email' }).click()
+  await expect(email(page)).toContainText('What happens when you change it')
+  await expect(email(page)).not.toContainText('We write to')
+})

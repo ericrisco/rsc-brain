@@ -455,6 +455,20 @@ const english = {
     goSignIn: 'Sign in',
     noMail: "This installation can't send email. Ask your administrator for a reset link.",
     noMailHow: 'An administrator makes a link that works once, for 1 hour, and gives it to you.',
+    // A link that recovers an account whose email is not the last confirmed one: before it is used, and after.
+    recoverBack: (email: string) =>
+      `This link puts back the last confirmed email of your account. You will sign in with ${email} and the new password.`,
+    recoverNobodys: (email: string) =>
+      `Somebody else has the last confirmed email of your account by now, so this link gives it one that rsc-brain made. You will sign in with ${email} and the new password, and then you can put your own email in your profile.`,
+    recoverSame: (email: string) => `You will sign in with ${email} and the new password.`,
+    recoverEnds:
+      'Your account has, or had, an email that nobody confirmed, so its tokens and connected apps stop too. After this, connect your agents again.',
+    recoverFactor: 'The second factor is turned off. Turn it on again once you are in.',
+    doneEmail: (email: string) => `Sign in with ${email} and the new password.`,
+    doneNobodys: 'Once you are in, put your own email in your profile, under Account.',
+    doneEnded:
+      'The tokens and the connected apps of your account stopped. Connect your agents again from your profile, under Agents.',
+    doneFactor: 'The second factor is off. Turn it on again in your profile, under Security.',
     invalidTitle: 'This reset link does not work',
     askNew: 'Ask for a new link',
   },
@@ -1050,7 +1064,7 @@ const english = {
     freeEmail: 'Take this email off them',
     freeEmailTitle: (email: string) => `Take ${email} off them?`,
     freeEmailLead: (name: string) =>
-      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them.`,
+      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them. If a stranger got into the account, make a link for a new password too: it also ends the tokens and apps they added.`,
     emailFreed: (name: string, email: string) => `Done. ${name} signs in with ${email} again.`,
     emailFreedNone: (name: string, email: string) =>
       `Done. The email ${name} had before is in use, so they sign in with ${email} for now. Tell them: they can change it in their profile.`,
@@ -1100,7 +1114,10 @@ const english = {
     checkKeysGo: 'Look at the service accounts',
     invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
     invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
-    invitesGo: 'The open invitations they sent, and any for their email, are withdrawn.',
+    invitesGo: 'The open invitations they sent, and any for their confirmed email, are withdrawn.',
+    inviteStays: (email: string, name: string) =>
+      `The invitation for ${email} stays open. ${name} put that email on their own account, so it may be for somebody else: whoever has its link can still accept it.`,
+    inviteStaysGo: 'See the invitation',
     invitesGone: (n: number) =>
       n === 1 ? '1 open invitation was withdrawn.' : `${fmt(n)} open invitations were withdrawn.`,
     addToBrain: 'Add to a brain',
@@ -1168,6 +1185,14 @@ const english = {
     resetFor: (name: string) => `New password for ${name}`,
     linkUntil: (date: string) => `Shown only now. It works once, until ${date}.`,
     linkHour: 'Shown only now. It works once, for 1 hour.',
+    // What the link does besides, on an account whose email is not the last confirmed one.
+    linkBack: (name: string, email: string) =>
+      `Using it puts back the last confirmed email of ${name}: they sign in with ${email}.`,
+    linkNobodys: (name: string, email: string) =>
+      `Somebody else has the last confirmed email of ${name} by now, so using it gives them another one: they sign in with ${email}. They can change it in their profile.`,
+    linkSame: (name: string, email: string) => `${name} goes on signing in with ${email}.`,
+    linkEnds: 'It also ends their tokens and connected apps.',
+    linkFactor: 'It turns their second factor off too.',
     mailFailed: (why: string) => `The email did not go: ${why}`,
     copyLink: 'Copy link',
     copyLinkOf: (who: string) => `Copy link for ${who}`,
@@ -3817,7 +3842,11 @@ const english = {
     stopOnlyLead:
       'The agent is still doing it, and there is nothing of it to undo now. Its Sleep ends here, and it cannot go on with it. It is told that you stopped it.',
     stopIt: 'Stop it',
+    // Something changed after it, and the person does not want to undo.
+    conflictRunning: 'The agent is still doing it. You can stop it and leave its pages as they are now.',
+    stopLeave: 'Stop it and leave it as it is',
     stopped: 'The Sleep is stopped.',
+    stoppedLeft: 'The Sleep is stopped, and what it changed stays as it is.',
     stoppedChanged: (n: number) =>
       n === 1
         ? 'The Sleep is stopped. It had changed 1 page: you can undo it here.'

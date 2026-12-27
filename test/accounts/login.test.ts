@@ -252,7 +252,7 @@ describe('signing in', { skip: skipPg }, () => {
     const token = await make()
     const good = await look(token)
     assert.equal(good.status, 200, good.text)
-    assert.deepEqual(good.body, { valid: true })
+    assert.deepEqual(good.body, { valid: true, recovery: null })
     assert.equal((await look(token)).status, 200, 'looking twice does not spend it')
     const used = await w.raw('POST', '/v1/auth/reset/confirm', {
       body: { token, password: 'a brand new long password' },

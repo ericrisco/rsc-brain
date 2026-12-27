@@ -1027,7 +1027,7 @@ function Email({ who }: { who: Me }) {
               <li>{P.emailSessions}</li>
               <li>{P.emailAgents}</li>
               {who.account.isAdmin ? null : <li>{P.emailWaits}</li>}
-              {branding().data.value?.canSendMail ? <li>{P.emailTells(now)}</li> : null}
+              {branding().data.value?.canSendMail && !isNobodys(now) ? <li>{P.emailTells(now)}</li> : null}
               {totp ? <li>{P.emailApp}</li> : null}
               {who.installation.factoryUrl ? <li>{P.emailFactory}</li> : null}
             </ul>

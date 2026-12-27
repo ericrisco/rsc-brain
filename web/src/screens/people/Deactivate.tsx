@@ -39,7 +39,7 @@ export function DeactivateDialog({
           <p>{service ? A.deactivateServiceLead(a.name) : A.deactivateLead(a.name)}</p>
           <p>{service ? A.deactivateServiceKeeps(a.name) : A.deactivateKeeps(a.name)}</p>
           {service ? null : <p>{T.people.invitesGo}</p>}
-          {service ? null : <ToCheck id={a.id} />}
+          {service ? null : <ToCheck id={a.id} goes={{ name: a.name, leave: onClose }} />}
           <FormAlert error={error} />
           <div class="actions">
             <Button

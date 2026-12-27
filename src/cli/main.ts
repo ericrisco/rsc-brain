@@ -19,9 +19,10 @@ import { searchFeatures } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
 import { createAccount, holderOf } from '../domain/accounts.ts'
 import { tellLateOfMail } from '../domain/admin-notices.ts'
+import { NOBODYS } from '../domain/guards.ts'
 import { companionSetup, moveAddress, setupDone } from '../domain/installation.ts'
 import { mintMainKey, mintPersonToken } from '../domain/keys.ts'
-import { newReset, resetLink } from '../domain/login.ts'
+import { newReset, recoveryBy, resetLink } from '../domain/login.ts'
 import { type MaintenanceReason, maintenance, whenOpen } from '../domain/maintenance.ts'
 import { embedRound } from '../domain/meaning.ts'
 import { remindExpiringTokens } from '../domain/notices.ts'
@@ -412,14 +413,25 @@ async function main(argv: string[]): Promise<number> {
           )
       }
       if (!a) return 1
-      say(
-        a.last
-          ? 'Their tokens and connected apps go on working after it. If somebody else may have got in, look at them in Profile > Agents.\n'
-          : 'Nobody else confirmed that email, so using the link also ends their tokens and connected apps.\n',
-      )
-      out(
-        `${await resetLink(pool, await newReset(pool, a.id, null, systemClock()))}\n(valid once, for one hour)\n`,
-      )
+      const link = await resetLink(pool, await newReset(pool, a.id, null, systemClock(), true))
+      const recovery = await recoveryBy(pool, a.id, true)
+      if (recovery) {
+        const signsInWith = plain(recovery.email)
+        say(
+          !recovery.emailBack
+            ? `That account had an email nobody confirmed. They sign in with ${signsInWith}.\n`
+            : recovery.email.endsWith(NOBODYS)
+              ? `The last confirmed email of that account is somebody else's by now, or there is none. Using the link takes off the one it has: they sign in with ${signsInWith} and the new password, and then change the email in Profile > Account.\n`
+              : `Nobody else confirmed that email. Using the link puts back ${signsInWith}, the last one that was confirmed: they sign in with it and the new password.\n`,
+        )
+        say(
+          `Using it also ends their sessions, tokens and connected apps${recovery.secondFactorOff ? ', and turns their second factor off' : ''}.\nOnce in, look in People at who administers rsc-brain and at the open invitations: whoever was in may have added somebody.\n`,
+        )
+      } else
+        say(
+          'Their tokens and connected apps go on working after it. If somebody else may have got in, look at them in Profile > Agents.\n',
+        )
+      out(`${link}\n(valid once, for one hour)\n`)
       return 0
     })
   }
@@ -465,7 +477,7 @@ async function main(argv: string[]): Promise<number> {
         await db.query('UPDATE installation SET setup_done_at = coalesce(setup_done_at, $1) WHERE id = 1', [
           systemClock(),
         ])
-        const link = await resetLink(db, await newReset(db, id, null, systemClock()))
+        const link = await resetLink(db, await newReset(db, id, null, systemClock(), true))
         out(
           `Administrator created (${id}).\nKey (shown once, valid until ${k.expiresAt}):\n${k.secret}\n` +
             `Set a password for the web within an hour: ${link}\n`,

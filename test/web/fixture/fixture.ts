@@ -143,6 +143,16 @@ type Account = {
 }
 // An administrator's counts while they are one.
 const confirmed = (a: Account) => a.isAdmin || a.mine === undefined || a.mine === a.email
+// What a link for a new password does besides, on an account whose email is not the last confirmed one: made by an
+// administrator, it puts that one back.
+const backOf = (s: Scen, a: Account) =>
+  s.accounts.some((x) => x !== a && x.email === a.mine) ? `${a.id}${NOBODYS}` : (a.mine as string)
+// The link of the fixture is Ana's.
+const isAna = (a: Account) => a.id === 'acc_ana'
+const recoveryOf = (s: Scen, a: Account | undefined) =>
+  !a || a.mine === undefined || a.mine === a.email
+    ? null
+    : { email: backOf(s, a), emailBack: true, secondFactorOff: a.totp }
 type Brain = ReturnType<typeof brain>
 type Invitation = {
   id: string
@@ -934,7 +944,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
     screen: 'reset',
     run: ({ s, body }) =>
       body.token === RESET_TOKEN && !s.resetUsed
-        ? { status: 200, body: { valid: true } }
+        ? { status: 200, body: { valid: true, recovery: recoveryOf(s, s.accounts.find(isAna)) } }
         : err(
             400,
             'link_invalid',
@@ -953,7 +963,10 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Ask for a new one.',
         )
       s.resetUsed = true
-      return { status: 200, body: { reset: true } }
+      const ana = s.accounts.find(isAna)
+      const recovery = recoveryOf(s, ana)
+      if (ana && recovery) Object.assign(ana, { email: recovery.email, totp: false })
+      return { status: 200, body: { reset: true, recovery } }
     },
   },
   'POST /v1/invitations/look': {
@@ -1866,7 +1879,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
       return {
         status: 201,
-        body: { link: `${s.publicUrl}/reset#token=${RESET_TOKEN}`, expiresAt: '2026-10-29T11:00:00.000Z' },
+        body: {
+          link: `${s.publicUrl}/reset#token=${RESET_TOKEN}`,
+          expiresAt: '2026-10-29T11:00:00.000Z',
+          recovery: recoveryOf(
+            s,
+            s.accounts.find((a) => a.id === params.id),
+          ),
+        },
       }
     },
   },
@@ -1895,8 +1915,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             'If they must not come in with it, deactivate them.',
           )
         a.off = [...(a.off ?? []).filter((e) => e !== a.email), a.email]
-        const taken = c.s.accounts.some((x) => x !== a && x.email === a.mine)
-        a.email = taken ? `${a.id}${NOBODYS}` : (a.mine as string)
+        a.email = backOf(c.s, a)
         return null
       }),
   },
@@ -2538,7 +2557,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       if (a) {
         if (!a.removed) keysRevoked = s.tokens.filter((t) => t.account === a.id).length
         a.removed = true
-        withdrawn = confirmed(a) ? withdrawFor(s, a.email) : 0
+        withdrawn = withdrawFor(s, a.mine ?? a.email)
         for (const sid of [...s.sessions]) if (sid === `fx.${a.id}`) s.sessions.delete(sid)
       }
       if (v) {

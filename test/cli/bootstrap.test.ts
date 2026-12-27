@@ -103,7 +103,7 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       assert.doesNotMatch(lost.err, /out@example|ana@example/)
       const found = await link('stranger@example.org')
       assert.match(found.out, /reset#token=rscb_/)
-      assert.match(found.err, /also ends their tokens and connected apps/)
+      assert.match(found.err, /puts back owner@example\.com/)
       // Somebody else put it on themselves since: a link, but it says whose it is, and who administers.
       await t2.db.query("UPDATE accounts SET email = 'owner@example.com' WHERE id = 'acc_ana'")
       const other = await link('owner@example.com')

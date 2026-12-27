@@ -20,6 +20,7 @@ import {
   resourceOf,
   revokeByToken,
 } from '../../domain/connections.ts'
+import { stillOpen } from '../../domain/keys.ts'
 import { signIn } from '../../domain/login.ts'
 import { maintenance } from '../../domain/maintenance.ts'
 import { obj } from '../input.ts'
@@ -453,10 +454,15 @@ export const oauthRoutes: Route[] = [
       const perm = b.perm === 'write' ? 'write' : 'read'
       const allBrains = b.all_brains === 'on'
       try {
-        const code = await issueCode(r.db, r.clock, a, who.accountId, { brainIds, perm, allBrains })
+        const code = await r.db.tx(async (tx) => {
+          await stillOpen(tx, who.credential.id)
+          return issueCode(tx, r.clock, a, who.accountId, { brainIds, perm, allBrains })
+        })
         return back(a.redirectUri, { code, state: a.state, iss: step.iss })
       } catch (err) {
         if (err instanceof OAuthError) return consentPage(r, who, a, q, err.description)
+        if (err instanceof AppError && err.status === 401)
+          return errorPage(langOf(r), pageWords(langOf(r)).sessionEnded, 401)
         throw err
       }
     },

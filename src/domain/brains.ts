@@ -6,7 +6,7 @@ import { roleIn } from '../auth/principal.ts'
 import { brainNotFound, conflict, invalid } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
-import { accountByEmail } from './accounts.ts'
+import { accountByEmail, isLast } from './accounts.ts'
 import { asAdmin } from './admin-turn.ts'
 import { allow, type Brain, brainOf, type Ctx, inBrain, ok } from './context.ts'
 import { scrubBrainUse } from './curation.ts'
@@ -80,11 +80,11 @@ export async function raiseMember(
      RETURNING (xmax = 0) AS added`,
     [brainId, accountId, role, at],
   )
-  // Nor does it go on waiting for them as its first curator.
+  // Nor does it go on waiting for them as its first curator, if it is them: somebody else vouched for that email.
   if (role === 'curator')
     await db.query(
       `UPDATE brains SET pending_curator_email = NULL
-        WHERE id = $1 AND pending_curator_email = (SELECT email FROM accounts WHERE id = $2)`,
+        WHERE id = $1 AND pending_curator_email = (SELECT confirmed_email FROM accounts WHERE id = $2 AND ${isLast})`,
       [brainId, accountId],
     )
   return !r ? 'already' : r.added ? 'added' : 'raised'

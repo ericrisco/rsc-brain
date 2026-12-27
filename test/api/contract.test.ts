@@ -192,7 +192,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['guide', 'customGuide', 'usageNote', 'meaningExcluded'],
   },
   'GET /v1/admin/accounts/{id}/to-check': {
-    '': ['mail', 'services'],
+    '': ['staysOpen', 'mail', 'services'],
     mail: ['at', 'host'],
     'services[]': ['id', 'name'],
   },
@@ -207,7 +207,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     key: ['id', 'secret'],
   },
   'POST /v1/admin/accounts/{id}/reset-link': {
-    '': ['link', 'expiresAt'],
+    '': ['link', 'expiresAt', 'recovery'],
   },
   'GET /v1/admin/brains': {
     'brains[]': ['slug', 'name', 'status', 'members', 'curators', 'pendingCurator', 'youAreMember'],
@@ -486,10 +486,10 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['message'],
   },
   'POST /v1/auth/reset/look': {
-    '': ['valid'],
+    '': ['valid', 'recovery'],
   },
   'POST /v1/auth/reset/confirm': {
-    '': ['reset'],
+    '': ['reset', 'recovery'],
   },
   // The profile (spec B6, PR24): the fixture answers these in CI.
   'GET /v1/me/tokens': {

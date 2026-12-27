@@ -2316,7 +2316,7 @@
     "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
     "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
     "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
-    "The open invitations they sent, and any for their email, are withdrawn.": "Se retiran las invitaciones abiertas que ha enviado, y la que haya para su correo.",
+    "The open invitations they sent, and any for their confirmed email, are withdrawn.": "Se retiran las invitaciones abiertas que ha enviado, y la que haya para su correo confirmado.",
     "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
     "Notices for you": "Avisos para ti",
     "Got it": "Entendido",
@@ -2526,9 +2526,86 @@
     "You cannot confirm your own email.": "No puedes confirmar tu propio correo.",
     "No email of their own": "Sin correo propio",
     "That email is nobody’s: rsc-brain gave it to sign in with.": "Ese correo no es de nadie: lo dio rsc-brain para poder entrar.",
-    "They change it in their profile.": "Lo cambia en su perfil."
+    "They change it in their profile.": "Lo cambia en su perfil.",
+    "Your account has, or had, an email that nobody confirmed, so its tokens and connected apps stop too. After this, connect your agents again.": "Tu cuenta tiene, o ha tenido, un correo que nadie confirmó, así que también se paran sus tokens y sus aplicaciones conectadas. Después, vuelve a conectar tus agentes.",
+    "The second factor is turned off. Turn it on again once you are in.": "Se desactiva el segundo factor. Vuelve a activarlo cuando entres.",
+    "Once you are in, put your own email in your profile, under Account.": "Cuando entres, pon tu propio correo en tu perfil, en Cuenta.",
+    "The tokens and the connected apps of your account stopped. Connect your agents again from your profile, under Agents.": "Los tokens y las aplicaciones conectadas de tu cuenta se han parado. Vuelve a conectar tus agentes desde tu perfil, en Agentes.",
+    "The second factor is off. Turn it on again in your profile, under Security.": "El segundo factor está desactivado. Vuelve a activarlo en tu perfil, en Seguridad.",
+    "It also ends their tokens and connected apps.": "También se paran sus tokens y sus aplicaciones conectadas.",
+    "It turns their second factor off too.": "Y se desactiva su segundo factor.",
+    "See the invitation": "Ver la invitación",
+    "The agent is still doing it. You can stop it and leave its pages as they are now.": "El agente todavía lo está haciendo. Puedes pararlo y dejar sus páginas como están ahora.",
+    "Stop it and leave it as it is": "Pararlo y dejarlo como está",
+    "The Sleep is stopped, and what it changed stays as it is.": "El Sleep está parado, y lo que cambió se queda como está.",
+    "The email of this account changed meanwhile.": "El correo de esta cuenta ha cambiado mientras tanto.",
+    "Try again: the link still works.": "Vuelve a intentarlo: el enlace todavía funciona."
   },
   "functions": {
+    "reset.recoverBack": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "This link puts back the last confirmed email of your account. You will sign in with ⟦a0⟧ and the new password.",
+          "to": "Este enlace devuelve a tu cuenta el último correo confirmado. Entrarás con ⟦a0⟧ y la contraseña nueva."
+        }
+      ]
+    },
+    "reset.recoverNobodys": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Somebody else has the last confirmed email of your account by now, so this link gives it one that rsc-brain made. You will sign in with ⟦a0⟧ and the new password, and then you can put your own email in your profile.",
+          "to": "Otra persona tiene ya el último correo confirmado de tu cuenta, así que este enlace le pone uno creado por rsc-brain. Entrarás con ⟦a0⟧ y la contraseña nueva, y después podrás poner tu propio correo en tu perfil."
+        }
+      ]
+    },
+    "reset.recoverSame": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "You will sign in with ⟦a0⟧ and the new password.",
+          "to": "Entrarás con ⟦a0⟧ y la contraseña nueva."
+        }
+      ]
+    },
+    "reset.doneEmail": {
+      "args": ["email"],
+      "entries": [
+        { "from": "Sign in with ⟦a0⟧ and the new password.", "to": "Entra con ⟦a0⟧ y la contraseña nueva." }
+      ]
+    },
+    "people.linkBack": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Using it puts back the last confirmed email of ⟦a0⟧: they sign in with ⟦a1⟧.",
+          "to": "Al usarlo, ⟦a0⟧ recupera su último correo confirmado: entrará con ⟦a1⟧."
+        }
+      ]
+    },
+    "people.linkNobodys": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Somebody else has the last confirmed email of ⟦a0⟧ by now, so using it gives them another one: they sign in with ⟦a1⟧. They can change it in their profile.",
+          "to": "Otra persona tiene ya el último correo confirmado de ⟦a0⟧, así que al usarlo recibe otro: entrará con ⟦a1⟧. Puede cambiarlo en su perfil."
+        }
+      ]
+    },
+    "people.linkSame": {
+      "args": ["name", "email"],
+      "entries": [{ "from": "⟦a0⟧ goes on signing in with ⟦a1⟧.", "to": "⟦a0⟧ sigue entrando con ⟦a1⟧." }]
+    },
+    "people.inviteStays": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "The invitation for ⟦a0⟧ stays open. ⟦a1⟧ put that email on their own account, so it may be for somebody else: whoever has its link can still accept it.",
+          "to": "La invitación para ⟦a0⟧ sigue abierta. ⟦a1⟧ se puso ese correo en su propia cuenta, así que puede ser para otra persona: quien tenga su enlace todavía puede aceptarla."
+        }
+      ]
+    },
     "shell.yourRole": {
       "args": ["role"],
       "entries": [
@@ -8515,6 +8592,14 @@
           "to": "Esta invitación es para ⟦a0⟧, y tú entras con otro correo."
         },
         {
+          "from": "A link for a new password, made by an administrator or at the terminal of the server, put back the last confirmed email of your account. You sign in with ⟦a0⟧ now. Your sessions, tokens and connected apps ended. The second factor is off: turn it on again in your profile. You can change the email in your profile.",
+          "to": "Un enlace para una contraseña nueva, creado por un administrador o en la terminal del servidor, ha devuelto a tu cuenta el último correo confirmado. Ahora entras con ⟦a0⟧. Se han cerrado tus sesiones y se han parado tus tokens y tus aplicaciones conectadas. El segundo factor está desactivado: vuelve a activarlo en tu perfil. Puedes cambiar el correo en tu perfil."
+        },
+        {
+          "from": "A link for a new password, made by an administrator or at the terminal of the server, put back the last confirmed email of your account. You sign in with ⟦a0⟧ now. Your sessions, tokens and connected apps ended. You can change the email in your profile.",
+          "to": "Un enlace para una contraseña nueva, creado por un administrador o en la terminal del servidor, ha devuelto a tu cuenta el último correo confirmado. Ahora entras con ⟦a0⟧. Se han cerrado tus sesiones y se han parado tus tokens y tus aplicaciones conectadas. Puedes cambiar el correo en tu perfil."
+        },
+        {
           "from": "⟦a0⟧ took the email ⟦a1⟧ off your account, because nobody had confirmed it is yours. You sign in with ⟦a2⟧ now, with the same password. You can change it in your profile.",
           "to": "⟦a0⟧ ha quitado el correo ⟦a1⟧ de tu cuenta, porque nadie había confirmado que fuera tuyo. Ahora entras con ⟦a2⟧ y la misma contraseña. Puedes cambiarlo en tu perfil."
         }
@@ -10495,8 +10580,8 @@
       "args": ["name"],
       "entries": [
         {
-          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them.",
-          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso. No podrá volver a ponerse este, salvo que se lo permitas."
+          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them. If a stranger got into the account, make a link for a new password too: it also ends the tokens and apps they added.",
+          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso. No podrá volver a ponerse este, salvo que se lo permitas. Si un extraño entró en la cuenta, crea también un enlace para una contraseña nueva: con él se paran además los tokens y las aplicaciones que añadió."
         }
       ]
     },

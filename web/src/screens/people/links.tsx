@@ -16,6 +16,8 @@ export type Link = {
   who: string
   link: string
   note: string
+  // What using it does besides, one thing a line.
+  does?: string[]
   problem?: string
 }
 export type Links = {
@@ -48,6 +50,11 @@ export function LinkBox({ x, onDone }: { x: Link; onDone?: () => void }) {
         <CopyButton text={x.link} label={P.copyLink} name={P.copyLinkOf(x.who)} id={`copy-${x.of}`} />
       </div>
       <p class="meta">{x.note}</p>
+      {x.does?.map((d) => (
+        <p key={d} class="breaks">
+          {d}
+        </p>
+      ))}
       {onDone ? (
         <div class="actions">
           <Button kind="quiet" onClick={onDone}>

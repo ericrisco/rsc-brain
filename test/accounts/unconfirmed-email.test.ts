@@ -131,6 +131,23 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal((await give(slug, 'cto@example.com', 'curator'))?.status, 'raised')
     })
 
+    // An administrator's own counts as theirs, so what is given to it is theirs; but nobody said that it is not of another.
+    it('an administrator with the email a brain waits for: the brain goes on waiting for its first curator', async () => {
+      const { slug } = await make('waited.for@example.com')
+      const token = await linkFor('waited.for@example.com')
+      const pending = async () =>
+        (await w.db.one('SELECT pending_curator_email AS e FROM brains WHERE slug = $1', [slug]))?.e
+      const boss = await person('Moa', { isAdmin: true })
+      assert.equal((await change(boss, 'waited.for@example.com')).status, 200)
+      assert.equal((await give(slug, 'waited.for@example.com'))?.status, 'added')
+      assert.equal(await roleIn(slug, boss.id), 'curator')
+      assert.equal(await pending(), 'waited.for@example.com')
+      assert.equal((await change(boss, boss.email)).status, 200)
+      const r = await accept(token)
+      assert.equal(await roleIn(slug, (r.body.account as { id: string }).id), 'curator', r.text)
+      assert.equal(await pending(), null)
+    })
+
     it('one that a curator just left, whoever takes it next', async () => {
       const vera = await person('Vera')
       const { slug, pending } = await make(vera.email)
@@ -663,6 +680,37 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal((await join(uma, token)).body.error?.code, 'invitation_invalid')
       assert.equal(await isAdmin(uma), false)
       assert.equal((await accept(others)).status, 201, 'its owner comes in with it')
+    })
+
+    // An administrator's own counts as theirs while they are one, but nobody else said that it is.
+    it('an administrator who put on the email of somebody else, deactivated: what waits for that person stays', async () => {
+      const { slug } = await make('ina.true@example.com')
+      const token = await linkFor('ina.true@example.com')
+      const boss = await person('Ima', { isAdmin: true })
+      const hers = await waiting('ina.other@example.com', false)
+      assert.equal((await change(boss, 'ina.true@example.com')).body.confirmed, true)
+      const check = async (p: { id: string }) =>
+        (await w.callWeb(await w.web(admin.id), 'GET', `/v1/admin/accounts/${p.id}/to-check`)).body.staysOpen
+      const [i] = await open('ina.true@example.com')
+      assert.deepEqual(
+        await check(boss),
+        { id: i?.id, email: 'ina.true@example.com' },
+        'and it is said before',
+      )
+      assert.equal(await deactivate(boss), 0)
+      const b = await w.db.one('SELECT pending_curator_email AS e FROM brains WHERE slug = $1', [slug])
+      assert.equal(b?.e, 'ina.true@example.com', 'the brain goes on waiting')
+      const r = await accept(token)
+      assert.equal(r.status, 201, r.text)
+      assert.equal(await roleIn(slug, (r.body.account as { id: string }).id), 'curator')
+      // One confirmed goes with them, and one that nobody is invited to has nothing to say.
+      const ira = await taker('Ira', 'ina.other@example.com')
+      assert.deepEqual(((await check(ira)) as { email: string }).email, 'ina.other@example.com')
+      await confirm(ira, ira.email)
+      assert.equal(await check(ira), null)
+      assert.equal(await deactivate(ira), 1)
+      assert.equal((await accept(hers)).body.error?.code, 'invitation_invalid')
+      assert.equal(await check(await taker('Ivy', 'nobody.is.invited@example.com')), null)
     })
 
     it('confirmed and deactivated: the page says so, and nobody is sent to sign in', async () => {

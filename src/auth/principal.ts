@@ -74,7 +74,7 @@ const NO_KEY = () =>
     'Missing or unknown key.',
     'Send "Authorization: Bearer <key>" with a key of this installation.',
   )
-const ENDED = (why: 'expired' | 'revoked', base: string) =>
+export const ENDED = (why: 'expired' | 'revoked', base: string) =>
   unauthorized(
     `key_${why}`,
     `This key has ${why === 'expired' ? 'expired' : 'been revoked'}.`,

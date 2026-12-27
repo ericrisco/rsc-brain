@@ -109,6 +109,20 @@ export async function accountByEmail(
 // have been put there by whoever got into their account.
 export const isLast = 'coalesce(email = confirmed_email, false)'
 
+// Whether somebody else may have been in the account: its email is not the last confirmed one, or was not at some moment
+// since the last new password by link (login.ts, confirmReset). Putting the email back takes from nobody the keys they made
+// meanwhile, so this outlives it. An email that was confirmed as it was put on, with no other in between, leaves no doubt.
+export const inDoubt = `(email_unsure OR NOT ${isLast})`
+
+// In the change of an email: the one that goes leaves the doubt behind, unless it was confirmed, or ours (NOBODYS).
+export const LEAVES_DOUBT = `email_unsure = email_unsure OR NOT (${isLast} OR email LIKE '%${NOBODYS}')`
+
+// The email an account goes back to: the last one somebody else confirmed. If somebody has that one by now, or none ever
+// was, one that is nobody's.
+export const lastOrNobodys = `CASE WHEN confirmed_email IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.email = accounts.confirmed_email AND o.id <> accounts.id)
+  THEN confirmed_email ELSE id || '${NOBODYS}' END`
+
 // Whoever signs in with this email, confirmed or not.
 export const holderOf = (db: Db, email: string) =>
   db.one<{ id: string; status: string; confirmed: boolean; last: boolean }>(
@@ -138,21 +152,19 @@ export async function confirmEmail(db: Db, id: string, email: string): Promise<v
 }
 
 // Takes from an account an email that never counted as theirs, so that whoever it belongs to can have it. They sign in
-// again with the one that did. If somebody has that one by now, or none ever did, with one that is nobody's: no mail is
-// sent there, and they change it in their profile. The links for a new password went to the one that goes. They do not take
-// it again (login.ts, changeEmail), or it would be a race with whoever it belongs to.
+// again with the one that did (lastOrNobodys): no mail is sent to one that is nobody's, and they change it in their profile.
+// The links for a new password they asked for went to the one that goes; those of an administrator go on. They do not take it
+// again (login.ts, changeEmail), or it would be a race with whoever it belongs to.
 export async function freeEmail(db: Db, id: string, now: Date): Promise<string> {
   const r = await db.one<{ email: string }>(
-    `UPDATE accounts a SET email = CASE WHEN a.confirmed_email IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.email = a.confirmed_email AND o.id <> a.id)
-       THEN a.confirmed_email ELSE a.id || $2 END,
-            emails_off = array_append(array_remove(a.emails_off, a.email), a.email)
-      WHERE a.id = $1 RETURNING a.email`,
-    [id, NOBODYS],
+    `UPDATE accounts SET email = ${lastOrNobodys}, ${LEAVES_DOUBT},
+            emails_off = array_append(array_remove(emails_off, email), email)
+      WHERE id = $1 RETURNING email`,
+    [id],
   )
-  await db.query('UPDATE password_resets SET used_at = $2 WHERE account_id = $1 AND used_at IS NULL', [
-    id,
-    now,
-  ])
+  await db.query(
+    'UPDATE password_resets SET used_at = $2 WHERE account_id = $1 AND used_at IS NULL AND NOT recovers',
+    [id, now],
+  )
   return String(r?.email)
 }

@@ -120,8 +120,14 @@ export const authRoutes: Route[] = [
   ),
   publicRoute('POST /v1/auth/reset/confirm', async (r) => {
     const b = obj(r.body)
-    await confirmReset(r.db, r.clock, r.conn, { token: b.token, password: b.password })
-    return { body: { reset: true } }
+    const { recovery } = await confirmReset(
+      r.db,
+      r.clock,
+      r.conn,
+      { token: b.token, password: b.password },
+      r.mail,
+    )
+    return { body: { reset: true, recovery } }
   }),
   // G6: a new password from the profile; nothing to say back.
   route('POST /v1/me/password', async (r) => {

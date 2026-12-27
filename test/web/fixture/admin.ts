@@ -18,11 +18,19 @@ export type Answer = {
 }
 type Who = { id: string; name: string; email: string; isAdmin: boolean } | null
 export type AdminScen = {
+  invitations: Array<{ id: string; email: string; status: string }>
   name: string
   publicUrl: string
   factoryUrl: string | null
   mail: boolean
-  accounts: Array<{ id: string; name: string; email: string; password?: string; totp?: boolean }>
+  accounts: Array<{
+    id: string
+    name: string
+    email: string
+    password?: string
+    totp?: boolean
+    mine?: string
+  }>
   // The sessions of the scenario: a restore ends them all.
   sessions: Set<string>
   brains: Array<{ slug: string }>
@@ -658,7 +666,17 @@ const admin =
 export const ADMIN_OPS: Record<string, Op> = {
   // Nobody has anything to check here: the browser tests say who does.
   'GET /v1/admin/accounts/{id}/to-check': {
-    run: admin(() => ({ status: 200, body: { mail: null, services: [] } })),
+    run: admin(({ s, params }) => {
+      const a = s.accounts.find((x) => x.id === params.id)
+      const stays =
+        a?.mine !== undefined && a.mine !== a.email
+          ? s.invitations.find((i) => i.email === a.email && i.status === 'pending')
+          : undefined
+      return {
+        status: 200,
+        body: { staysOpen: stays ? { id: stays.id, email: stays.email } : null, mail: null, services: [] },
+      }
+    }),
   },
   'GET /v1/admin/authors': {
     screen: 'people',

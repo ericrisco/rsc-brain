@@ -2,7 +2,7 @@
 // for one job (spec B4, minimum for B1). The secret is returned once and stored only as its hash.
 
 import { atLeast, type Role } from '../auth/can.ts'
-import { memberRole } from '../auth/principal.ts'
+import { ENDED, memberRole } from '../auth/principal.ts'
 import { hashSecret, newSecret } from '../auth/secrets.ts'
 import type { Clock } from '../core/clock.ts'
 import { brainNotFound, denied, invalid, notFound } from '../core/errors.ts'
@@ -253,8 +253,10 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
   })
 }
 
-// Every key of an account. Its connections end first, and then the keys, those of the connections too: the order of endGrant.
+// Every key of an account. What an app was given to make its connection first, or it would make it after; then its
+// connections, and then the keys, those of the connections too: the order of endGrant.
 export async function endKeys(db: Db, id: string, now: Date): Promise<number> {
+  await db.query('UPDATE oauth_codes SET used_at = $2 WHERE account_id = $1 AND used_at IS NULL', [id, now])
   await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
     id,
     now,
@@ -266,6 +268,18 @@ export async function endKeys(db: Db, id: string, now: Date): Promise<number> {
     [id, now],
   )
   return keys.length
+}
+
+// Before a session makes something that outlives it (a token, a connection), in the same transaction: it is still open, and
+// stays so until that is saved. Whoever ends the sessions of an account and then its keys finds what was made, or this finds
+// the session ended.
+export async function stillOpen(db: Db, credentialId: string): Promise<void> {
+  if (
+    !(await db.one('SELECT 1 FROM credentials WHERE id = $1 AND revoked_at IS NULL FOR SHARE', [
+      credentialId,
+    ]))
+  )
+    throw ENDED('revoked', '')
 }
 
 // The owner of a key, or the administration, revokes it. Revoking a main key revokes every short key
