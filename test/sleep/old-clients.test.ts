@@ -162,6 +162,60 @@ describe('whoever opens no Sleep (S14)', { skip: skipPg }, () => {
     ok(await kit.undoChange(undid, cole.key, { parts: [into] }))
   })
 
+  it('no part of what they undo keeps where its links led: that is of the Sleeps', async () => {
+    const { b } = await mergedAndBack()
+    const kept = await w.db.query(
+      'SELECT 1 FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id WHERE c.brain_id = $1 AND x.links_out_before IS NOT NULL',
+      [b.id],
+    )
+    assert.deepEqual(kept, [])
+  })
+
+  it('two merges of one change undone at once: a link between the two pages merged leads where it led', async () => {
+    for (const [from, to] of [
+      ['p/1', 'p/3'],
+      ['p/3', 'p/1'],
+    ] as const) {
+      const b = await brain()
+      await kit.pages(b, 4)
+      await kit.byHand(b, { op: 'link', address: from, kind: 'related', to, reason: 'So.' })
+      const was = await kit.whole(b)
+      const merge = (address: string, into: string) => ({
+        op: 'merge',
+        address: into,
+        from: address,
+        baseRevision: 1,
+        body: 'Both.',
+        reason: 'The same.',
+      })
+      const both = [merge('p/1', 'p/0'), merge('p/3', 'p/2')]
+      const { undo } = ok(await kit.propose(b, cole.key, both)) as Json
+      ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${undo}/undo`, {}))
+      assert.deepEqual(await kit.notAsWas(b, was), [], `${from} to ${to}`)
+    }
+  })
+
+  it('the same request key with other parts, or other pages to go over, is another request', async () => {
+    const b = await brain()
+    await kit.pages(b, 2)
+    const { undo } = ok(await kit.propose(b, cole.key, [kit.edit('p/0', 1), kit.edit('p/1', 1)])) as Json
+    const send = (o: Json) =>
+      w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${undo}/undo`, { requestKey: 'r', ...o })
+    const said = ok(await send({ parts: [0] }))
+    assert.deepEqual(ok(await send({ parts: [0] })), said)
+    for (const o of [{}, { parts: [1] }, { parts: [0], overwrite: ['p/0'] }])
+      kit.refused(await send(o), 409, 'request_key_reused')
+  })
+
+  it('a session closed again with its request key is answered as the first time, whatever it says now', async () => {
+    const b = await brain()
+    const id = await session(b, cole.key)
+    const close = (content: string) =>
+      w.call(cole.key, 'POST', `/v1/sessions/${id}/summary`, { content, requestKey: `close ${b.slug}` })
+    const first = ok(await close('One.')).receipt as Json
+    assert.equal((ok(await close('Two.')).receipt as Json).entryId, first.entryId)
+  })
+
   // What a Sleep made faster, or took out to share, says what it said.
   it('the pages given to compile: those of the corrections too, none retired, by their ids', async () => {
     const b = await brain()

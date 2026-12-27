@@ -5,8 +5,11 @@
 //   - with nothing after it, every page, link, address, source and entry is as before the Sleep, and undoing it again does nothing;
 //   - with something after it, a refusal leaves everything as it was, to the last revision; and asked for what can be
 //     undone, or told to go over what changed, every page of the Sleep is as before it, or as somebody else left it, or the
-//     answer names it.
-// 40 seeds by default; SLEEP_UNDO_SEEDS=1000 for a long run, and SLEEP_UNDO_SEED=7 for that one alone.
+//     answer names it. No page out of the Sleep says anything else than before the undo; and between the pages that nobody
+//     else wrote and that do not stay, the links, what supersedes each and what each entry loses to are as before the Sleep.
+// Some are undone still open: they end there, and nothing of the undo is of them.
+// 40 seeds by default; SLEEP_UNDO_SEEDS=1000 for a long run (SLEEP_UNDO_FROM=501 for the second half of it), and
+// SLEEP_UNDO_SEED=7 for that one alone.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
@@ -16,6 +19,7 @@ import { type B, type Json, sleepKit } from './kit.ts'
 
 const SEEDS = Number(process.env.SLEEP_UNDO_SEEDS ?? 40)
 const ONLY = Number(process.env.SLEEP_UNDO_SEED ?? 0)
+const FROM = Number(process.env.SLEEP_UNDO_FROM ?? 1)
 const kit = sleepKit()
 const { brain, open, done, ok, propose, edit, create, entry, relate, whole, notAsWas, cole, cora, fab } = kit
 
@@ -48,9 +52,88 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       ),
     )
 
+  // Where others wrote too: what of all the rest is not as it was.
+  const restAsItWas = async (o: {
+    b: B
+    sleep: { id: string; openedAt: string }
+    was: Map<string, string>
+    pre: Map<string, string>
+    leftBefore: string[]
+    linked: string[]
+    stays: string[]
+    out: { overwritten?: { address: string }[] }
+    where: string
+  }) => {
+    const { b, sleep, was, pre, where } = o
+    const ids = async (sql: string, ...params: unknown[]) =>
+      new Set((await w.db.query(sql, params)).map((x) => String(x.id)))
+    const its = await ids('SELECT unnest(page_ids) AS id FROM sleeps WHERE id = $1', sleep.id)
+    const byOthers = await ids(
+      `SELECT DISTINCT r.page_id AS id FROM page_revisions r JOIN pages p ON p.id = r.page_id
+        WHERE p.brain_id = $1 AND r.author_id = $2 AND r.kind <> 'undo' AND r.created_at > $3`,
+      b.id,
+      cora.id,
+      sleep.openedAt,
+    )
+    const said = await ids(
+      'SELECT to_id AS id FROM relations WHERE brain_id = $1 AND created_by = $2 AND created_at > $3',
+      b.id,
+      cora.id,
+      sleep.openedAt,
+    )
+    const address = new Map(
+      (await w.db.query('SELECT id, address FROM pages WHERE brain_id = $1', [b.id])).map((x) => [
+        String(x.id),
+        String(x.address),
+      ]),
+    )
+    const told = [...o.stays, ...(o.out.overwritten ?? []).map((x) => x.address)]
+    const theirs = new Set([
+      ...byOthers,
+      ...o.leftBefore,
+      ...o.linked,
+      ...[...address].filter(([, a]) => told.includes(a)).map(([id]) => id),
+    ])
+    type Says = { links?: string[] | null; by?: string | null }
+    const read = (s: string | undefined): Says => (s === undefined ? {} : (JSON.parse(s) as Says))
+    const text = (s: string | undefined) => JSON.stringify({ ...read(s), links: null })
+    const links = (all: Map<string, string>) =>
+      [...all]
+        .flatMap(([id, says]) => (read(says).links ?? []).map((l) => [id, ...l.split(' ')] as string[]))
+        .filter(([from, , to]) => !theirs.has(String(from)) && !theirs.has(String(to)))
+        .map((l) => l.join(' '))
+        .sort()
+    const end = await whole(b)
+    assert.deepEqual(links(end), links(was), `${where}\nlinks`)
+    for (const [id, says] of end) {
+      if (id.startsWith('ent_')) {
+        // Nor when what it lost to loses to it since, through any other: that would be a circle.
+        const back = read(was.get(id)).by
+        let at = back
+        while (at && at !== id) at = read(end.get(at)).by
+        if (!said.has(id) && !(back && at === id)) assert.equal(says, was.get(id), `${where}\nentry ${id}`)
+        continue
+      }
+      if (!its.has(id)) assert.equal(text(says), text(pre.get(id)), `${where}\n${address.get(id)}, not of it`)
+      const before = read(was.get(id)).by ?? null
+      if (its.has(id) && !theirs.has(id) && !theirs.has(String(before)))
+        assert.equal(read(says).by ?? null, before, `${where}\nwhat supersedes ${address.get(id)}`)
+    }
+  }
+
   it(`${ONLY || SEEDS} seeds: as before it, or the answer says which are not`, async () => {
-    const n = { clean: 0, refused: 0, partial: 0, over: 0, ownUndos: 0, joins: 0, changes: 0, stay: 0 }
-    for (let seed = ONLY || 1; seed <= (ONLY || SEEDS); seed++) {
+    const n = {
+      clean: 0,
+      refused: 0,
+      partial: 0,
+      over: 0,
+      ownUndos: 0,
+      joins: 0,
+      changes: 0,
+      stay: 0,
+      stillOpen: 0,
+    }
+    for (let seed = ONLY || FROM; seed <= (ONLY || SEEDS); seed++) {
       // mulberry32: every draw uses all the bits.
       let state = seed * 7919
       const rnd = (k: number) => {
@@ -67,7 +150,19 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const entries: string[] = []
       for (let i = 0; i < 4; i++) entries.push(await entry(b, cora.key, `Note ${i} of ${b.slug}`))
       for (let i = 0; i < 6; i++)
-        await kit.byHand(b, create(`p/${i}`, { sources: rnd(2) ? [{ entryId: pick(entries) }] : [] }))
+        await kit.byHand(
+          b,
+          create(`p/${i}`, {
+            body: `Text ${i}, see [[p/${rnd(6)}]].`,
+            sources: rnd(2) ? [{ entryId: pick(entries) }] : [],
+          }),
+        )
+      for (let i = 0; i < 4; i++) {
+        const [from, to] = [rnd(6), rnd(6)]
+        const kind = pick(['related', 'depends-on', 'part-of', 'contradicts'])
+        if (from !== to)
+          await kit.byHand(b, { op: 'link', address: `p/${from}`, kind, to: `p/${to}`, reason: 'R.' })
+      }
       const live = () =>
         w.db.query<Page>(
           `SELECT id, address, revision FROM pages p WHERE brain_id = $1 AND status NOT IN ('retired', 'superseded')
@@ -124,6 +219,7 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
             return { op: 'status', address: p.address, status: pick(['stale', 'current', 'retired']), reason }
           case 'create':
             return create(`n/${made}`, {
+              body: `Made ${made} [[${pick(free).address}]].`,
               sources: [{ entryId: pick(entries) }],
               links: rnd(2) ? [{ kind: pick(kinds.slice(0, 3)), to: p.address }] : [],
             })
@@ -136,6 +232,12 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       }
 
       const others = rnd(2) === 0
+      // What some of the entries lose to from before.
+      for (let i = 0; i < 2; i++) {
+        const [x, y] = [pick(entries), pick(entries)]
+        if (x !== y) await relate(b, cora.key, x, y)
+        w.advance(1000)
+      }
       const was = await whole(b)
       const { sleep } = await open(b, cole.key)
       const steps: string[] = []
@@ -184,10 +286,17 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
           if (r.status === 201) n.joins += 1
         }
       }
-      await done(sleep.id, cole.key)
+      const stillOpen = rnd(5) === 0
+      if (stillOpen) n.stillOpen += 1
+      else await done(sleep.id, cole.key)
+      const its = async () =>
+        (await w.db.query('SELECT 1 FROM wiki_changes WHERE sleep_id = $1', [sleep.id])).length
+      const kept = await its()
 
       // What others do after it. `leftBefore`: the pages that a person who undid a change was told keep another's.
       const leftBefore: string[] = []
+      // And those it went over: «overwrite» leaves the links into them as they are, and that is theirs.
+      const linked: string[] = []
       if (others)
         for (let i = 0, many = 1 + rnd(3); i < many; i++) {
           w.advance(1000)
@@ -203,10 +312,17 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
             )
             if (mine.length > 0) {
               const pages = await live()
-              const r = await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${pick(mine).id}/undo`, {
+              const { id } = pick(mine)
+              const r = await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${id}/undo`, {
                 overwrite: pages.map((p) => p.address),
               })
               steps.push(`later ${r.status} undo ${r.text}`)
+              if (r.status === 200)
+                for (const x of await w.db.query(
+                  'SELECT page_id FROM wiki_change_parts WHERE change_id = $1',
+                  [id],
+                ))
+                  linked.push(String(x.page_id))
               for (const x of (r.body.overwritten ?? []) as { address: string; leftAsIs: string[] }[])
                 if (x.leftAsIs.includes('addresses'))
                   leftBefore.push(...pages.filter((p) => p.address === x.address).map((p) => p.id))
@@ -226,6 +342,7 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const undo = (o: Json = {}) =>
         key ? w.call(key, 'POST', `/v1/sleeps/${sleep.id}/undo`, o) : kit.undoSleep(sleep.id, o)
       const now = await bytes(b)
+      const pre = await whole(b)
       let r = await undo()
       if (!others) assert.equal(r.status, 200, `${where}${r.text}`)
       if (r.status !== 200) {
@@ -248,6 +365,8 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
         stillRelated?: Json[]
       }
       const stays = (out.notUndone ?? []).map((x) => x.address)
+      const ended = (await kit.row(sleep.id)).state
+      assert.deepEqual([ended, await its()], [stillOpen ? 'left' : 'closed', kept], where)
       n.stay += stays.length
       if (!others) {
         assert.deepEqual(stays, [], where)
@@ -294,6 +413,7 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
               own(was.get(p.id), kept.has(p.address)),
               `${where}${p.address}, not named: ${r.text}`,
             )
+        await restAsItWas({ b, sleep, was, pre, leftBefore, linked, stays, out, where: `${where}${r.text}` })
       }
       if (stays.length === 0 && !out.alreadyUndone) {
         const again = await undo()
@@ -303,7 +423,7 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
     assert.deepEqual(await recount(w.db), [])
     process.stdout.write(`# undoing a Sleep: ${JSON.stringify(n)}\n`)
     if (!ONLY)
-      for (const k of ['clean', 'refused', 'partial', 'over', 'ownUndos', 'joins'] as const)
+      for (const k of ['clean', 'refused', 'partial', 'over', 'ownUndos', 'joins', 'stillOpen'] as const)
         assert.ok(n[k] > 0, `no ${k}`)
   })
 })

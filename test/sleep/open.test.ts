@@ -319,7 +319,10 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
         for (const call of calls) {
           ended.push(outside(call))
           // The second waits for the first, and not for this.
-          while ((await outside(waiting)) < ended.length) await new Promise((r) => setTimeout(r, 10))
+          for (const end = Date.now() + 10_000; (await outside(waiting)) < ended.length; ) {
+            assert.ok(Date.now() < end, `${first}: nobody waits`)
+            await new Promise((r) => setTimeout(r, 10))
+          }
         }
         return { ended }
       })

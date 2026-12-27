@@ -149,6 +149,13 @@ describe('a Sleep nobody can go on with', { skip: skipPg }, () => {
     assert.equal((await row(next.sleep.id)).state, 'left')
   })
 
+  it('whoever ends one waits for the turn of the wiki, as who opens and closes it', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    const [r] = await kit.oneByOne(b, [() => end(sleep.id, cora.key)])
+    assert.equal(r?.status, 200, r?.text)
+  })
+
   it('one that was closed stays closed', async () => {
     const b = await brain()
     const { sleep } = await open(b, cole.key)

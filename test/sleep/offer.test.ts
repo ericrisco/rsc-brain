@@ -142,6 +142,16 @@ describe('the small care, with candidates (S10)', { skip: skipPg }, () => {
     )
   })
 
+  it('a candidate that one left is left for all, also for a key that may mark for good', async () => {
+    const b = await has(0, 1)
+    await kit.letWrite(b, cora.key)
+    const h = await small(b)
+    assert.equal(h.candidates?.length, 1)
+    const said = { note: 'Not worth a page.', checkedAt: h.checkedAt }
+    ok(await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/wiki/health/done`, said))
+    assert.deepEqual((await small(b, cora.key)).candidates ?? [], [])
+  })
+
   it('what is left for a person is not offered for a week, beside what else was left; a new text is new', async () => {
     const b = await has(1, 2)
     const leaves = async (h: Health, note: string) =>

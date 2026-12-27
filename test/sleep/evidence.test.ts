@@ -30,6 +30,22 @@ describe('a Sleep is no evidence (S8)', { skip: skipPg }, () => {
   }
   const read = async (key: string, id: string) => ok(await w.call(key, 'GET', `/v1/entries/${id}`))
 
+  it('what its connection writes with its next key is of the Sleep, and of no key that day', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    const first = await w.app(cole.id, [b.id])
+    const { sleep } = await open(b, first)
+    ok(await kit.propose(b, await refreshed(first), [kit.edit('p/0', 1)]))
+    const by = await w.db.query(
+      'SELECT s.evidence_key AS k FROM session_writes s JOIN pages p ON p.id = s.item_id WHERE p.brain_id = $1',
+      [b.id],
+    )
+    assert.deepEqual(
+      by.map((r) => r.k),
+      [sleep.session],
+    )
+  })
+
   it('S8: 200 things read and said to be used, one marked as misleading, some searched: no count moves, nor the rate', async () => {
     const b = await brain()
     const ids: string[] = []
