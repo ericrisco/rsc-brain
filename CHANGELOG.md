@@ -4,6 +4,56 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.24.0
+
+Say «do Sleep», and an agent goes over the whole memory of a brain and leaves it tidy.
+
+- **Sleep: one pass over everything the brain remembers.** Your agent takes what is useful to pages, joins the entries that say
+  the same, corrects what misled somebody and cares for the wiki. It ends with a summary and a list of what only you can
+  decide. The server has no intelligence of its own: it gathers what there is to go through, in one answer, and the agent does
+  the work.
+- **Nothing starts by itself.** Memory use says whether a Sleep is due and why: 24 hours have passed since the last one, and
+  there is something new to go through. You may ask for one at any time.
+- **It has limits.** 20 pages, 40 changes and 200 joined entries, in 2 hours, and one at a time in each brain. It writes no
+  corrections, forgets nothing and purges nothing. What touches a protected page or goes against a person's correction waits for
+  you, as with any agent.
+- **You undo it whole**, with one button, in Memory use or in the log of the wiki. The pages go back to how they were and the
+  entries it joined are apart again. If somebody changed one of those pages later, you are asked first. What it wrote in the
+  journal stays, and what it took from there does not go back to what is compiled by itself, as with any change you undo.
+- **What it leaves for you** shows in Memory use and in Health. It does not count in To review, which only has what waits for
+  a decision.
+- **Your settings**, in Settings → Health: turn it off, how many hours there are between one and the next, and how many entries
+  make one due.
+- **A service can be in charge**, such as rsc-factory. While it is, other agents are not offered the little care of the wiki
+  when they save. If it is 72 hours late, they are again, and Memory use says so. A curator can take it out.
+
+What changes if you never ask for a Sleep:
+
+- **The little daily care** that an agent does after it saves something may now take to a page what agents keep using, besides
+  what is safe to fix. It is still once a day, three things at most, after your answer. Turn Sleep off to have it as before.
+- **The address of a merged page is not lost.** If you undo a merge, and then undo that undo, the old address and the links to it
+  lead again to the page it was merged into. They used to be lost.
+- **A purge also cleans the addresses that only the history keeps**: the one of a page, or of a move, that was undone, or one
+  that a text mentioned once. Nobody could move those, so the words stayed there. Another address, made at random, takes the
+  place of each. An address in use still stops the purge, and says which.
+- **A purge of a proposal also empties the comment** that the health of the wiki keeps of its undo.
+
+When you update: Sleep is on in every brain, and none is due until 24 hours after the update. Which entries of a journal may say
+the same is worked out a little every ten minutes, the newest first: a journal of 80 000 takes an hour or two. Nobody waits for
+it, and a Sleep compares the newest when it opens.
+
+API and MCP:
+
+- New tools: `brain_sleep` and `brain_sleep_done`, 35 in all. `brain_sleep` with `"status": true` says how it is and opens
+  none. `brain_undo` takes the id of a Sleep (`slp_…`) and `partial`. There is a prompt too, `sleep_brain`.
+- New routes: `GET` and `POST /v1/brains/{slug}/sleep`, `PUT` and `DELETE /v1/brains/{slug}/sleep/keeper`, and `done`, `undo` and
+  `end` under `POST /v1/sleeps/{id}/`.
+- `brain_propose`, `brain_write`, `brain_undo`, `brain_decide`, `mem_relate`, `mem_forget` and `mem_update` send the `session` they
+  are given. It only matters while your key does a Sleep: what names no other session of yours is of the Sleep.
+- `brain_health` with `"small": true` may have `candidates`. The log of a wiki says of which Sleep each line is (`sleep`,
+  `sleeps`), and `GET …/memory/health` gives the last one in `sleep`, which was `null`; `availableFrom` is empty now.
+- `PUT …/wiki/settings` takes `sleepEnabled`, `sleepHours` and `sleepEntries`. An export brings them.
+
 ## v0.23.0
 
 What agents keep using earns a page in the wiki, and what you undo counts.
