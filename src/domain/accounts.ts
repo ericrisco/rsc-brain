@@ -28,7 +28,8 @@ export const NAMED = `(accounts.id = $1 OR (accounts.email = lower($1) AND ${isC
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export async function createAccount(db: Db, clock: Clock, a: NewAccount): Promise<string> {
+// `byAdmin`: an administrator, or whoever is at the terminal, says whose its email is (notOthers).
+export async function createAccount(db: Db, clock: Clock, a: NewAccount, byAdmin = true): Promise<string> {
   const name = a.name.trim()
   if (!name || name.length > 80) throw invalid('An account name has 1 to 80 characters.', 'Shorten the name.')
   const email = a.email?.trim().toLowerCase()
@@ -42,7 +43,7 @@ export async function createAccount(db: Db, clock: Clock, a: NewAccount): Promis
     throw invalid('A service account cannot be an administrator.', 'Create a person account instead.')
   }
   const id = newId('acc')
-  if (email) await notOthers(db, id, email)
+  if (email) await notOthers(db, id, email, byAdmin)
   try {
     // Whoever makes one vouches for its email: an invitation, the setup, the command line.
     await db.query(
@@ -136,18 +137,29 @@ export const concerns = (email: string) =>
   `(email = ${email} OR confirmed_email = ${email} OR ${email} = ANY(emails_off))`
 
 // An email that becomes somebody's stops being whoever's it was before and left it. Whoever had it taken off was in its
-// owner's way, and that is over: they came in.
-const notOthers = (db: Db, id: string, email: string) =>
+// owner's way, and that is over: they came in. On the word of nobody who administers, that account is left in doubt: a
+// stranger in it may have had its email taken to a second account, so that theirs counts there (joiningConfirms).
+const notOthers = (db: Db, id: string, email: string, byAdmin: boolean) =>
   db.query(
     `UPDATE accounts SET emails_off = array_remove(emails_off, $2),
-            confirmed_email = CASE WHEN confirmed_email = $2 AND id <> $1 THEN NULL ELSE confirmed_email END
+            confirmed_email = CASE WHEN confirmed_email = $2 AND id <> $1 THEN NULL ELSE confirmed_email END,
+            email_unsure = email_unsure OR (NOT $3 AND coalesce(confirmed_email = $2 AND id <> $1, false))
       WHERE (confirmed_email = $2 AND id <> $1) OR $2 = ANY(emails_off)`,
-    [id, email],
+    [id, email, byAdmin],
   )
 
+// Whether accepting an invitation confirms the email it was sent to, on an account that is here already. One that an
+// administrator sent does. Of anybody else, it does not replace one that was confirmed before: whoever got into the account
+// has it sent by a friend who curates a brain, and nobody could put the owner's back.
+export const joiningConfirms = async (db: Db, id: string, byAdmin: boolean): Promise<boolean> =>
+  byAdmin ||
+  !!(await db.one('SELECT 1 FROM accounts WHERE id = $1 AND confirmed_email IS NULL AND NOT email_unsure', [
+    id,
+  ]))
+
 // From now on it counts as theirs. The caller has the turn of the email (INVITATION_LOCK).
-export async function confirmEmail(db: Db, id: string, email: string): Promise<void> {
-  await notOthers(db, id, email)
+export async function confirmEmail(db: Db, id: string, email: string, byAdmin = true): Promise<void> {
+  await notOthers(db, id, email, byAdmin)
   await db.query('UPDATE accounts SET confirmed_email = $2 WHERE id = $1', [id, email])
 }
 

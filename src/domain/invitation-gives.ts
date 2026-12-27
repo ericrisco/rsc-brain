@@ -42,6 +42,8 @@ export type Standing = Gives & {
   changed: boolean
   // Whether whoever has the link may still have it.
   linked: boolean
+  // Whether whoever sent it last administers now.
+  byAdmin: boolean
   // Whether the link opens anything: there is something it gives, or an active administrator holds it (they may invite to
   // the installation alone).
   valid: boolean
@@ -74,10 +76,11 @@ export const standsOn = (r: Row) => {
   }
 }
 
-// `r`: a whole row of invitations.
-export async function standing(db: Db, r: Row): Promise<Standing> {
+// `r`: a whole row of invitations. `without`: an account to leave out, as if it were deactivated already.
+export async function standing(db: Db, r: Row, without?: string): Promise<Standing> {
   const accounts = new Map<string, Row | undefined>()
   const active = async (id: string) => {
+    if (id === without) return undefined
     if (!accounts.has(id))
       accounts.set(
         id,
@@ -150,6 +153,7 @@ export async function standing(db: Db, r: Row): Promise<Standing> {
     fell,
     changed,
     linked: typeof r.link_by === 'string' && (await mayHave(r.link_by)),
+    byAdmin: await administers(r.link_by),
     valid: something || (await administers(r.invited_by)),
     mayHave,
   }

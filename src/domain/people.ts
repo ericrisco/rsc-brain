@@ -22,6 +22,8 @@ export type ManagedPerson = {
   email: string | null
   // Whether it counts as theirs; null when no email is said.
   emailConfirmed: boolean | null
+  // It counts because they administer, and nobody else confirmed it: another administrator can. Null for a curator.
+  emailToConfirm: boolean | null
   // What an administrator took off them, which they do not put on again; null for a curator.
   emailsTakenOff: string[] | null
   // An invitation to their email is open: it goes on giving what it says to whoever opens its link. Only one that whoever
@@ -71,7 +73,8 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
         WHERE NOT $2 AND s.brain_id = ANY($1) GROUP BY s.account_id
        UNION ALL
        SELECT c.account_id, max(c.last_used_at) FROM credentials c WHERE $2 GROUP BY c.account_id)
-     SELECT a.id, a.kind, a.name, a.email, ${isConfirmed('a')} AS confirmed, a.status, a.is_admin, a.can_create_brains,
+     SELECT a.id, a.kind, a.name, a.email, ${isConfirmed('a')} AS confirmed,
+            a.email IS DISTINCT FROM a.confirmed_email AS changed, a.status, a.is_admin, a.can_create_brains,
             a.emails_off, EXISTS (SELECT 1 FROM invitations i WHERE i.email = a.email AND i.used_at IS NULL
               AND i.revoked_at IS NULL AND ($2 OR i.invited_by = $3)) AS invited,
             coalesce(mine.brains, '[]'::json) AS brains, seen.at AS last_seen
@@ -97,6 +100,7 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
         // As in the members of a brain: a curator reads the email of whoever is active.
         email: a.email != null && (admin || active) ? String(a.email) : null,
         emailConfirmed: a.email != null && (admin || active) ? Boolean(a.confirmed) : null,
+        emailToConfirm: admin && a.email != null ? Boolean(a.confirmed && a.changed) : null,
         emailsTakenOff: admin ? (a.emails_off as string[]) : null,
         invitationOpen: Boolean(a.invited) && a.email != null && (admin || active),
         status: active ? ('active' as const) : ('removed' as const),

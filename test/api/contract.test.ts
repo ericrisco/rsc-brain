@@ -151,6 +151,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
       'name',
       'email',
       'emailConfirmed',
+      'emailToConfirm',
       'emailsTakenOff',
       'invitationOpen',
       'status',

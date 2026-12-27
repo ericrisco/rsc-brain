@@ -23,16 +23,19 @@ const w = T.review
 const z = T.sleep
 
 // `undoable`: whether something of one that was stopped can be undone now. `left`: the person chose to leave it as it is.
-type Ended = SleepStopped & { undoable: boolean; left?: boolean }
+// `undone`: somebody undid it since this opened.
+type Ended = SleepStopped & { undoable: boolean; left?: boolean; undone: boolean }
 const said = (a: SleepUndone | Ended): string =>
   'sleep' in a && typeof a.sleep === 'object'
-    ? a.sleep.state === 'closed'
-      ? z.wasOver
-      : a.left
-        ? z.stoppedLeft
-        : a.sleep.pages.changed && a.undoable
-          ? z.stoppedChanged(a.sleep.pages.changed)
-          : z.stopped
+    ? a.undone
+      ? z.undoneMeanwhile
+      : a.sleep.state === 'closed'
+        ? z.wasOver
+        : a.left
+          ? z.stoppedLeft
+          : a.sleep.pages.changed && a.undoable
+            ? z.stoppedChanged(a.sleep.pages.changed)
+            : z.stopped
     : whatWent(a as SleepUndone)
 
 const whatWent = (a: SleepUndone): string =>
@@ -77,13 +80,16 @@ function Dialogue({
   // Whether anything goes besides the pages ticked: other pages, or entries that it joined.
   const more = others > 0 || sleep.joined > sleep.separated
   const nothing = conflict && !more && over.length === 0
+  // Leaving it as it is keeps no comment: it is a correction of what is undone, and nothing is.
+  const loses = conflict && running && comment.trim() !== ''
   // Its agent may have changed something since this opened, or a person undone it: whether anything of it can be undone is
   // asked once it is over. With no answer, nothing is said of it.
   const end = async (left = false): Promise<Ended> => {
     const a = await api.call<SleepStopped>('endSleep', { path: { id: sleep.id }, body: {} })
-    if (left || !a.sleep.pages.changed) return { ...a, undoable: false, left }
+    const undone = Boolean(a.sleep.undoneAt) && a.sleep.undoneAt !== sleep.undoneAt
+    if (left || undone || !a.sleep.pages.changed) return { ...a, undoable: false, left, undone }
     const now = await api.call<SleepStatus>('sleep', { path: { slug } }).catch(() => null)
-    return { ...a, undoable: now?.last?.id === sleep.id && now.last.undoable }
+    return { ...a, undone, undoable: now?.last?.id === sleep.id && now.last.undoable }
   }
   const send = async (what: 'send' | 'leave' = 'send') => {
     if (pending || (what === 'send' && nothing)) return
@@ -116,6 +122,19 @@ function Dialogue({
       onPending(false)
     }
   }
+  const leaving =
+    conflict && running ? (
+      <Button
+        key="leave"
+        pending={pending === 'leave'}
+        pendingLabel={T.states.pending}
+        blocked={blockedNow(false)}
+        aria-describedby={loses ? 'sleep-undo-loses' : undefined}
+        onClick={() => void send('leave')}
+      >
+        {z.stopLeave}
+      </Button>
+    ) : null
   return (
     <form
       class="undo-form sleep-undo"
@@ -206,36 +225,42 @@ function Dialogue({
           </p>
         </>
       )}
+      {loses ? (
+        <p class="hint" id="sleep-undo-loses">
+          {z.leaveComment}
+        </p>
+      ) : null}
       <div class="actions">
-        <Button
-          type="submit"
-          kind="danger"
-          pending={pending === 'send'}
-          pendingLabel={onlyStop ? T.states.pending : w.undoing}
-          blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
-        >
-          {onlyStop
-            ? z.stopIt
-            : !conflict || left === 0
-              ? running
-                ? z.stopAll
-                : z.undoAll
-              : !over.length
-                ? z.undoOthers
-                : more
-                  ? z.undoBoth
-                  : z.undoTicked}
-        </Button>
-        {conflict && running ? (
+        {more ? null : leaving}
+        {conflict && !more && ask.length === 0 ? null : (
           <Button
-            pending={pending === 'leave'}
-            pendingLabel={T.states.pending}
-            blocked={blockedNow(false)}
-            onClick={() => void send('leave')}
+            key="undo"
+            type="submit"
+            kind="danger"
+            pending={pending === 'send'}
+            pendingLabel={onlyStop ? T.states.pending : w.undoing}
+            blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
           >
-            {z.stopLeave}
+            {onlyStop
+              ? z.stopIt
+              : !conflict || left === 0
+                ? running
+                  ? z.stopAll
+                  : z.undoAll
+                : over.length
+                  ? others > 0
+                    ? z.undoBoth
+                    : more
+                      ? z.undoRest
+                      : z.undoTicked
+                  : others > 0
+                    ? z.undoOthers
+                    : more
+                      ? z.undoApart
+                      : z.undoTicked}
           </Button>
-        ) : null}
+        )}
+        {more ? leaving : null}
         <Button kind="quiet" onClick={onClose}>
           {w.cancel}
         </Button>

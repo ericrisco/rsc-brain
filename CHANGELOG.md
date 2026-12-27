@@ -10,19 +10,26 @@ You change your own email and name, and whoever administers changes the address 
 that somebody puts on themselves gives them nothing until it is confirmed.
 
 - **Change the email you sign in with**, in Profile → Account, with your password (and the code, with a second factor), up to
-  5 times a day; going back to the last one that was confirmed does not count, and is never refused for that. Your password, your tokens and your connected apps stay. Your other sessions and any link for a new password
-  end. The old email is told, when mail is set up. RSC Factory knows people by their email: change it there too.
+  5 times a day; going back to the last one that was confirmed does not count, and is never refused for that. Your password, your tokens and your connected apps stay. Your other sessions end, and so do the
+  links for a new password that were not used yet, except one that an administrator, or the terminal, made while your email was
+  not the last one that was confirmed. The old email is told, when mail is set up. RSC Factory knows people by their email: change it there too.
 - **An email you put on yourself starts as not confirmed.** You sign in with it as usual and keep all you had. What somebody
   gives to that email (a brain, a role, administering) waits as an invitation, as if nobody had that email. It becomes yours
-  when you accept with the link of the invitation, or when an administrator confirms it in People. An administrator's own
-  counts as confirmed while they are one.
+  when an administrator confirms it in People, or when you accept an invitation that an administrator sent. One that a curator
+  or a service sent gives what it says, and does not replace an email that was confirmed before. An administrator's own
+  counts as confirmed while they are one, and another administrator can confirm it in People.
 - **If somebody put your email on their account**, an administrator takes it off them in People, and the link of your
   invitation works. They cannot put it on again until an administrator lets them, or until you came in and left it.
 - **If a stranger got into your account and changed its email**, ask an administrator for a link for a new password, or make
-  it at the terminal of the server. The link puts back your last confirmed email and leaves nothing of theirs: it ends the
+  it at the terminal of the server. The link puts back your last confirmed email, ends the
   sessions, the tokens, the connected apps and the links the account made for others, and turns the second factor off. Its page
-  says so before you use it, with the email you will sign in with. If you changed the email yourself and forgot the
+  says so before you use it, with the email you will sign in with. If the account administers, make the link at the terminal,
+  and once in look at the address, the outgoing mail server, the services and their keys, and who administers and the open
+  invitations, in People: a new password does not undo what somebody changed there. If you changed the email yourself and forgot the
   password, the same happens, and you are told. The link you ask for with “Forgot your password?” changes no email.
+- **A link for a new password says which address it opens**, at the terminal and in People, for you to check that it is yours: an
+  administrator can change it, and so can a stranger who got into the account of one. The terminal also gives the end of the
+  link, to open at the address you know.
 - **Change your own name**, in Profile → Account or in your card in People. What you signed shows the new one. Nobody changes the
   name of somebody else. A name or an email with characters that nobody sees is refused.
 - **Change the address of the installation**, in Administration → Branding. It goes in the links, the invitations, the emails and
@@ -37,7 +44,8 @@ Sleep:
 
 - **You stop a Sleep that is under way from Memory use too**, also when it has changed nothing yet. Before, the button was only
   in the log of the wiki, once there was something to undo.
-- **If something changed after it**, such as a page you corrected by hand, you can stop it and leave it as it is.
+- **If something changed after it**, such as a page you corrected by hand, you can stop it and leave it as it is. If you had
+  written a comment, it says that the comment is not kept; and if somebody undid the Sleep meanwhile, it says that.
 - **An agent whose Sleep you stopped is told so**: who stopped it, whether it was undone, and not to begin another unless you
   ask for one after that. It used to be told that its changes were kept, and to start again.
 - The name of a person or of a key, in a message that agents read, has no hidden characters.
@@ -50,7 +58,7 @@ What you will notice when you update:
   has no account.
 - **Before you confirm an email** you are told what its open invitation gives. That invitation stays in People, to send again or
   withdraw. Deactivating a person withdraws the open invitations for their confirmed email. The one for an email they put on
-  themselves stays open, as it may be for somebody else, and the question before says so.
+  themselves stays open, as it may be for somebody else, unless only they gave what is in it. The question before says so.
 - **A new password made with a link** also ends the tokens and the connected apps of an account when its email is not the last
   one that somebody else confirmed, or was not at some moment since the last such password, also an administrator's: whoever
   changed it may be a stranger. If the email is the one it always was, they go on working as before.
@@ -63,9 +71,10 @@ API and MCP:
 - New routes: `POST /v1/me/email`, `PUT /v1/me/name`, `POST /v1/invitations/join`, and `email/confirm`, `email/free` and
   `email/allow` under `POST /v1/admin/accounts/{id}/`.
 - For a service such as rsc-factory, an email that is not confirmed is an email that nobody has: `POST /v1/access` answers
-  `found: false`, and the people it gives a brain to are `invited`, `raised` or `already`. It needs no change.
-- `GET /v1/me`, `GET /v1/people` and the members of a brain say `emailConfirmed`. People also has `emailsTakenOff` and
-  `invitationOpen`, and the page of an invitation reads `hasAccount` and `accountOff`.
+  `found: false`, and the people it gives a brain to are `invited`, `raised` or `already`, also after they accepted
+  one of its invitations, until an administrator confirms that email. It needs no change.
+- `GET /v1/me`, `GET /v1/people` and the members of a brain say `emailConfirmed`. People also has `emailToConfirm`,
+  `emailsTakenOff` and `invitationOpen`, and the page of an invitation reads `hasAccount` and `accountOff`.
 - `GET /v1/brains/{slug}/sleep` has the one under way in `current`, for the curators.
 - `POST /v1/auth/reset/look`, `POST /v1/auth/reset/confirm` and `POST /v1/admin/accounts/{id}/reset-link` answer `recovery`:
   what the link does besides, or null. `GET /v1/admin/accounts/{id}/to-check` answers `staysOpen`.

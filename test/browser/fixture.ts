@@ -79,7 +79,7 @@ export async function scenario(
     told?: boolean
     less?: boolean
     // Ana signs in with an email she put on herself, that of Marta, who is invited. gone: hers is of somebody else by now.
-    unconfirmed?: true | 'gone' | 'off'
+    unconfirmed?: true | 'gone' | 'off' | 'admin'
     // How Sleep is in Growth (test/web/fixture/sleep.ts).
     sleep?: SleepState
   } = {},

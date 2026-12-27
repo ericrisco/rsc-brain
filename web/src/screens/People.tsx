@@ -141,7 +141,7 @@ function PersonRow({
             ) : row.email && row.kind === 'person' ? (
               <>
                 <span class="meta">{row.email}</span>
-                {row.unconfirmed ? (
+                {row.unconfirmed || row.toConfirm ? (
                   <span class="who-line">
                     <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
                   </span>

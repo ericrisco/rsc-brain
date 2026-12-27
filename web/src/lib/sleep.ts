@@ -51,8 +51,10 @@ export type SleepUndone =
       separated: { from: string; to: string }[]
     }
   | { alreadyUndone: true }
-// What stopping one with nothing to undo answers: it may have changed something meanwhile.
-export type SleepStopped = { sleep: { state: string; pages: { changed: number } } }
+// What stopping one with nothing to undo answers: it may have changed something meanwhile, or somebody undone it.
+export type SleepStopped = {
+  sleep: { state: string; pages: { changed: number }; undoneAt?: string | null }
+}
 
 // A brain's name in the instruction is its slug, an address-like word; anything else is left out.
 export const askSleep = (slug: string): string =>

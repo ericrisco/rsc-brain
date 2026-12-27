@@ -1840,7 +1840,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/invitations/join': {
     summary:
-      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
+      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on if an administrator sent the invitation, or if no email of yours was confirmed before; if not, an administrator can confirm it. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
     body: obj({ token: s('The token after #token= in the link.') }),
     reply: JOINED,
   },
@@ -2032,7 +2032,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/me/password': {
     summary:
-      'Change your password (the rsc-brain web only), with the current one. Ends your pending reset links and your other web sessions. Wrong current passwords count toward the same brake as signing in.',
+      'Change your password (the rsc-brain web only), with the current one. Ends your other web sessions and the links for a new password that were not used yet, except one that an administrator, or the terminal, made while your email was not the last one that was confirmed. Wrong current passwords count toward the same brake as signing in.',
     status: 204,
     body: obj(
       {
@@ -2051,7 +2051,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/me/email': {
     summary:
-      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your pending reset links and your other web sessions; tokens and connected apps go on. An email you put yourself is not confirmed: it signs you in, and whatever is given to it waits as an invitation, until you accept one with its link or an administrator confirms it. At most 5 times in 24 hours; going back to the last email that was confirmed is never refused for that, nor counts.',
+      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your other web sessions and the links for a new password that were not used yet, except one that an administrator, or the terminal, made while your email was not the last one that was confirmed. Tokens and connected apps go on. An email you put yourself is not confirmed: it signs you in, and whatever is given to it waits as an invitation, until you accept one with its link. It is confirmed by an administrator, or by accepting an invitation that one sent (POST /v1/invitations/join). At most 5 times in 24 hours; going back to the last email that was confirmed is never refused for that, nor counts.',
     body: obj(
       {
         current: s('The password you sign in with.'),
@@ -2450,6 +2450,11 @@ const HAND: Record<string, Op> = {
               'It counts as theirs; false: they put it on themselves and nobody confirmed it. Null with no email.',
             ),
           ),
+          emailToConfirm: nul(
+            b(
+              'Of a person who administers: it counts while they do, but it is not the last one that somebody else confirmed. Another administrator can confirm it. Null for a curator.',
+            ),
+          ),
           emailsTakenOff: nul(
             list(s('An email an administrator took off them, which they do not put on again.')),
           ),
@@ -2518,7 +2523,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/admin/accounts/{id}/reset-link': {
     summary:
-      'A password reset link for a person, to give by hand (the rsc-brain web only, administration). Works once, for 1 hour. "recovery" says what it does besides, on an account whose email is not the last one that was confirmed.',
+      'A password reset link for a person, to give by hand (the rsc-brain web only, administration). Works once, for 1 hour. "recovery" says what it does besides, on an account whose email is not the last one that was confirmed. The link opens the address of the installation, which any administrator can change: check that it is yours before you give it.',
     status: 201,
     reply: obj({
       link: s('The single-use link. Shown only in this answer.'),
@@ -4260,7 +4265,7 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/admin/accounts/{id}/to-check': {
     summary:
-      'What to look at when someone stops being an administrator: whether they were the last to change the outgoing mail, and the services that work with a key they made; and the open invitation for an email nobody confirmed as theirs, which deactivating them does not withdraw (administration).',
+      'What to look at when someone stops being an administrator: whether they were the last to change the outgoing mail, and the services that work with a key they made; and the open invitation for an email nobody confirmed as theirs whose link goes on working after they are deactivated (administration).',
     reply: obj({
       staysOpen: nul(obj({ id: s('The invitation.'), email: s('Who it is for.') })),
       mail: nul(

@@ -392,6 +392,19 @@ for (const mode of ['light', 'dark'] as const)
         await expect(door.locator('div.form')).toBeVisible()
         await check('invite-off', door)
 
+        // Of somebody who administers.
+        await context.clearCookies()
+        await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'admin' })
+        await page.goto('/people?who=acc_ana')
+        await expect(card(page).locator('.unconfirmed')).toBeVisible()
+        await check('admin-card', card(page).locator('.unconfirmed'))
+        await card(page).getByRole('button', { name: t.confirm }).click()
+        await check('admin-confirm', ask)
+        await ask.getByRole('button', { name: t.keep }).click()
+        await card(page).getByRole('button', { name: t.link, exact: true }).click()
+        await expect(card(page).locator('.link-box')).toBeVisible()
+        await check('admin-link', card(page).locator('.link-box'))
+
         // A link that recovers the account: whoever makes it, and whoever opens it, with each of the emails it may leave.
         for (const what of [true, 'gone'] as const) {
           const of = what === 'gone' ? 'nobodys' : 'back'
@@ -477,6 +490,144 @@ test.describe('a link for a new password that recovers the account', () => {
     await expect(main(page)).not.toContainText(/sign in with \S+@|second factor|tokens/)
   })
 })
+
+for (const locale of ['en', 'es'] as const) {
+  const t = T[locale]
+  const w =
+    locale === 'en'
+      ? {
+          title: 'New password for Ana',
+          opens: 'It opens',
+          check: 'Check that this is the address of your rsc-brain before you give it',
+          rest: 'the part of the link from /reset on',
+          places: [
+            'Administration › Branding',
+            'Administration › Email',
+            'services and their keys',
+            'open invitations',
+          ],
+          counts: 'It counts while they are an administrator',
+          other: 'Another administrator can confirm it.',
+          leaves: 'a link for a new password leaves them with it',
+          yes: 'Yes, confirm it',
+          mark: 'Email not confirmed',
+        }
+      : {
+          title: 'Contraseña nueva para Ana',
+          opens: 'Abre',
+          check: 'Antes de darlo, comprueba que esa es la dirección de tu rsc-brain',
+          rest: 'la parte del enlace que empieza en /reset',
+          places: [
+            'Administración › Marca',
+            'Administración › Correo electrónico',
+            'los servicios y sus claves',
+            'invitaciones abiertas',
+          ],
+          counts: 'Vale mientras administre',
+          other: 'Otra persona que administre puede confirmarlo.',
+          leaves: 'un enlace para nueva contraseña le deja con él',
+          yes: 'Sí, confirmarlo',
+          mark: 'Correo sin confirmar',
+        }
+  const speak = (page: Page) => page.addInitScript((l) => localStorage.setItem('rscb.locale', l), locale)
+
+  test(`the link for somebody says which address it opens, and what to check of it: ${locale}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await speak(page)
+    // Somebody who was in as an administrator changed it.
+    await page.route('**/v1/admin/accounts/*/reset-link', async (r) => {
+      const response = await r.fetch()
+      const json = await response.json()
+      json.link = `https://brain-login.example.org/reset#token=${RESET}`
+      await r.fulfill({ response, json })
+    })
+    for (const unconfirmed of [undefined, true, 'admin'] as const) {
+      await scenario(context, baseURL as string, 'signed-in', {}, unconfirmed ? { unconfirmed } : {})
+      await page.goto('/people?who=acc_ana')
+      await card(page).getByRole('button', { name: t.link, exact: true }).click()
+      const box = card(page).locator('.link-box')
+      await expect(box).toContainText(`${w.opens} https://brain-login.example.org.`)
+      await expect(box).toContainText(w.check)
+      await expect(box).toContainText(w.rest)
+      // What whoever was in may have left as an administrator is said of one who administers.
+      for (const place of w.places)
+        if (unconfirmed === 'admin') await expect(box).toContainText(place)
+        else await expect(box).not.toContainText(place)
+    }
+  })
+
+  test(`the new email of somebody who administers is confirmed in People by another one: ${locale}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await speak(page)
+    await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'admin' })
+    await page.goto('/people')
+    await expect(page.locator('[data-row="acc_ana"]')).toContainText(w.mark)
+    await openAna(page)
+    await expect(card(page)).toContainText(w.counts)
+    // It counts as theirs, so nobody takes it off.
+    await expect(card(page).getByRole('button', { name: t.free })).toHaveCount(0)
+    await card(page).getByRole('button', { name: t.confirm }).click()
+    const ask = page.locator('dialog[open]').last()
+    await expect(ask).toContainText(w.leaves)
+    await ask.getByRole('button', { name: w.yes }).click()
+    await expect(card(page).locator('.unconfirmed')).toHaveCount(0)
+    await expect(page.locator('[data-row="acc_ana"]')).not.toContainText(w.mark)
+  })
+
+  test(`nobody confirms their own, also an administrator: it says who can: ${locale}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await speak(page)
+    await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'gone' })
+    await page.goto('/people?who=acc_eric')
+    await expect(card(page).locator('.unconfirmed')).toContainText(w.other)
+    await expect(card(page).getByRole('button', { name: t.confirm })).toHaveCount(0)
+  })
+
+  test(`after using the link, the page says what it did, also when it is not what it said before: ${locale}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await speak(page)
+    const door = page.locator('.door-card')
+    const nobodys = 'acc_ana@no-email.invalid'
+    for (const [before, after] of [
+      [{ email: 'ana@example.test', emailBack: true, secondFactorOff: true }, null],
+      [null, { email: nobodys, emailBack: true, secondFactorOff: true }],
+      [
+        { email: 'ana@example.test', emailBack: true, secondFactorOff: true },
+        { email: nobodys, emailBack: true, secondFactorOff: false },
+      ],
+    ]) {
+      await context.clearCookies()
+      await scenario(context, baseURL as string, 'signed-out')
+      await page.route('**/v1/auth/reset/look', (r) => r.fulfill({ json: { valid: true, recovery: before } }))
+      await page.route('**/v1/auth/reset/confirm', (r) =>
+        r.fulfill({ json: { reset: true, recovery: after } }),
+      )
+      await page.goto('/sign-in')
+      await page.goto(`/reset#token=${RESET}`)
+      await page.getByLabel(t.password, { exact: true }).fill('a new long passphrase')
+      if (before) await expect(door).toContainText(before.email)
+      await page.getByRole('button', { name: t.save }).click()
+      await expect(door.getByRole('heading')).toBeFocused()
+      await expect(door).not.toContainText('ana@example.test')
+      if (after) await expect(door).toContainText(nobodys)
+      else await expect(door).not.toContainText('@')
+      await expect(door.getByText(/second factor|segundo factor/)).toHaveCount(after?.secondFactorOff ? 1 : 0)
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+  })
+}
 
 test('deactivating whoever put that email on says that its invitation stays, whose it is and where to withdraw it', async ({
   page,

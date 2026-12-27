@@ -5,7 +5,7 @@
 // With the keyboard, without serious findings of axe, in three modes, at 390 px and in both languages.
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import type { SleepState } from '../web/fixture/sleep.ts'
 import { expect, keepMode, MODES, noSideScroll, type States, scenario, test } from './fixture.ts'
 
@@ -43,7 +43,7 @@ const BUSY = {
   json: { error: { code: 'busy', message: 'The brain is busy.', howToProceed: 'Try again.' } },
 }
 // The person corrected by hand the only page that it changed, or something else stands in the way of undoing it.
-const changedAfter = (page: Page, byHand: boolean) =>
+const changedAfter = (page: Page, byHand: boolean, pages = ['audience/retention']) =>
   page.route('**/v1/sleeps/*/undo', (r) =>
     r.fulfill({
       status: 409,
@@ -52,16 +52,14 @@ const changedAfter = (page: Page, byHand: boolean) =>
           code: 'undo_conflict',
           message: 'Changed after.',
           howToProceed: 'Say which.',
-          notUndone: [
-            byHand
-              ? {
-                  address: 'audience/retention',
-                  why: 'changed',
-                  editedBy: 'Eric',
-                  editedAt: '2026-10-29T09:30:00.000Z',
-                }
-              : { address: 'product/pricing', why: 'address_taken', other: 'product/price' },
-          ],
+          notUndone: byHand
+            ? pages.map((address) => ({
+                address,
+                why: 'changed',
+                editedBy: 'Eric',
+                editedAt: '2026-10-29T09:30:00.000Z',
+              }))
+            : [{ address: 'product/pricing', why: 'address_taken', other: 'product/price' }],
         },
       },
     }),
@@ -469,6 +467,140 @@ test.describe('undoing one', () => {
     }
   })
 
+  for (const spanish of [false, true]) {
+    const t = spanish
+      ? {
+          leave: 'Pararlo y dejarlo como está',
+          others: 'Deshacer las demás',
+          ticked: 'Deshacer las marcadas',
+          all: 'Pararlo y deshacerlo todo',
+          apart: 'Volver a separar las entradas que unió',
+          rest: 'Deshacer las marcadas y el resto',
+          lost: 'Si lo dejas como está, tu comentario no se guarda',
+          meanwhile: 'El Sleep ha terminado: alguien lo ha deshecho mientras tanto.',
+          stays: 'se queda como está',
+        }
+      : {
+          leave: 'Stop it and leave it as it is',
+          others: 'Undo the others',
+          ticked: 'Undo the ticked ones',
+          all: 'Stop it and undo all of it',
+          apart: 'Put the entries it joined apart again',
+          rest: 'Undo the ticked ones and the rest',
+          lost: 'If you leave it as it is, your comment is not kept',
+          meanwhile: 'The Sleep is over: somebody undid it meanwhile.',
+          stays: 'stays as it is',
+        }
+    const lang = spanish ? 'es' : 'en'
+    // The dialog of one under way, once something stands in the way of undoing it.
+    const stopping = async (
+      page: Page,
+      context: BrowserContext,
+      baseURL: string | undefined,
+      byHand?: string[],
+    ) => {
+      if (spanish) await inSpanish(page)
+      await changedAfter(page, true, byHand)
+      await go(page, context, baseURL, 'doing')
+      await panel(page)
+        .getByRole('button', { name: /^(Stop|Parar)/ })
+        .click()
+      const ask = page.locator('dialog[open]')
+      await ask.locator('button[type="submit"]').click()
+      await expect(ask.getByRole('alert')).toBeVisible()
+      return ask
+    }
+    const buttons = (ask: Locator) => ask.locator('.actions button').allInnerTexts()
+
+    test(`with no other page to undo, what works goes first and nothing is offered of the others: ${lang}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      // The only page it changed was corrected by hand, and it joined nothing.
+      let [joined, pages] = [0, 1]
+      await but(page, (b) => {
+        const now = b.current as Told['last']
+        now.joined = joined
+        now.changedPages = now.changedPages.slice(0, pages)
+      })
+      const ask = await stopping(page, context, baseURL)
+      expect((await buttons(ask)).slice(0, 2)).toEqual([t.leave, t.ticked])
+      await expect(ask.getByRole('button', { name: t.others })).toHaveCount(0)
+      // Ticked, that is all of it; nothing moves under the pointer.
+      await ask.getByRole('checkbox').check()
+      expect((await buttons(ask)).slice(0, 2)).toEqual([t.leave, t.all])
+
+      // Entries it joined are something to undo, and no page: it says which.
+      joined = 2
+      pages = 2
+      const apart = await stopping(page, context, baseURL, ['audience/retention', 'audience/intros'])
+      expect((await buttons(apart)).slice(0, 2)).toEqual([t.apart, t.leave])
+      await apart.getByRole('checkbox').first().check()
+      await expect(apart.locator('button[type="submit"]')).toHaveText(t.rest)
+    })
+
+    test(`leaving it as it is says that the comment is not kept, only when there is one: ${lang}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      const sent: unknown[] = []
+      page.on('request', (r) => {
+        if (/sleeps\/[^/]+\/end$/.test(r.url())) sent.push(r.postDataJSON())
+      })
+      const ask = await stopping(page, context, baseURL)
+      const leave = ask.getByRole('button', { name: t.leave })
+      await expect(ask).not.toContainText(t.lost)
+      await ask.getByRole('textbox').fill('  ')
+      await expect(ask).not.toContainText(t.lost)
+      await ask.getByRole('textbox').fill('Do not touch the prices.')
+      await expect(ask).toContainText(t.lost)
+      await expect(leave).toHaveAccessibleDescription(new RegExp(t.lost))
+      await leave.click()
+      await expect(ask).toHaveCount(0)
+      expect(sent, 'no correction for the agent: nothing was undone').toEqual([{}])
+    })
+
+    test(`left as it is, and somebody had undone it meanwhile: it does not say that the changes stay: ${lang}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      for (const state of ['left', 'closed']) {
+        const ask = await stopping(page, context, baseURL)
+        await page.route('**/v1/sleeps/*/end', async (r) => {
+          const response = await r.fetch()
+          const json = await response.json()
+          Object.assign(json.sleep, { state, undoneAt: new Date().toISOString() })
+          await r.fulfill({ response, json })
+        })
+        await ask.getByRole('button', { name: t.leave }).click()
+        await expect(ask).toHaveCount(0)
+        const said = panel(page).getByRole('status').filter({ hasText: t.meanwhile })
+        await expect(said).toBeFocused()
+        await expect(panel(page).getByRole('status').filter({ hasText: t.stays })).toHaveCount(0)
+        await page.unroute('**/v1/sleeps/*/end')
+      }
+    })
+  }
+
+  test('with nothing that can be undone at all, nothing to undo is offered', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await but(page, (b) => {
+      b.last.joined = 0
+      b.last.changedPages = b.last.changedPages.slice(0, 1)
+    })
+    await changedAfter(page, false)
+    await go(page, context, baseURL, 'resting')
+    await undoAll(page)
+    await expect(dialog(page)).toContainText('Nothing is undone yet')
+    await expect(dialog(page).locator('.actions button')).toHaveText(['Cancel'])
+  })
+
   test('one that is over offers no stopping when something changed after', async ({
     page,
     context,
@@ -680,8 +812,10 @@ test.describe('undoing one', () => {
       return r.fulfill({ status: 409, json: { error } })
     })
     await undoAll(page)
+    // There are no others: what it offers is what can be done.
+    await expect(dialog(page).getByRole('button', { name: 'Undo the others' })).toHaveCount(0)
     await expect(dialog(page).getByText('There is nothing else to undo: tick a page.')).toBeAttached()
-    await dialog(page).getByRole('button', { name: 'Undo the others' }).click({ force: true })
+    await dialog(page).getByRole('button', { name: 'Undo the ticked ones' }).click({ force: true })
     expect(sent).toBe(1)
     await dialog(page).getByRole('checkbox').first().check()
     await expect(dialog(page).getByRole('button', { name: 'Undo the ticked ones' })).toBeVisible()
@@ -941,6 +1075,9 @@ test.describe('it reads well', () => {
           await ask.locator('button[type="submit"]').click()
           await expect(ask.getByRole('alert')).toBeVisible()
           await shot('stop-conflict')
+          await ask.getByRole('textbox').fill('Do not touch the prices.')
+          await ask.locator('#sleep-undo-loses').scrollIntoViewIfNeeded()
+          await shot('stop-comment')
           await ask
             .getByRole('button', {
               name: spanish ? 'Pararlo y dejarlo como está' : 'Stop it and leave it as it is',
@@ -949,6 +1086,19 @@ test.describe('it reads well', () => {
           await expect(ask).toHaveCount(0)
           await expect(panel(page).getByRole('status').first()).toBeVisible()
           await shot('stopped-left')
+          // The only page it changed was changed after.
+          await but(page, (b) => {
+            const now = b.current as Told['last'] | null
+            if (now) Object.assign(now, { joined: 0, changedPages: now.changedPages.slice(0, 1) })
+          })
+          await go(page, context, baseURL, 'doing')
+          await panel(page)
+            .getByRole('button', { name: /^(Stop|Parar)/ })
+            .click()
+          await ask.locator('button[type="submit"]').click()
+          await expect(ask.getByRole('alert')).toBeVisible()
+          await ask.locator('.actions').scrollIntoViewIfNeeded()
+          await shot('stop-no-others')
         })
 
   for (const spanish of [false, true])

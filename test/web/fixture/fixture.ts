@@ -4269,6 +4269,7 @@ function managedPeople(s: Scen, who: Account): Answer {
     name: a.name,
     email: who.isAdmin || !a.removed ? a.email : null,
     emailConfirmed: who.isAdmin || !a.removed ? confirmed(a) : null,
+    emailToConfirm: who.isAdmin ? confirmed(a) && a.mine !== undefined && a.mine !== a.email : null,
     emailsTakenOff: who.isAdmin ? (a.off ?? []) : null,
     invitationOpen: s.invitations.some(
       (i) =>
@@ -4289,6 +4290,7 @@ function managedPeople(s: Scen, who: Account): Answer {
         name: v.name,
         email: null as string | null,
         emailConfirmed: null as boolean | null,
+        emailToConfirm: null as boolean | null,
         emailsTakenOff: null as string[] | null,
         invitationOpen: false,
         status: v.removed ? 'removed' : 'active',
@@ -4304,6 +4306,7 @@ function managedPeople(s: Scen, who: Account): Answer {
           name: `Person ${String(i + 1).padStart(2, '0')}`,
           email: `person${i + 1}@example.test`,
           emailConfirmed: true,
+          emailToConfirm: who.isAdmin ? false : null,
           emailsTakenOff: who.isAdmin ? [] : null,
           invitationOpen: false,
           status: 'active',
@@ -4734,6 +4737,8 @@ export async function startFixture(
           if (ana) Object.assign(ana, { mine: ana.email, email: 'marta@example.test' })
           // Confirmed, and deactivated before that.
           if (ana && b.unconfirmed === 'off') Object.assign(ana, { mine: ana.email, removed: true })
+          // She administers too: it counts, and nobody else confirmed it.
+          if (ana && b.unconfirmed === 'admin') Object.assign(ana, { isAdmin: true })
           if (eric && b.unconfirmed === 'gone') Object.assign(eric, { mine: eric.email, email: ana?.mine })
           s.invitations.unshift({
             id: 'inv_pending_marta',

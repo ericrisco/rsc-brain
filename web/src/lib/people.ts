@@ -38,6 +38,7 @@ export type ManagedPerson = {
   email: string | null
   emailConfirmed?: boolean | null
   // What an administrator took off them; null for a curator.
+  emailToConfirm?: boolean | null
   emailsTakenOff?: string[] | null
   // An invitation to that email is open.
   invitationOpen?: boolean
@@ -76,6 +77,8 @@ export type Row = {
   email: string | null
   // They put it on themselves, and nobody confirmed it: what is given to it goes by an invitation, as if nobody had it.
   unconfirmed: boolean
+  // The same, of somebody who administers: it counts while they do.
+  toConfirm: boolean
   // What was taken off them, which they do not put on again unless an administrator lets them.
   takenOff: string[]
   state: RowState
@@ -124,6 +127,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       name: p.name,
       email: p.email,
       unconfirmed: p.emailConfirmed === false,
+      toConfirm: p.emailToConfirm === true,
       takenOff: p.emailsTakenOff ?? [],
       state: active ? 'active' : 'removed',
       brains: p.brains.map((b) => ({
@@ -153,6 +157,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
         name: i.email,
         email: i.email,
         unconfirmed: false,
+        toConfirm: false,
         takenOff: [],
         state: i.status === 'pending' ? 'invited' : 'expired',
         brains: i.brains.map((b) => ({

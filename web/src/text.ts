@@ -719,11 +719,11 @@ const english = {
       'The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.',
     // One they put on themselves, and nobody confirmed.
     emailUnconfirmed:
-      'You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it, and that confirms the email too.',
+      'You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.',
     emailUnconfirmedHow: (admins: string) =>
       admins
-        ? `To confirm it before that, ask an administrator (${admins}). They do it in People.`
-        : 'To confirm it before that, ask an administrator. They do it in People.',
+        ? `To confirm it, ask an administrator (${admins}). They do it in People. Accepting an invitation that one of them sent confirms it too.`
+        : 'To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.',
     emailTaken:
       'An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.',
     emailTells: (old: string) => `We write to ${old} to say that it changed.`,
@@ -1046,6 +1046,10 @@ const english = {
     noEmailLead: (name: string) =>
       `${name} signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.`,
     unconfirmedAsk: 'An administrator can confirm it.',
+    // The same, of somebody who administers.
+    toConfirmLead: (name: string) =>
+      `${name} chose this email, and nobody else has confirmed yet that it is theirs. It counts while they are an administrator, but a link for a new password puts back the one before.`,
+    toConfirmAsk: 'Another administrator can confirm it.',
     // Confirming an email that somebody is invited to.
     openInvite: (email: string) =>
       `${email} has an open invitation. Confirming the email neither accepts it nor withdraws it. Its link gives this:`,
@@ -1059,6 +1063,8 @@ const english = {
     confirmEmailTitle: (email: string) => `Is ${email} theirs?`,
     confirmEmailLead: (name: string) =>
       `Confirm it only if you know that ${name} reads that email. From then on, whatever is given to it goes straight to them.`,
+    confirmAdminLead: (name: string) =>
+      `Confirm it only if you know that ${name} reads that email. From then on, a link for a new password leaves them with it.`,
     confirmEmailGo: 'Yes, confirm it',
     emailConfirmed: (email: string, name: string) => `${email} is confirmed as the email of ${name}.`,
     freeEmail: 'Take this email off them',
@@ -1185,6 +1191,9 @@ const english = {
     resetFor: (name: string) => `New password for ${name}`,
     linkUntil: (date: string) => `Shown only now. It works once, until ${date}.`,
     linkHour: 'Shown only now. It works once, for 1 hour.',
+    // An administrator who got in from outside may have changed the address, and the link goes to it.
+    linkAt: (address: string) =>
+      `It opens ${address}. Check that this is the address of your rsc-brain before you give it. If it is not, whoever runs that page can read the link and get into the account: do not give it. Open your own address with the part of the link from /reset on.`,
     // What the link does besides, on an account whose email is not the last confirmed one.
     linkBack: (name: string, email: string) =>
       `Using it puts back the last confirmed email of ${name}: they sign in with ${email}.`,
@@ -1193,6 +1202,8 @@ const english = {
     linkSame: (name: string, email: string) => `${name} goes on signing in with ${email}.`,
     linkEnds: 'It also ends their tokens and connected apps.',
     linkFactor: 'It turns their second factor off too.',
+    linkLeft:
+      'They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.',
     mailFailed: (why: string) => `The email did not go: ${why}`,
     copyLink: 'Copy link',
     copyLinkOf: (who: string) => `Copy link for ${who}`,
@@ -3845,6 +3856,7 @@ const english = {
     // Something changed after it, and the person does not want to undo.
     conflictRunning: 'The agent is still doing it. You can stop it and leave its pages as they are now.',
     stopLeave: 'Stop it and leave it as it is',
+    leaveComment: 'If you leave it as it is, your comment is not kept: it is for what is undone.',
     stopped: 'The Sleep is stopped.',
     stoppedLeft: 'The Sleep is stopped, and what it changed stays as it is.',
     stoppedChanged: (n: number) =>
@@ -3852,6 +3864,7 @@ const english = {
         ? 'The Sleep is stopped. It had changed 1 page: you can undo it here.'
         : `The Sleep is stopped. It had changed ${fmt(n)} pages: you can undo them here.`,
     wasOver: 'The agent had finished it already.',
+    undoneMeanwhile: 'The Sleep is over: somebody undid it meanwhile.',
     conflictTitle: 'Nothing is undone yet: part of it has changed',
     conflictLead:
       'These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',
@@ -3870,6 +3883,9 @@ const english = {
     undoOthers: 'Undo the others',
     undoTicked: 'Undo the ticked ones',
     undoBoth: 'Undo the others and the ticked ones',
+    // With no other page, and entries that it joined.
+    undoApart: 'Put the entries it joined apart again',
+    undoRest: 'Undo the ticked ones and the rest',
     undoAll: 'Undo all of it',
     nothingElse: 'There is nothing else to undo: tick a page.',
     done: (n: number) =>

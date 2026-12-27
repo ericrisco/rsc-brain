@@ -30,6 +30,7 @@ import {
   MAX_RATE_LIMIT,
   MIN_RATE_LIMIT,
 } from './installation.ts'
+import { standing } from './invitation-gives.ts'
 import { INVITATION_LOCK, lockSentInvitations, withdrawFor, withdrawSent } from './invitations.ts'
 import { endKeys, type Minted, mintMainKey } from './keys.ts'
 import { lockResets } from './login.ts'
@@ -1037,13 +1038,16 @@ export async function toCheck(ctx: Ctx, id: string) {
       ORDER BY lower(s.name), s.id`,
     [id],
   )
-  const stays = await ctx.db.one<{ id: string; email: string }>(
-    `SELECT id, email FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL
+  const open = await ctx.db.one<Row>(
+    `SELECT * FROM invitations WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > $2
         AND email = (SELECT email FROM accounts WHERE id = $1 AND NOT ${isLast}) LIMIT 1`,
-    [id],
+    [id, ctx.clock()],
   )
+  // Without them: what only they gave goes with them (withdrawSent), and a link in their hands opens nothing after.
+  const after = open && (await standing(ctx.db, open, id))
   return {
-    staysOpen: stays ? { id: stays.id, email: stays.email } : null,
+    staysOpen:
+      open && after?.valid && after.linked ? { id: String(open.id), email: String(open.email) } : null,
     mail:
       last?.at && last.by === id
         ? { at: last.at.toISOString(), host: (await mailSettings(ctx.db))?.host ?? null }

@@ -14,7 +14,7 @@ import { newId } from '../core/ids.ts'
 import { failureFields, stdoutLog as log } from '../core/log.ts'
 import { UNZIP_LIMITS, UnzipError } from '../core/unzip.ts'
 import { VERSION } from '../core/version.ts'
-import { openPool } from '../db/db.ts'
+import { type Db, openPool } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
 import { createAccount, holderOf } from '../domain/accounts.ts'
@@ -413,8 +413,10 @@ async function main(argv: string[]): Promise<number> {
           )
       }
       if (!a) return 1
-      const link = await resetLink(pool, await newReset(pool, a.id, null, systemClock(), true))
+      const link = await linkOf(pool, a.id)
+      say(link.where)
       const recovery = await recoveryBy(pool, a.id, true)
+      const administers = await pool.one('SELECT 1 FROM accounts WHERE id = $1 AND is_admin', [a.id])
       if (recovery) {
         const signsInWith = plain(recovery.email)
         say(
@@ -425,13 +427,14 @@ async function main(argv: string[]): Promise<number> {
               : `Nobody else confirmed that email. Using the link puts back ${signsInWith}, the last one that was confirmed: they sign in with it and the new password.\n`,
         )
         say(
-          `Using it also ends their sessions, tokens and connected apps${recovery.secondFactorOff ? ', and turns their second factor off' : ''}.\nOnce in, look in People at who administers rsc-brain and at the open invitations: whoever was in may have added somebody.\n`,
+          `Using it also ends their sessions, tokens and connected apps${recovery.secondFactorOff ? ', and turns their second factor off' : ''}.\n`,
         )
       } else
         say(
           'Their tokens and connected apps go on working after it. If somebody else may have got in, look at them in Profile > Agents.\n',
         )
-      out(`${link}\n(valid once, for one hour)\n`)
+      if (recovery || administers) say(LEFT_BEHIND)
+      out(link.text)
       return 0
     })
   }
@@ -477,10 +480,11 @@ async function main(argv: string[]): Promise<number> {
         await db.query('UPDATE installation SET setup_done_at = coalesce(setup_done_at, $1) WHERE id = 1', [
           systemClock(),
         ])
-        const link = await resetLink(db, await newReset(db, id, null, systemClock(), true))
+        const link = await linkOf(db, id)
+        process.stderr.write(link.where)
         out(
           `Administrator created (${id}).\nKey (shown once, valid until ${k.expiresAt}):\n${k.secret}\n` +
-            `Set a password for the web within an hour: ${link}\n`,
+            `Set a password for the web within an hour:\n${link.text}`,
         )
         return 0
       })
@@ -1090,6 +1094,29 @@ async function bridgeCommand(args: string[]): Promise<number> {
 
 // What people wrote, on a terminal: nothing that moves the cursor, and nothing a shell reads as more than text when the
 // command is pasted.
+// A link for a new password, as the terminal gives it. An administrator sets the address it goes to, and somebody who got
+// into the account of one may have put theirs: that page would read the link and use it first. So the address is said, and
+// how to open it at another.
+async function linkOf(db: Db, id: string): Promise<{ where: string; text: string }> {
+  const link = plain(await resetLink(db, await newReset(db, id, null, systemClock(), true)))
+  const at = link.indexOf('/reset#')
+  const [address, rest] = [link.slice(0, at), link.slice(at)]
+  return {
+    where: address
+      ? `This link opens ${address}\nCheck that this is the address of your rsc-brain before you open it. If it is not, do not open it: somebody changed the address, and that page would read the link. Type the address you know instead, with the last line after it, and then put the right one in Administration > Branding.\n`
+      : 'rsc-brain has no address yet: open the link at the one you know, with the last line after it.\n',
+    text: `${link}\n(valid once, for one hour)\nOr, after the address you know:\n  ${rest}\n`,
+  }
+}
+
+// What somebody who was in as an administrator leaves behind, and no new password ends.
+const LEFT_BEHIND = `If somebody else was in, they may have changed more. Once in, an administrator looks at:
+  the address of rsc-brain, in Administration > Branding
+  the outgoing mail server, in Administration > Email: whoever runs it reads every link for a new password
+  the services and their keys, in Administration > Service accounts
+  who administers rsc-brain, in People, and the open invitations
+`
+
 const plain = (v: unknown) => String(v).replace(/\p{C}/gu, '')
 const quoted = (v: string) => (/^[\w.+@%-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`)
 

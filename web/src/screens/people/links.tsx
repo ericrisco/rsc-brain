@@ -16,6 +16,8 @@ export type Link = {
   who: string
   link: string
   note: string
+  // The address it goes to, and what to check of it.
+  at?: string
   // What using it does besides, one thing a line.
   does?: string[]
   problem?: string
@@ -50,6 +52,7 @@ export function LinkBox({ x, onDone }: { x: Link; onDone?: () => void }) {
         <CopyButton text={x.link} label={P.copyLink} name={P.copyLinkOf(x.who)} id={`copy-${x.of}`} />
       </div>
       <p class="meta">{x.note}</p>
+      {x.at ? <p class="breaks">{x.at}</p> : null}
       {x.does?.map((d) => (
         <p key={d} class="breaks">
           {d}

@@ -496,6 +496,7 @@ export function PersonPanel({
           who: row.email ?? row.name,
           link: out.link,
           note: P.linkHour,
+          at: P.linkAt(out.link.slice(0, out.link.indexOf('/reset#'))),
           does: r
             ? [
                 (!r.emailBack ? P.linkSame : isNobodys(r.email) ? P.linkNobodys : P.linkBack)(
@@ -504,6 +505,7 @@ export function PersonPanel({
                 ),
                 P.linkEnds,
                 ...(r.secondFactorOff ? [P.linkFactor] : []),
+                ...(row.rights?.isAdmin ? [P.linkLeft] : []),
               ]
             : [],
         },
@@ -530,12 +532,16 @@ export function PersonPanel({
             <CopyButton text={row.email} label={P.copyEmail} />
           </p>
         ) : null}
-        {row.unconfirmed ? (
+        {row.unconfirmed || row.toConfirm ? (
           <div class="unconfirmed">
             <p>
               <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
             </p>
-            <p>{(isNobodys(row.email) ? P.noEmailLead : P.unconfirmedLead)(row.name)}</p>
+            <p>
+              {(isNobodys(row.email) ? P.noEmailLead : row.toConfirm ? P.toConfirmLead : P.unconfirmedLead)(
+                row.name,
+              )}
+            </p>
             {isNobodys(row.email) ? null : admin && !row.you ? (
               <div class="actions">
                 <Button
@@ -545,12 +551,14 @@ export function PersonPanel({
                 >
                   {P.confirmEmail}
                 </Button>
-                <Button kind="quiet" blocked={off} onClick={() => setAsking({ what: 'free-email' })}>
-                  {P.freeEmail}
-                </Button>
+                {row.toConfirm ? null : (
+                  <Button kind="quiet" blocked={off} onClick={() => setAsking({ what: 'free-email' })}>
+                    {P.freeEmail}
+                  </Button>
+                )}
               </div>
             ) : (
-              <p class="meta">{P.unconfirmedAsk}</p>
+              <p class="meta">{row.you ? P.toConfirmAsk : P.unconfirmedAsk}</p>
             )}
           </div>
         ) : null}
@@ -833,7 +841,11 @@ function Ask({
             go: S.removeFrom(row.name, what.name),
           }
       : what.what === 'confirm-email'
-        ? { title: P.confirmEmailTitle(email), lead: P.confirmEmailLead(row.name), go: P.confirmEmailGo }
+        ? {
+            title: P.confirmEmailTitle(email),
+            lead: (row.toConfirm ? P.confirmAdminLead : P.confirmEmailLead)(row.name),
+            go: P.confirmEmailGo,
+          }
         : what.what === 'free-email'
           ? { title: P.freeEmailTitle(email), lead: P.freeEmailLead(row.name), go: P.freeEmail }
           : what.what === 'raise'

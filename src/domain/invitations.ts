@@ -17,6 +17,7 @@ import {
   createAccount,
   freeEmail,
   holderOf,
+  joiningConfirms,
   ownName,
 } from './accounts.ts'
 import { tellAdmins, tellLateOfMail } from './admin-notices.ts'
@@ -964,6 +965,12 @@ async function accepted<T extends Accepting>(
     for (const g of [...grants].sort((a, b) => (a.brainId < b.brainId ? -1 : 1))) {
       if (!alive.has(g.brainId)) continue
       if ((await raiseMember(tx, g.brainId, id, g.role, now)) !== 'already') came.add(g.brainId)
+      // It waited for this, also when the email does not count as theirs yet.
+      if (g.role === 'curator')
+        await tx.query(
+          'UPDATE brains SET pending_curator_email = NULL WHERE id = $1 AND pending_curator_email = $2',
+          [g.brainId, email],
+        )
     }
     await tx.query('UPDATE invitations SET used_at = $2, account_id = $3 WHERE id = $1', [r.id, now, id])
     for (const g of grants) {
@@ -1090,13 +1097,18 @@ export async function acceptInvitation(
         'An account here already signs in with this email, so this invitation cannot make another.',
         'If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.',
       )
-    const id = await createAccount(tx, clock, {
-      kind: 'person',
-      name,
-      email,
-      isAdmin: stands.adminBy.length > 0,
-      canCreateBrains: stands.createBy.length > 0,
-    })
+    const id = await createAccount(
+      tx,
+      clock,
+      {
+        kind: 'person',
+        name,
+        email,
+        isAdmin: stands.adminBy.length > 0,
+        canCreateBrains: stands.createBy.length > 0,
+      },
+      stands.byAdmin,
+    )
     await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
     // Signed in with it: the link is spent, so the session cannot fail on its own.
     const s = await mintWebSession(tx, clock, { accountId: id })
@@ -1112,8 +1124,8 @@ export async function acceptInvitation(
 }
 
 // Whoever signs in with that email already accepts with their account: being signed in gives nothing, the link does. It is
-// what shows that they read what is sent to that email, so it counts as theirs from then on (accounts.ts). The link they
-// were handed themselves, to pass it on, shows nothing.
+// what shows that they read what is sent to that email, so it counts as theirs from then on, if whoever sent it administers
+// or none did before (accounts.ts, joiningConfirms). The link they were handed themselves, to pass it on, shows nothing.
 export async function joinWithInvitation(ctx: Ctx, conn: ConnFacts, token: unknown) {
   inWeb(ctx, 'Accepting an invitation')
   if (typeof token !== 'string' || !token) throw badInvitation()
@@ -1136,16 +1148,18 @@ export async function joinWithInvitation(ctx: Ctx, conn: ConnFacts, token: unkno
         'You made this link yourself, so it does not show that the email is yours.',
         'Ask an administrator to confirm your email in People, or to send the invitation again.',
       )
-    await confirmEmail(tx, me, email)
-    await audit(tx, {
-      at: ctx.clock(),
-      actorId: me,
-      credentialId: ctx.who.credential.id,
-      action: 'auth.email_confirm',
-      target: me,
-      outcome: 'ok',
-      detail: `${email}, by its invitation`,
-    })
+    if (await joiningConfirms(tx, me, stands.byAdmin)) {
+      await confirmEmail(tx, me, email, stands.byAdmin)
+      await audit(tx, {
+        at: ctx.clock(),
+        actorId: me,
+        credentialId: ctx.who.credential.id,
+        action: 'auth.email_confirm',
+        target: me,
+        outcome: 'ok',
+        detail: `${email}, by its invitation`,
+      })
+    }
     await tx.query(
       'UPDATE accounts SET is_admin = is_admin OR $2, can_create_brains = can_create_brains OR $3 WHERE id = $1',
       [me, stands.adminBy.length > 0, stands.createBy.length > 0],

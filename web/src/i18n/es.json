@@ -2492,8 +2492,8 @@
     "How to move around": "Cómo moverse",
     "That name has characters nobody can see. Type it again by hand, without pasting it.": "Ese nombre tiene caracteres que no se ven. Escríbelo a mano, sin pegarlo.",
     "The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.": "El correo nuevo empieza sin confirmar: si alguien le da acceso, lo aceptas con el enlace de la invitación.",
-    "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it, and that confirms the email too.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla, y eso confirma también el correo.",
-    "To confirm it before that, ask an administrator. They do it in People.": "Para confirmarlo antes, pídeselo a quien administra. Lo hace en Personas.",
+    "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla.",
+    "To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra.",
     "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
     "Email not confirmed": "Correo sin confirmar",
     "An administrator can confirm it.": "Quien administra puede confirmarlo.",
@@ -2539,9 +2539,42 @@
     "Stop it and leave it as it is": "Pararlo y dejarlo como está",
     "The Sleep is stopped, and what it changed stays as it is.": "El Sleep está parado, y lo que cambió se queda como está.",
     "The email of this account changed meanwhile.": "El correo de esta cuenta ha cambiado mientras tanto.",
-    "Try again: the link still works.": "Vuelve a intentarlo: el enlace todavía funciona."
+    "Try again: the link still works.": "Vuelve a intentarlo: el enlace todavía funciona.",
+    "If you leave it as it is, your comment is not kept: it is for what is undone.": "Si lo dejas como está, tu comentario no se guarda: es para lo que se deshace.",
+    "The Sleep is over: somebody undid it meanwhile.": "El Sleep ha terminado: alguien lo ha deshecho mientras tanto.",
+    "Put the entries it joined apart again": "Volver a separar las entradas que unió",
+    "Undo the ticked ones and the rest": "Deshacer las marcadas y el resto",
+    "Another administrator can confirm it.": "Otra persona que administre puede confirmarlo.",
+    "They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.": "Administra: si entró otra persona, mira también la dirección (Administración › Marca), el servidor de correo de salida (Administración › Correo electrónico), los servicios y sus claves (Administración › Cuentas de servicio), y quién administra y las invitaciones abiertas, en Personas."
   },
   "functions": {
+    "people.toConfirmLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ chose this email, and nobody else has confirmed yet that it is theirs. It counts while they are an administrator, but a link for a new password puts back the one before.",
+          "to": "⟦a0⟧ eligió este correo y nadie más ha confirmado todavía que sea suyo. Vale mientras administre, pero un enlace para nueva contraseña le devuelve el de antes."
+        }
+      ]
+    },
+    "people.confirmAdminLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Confirm it only if you know that ⟦a0⟧ reads that email. From then on, a link for a new password leaves them with it.",
+          "to": "Confírmalo solo si sabes que ⟦a0⟧ lee ese correo. A partir de ahí, un enlace para nueva contraseña le deja con él."
+        }
+      ]
+    },
+    "people.linkAt": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "It opens ⟦a0⟧. Check that this is the address of your rsc-brain before you give it. If it is not, whoever runs that page can read the link and get into the account: do not give it. Open your own address with the part of the link from /reset on.",
+          "to": "Abre ⟦a0⟧. Antes de darlo, comprueba que esa es la dirección de tu rsc-brain. Si no lo es, quien lleve esa página puede leer el enlace y entrar en la cuenta: no lo des. Abre tu dirección de siempre con la parte del enlace que empieza en /reset."
+        }
+      ]
+    },
     "reset.recoverBack": {
       "args": ["email"],
       "entries": [
@@ -10490,8 +10523,8 @@
       "args": ["admins"],
       "entries": [
         {
-          "from": "To confirm it before that, ask an administrator (⟦a0⟧). They do it in People.",
-          "to": "Para confirmarlo antes, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas."
+          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People. Accepting an invitation that one of them sent confirms it too.",
+          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra."
         }
       ]
     },

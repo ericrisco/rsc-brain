@@ -104,6 +104,24 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       const found = await link('stranger@example.org')
       assert.match(found.out, /reset#token=rscb_/)
       assert.match(found.err, /puts back owner@example\.com/)
+      // Whoever was in, as an administrator, left more than an account.
+      const places = [
+        /^ {2}the address of rsc-brain, in Administration > Branding$/m,
+        /^ {2}the outgoing mail server, in /m,
+        /^ {2}the services and their keys, in /m,
+        /^ {2}who administers rsc-brain, in People, and the open invitations$/m,
+      ]
+      for (const place of places) assert.match(found.err, place)
+      // The address may be the stranger's: it is said, and how to open the link at the one the person knows.
+      assert.match(found.err, /no address/)
+      await t2.db.query("UPDATE installation SET public_url = 'https://brain-login.example.org'")
+      const moved = await link('stranger@example.org')
+      const token = /^https:\/\/brain-login\.example\.org(\/reset#token=\S+)$/m.exec(moved.out)?.[1]
+      assert.ok(token, moved.out)
+      const at = moved.err.indexOf('This link opens https://brain-login.example.org\n')
+      assert.ok(at >= 0 && at < moved.err.indexOf('puts back'), 'before anything else')
+      assert.match(moved.err, /Check that this is the address of your rsc-brain before you open it/)
+      assert.ok(moved.out.split('\n').includes(`  ${token}`), 'the part to open at the address they know')
       // Somebody else put it on themselves since: a link, but it says whose it is, and who administers.
       await t2.db.query("UPDATE accounts SET email = 'owner@example.com' WHERE id = 'acc_ana'")
       const other = await link('owner@example.com')
@@ -127,6 +145,12 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       const kept = await run(t2.url, ['admin', 'reset-link', '--email=-ox@example.org'])
       assert.match(kept.err, /tokens and connected apps go on working/)
       assert.doesNotMatch(kept.err, /also ends/)
+      assert.match(kept.err, /This link opens https:/)
+      for (const place of places) assert.match(kept.err, place, 'they administer, whatever their email')
+      await t2.db.query("UPDATE accounts SET email = 'ana@example.com' WHERE id = 'acc_ana'")
+      const plain = await link('ana@example.com')
+      assert.match(plain.err, /This link opens https:/)
+      for (const place of places) assert.doesNotMatch(plain.err, place)
       // With nobody left, how to make one.
       await t2.db.query("UPDATE accounts SET status = 'removed'")
       assert.match((await link('nobody@example.com')).err, /rsc-brain admin bootstrap/)
