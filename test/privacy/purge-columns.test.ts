@@ -125,7 +125,7 @@ const NONE: Record<string, string> = {
   ...of(
     'sessions',
     'purpose',
-    'what an agent said it was going to do: of no page and no entry. That of a Sleep is always the same',
+    'what an agent wrote that it was going to do, which may be anything: no purge goes through it, as in v0.23.0, and only its copy in the activity is scrubbed. That of a Sleep is always the same',
   ),
   ...of('sessions', 'ref run_ref', REF),
   ...of('sessions', 'client', CLIENT),
@@ -168,6 +168,9 @@ const LISTS = {
   'needs none': Object.keys(NONE),
 }
 
+// How the database writes that a column is one of some words, and nothing else: with an «or» after it, it could be any.
+const ONE_OF_OURS = `"? = ANY \\(ARRAY\\[('[^']*'::text(, )?)+\\]\\)\\)\\)$`
+
 // All that is not a number, a date or a yes or no.
 const columns = (db: Db) =>
   db.query<{ name: string; known: boolean }>(
@@ -175,10 +178,11 @@ const columns = (db: Db) =>
             a.attname = 'id'
             OR EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY(k.conkey))
             OR EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'c' AND k.conkey = ARRAY[a.attnum]
-                          AND pg_get_constraintdef(k.oid) ~ ('^CHECK \\(\\(\\(?"?' || a.attname || '"?(\\)?::text)? = ANY')) AS known
+                          AND pg_get_constraintdef(k.oid) ~ ('^CHECK \\(\\("?' || a.attname || $1)) AS known
        FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid JOIN pg_type y ON y.oid = a.atttypid
       WHERE c.relkind IN ('r', 'p') AND c.relnamespace = 'public'::regnamespace AND a.attnum > 0 AND NOT a.attisdropped
         AND y.typcategory NOT IN ('N', 'B', 'D') ORDER BY 1`,
+    [ONE_OF_OURS],
   )
 const forgotten = async (db: Db): Promise<string[]> => {
   const said = new Set(Object.values(LISTS).flat())
@@ -223,6 +227,22 @@ describe('every column with words is reached by a purge, or says why not', { ski
         w.db.tx(async (db) => {
           await db.query(`ALTER TABLE sleeps ADD COLUMN said_too ${type}`)
           assert.deepEqual(await forgotten(db), ['sleeps.said_too'], type)
+          throw new Error('not kept')
+        }),
+        /not kept/,
+      )
+  })
+
+  it('one of some words of ours is known by itself, and is not when it may be any other too', async () => {
+    for (const [check, told] of [
+      ["said_too IN ('one', 'two')", []],
+      ["said_too IN ('one', 'two') OR length(said_too) > 9", ['sleeps.said_too']],
+      ["said_too IN ('one', 'two') OR said_too LIKE 'x%'", ['sleeps.said_too']],
+    ] as const)
+      await assert.rejects(
+        w.db.tx(async (db) => {
+          await db.query(`ALTER TABLE sleeps ADD COLUMN said_too text CHECK (${check})`)
+          assert.deepEqual(await forgotten(db), told, check)
           throw new Error('not kept')
         }),
         /not kept/,

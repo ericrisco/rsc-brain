@@ -674,6 +674,17 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
       /do not let the newer win for being newer/,
       /only what you read/,
       /mem_search takes none/,
+      // And the rest of what it is held to.
+      /Take each to a page with brain_propose, citing its id/,
+      /relate them with "contradicts" and say it in "left"/,
+      /with "not_related"/,
+      /with "maintenance": true/,
+      /when it answers sleep_full, close it/,
+      /writes no correction, forgets nothing and purges nothing/,
+      /When in doubt, change nothing/,
+      /read it whole \(mem_get, brain_page\) before you change anything/,
+      /"remaining" is what did not fit: call brain_sleep again/,
+      /End with brain_sleep_done/,
     ])
       assert.match(p.guide.sleep, said)
   })

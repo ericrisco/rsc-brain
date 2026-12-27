@@ -600,10 +600,12 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
     start of them in what was said of a page merged into this one before this one was made, or at an address that this one
     no longer has: a merge took it, or its move there was undone. And the journal: its entries are purged one by one,
     there. What you see left, purge it as it is written there.
-  - **Addresses.** A word in the address where a page is, or that a link leads to, stops the purge (`text_in_address`): move
-    the page first. An address that only the history still tells of (that of a page, or of a move, that was undone, or one
-    that a text mentioned once) cannot be moved by anybody, so it goes with the words: `purged/` and some letters and digits at
-    random take its place in the history, and a mention of it goes.
+  - **Addresses.** A word in the address where a page is, or that a link leads to, stops the purge (`text_in_address`), and
+    so does one in the address that a proposal names, also once it is withdrawn or purged. Take the mention off, or undo what gave
+    the page that address: moving it leaves the old one leading to it. Or name longer words, that are in no address. An address
+    that only the history still tells of (that of a page, or of a move, that was undone, or one that a text mentioned once)
+    cannot be moved by anybody, so it goes with the words: `purged/` and some letters and digits at random take its place in the
+    history, and a mention of it goes. The mentions of every page that had the words are those that its text still has.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
 
@@ -825,7 +827,8 @@ For agents and programs:
 - What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
 - `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends the one of somebody else (curators), and
   `PUT` and `DELETE /v1/brains/:slug/sleep/keeper` put a service in charge and take it out.
-- In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one.
+- In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
+  false in the line of an undo by hand, which names the change that it undid.
 
 ### Keeping a copy of the wiki
 

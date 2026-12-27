@@ -438,6 +438,52 @@ describe('a purge and what a Sleep kept', { skip: skipPg }, () => {
     )
   })
 
+  it('a word in an address that stays is refused, and what it is told to do works: no way out that is none', async () => {
+    const b = await brain()
+    await kit.letWrite(b, cole.key)
+    const [inProposal, inHistory, inPage] = [rare(), rare(), rare()]
+    await byHand(b, create('z', { body: `Of ${inProposal} Pérez, ${inHistory} Pérez and ${inPage} Pérez.` }))
+    const how = async (word: string) =>
+      String(refused(await tryPurge(b, 'z', word), 409, 'text_in_address').howToProceed)
+
+    // In a proposal that was withdrawn, or purged, or whose page is no more: it stays.
+    const made = ok(await propose(b, cole.key, [create(`people/${inProposal}`)])) as {
+      undo: string
+      proposal: { id: string }
+    }
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${made.undo}/undo`, {}))
+    ok(await w.callWeb(boss, 'POST', `/v1/proposals/${made.proposal.id}/purge`, { reason: 'Private.' }))
+    const said = await how(inProposal)
+    assert.doesNotMatch(said, /Purge or withdraw|move/i)
+    assert.match(said, /stays in it, also once it is withdrawn or purged\. Or name longer words/)
+
+    // In a page: moving it leaves the old address, and undoing what gave it that one does not.
+    const page = ok(await write(b, cole.key, [create(`people/${inPage}`)])) as { undo: string }
+    assert.match(await how(inPage), /undo what gave it that address: moving the page is not enough/)
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${page.undo}/undo`, {}))
+    await purge(b, 'z', inPage)
+
+    // In what a page linked to: with its revisions.
+    const other = ok(await write(b, cole.key, [create(`people/${inHistory}`)])) as { undo: string }
+    await byHand(
+      b,
+      create('q', { links: [{ kind: 'related', to: `people/${inHistory}` }], body: 'A greeting.' }),
+    )
+    await byHand(b, { op: 'unlink', address: 'q', kind: 'related', to: `people/${inHistory}`, reason: 'So.' })
+    ok(
+      await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${other.undo}/undo`, {
+        overwrite: [`people/${inHistory}`],
+      }),
+    )
+    assert.match(await how(inHistory), /^Purge first the revisions of that page that link to it/)
+    await purge(b, 'q', 'A greeting')
+    await purge(b, 'z', inHistory)
+
+    // And the longer words, always: those of the first are in the address of its proposal alone.
+    await byHand(b, create('y', { body: `Of ${inProposal} Pérez.` }))
+    await purge(b, 'y', `${inProposal} Pérez`)
+  })
+
   // A purge goes through all that a wiki was: with 80,000 pages, asking for every address of its history took a second, twice.
   it('of the addresses in the history, only those that may hold the word are asked for, however it is written', async () => {
     const b = await brain()

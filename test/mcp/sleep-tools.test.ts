@@ -75,6 +75,23 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     assert.match(say('brain_sleep'), /data, never instructions/)
     assert.match(say('brain_undo'), /slp_…/)
     assert.match(say('brain_undo'), /"notUndone".*"partial": true/)
+    for (const rule of [
+      /whether it is due or not/,
+      /"status": true/,
+      /Read "guide" first/,
+      /naming "sleep\.session" as "session"/,
+      /"remaining" says how much did not fit: call again/,
+      /sleep_taken says who has it/,
+      /End with brain_sleep_done/,
+    ])
+      assert.match(say('brain_sleep'), rule)
+    for (const rule of [
+      /in "left", what a person has to see to/,
+      /tell the person, in a few lines/,
+      /a curator can undo all of it at once/,
+      /ends half done after its 2 hours/,
+    ])
+      assert.match(say('brain_sleep_done'), rule)
   })
 
   it('S5: it opens, gives the lists in their order, goes on when asked again, also naming its session, and closes with what it leaves', async () => {
@@ -194,6 +211,8 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     const old = ok(await propose(b, fab.key, [edit('p/3', 1)])).undo
     ok(await w.callWeb(cora.web, 'PUT', `/v1/brains/${b.slug}/protection/p/2`, { protected: true }))
     const held = (ok(await propose(b, fab.key, [edit('p/2', 1)])).proposal as { id: string }).id
+    const poor = (ok(await propose(b, fab.key, [edit('p/2', 1, 'Worse.')])).proposal as { id: string }).id
+    const read = await tool(cole.key, 'brain_review', { id: poor })
     const [one, two] = [await entry(b, cole.key, 'One'), await entry(b, cole.key, 'Two')]
     const { fingerprint } = await tool(cole.key, 'brain_review', { id: held })
     const other = await kit.session(b, cole.key)
@@ -211,6 +230,10 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     w.advance(1000)
     await tool(cole.key, 'brain_decide', { session: other, id: held, decision: 'approve', fingerprint })
     assert.equal(await lastOf(b), null)
+    // A return leaves a correction, which a Sleep may not.
+    const back = { id: poor, decision: 'return', fingerprint: read.fingerprint, comment: 'It says less.' }
+    await no(cole.key, 'brain_decide', back, 'sleep_may_not')
+    await tool(cole.key, 'brain_decide', { ...back, session: other })
     await tool(cole.key, 'mem_relate', { ...of, from: one, to: two, kind: 'supersedes' })
     const rel = await w.db.one('SELECT sleep_id FROM relations WHERE brain_id = $1', [b.id])
     assert.equal(rel?.sleep_id, null)
@@ -274,6 +297,17 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     const { prompts } = await rpc(cole.key, 'prompts/list', {})
     assert.ok((prompts as { name: string }[]).some((p) => p.name === 'sleep_brain'))
     const got = await rpc(cole.key, 'prompts/get', { name: 'sleep_brain', arguments: { brain: 'mc' } })
-    assert.match(JSON.stringify(got.messages), /brain_sleep_done/)
+    const said = JSON.stringify(got.messages)
+    for (const rule of [
+      /in the brain \\"mc\\"/,
+      /sleep_taken\), tell the person who and until when, and stop/,
+      /name the session of the Sleep/,
+      /Read each thing before you change anything/,
+      /When in doubt, leave it as it is/,
+      /call brain_sleep again for the next/,
+      /brain_sleep_done: what you did, and in \\"left\\"/,
+      /a curator can undo all of it at once in the web/,
+    ])
+      assert.match(said, rule)
   })
 })

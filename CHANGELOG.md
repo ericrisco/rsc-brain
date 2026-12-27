@@ -35,7 +35,9 @@ What changes if you never ask for a Sleep:
   lead again to the page it was merged into. They used to be lost.
 - **A purge also cleans the addresses that only the history keeps**: the one of a page, or of a move, that was undone, or one
   that a text mentioned once. Nobody could move those, so the words stayed there. Another address, made at random, takes the
-  place of each. An address in use still stops the purge, and says which.
+  place of each. An address in use still stops the purge, and says which and what can be done: it used to send you to purge or
+  withdraw a proposal, or to move the page, and that was not enough.
+- **A mention that went with the text a purge takes is off every page that had it**, and not only off the one you name.
 - **A purge of a proposal also empties the comment** that the health of the wiki keeps of its undo.
 
 When you update: Sleep is on in every brain, and none is due until 24 hours after the update. Which entries of a journal may say
@@ -51,7 +53,7 @@ API and MCP:
 - `brain_propose`, `brain_write`, `brain_undo`, `brain_decide`, `mem_relate`, `mem_forget` and `mem_update` send the `session` they
   are given. It only matters while your key does a Sleep: what names no other session of yours is of the Sleep.
 - `brain_health` with `"small": true` may have `candidates`. The log of a wiki says of which Sleep each line is (`sleep`,
-  `sleeps`), and `GET …/memory/health` gives the last one in `sleep`, which was `null`; `availableFrom` is empty now.
+  `sleeps`) and whether it is the line of the change itself (`own`), and `GET …/memory/health` gives the last one in `sleep`, which was `null`; `availableFrom` is empty now.
 - `PUT …/wiki/settings` takes `sleepEnabled`, `sleepHours` and `sleepEntries`. An export brings them.
 
 ## v0.23.0

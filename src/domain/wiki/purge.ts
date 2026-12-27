@@ -23,6 +23,8 @@ import { pastAddresses, scrubPast } from './purge-past.ts'
 import { webOnly } from './review.ts'
 import { purgeTurn } from './turn.ts'
 
+// What is always left when a word is in an address that stays.
+const LONGER = 'Or name longer words, that are in no address: those are purged from the texts.'
 const BACKUPS = 'Backups taken before this purge still hold the text until they rotate out.'
 
 function reasonOf(raw: string): string {
@@ -550,7 +552,7 @@ export async function purgePageRevisions(
       throw conflict(
         'text_in_address',
         `The text is part of the address "${hit.address}". Nothing was purged.`,
-        'Move that page to another address first, then purge.',
+        `If a text mentions it, take the mention off first. If a page has it, undo what gave it that address: moving the page is not enough, for the old address still leads to it. ${LONGER}`,
       )
     }
     // Nor in the addresses and link targets proposals and revisions name (a pending "create" at it).
@@ -561,10 +563,14 @@ export async function purgePageRevisions(
     )) {
       const where = inStructure(r.v, re)
       if (where) {
+        const proposal = String(r.id).startsWith('prp_')
+        const at = proposal ? null : await db.one('SELECT address FROM pages WHERE id = $1', [r.id])
         throw conflict(
           'text_in_address',
-          `The text is part of the address "${where}" in ${String(r.id).startsWith('prp_') ? `proposal ${r.id}` : 'a page history'}. Nothing was purged.`,
-          'Purge or withdraw that proposal, or move the page, first.',
+          `The text is part of the address "${where}" in ${proposal ? `proposal ${r.id}` : `the history of the page "${at?.address}"`}. Nothing was purged.`,
+          proposal
+            ? `An address that a proposal names stays in it, also once it is withdrawn or purged. ${LONGER}`
+            : `Purge first the revisions of that page that link to it, by other words of them. ${LONGER}`,
         )
       }
     }
