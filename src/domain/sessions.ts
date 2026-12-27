@@ -10,6 +10,8 @@ import { clientNow } from './clients.ts'
 import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
 import { emit } from './events.ts'
 import { WORKS, type Work } from './keys.ts'
+import { leaveHalfDone, sleepEnded, sleepStateOf } from './sleep.ts'
+import { inTurn } from './wiki/turn.ts'
 
 export const IDLE_MS = 24 * 60 * 60 * 1000
 
@@ -87,6 +89,11 @@ export async function closeIdle(db: Db, now: Date): Promise<number> {
           AND NOT EXISTS (SELECT 1 FROM installation WHERE maintenance_until > $1)
         RETURNING id, brain_id`,
       [now],
+    )
+    await leaveHalfDone(
+      tx,
+      rows.map((r) => String(r.id)),
+      now,
     )
     for (const r of rows) {
       await emit(
@@ -170,33 +177,68 @@ export async function openSession(
       runRef = k?.run_ref == null ? null : String(k.run_ref)
       work = String(k?.work ?? work)
     }
-    const now = ctx.clock()
-    // The client it is for, named now (that of the short key, when a service opens one's session).
-    const client = await clientNow(db, ctx.who, credentialId)
-    const row = await db.one(
-      `INSERT INTO sessions (id, brain_id, account_id, credential_id, bound, purpose, ref, opened_at, last_activity_at, client,
-         run_ref, work, evidence_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12) RETURNING *`,
-      [
-        newId('ses'),
-        brain.id,
-        ctx.who.accountId,
-        credentialId,
-        bound,
-        purpose,
-        sessionRef,
-        now,
-        client,
-        runRef,
-        work,
-        keyOfRun(ctx.who.accountId, runRef),
-      ],
-    )
-    const s = sessionOf(row as Row)
-    await emit(db, c, { brainId: brain.id, kind: 'session.opened', targetId: s.id, label: purpose || null })
-    return s
+    return newSession(c, brain.id, { purpose, work, credentialId, bound, ref: sessionRef, runRef })
   })
 }
+
+// Opens a session in a brain where the caller may, inside their transaction: with their key, or with the one said.
+export async function newSession(
+  ctx: Ctx,
+  brainId: string,
+  o: {
+    purpose: string
+    work: string
+    credentialId?: string
+    bound?: boolean
+    ref?: string | null
+    runRef?: string | null
+  },
+): Promise<Session> {
+  const { db, who } = ctx
+  const credentialId = o.credentialId ?? who.credential.id
+  // The client it is for, named now (that of the short key, when a service opens one's session).
+  const client = await clientNow(db, who, credentialId)
+  const row = await db.one(
+    `INSERT INTO sessions (id, brain_id, account_id, credential_id, bound, purpose, ref, opened_at, last_activity_at, client,
+       run_ref, work, evidence_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12) RETURNING *`,
+    [
+      newId('ses'),
+      brainId,
+      who.accountId,
+      credentialId,
+      o.bound ?? false,
+      o.purpose,
+      o.ref ?? null,
+      ctx.clock(),
+      client,
+      o.runRef ?? null,
+      o.work,
+      keyOfRun(who.accountId, o.runRef),
+    ],
+  )
+  const s = sessionOf(row as Row)
+  await emit(db, ctx, { brainId, kind: 'session.opened', targetId: s.id, label: o.purpose || null })
+  return s
+}
+
+// The key that does a Sleep, and the writer of what it writes with no session: every key a refresh hands out is of one
+// connection. A short key is itself, not its service, or every step of every run would be of one Sleep.
+export const sleeperOf = (c: { id: string; grantId?: string | null }) => c.grantId ?? c.id
+
+// The open session the work of a key goes to when it names none (SQL; null: none): that of the Sleep it is doing, else the
+// newest it opened, else its own of the day. That of a Sleep that ran out of time takes in nothing: it may stay open for a
+// day, and what comes after is ordinary work.
+type Now = { brain: string; credential: string; sleeper: string; now: string; day: string }
+const ofItsSleep = (o: Now) => `(SELECT p.session_id FROM sleeps p
+      WHERE p.brain_id = ${o.brain} AND p.state = 'open' AND p.key_id = ${o.sleeper} AND p.ends_at > ${o.now}::timestamptz)`
+const ofItsOwn = (o: Now) => `(SELECT o.id FROM sessions o
+      WHERE o.credential_id = ${o.credential} AND o.brain_id = ${o.brain} AND o.status = 'open'
+        AND (o.day IS NULL OR o.day = ${o.day}::date) AND NOT EXISTS (SELECT 1 FROM sleeps p WHERE p.session_id = o.id)
+      ORDER BY (o.day IS NULL) DESC, o.opened_at DESC, o.id DESC LIMIT 1)`
+export const sessionNow = (o: Now) => `coalesce(
+    ${ofItsSleep(o)},
+    ${ofItsOwn(o)})`
 
 // The session an entry goes to: the one named (if the caller may write there), else the open session
 // bound to this key, else the key's implicit session for today.
@@ -206,6 +248,7 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
     const s = await db.one('SELECT * FROM sessions WHERE id = $1 FOR UPDATE', [sessionId])
     if (!s || s.brain_id !== brainId || !(await owns(db, ctx.who, s))) throw notFound('session')
     if (s.status !== 'open') {
+      if ((await sleepStateOf(db, sessionId)) === 'left') throw sleepEnded()
       throw conflict('session_closed', 'That session is closed.', 'Open a new session, or write without one.')
     }
     return String(s.id)
@@ -213,9 +256,9 @@ export async function sessionFor(db: Db, ctx: Ctx, brainId: string, sessionId?: 
   // Locked, so a summary, an end or the idle sweep closing it meanwhile makes this write move on to the
   // implicit session instead of landing in a closed one.
   const own = await db.one(
-    `SELECT id FROM sessions WHERE credential_id = $1 AND brain_id = $2 AND status = 'open' AND day IS NULL
-      ORDER BY opened_at DESC, id DESC LIMIT 1 FOR UPDATE`,
-    [ctx.who.credential.id, brainId],
+    `SELECT id FROM sessions WHERE status = 'open' AND id =
+        ${sessionNow({ credential: '$1', brain: '$2', sleeper: '$3', now: '$4', day: 'NULL' })} FOR UPDATE`,
+    [ctx.who.credential.id, brainId, sleeperOf(ctx.who.credential), now],
   )
   if (own) return String(own.id)
   const day = dayIn(ctx.tz ?? 'UTC', now)
@@ -287,25 +330,33 @@ export async function noteWrite(
   )
 }
 
-// A key itself, as the writer of what it writes one day with no session it opened: every key a refresh hands out is of
-// one connection.
-const keyAsWriter = (c: { id: string; grantId?: string | null }) => `key:${c.grantId ?? c.id}`
+// A key itself, as the writer of what it writes one day with no session it opened.
+const keyAsWriter = (c: { id: string; grantId?: string | null }) => `key:${sleeperOf(c)}`
 
-// Who writes when a key writes to the wiki, which opens no session: the session it opened, if it is open; else the key
+// Who writes when a key writes to the wiki, which opens no session: the open session it names; else the one it opened, if it
+// is open, and that of the Sleep it is doing, both, as nobody knows of which of the two it is; else the key
 // that day, so no session it opens later that day gives evidence to it, with its run and its session of the day if there
 // are. (On another day it is a page like any other: the hand count of test/fixtures/memory-brain, P3.) A person in the
 // web is not a key that says what it used.
 export async function noteWikiWrite(db: Db, ctx: Ctx, brainId: string, itemIds: string[]): Promise<void> {
   const { credential } = ctx.who
   const day = dayIn(ctx.tz ?? 'UTC', ctx.clock())
-  const s = await db.one<{ evidence_key: string; opened: boolean }>(
-    `SELECT evidence_key, day IS NULL AS opened FROM sessions WHERE credential_id = $1 AND brain_id = $2 AND status = 'open'
-        AND (day IS NULL OR day = $3::date)
-      ORDER BY (day IS NULL) DESC, opened_at DESC, id DESC LIMIT 1`,
-    [credential.id, brainId, day],
-  )
-  const keys = new Set<string>(s ? [s.evidence_key] : [])
-  if (!s?.opened && credential.kind !== 'web') {
+  const its: Now = { credential: '$1', brain: '$2', sleeper: '$3', now: '$4', day: '$5' }
+  const named = ctx.session
+    ? await db.one("SELECT * FROM sessions WHERE id = $1 AND brain_id = $2 AND status = 'open'", [
+        ctx.session,
+        brainId,
+      ])
+    : undefined
+  const of =
+    named && (await owns(db, ctx.who, named))
+      ? [named]
+      : await db.query(
+          `SELECT evidence_key, day FROM sessions WHERE id IN (${ofItsSleep(its)}, ${ofItsOwn(its)})`,
+          [credential.id, brainId, sleeperOf(credential), ctx.clock(), day],
+        )
+  const keys = new Set(of.map((s) => String(s.evidence_key)))
+  if (!(of.length > 0 && of.every((s) => s.day == null)) && credential.kind !== 'web') {
     keys.add(`${keyAsWriter(credential)}:${day}`)
     const k = await db.one('SELECT run_ref FROM credentials WHERE id = $1', [credential.id])
     const run = keyOfRun(ctx.who.accountId, k?.run_ref)
@@ -358,9 +409,16 @@ export async function loadSession(ctx: Ctx, id: string): Promise<{ session: Sess
 export async function endSession(ctx: Ctx, id: string): Promise<Session> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
-    const { s, brain, role } = await ownSession(c, id)
-    await allow(c, 'journal.write', { role, brainStatus: brain.status }, brain.id)
+    const may = async (lock: boolean) => {
+      const at = await ownSession(c, id, lock)
+      await allow(c, 'journal.write', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return at
+    }
+    // One of a Sleep ends in the turn of the wiki, as it was opened (sleep.ts).
+    const ofSleep = (await sleepStateOf(db, id)) !== null
+    const { s } = ofSleep ? await inTurn(c, may) : await may(true)
     if (s.status !== 'open') return sessionOf(s)
+    if (ofSleep) await leaveHalfDone(db, [id], ctx.clock())
     const row = await db.one(
       "UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 RETURNING *",
       [id, ctx.clock()],

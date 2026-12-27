@@ -4,16 +4,20 @@
 // each other for ever, and PostgreSQL ends one of them with an error:
 //   1. The turn, before any row. Everything that writes the wiki takes it first: keeping, undoing, proposing, deciding,
 //      withdrawing, writing with a key or by hand, protecting, debates, the purges (an entry's too: it writes in the
-//      proposals that cite it) and deleting the brain.
+//      proposals that cite it), opening, ending and undoing a Sleep (sleep.ts, undo-sleep.ts), and deleting the brain.
 //   2. Then the brain, and after it whatever is of it: the change or the proposal, the permission of the key, the
-//      request key, the pages, the entries, the sessions, the trail. A change or a proposal may be locked just before the
-//      brain, but only with the turn, which nobody else has.
+//      request key, the pages, the entries, the sessions (and then the Sleep of one), the trail. A change or a proposal
+//      may be locked just before the brain, but only with the turn, which nobody else has. Undoing a Sleep that is open ends
+//      it first (its session, and then the Sleep), and takes every page and every entry of all its changes at once, in the
+//      order of their ids, before it writes in the first.
 // Whoever says what a session used or misled it (spec learning-memory C2) moves the counts of several pages and entries
 // and writes nothing in the wiki: it shares the turn (sharedTurn). They go on side by side, the pages first and then the
 // entries, each in the order of their ids (lockItems, in evidence.ts); who writes the wiki waits for them, and they for
 // it, because it takes its pages and what they cite as it goes, in no order.
 // What takes no turn (the settings of the wiki, the journal, the members, the sessions, the sweeps) locks the brain
-// before what is under it. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
+// before what is under it: whoever compares the entries (suspects.ts), the entries in the order of their ids, and then what
+// it writes of them; whoever looks at whether a Sleep is due (sleep-due.ts), the state of the Sleeps of the brain and nothing
+// else. A purge writes the row of the brain itself, right after the turn, while it holds nothing else
 // (purgeTurn): whoever has the brain ends first, and whoever comes later waits. It takes it the way that lets others
 // go on adding rows of the brain — the trail of a read, a vector of meaning — so a purge never stops the reads.
 //

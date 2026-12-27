@@ -1,6 +1,7 @@
 // The searches one caller runs at once: four; the rest wait their turn, in the order they came. The pool has ten
 // connections for everybody, and the longest searches of a large brain take most of a second: sixty at once from one
 // key left everybody else without an answer until they ended. In the memory of this process, as the rate limit is.
+// All that a Sleep asks for goes with them, and undoing a change: undoing a Sleep takes seconds, and they wait for it.
 //
 // Whoever waits holds no connection. A place is given back however its search ends; when its client leaves, once the
 // search ends, since the database works on it until then.
@@ -62,7 +63,7 @@ export function searchTurns(o: { atOnce?: number; waitMs?: number } = {}): Searc
         reject(
           busy(
             new Error('too many searches of one caller'),
-            `${atOnce} searches of yours are running and this one waited too long for its turn; nothing was done.`,
+            `${atOnce} long requests of yours are running and this one waited too long for its turn; nothing was done.`,
           ),
         )
       }, waitMs)

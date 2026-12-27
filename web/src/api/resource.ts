@@ -122,6 +122,8 @@ const BY_EVENT: Array<[RegExp, (brain: string) => string[]]> = [
     ],
   ],
   [/^(entry|session)\./, (b) => [`brain:${b}:journal`, `brain:${b}:overview`]],
+  // A Sleep is a session: opened or closed, the screens that tell of it change.
+  [/^session\./, (b) => [`brain:${b}:sleep`]],
   // An import fills the whole brain at once: everything of it is asked again.
   [/^brain\.imported$/, (b) => [`brain:${b}`, 'brains']],
 ]

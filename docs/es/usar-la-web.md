@@ -41,6 +41,12 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Uso de la memoria** (curadores), una pestaña de Salud, enseña cuánto usan los agentes de lo que se les muestra, qué los confundió, con
   enlaces para corregirlo, editarlo u olvidarlo, y qué caduca pronto. Cada entrada y cada página dicen **Cómo lo
   valoraron los agentes**.
+- **Sleep** es un repaso de toda la memoria, que hace tu agente cuando le dices «haz Sleep»: lleva a páginas lo útil, junta lo
+  que se dice dos veces, corrige lo que confundió a alguien y te deja una lista con lo que solo puede decidir una persona. No
+  empieza solo. En **Uso de la memoria** ves si hace falta y por qué, qué cambió el último y qué te dejó, y lo deshaces entero
+  con un botón, también desde el **Registro**. Si alguien cambió después una de sus páginas, se te pregunta antes. Cambia 20
+  páginas como mucho, respeta las páginas protegidas y las correcciones, y no olvida ni borra nada. En **Ajustes** → Salud se
+  apaga, y se elige cada cuántas horas toca y con cuántas entradas nuevas.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
   repositorios vinculados al cerebro, cuánto duran las entradas, importar
   y exportar, y archivar.

@@ -80,6 +80,10 @@ export type SettingsInput = {
   maintenanceEvery?: number
   // Some types, each days or null for never (spec learning-memory B2); the others keep what they have.
   entryLifetimes?: Partial<Lifetimes>
+  // Sleep (spec rsc-brain-sleep): on or off, every how many hours, and with how many entries.
+  sleepEnabled?: boolean
+  sleepHours?: number
+  sleepEntries?: number
   // Only «auto», which it always is (spec rsc-brain-trust-valid-keys, D8).
   writeMode?: string
 }
@@ -94,6 +98,9 @@ export const SETTINGS_FIELDS = [
   'longChars',
   'maintenanceEvery',
   'entryLifetimes',
+  'sleepEnabled',
+  'sleepHours',
+  'sleepEntries',
   'writeMode',
 ] as const
 export type SettingsField = (typeof SETTINGS_FIELDS)[number]
@@ -162,6 +169,8 @@ export async function setWikiSettings(
   range(s.staleDays, 'staleDays', 1, 3650)
   range(s.longChars, 'longChars', 1000, 100_000)
   range(s.maintenanceEvery, 'maintenanceEvery', 1, 1000)
+  range(s.sleepHours, 'sleepHours', 1, 720)
+  range(s.sleepEntries, 'sleepEntries', 1, 1000)
   if (s.writeMode !== undefined && s.writeMode !== 'auto')
     throw invalid(
       '"writeMode" is always "auto": what an agent changes applies at once, with undo. "ask_first" is gone.',
@@ -206,6 +215,9 @@ export async function setWikiSettings(
     set('stale_days', s.staleDays)
     set('long_chars', s.longChars)
     set('maintenance_every', s.maintenanceEvery)
+    set('sleep_enabled', s.sleepEnabled)
+    set('sleep_hours', s.sleepHours)
+    set('sleep_entries', s.sleepEntries)
     set('write_mode', s.writeMode)
     // The types sent replace their value; the others keep theirs.
     if (s.entryLifetimes !== undefined) {
@@ -218,7 +230,7 @@ export async function setWikiSettings(
     if (sets.length === 0)
       throw invalid(
         'Nothing to change.',
-        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery or entryLifetimes.',
+        'Send guide, mapIntro, usageNote, meaningExcluded, staleDays, longChars, maintenanceEvery, entryLifetimes, sleepEnabled, sleepHours or sleepEntries.',
       )
     // Waits for any vector being stored for this brain, so none lands after the exclusion.
     if (s.meaningExcluded !== undefined) await lockMeaning(db, brain.id)

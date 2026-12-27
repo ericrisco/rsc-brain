@@ -13,13 +13,17 @@ import { actorOf } from '../../auth/principal.ts'
 import { conflict, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
+import { candidateKeys } from '../candidates.ts'
 import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
 import { purgedMeanwhile } from '../evidence.ts'
 import { sqlLiteral } from '../lapse.ts'
+import { mayOffer } from '../sleep-keeper.ts'
 import { correctedPages } from './corrected.ts'
 import { debateHolds } from './debate-holds.ts'
 import {
+  type CandidateTodo,
   type Counts,
+  candidateTodo,
   HEALTH_KINDS,
   type HealthKind,
   isSafe,
@@ -104,7 +108,9 @@ export type Health = {
   // The length past which a page is long, in this brain.
   longChars: number
   // For who may change the wiki: what to do about each kind an agent can fix now, and how many wait for a person.
-  todo?: Todo[]
+  todo?: (Todo | CandidateTodo)[]
+  // Of a small report, with Sleep on: entries that use has earned a page.
+  candidates?: { id: string; title: string }[]
   todoNote?: string
   waiting?: Partial<Counts>
   // What was marked as fine as it is, the last first: for who writes in the brain (a reader is not told).
@@ -259,30 +265,28 @@ type Said = { id: string; n: number; last: string; person: string | null }
 const ENTRIES_AT_ONCE = 1000
 async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said[]> {
   const out = new Map<string, Said & { us: number; personUs: number }>()
+  // The text of the oldest page there is: read once, as it goes through all of them.
+  const oldest = (
+    await db.one<{ at: string | null }>(
+      `SELECT min(${TEXT_AT})::text AS at FROM pages p ${UNDONE_TEXT} WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2`,
+      [brainId, cutoff],
+    )
+  )?.at
+  if (oldest == null) return []
   let after = ''
   for (;;) {
-    // Moments in millionths of a second, as the database keeps them.
-    const entries = await db.query(
-      `SELECT e.id, e.topic, e.content, w.at::text AS at, (extract(epoch FROM w.at) * 1000000)::bigint AS us,
-              v.at::text AS person, (extract(epoch FROM v.at) * 1000000)::bigint AS person_us
-         FROM entries e CROSS JOIN LATERAL (SELECT ${WRITTEN_AT} AS at) w
-              -- The last time a person wrote it, in the web, though a key revised it after.
-              CROSS JOIN LATERAL (
-                SELECT coalesce(max(r.created_at) FILTER (WHERE c.kind = 'web'),
-                                CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
-                                                              WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
-                  FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
-        WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.id > $3
-          AND e.updated_at > (SELECT min(${TEXT_AT}) FROM pages p ${UNDONE_TEXT} WHERE p.brain_id = $1 AND ${LIVE} AND ${TEXT_AT} < $2)
+    const entries = await db.query<{ id: string; topic: string | null; content: string }>(
+      `SELECT e.id, e.topic, e.content FROM entries e
+        WHERE e.brain_id = $1 AND e.state = 'active' AND e.type <> 'summary' AND e.updated_at > $2::timestamptz AND e.id > $3
         ORDER BY e.id LIMIT ${ENTRIES_AT_ONCE}`,
-      [brainId, cutoff, after],
+      [brainId, oldest, after],
     )
-    const named = new Map<string, Row[]>()
+    const named = new Map<string, string[]>()
     for (const e of entries)
-      for (const word of new Set([e.topic as string, ...namedIn(String(e.content))])) {
-        const list = named.get(word)
-        if (list) list.push(e)
-        else if (word) named.set(word, [e])
+      for (const word of new Set([e.topic, ...namedIn(e.content)])) {
+        const list = named.get(word ?? '')
+        if (list) list.push(e.id)
+        else if (word) named.set(word, [e.id])
       }
     const pages = named.size
       ? await db.query(
@@ -291,10 +295,32 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
           [brainId, cutoff, [...named.keys()]],
         )
       : []
+    // When they were written is asked only of those that name such a page: of every entry, it is most of what the health takes.
+    // Moments in millionths of a second, as the database keeps them.
+    const about = [...new Set(pages.flatMap((p) => named.get(String(p.address)) ?? []))]
+    const written = new Map(
+      (about.length
+        ? await db.query(
+            `SELECT e.id, w.at::text AS at, (extract(epoch FROM w.at) * 1000000)::bigint AS us,
+                    v.at::text AS person, (extract(epoch FROM v.at) * 1000000)::bigint AS person_us
+               FROM entries e CROSS JOIN LATERAL (SELECT ${WRITTEN_AT} AS at) w
+                    -- The last time a person wrote it, in the web, though a key revised it after.
+                    CROSS JOIN LATERAL (
+                      SELECT coalesce(max(r.created_at) FILTER (WHERE c.kind = 'web'),
+                                      CASE WHEN count(r) = 0 THEN (SELECT e.created_at FROM credentials k
+                                                                    WHERE k.id = e.credential_id AND k.kind = 'web') END) AS at
+                        FROM entry_revisions r LEFT JOIN credentials c ON c.id = r.credential_id WHERE r.entry_id = e.id) v
+              WHERE e.id = ANY($1)`,
+            [about],
+          )
+        : []
+      ).map((r) => [String(r.id), r]),
+    )
     for (const p of pages)
-      for (const e of named.get(String(p.address)) ?? []) {
-        const us = Number(e.us)
-        if (us <= Number(p.us)) continue
+      for (const id of named.get(String(p.address)) ?? []) {
+        const e = written.get(id)
+        const us = Number(e?.us)
+        if (!e || us <= Number(p.us)) continue
         const x = out.get(String(p.id)) ?? {
           id: String(p.id),
           n: 0,
@@ -321,8 +347,10 @@ async function writtenAbout(db: Db, brainId: string, cutoff: Date): Promise<Said
 // other_title), a number (n), whether it waits for a person, and its mark. $1 is the brain.
 // What the checks go by in this brain, read once for all of them.
 type Facts = { corrected: string[]; longChars: number; said: Said[] }
+// Nobody has to be asking: the server looks by itself too.
+type Checking = Pick<Ctx, 'db' | 'clock'>
 // `journal`: with what it has said since, for the stale pages.
-async function factsFor(ctx: Ctx, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
+async function factsFor(ctx: Checking, brainId: string, s: WikiSettings, journal = true): Promise<Facts> {
   const cutoff = new Date(ctx.clock().getTime() - s.staleDays * 86_400_000)
   return {
     corrected: await correctedPages(ctx.db, brainId, ctx.clock()),
@@ -474,7 +502,7 @@ export type Case = {
   saidAt?: Date
 }
 export async function casesOf(
-  ctx: Ctx,
+  ctx: Checking,
   brainId: string,
   kind: HealthKind,
   // `facts`: read already, for who asks for one kind after another.
@@ -681,7 +709,8 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const left = none()
   const waiting: Partial<Counts> = {}
   const mayMark = person && (await hasPermission(db, brain.id, ctx.who.credential))
-  const few = await aFew(ctx, brain.id, o, mayMark)
+  const withCandidates = Boolean(small) && s.sleepEnabled
+  const few = await aFew(ctx, brain.id, o, mayMark, withCandidates ? await candidatesNow(ctx, brain.id) : [])
   for (const k of HEALTH_KINDS) {
     if (small) {
       rows[k] = few.rows[k]
@@ -731,7 +760,7 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const agent = person && ctx.who.credential.kind !== 'web'
   const last = person && !small ? await lastLooked(db, brain.id) : undefined
   const now =
-    agent && !small ? await problemKeys(ctx, brain.id) : last ? await problemKeys(ctx, brain.id) : []
+    agent && !small ? await problemsNow(ctx, brain.id) : last ? await problemsNow(ctx, brain.id) : []
   if (agent)
     await rememberShown(
       ctx,
@@ -742,8 +771,15 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     )
   const h: Health = {
     // What to do goes first, apart from the words of the wiki.
-    ...(person ? { todoNote: small ? SMALL_NOTE : TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
+    ...(person
+      ? {
+          todoNote: small ? SMALL_NOTE : TODO_NOTE,
+          todo: [...candidateTodo(few.candidates.length), ...todoOf(canDo, mayMark)],
+          waiting,
+        }
+      : {}),
     checkedAt,
+    ...(withCandidates ? { candidates: few.candidates.map(({ id, title }) => ({ id, title })) } : {}),
     orphans: rows.orphans.map((r) => ({ ...ref(r), ...waits(r) })),
     broken: rows.broken.map((r) => ({
       from: String(r.address),
@@ -878,32 +914,56 @@ const keyOf = (kind: HealthKind, x: Case): string =>
     .digest('base64url')
     .slice(0, 16)
 
-// Every problem there is now that nobody marked, and whether it waits for a person.
-async function problemKeys(ctx: Ctx, brainId: string): Promise<{ key: string; waits: boolean }[]> {
-  const out: { key: string; waits: boolean }[] = []
+// Every problem there is now that nobody marked, in order of importance, worked out once: with its digest, and whether it
+// waits for a person.
+export type Problem = Case & { kind: HealthKind; key: string }
+export async function problemsNow(ctx: Checking, brainId: string): Promise<Problem[]> {
+  const out: Problem[] = []
   const facts = await factsFor(ctx, brainId, await settingsOf(ctx.db, brainId))
   for (const kind of HEALTH_KINDS)
     for (const x of await casesOf(ctx, brainId, kind, { marked: false, facts }))
-      out.push({ key: keyOf(kind, x), waits: Boolean(x.waits) })
+      out.push({ ...x, kind, key: keyOf(kind, x) })
   return out
 }
 
+// A candidate as a digest, as a problem: with another text it is another.
+const keyOfCandidate = (key: string): string =>
+  createHash('sha256').update(`candidate ${key}`).digest('base64url').slice(0, 16)
+type Candidate = { id: string; title: string; digest: string }
+async function candidatesNow(ctx: Ctx, brainId: string): Promise<Candidate[]> {
+  return (await candidateKeys(ctx, brainId)).map(({ id, title, key }) => ({
+    id,
+    title,
+    digest: keyOfCandidate(key),
+  }))
+}
+
 // The care nobody asked for: the first problems that are safe to fix, in order of importance, without those that wait
-// for a person or that an agent left for one.
+// for a person or that an agent left for one. Of these candidates to a page, the first two go with them, so that neither
+// leaves the other out: three when there is nothing to repair.
 const SMALL_MAX = 3
+const SMALL_CANDIDATES = 2
 async function aFew(
   ctx: Ctx,
   brainId: string,
   facts: Facts,
   mayMark: boolean,
-): Promise<{ rows: Record<HealthKind, Row[]>; keys: string[] }> {
+  candidates: Candidate[] = [],
+): Promise<{
+  candidates: Candidate[]
+  rows: Record<HealthKind, Row[]>
+  keys: string[]
+}> {
   const rows = Object.fromEntries(HEALTH_KINDS.map((k) => [k, []])) as unknown as Record<HealthKind, Row[]>
   const keys: string[] = []
   const left = await leftNow(ctx, brainId, mayMark)
+  const said = candidates.length > 0 ? await leftOf(ctx, brainId) : left
+  const wanted = candidates.filter((c) => !said.has(c.digest)).slice(0, SMALL_MAX)
+  const most = SMALL_MAX - Math.min(wanted.length, SMALL_CANDIDATES)
   for (const kind of HEALTH_KINDS.filter(isSafe)) {
-    if (keys.length === SMALL_MAX) break
+    if (keys.length === most) break
     // What waits comes last, and no more than those left are passed over.
-    const limit = SMALL_MAX - keys.length + left.size
+    const limit = most - keys.length + left.size
     const { rows: first } = await problems(
       ctx.db,
       brainId,
@@ -913,37 +973,41 @@ async function aFew(
     )
     for (const r of first) {
       const key = keyOf(kind, caseOf(r))
-      if (r.waits || left.has(key) || keys.length === SMALL_MAX) continue
+      if (r.waits || left.has(key) || keys.length === most) continue
       keys.push(key)
       rows[kind].push(r)
     }
   }
-  return { rows, keys }
+  const these = wanted.slice(0, keys.length > 0 ? SMALL_CANDIDATES : SMALL_MAX)
+  return { rows, keys: [...these.map((c) => c.digest), ...keys], candidates: these }
 }
 
 // What each report had for an agent to do, for its last readers: a goodbye (`brain_health_done`) leaves what the report it
 // names showed, and anything else is new, however it came to be there: written since, or because time passed, a limit
-// changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept.
+// changed, or a person stopped holding it. The report is known by when it was made; the last ones of a brain are kept, and
+// apart those a Sleep was given (`sleep`), so that one that asks again and again does not push out the report of another.
 const REPORTS_KEPT = 20
-async function rememberShown(
+export async function rememberShown(
   ctx: Ctx,
   brainId: string,
   shownAt: string,
   keys: string[],
   small = false,
+  sleep = false,
 ): Promise<void> {
   // During maintenance reads write nothing (spec B7 C12).
   if (ctx.who.maintenance) return
   await ctx.db.query(
-    `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small) VALUES ($1, $2, $3, $4)
+    `INSERT INTO wiki_health_shown (brain_id, shown_at, keys, small, sleep) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (brain_id, shown_at) DO UPDATE SET small = wiki_health_shown.small AND excluded.small,
+       sleep = wiki_health_shown.sleep AND excluded.sleep,
        keys = ARRAY(SELECT unnest(wiki_health_shown.keys) UNION SELECT unnest(excluded.keys))`,
-    [brainId, shownAt, keys, small],
+    [brainId, shownAt, keys, small, sleep],
   )
   await ctx.db.query(
-    `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND shown_at < (
-       SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
-    [brainId],
+    `DELETE FROM wiki_health_shown WHERE brain_id = $1 AND sleep = $2 AND shown_at < (
+       SELECT shown_at FROM wiki_health_shown WHERE brain_id = $1 AND sleep = $2 ORDER BY shown_at DESC OFFSET ${REPORTS_KEPT - 1} LIMIT 1)`,
+    [brainId, sleep],
   )
 }
 
@@ -1100,6 +1164,14 @@ async function leftNow(ctx: Ctx, brainId: string, mayMark: boolean): Promise<Set
   )
 }
 
+// All that is left, whoever left it.
+async function leftOf(ctx: Ctx, brainId: string): Promise<Set<string>> {
+  const r = await ctx.db.one<{ left_keys: Left }>('SELECT left_keys FROM wiki_cleanup WHERE brain_id = $1', [
+    brainId,
+  ])
+  return new Set(stillLeft(r?.left_keys ?? {}, ctx.clock()).map(([k]) => k))
+}
+
 // When the report they looked at was made, as it gave it.
 export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
   const at = Date.parse(checkedAt ?? '')
@@ -1152,10 +1224,12 @@ export async function cleanupDone(
         'That report is not one of the last of this brain. Nothing was written down.',
         'Call brain_health again, look at what it has now, and send its "checkedAt".',
       )
-    const there = await problemKeys(c, brain.id)
+    const there = await problemsNow(c, brain.id)
     const now = there.filter((x) => !x.waits).map((x) => x.key)
+    // Only a small report has candidates, and only it says something of them.
+    const candidates = (await candidatesNow(c, brain.id)).map((x) => x.digest)
     const shown = new Set(report.keys)
-    const keys = now.filter((k) => shown.has(k))
+    const keys = [...now, ...candidates].filter((k) => shown.has(k))
     const before = await db.one<{ left_keys: Left; looked_by: string | null; note: string | null }>(
       'SELECT left_keys, looked_by, note FROM wiki_cleanup WHERE brain_id = $1 FOR UPDATE',
       [brain.id],
@@ -1164,7 +1238,9 @@ export async function cleanupDone(
     const was = new Map(stillLeft(all, ctx.clock()))
     const mayMark = await hasPermission(db, brain.id, ctx.who.credential)
     // A small report did not say all there was: what it had is left beside what was left before, and so is what they said.
-    const kept = report.small ? there.flatMap(({ key }) => (all[key] ? [[key, all[key]] as const] : [])) : []
+    const kept = [...(report.small ? there.map((x) => x.key) : []), ...candidates].flatMap((key) =>
+      all[key] ? [[key, all[key]] as const] : [],
+    )
     const left = Object.fromEntries([
       ...kept,
       ...keys.map(
@@ -1228,6 +1304,8 @@ const mayCare = (ctx: Ctx, brain: Brain, role: Role) =>
 export async function careDue(ctx: Ctx, slug: string): Promise<string | null> {
   const { brain, role } = await inBrain(ctx, { slug })
   if (!mayCare(ctx, brain, role) || !dueAt(await cleanups(ctx.db, brain.id), ctx.clock())) return null
+  // Asked before the look of the day is spent.
+  if (!(await mayOffer(ctx, brain.id))) return null
   if (!(await claimLook(ctx, brain.id))) return null
   if (!(await healthOf(ctx, brain, role, { small: true })).maintenance.suggested) return null
   return `The wiki of "${slug}" needs a little care. First finish everything you were asked. Then, without asking, call brain_health with "brain": "${slug}" and "small": true, and do the few things in its "todo", in a change of their own with "maintenance": true, apart from any correction of your task. ${LAST_MESSAGE}`

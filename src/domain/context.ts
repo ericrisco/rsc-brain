@@ -22,6 +22,8 @@ export type Ctx = {
   tz?: string
   meaning?: Providers
   mail?: Outbox
+  // The session the call names, when it is not where something is saved: what it does may be of a Sleep (sleep.ts).
+  session?: string
   // The log of the server (refusals during maintenance go there instead of the audit).
   log?: Log
 }

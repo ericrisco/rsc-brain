@@ -1,15 +1,16 @@
 // Memory health (spec learning-memory E, plan §11.2.8): how much of what the brain shows its agents is used, cut by
 // type, way and origin; the weekly series; the sessions that did not say; what moved from neutral; the most used and the
-// most useful; the candidates to a page of the wiki; what misled with its note; what lapses soon; and the silence. The last
-// Sleep is null, with the tranche it arrives in. One function for the web and the API (CA-E2); curators only
+// most useful; the candidates to a page of the wiki; what misled with its note; what lapses soon; the last
+// Sleep; and the silence. One function for the web and the API (CA-E2); curators only
 // (CA-E3). The evidence of one item (CA-C19): everything for a curator, only one's own facts and no counts for others.
 import { denied, invalid, notFound } from '../core/errors.ts'
-import type { Row } from '../db/db.ts'
+import type { Db, Row } from '../db/db.ts'
 import { type CandidateLine, candidatesOf } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
 import { saidByAgents } from './evidence.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
+import { lastSleep, type SleepTold } from './sleep-told.ts'
 import { short, usefulSql } from './value.ts'
 
 export type Cut = { key: string; used: number; shown: number; rate: number | null }
@@ -64,8 +65,10 @@ export type MemoryHealth = {
     count: number
     items: CandidateLine[]
   }
-  sleep: null
-  availableFrom: { sleep: 'tranche 4' }
+  // The last there was; whether one is due is asked apart (sleep-due.ts).
+  sleep: SleepTold | null
+  // What a later version brings: nothing now.
+  availableFrom: Record<string, never>
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -84,6 +87,64 @@ export function weeksOf(raw: string | undefined): number {
   if (!Number.isInteger(n) || n < 1 || n > 52)
     throw invalid('"weeks" is a whole number from 1 to 52.', 'Send weeks=12, or leave it out.')
   return n
+}
+
+export type Misled = {
+  // Its line of evidence.
+  key: string
+  kind: 'entry' | 'page'
+  id: string
+  title: string
+  // Of a page; '' of an entry.
+  address: string
+  note: string
+  at: Date
+  // Who said it: the name of the account, and the session or run.
+  by: string
+  session: string
+  // What became of it since: a person corrected it, or it was forgotten.
+  state: 'open' | 'corrected' | 'forgotten'
+  // Neither superseded, forgotten nor retired.
+  inForce: boolean
+}
+
+// What was marked as misleading in a brain, the first first. `only`: SQL about the mark (`e`), with its parameters from $2.
+// What people corrected is gathered once, and not looked for among the entries of the brain for each mark.
+export async function markedMisleading(
+  db: Db,
+  brainId: string,
+  only: { sql: string; params: unknown[] } = { sql: 'true', params: [] },
+): Promise<Misled[]> {
+  const rows = await db.query<Row>(
+    `WITH said AS MATERIALIZED (
+       SELECT r.ref, max(c.created_at) AS at FROM entries c CROSS JOIN LATERAL unnest(c.refs) r(ref)
+        WHERE c.brain_id = $1 AND c.type = 'correction' AND c.state = 'active' GROUP BY r.ref)
+     SELECT e.id, e.item_kind, e.item_id, e.note, e.at, coalesce(n.title, g.title) AS title, g.address, a.name AS by_name,
+            e.evidence_key, n.state AS entry_state, coalesce(se.at >= e.at, false) OR coalesce(sp.at >= e.at, false) AS corrected,
+            coalesce(n.state = 'active' AND n.superseded_by IS NULL, g.status IN ('current', 'stale'), false) AS in_force
+       FROM evidence e
+       JOIN accounts a ON a.id = e.account_id
+       LEFT JOIN entries n ON e.item_kind = 'entry' AND n.id = e.item_id
+       LEFT JOIN pages g ON e.item_kind = 'page' AND g.id = e.item_id
+       LEFT JOIN said se ON se.ref = 'entry:' || e.item_id
+       LEFT JOIN said sp ON sp.ref = 'page:' || g.address
+      WHERE e.brain_id = $1 AND e.fact = 'misleading' AND ${only.sql}
+      ORDER BY e.at, e.id`,
+    [brainId, ...only.params],
+  )
+  return rows.map((r) => ({
+    key: String(r.id),
+    kind: r.item_kind as Misled['kind'],
+    id: String(r.item_id),
+    title: String(r.title ?? ''),
+    address: String(r.address ?? ''),
+    note: String(r.note ?? ''),
+    at: r.at as Date,
+    by: String(r.by_name),
+    session: String(r.evidence_key),
+    state: r.entry_state === 'forgotten' ? 'forgotten' : r.corrected ? 'corrected' : 'open',
+    inForce: Boolean(r.in_force),
+  }))
 }
 
 export async function memoryHealth(
@@ -201,24 +262,12 @@ export async function memoryHealth(
   )
   const candidates = await candidatesOf(db, brain.id, now)
   const misleading = (
-    await db.query<Row>(
-      `SELECT e.item_kind, e.item_id, e.note, e.at, coalesce(n.title, g.title) AS title, g.address, a.name AS by_name,
-              e.evidence_key, n.state AS entry_state,
-              EXISTS (SELECT 1 FROM entries c WHERE c.brain_id = e.brain_id AND c.type = 'correction' AND c.state = 'active'
-                       AND c.created_at >= e.at
-                       AND (c.refs @> ARRAY['entry:' || e.item_id] OR (g.address IS NOT NULL AND c.refs @> ARRAY['page:' || g.address]))) AS corrected
-         FROM evidence e
-         JOIN accounts a ON a.id = e.account_id
-         LEFT JOIN entries n ON e.item_kind = 'entry' AND n.id = e.item_id
-         LEFT JOIN pages g ON e.item_kind = 'page' AND g.id = e.item_id
-        WHERE e.brain_id = $1 AND e.fact = 'misleading'
-          AND (e.at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
-        ORDER BY e.at, e.id`,
-      p,
-    )
-  ).map((r) => {
-    const kind = r.item_kind as 'entry' | 'page'
-    const id = String(r.item_id)
+    await markedMisleading(db, brain.id, {
+      sql: '(e.at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date',
+      params: [from, to, tz],
+    })
+  ).map((m) => {
+    const { kind, id, address } = m
     const base = `/b/${brain.slug}`
     const links =
       kind === 'entry'
@@ -228,23 +277,21 @@ export async function memoryHealth(
             forget: `${base}/journal/entries/${id}`,
           }
         : {
-            correct: `${base}/journal/correct?page=${encodeURIComponent(String(r.address))}`,
-            edit: `${base}/pages/${String(r.address)}`,
-            forget: `${base}/pages/${String(r.address)}`,
+            correct: `${base}/journal/correct?page=${encodeURIComponent(address)}`,
+            edit: `${base}/pages/${address}`,
+            forget: `${base}/pages/${address}`,
           }
-    const state: 'open' | 'corrected' | 'forgotten' =
-      r.entry_state === 'forgotten' ? 'forgotten' : r.corrected ? 'corrected' : 'open'
     return {
       kind,
       id,
-      title: String(r.title ?? ''),
+      title: m.title,
       // A page's address, for the web to open it (closing review T2-R4).
-      ...(kind === 'page' ? { address: String(r.address) } : {}),
-      note: String(r.note ?? ''),
-      at: iso(r.at),
+      ...(kind === 'page' ? { address } : {}),
+      note: m.note,
+      at: iso(m.at),
       links,
-      by: { name: String(r.by_name), session: String(r.evidence_key) },
-      state,
+      by: { name: m.by, session: m.session },
+      state: m.state,
     }
   })
   const expiringSoon = (
@@ -297,8 +344,8 @@ export async function memoryHealth(
       count: candidates.length,
       items: candidates.slice(0, 20).map((x) => ({ ...x, usefulness: short(x.usefulness) })),
     },
-    sleep: null,
-    availableFrom: { sleep: 'tranche 4' },
+    sleep: await lastSleep(ctx, brain, role),
+    availableFrom: {},
     silence: { lastFactAt: silence?.last ? iso(silence.last) : null, alert: Boolean(silence?.alert) },
   }
 }

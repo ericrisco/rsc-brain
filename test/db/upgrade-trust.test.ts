@@ -43,6 +43,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       '0051_health_ok',
       '0052_invitation_givers',
       '0060_undone_sources',
+      '0061_sleep',
       '0062_confirmed_email',
     ])
     assert.deepEqual(
@@ -142,6 +143,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
         '0051_health_ok',
         '0052_invitation_givers',
         '0060_undone_sources',
+        '0061_sleep',
         '0062_confirmed_email',
       ])
       assert.equal(had.length, 3)

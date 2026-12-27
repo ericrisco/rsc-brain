@@ -8,6 +8,7 @@ import {
   type Page,
   type Request,
 } from '@playwright/test'
+import type { SleepState } from '../web/fixture/sleep.ts'
 
 // alone: the administrator the setup made, the only person in the installation.
 export type Preset = 'signed-out' | 'signed-in' | 'member' | 'fresh' | 'insecure' | 'alone'
@@ -79,6 +80,8 @@ export async function scenario(
     less?: boolean
     // Ana signs in with an email she put on herself, that of Marta, who is invited. gone: hers is of somebody else by now.
     unconfirmed?: true | 'gone' | 'off'
+    // How Sleep is in Growth (test/web/fixture/sleep.ts).
+    sleep?: SleepState
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {
@@ -99,6 +102,7 @@ export async function scenario(
       ...(o.told ? { told: true } : {}),
       ...(o.less ? { less: true } : {}),
       ...(o.unconfirmed ? { unconfirmed: o.unconfirmed } : {}),
+      ...(o.sleep ? { sleep: o.sleep } : {}),
     }),
   })
   const { id } = (await res.json()) as { id: string }

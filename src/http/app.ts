@@ -49,6 +49,7 @@ import { memoryRoutes } from './routes/memory.ts'
 import { oauthRoutes } from './routes/oauth.ts'
 import { peopleRoutes } from './routes/people.ts'
 import { recallRoutes } from './routes/recall.ts'
+import { sleepRoutes } from './routes/sleep.ts'
 import { systemRoutes } from './routes/system.ts'
 import { updateRoutes } from './routes/update.ts'
 import { wikiRoutes } from './routes/wiki.ts'
@@ -154,6 +155,7 @@ export const ROUTES: Route[] = [
   ...journalRoutes,
   ...recallRoutes,
   ...memoryRoutes,
+  ...sleepRoutes,
   ...decideRoutes,
   ...wikiRoutes,
   ...meaningRoutes,

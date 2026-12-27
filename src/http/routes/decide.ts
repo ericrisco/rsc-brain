@@ -24,7 +24,8 @@ import { undoChange } from '../../domain/wiki/undo.ts'
 import { chunkedReply } from '../chunked-reply.ts'
 import { bool, compact, int, type Obj, obj, oneOf, reqStr, str, strList } from '../input.ts'
 import { type Route, route } from '../router.ts'
-import { ctxOf } from './brains.ts'
+import { inTurn } from '../turns.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 function indices(b: Obj, key: string): number[] | undefined {
   const v = b[key]
@@ -78,15 +79,18 @@ export const decideRoutes: Route[] = [
   route('POST /v1/wiki/changes/:id/undo', async (r) => {
     const b = obj(r.body)
     return {
-      body: await undoChange(
-        ctxOf(r),
-        r.params.id as string,
-        compact({
-          parts: indices(b, 'parts'),
-          comment: str(b, 'comment'),
-          overwrite: strList(b, 'overwrite'),
-          requestKey: str(b, 'requestKey', { max: 200 }),
-        }),
+      // It waits, with a connection, for whoever undoes a whole Sleep: in the turn of the caller, as that (turns.ts).
+      body: await inTurn(r, () =>
+        undoChange(
+          ctxIn(r, b),
+          r.params.id as string,
+          compact({
+            parts: indices(b, 'parts'),
+            comment: str(b, 'comment'),
+            overwrite: strList(b, 'overwrite'),
+            requestKey: str(b, 'requestKey', { max: 200 }),
+          }),
+        ),
       ),
     }
   }),
@@ -111,7 +115,7 @@ export const decideRoutes: Route[] = [
     }
     return {
       body: await approveProposal(
-        ctxOf(r),
+        ctxIn(r, b),
         r.params.id as string,
         compact({
           fingerprint: reqStr(b, 'fingerprint', 64),
@@ -128,7 +132,7 @@ export const decideRoutes: Route[] = [
     const b = obj(r.body)
     return {
       body: await returnProposal(
-        ctxOf(r),
+        ctxIn(r, b),
         r.params.id as string,
         compact({
           fingerprint: reqStr(b, 'fingerprint', 64),
@@ -185,6 +189,9 @@ export const decideRoutes: Route[] = [
           longChars: int(b, 'longChars'),
           maintenanceEvery: int(b, 'maintenanceEvery'),
           entryLifetimes: b.entryLifetimes === undefined ? undefined : readLifetimes(b.entryLifetimes),
+          sleepEnabled: bool(b, 'sleepEnabled'),
+          sleepHours: int(b, 'sleepHours'),
+          sleepEntries: int(b, 'sleepEntries'),
           writeMode: str(b, 'writeMode'),
         }),
       ),

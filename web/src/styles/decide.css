@@ -820,3 +820,137 @@ section + section:has(> .section-title) {
 .onward-what {
   font-size: var(--fs-small);
 }
+
+/* Sleep (spec rsc-brain-sleep): its panel in Memory use, its card in the log, and what it leaves for a person. */
+.sleep > p,
+.sleep-text {
+  max-width: 72ch;
+}
+
+.sleep:focus {
+  outline: none;
+}
+
+.sleep-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sleep-now,
+.sleep-last,
+.sleep-charge {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.sleep-last,
+.sleep-charge {
+  padding-top: var(--space-4);
+  border-top: var(--line) solid var(--rule);
+}
+
+.sleep-last :is(h3, h4),
+.sleep-charge h3 {
+  margin: 0;
+  font: 600 var(--fs-body) / var(--lh-body) var(--font-sans);
+}
+
+.sleep .actions,
+.log-sleep .actions {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.sleep :is(p, .alert),
+.sleep-charge p {
+  margin: 0;
+}
+
+/* What an undo did stands out, and what comes instead of the answer keeps off the text before it. */
+.sleep > .said:not(:empty) {
+  margin-top: var(--space-4);
+  font-size: var(--fs-body);
+}
+
+.sleep > :is(.state, .skeleton) {
+  margin-top: var(--space-4);
+}
+
+.sleep-undo .field-label {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+/* Lists with their marks: things to read one by one, as a person would write them. */
+.sleep-why,
+.sleep-leaves {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+
+.sleep-leaves li {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.sleep-left {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border-radius: var(--radius-control);
+}
+
+:is(.sleep-pages, .sleep-changes) > summary {
+  min-height: 32px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.sleep-pages ul {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--space-2);
+  padding-left: 1.25em;
+  overflow-wrap: anywhere;
+}
+
+.log-sleep > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.log-sleep p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.log-sleep .log {
+  margin-top: var(--space-2);
+}
+
+.sleep-for-you {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--gap);
+}
+
+.sleep-for-you p {
+  margin: 0;
+}
+
+.sleep-conflict {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  :is(.sleep-pages, .sleep-changes) > summary {
+    min-height: 44px;
+    padding: 10px 0;
+  }
+}

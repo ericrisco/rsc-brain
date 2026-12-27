@@ -19,6 +19,16 @@ function quoted(name: string): string {
   return JSON.stringify(`${letters.slice(0, n).join('')}…`)
 }
 
+// A name in a sentence of a message that agents read and follow: always in quotes, and in one line. Whatever would break it,
+// or hide or turn round what comes after, is a space.
+export const nameInMessage = (name: string): string =>
+  quoted(
+    name
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+
 const who = (owner: string) =>
   owner.length <= MAX && !/[":\n]| with the key /.test(owner) ? owner : quoted(owner)
 

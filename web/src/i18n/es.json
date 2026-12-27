@@ -2072,16 +2072,69 @@
     "Recent": "Reciente",
     "Pinned or summary": "Fijado o resumen",
     "Opened directly": "Abierto directamente",
-    "Coming later": "Llega más adelante",
     "Candidates to a page": "Candidatas a página",
     "what agents keep using and no page cites yet": "lo que los agentes siguen usando y ninguna página cita aún",
     "Nobody has to approve them: an agent takes them to the wiki.": "Nadie tiene que aprobarlas: un agente las lleva a la wiki.",
     "Nothing has been used enough to be a candidate yet.": "Nada se ha usado aún lo bastante para ser candidata.",
     "Most useful": "Más útiles",
     "what helped agents most, from 1 to 2": "lo que más ayudó a los agentes, de 1 a 2",
+    "Sleep": "Sleep",
+    "an agent tidies the whole memory": "un agente ordena toda la memoria",
+    "In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what confused an agent. You ask for it, and you can undo it whole.": "En un Sleep, un agente repasa una vez todo lo que recuerda este cerebro. Lleva lo útil a páginas de la wiki, une las entradas que dicen lo mismo y corrige lo que confundió a un agente. Lo pides tú y puedes deshacerlo entero.",
+    "Ask an agent to do Sleep": "Pedir a un agente que haga Sleep",
+    "Under way": "En marcha",
+    "Due now": "Toca ahora",
+    "Not needed now": "No hace falta ahora",
+    "There is nothing new to go through. When there is, it will say so here.": "No hay nada nuevo que repasar. Cuando lo haya, lo verás aquí.",
+    "Sleep is off in this brain: nobody is told that one is due, and agents are not offered it. You can still ask for one.": "Sleep está apagado en este cerebro: no se avisa cuando toca ni se ofrece a los agentes. Aun así, puedes pedir uno.",
+    "Turn it on in Settings": "Encenderlo en Ajustes",
+    "This brain is archived, so no Sleep is due.": "Este cerebro está archivado, así que no toca ningún Sleep.",
+    "Change who is in charge": "Cambiar el encargado",
+    "The last Sleep": "El último Sleep",
+    "There has been none in this brain yet.": "Todavía no se ha hecho ninguno en este cerebro.",
+    "Left half done": "A medias",
+    "Stop this Sleep and undo it…": "Parar este Sleep y deshacerlo…",
+    "Stop this Sleep and undo it": "Parar este Sleep y deshacerlo",
+    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "Stop it and undo all of it": "Pararlo y deshacerlo todo",
+    "It changed after the Sleep.": "Cambió después del Sleep.",
+    "It was not finished, so it does not count as done.": "No se terminó, así que no cuenta como hecho.",
+    "It was not finished, so it does not count as done. What it changed stays, and you can undo it.": "No se terminó, así que no cuenta como hecho. Lo que cambió se queda, y puedes deshacerlo.",
+    "Read all of it": "Leerlo entero",
+    "It changed nothing.": "No cambió nada.",
+    "What it leaves for a person": "Lo que deja para una persona",
+    "See it in To review": "Verlo en Por revisar",
+    "See each change in the log": "Ver cada cambio en el registro",
+    "Undo this Sleep…": "Deshacer este Sleep…",
+    "Sleep: an agent tidied the memory": "Sleep: un agente ordenó la memoria",
+    "Undo this Sleep": "Deshacer este Sleep",
+    "Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "Nothing is undone yet: part of it has changed": "Todavía no se ha deshecho nada: una parte ha cambiado",
+    "These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.": "Estas páginas cambiaron después del Sleep. Marca las que quieras deshacer de todos modos: lo que vino después desaparece de la página y queda en su historial.",
+    "These stay as they are:": "Estas se quedan como están:",
+    "Undo the others": "Deshacer las demás",
+    "Undo the ticked ones": "Deshacer las marcadas",
+    "Undo the others and the ticked ones": "Deshacer las demás y las marcadas",
+    "Undo all of it": "Deshacerlo todo",
+    "There is nothing else to undo: tick a page.": "No hay nada más que deshacer: marca una página.",
+    "The last Sleep left this for you": "El último Sleep te dejó esto",
+    "See that Sleep": "Ver ese Sleep",
+    "In a Sleep, an agent goes over the whole memory and tidies it. It does not start by itself: this brain says when one is due, and you ask an agent for it.": "En un Sleep, un agente repasa toda la memoria y la ordena. No empieza solo: este cerebro avisa cuando toca, y tú se lo pides a un agente.",
+    "Say when a Sleep is due": "Avisar cuando toca un Sleep",
+    "When this is off, nobody is told that one is due and agents are not offered it. You can still ask for one.": "Si está apagado, no se avisa cuando toca ni se ofrece a los agentes. Aun así, puedes pedir uno.",
+    "Hours between one and the next": "Horas entre uno y el siguiente",
+    "From 1 to 720. None is due before.": "De 1 a 720. Antes no toca ninguno.",
+    "New entries that make one due": "Entradas nuevas para que toque uno",
+    "From 1 to 1,000. One is due with fewer when something misled an agent, or when there is something to fix or to take to a page.": "De 1 a 1.000. Toca con menos si algo confundió a un agente, o si hay algo que arreglar o que llevar a una página.",
+    "on": "encendido",
+    "off": "apagado",
+    "Who is in charge": "Quién se encarga",
+    "Nobody: the agent you ask does it. A service, such as rsc-factory, can put itself in charge.": "Nadie: lo hace el agente al que se lo pidas. Un servicio, como rsc-factory, puede ponerse de encargado.",
+    "While it is, other agents are not offered a small part of it when they save.": "Mientras lo sea, a los demás agentes no se les ofrece hacer una pequeña parte cuando guardan algo.",
+    "Remove…": "Quitar…",
+    "It is no longer in charge, and other agents may be offered a small part of it. What it did stays. The service can put itself in charge again.": "Dejará de encargarse, y a los demás agentes se les podrá ofrecer una pequeña parte. Lo que hizo se queda. El servicio puede volver a ponerse de encargado.",
+    "Removing…": "Quitando…",
     "Nothing has proved useful yet.": "Nada ha demostrado ser útil todavía.",
-    "Last Sleep": "Último Sleep",
-    "Arrives in a later version": "Llega en una versión posterior",
     "Sessions kept closing for a week without saying what they used. Check that your agents close with the lists.": "Las sesiones llevan una semana cerrándose sin decir qué usaron. Comprueba que tus agentes cierran con las listas.",
     "No evidence yet: agents have not said what they used.": "Aún no hay evidencia: los agentes no han dicho qué usaron.",
     "Nothing to measure yet": "Aún no hay nada que medir",
@@ -2100,7 +2153,6 @@
     "Origin": "Origen",
     "Used, by type, way and origin": "Usado, por tipo, vía y origen",
     "least used first": "lo menos usado primero",
-    "The nightly tidy-up of the memory, and what it changed.": "El repaso nocturno de la memoria y lo que cambió.",
     "For a week, your agents have closed sessions without saying which items they used, so the rate can’t move.": "Desde hace una semana tus agentes cierran sesiones sin decir qué usaron, así que la tasa no puede moverse.",
     "Not rated yet: agents have not said what they used.": "Sin valorar todavía: los agentes no han dicho qué usaron.",
     "Connect an agent": "Conectar un agente",
@@ -9883,6 +9935,360 @@
         {
           "from": "changed ⟦a0⟧",
           "to": "cambió ⟦a0⟧"
+        }
+      ]
+    },
+    "sleep.askText": {
+      "args": ["brain"],
+      "entries": [
+        {
+          "from": "Do Sleep in the brain \"⟦a0⟧\" with rsc-brain: call brain_sleep, follow the \"guide\" of its answer, and close it with brain_sleep_done. Then tell me, in a few lines, what you tidied and what you left for me.",
+          "to": "Haz Sleep en el cerebro \"⟦a0⟧\" con rsc-brain: llama a brain_sleep, sigue la \"guide\" de su respuesta y ciérralo con brain_sleep_done. Después cuéntame, en pocas líneas, qué has ordenado y qué me dejas a mí."
+        }
+      ]
+    },
+    "sleep.due": {
+      "args": ["since"],
+      "entries": [
+        {
+          "from": "There is something new to go through since ⟦a0⟧:",
+          "to": "Hay algo nuevo que repasar desde el ⟦a0⟧:"
+        }
+      ]
+    },
+    "sleep.why.candidates": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 entry that agents keep using and no page has",
+          "to": "1 entrada que los agentes usan mucho y que no está en ninguna página"
+        },
+        {
+          "from": "⟦a0⟧ entries that agents keep using and no page has",
+          "to": "⟦a0⟧ entradas que los agentes usan mucho y que no están en ninguna página"
+        }
+      ]
+    },
+    "sleep.why.entries": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 new entry that is not in the wiki yet",
+          "to": "1 entrada nueva que todavía no está en la wiki"
+        },
+        {
+          "from": "⟦a0⟧ or more new entries that are not in the wiki yet",
+          "to": "⟦a0⟧ entradas nuevas o más que todavía no están en la wiki"
+        }
+      ]
+    },
+    "sleep.why.misleading": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 note of something that misled an agent",
+          "to": "1 aviso de algo que confundió a un agente"
+        },
+        {
+          "from": "⟦a0⟧ notes of what misled agents",
+          "to": "⟦a0⟧ avisos de cosas que confundieron a los agentes"
+        }
+      ]
+    },
+    "sleep.why.health": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 problem of the wiki that an agent can fix",
+          "to": "1 problema de la wiki que puede arreglar un agente"
+        },
+        {
+          "from": "⟦a0⟧ problems of the wiki that an agent can fix",
+          "to": "⟦a0⟧ problemas de la wiki que puede arreglar un agente"
+        }
+      ]
+    },
+    "sleep.notBefore": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "The next one may be due from ⟦a0⟧, if there is something new by then. You can ask for one before.",
+          "to": "El siguiente puede tocar a partir del ⟦a0⟧, si para entonces hay algo nuevo. Puedes pedir uno antes."
+        }
+      ]
+    },
+    "sleep.running": {
+      "args": ["who", "key", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is doing one with the key “⟦a1⟧” since ⟦a2⟧.",
+          "to": "⟦a0⟧ está haciendo uno con la clave «⟦a1⟧» desde el ⟦a2⟧."
+        }
+      ]
+    },
+    "sleep.runningUntil": {
+      "args": ["until"],
+      "entries": [
+        {
+          "from": "If it is not finished by ⟦a0⟧, another agent can start one.",
+          "to": "Si no ha terminado el ⟦a0⟧, otro agente podrá empezar uno."
+        }
+      ]
+    },
+    "sleep.keeper": {
+      "args": ["who", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is in charge of doing it, since ⟦a1⟧.",
+          "to": "⟦a0⟧ se encarga de hacerlo desde el ⟦a1⟧."
+        }
+      ]
+    },
+    "sleep.keeperLate": {
+      "args": ["who", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is in charge of doing it, and has not: one has been due since ⟦a1⟧. Meanwhile other agents are offered a small part of it.",
+          "to": "⟦a0⟧ se encarga de hacerlo y no lo ha hecho: toca desde el ⟦a1⟧. Mientras tanto, se ofrece una pequeña parte a otros agentes."
+        }
+      ]
+    },
+    "sleep.doneBy": {
+      "args": ["who", "key", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ with the key “⟦a1⟧”, ⟦a2⟧",
+          "to": "⟦a0⟧ con la clave «⟦a1⟧», ⟦a2⟧"
+        }
+      ]
+    },
+    "sleep.doing": {
+      "args": ["who", "key", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is doing it now, with the key “⟦a1⟧”, since ⟦a2⟧.",
+          "to": "⟦a0⟧ lo está haciendo ahora, con la clave «⟦a1⟧», desde el ⟦a2⟧."
+        }
+      ]
+    },
+    "sleep.pages": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page changed",
+          "to": "1 página cambiada"
+        },
+        {
+          "from": "⟦a0⟧ pages changed",
+          "to": "⟦a0⟧ páginas cambiadas"
+        }
+      ]
+    },
+    "sleep.joined": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 pair of entries joined, as they said the same",
+          "to": "1 par de entradas unidas, porque decían lo mismo"
+        },
+        {
+          "from": "⟦a0⟧ pairs of entries joined, as they said the same",
+          "to": "⟦a0⟧ pares de entradas unidas, porque decían lo mismo"
+        }
+      ]
+    },
+    "sleep.undoneAll": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ undid it, ⟦a1⟧. Everything is as it was before.",
+          "to": "⟦a0⟧ lo deshizo, ⟦a1⟧. Todo está como antes."
+        }
+      ]
+    },
+    "sleep.undoneSome": {
+      "args": ["n", "of"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of the ⟦a1⟧ pages are again as they were before it.",
+          "to": "De ⟦a1⟧ páginas, ⟦a0⟧ han vuelto a como estaban antes."
+        }
+      ]
+    },
+    "sleep.undoneBy": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "Undone in part by ⟦a0⟧, ⟦a1⟧.",
+          "to": "Deshecho en parte por ⟦a0⟧, ⟦a1⟧."
+        }
+      ]
+    },
+    "sleep.waiting": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 change of it waits for your decision",
+          "to": "1 cambio suyo espera tu decisión"
+        },
+        {
+          "from": "⟦a0⟧ changes of it wait for your decision",
+          "to": "⟦a0⟧ cambios suyos esperan tu decisión"
+        }
+      ]
+    },
+    "sleep.changes": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "See its change",
+          "to": "Ver su cambio"
+        },
+        {
+          "from": "See its ⟦a0⟧ changes",
+          "to": "Ver sus ⟦a0⟧ cambios"
+        }
+      ]
+    },
+    "sleep.someHere": {
+      "args": ["n", "of"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ of its ⟦a1⟧ changes are in this list.",
+          "to": "En esta lista hay ⟦a0⟧ de sus ⟦a1⟧ cambios."
+        }
+      ]
+    },
+    "sleep.overwrite": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "Undo ⟦a0⟧ too",
+          "to": "Deshacer también ⟦a0⟧"
+        }
+      ]
+    },
+    "sleep.changedBy": {
+      "args": ["who", "when"],
+      "entries": [
+        {
+          "from": "Somebody changed it, ⟦a1⟧.",
+          "to": "Alguien la cambió, ⟦a1⟧."
+        },
+        {
+          "from": "⟦a0⟧ changed it, ⟦a1⟧.",
+          "to": "⟦a0⟧ la cambió, ⟦a1⟧."
+        }
+      ]
+    },
+    "sleep.changedLinks": {
+      "args": ["other"],
+      "entries": [
+        {
+          "from": "What links to it changed after: ⟦a0⟧.",
+          "to": "Después cambió una página que la enlaza: ⟦a0⟧."
+        }
+      ]
+    },
+    "sleep.stayWhy.address_taken": {
+      "args": ["address", "other"],
+      "entries": [
+        {
+          "from": "⟦a0⟧: another page, ⟦a1⟧, has its address now.",
+          "to": "⟦a0⟧: su dirección es ahora de otra página, ⟦a1⟧."
+        }
+      ]
+    },
+    "sleep.stayWhy.purged": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "⟦a0⟧: the text it had before was purged.",
+          "to": "⟦a0⟧: el texto que tenía antes se eliminó para siempre."
+        }
+      ]
+    },
+    "sleep.stayWhy.linked": {
+      "args": ["address", "other"],
+      "entries": [
+        {
+          "from": "⟦a0⟧: it goes with ⟦a1⟧, which stays.",
+          "to": "⟦a0⟧: va con ⟦a1⟧, que se queda."
+        }
+      ]
+    },
+    "sleep.stayWhy.person": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "⟦a0⟧: a person decided on it.",
+          "to": "⟦a0⟧: una persona decidió sobre ella."
+        }
+      ]
+    },
+    "sleep.done": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "Undone: 1 page is as it was before.",
+          "to": "Deshecho: 1 página está como antes."
+        },
+        {
+          "from": "Undone: ⟦a0⟧ pages are as they were before.",
+          "to": "Deshecho: ⟦a0⟧ páginas están como antes."
+        }
+      ]
+    },
+    "sleep.doneStays": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 page stays as the Sleep left it.",
+          "to": "1 página se queda como la dejó el Sleep."
+        },
+        {
+          "from": "⟦a0⟧ pages stay as the Sleep left them.",
+          "to": "⟦a0⟧ páginas se quedan como las dejó el Sleep."
+        }
+      ]
+    },
+    "sleep.doneApart": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "1 pair of entries is apart again.",
+          "to": "1 par de entradas vuelve a estar separado."
+        },
+        {
+          "from": "⟦a0⟧ pairs of entries are apart again.",
+          "to": "⟦a0⟧ pares de entradas vuelven a estar separados."
+        }
+      ]
+    },
+    "sleep.forYouAbout": {
+      "args": ["when"],
+      "entries": [
+        {
+          "from": "an agent tidied the memory, ⟦a0⟧, and could not decide it",
+          "to": "un agente ordenó la memoria, ⟦a0⟧, y no pudo decidirlo"
+        }
+      ]
+    },
+    "sleep.removeTitle": {
+      "args": ["who"],
+      "entries": [
+        {
+          "from": "Remove ⟦a0⟧ from the Sleep?",
+          "to": "¿Quitar a ⟦a0⟧ del Sleep?"
+        }
+      ]
+    },
+    "sleep.removed": {
+      "args": ["who"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is not in charge any more.",
+          "to": "⟦a0⟧ ya no se encarga."
         }
       ]
     },

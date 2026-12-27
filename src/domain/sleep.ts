@@ -1,0 +1,392 @@
+// Sleep (spec rsc-brain-sleep): the pass an agent makes over the memory of a brain, in a session of its own. There is one
+// at a time in each brain. It has 2 hours, after which another key may begin one, and a limit of pages and changes; what it changes is
+// kept together (`sleep_id`), so a person undoes it whole.
+//
+// Opening one and ending one take the turn of the wiki (wiki/turn.ts): two that open go one after the other, and neither
+// crosses a write. After the turn and the brain, the session is locked before the Sleep, as the sweep of the idle ones
+// does without the turn.
+import { mayStillPropose } from '../auth/principal.ts'
+import { AppError, conflict, denied, invalid, notFound } from '../core/errors.ts'
+import { newId } from '../core/ids.ts'
+import type { Db, Row } from '../db/db.ts'
+import { redact } from '../privacy/redact.ts'
+import { allow, brainWith, type Ctx, inBrain, ok } from './context.ts'
+import { LIMITS, type Receipt, summarizeSession } from './entries.ts'
+import { emit } from './events.ts'
+import { newSession, ownSession, ownsSession, sleeperOf } from './sessions.ts'
+import { lookAt, seenOf, together } from './sleep-due.ts'
+import { leavePairs } from './suspects.ts'
+import { nameInMessage } from './wiki/labels.ts'
+import { settingsOf } from './wiki/pages.ts'
+import { inTurn } from './wiki/turn.ts'
+import { keyName } from './wiki/writers.ts'
+
+// `changes`: undoing it holds the turn of the wiki, and takes the longer the more there are. As many undos of its own, apart.
+// `joined`: the entries it says that another supersedes; each is written, and told, when it is undone.
+export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 40, joined: 200 }
+export const LEFT_MAX = 2000
+// What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
+export const SLEEP_TITLE = 'Sleep'
+
+export type Sleep = {
+  id: string
+  session: string
+  state: 'open' | 'closed' | 'left'
+  by: { id: string; name: string }
+  key: string
+  openedAt: string
+  // Until when nobody else can begin one.
+  until: string
+  endedAt: string | null
+  pages: { changed: number; left: number }
+  // What it leaves for a person, one thing a line.
+  left: string | null
+  // When it was last undone, whole or what could be, and by whom.
+  undoneAt: string | null
+  undoneBy: { id: string; name: string } | null
+}
+
+export async function sleepView(db: Db, id: string): Promise<Sleep> {
+  return viewOf(
+    (await db.one(
+      `SELECT p.*, a.name AS account_name, u.name AS undone_name FROM sleeps p JOIN accounts a ON a.id = p.account_id
+         LEFT JOIN accounts u ON u.id = p.undone_by WHERE p.id = $1`,
+      [id],
+    )) as Row,
+  )
+}
+
+// Of its row, with the names of whoever did it and whoever undid it.
+export function viewOf(r: Row): Sleep {
+  const changed = (r.page_ids as string[]).length
+  return {
+    id: String(r.id),
+    session: String(r.session_id),
+    state: r.state as Sleep['state'],
+    by: { id: String(r.account_id), name: String(r.account_name) },
+    key: String(r.key_name),
+    openedAt: (r.opened_at as Date).toISOString(),
+    until: (r.ends_at as Date).toISOString(),
+    endedAt: r.ended_at == null ? null : (r.ended_at as Date).toISOString(),
+    pages: { changed, left: SLEEP.pages - changed },
+    left: r.left_note == null ? null : String(r.left_note),
+    undoneAt: r.undone_at == null ? null : (r.undone_at as Date).toISOString(),
+    undoneBy: r.undone_by == null ? null : { id: String(r.undone_by), name: String(r.undone_name ?? '') },
+  }
+}
+
+export const sleepEnded = () =>
+  conflict(
+    'sleep_ended',
+    'That Sleep ended half done. What it changed is kept, all together.',
+    'Leave its session out. To go on, start another Sleep.',
+  )
+
+// The state of the Sleep a session is of; null when it is of none, which never changes: both are made at once.
+export const sleepStateOf = async (db: Db, sessionId: string): Promise<Sleep['state'] | null> =>
+  (await db.one<{ state: Sleep['state'] }>('SELECT state FROM sleeps WHERE session_id = $1', [sessionId]))
+    ?.state ?? null
+
+// The Sleep a call belongs to: by default, the one its key is doing, so an agent that forgets to name the session is held
+// to its limits too. Not when the call names another open session of the caller's: a person may work in a second window
+// with the same key. One that ran out of time is over for whoever does not name it. A session that is not the caller's, or
+// is closed, says nothing.
+export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session): Promise<Row | null> {
+  const { db, who } = ctx
+  if (who.credential.kind === 'web') return null
+  if (session !== undefined) {
+    const s = await db.one('SELECT * FROM sessions WHERE id = $1 AND brain_id = $2', [session, brainId])
+    if (s && (await ownsSession(db, who, s))) {
+      const named = await db.one('SELECT * FROM sleeps WHERE session_id = $1', [session])
+      if (named?.state === 'left') throw sleepEnded()
+      if (named?.state === 'open') return named
+      if (!named && s.status === 'open') return null
+    }
+  }
+  const own = await db.one(
+    "SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open' AND key_id = $2 AND ends_at > $3",
+    [brainId, sleeperOf(who.credential), ctx.clock()],
+  )
+  return own ?? null
+}
+
+// Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
+// refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
+// once are counted one after the other. Each page counts once, also one it undid later.
+//
+// And it makes so many changes and no more. Undoing one that it made (`undoes`: the change undone), whole or a part, is counted
+// apart, with the same limit; undoing such an undo is a change like any. So it can always undo whole each change it made, which
+// is done once, and nobody passes the limit by going round, nor part by part.
+export async function countInSleep(
+  ctx: Ctx,
+  brainId: string,
+  revised: { pageId: string; address: string }[],
+  undoes?: Row,
+): Promise<string | null> {
+  const sleep = await sleepOf(ctx, brainId)
+  if (!sleep) return null
+  const itself =
+    undoes?.sleep_id === sleep.id &&
+    (await ctx.db.one("SELECT 1 FROM wiki_log WHERE id = $1 AND kind <> 'undo'", [undoes?.log_id]))
+  // What an undo undid, its revisions say.
+  const made = await ctx.db.one<{ n: number }>(
+    `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
+      WHERE c.sleep_id = $1 AND $2 = (l.kind = 'undo' AND EXISTS (
+        SELECT 1 FROM wiki_change_parts x
+          JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
+          JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
+          JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
+         WHERE x.change_id = c.id))`,
+    [sleep.id, Boolean(itself)],
+  )
+  if ((made?.n ?? 0) >= SLEEP.changes)
+    throw itself
+      ? conflict(
+          'sleep_full',
+          `A Sleep undoes its own changes ${SLEEP.changes} times at most, whole or by parts, and this one has. Nothing was undone now.`,
+          'Close this Sleep now (brain_sleep_done), and note in "left" what is still to undo: a curator undoes all of it at once in the web.',
+        )
+      : conflict(
+          'sleep_full',
+          `A Sleep makes ${SLEEP.changes} changes at most, and this one has made them. Nothing of this one was written; what it changed before stays.`,
+          'Close this Sleep now (brain_sleep_done), and note in "left" what is still to do. What it changed itself you may still undo.',
+        )
+  const had = sleep.page_ids as string[]
+  const fresh = new Map(revised.filter((r) => !had.includes(r.pageId)).map((r) => [r.pageId, r.address]))
+  if (had.length + fresh.size > SLEEP.pages) {
+    const pages = [...fresh.values()].sort()
+    const err = conflict(
+      'sleep_full',
+      `A Sleep changes ${SLEEP.pages} pages at most. This one changed ${had.length}, and this would add ${fresh.size}: ${pages.map((a) => `"${a}"`).join(', ')}. Nothing of it was written; what it changed before stays.`,
+      `Send ${had.length < SLEEP.pages ? 'fewer pages' : 'only pages it already changed'}, or close it and say in "left" what is still to do.`,
+    )
+    err.extra = { pages }
+    throw err
+  }
+  if (fresh.size > 0)
+    await ctx.db.query('UPDATE sleeps SET page_ids = page_ids || $2::text[] WHERE id = $1', [
+      sleep.id,
+      [...fresh.keys()],
+    ])
+  return String(sleep.id)
+}
+
+// The Sleep that whoever says that one entry supersedes another is doing, if any: it joins so many, and no more. Asked with
+// the lock of whoever says so (relations.ts), so two at once are counted one after the other.
+export async function joinInSleep(ctx: Ctx, brainId: string): Promise<void> {
+  const sleep = await sleepOf(ctx, brainId)
+  if (!sleep) return
+  const made = await ctx.db.one<{ n: number }>(
+    "SELECT count(*)::int AS n FROM relations WHERE sleep_id = $1 AND kind = 'supersedes' AND status = 'active'",
+    [sleep.id],
+  )
+  if ((made?.n ?? 0) >= SLEEP.joined)
+    throw conflict(
+      'sleep_full',
+      `A Sleep joins ${SLEEP.joined} entries at most, and this one has. These two were not joined; what it joined before stays.`,
+      'Close this Sleep now (brain_sleep_done), and note in "left" the entries that are still to join: the next Sleep goes on.',
+    )
+}
+
+// What a Sleep may not do (spec «Límites»): correct, forget, purge. Whoever does it asks this first, after whether the caller
+// may at all. It is a brake for the agent and not a fence: with another session, or with no Sleep, the key could.
+export async function refuseInSleep(
+  ctx: Ctx,
+  brainId: string,
+  what: string,
+  session?: string,
+): Promise<void> {
+  if (!(await sleepOf(ctx, brainId, session ?? ctx.session))) return
+  throw new AppError(
+    403,
+    'sleep_may_not',
+    `A Sleep does not ${what}, and your key is doing one in this brain. Nothing was done.`,
+    'Say it in "left" when you close the Sleep, for a person to see to. If it is not of the Sleep, name in "session" the other session you opened for it.',
+  )
+}
+
+// The Sleeps of these sessions end half done: their 24 hours do not start again (spec «Uno cada vez»).
+export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Promise<void> {
+  await db.query(
+    "UPDATE sleeps SET state = 'left', ended_at = $2 WHERE session_id = ANY($1::text[]) AND state = 'open'",
+    [sessionIds, at],
+  )
+}
+
+// Whether whoever has an open Sleep still holds the brain: its time is not over, and the key may still do it. One that was
+// revoked, ran out or may not propose any more keeps nobody waiting.
+export const stillHeld = async (db: Db, sleep: Row, now: Date): Promise<boolean> =>
+  (sleep.ends_at as Date) > now &&
+  (await mayStillPropose(db, String(sleep.credential_id), String(sleep.brain_id), now))
+
+// The Sleep somebody is doing now in a brain, if any.
+export async function runningIn(
+  { db, clock }: Pick<Ctx, 'db' | 'clock'>,
+  brainId: string,
+): Promise<string | null> {
+  const r = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brainId])
+  return r && (await stillHeld(db, r, clock())) ? String(r.id) : null
+}
+
+// Ends an open one that its key did not close: it is half done, and its session is over. In the turn; the session first.
+export async function takeAway(c: Ctx, sleep: Row): Promise<void> {
+  const now = c.clock()
+  const s = await c.db.one(
+    `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,
+    [sleep.session_id, now],
+  )
+  await leaveHalfDone(c.db, [String(sleep.session_id)], now)
+  if (s)
+    await emit(c.db, c, {
+      brainId: String(sleep.brain_id),
+      kind: 'session.closed',
+      targetId: String(s.id),
+      label: 'Sleep left half done',
+    })
+}
+
+// A curator ends the Sleep of somebody else, by its id or that of its session: another may begin at once. One that is over
+// already stays as it is.
+export async function endSleep(ctx: Ctx, id: string): Promise<{ sleep: Sleep }> {
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { sleep } = await inTurn(c, async (lock) => {
+      const row = await db.one('SELECT * FROM sleeps WHERE id = $1 OR session_id = $1', [id])
+      if (!row) throw notFound('Sleep')
+      const at = await brainWith(c, 'Sleep', row.brain_id, lock ? 'share' : null)
+      await allow(c, 'wiki.decide', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      return { ...at, sleep: row }
+    })
+    if (sleep.state === 'open') {
+      await takeAway(c, sleep)
+      await ok(c, 'sleep.end', String(sleep.brain_id), String(sleep.id))
+    }
+    return { sleep: await sleepView(db, String(sleep.id)) }
+  })
+}
+
+// Opens one, or goes on with the one this key is doing. A person asks for it whether it is due or not, or off.
+export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep; resumed: boolean }> {
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { brain } = await inTurn(c, async (lock) => {
+      const at = await inBrain(c, { slug }, lock ? 'share' : null)
+      await allow(c, 'wiki.propose', { role: at.role, brainStatus: at.brain.status }, at.brain.id)
+      // What a curator writes in the web is no change of its own, so it could not be kept with the rest nor counted.
+      if (ctx.who.credential.kind === 'web')
+        throw denied(
+          'A Sleep is done by an agent, with its key.',
+          'Ask your agent to do Sleep in this brain.',
+        )
+      return at
+    })
+    const now = ctx.clock()
+    const keyId = sleeperOf(ctx.who.credential)
+    const there = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brain.id])
+    if (there && (await stillHeld(db, there, now))) {
+      const sleep = await sleepView(db, String(there.id))
+      if (there.key_id === keyId) return { sleep, resumed: true }
+      const err = conflict(
+        'sleep_taken',
+        `${nameInMessage(sleep.by.name)}, with the key ${nameInMessage(sleep.key)}, is doing Sleep in "${brain.slug}" since ${sleep.openedAt}.`,
+        `Leave it to them. If they do not finish, you can start one from ${sleep.until}.`,
+      )
+      err.extra = { by: sleep.by, key: sleep.key, since: sleep.openedAt, until: sleep.until }
+      throw err
+    }
+    if (there) await takeAway(c, there)
+    // Of a step of a run, it is of that run, as any session of its key.
+    const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
+      ctx.who.credential.id,
+    ])
+    const session = await newSession(c, brain.id, {
+      purpose: 'Sleep',
+      work: 'sleep',
+      ref: ctx.who.credential.ref,
+      runRef: key?.run_ref ?? null,
+    })
+    const id = newId('slp')
+    await db.query(
+      `INSERT INTO sleeps (id, brain_id, session_id, account_id, credential_id, key_id, key_name, opened_at, ends_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        brain.id,
+        session.id,
+        ctx.who.accountId,
+        ctx.who.credential.id,
+        keyId,
+        (await keyName(db, ctx)).slice(0, 200),
+        now,
+        new Date(now.getTime() + SLEEP.ms),
+      ],
+    )
+    return { sleep: await sleepView(db, id), resumed: false }
+  })
+}
+
+// Closes one with its summary and what it leaves for a person. `id`: its own, or that of its session.
+export async function doneSleep(
+  ctx: Ctx,
+  id: string,
+  input: { summary: string; left?: string; requestKey?: string },
+): Promise<{ sleep: Sleep; receipt: Receipt; waiting: string[]; nextFrom: string | null }> {
+  return ctx.db.tx(async (db) => {
+    const at = await db.one('SELECT id, brain_id, session_id FROM sleeps WHERE id = $1 OR session_id = $1', [
+      id,
+    ])
+    if (!at) throw notFound('session')
+    // Whose it is before what is said of it: whoever may not know of it learns nothing.
+    await ownSession({ ...ctx, db }, String(at.session_id), false)
+    // Said by its name here: to the journal it is the content of a note.
+    if (!input.summary.trim())
+      throw invalid('"summary" is empty.', 'Say in "summary", in a few lines, what you did in the Sleep.')
+    if (input.summary.length > LIMITS.content)
+      throw invalid(`"summary" is longer than ${LIMITS.content} characters.`, 'Say it shorter.')
+    const left = redact((input.left ?? '').trim()).text
+    if (left.length > LEFT_MAX)
+      throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')
+    const { closed: _, ...receipt } = await summarizeSession({ ...ctx, db }, String(at.session_id), {
+      title: SLEEP_TITLE,
+      content: input.summary,
+      left,
+      ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
+    })
+    const sleep = await sleepView(db, String(at.id))
+    const s = await settingsOf(db, String(at.brain_id))
+    // When there may be another, if there is something new by then.
+    const next = new Date(new Date(String(sleep.endedAt)).getTime() + s.sleepHours * 3_600_000)
+    // Its proposals that still wait for a person.
+    const waiting = await db.query<{ id: string }>(
+      "SELECT id FROM proposals WHERE sleep_id = $1 AND status IN ('pending', 'partially_applied') ORDER BY created_at, id",
+      [at.id],
+    )
+    return {
+      sleep,
+      receipt,
+      waiting: waiting.map((p) => p.id),
+      nextFrom: s.sleepEnabled ? next.toISOString() : null,
+    }
+  })
+}
+
+// The session of a Sleep closed with its summary (entries.ts), in the turn: it is done, and its hours start again.
+export async function sleepClosed(ctx: Ctx, brainId: string, sessionId: string, left: string): Promise<void> {
+  const now = ctx.clock()
+  const s = await ctx.db.one<{ id: string; shown: unknown }>(
+    "UPDATE sleeps SET state = 'closed', ended_at = $2, left_note = $3 WHERE session_id = $1 RETURNING id, shown",
+    [sessionId, now, left || null],
+  )
+  // What it was given, with what those before left, is not new for the next one.
+  const before = await ctx.db.one('SELECT seen FROM sleep_state WHERE brain_id = $1 FOR UPDATE', [brainId])
+  await ctx.db.query(
+    `INSERT INTO sleep_state (brain_id, since, last_closed_at, last_sleep_id, seen)
+     SELECT id, created_at, $2, $3, $4 FROM brains WHERE id = $1
+     ON CONFLICT (brain_id) DO UPDATE SET last_closed_at = EXCLUDED.last_closed_at, last_sleep_id = EXCLUDED.last_sleep_id,
+       seen = EXCLUDED.seen, due_since = NULL, due_why = NULL, health_new = NULL, health_at = NULL`,
+    [brainId, now, s?.id, JSON.stringify(together(seenOf(before?.seen), seenOf(s?.shown)))],
+  )
+  await leavePairs(ctx.db, brainId, (s?.shown as { pairs?: string[] } | undefined)?.pairs ?? [], now)
+  // Once it is over, and without the turn: what it repaired is new if it breaks again.
+  await ctx.db.after((db) => lookAt({ db, clock: ctx.clock }, brainId).then(() => {}))
+}

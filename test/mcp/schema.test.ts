@@ -116,6 +116,24 @@ describe('E2: the types an agent may save', () => {
     assert.match(INSTRUCTIONS, /Asked for it: without "small", until "todo" is empty\./)
   })
 
+  it('spec rsc-brain-sleep: the instructions name what to do when asked for Sleep, and the prompt says how', async () => {
+    assert.match(INSTRUCTIONS, /Asked for Sleep: brain_sleep\./)
+    assert.match(INSTRUCTIONS, /Asked to compile: brain_compile_pack, then brain_propose/)
+    assert.ok(INSTRUCTIONS.length < 2000, `${INSTRUCTIONS.length} characters`)
+    const { PROMPTS } = await import('../../src/mcp/instructions.ts')
+    const prompt = PROMPTS.find((p) => p.name === 'sleep_brain')
+    const text = prompt?.text({ brain: 'mc' }) ?? ''
+    for (const said of [/"mc"/, /brain_sleep/, /"guide"/, /"remaining"/, /brain_sleep_done/, /undo/])
+      assert.match(text, said)
+    assert.doesNotMatch(prompt?.text({}) ?? '', /undefined|""/)
+  })
+
+  it('spec rsc-brain-sleep: brain_health says that the small care may bring candidates to a page', () => {
+    const small = (tool('brain_health').inputSchema.properties as Record<string, { description: string }>)
+      .small
+    assert.match(small?.description ?? '', /"candidates"/)
+  })
+
   it('spec learning-memory B3: closing asks for the lists — in the instructions, the close prompt and the summary tool', async () => {
     const LISTS = /the lessons you take, what you used, what misled you; empty lists are fine/
     assert.match(INSTRUCTIONS, LISTS)

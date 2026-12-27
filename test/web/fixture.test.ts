@@ -11,6 +11,7 @@ import { generate } from '../../web/test/data/generate.ts'
 import { filesOf } from '../helpers/unzip.ts'
 import { type Fixture, startFixture } from './fixture/fixture.ts'
 import { validate, validateSchema } from './fixture/schema.ts'
+import { SLEEP_STATES } from './fixture/sleep.ts'
 
 const doc = openapi(ROUTES, 'http://localhost')
 
@@ -651,6 +652,56 @@ describe('the fixture API', () => {
     const items = (r.body as { items: Array<{ brain: string; reason: string }> }).items
     assert.ok(items.length > 0)
     assert.ok(items.every((i) => i.brain === 'growth' && i.reason))
+  })
+
+  it('Sleep, in every state the web shows: how it is, its lines in the log, and undoing it', async () => {
+    for (const state of SLEEP_STATES) {
+      const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ preset: 'signed-in', sleep: state }),
+      })
+      const scenario = ((await res.json()) as { id: string }).id
+      const at = { scenario, cookie: 'rscb_session=fx.acc_eric' }
+      type Told = { id: string; undoable: boolean; changes: number } | null
+      const last = async () =>
+        ((await call('GET', '/v1/brains/growth/sleep', at)).body as { last: Told }).last
+      const before = await last()
+      // One under way is not the last there was.
+      assert.equal(before === null, state === 'never' || state === 'doing', state)
+      const log = (await call('GET', '/v1/brains/growth/wiki/log', at)).body as {
+        items: { sleep: string | null; own: boolean }[]
+        sleeps: Record<string, Told>
+      }
+      const told = state === 'doing' ? (Object.values(log.sleeps)[0] ?? null) : before
+      assert.equal(log.items.filter((l) => l.sleep && l.own).length, told?.changes ?? 0, state)
+      assert.deepEqual(Object.keys(log.sleeps), told?.changes ? [told.id] : [], state)
+      const memory = (await call('GET', '/v1/brains/growth/memory/health', at)).body as { sleep: Told }
+      assert.equal(memory.sleep?.id, before?.id)
+      if (!told) continue
+      const undo = (body: unknown) => call('POST', `/v1/sleeps/${told.id}/undo`, { ...at, body })
+      // In the shape that the description gives, which the server is held to as well (test/sleep/undo.test.ts).
+      if (state === 'conflict') {
+        const no = await undo({})
+        const { notUndone } = (no.body as { error: { notUndone: { why: string }[] } }).error
+        assert.deepEqual(
+          [no.status, notUndone.map((x) => x.why)],
+          [409, ['changed', 'address_taken', 'linked']],
+        )
+      }
+      assert.equal((await undo({ partial: true })).status, 200)
+      assert.equal((await last())?.undoable, state === 'conflict')
+    }
+    const cur = fx.scenario('signed-in')
+    const gone = await call('DELETE', '/v1/brains/growth/sleep/keeper', {
+      scenario: cur.id,
+      cookie: cur.cookie,
+    })
+    assert.deepEqual(gone.body, { keeper: null })
+    const ana = fx.scenario('member')
+    const seen = (await call('GET', '/v1/brains/growth/sleep', { scenario: ana.id, cookie: ana.cookie }))
+      .body as object
+    assert.ok(!('last' in seen) && !('counts' in seen))
   })
 
   it('the wiki: map, pages, a page with its links, sources, history and readers, decisions and the log', async () => {

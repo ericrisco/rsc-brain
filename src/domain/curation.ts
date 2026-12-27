@@ -18,6 +18,7 @@ import { lockMeaning } from './meaning.ts'
 import { nearHash } from './near.ts'
 import { tellCurators } from './notices.ts'
 import { quoter, type Text } from './quotes.ts'
+import { refuseInSleep, SLEEP_TITLE } from './sleep.ts'
 import { wikiTurn } from './wiki/turn.ts'
 
 const PERSONS_ONLY = () =>
@@ -152,6 +153,7 @@ export async function forgetEntry(ctx: Ctx, id: string, reason: string): Promise
       { role: at.role, isOwner: isOwner(ctx, row), brainStatus: at.brain.status },
       at.brain.id,
     )
+    await refuseInSleep(c, at.brain.id, 'forget')
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
     if (row.state === 'forgotten') return entryOf(row)
     const out = await db.one(
@@ -242,6 +244,7 @@ export async function scheduleEntry(
     )
     // An expiry date takes a correction out of the context: the same as forgetting it.
     if (row.type === 'correction' && !personInWeb(ctx)) throw PERSONS_ONLY()
+    if (expires) await refuseInSleep(c, at.brain.id, 'set when an entry expires')
     const out = await db.one(
       `UPDATE entries SET review_after = CASE WHEN $2 THEN $3::timestamptz ELSE review_after END,
               expires_at = CASE WHEN $4 THEN $5::timestamptz ELSE expires_at END, updated_at = $6
@@ -328,11 +331,21 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
   await c.db.query('DELETE FROM trail_counts WHERE target_id = $1', [id])
   await c.db.query("DELETE FROM meaning_vectors WHERE kind = 'entry' AND target_id = $1", [id])
   await c.db.query("DELETE FROM meaning_failures WHERE kind = 'entry' AND target_id = $1", [id])
+  // Nor what was worked out from its words to find the entries that say the same.
+  await c.db.query('DELETE FROM entry_bands WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_sketches WHERE entry_id = $1', [id])
+  await c.db.query('DELETE FROM entry_suspects WHERE a = $1 OR b = $1', [id])
   // A session it summed up closed with its title as the label: that label goes (the event stays).
   await c.db.query(
     `UPDATE events SET label = NULL
       WHERE kind = 'session.closed' AND target_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1)`,
     [id],
+  )
+  // Of a Sleep it closed, what it left for a person goes too: it was said with it.
+  const slept = await c.db.query(
+    `UPDATE sleeps SET left_note = CASE WHEN left_note IS NOT NULL THEN '[purged]' END
+      WHERE brain_id = $2 AND session_id IN (SELECT id FROM sessions WHERE summary_entry_id = $1) RETURNING id`,
+    [id, brainId],
   )
   // Its events, and the searches that found it (they carry the text searched).
   await c.db.query('DELETE FROM events WHERE target_id = $1 OR (brain_id = $2 AND $1 = ANY(result_ids))', [
@@ -352,7 +365,12 @@ export async function scrubEntry(c: Ctx, id: string, why: string): Promise<Text[
     outcome: 'ok',
     detail: why,
   })
-  return [[before?.title ?? '', before?.content ?? ''], ...revisions.map((r): Text => [r.title, r.content])]
+  // The title that the summary of every Sleep has is not of its words.
+  const said = (r: { title: string; content: string }): Text => [
+    slept.length > 0 && r.title === SLEEP_TITLE ? '' : r.title,
+    r.content,
+  ]
+  return [...(before ? [before] : []), ...revisions].map(said)
 }
 
 // The memory of use of what was purged, an entry or a page with no words left (spec learning-memory C2, CA-C17): its
@@ -406,6 +424,7 @@ export async function emptyNotes(db: Db, brainId: string, texts: Text[]): Promis
     ['wiki_health_ended', 'reason'],
     ['wiki_health_undone', 'comment'],
     ['wiki_cleanup', 'note'],
+    ['sleeps', 'left_note'],
   ] as const) {
     const at = (
       await db.query<{ at: string; said: string }>(
@@ -449,6 +468,7 @@ export async function purgeEntry(
     // It writes in the proposals that cite it, so it takes the turn of the wiki (wiki/turn.ts).
     const brainId = of.brain_id
     await wikiTurn(db, brainId)
+    await refuseInSleep(c, brainId, 'purge')
     const row = await db.one('SELECT * FROM entries WHERE id = $1 FOR UPDATE', [id])
     if (!row) throw notFound('entry')
     const joined = await joinAsAdmin(c, brainId, 'joined to purge an entry')

@@ -410,7 +410,9 @@ mean**, in the menu of your account, says what each word is, in one screen.
   fix it** copies the instruction for your agent. What is no problem (a law that is long because it is long) a
   curator marks **Fine as it is**, with the reason; it stops counting and agents are not asked about it again.
 - **Memory use** (curators), a tab of Health, shows how much of what agents are shown they use, what misled them, with its links to
-  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**.
+  correct, edit or forget it, and what lapses soon. Every entry and page says **How agents rated this**. **Sleep** says whether
+  the memory needs going over, what the last pass changed and what it left for you, and undoes it whole
+  ([Sleep](#sleep-one-pass-over-the-whole-memory)).
 - **Activity** is who did what in the brain. **Members** is who is in the brain and with which role:
   everyone in it reads the names and the roles; its curators see the emails, add, change a role and remove.
 - **People** is everyone you may manage, in one list. An administrator sees the whole installation; a curator, only the people
@@ -419,7 +421,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
   their agents and deactivates. A change of role and a removal can be undone for some seconds.
   Invitations wait in the same list.
 - **Settings** (curators) holds the repositories linked to the brain, what agents read first, how long
-  entries last, import and export, and archive.
+  entries last, when a Sleep is due and who is in charge of it, import and export, and archive.
 - **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
 - **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
@@ -608,6 +610,7 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
   part another part needs is undone with it. Each page goes back exactly as it was; a page the change created is retired
   and its address freed. An undo detects, it never merges: if anything about a page changed since the change (its
   revision, status, addresses, links out, the links into it from other pages, or a page of the change that links to it),
+  or another page has one of its addresses now, be it a page of the same change that is not undone with it,
   the undo is refused whole (`409 undo_conflict`, with what differs and who wrote last) and nothing changes. `overwrite`
   with the addresses of those pages undoes each page's own text, status, addresses and links out anyway; the links into it
   from other pages, and an address another page took, stay as they are (the answer lists them), and what came after stays
@@ -642,6 +645,14 @@ Each proposal answers with a receipt: `applied` (something applied, with `undo`,
     start of them in what was said of a page merged into this one before this one was made, or at an address that this one
     no longer has: a merge took it, or its move there was undone. And the journal: its entries are purged one by one,
     there. What you see left, purge it as it is written there.
+  - **Addresses.** A word in the address where a page is, or that a link leads to, stops the purge (`text_in_address`), and
+    so does one in the address that a proposal names, also once it is withdrawn or purged. Take the mention off, or undo what gave
+    the page that address: moving it leaves the old one leading to it. Or name longer words, that are in no address. An address
+    that only the history still tells of (that of a page, or of a move, that was undone, or one that a text mentioned once)
+    cannot be moved by anybody, so it goes with the words: `purged/` and some letters and digits at random take its place in the
+    history, and a mention of it goes. This is done in the old addresses of every page of the brain, and the exact words count
+    also inside others: purging a very short word (`ana`) changes too the past addresses of other pages that have it in them
+    (`plans/banana`), as it changes their text. Name longer words if you do not want that. The mentions of every page that had the words are those that its text still has.
   - **What it takes of another page.** What was said of a page merged into this one, or at an address this one took from
     it, counts as said of this one: a name there that begins as the words do loses that start, though it was of others.
 
@@ -688,7 +699,7 @@ moves it:
 - **Memory use** (curators): `/b/:slug/memory` in the web, `GET /v1/brains/:slug/memory/health?weeks=12`. The share of
   what was shown that was used, by type, way in and origin, week by week; sessions that closed without saying; what
   moved; the most used and the most useful; the candidates to a page; what misled, with who said so, whether it was corrected or forgotten since, and links to fix
-  it; what lapses soon.
+  it; what lapses soon; and the last Sleep (`sleep`).
 - **Candidates to a page.** An entry that agents keep using has earned a page of the wiki: its usefulness is 1.5 or more
   (2 × for ÷ (for + against)) and 3 sessions or more used it, a whole run counting as one. Summaries and corrections never
   are. A candidate does not lapse, unless it has a date by hand, and goes first in what an agent is given to compile
@@ -746,10 +757,13 @@ Ask your agent to «care for the wiki», and it cares for the whole of it. The s
 
 Nobody has to ask for a little of it. When something is safe to fix and nobody has cleaned the wiki for 24 hours, the answer to
 an agent that saves something in its journal says so, in `care` (`mem_save` and `mem_update`). The agent finishes what you
-asked, does a few things in a change of their own (`brain_health` with `"small": true`, three problems at most), and ends with
+asked, does a few things in a change of their own (`brain_health` with `"small": true`, three things at most), and ends with
 your whole answer and the care in one line. An agent that only looks something up for you is never asked, not even when it
 corrects an outdated page on the way or closes its session, so you never wait for it. They are always of the safe kinds:
-broken links, lone pages, pages behind the journal and sources that are gone. Merging pages, splitting them and settling
+broken links, lone pages, pages behind the journal and sources that are gone. Up to two of the three are entries that agents
+keep using and no page has, to take to one (all three, when there is nothing to fix). It is not offered while an agent does a
+[Sleep](#sleep-one-pass-over-the-whole-memory), nor in the 24 hours after one;
+and where Sleep is off, it brings only what is safe to fix. Merging pages, splitting them and settling
 contradictions is never offered: they show in **Health**, and an agent does them when you ask it to care for the wiki. It is
 looked at once in 24 hours for the keys that may mark what is fine and once for the others, so something new may be offered up
 to a day late; and an agent that reads the health is caring already, so it is not asked that day.
@@ -788,6 +802,81 @@ to a day late; and an agent that reads the health is caring already, so it is no
   a brain are remembered (`409 report_unknown` for another: read the health again). What
   was left is offered again in 7 days, if it is safe to fix. After a small report only what it had is left, beside what was
   left before: the next day brings others.
+
+### Sleep: one pass over the whole memory
+
+Say «do Sleep» to your agent. It goes over everything the brain remembers, once, and leaves it tidy: what is useful goes to
+pages, what is said twice is joined, what misled somebody is corrected or pointed out, and the wiki is cared for. It ends with
+a summary of what it did, which everybody in the brain can read, and a list of what only a person can decide, for the
+curators. If you do not like the result, you undo all of it at once. The server has no intelligence of its own: it says when a Sleep is due, gathers what there is to go through and keeps
+the changes together; the agent does the work.
+
+**Nothing starts by itself.** Ask for one whenever you want, due or not. **Memory use** says whether one is due: 24 hours have
+passed since the last one, and since then there is something new, which is one of these:
+
+- an entry that agents keep using and no page has;
+- 20 entries that wait to be compiled;
+- something that was marked as misleading;
+- a problem of the wiki that an agent can fix.
+
+What the last Sleep was given and left as it was is not new. With nothing new, none is due however long it has been.
+
+**What it may do.** It works with the permissions of its key, like any agent: what is on a protected page, goes against a
+person's correction or takes off a person's mark waits for a person in **To review**, and the rest applies.
+
+**What it may not do.** It writes no corrections in the name of a person, forgets nothing and purges nothing
+(`403 sleep_may_not`): it notes it for you. What it reads does not count as use of anything.
+
+**Its limits**, so that you can look over it and undo it: 20 pages, 40 changes and 200 joined entries. It may take back its own
+changes 40 times, apart from those. Past any of them the change is refused whole (`409 sleep_full`), what it did before stays,
+and what is left is for the next one. It has 2 hours. One is done at a time in each brain (`409 sleep_taken` says who has it and
+until when); if it is not closed in time, or its key stops working, another may start, and a curator can end it before. One
+left half done does not count as made: its changes are kept together and can be undone, and the 24 hours do not start again.
+
+**To undo it**, a curator uses its card in **Memory use** or in the **Log** of the wiki; a key with the wiki write permission,
+`brain_undo` with the id of the Sleep (`slp_…`). Its changes are undone from the last to the first, and the entries it joined
+are apart again.
+
+- If somebody changed one of its pages later, nothing is undone yet: you are told which pages, and tick those to undo anyway or
+  leave them as they are (`overwrite` and `partial`). A page of the Sleep that was undone and that somebody restored from its
+  history counts as changed later too.
+- What stays: the entries it wrote in the journal, with its summary, and what waits in **To review**. If it wrote an entry
+  to replace a wrong one, both are there after the undo: forget the one that is not true.
+- Its entries do not go back by themselves to what is compiled, as with any change you undo
+  ([What a person undoes](#memory-use-and-evidence)).
+- Undoing one that is still open ends it: its card in the log says so, and it is how you stop one that goes wrong.
+
+**In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)
+and how many entries make one due (1 to 1,000). Off, nobody is told that one is due and nobody is offered it; you may still ask
+for one.
+
+**A service in charge.** A service account, such as rsc-factory, can put itself in charge of the Sleep of a brain with its main
+key, if it may propose changes there. It still has to do them: it asks whether one is due and does it, better with a short key,
+as what a key does meanwhile is of its Sleep. While it is in charge, other agents are not offered the little care when they
+save. If a Sleep has been due for 72 hours and it was not done, they are again, and **Memory use** says so. A curator takes the
+service out in **Settings**.
+
+**Which entries may say the same.** The server points at pairs of entries of the same type with at least half of their words in
+common, and the agent reads both and decides. With search by meaning on, those close in meaning count too. Nothing is compared
+while somebody saves: it is done a little every ten minutes, the newest first, so after an update a journal of 80 000
+entries takes an hour or two. Words are told by the letters a to z and digits, so in other alphabets only search by meaning finds pairs.
+
+For agents and programs:
+
+- `brain_sleep` (`POST /v1/brains/:slug/sleep`) opens one, or goes on with yours, and gives in one answer, in this order:
+  `candidates`, `misleading` (with the notes, and neither who wrote them nor when), `suspects`, `wiki`, `entries`, `corrections`, the `pages`
+  they touch and the `guide`. `maxChars` is its size (60,000; from 10,000 to 240,000, or 120,000 over MCP), and `remaining` how
+  much of each list did not fit: call again for the next. What an earlier look left comes last, with `seen`.
+- `brain_sleep_done` (`POST /v1/sleeps/:id/done`) closes it with a `summary` and, in `left`, what is for a person, one thing a
+  line.
+- `brain_sleep` with `"status": true` (`GET /v1/brains/:slug/sleep`) says whether one is due and why, and who is doing one,
+  without opening any. Curators get since when, the figures and the last one too. It is for who may propose changes; anybody else in the
+  brain gets a `403`.
+- What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
+- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends the one of somebody else (curators), and
+  `PUT` and `DELETE /v1/brains/:slug/sleep/keeper` put a service in charge and take it out.
+- In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
+  false in the line of an undo by hand, which names the change that it undid.
 
 ### Keeping a copy of the wiki
 
@@ -880,20 +969,20 @@ older clients). An agent connects with the standard sign-in or a personal token,
 receives a short protocol: resolve its brain, read the context, search before deciding, save as it
 works, never save secrets, close with a summary.
 
-- 33 tools. A key sees only the ones it may use:
+- 35 tools. A key sees only the ones it may use:
   - **15 to read**, for every key: `brain_list`, `brain_resolve`, `mem_context`, `mem_suggest_topic`,
     `mem_search`, `mem_get`, `mem_timeline`, `brain_page`, `brain_pages`, `brain_neighbors`, `brain_map`,
     `brain_health`, `brain_compile_pack`, `brain_check`, `brain_proposals`.
-  - **11 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
+  - **13 to write**, for a read + write key (a token, or the sign-in with "read and write"): `mem_session_start`,
     `mem_save`, `mem_update`, `mem_relate`, `mem_forget`, `mem_rate`, `mem_session_summary`,
-    `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`.
+    `mem_session_end`, `brain_propose`, `brain_withdraw`, `brain_health_done`, `brain_sleep`, `brain_sleep_done`.
   - `brain_changes` for a curator's keys; `brain_create` for a person allowed to create brains.
   - `brain_write`, `brain_undo`, `brain_review`, `brain_decide` and `brain_health_ok` only for a key a
     curator let write to the wiki.
 
-  So a read key sees 15 (16 for a curator), a read + write key 26 (27 for a curator, 28 when the person may
+  So a read key sees 15 (16 for a curator), a read + write key 28 (29 for a curator, 30 when the person may
   also create brains and the key is a personal token: the standard sign-in never gets `brain_create`), and all
-  33 only with the wiki write permission.
+  35 only with the wiki write permission.
 - Every call is checked against the tool's own `inputSchema` before it runs: a missing required field, an
   unknown field, a wrong type or a value outside its list is an `invalid_request` that names the field. The
   `ops` of `brain_propose`, `brain_check` and `brain_write` have a schema per operation (told apart by
@@ -1021,8 +1110,8 @@ breaking change goes to `/v2`, and `/v1` keeps working alongside it.
   ends, each request with a connection of its own, and is then told `404 brain_not_found`; a change to its wiki waits 15
   seconds at most (`503 busy`). If your client gives up before the answer, the brain is deleted all the same: look at the
   list before you ask again.
-- **Four searches at once per caller:** the searches, the start contexts and the packs to compile of one caller, by the
-  API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
+- **Four searches at once per caller:** the searches, the start contexts, the packs to compile, whatever is asked of a Sleep
+  and the undos of one caller, by the API, MCP or the web, run four at a time; the rest wait their turn in order, 20 seconds at most, and then get the same
   503 `busy`. So one key that asks for sixty at once does not leave the others without an answer. One caller is a key; a
   person in the web, over all the sessions; a connected app; or, for a service, each person its short keys work for
   (those that name nobody count with its main key). A search whose client has left keeps its turn until it ends.

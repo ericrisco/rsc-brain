@@ -7,6 +7,8 @@ import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
+import { LEFT_MAX, SLEEP } from '../domain/sleep.ts'
+import { SLEEP_PACK } from '../domain/sleep-pack.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
 import { CLEANUP_LIST_MAX, DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
@@ -15,6 +17,7 @@ import { PAGE_STATUSES, PAGE_TYPES } from '../domain/wiki/model.ts'
 import { OPS_SCHEMA } from '../domain/wiki/op-schema.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
 import { keyIdOf } from '../domain/wiki/writers.ts'
+import { MAX_REPLY_CHARS } from '../http/bounds.ts'
 import type { ChunkKind } from '../http/chunked-reply.ts'
 
 type Json = Record<string, unknown>
@@ -50,6 +53,13 @@ const BRAIN = str(
 // The report a mark or a goodbye is about: they cover what was there then.
 const CHECKED_AT = { type: 'string', maxLength: 40, description: '"checkedAt" of the brain_health you read.' }
 const SESSION = str('A session id from mem_session_start; its brain becomes the default.', { maxLength: 40 })
+// Of what may be of the Sleep the key is doing (sleep.ts): the call belongs to it unless it names another session.
+const SESSION_OF = str(
+  'A session id from mem_session_start, or of your Sleep; its brain becomes the default. While you do a Sleep, what names no other session of yours is of the Sleep.',
+  { maxLength: 40 },
+)
+// The answer of a tool is JSON inside a text, where each quote takes twice as much: with half the limit it always comes whole.
+const SLEEP_MAX = Math.min(SLEEP_PACK.max, Math.floor((MAX_REPLY_CHARS / 2 - 8_000) / 10_000) * 10_000)
 const obj = (properties: Json, required: string[] = []) => ({
   type: 'object',
   properties,
@@ -233,6 +243,7 @@ export const TOOLS: Tool[] = [
         appliesTo: ENTRY_FIELDS.appliesTo,
         tags: ENTRY_FIELDS.tags,
         refs: ENTRY_FIELDS.refs,
+        session: SESSION_OF,
       },
       ['id', 'baseRevision'],
     ),
@@ -241,7 +252,7 @@ export const TOOLS: Tool[] = [
     call: async (a) => ({
       method: 'PATCH',
       path: `/v1/entries/${enc(text(a, 'id', true) as string)}`,
-      body: pick(a, ['baseRevision', 'type', 'title', 'content', 'appliesTo', 'tags', 'refs']),
+      body: pick(a, ['baseRevision', 'type', 'title', 'content', 'appliesTo', 'tags', 'refs', 'session']),
     }),
   },
   {
@@ -267,7 +278,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         brain: BRAIN,
-        session: SESSION,
+        session: SESSION_OF,
         from: str('Entry id.'),
         to: str('Entry id.'),
         kind: { type: 'string', enum: ['contradicts', 'supersedes', 'not_related'] },
@@ -280,23 +291,23 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/relations`,
-      body: pick(a, ['from', 'to', 'kind', 'reason']),
+      body: pick(a, ['from', 'to', 'kind', 'reason', 'session']),
     }),
   },
   {
     name: 'mem_forget',
     title: 'Forget an entry',
     description: 'Forgets one of your entries, with a reason. It can be recovered in the web.',
-    inputSchema: obj({ id: str('The entry id.'), reason: str('Why it should be forgotten.') }, [
-      'id',
-      'reason',
-    ]),
+    inputSchema: obj(
+      { id: str('The entry id.'), reason: str('Why it should be forgotten.'), session: SESSION_OF },
+      ['id', 'reason'],
+    ),
     writes: true,
     annotations: { readOnlyHint: false, destructiveHint: true },
     call: async (a) => ({
       method: 'POST',
       path: `/v1/entries/${enc(text(a, 'id', true) as string)}/forget`,
-      body: pick(a, ['reason']),
+      body: pick(a, ['reason', 'session']),
     }),
   },
   {
@@ -590,7 +601,7 @@ export const TOOLS: Tool[] = [
       small: {
         type: 'boolean',
         description:
-          'true for the care nobody asked for: a few problems that are safe to fix, and no word of the rest. Leave it out when the person asks for the wiki to be cleaned.',
+          'true for the care nobody asked for: three things at most, and no word of the rest: problems that are safe to fix and, in "candidates", entries that agents keep using and no page has (take each to a page with brain_propose, citing it). Leave it out when the person asks for the wiki to be cleaned.',
       },
     }),
     writes: false,
@@ -684,6 +695,63 @@ export const TOOLS: Tool[] = [
       query: query(a, { maxChars: 'maxChars' }),
     }),
   },
+  // Spec rsc-brain-sleep. With the session it knows its brain, as the rest do.
+  {
+    name: 'brain_sleep',
+    title: 'Do Sleep',
+    description: `Sleep is one pass over the whole memory of a brain, to leave it tidy. Do it when the person asks for it ("do Sleep"), whether it is due or not. Asked only whether one is needed, or how the last one went: "status": true. It opens one, or goes on with yours, and gives in one answer what to go through, in order: "candidates" to a page, "misleading" with what was said of each, "suspects" (pairs of entries that may say the same), problems of the "wiki", and the "entries" that wait to be compiled. Read "guide" first: it says how to go about each. You work with the tools you know, naming "sleep.session" as "session". "remaining" says how much did not fit: call again for the next. A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most (then sleep_full says what to do), in ${SLEEP.ms / 3_600_000} hours, and only one is done at a time in a brain (sleep_taken says who has it, and until when). End with brain_sleep_done. ${DATA_NOTE}`,
+    inputSchema: obj({
+      brain: BRAIN,
+      session: str('The session of your Sleep, to go on with it; its brain becomes the default.', {
+        maxLength: 40,
+      }),
+      maxChars: {
+        type: 'integer',
+        minimum: SLEEP_PACK.min,
+        maximum: SLEEP_MAX,
+        description: `The most characters of the answer (${SLEEP_PACK.default}).`,
+      },
+      status: {
+        type: 'boolean',
+        description:
+          'true when the person only asks how it is: it opens none and gives no lists. Answers whether one is due and why, who is doing one and, to a curator, the last one and from when another may be due.',
+      },
+    }),
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a, k) => {
+      const path = `/v1/brains/${enc(await k.brain(a))}/sleep`
+      return a.status === true
+        ? { method: 'GET', path }
+        : { method: 'POST', path, body: pick(a, ['maxChars']) }
+    },
+  },
+  {
+    name: 'brain_sleep_done',
+    title: 'Close your Sleep',
+    description:
+      'Closes your Sleep with a summary of what you did and, in "left", what a person has to see to. In the web, everybody in the brain reads the summary, and the curators what is left. Answers how many pages it changed, the proposals of it that still wait for a person ("waiting") and from when another may be due ("nextFrom"). Then tell the person, in a few lines: what you tidied, what is left for them, and that a curator can undo all of it at once in the web. If it is not closed in 2 hours another agent may start one, and yours then ends half done, which does not count as made.',
+    inputSchema: obj(
+      {
+        session: str('The session of your Sleep ("sleep.session").', { maxLength: 40 }),
+        summary: str(
+          'What you did, in a few short lines that anybody understands: pages written or corrected, entries joined, and why.',
+        ),
+        left: str('What is for a person, one thing a line, with the page or entry it is about.', {
+          maxLength: LEFT_MAX,
+        }),
+        requestKey: ENTRY_FIELDS.requestKey,
+      },
+      ['session', 'summary'],
+    ),
+    writes: true,
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    call: async (a) => ({
+      method: 'POST',
+      path: `/v1/sleeps/${enc(text(a, 'session', true) as string)}/done`,
+      body: pick(a, ['summary', 'left', 'requestKey']),
+    }),
+  },
   {
     name: 'brain_propose',
     title: 'Propose wiki changes',
@@ -692,7 +760,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         brain: BRAIN,
-        session: SESSION,
+        session: SESSION_OF,
         title: str('What it changes, in one line.'),
         reason: str('Why.'),
         ops: OPS_SCHEMA,
@@ -712,7 +780,16 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/proposals`,
-      body: pick(a, ['title', 'reason', 'ops', 'collected', 'supersedes', 'maintenance', 'requestKey']),
+      body: pick(a, [
+        'title',
+        'reason',
+        'ops',
+        'collected',
+        'supersedes',
+        'maintenance',
+        'requestKey',
+        'session',
+      ]),
     }),
   },
   {
@@ -745,14 +822,19 @@ export const TOOLS: Tool[] = [
     name: 'brain_undo',
     title: 'Undo a change',
     description:
-      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. A page a person\'s correction points at (also one whose links undoing a merge would move back), what would take off a mark of a person, and later changes to a protected one, only a person undoes (undo_needs_person). Undoing twice answers alreadyUndone.',
+      'Undoes a change to the wiki, whole or the parts in "parts", when a curator gave your key the permission to write to the wiki: each page goes back exactly as it was, a page it created is retired. A "comment" becomes a correction for whoever made the change. A page written again since is a conflict (undo_conflict, with the pages): send "overwrite" with their addresses only if that is meant. A page a person\'s correction points at (also one whose links undoing a merge would move back), what would take off a mark of a person, and later changes to a protected one, only a person undoes (undo_needs_person). With the id of a Sleep (slp_…), all that it changed goes back, from the last change to the first, and the entries it joined are apart again. When something stands in its way nothing is undone, and "notUndone" says each page that would stay and why: send "partial": true to undo the rest, or "overwrite", and tell the person what stays. Undoing twice answers alreadyUndone.',
     inputSchema: obj(
       {
-        id: str('The change id (chg_…).'),
+        id: str('The change id (chg_…), or that of a Sleep (slp_…).'),
         parts: {
           type: 'array',
           items: { type: 'integer', minimum: 0 },
-          description: 'Undo only these parts; a part another part that stays needs cannot go alone.',
+          description:
+            'Of a change: undo only these parts; a part another part that stays needs cannot go alone.',
+        },
+        partial: {
+          type: 'boolean',
+          description: 'Of a Sleep: true undoes what can be, and leaves the rest, said in "notUndone".',
         },
         comment: str('Why: it teaches whoever made the change.'),
         overwrite: {
@@ -760,6 +842,7 @@ export const TOOLS: Tool[] = [
           items: { type: 'string' },
           description: 'Addresses of pages written again since, to undo over; not those a person protected.',
         },
+        session: SESSION_OF,
         requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
       },
       ['id'],
@@ -767,11 +850,25 @@ export const TOOLS: Tool[] = [
     wikiWriter: true,
     writes: true,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
-    call: async (a) => ({
-      method: 'POST',
-      path: `/v1/wiki/changes/${enc(text(a, 'id', true) as string)}/undo`,
-      body: pick(a, ['parts', 'comment', 'overwrite', 'requestKey']),
-    }),
+    call: async (a) => {
+      const id = text(a, 'id', true) as string
+      const sleep = id.startsWith('slp_')
+      if (sleep && a.parts !== undefined)
+        throw invalid(
+          '"parts" is of a change, and this is a Sleep.',
+          'Leave it out to undo the whole Sleep, or send "partial": true to undo what can be.',
+        )
+      if (!sleep && a.partial !== undefined)
+        throw invalid(
+          '"partial" is of a Sleep, and this is a change.',
+          'Leave it out, or name in "parts" the parts to undo.',
+        )
+      return {
+        method: 'POST',
+        path: sleep ? `/v1/sleeps/${enc(id)}/undo` : `/v1/wiki/changes/${enc(id)}/undo`,
+        body: pick(a, [sleep ? 'partial' : 'parts', 'comment', 'overwrite', 'requestKey', 'session']),
+      }
+    },
   },
   {
     name: 'brain_check',
@@ -809,7 +906,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         brain: BRAIN,
-        session: SESSION,
+        session: SESSION_OF,
         title: str('What it changes, in one line.'),
         reason: str('Why.'),
         ops: OPS_SCHEMA,
@@ -829,7 +926,7 @@ export const TOOLS: Tool[] = [
     call: async (a, k) => ({
       method: 'POST',
       path: `/v1/brains/${enc(await k.brain(a))}/wiki/write`,
-      body: pick(a, ['title', 'reason', 'ops', 'collected', 'maintenance', 'requestKey']),
+      body: pick(a, ['title', 'reason', 'ops', 'collected', 'maintenance', 'requestKey', 'session']),
     }),
   },
   {
@@ -908,6 +1005,7 @@ export const TOOLS: Tool[] = [
           items: { type: 'integer', minimum: 0 },
           description: 'Edits written on an older revision that you checked and approve as they are.',
         },
+        session: SESSION_OF,
         requestKey: str('Any unique text: repeating the call with the same key returns the same result.'),
       },
       ['id', 'decision', 'fingerprint'],
@@ -924,12 +1022,20 @@ export const TOOLS: Tool[] = [
         ? {
             method: 'POST',
             path: `/v1/proposals/${id}/return`,
-            body: pick(a, ['fingerprint', 'comment', 'requestKey']),
+            body: pick(a, ['fingerprint', 'comment', 'requestKey', 'session']),
           }
         : {
             method: 'POST',
             path: `/v1/proposals/${id}/approve`,
-            body: pick(a, ['fingerprint', 'approve', 'comment', 'corrections', 'baseReviewed', 'requestKey']),
+            body: pick(a, [
+              'fingerprint',
+              'approve',
+              'comment',
+              'corrections',
+              'baseReviewed',
+              'requestKey',
+              'session',
+            ]),
           }
     },
   },
