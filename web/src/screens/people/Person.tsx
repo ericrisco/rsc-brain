@@ -16,6 +16,7 @@ import { Dialog } from '../../ui/Dialog.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
+import { OwnName } from '../OwnName.tsx'
 import { DeactivateDialog } from './Deactivate.tsx'
 import { agentsResource, changed, peopleResource } from './data.ts'
 import { type Late, type Saving, useHere, useSaving } from './late.tsx'
@@ -48,6 +49,18 @@ export function PanelPart({
 }
 
 export function WhoHead({ row, children }: { row: Row; children?: ComponentChildren }) {
+  // Only one's own: nobody changes the name of another person.
+  const [editing, setEditing] = useState(false)
+  const [back, setBack] = useState<'side-title' | 'edit-own-name' | null>(null)
+  useEffect(() => {
+    if (!back) return
+    document.getElementById(back)?.focus()
+    setBack(null)
+  }, [back])
+  const shut = (to: 'side-title' | 'edit-own-name') => {
+    setEditing(false)
+    setBack(to)
+  }
   return (
     <div class="who-head">
       <Avatar row={row} large />
@@ -60,7 +73,26 @@ export function WhoHead({ row, children }: { row: Row; children?: ComponentChild
           {row.you ? <span class="tag">{P.you}</span> : null}
           {row.kind === 'service' ? <span class="tag">{P.service}</span> : null}
           {children}
+          {row.you && !editing ? (
+            <button
+              type="button"
+              id="edit-own-name"
+              class="button quiet edit-name"
+              onClick={() => setEditing(true)}
+            >
+              <Icon name="pencil" size={16} />
+              {T.profile.editName}
+            </button>
+          ) : null}
         </p>
+        {editing ? (
+          <OwnName
+            name={row.name}
+            land
+            onSaved={() => shut('side-title')}
+            onCancel={() => shut('edit-own-name')}
+          />
+        ) : null}
       </div>
     </div>
   )
@@ -607,7 +639,7 @@ export function PersonPanel({
         <PanelPart title={P.access}>
           {row.you ? (
             <p class="muted">
-              {P.ownAccess} <a href="/profile">{P.ownProfile}</a>
+              {P.ownAccess} <a href="/profile/security">{P.ownProfile}</a>
             </p>
           ) : active ? (
             <>

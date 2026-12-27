@@ -424,7 +424,7 @@ mean**, in the menu of your account, says what each word is, in one screen.
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
 - **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
   the second factor, and signing out everywhere. **Agents**: the apps you connected and your tokens, each with the button that stops
-  it. **Notices**: the emails you get.
+  it. **Notices**: the emails you get. You can also change your name in your own card of People; nobody else can.
   **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
   Its name, its address and its logo are in **Branding**.
 

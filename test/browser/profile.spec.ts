@@ -608,6 +608,67 @@ test('D15: a new name, with no password, shows in the menu and in People; an emp
   await expect(page.getByRole('main')).toContainText('Eric the Second')
 })
 
+test('D16: in People, my own card changes my name in place; the card of another has no button for it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/people')
+  await page.getByRole('main').getByRole('button', { name: /^Eric/ }).first().click()
+  const card = page.locator('dialog.side')
+  await card.getByRole('button', { name: 'Edit name' }).click()
+  const box = card.getByRole('textbox', { name: 'Your name' })
+  await expect(box).toBeFocused()
+  await card.getByRole('button', { name: 'Cancel' }).click()
+  await expect(card.getByRole('button', { name: 'Edit name' })).toBeFocused()
+  await card.getByRole('button', { name: 'Edit name' }).press('Enter')
+  await box.fill('Eric the Third')
+  await box.press('Enter')
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText('Eric the Third')
+  await expect(page.getByRole('button', { name: /Account/ })).toContainText('Eric the Third')
+  await page.keyboard.press('Escape')
+  await page.getByRole('main').getByRole('button', { name: /^Ana/ }).first().click()
+  await expect(card.getByRole('heading', { level: 2 })).toContainText('Ana')
+  await expect(card.getByRole('button', { name: 'Edit name' })).toHaveCount(0)
+  await page.goto('/profile')
+  await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveValue('Eric the Third')
+})
+
+for (const width of [390, 1440])
+  for (const mode of ['light', 'dark'] as const)
+    test(`D16: my card reads whole while I change my name: ${width} px, ${mode}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await scenario(context, baseURL as string, 'signed-in')
+      await page.addInitScript(keepMode, mode)
+      await page.setViewportSize({ width, height: 900 })
+      for (const locale of ['en', 'es']) {
+        await page.goto('/people')
+        await page.evaluate((l) => localStorage.setItem('rscb.locale', l), locale)
+        await page.reload()
+        await page.getByRole('main').getByRole('button', { name: /^Eric/ }).first().click()
+        const card = page.locator('dialog.side')
+        const shot = async (state: string) => {
+          await noSideScroll(page)
+          expect((await new AxeBuilder({ page }).analyze()).violations, state).toEqual([])
+          if (process.env.SHOTS_DIR)
+            await page.screenshot({
+              path: `${process.env.SHOTS_DIR}/people-name-${state}-${mode}-${width}-${locale}.png`,
+            })
+        }
+        await expect(card.locator('.edit-name')).toBeVisible()
+        await shot('1-card')
+        await card.locator('.edit-name').click()
+        await card.locator('#own-name').fill('')
+        await card.locator('#own-name').press('Enter')
+        await expect(card.locator('#own-name')).toHaveAttribute('aria-invalid', 'true')
+        await shot('2-editing')
+      }
+    })
+
 test('with no agent yet, the tab says what one is and how to connect it', async ({
   page,
   context,
