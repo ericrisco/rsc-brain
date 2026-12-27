@@ -156,6 +156,15 @@ export const stillHeld = async (db: Db, sleep: Row, now: Date): Promise<boolean>
   (sleep.ends_at as Date) > now &&
   (await mayStillPropose(db, String(sleep.credential_id), String(sleep.brain_id), now))
 
+// The Sleep somebody is doing now in a brain, if any.
+export async function runningIn(
+  { db, clock }: Pick<Ctx, 'db' | 'clock'>,
+  brainId: string,
+): Promise<string | null> {
+  const r = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brainId])
+  return r && (await stillHeld(db, r, clock())) ? String(r.id) : null
+}
+
 // Ends an open one that its key did not: it is half done, and its session is over. In the turn; the session first.
 async function takeAway(c: Ctx, sleep: Row): Promise<void> {
   const now = c.clock()

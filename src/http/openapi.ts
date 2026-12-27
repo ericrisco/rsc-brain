@@ -477,6 +477,11 @@ const SLEEP_VIEW = obj({
   pages: obj({ changed: n('Pages it changed.'), left: n('Pages it may still change.') }),
   left: nul(s('What it leaves for a person.')),
 })
+const SLEEP_KEEPER = obj({
+  by: obj({ id: s('Account id.'), name: s('Name.') }),
+  since: DATE,
+  late: b('One is due for 72 hours and was not done: other agents are offered the small care again.'),
+})
 const RECEIPT = obj(
   {
     entryId: s('The entry written or revised.'),
@@ -1285,7 +1290,7 @@ const HAND: Record<string, Op> = {
       kind: `Only this list, to go on in it: ${HEALTH_KINDS.join(', ')} or marked. The others come empty; the counts are of all.`,
       offset: 'With "kind": how many to skip.',
       small:
-        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. Not with "kind". Who may not change the wiki gets the whole report.',
+        '1: for the care nobody asked for. Only the first problems, three at most, that are safe to fix without judging (broken links, lone pages, pages behind the journal, sources that are gone), without those that wait for a person or were left for one. "counts" and "todo" are of those, "left" is all 0, and "marked" and "ended" do not come. With Sleep on in the brain, "candidates" are among the three. Not with "kind". Who may not change the wiki gets the whole report.',
     },
     reply: (() => {
       const waits = {
@@ -1374,7 +1379,9 @@ const HAND: Record<string, Op> = {
           longChars: n('The length past which a page is long in this brain, in characters.'),
           todo: list(
             obj({
-              kind,
+              kind: s('The kind of problem; or candidates, the entries of "candidates".', {
+                enum: ['candidates', ...HEALTH_KINDS],
+              }),
               count: n('How many an agent can fix now.'),
               safe: b('It can be done without asking.'),
               tool: s('The tool to send the change with.'),
@@ -1385,6 +1392,10 @@ const HAND: Record<string, Op> = {
             'What to do about each kind of problem, the most important first; only for who may change the wiki.',
           ),
           todoNote: s('How to go through it. With "todo".'),
+          candidates: list(
+            obj({ id: s('The entry.'), title: s('Its title.') }),
+            'With "small", and Sleep on in the brain: entries that agents keep using and no page has, two at most when there is something to repair and three when there is not.',
+          ),
           waiting: obj(Object.fromEntries(HEALTH_KINDS.map((k) => [k, n('How many wait for a person.')])), [
             ...HEALTH_KINDS,
           ]),
@@ -1439,7 +1450,7 @@ const HAND: Record<string, Op> = {
           ),
         },
         // What a reader is not told.
-        ['todo', 'todoNote', 'waiting', 'marked', 'ended'],
+        ['todo', 'todoNote', 'waiting', 'marked', 'ended', 'candidates'],
       )
     })(),
   },
@@ -2441,9 +2452,24 @@ const HAND: Record<string, Op> = {
         ),
         nextFrom: nul(s('From when it may be due; null when it is off.', { format: 'date-time' })),
         last: nul(SLEEP_VIEW),
+        keeper: {
+          ...nul(SLEEP_KEEPER),
+          description:
+            'The service in charge of doing it; null when nobody is. For the curators, and for that service.',
+        },
       },
-      ['counts', 'nextFrom', 'last'],
+      ['counts', 'nextFrom', 'last', 'keeper'],
     ),
+  },
+  'PUT /v1/brains/{slug}/sleep/keeper': {
+    summary:
+      'Put yourself in charge of the Sleep of a brain, for a service that may propose changes there, with its main key. While you are, no other agent is offered the small care of the wiki when it saves, unless a Sleep is due for 72 hours and was not done ("late"). It does not start any: ask whether one is due, and do it. Saying it again changes nothing. It counts while you may propose changes in the brain. 409 keeper_taken when another is in charge, with who ("by") and "since".',
+    reply: obj({ keeper: SLEEP_KEEPER }),
+  },
+  'DELETE /v1/brains/{slug}/sleep/keeper': {
+    summary:
+      'Nobody is in charge of the Sleep of a brain any more: for whoever is, with its main key, and for the curators.',
+    reply: obj({ keeper: { type: 'null', description: 'Nobody.' } }),
   },
   'POST /v1/brains/{slug}/sleep': {
     summary:

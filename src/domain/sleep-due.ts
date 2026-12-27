@@ -7,10 +7,11 @@
 // Nobody waits for this while saving. The sweep of the server looks (sleepRound), and whoever asks how it is.
 import type { Clock } from '../core/clock.ts'
 import type { Db, Row } from '../db/db.ts'
-import { candidatesOf, waitsToCompile } from './candidates.ts'
+import { candidateKeys, entryKey, waitsToCompile } from './candidates.ts'
 import { allow, type Ctx, inBrain } from './context.ts'
 import { markedMisleading } from './memory-health.ts'
-import { type Sleep, sleepView, stillHeld } from './sleep.ts'
+import { runningIn, type Sleep, sleepView } from './sleep.ts'
+import { forgetKeepers, type Keeper, keeperView } from './sleep-keeper.ts'
 import { compareRound } from './suspects.ts'
 import { problemsNow } from './wiki/health.ts'
 import { settingsOf } from './wiki/pages.ts'
@@ -34,23 +35,6 @@ export const seenOf = (v: unknown): Seen => {
 }
 export const together = (a: Seen, b: Seen): Seen =>
   Object.fromEntries(SEEN.map((k) => [k, [...new Set([...a[k], ...b[k]])]])) as Seen
-
-export const entryKey = (e: { id: string; revision: number }) => `${e.id}:${e.revision}`
-
-// The candidates of a brain, the most useful first, with the key each is seen by.
-export async function candidateKeys({ db, clock }: At, brainId: string) {
-  const list = await candidatesOf(db, brainId, clock())
-  if (list.length === 0) return []
-  const revision = new Map(
-    (
-      await db.query<{ id: string; revision: number }>(
-        'SELECT id, revision FROM entries WHERE id = ANY($1)',
-        [list.map((c) => c.id)],
-      )
-    ).map((r) => [r.id, r.revision]),
-  )
-  return list.map((c) => ({ ...c, key: entryKey({ id: c.id, revision: revision.get(c.id) ?? 0 }) }))
-}
 
 // The marks of misleading that nobody saw to, of what is in force still: with something in its place, it misleads nobody.
 export async function openMarks({ db }: At, brainId: string) {
@@ -193,12 +177,8 @@ export type SleepStatus = {
   counts?: Counts | null
   nextFrom?: string | null
   last?: Sleep | null
-}
-
-// The Sleep somebody is doing now in a brain, if any.
-export async function runningIn({ db, clock }: At, brainId: string): Promise<string | null> {
-  const r = await db.one("SELECT * FROM sleeps WHERE brain_id = $1 AND state = 'open'", [brainId])
-  return r && (await stillHeld(db, r, clock())) ? String(r.id) : null
+  // Who is in charge of doing it: for the curators, and for whoever is.
+  keeper?: Keeper | null
 }
 
 // How it is, for whoever may propose changes: whether one is due, why and who is doing it. The figures and what was done
@@ -226,6 +206,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
     })
   }
   const due = look.since !== null
+  const keeper = await keeperView(ctx, brain.id, on ? look.since : null)
   const open = await runningIn(ctx, brain.id)
   const running = open === null ? null : await sleepView(db, open)
   // One that nobody can go on with is the last there was.
@@ -254,6 +235,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
           last: await last(),
         }
       : {}),
+    ...(role === 'curator' || keeper?.by.id === ctx.who.accountId ? { keeper } : {}),
   }
 }
 
@@ -271,6 +253,7 @@ export async function sleepRound(
     `UPDATE sleep_state s SET due_since = NULL, due_why = NULL FROM brains b LEFT JOIN wiki_settings w ON w.brain_id = b.id
       WHERE b.id = s.brain_id AND s.due_since IS NOT NULL AND (b.status <> 'active' OR NOT coalesce(w.sleep_enabled, true))`,
   )
+  await forgetKeepers(db).catch(failed)
   const brains = await db.query<{ id: string }>(
     `SELECT b.id FROM brains b LEFT JOIN sleep_state s ON s.brain_id = b.id LEFT JOIN wiki_settings w ON w.brain_id = b.id
       WHERE b.status = 'active' AND coalesce(w.sleep_enabled, true)

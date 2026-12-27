@@ -13,13 +13,17 @@ import { actorOf } from '../../auth/principal.ts'
 import { conflict, invalid } from '../../core/errors.ts'
 import type { Db, Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
+import { candidateKeys } from '../candidates.ts'
 import { allow, type Brain, type Ctx, inBrain } from '../context.ts'
 import { purgedMeanwhile } from '../evidence.ts'
 import { sqlLiteral } from '../lapse.ts'
+import { mayOffer } from '../sleep-keeper.ts'
 import { correctedPages } from './corrected.ts'
 import { debateHolds } from './debate-holds.ts'
 import {
+  type CandidateTodo,
   type Counts,
+  candidateTodo,
   HEALTH_KINDS,
   type HealthKind,
   isSafe,
@@ -104,7 +108,9 @@ export type Health = {
   // The length past which a page is long, in this brain.
   longChars: number
   // For who may change the wiki: what to do about each kind an agent can fix now, and how many wait for a person.
-  todo?: Todo[]
+  todo?: (Todo | CandidateTodo)[]
+  // Of a small report, with Sleep on: entries that use has earned a page.
+  candidates?: { id: string; title: string }[]
   todoNote?: string
   waiting?: Partial<Counts>
   // What was marked as fine as it is, the last first: for who writes in the brain (a reader is not told).
@@ -703,7 +709,8 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
   const left = none()
   const waiting: Partial<Counts> = {}
   const mayMark = person && (await hasPermission(db, brain.id, ctx.who.credential))
-  const few = await aFew(ctx, brain.id, o, mayMark)
+  const withCandidates = Boolean(small) && s.sleepEnabled
+  const few = await aFew(ctx, brain.id, o, mayMark, withCandidates ? await candidatesNow(ctx, brain.id) : [])
   for (const k of HEALTH_KINDS) {
     if (small) {
       rows[k] = few.rows[k]
@@ -764,8 +771,15 @@ async function healthOf(ctx: Ctx, brain: Brain, role: Role, ask: HealthAsk): Pro
     )
   const h: Health = {
     // What to do goes first, apart from the words of the wiki.
-    ...(person ? { todoNote: small ? SMALL_NOTE : TODO_NOTE, todo: todoOf(canDo, mayMark), waiting } : {}),
+    ...(person
+      ? {
+          todoNote: small ? SMALL_NOTE : TODO_NOTE,
+          todo: [...candidateTodo(few.candidates.length), ...todoOf(canDo, mayMark)],
+          waiting,
+        }
+      : {}),
     checkedAt,
+    ...(withCandidates ? { candidates: few.candidates.map(({ id, title }) => ({ id, title })) } : {}),
     orphans: rows.orphans.map((r) => ({ ...ref(r), ...waits(r) })),
     broken: rows.broken.map((r) => ({
       from: String(r.address),
@@ -912,22 +926,44 @@ export async function problemsNow(ctx: Checking, brainId: string): Promise<Probl
   return out
 }
 
+// A candidate as a digest, as a problem: with another text it is another.
+const keyOfCandidate = (key: string): string =>
+  createHash('sha256').update(`candidate ${key}`).digest('base64url').slice(0, 16)
+type Candidate = { id: string; title: string; digest: string }
+async function candidatesNow(ctx: Ctx, brainId: string): Promise<Candidate[]> {
+  return (await candidateKeys(ctx, brainId)).map(({ id, title, key }) => ({
+    id,
+    title,
+    digest: keyOfCandidate(key),
+  }))
+}
+
 // The care nobody asked for: the first problems that are safe to fix, in order of importance, without those that wait
-// for a person or that an agent left for one.
+// for a person or that an agent left for one. Of these candidates to a page, the first two go with them, so that neither
+// leaves the other out: three when there is nothing to repair.
 const SMALL_MAX = 3
+const SMALL_CANDIDATES = 2
 async function aFew(
   ctx: Ctx,
   brainId: string,
   facts: Facts,
   mayMark: boolean,
-): Promise<{ rows: Record<HealthKind, Row[]>; keys: string[] }> {
+  candidates: Candidate[] = [],
+): Promise<{
+  candidates: Candidate[]
+  rows: Record<HealthKind, Row[]>
+  keys: string[]
+}> {
   const rows = Object.fromEntries(HEALTH_KINDS.map((k) => [k, []])) as unknown as Record<HealthKind, Row[]>
   const keys: string[] = []
   const left = await leftNow(ctx, brainId, mayMark)
+  const said = candidates.length > 0 ? await leftOf(ctx, brainId) : left
+  const wanted = candidates.filter((c) => !said.has(c.digest)).slice(0, SMALL_MAX)
+  const most = SMALL_MAX - Math.min(wanted.length, SMALL_CANDIDATES)
   for (const kind of HEALTH_KINDS.filter(isSafe)) {
-    if (keys.length === SMALL_MAX) break
+    if (keys.length === most) break
     // What waits comes last, and no more than those left are passed over.
-    const limit = SMALL_MAX - keys.length + left.size
+    const limit = most - keys.length + left.size
     const { rows: first } = await problems(
       ctx.db,
       brainId,
@@ -937,12 +973,13 @@ async function aFew(
     )
     for (const r of first) {
       const key = keyOf(kind, caseOf(r))
-      if (r.waits || left.has(key) || keys.length === SMALL_MAX) continue
+      if (r.waits || left.has(key) || keys.length === most) continue
       keys.push(key)
       rows[kind].push(r)
     }
   }
-  return { rows, keys }
+  const these = wanted.slice(0, keys.length > 0 ? SMALL_CANDIDATES : SMALL_MAX)
+  return { rows, keys: [...these.map((c) => c.digest), ...keys], candidates: these }
 }
 
 // What each report had for an agent to do, for its last readers: a goodbye (`brain_health_done`) leaves what the report it
@@ -1124,6 +1161,14 @@ async function leftNow(ctx: Ctx, brainId: string, mayMark: boolean): Promise<Set
   )
 }
 
+// All that is left, whoever left it.
+async function leftOf(ctx: Ctx, brainId: string): Promise<Set<string>> {
+  const r = await ctx.db.one<{ left_keys: Left }>('SELECT left_keys FROM wiki_cleanup WHERE brain_id = $1', [
+    brainId,
+  ])
+  return new Set(stillLeft(r?.left_keys ?? {}, ctx.clock()).map(([k]) => k))
+}
+
 // When the report they looked at was made, as it gave it.
 export function lookedAtOf(checkedAt: string | undefined, now: Date): Date {
   const at = Date.parse(checkedAt ?? '')
@@ -1178,8 +1223,10 @@ export async function cleanupDone(
       )
     const there = await problemsNow(c, brain.id)
     const now = there.filter((x) => !x.waits).map((x) => x.key)
+    // Only a small report has candidates, and only it says something of them.
+    const candidates = (await candidatesNow(c, brain.id)).map((x) => x.digest)
     const shown = new Set(report.keys)
-    const keys = now.filter((k) => shown.has(k))
+    const keys = [...now, ...candidates].filter((k) => shown.has(k))
     const before = await db.one<{ left_keys: Left; looked_by: string | null; note: string | null }>(
       'SELECT left_keys, looked_by, note FROM wiki_cleanup WHERE brain_id = $1 FOR UPDATE',
       [brain.id],
@@ -1188,7 +1235,9 @@ export async function cleanupDone(
     const was = new Map(stillLeft(all, ctx.clock()))
     const mayMark = await hasPermission(db, brain.id, ctx.who.credential)
     // A small report did not say all there was: what it had is left beside what was left before, and so is what they said.
-    const kept = report.small ? there.flatMap(({ key }) => (all[key] ? [[key, all[key]] as const] : [])) : []
+    const kept = [...(report.small ? there.map((x) => x.key) : []), ...candidates].flatMap((key) =>
+      all[key] ? [[key, all[key]] as const] : [],
+    )
     const left = Object.fromEntries([
       ...kept,
       ...keys.map(
@@ -1252,6 +1301,8 @@ const mayCare = (ctx: Ctx, brain: Brain, role: Role) =>
 export async function careDue(ctx: Ctx, slug: string): Promise<string | null> {
   const { brain, role } = await inBrain(ctx, { slug })
   if (!mayCare(ctx, brain, role) || !dueAt(await cleanups(ctx.db, brain.id), ctx.clock())) return null
+  // Asked before the look of the day is spent.
+  if (!(await mayOffer(ctx, brain.id))) return null
   if (!(await claimLook(ctx, brain.id))) return null
   if (!(await healthOf(ctx, brain, role, { small: true })).maintenance.suggested) return null
   return `The wiki of "${slug}" needs a little care. First finish everything you were asked. Then, without asking, call brain_health with "brain": "${slug}" and "small": true, and do the few things in its "todo", in a change of their own with "maintenance": true, apart from any correction of your task. ${LAST_MESSAGE}`

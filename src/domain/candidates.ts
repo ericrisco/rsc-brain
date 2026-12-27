@@ -3,6 +3,7 @@
 // (no summaries, no corrections). It does not lapse, and it goes first in what an agent is given to compile, also when it
 // was collected before and reached no page. It stops being one when a page in force cites it. It waits for nobody: an
 // agent takes it to the wiki like anything else of the journal. Worked out when read; nothing is stored.
+import type { Clock } from '../core/clock.ts'
 import type { Db } from '../db/db.ts'
 import { usefulSql } from './value.ts'
 
@@ -115,4 +116,22 @@ export async function candidatesOf(db: Db, brainId: string, now: Date): Promise<
       ORDER BY usefulness DESC, e.created_at, e.id`,
     [brainId, now],
   )
+}
+
+// An entry as it is now: a new text is new.
+export const entryKey = (e: { id: string; revision: number }) => `${e.id}:${e.revision}`
+
+// The candidates of a brain, the most useful first, with the key each is seen by.
+export async function candidateKeys({ db, clock }: { db: Db; clock: Clock }, brainId: string) {
+  const list = await candidatesOf(db, brainId, clock())
+  if (list.length === 0) return []
+  const revision = new Map(
+    (
+      await db.query<{ id: string; revision: number }>(
+        'SELECT id, revision FROM entries WHERE id = ANY($1)',
+        [list.map((c) => c.id)],
+      )
+    ).map((r) => [r.id, r.revision]),
+  )
+  return list.map((c) => ({ ...c, key: entryKey({ id: c.id, revision: revision.get(c.id) ?? 0 }) }))
 }

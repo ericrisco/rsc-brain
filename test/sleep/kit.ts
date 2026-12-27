@@ -2,8 +2,9 @@
 // and Rita reads it.
 import assert from 'node:assert/strict'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
+import { candidateKeys, entryKey } from '../../src/domain/candidates.ts'
 import type { Ctx } from '../../src/domain/context.ts'
-import { candidateKeys, entryKey, openMarks, type Seen } from '../../src/domain/sleep-due.ts'
+import { openMarks, type Seen } from '../../src/domain/sleep-due.ts'
 import { problemsNow } from '../../src/domain/wiki/health.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
 import { outside, waitsFor } from '../helpers/pg.ts'
@@ -159,6 +160,17 @@ export function sleepKit() {
     })
     return Promise.all(going)
   }
+  // An entry that use has earned a page: the more it was used, the more useful.
+  const candidate = async (b: B, title: string, use = 9) => {
+    const id = await entry(b, cole.key, title)
+    await w.db.query('UPDATE entries SET ev_for = $2 WHERE id = $1', [id, use])
+    await w.db.query(
+      `INSERT INTO evidence_guards (evidence_key, item_id, lane, brain_id, state, used_at)
+       SELECT 'k' || j, $1, 'use', $2, 'used', $3 FROM generate_series(1, 3) j`,
+      [id, b.id, w.clock()],
+    )
+    return id
+  }
   const relate = (b: B, key: string, from: string, to: string, o: Json = {}) =>
     w.call(key, 'POST', `/v1/brains/${b.slug}/relations`, { from, to, kind: 'supersedes', ...o })
   const undoChange = (id: unknown, key: string, o: Json = {}) =>
@@ -253,6 +265,7 @@ export function sleepKit() {
     letWrite,
     refreshed,
     oneByOne,
+    candidate,
     relate,
     undoChange,
     undoSleep,
