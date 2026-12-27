@@ -3,6 +3,8 @@
 // too. A Sleep that ended for another reason is told as before.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { PROMPTS } from '../../src/mcp/instructions.ts'
+import { TOOLS } from '../../src/mcp/tools.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
 import { type B, HOUR, type Json, sleepKit } from './kit.ts'
@@ -81,6 +83,53 @@ describe('a Sleep that a person stopped', { skip: skipPg }, () => {
     await told(b, sleep, /^"Cora" stopped that Sleep\. Anything it changed is kept\.$/)
     // Of that key: another begins at once.
     ok(await tryOpen(b, fab.key))
+  })
+
+  it('stopped by whoever corrected by hand what it changed, with nothing undone: the page stays as they left it', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1, 'WRONG')], { session: sleep.session }))
+    const page = `/v1/brains/${b.slug}/pages/p/0`
+    const read = async () => ok(await w.callWeb(cora.web, 'GET', page)) as Json
+    const now = (await read()).page as Json
+    ok(await w.callWeb(cora.web, 'PATCH', page, { baseRevision: now.revision, body: 'RIGHT, by hand.' }))
+    const mine = (await read()).page as Json
+    // Undoing it whole would write over the correction, so it does nothing; and it can be stopped all the same.
+    refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+    ok(await end(sleep.id))
+    assert.deepEqual((await read()).page, mine)
+    await told(b, sleep, /^"Cora" stopped that Sleep\. Anything it changed is kept\.$/)
+  })
+
+  it('every text that agents read about it says one same thing, and whoever runs the prompt is asking for another', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    ok(await end(sleep.id))
+    const say = (e: { message: string; howToProceed: string }) => `${e.message} ${e.howToProceed}`
+    const tool = TOOLS.find((x) => x.name === 'brain_sleep')
+    const prompt = PROMPTS.find((x) => x.name === 'sleep_brain')?.text({}) ?? ''
+    const texts = {
+      stopped: say(refused(await tryOpen(b, cole.key), 409, 'sleep_stopped')),
+      ended: say(refused(await tryDone(sleep.id, cole.key), 409, 'sleep_ended')),
+      tool: tool?.description ?? '',
+      guide: ((ok(await tryOpen(b, fab.key)) as Json).guide as { sleep: string }).sleep,
+      prompt,
+    }
+    for (const [where, text] of Object.entries(texts)) {
+      assert.match(text, /do not go on with it/i, where)
+      assert.match(
+        text,
+        /start no other unless the person asks for one after that: then send "again": true/,
+        where,
+      )
+    }
+    const again = tool?.inputSchema.properties as Record<string, { description: string }>
+    assert.match(again.again?.description ?? '', /only when the person asks for one after/)
+    // The first call of the prompt: that somebody stopped the one before is no reason to stop this one, asked for after.
+    const first = prompt.split('\n').find((l) => l.startsWith('1.')) ?? ''
+    assert.match(first, /sleep_stopped.*asked for this one after that.*"again": true/)
+    assert.doesNotMatch(first, /sleep_stopped[^.]*stop too/)
   })
 
   it('its 2 hours over, it may begin one with nothing said; what names the old session is told still', async () => {

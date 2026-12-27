@@ -13,7 +13,7 @@ import { head } from '../http/bounds.ts'
 import { candidateKeys, entryKey } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
 import type { Entry } from './entries.ts'
-import { openSleep, SLEEP, type Sleep } from './sleep.ts'
+import { IF_STOPPED, openSleep, SLEEP, type Sleep } from './sleep.ts'
 import { openMarks, seenOf, together } from './sleep-due.ts'
 import { compareSome, openPairs } from './suspects.ts'
 import { short } from './value.ts'
@@ -90,7 +90,7 @@ const GUIDE = `You are doing Sleep: one pass over the memory of this brain. Go t
 - suspects: two entries with much in common. They may say the same, or the opposite, or differ in one figure: read both. Only if they say the same, let the better one supersede the other. If they contradict each other, relate them with "contradicts" and say it in "left": do not let the newer win for being newer, unless it says that it replaces the other or a decision does. If they are about different things, with "not_related".
 - wiki: do what "how" says of each kind, with "maintenance": true.
 - entries and corrections: what else waits to be compiled, as "pages" in this guide says. "pages" in the answer are those they touch; look for others with brain_map and mem_search.
-A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most, so send what goes together in one change; when it answers sleep_full, close it with what is still to do in "left". It writes no correction, forgets nothing and purges nothing: say in "left" what needs a person. When in doubt, change nothing. "seen": an earlier look left it as it is; leave it too unless you know more. "cut": a text ends in "[cut 1234]", with how many characters are missing; read it whole (mem_get, brain_page) before you change anything for it. "remaining" is what did not fit: call brain_sleep again for the next. End with brain_sleep_done: a summary of what you did, and in "left" what is for a person, one thing a line.`
+A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most, so send what goes together in one change; when it answers sleep_full, close it with what is still to do in "left". It writes no correction, forgets nothing and purges nothing: say in "left" what needs a person. When in doubt, change nothing. "seen": an earlier look left it as it is; leave it too unless you know more. "cut": a text ends in "[cut 1234]", with how many characters are missing; read it whole (mem_get, brain_page) before you change anything for it. "remaining" is what did not fit: call brain_sleep again for the next. ${IF_STOPPED} End with brain_sleep_done: a summary of what you did, and in "left" what is for a person, one thing a line.`
 
 const chars = (x: unknown) => JSON.stringify(x).length
 

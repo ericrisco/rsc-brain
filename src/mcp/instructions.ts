@@ -1,5 +1,6 @@
 // The protocol that travels with the server (spec B5): what an agent reads when it connects, under
 // 2 000 characters, and the two guides a person can invoke.
+import { IF_STOPPED } from '../domain/sleep.ts'
 import { AGENT_ENTRY_TYPES } from './tools.ts'
 
 export const INSTRUCTIONS = `rsc-brain: a memory shared with the people you work with.
@@ -47,9 +48,9 @@ export const PROMPTS: PromptDef[] = [
     text: (a) =>
       [
         `Do Sleep in the brain${a.brain ? ` "${a.brain}"` : ''}: one pass over its memory, to leave it tidy.`,
-        '1. Call brain_sleep. It gives what to go through, in order, and in "guide" how to go about it. If somebody else is doing one (sleep_taken), tell the person who and until when, and stop. If a person stopped yours (sleep_stopped), tell them, and stop too.',
+        '1. Call brain_sleep. It gives what to go through, in order, and in "guide" how to go about it. If somebody else is doing one (sleep_taken), tell the person who and until when, and stop. If it answers sleep_stopped, a person stopped the one before, and you are asked for this one after that: call it once more, with "again": true.',
         '2. Follow the guide, list by list, and name the session of the Sleep in what you do. Read each thing before you change anything for it. When in doubt, leave it as it is and note it.',
-        '3. While "remaining" is not all 0 and you may still change pages, call brain_sleep again for the next.',
+        `3. While "remaining" is not all 0 and you may still change pages, call brain_sleep again for the next. ${IF_STOPPED}`,
         '4. Close it with brain_sleep_done: what you did, and in "left" what a person has to decide, one thing a line.',
         '5. Tell the person, in a few lines: what you tidied, what is left for them, and that a curator can undo all of it at once in the web, in Memory use or in the log of the wiki.',
       ].join('\n'),

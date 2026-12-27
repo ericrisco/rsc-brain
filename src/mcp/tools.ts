@@ -7,7 +7,7 @@ import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { ENTRY_TYPES } from '../domain/entries.ts'
 import { LEFT_OUT } from '../domain/search.ts'
-import { LEFT_MAX, SLEEP } from '../domain/sleep.ts'
+import { IF_STOPPED, LEFT_MAX, SLEEP } from '../domain/sleep.ts'
 import { SLEEP_PACK } from '../domain/sleep-pack.ts'
 import { CHANGE_STATES } from '../domain/wiki/changes.ts'
 import { CLEANUP_LIST_MAX, DONE_NOTE_MAX } from '../domain/wiki/health.ts'
@@ -699,7 +699,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_sleep',
     title: 'Do Sleep',
-    description: `Sleep is one pass over the whole memory of a brain, to leave it tidy. Do it when the person asks for it ("do Sleep"), whether it is due or not. Asked only whether one is needed, or how the last one went: "status": true. It opens one, or goes on with yours, and gives in one answer what to go through, in order: "candidates" to a page, "misleading" with what was said of each, "suspects" (pairs of entries that may say the same), problems of the "wiki", and the "entries" that wait to be compiled. Read "guide" first: it says how to go about each. You work with the tools you know, naming "sleep.session" as "session". "remaining" says how much did not fit: call again for the next. A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most (then sleep_full says what to do), in ${SLEEP.ms / 3_600_000} hours, and only one is done at a time in a brain (sleep_taken says who has it, and until when). If a person stops yours (sleep_ended, sleep_stopped), do not go on and tell them. End with brain_sleep_done. ${DATA_NOTE}`,
+    description: `Sleep is one pass over the whole memory of a brain, to leave it tidy. Do it when the person asks for it ("do Sleep"), whether it is due or not. Asked only whether one is needed, or how the last one went: "status": true. It opens one, or goes on with yours, and gives in one answer what to go through, in order: "candidates" to a page, "misleading" with what was said of each, "suspects" (pairs of entries that may say the same), problems of the "wiki", and the "entries" that wait to be compiled. Read "guide" first: it says how to go about each. You work with the tools you know, naming "sleep.session" as "session". "remaining" says how much did not fit: call again for the next. A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most (then sleep_full says what to do), in ${SLEEP.ms / 3_600_000} hours, and only one is done at a time in a brain (sleep_taken says who has it, and until when). ${IF_STOPPED} End with brain_sleep_done. ${DATA_NOTE}`,
     inputSchema: obj({
       brain: BRAIN,
       session: str('The session of your Sleep, to go on with it; its brain becomes the default.', {
@@ -713,7 +713,7 @@ export const TOOLS: Tool[] = [
       },
       again: {
         type: 'boolean',
-        description: 'true only when the person asks for another after they stopped yours (sleep_stopped).',
+        description: 'true only when the person asks for one after yours was stopped (sleep_stopped).',
       },
       status: {
         type: 'boolean',

@@ -98,8 +98,10 @@ export async function sleepEnded(db: Db, sessionId: string): Promise<AppError> {
 }
 const stoppedBy = (name: string, undone: boolean) =>
   `${nameInMessage(name)} stopped that Sleep${undone ? ' and undid it, whole or in part.' : '. Anything it changed is kept.'}`
-const TELL_THEM =
-  'Do not go on with it, nor do what it did again. Tell the person that it was stopped, and start no other unless the person asks for it.'
+// The same words wherever an agent reads of it: here, in the tool and in the prompt (src/mcp) and in the guide (sleep-pack.ts).
+export const NO_OTHER = 'start no other unless the person asks for one after that: then send "again": true.'
+export const IF_STOPPED = `If a person stops it (sleep_ended, sleep_stopped), do not go on with it, tell them, and ${NO_OTHER}`
+const TELL_THEM = `Do not go on with it, nor do what it did again. Tell the person that it was stopped, and ${NO_OTHER}`
 
 // The state of the Sleep a session is of; null when it is of none, which never changes: both are made at once.
 export const sleepStateOf = async (db: Db, sessionId: string): Promise<Sleep['state'] | null> =>
@@ -333,11 +335,7 @@ export async function openSleep(
       [brain.id, keyId],
     )
     if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)
-      throw conflict(
-        'sleep_stopped',
-        stoppedBy(String(mine.name), mine.undone_at != null),
-        `${TELL_THEM} If they did after that, send "again": true.`,
-      )
+      throw conflict('sleep_stopped', stoppedBy(String(mine.name), mine.undone_at != null), TELL_THEM)
     if (there) await takeAway(c, there)
     // Of a step of a run, it is of that run, as any session of its key.
     const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [
