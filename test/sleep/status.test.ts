@@ -245,6 +245,34 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
       assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
     })
 
+  // Restoring a revision puts its text back, and no state, address nor link of others.
+  it('what it did besides the text, brought back by undoing its undo, is there though an older text was restored over it', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const retire = { op: 'status', address: 'p/0', status: 'stale', reason: 'So.' }
+    const change = ok(await propose(b, cole.key, [retire])).undo
+    ok(await kit.undoChange(change, cole.key))
+    const undo = await w.db.one(
+      'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1',
+      [sleep.id],
+    )
+    ok(await kit.undoChange(undo?.id, cole.key))
+    await done(sleep.id, cole.key)
+    await kit.byHand(b, { op: 'revert', address: 'p/0', toRevision: 3, reason: 'As it was.' })
+    const status = async () =>
+      (await w.db.one("SELECT status FROM pages WHERE brain_id = $1 AND address = 'p/0'", [b.id]))?.status
+    assert.equal(await status(), 'stale')
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', false]], true])
+    const e = refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+    assert.deepEqual(namedOf(e), [['p/0', 'changed', 'Cora']])
+    ok(await undoSleep(sleep.id, { overwrite: ['p/0'] }))
+    assert.equal(await status(), 'current')
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
+    assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
+  })
+
   it('a page that stays, for its text before the last change of the Sleep was purged, is not offered for the one before', async () => {
     const b = await brain()
     await kit.pages(b, 1)

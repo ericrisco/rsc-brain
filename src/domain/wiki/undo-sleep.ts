@@ -22,7 +22,7 @@ import { emit } from '../events.ts'
 import { lockItems } from '../evidence.ts'
 import { refuseInSleep, takeAway } from '../sleep.ts'
 import { keptLinks, mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
-import { pagesNow, stands } from './standing.ts'
+import { type Did, pagesNow } from './standing.ts'
 import { inTurn } from './turn.ts'
 import {
   type InGroup,
@@ -67,6 +67,9 @@ export type NotUndone = {
 }
 // As kept with a request key: names are read when answering.
 type Stays = Omit<NotUndone, 'editedBy'> & { editedById?: string }
+// While it is undone: `other` by its id too, as two pages may say that they have one address.
+type Staying = Stays & { otherId?: string }
+const asKept = ({ otherId: _, ...x }: Staying): Stays => x
 type Pair = { from: string; to: string }
 export const STILL = ['person', 'others', 'said', 'waits'] as const
 export type SleepUndone =
@@ -304,7 +307,8 @@ async function undoAll(
   for (const p of pages.values()) now(p.id, p.revision)
   const isAt = (page: string, revision: number) => at.get(page)?.has(revision) ?? false
   const its = await pagesNow(db, [...pages.keys()])
-  const standing = (p: Part) => stands({ ...p, applied: p.state === 'applied' }, its.shown(p.page))
+  const did = (p: Part): Did => ({ ...p, applied: p.state === 'applied' })
+  const standing = (p: Part) => its.stands(did(p))
   // Of those undone before, what is there again because what had undone it is undone here.
   const returned = new Set<Part>()
 
@@ -332,7 +336,7 @@ async function undoAll(
     pages,
     await holders(db, brain.id, input.overwrite ?? []),
   )
-  const stays = new Map<string, Stays>()
+  const stays = new Map<string, Staying>()
   const refused: Refusal = { purged: [], guarded: [], refused: false, marks: [], conflicts: [], taken: [] }
   const undone = new Map<string, { address: string; revision: number }>()
   const discarded: { proposal: string; parts: number[] }[] = []
@@ -390,7 +394,7 @@ async function undoAll(
       const p = mine.find((x) => x.page === u.pageId) as Part
       own.get(p.page)?.add(u.revision)
       now(p.page, u.revision, ...(p.before === null ? [] : [p.before]))
-      its.wrote(p.page, u.revision, p.before, p.created || p.wasRetired)
+      its.undone(did(p), u.revision, p.before, p.created || p.wasRetired)
       undone.set(p.page, { address: u.address, revision: u.revision })
       // What it had undone is back; and if that was an undo, what that one had undone is not.
       if (p.undid) returned.add(p.undid)
@@ -409,7 +413,7 @@ async function undoAll(
   }
   if (stays.size > 0 && !input.partial) {
     const err = refusalOf(refused, 'this Sleep')
-    err.extra = { ...err.extra, notUndone: await named(db, [...stays.values()]) }
+    err.extra = { ...err.extra, notUndone: await named(db, [...stays.values()].map(asKept)) }
     throw err
   }
 
@@ -440,10 +444,14 @@ async function undoAll(
   const out: Kept = {
     sleep: String(sleep.id),
     undone: [...undone.values()],
-    notUndone: [...stays.values()].map((x) => ({
-      ...x,
-      address: moved.get(x.address) ?? x.address,
-      ...(x.other === undefined ? {} : { other: moved.get(x.other) ?? x.other }),
+    notUndone: [...stays].map(([page, x]) => ({
+      ...asKept(x),
+      address: undone.get(page)?.address ?? x.address,
+      ...(x.other === undefined
+        ? {}
+        : {
+            other: (x.otherId === undefined ? moved.get(x.other) : undone.get(x.otherId)?.address) ?? x.other,
+          }),
     })),
     separated,
     stillRelated: [
@@ -611,7 +619,7 @@ async function keepWhatIsNeeded(
   mine: Part[],
   there: ReadonlySet<number>,
   going: Set<number>,
-  stays: Map<string, Stays>,
+  stays: Map<string, Staying>,
   pages: Map<string, { address: string }>,
 ): Promise<void> {
   for (const p of mine) if (stays.has(p.page)) going.delete(p.part)
@@ -626,6 +634,7 @@ async function keepWhatIsNeeded(
         address: String(pages.get(needed.page)?.address),
         why: 'linked',
         other: String(pages.get(p.page)?.address),
+        otherId: p.page,
       })
       wait.push(needed)
     }
@@ -638,7 +647,7 @@ function notNow(
   o: {
     mine: Part[]
     going: Set<number>
-    stays: Map<string, Stays>
+    stays: Map<string, Staying>
     pages: Map<string, { address: string }>
     refused: Refusal
   },
@@ -646,7 +655,7 @@ function notNow(
   const { mine, going, stays, pages, refused } = o
   const pageOf = (part: number) => (mine.find((p) => p.part === part) as Part).page
   const addressOf = (page: string) => String(pages.get(page)?.address ?? page)
-  const stay = (page: string, x: Omit<Stays, 'address'>) => {
+  const stay = (page: string, x: Omit<Staying, 'address'>) => {
     if (!stays.has(page)) stays.set(page, { address: addressOf(page), ...x })
     for (const p of mine) if (p.page === page) going.delete(p.part)
   }
@@ -677,7 +686,7 @@ function notNow(
     const page = pageOf(d.part)
     const needs = itself(d) ? undefined : d.by.find((x) => stays.has(x))
     if (needs !== undefined && d.by.every((x) => stays.has(x)))
-      stay(page, { why: 'linked', other: addressOf(needs) })
+      stay(page, { why: 'linked', other: addressOf(needs), otherId: needs })
     else {
       refused.conflicts.push({ ...d, address: addressOf(page) })
       const from = itself(d) ? undefined : d.links[0]?.from
@@ -689,7 +698,8 @@ function notNow(
     }
   }
   for (const x of why.taken) {
-    if (stays.has(x.holder)) stay(pageOf(x.part), { why: 'linked', other: addressOf(x.holder) })
+    if (stays.has(x.holder))
+      stay(pageOf(x.part), { why: 'linked', other: addressOf(x.holder), otherId: x.holder })
     else {
       refused.taken.push(x)
       stay(pageOf(x.part), { why: 'address_taken', other: x.heldBy })

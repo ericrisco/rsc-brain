@@ -5,7 +5,7 @@ import type { Role } from '../auth/can.ts'
 import type { Brain, Ctx } from './context.ts'
 import { runningIn, type Sleep, viewOf } from './sleep.ts'
 import { mayWithChanges } from './wiki/changes.ts'
-import { pagesNow, type Shown, stands } from './wiki/standing.ts'
+import { type Pages, pagesNow } from './wiki/standing.ts'
 
 // `state`: one that nobody can go on with, for its time is over or its key may not any more, is told as left half done.
 export type SleepTold = Sleep & {
@@ -43,11 +43,11 @@ type Part = {
 
 // Of the parts of one page in a Sleep, those of its changes that stand. The undos of its own are none of them: what they
 // undid says it.
-function standing(parts: Part[], now: Shown | undefined): Part[] {
+function standing(parts: Part[], now: Pages): Part[] {
   const its = new Set(parts.map((p) => p.change))
   const own = (p: Part) =>
     p.undo && ((p.undid !== null && its.has(p.undid)) || parts.some((x) => x.undoneAt === p.after))
-  return parts.filter((p) => !own(p) && stands(p, now))
+  return parts.filter((p) => !own(p) && now.stands(p))
 }
 
 export async function tellSleeps(
@@ -106,7 +106,7 @@ export async function tellSleeps(
       const there = new Map(
         (r.page_ids as string[]).map((page) => {
           const all = its.filter((p) => p.page === page)
-          const left = standing(all, now.shown(page))
+          const left = standing(all, now)
           // The last goes first, and the others not without it.
           return [page, { left, goes: left.at(-1)?.kept ?? false }]
         }),

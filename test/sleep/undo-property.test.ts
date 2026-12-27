@@ -388,7 +388,19 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
             }
             continue
           }
-          const op = await draw(await live())
+          // Sometimes a page goes to the address of another of the same change, that the Sleep made and took away.
+          const next =
+            rnd(2) === 0
+              ? await w.db.query<{ address: string; to: string }>(
+                  `SELECT DISTINCT p.address, g.address AS to FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.created
+                     JOIN pages g ON g.id = x.page_id AND g.status = 'retired' JOIN wiki_change_parts y ON y.change_id = c.id
+                     JOIN pages p ON p.id = y.page_id JOIN page_addresses a ON a.page_id = p.id AND a.address = p.address
+                    WHERE c.sleep_id = $1 AND NOT EXISTS (SELECT 1 FROM page_addresses f WHERE f.brain_id = c.brain_id AND f.address = g.address)
+                    ORDER BY 1, 2`,
+                  [sleep.id],
+                )
+              : []
+          const op = next.length > 0 ? { op: 'move', ...pick(next), reason: 'R.' } : await draw(await live())
           if (op)
             steps.push(
               `later ${(await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/wiki/changes`, op)).status} ${JSON.stringify(op)}`,

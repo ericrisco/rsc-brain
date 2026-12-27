@@ -751,6 +751,40 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual([addresses(out), whyOf(out)], [['p/0'], { 'p/0': 'changed' }])
     })
 
+    it('one that stays is named as it is now, though it had gone to the address of one that is no more', async () => {
+      const boss = await w.web((await w.person('Pat', { isAdmin: true })).id)
+      for (let i = 0; i < 6; i++) {
+        const { b, sleep } = await slept(2, async (b) => {
+          await kit.letWrite(b, cole.key)
+          await does(b, [edit('p/1', 1, 'First.')])
+          ok(await undoChange(await does(b, [create('n/x')]), cole.key))
+          await does(b, [edit('p/1', 2, 'Second.')])
+        })
+        await byHand(b, { op: 'move', address: 'p/1', to: 'n/x', reason: 'Mine.' })
+        const page = await w.db.one(
+          "SELECT id FROM pages WHERE brain_id = $1 AND status = 'current' AND address = 'n/x'",
+          [b.id],
+        )
+        const purge = {
+          address: 'n/x',
+          pageId: page?.id,
+          revisions: [1],
+          text: ['Text of p/1'],
+          reason: 'Private.',
+        }
+        ok(await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, purge))
+        // Whichever of the two the database reads last: the one that is no more goes to another place of the table.
+        for (let j = 0; j < 40 * i; j++)
+          await w.db.query(
+            "UPDATE pages SET updated_at = updated_at WHERE brain_id = $1 AND status = 'retired'",
+            [b.id],
+          )
+        // Its last change goes, over that move; the first stays, for the text before it was purged.
+        const out = await undo(sleep, { partial: true, overwrite: ['n/x'] })
+        assert.deepEqual([addresses(out), whyOf(out)], [['p/1'], { 'p/1': 'purged' }])
+      }
+    })
+
     it('a page that needs one that stays, stays with it: the two of a merge, and one it made that another links', async () => {
       const { b, sleep } = await slept(5, async (b) => {
         await does(b, [create('n/a')])
