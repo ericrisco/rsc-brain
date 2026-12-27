@@ -5,7 +5,7 @@ import { conflict, invalid } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { type Ctx, ok } from './context.ts'
-import { inWeb } from './guards.ts'
+import { inWeb, NOBODYS } from './guards.ts'
 
 export type NewAccount = {
   kind: 'person' | 'service'
@@ -15,6 +15,15 @@ export type NewAccount = {
   canCreateBrains?: boolean
   canInvite?: boolean
 }
+
+// Whether the email of an account counts as that person's, in SQL (spec own-email-and-address, D19). One they put on
+// themselves signs them in and nothing else: whoever gives something to an email asks this, and finds nobody. An
+// administrator already enters any brain, so theirs counts while they are one; that is written nowhere, so it ends with it.
+export const isConfirmed = (a = 'accounts') =>
+  `coalesce(${a}.email = ${a}.confirmed_email OR (${a}.is_admin AND ${a}.status = 'active'), false)`
+
+// The account behind $1, an id or an email that counts as theirs.
+export const NAMED = `(accounts.id = $1 OR (accounts.email = lower($1) AND ${isConfirmed()}))`
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -32,10 +41,12 @@ export async function createAccount(db: Db, clock: Clock, a: NewAccount): Promis
     throw invalid('A service account cannot be an administrator.', 'Create a person account instead.')
   }
   const id = newId('acc')
+  if (email) await notOthers(db, id, email)
   try {
+    // Whoever makes one vouches for its email: an invitation, the setup, the command line.
     await db.query(
-      `INSERT INTO accounts (id, kind, email, name, is_admin, can_create_brains, can_invite, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO accounts (id, kind, email, name, is_admin, can_create_brains, can_invite, created_at, confirmed_email)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $3)`,
       [
         id,
         a.kind,
@@ -79,12 +90,48 @@ export async function changeName(ctx: Ctx, input: { name: unknown }): Promise<{ 
   })
 }
 
+// The person whose email this is; one who put it on themselves is nobody.
 export async function accountByEmail(
   db: Db,
   email: string,
 ): Promise<{ id: string; status: string } | undefined> {
   return db.one<{ id: string; status: string }>(
-    "SELECT id, status FROM accounts WHERE email = $1 AND kind = 'person'",
+    `SELECT id, status FROM accounts WHERE email = $1 AND kind = 'person' AND ${isConfirmed()}`,
     [email.trim().toLowerCase()],
   )
+}
+
+// Whoever signs in with this email, confirmed or not.
+export const holderOf = (db: Db, email: string) =>
+  db.one<{ id: string; status: string; confirmed: boolean }>(
+    `SELECT id, status, ${isConfirmed()} AS confirmed FROM accounts WHERE email = $1`,
+    [email],
+  )
+
+// An email that becomes somebody's stops being whoever's it was before and left it.
+const notOthers = (db: Db, id: string, email: string) =>
+  db.query('UPDATE accounts SET confirmed_email = NULL WHERE confirmed_email = $2 AND id <> $1', [id, email])
+
+// From now on it counts as theirs. The caller has the turn of the email (INVITATION_LOCK).
+export async function confirmEmail(db: Db, id: string, email: string): Promise<void> {
+  await notOthers(db, id, email)
+  await db.query('UPDATE accounts SET confirmed_email = $2 WHERE id = $1', [id, email])
+}
+
+// Takes from an account an email that never counted as theirs, so that whoever it belongs to can have it. They sign in
+// again with the one that did. If somebody has that one by now, or none ever did, with one that is nobody's: no mail is
+// sent there, and they change it in their profile. The links for a new password went to the one that goes.
+export async function freeEmail(db: Db, id: string, now: Date): Promise<string> {
+  const r = await db.one<{ email: string }>(
+    `UPDATE accounts a SET email = CASE WHEN a.confirmed_email IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.email = a.confirmed_email AND o.id <> a.id)
+       THEN a.confirmed_email ELSE a.id || $2 END
+      WHERE a.id = $1 RETURNING a.email`,
+    [id, NOBODYS],
+  )
+  await db.query('UPDATE password_resets SET used_at = $2 WHERE account_id = $1 AND used_at IS NULL', [
+    id,
+    now,
+  ])
+  return String(r?.email)
 }

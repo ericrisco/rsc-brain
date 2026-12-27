@@ -9,6 +9,7 @@ import { brainNotFound, denied, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
+import { NAMED } from './accounts.ts'
 import { asAdmin } from './admin-turn.ts'
 import { allow, type Ctx, ok } from './context.ts'
 
@@ -213,7 +214,7 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
   let onBehalfId: string | null = null
   if (r.onBehalf) {
     const who = await ctx.db.one<{ id: string }>(
-      `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
+      `SELECT id FROM accounts WHERE ${NAMED} AND kind = 'person' AND status = 'active'`,
       [r.onBehalf.trim()],
     )
     if (!who) {
@@ -250,6 +251,21 @@ export async function mintShortKey(ctx: Ctx, r: ShortKeyRequest): Promise<Minted
     await ok({ ...ctx, db }, 'key.short.mint', writeBrainId, minted.id, ref)
     return { ...minted, writeBrainId }
   })
+}
+
+// Every key of an account. Its connections end first, and then the keys, those of the connections too: the order of endGrant.
+export async function endKeys(db: Db, id: string, now: Date): Promise<number> {
+  await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
+    id,
+    now,
+  ])
+  const keys = await db.query(
+    `UPDATE credentials SET revoked_at = $2
+      WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
+      RETURNING id`,
+    [id, now],
+  )
+  return keys.length
 }
 
 // The owner of a key, or the administration, revokes it. Revoking a main key revokes every short key

@@ -14,13 +14,13 @@ import {
   sendAll,
   storeMail,
 } from '../mail/mail.ts'
-import { createAccount } from './accounts.ts'
+import { confirmEmail, createAccount, freeEmail, isConfirmed } from './accounts.ts'
 import { tellAdmins, tellLateOfMail, tellOfAddress, tellOfMail } from './admin-notices.ts'
 import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { joinAsAdmin } from './curation.ts'
-import { adminOnly, EMAIL, emailOf } from './guards.ts'
+import { adminOnly, EMAIL, emailOf, NOBODYS } from './guards.ts'
 import {
   addressOf,
   DEFAULT_RATE_LIMIT,
@@ -30,8 +30,9 @@ import {
   MAX_RATE_LIMIT,
   MIN_RATE_LIMIT,
 } from './installation.ts'
-import { lockSentInvitations, withdrawSent } from './invitations.ts'
-import { type Minted, mintMainKey } from './keys.ts'
+import { INVITATION_LOCK, lockSentInvitations, withdrawSent } from './invitations.ts'
+import { endKeys, type Minted, mintMainKey } from './keys.ts'
+import { lockResets } from './login.ts'
 import { allCuratorsOf, NOTICE_DAYS, notify } from './notices.ts'
 
 export const MAIN_KEYS_AT_ONCE = 2
@@ -199,25 +200,90 @@ export async function updateAccount(
   return out
 }
 
+// An email a person put on themselves (accounts.ts): an administrator says that it is theirs, or takes it from them so that
+// whoever it belongs to can have it. Nobody writes an email for another: what they are left with is the one they had.
+// `email`: the one on screen. If it is another by now, nothing is done.
+async function onOwnEmail(
+  ctx: Ctx,
+  id: string,
+  email: unknown,
+  work: (
+    db: Db,
+    a: { name: string; email: string; confirmed: boolean },
+  ) => Promise<{ email: string; letters?: Letter[] }>,
+) {
+  adminOnly(ctx)
+  const seen = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  if (!seen) throw invalid('"email" is the one you see on that person.', 'Send the email you read.')
+  const moved = () =>
+    conflict('email_changed', 'The email of that person changed meanwhile.', 'Look at it again, then decide.')
+  const out = await ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
+    const read = () =>
+      db.one<{ name: string; email: string; back: string | null; confirmed: boolean }>(
+        `SELECT name, email, confirmed_email AS back, ${isConfirmed()} AS confirmed FROM accounts
+          WHERE id = $1 AND kind = 'person'`,
+        [id],
+      )
+    const before = await read()
+    if (!before) throw notFound('account')
+    if (before.email !== seen) throw moved()
+    // The turns of the emails, then the account: the order of whoever changes their own (login.ts). The one they may go
+    // back to as well, or somebody could take it at that instant.
+    for (const e of [...new Set([seen, before.back ?? seen])].sort()) await db.query(INVITATION_LOCK, [e])
+    await lockResets(db, id)
+    await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [id])
+    const now = await read()
+    if (now?.email !== seen || now.back !== before.back) throw moved()
+    return work(db, now)
+  })
+  await sendAll(ctx.db, ctx.clock, ctx.mail, out.letters ?? [])
+  return { id, email: out.email }
+}
+
+export async function confirmPersonEmail(ctx: Ctx, id: string, email: unknown) {
+  adminOnly(ctx)
+  // Theirs counts already, because they administer. Written down, it would go on counting after.
+  if (id === ctx.who.accountId)
+    throw invalid('You cannot confirm your own email.', 'Ask another administrator.')
+  const out = await onOwnEmail(ctx, id, email, async (db, a) => {
+    await confirmEmail(db, id, a.email)
+    await ok({ ...ctx, db }, 'auth.email_confirm', null, id, `${a.email}, by the administration`)
+    return { email: a.email }
+  })
+  return { ...out, emailConfirmed: true }
+}
+
+export async function freePersonEmail(ctx: Ctx, id: string, email: unknown) {
+  let confirmed = false
+  const out = await onOwnEmail(ctx, id, email, async (db, a) => {
+    if (a.confirmed)
+      throw conflict(
+        'email_confirmed',
+        'That email is confirmed as theirs, so it is not taken from them.',
+        'If they must not come in with it, deactivate them.',
+      )
+    const back = await freeEmail(db, id, ctx.clock())
+    confirmed = !back.endsWith(NOBODYS)
+    await ok({ ...ctx, db }, 'auth.email_free', null, id, `${a.email} -> ${back}`)
+    return {
+      email: back,
+      letters: await notify(db, ctx.clock, [id], {
+        kind: 'account.email',
+        brainId: null,
+        subject: 'You sign in to rsc-brain with another email now',
+        text: `${ctx.who.name} took the email ${a.email.slice(0, 160)} off your account, because nobody had confirmed it is yours. You sign in with ${back.slice(0, 160)} now, with the same password. You can change it in your profile.`,
+        evenAway: true,
+      }),
+    }
+  })
+  return { ...out, emailConfirmed: confirmed }
+}
+
 // The links for a new password they made for others and nobody used yet: whoever has one opens that account, so none
 // outlives their being an administrator (login.ts asks it again when one is used).
 const endResetsMadeBy = (db: Db, id: string, now: Date) =>
   db.query('UPDATE password_resets SET used_at = $2 WHERE created_by = $1 AND used_at IS NULL', [id, now])
-
-// Its connections end first, and then the keys, those of the connections too: the order of endGrant.
-async function endKeys(db: Db, id: string, now: Date): Promise<number> {
-  await db.query('UPDATE oauth_grants SET revoked_at = $2 WHERE account_id = $1 AND revoked_at IS NULL', [
-    id,
-    now,
-  ])
-  const keys = await db.query(
-    `UPDATE credentials SET revoked_at = $2
-      WHERE revoked_at IS NULL AND (account_id = $1 OR parent_id IN (SELECT id FROM credentials WHERE account_id = $1))
-      RETURNING id`,
-    [id, now],
-  )
-  return keys.length
-}
 
 // Removing a person or a service account closes its sessions and revokes its tokens, connections and
 // keys at once (and the short keys its main keys minted). What it wrote stays, signed with its name and

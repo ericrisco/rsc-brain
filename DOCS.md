@@ -563,12 +563,21 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
 - People change the email they sign in with in Profile › Account, with their password (and the code, with a second
-  factor), at most 5 times a day. The password stays, and so do their tokens and connected apps; their other sessions and any
-  link for a new password end. The old email is written to, when mail is set up. Nothing is sent to the new one to
-  confirm it, so an email here does not prove who reads it: an invitation to that email gives nothing to whoever takes it, and
-  its link then makes no second account. Nobody changes the email of someone else. If an email was changed by a stranger, an
-  administrator sees the new one in People and makes a link for a new password: with it the owner gets in, and changes the
-  email back. RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
+  factor), at most 5 times in 24 hours. The password stays, and so do their tokens and connected apps; their other sessions and
+  any link for a new password end. The old email is written to, when mail is set up. Nobody writes an email for someone else.
+- An email a person put on themselves is **not confirmed**: it does not prove who reads it. It signs them in, and gives them no
+  right. When a service or a curator gives a brain to that email, or asks who has it, the answer is the one of an email nobody
+  has: an invitation waits (`invited`, `already`, a pending curator, `found: false`), and only its link gives it. Whoever signs
+  in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and then the email is
+  confirmed; a link they made themselves does not do it. An administrator can also confirm it in People. An administrator's
+  own is confirmed while they are one, and going back to the email you had confirmed needs nothing. The accounts of before are
+  all confirmed. A new password made with a link, while the email is not confirmed, also ends the tokens and the connected
+  apps of that account: whoever reads that email may not be whoever typed it.
+- If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
+  administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
+  somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. It is also how an email
+  that a stranger changed is put back; make a link for a new password after it. Deactivating that person frees it too.
+- RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
 

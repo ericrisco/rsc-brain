@@ -4,6 +4,7 @@
 // someone is in, not that they exist, not anyone's rights in the installation, nor when they were last seen elsewhere.
 import type { Role } from '../auth/can.ts'
 import { AppError } from '../core/errors.ts'
+import { isConfirmed } from './accounts.ts'
 import type { Ctx } from './context.ts'
 import { inWeb } from './guards.ts'
 
@@ -19,6 +20,8 @@ export type ManagedPerson = {
   kind: 'person' | 'service'
   name: string
   email: string | null
+  // Whether it counts as theirs; null when no email is said.
+  emailConfirmed: boolean | null
   status: 'active' | 'removed'
   brains: Array<{ slug: string; role: Role }>
   // The administration: the last use of any of their keys. A curator: their last session in the brains of the list.
@@ -63,7 +66,7 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
         WHERE NOT $2 AND s.brain_id = ANY($1) GROUP BY s.account_id
        UNION ALL
        SELECT c.account_id, max(c.last_used_at) FROM credentials c WHERE $2 GROUP BY c.account_id)
-     SELECT a.id, a.kind, a.name, a.email, a.status, a.is_admin, a.can_create_brains,
+     SELECT a.id, a.kind, a.name, a.email, ${isConfirmed('a')} AS confirmed, a.status, a.is_admin, a.can_create_brains,
             coalesce(mine.brains, '[]'::json) AS brains, seen.at AS last_seen
        FROM accounts a LEFT JOIN mine ON mine.account_id = a.id LEFT JOIN seen ON seen.account_id = a.id
       WHERE a.kind <> 'author' AND ($2 OR mine.account_id IS NOT NULL)
@@ -86,6 +89,7 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
         name: String(a.name),
         // As in the members of a brain: a curator reads the email of whoever is active.
         email: a.email != null && (admin || active) ? String(a.email) : null,
+        emailConfirmed: a.email != null && (admin || active) ? Boolean(a.confirmed) : null,
         status: active ? ('active' as const) : ('removed' as const),
         brains: a.brains as ManagedPerson['brains'],
         lastSeenAt: a.last_seen == null ? null : (a.last_seen as Date).toISOString(),

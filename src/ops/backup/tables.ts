@@ -25,7 +25,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   t(
     'accounts',
     `id kind email name is_admin can_create_brains can_invite status created_at password_hash totp_secret
-     totp_pending totp_last_step removed_at away_from away_until admin_until`,
+     totp_pending totp_last_step removed_at away_from away_until admin_until confirmed_email`,
   ),
   t(
     'brains',

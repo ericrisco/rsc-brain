@@ -80,6 +80,13 @@ export async function raiseMember(
      RETURNING (xmax = 0) AS added`,
     [brainId, accountId, role, at],
   )
+  // Nor does it go on waiting for them as its first curator.
+  if (role === 'curator')
+    await db.query(
+      `UPDATE brains SET pending_curator_email = NULL
+        WHERE id = $1 AND pending_curator_email = (SELECT email FROM accounts WHERE id = $2)`,
+      [brainId, accountId],
+    )
   return !r ? 'already' : r.added ? 'added' : 'raised'
 }
 

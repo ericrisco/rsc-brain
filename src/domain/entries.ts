@@ -9,6 +9,7 @@ import { conflict, invalid, notFound } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { normalize, redact, redactAll } from '../privacy/redact.ts'
+import { NAMED } from './accounts.ts'
 import { clientNow } from './clients.ts'
 import { declareAtClose, type ItemOutcome, snapshot } from './close.ts'
 import { allow, brainWith, type Ctx, type InBrain, inBrain } from './context.ts'
@@ -880,7 +881,7 @@ export async function relayCorrection(
     const { brain, person } = await toWrite(c, input, async (lock) => {
       const { brain, role } = await inBrain(c, { slug }, lock ? 'share' : null)
       const person = await db.one<{ id: string }>(
-        `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
+        `SELECT id FROM accounts WHERE ${NAMED} AND kind = 'person' AND status = 'active'`,
         [input.onBehalf.trim()],
       )
       const onBehalfRole = person ? await memberRole(db, brain.id, person.id) : null

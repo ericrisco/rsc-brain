@@ -6,6 +6,7 @@
 import { can } from '../auth/can.ts'
 import { actorOf } from '../auth/principal.ts'
 import type { Db } from '../db/db.ts'
+import { isConfirmed } from './accounts.ts'
 import { type BrainListed, getBrain, listBrains } from './brains.ts'
 import { waitsToCompile } from './candidates.ts'
 import { type Ctx, inBrain } from './context.ts'
@@ -107,8 +108,8 @@ export async function getBrainWithStats(ctx: Ctx, slug: string): Promise<BrainWi
 export async function whoAmI(ctx: Ctx) {
   const w = ctx.who
   const inst = await installation(ctx.db)
-  const facts = await ctx.db.one<{ totp: boolean; curates: boolean }>(
-    `SELECT a.totp_secret IS NOT NULL AS totp,
+  const facts = await ctx.db.one<{ totp: boolean; curates: boolean; confirmed: boolean }>(
+    `SELECT a.totp_secret IS NOT NULL AS totp, ${isConfirmed('a')} AS confirmed,
             EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.role = 'curator') AS curates
        FROM accounts a WHERE a.id = $1`,
     [w.accountId],
@@ -133,6 +134,7 @@ export async function whoAmI(ctx: Ctx) {
       kind: w.kind,
       name: w.name,
       email: w.email,
+      emailConfirmed: w.email === null ? null : Boolean(facts?.confirmed),
       isAdmin: w.isAdmin,
       canCreateBrains: can(actorOf(w), 'brain.create').ok,
       canInvite,

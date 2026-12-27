@@ -14,6 +14,7 @@
 import { newId } from '../../core/ids.ts'
 import { UnzipError } from '../../core/unzip.ts'
 import type { Db } from '../../db/db.ts'
+import { isConfirmed } from '../../domain/accounts.ts'
 import type { Ctx } from '../../domain/context.ts'
 import { readLifetimes } from '../../domain/lapse.ts'
 import { nearHash } from '../../domain/near.ts'
@@ -509,7 +510,7 @@ export async function writeFaithful(
   const wrong = await importOrderProblems(db)
   if (wrong.length) throw new Error(`The faithful import does not know how to fill ${wrong.join(', ')}.`)
   const fixes = addressFixes(plan)
-  // People: a member of this brain with that email, or an author made now.
+  // People: a member of this brain whose email that is, or an author made now.
   const who = new Map<string, string>()
   let matched = 0
   let authors = 0
@@ -517,7 +518,7 @@ export async function writeFaithful(
     const found = p.email
       ? await db.one(
           `SELECT a.id FROM accounts a JOIN memberships m ON m.account_id = a.id AND m.brain_id = $2
-            WHERE a.email = $1 AND a.kind = 'person' AND a.status = 'active'`,
+            WHERE a.email = $1 AND a.kind = 'person' AND a.status = 'active' AND ${isConfirmed('a')}`,
           [p.email, brainId],
         )
       : null

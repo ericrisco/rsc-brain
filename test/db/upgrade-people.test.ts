@@ -47,6 +47,12 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
     await w?.close()
   })
 
+  it('0062: the email of every person of until now counts as theirs', async () => {
+    const all = await w.db.query('SELECT kind, email, confirmed_email FROM accounts')
+    assert.ok(all.some((a) => a.kind === 'person'))
+    for (const a of all) assert.equal(a.confirmed_email, a.email)
+  })
+
   it('all are applied, in their order, and the data is there', async () => {
     assert.deepEqual(applied, [
       '0049_trust_valid_keys',
@@ -54,6 +60,7 @@ describe('the update from v0.15.1 to this version', { skip: skipPg }, () => {
       '0051_health_ok',
       '0052_invitation_givers',
       '0060_undone_sources',
+      '0062_confirmed_email',
     ])
     const n = await w.db.one(
       'SELECT (SELECT count(*)::int FROM pages) AS pages, (SELECT count(*)::int FROM invitations) AS invitations',

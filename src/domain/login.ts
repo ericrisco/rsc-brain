@@ -10,13 +10,14 @@ import type { Clock } from '../core/clock.ts'
 import { AppError, conflict, invalid, notFound, unauthorized } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
 import { send } from '../mail/mail.ts'
+import { holderOf, isConfirmed } from './accounts.ts'
 import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
 import { administrationOnly, emailOf, inWeb } from './guards.ts'
 import { type ConnFacts, installation, requireSecure } from './installation.ts'
 import { INVITATION_LOCK } from './invitations.ts'
-import { mintWebSession } from './keys.ts'
+import { endKeys, mintWebSession } from './keys.ts'
 import { webOnly } from './wiki/review.ts'
 
 export const BRAKE = { after: 5, firstS: 60, maxS: 3600 }
@@ -522,23 +523,26 @@ export async function confirmReset(
     if (!r) throw badLink()
     const id = String(r.account_id)
     await endResets(tx, id, now)
-    const acc = await tx.one<Row>('UPDATE accounts SET password_hash = $2 WHERE id = $1 RETURNING email', [
-      id,
-      hash,
-    ])
+    const acc = await tx.one<Row>(
+      `UPDATE accounts SET password_hash = $2 WHERE id = $1 RETURNING email, ${isConfirmed()} AS confirmed`,
+      [id, hash],
+    )
     // A new password lifts the brake on its email.
     if (acc?.email) await clearBrake(tx, String(acc.email))
     await tx.query(
       "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL",
       [id, now],
     )
+    // With an email nobody confirmed, whoever reads it may be another person than whoever typed it: the keys of the one
+    // before would go on reading what is given to the one of now.
+    const keys = acc?.confirmed ? 0 : await endKeys(tx, id, now)
     await audit(tx, {
       at: now,
       actorId: id,
       credentialId: null,
       action: 'auth.password_reset',
       outcome: 'ok',
-      detail: `from ${conn.ip}`,
+      detail: `from ${conn.ip}${keys ? `, ${keys} key(s) revoked: the email is not confirmed` : ''}`,
     })
   })
 }
@@ -784,13 +788,15 @@ const masked = (email: string) => `${[...email][0]}…${email.slice(email.lastIn
 // Another email to sign in with, from the profile (spec own-email-and-address): only in the web, confirmed as above, with
 // the same password after. It ends what a new password ends: the links for a new one went to the old email. Nothing goes to
 // the new one to confirm it (many installations send no mail), so having an email here proves nothing about who reads it:
-// what waits for that email (an invitation, a brain without a curator) goes on waiting, and only its own link gives it.
+// what waits for that email (an invitation, a brain without a curator) goes on waiting, and only its own link gives it; and
+// whatever is given to it later waits the same way (accounts.ts, isConfirmed). Going back to the one that was theirs, unless
+// it became somebody else's, needs no confirming.
 export async function changeEmail(
   ctx: Ctx,
   conn: ConnFacts,
   secret: string | undefined,
   input: { current: unknown; email: unknown; code?: unknown },
-): Promise<{ email: string; told: boolean }> {
+): Promise<{ email: string; told: boolean; confirmed: boolean }> {
   inWeb(ctx, 'Changing an email')
   const email = emailOf(input.email)
   // Nor one with characters nobody sees: it would read as somebody else's.
@@ -802,7 +808,7 @@ export async function changeEmail(
   const now = ctx.clock()
   const me = ctx.who.accountId
   const out = await change(
-    async (tx, account): Promise<{ before: string } | { refused: AppError }> => {
+    async (tx, account): Promise<{ before: string; confirmed: boolean } | { refused: AppError }> => {
       const line = (outcome: 'ok' | 'denied', detail: string) =>
         audit(tx, {
           at: now,
@@ -838,11 +844,15 @@ export async function changeEmail(
         }
       }
       await tx.query('UPDATE accounts SET email = $2 WHERE id = $1', [me, email])
+      const confirmed = (await holderOf(tx, email))?.confirmed === true
       await endResets(tx, me, now)
       // Nobody had it, so what failed with it before was nobody's.
       await clearBrake(tx, email)
-      await line('ok', `${before} -> ${email}, ${await endOtherSessions(ctx, tx, now)}`)
-      return { before }
+      await line(
+        'ok',
+        `${before} -> ${email}${confirmed ? '' : ' (not confirmed)'}, ${await endOtherSessions(ctx, tx, now)}`,
+      )
+      return { before, confirmed }
     },
     // The turn of the new email, as whoever invites it or accepts its invitation takes it, before the account. The account
     // whole from the start: its email is a key of it, and taken later, whoever refers to it meanwhile would be waited for.
@@ -864,7 +874,7 @@ export async function changeEmail(
       'If it was not you, tell an administrator at once: they can make you a link for a new password, which signs out whoever is in.',
     ].join('\n'),
   })
-  return { email, told: sent }
+  return { email, told: sent, confirmed: out.confirmed }
 }
 
 const codeUsed = () => invalid('The code was already used.', 'Type the next 6 digits your current app shows.')

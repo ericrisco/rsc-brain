@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer'
 import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
 import { afterwards, type Db } from '../db/db.ts'
+import { NOBODYS } from '../domain/guards.ts'
 
 // An image that travels inside the mail and is shown by its content id (cid:), never fetched from an address.
 export type Inline = { filename: string; content: Buffer; contentType: string; cid: string }
@@ -178,6 +179,10 @@ export async function send(
       ]),
     )
   try {
+    if (m.to.endsWith(NOBODYS)) {
+      await log('skipped', 'an address that is nobody’s')
+      return { sent: false, error: 'That address is nobody’s.' }
+    }
     const s = via ?? (await mailSettings(db))
     if (!s) {
       await log('skipped', 'mail is not set up')

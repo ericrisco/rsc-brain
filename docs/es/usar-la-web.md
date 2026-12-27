@@ -51,6 +51,8 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   **Seguridad**: tu contraseña, el segundo factor y cerrar sesión en todas partes. **Agentes**: las aplicaciones que
   conectaste y tus tokens, cada uno con el botón que lo detiene. **Avisos**: los correos que recibes. También puedes cambiar
   tu nombre en tu propia ficha de Personas; nadie más puede. **Conecta tu agente** da los pasos exactos para cada agente.
+  Un correo que cambias tú queda **sin confirmar**: entras con él como siempre, y si alguien da acceso a ese correo lo aceptas
+  con el enlace de la invitación. Se confirma al aceptarla, o cuando quien administra lo confirma en tu ficha de Personas.
   **Administración** es para quien gestiona la instalación. Su nombre, su dirección y su logotipo están en **Marca**.
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
   curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan

@@ -6,8 +6,10 @@ import {
   accountKeys,
   adminBrains,
   anonymiseAuthor,
+  confirmPersonEmail,
   createService,
   deleteMail,
+  freePersonEmail,
   getMail,
   getSettings,
   joinBrain,
@@ -27,6 +29,7 @@ import { adminApps, listApps, revokeApp } from '../../domain/connections.ts'
 import {
   acceptInvitation,
   invite,
+  joinWithInvitation,
   listInvitations,
   lookInvitation,
   resendInvitation,
@@ -91,6 +94,10 @@ export const peopleRoutes: Route[] = [
       headers: { 'set-cookie': cookie(s.session, r.conn) },
     }
   }),
+  // The same, by whoever signs in with that email already.
+  route('POST /v1/invitations/join', async (r) => ({
+    body: await joinWithInvitation(ctxOf(r), r.conn, obj(r.body).token),
+  })),
 
   // Everyone the caller may manage: the administration, or a curator in their brains.
   route('GET /v1/people', async (r) => ({ body: await managedPeople(ctxOf(r)) })),
@@ -187,6 +194,13 @@ export const peopleRoutes: Route[] = [
   })),
   route('POST /v1/admin/accounts/:id/restore', async (r) => ({
     body: await restoreAccount(ctxOf(r), r.params.id as string),
+  })),
+  // The email a person put on themselves: that it is theirs, or taken from them for whoever it belongs to.
+  route('POST /v1/admin/accounts/:id/email/confirm', async (r) => ({
+    body: { account: await confirmPersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
+  })),
+  route('POST /v1/admin/accounts/:id/email/free', async (r) => ({
+    body: { account: await freePersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
   })),
   // Imported authors: listed apart, and erasable (review of PR32).
   route('GET /v1/admin/authors', async (r) => ({ body: { authors: await listAuthors(ctxOf(r)) } })),

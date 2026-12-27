@@ -7,9 +7,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
-import { systemClock } from '../../src/core/clock.ts'
 import { MIGRATIONS_DIR, migrate, migrationFiles } from '../../src/db/migrate.ts'
-import { createAccount } from '../../src/domain/accounts.ts'
 import { eventsOfBrain, sequenceEvents } from '../../src/domain/events.ts'
 import { freshDatabase, skipPg, type TestDb } from '../helpers/pg.ts'
 
@@ -31,7 +29,12 @@ describe('the delivery sequence of events', { skip: skipPg }, () => {
     // The installation as it was before the sequence.
     for (const f of files.filter((x) => x < '0012')) await copyFile(join(MIGRATIONS_DIR, f), join(dir, f))
     await migrate(t.db, dir)
-    account = await createAccount(t.db, systemClock, { kind: 'person', name: 'Eric', email: 'e@example.com' })
+    // As an account was then: what makes one now writes columns that came later.
+    account = 'acc_eric'
+    await t.db.query(
+      "INSERT INTO accounts (id, kind, name, email, created_at) VALUES ($1, 'person', 'Eric', 'e@example.com', now())",
+      [account],
+    )
     brainId = 'brn_seq'
     await t.db.query(
       `INSERT INTO brains (id, slug, name, created_by, created_at, updated_at) VALUES ($1, 'seq', 'Seq', $2, now(), now())`,

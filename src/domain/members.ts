@@ -8,6 +8,7 @@ import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { type Letter, sendAll } from '../mail/mail.ts'
+import { NAMED } from './accounts.ts'
 import { rightsNow } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, inBrain, ok } from './context.ts'
@@ -117,7 +118,7 @@ async function accountOf(db: Db, ref: unknown) {
   const v = typeof ref === 'string' ? ref.trim() : ''
   if (!v || v.length > 320) throw invalid('"account" is an account id or an email.', 'Name who to add.')
   const a = await db.one<{ id: string; kind: string; name: string; status: string }>(
-    "SELECT id, kind, name, status FROM accounts WHERE kind <> 'author' AND (id = $1 OR (email IS NOT NULL AND email = lower($1)))",
+    `SELECT id, kind, name, status FROM accounts WHERE kind <> 'author' AND ${NAMED}`,
     [v],
   )
   if (!a) {

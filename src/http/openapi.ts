@@ -931,6 +931,27 @@ const ACCOUNT_SIGNED_IN = obj({
   isAdmin: b('An administrator of the installation.'),
 })
 
+const JOINED = obj({
+  account: ACCOUNT_SIGNED_IN,
+  brains: list(
+    obj({ slug: s('Slug.'), name: s('Name.'), role: s('reader, contributor or curator.') }),
+    'The brains you joined, with your role in each.',
+  ),
+  notGiven: nul(
+    obj({
+      brains: list(s('The name of a brain you did not join.')),
+      isAdmin: b('Administering the installation was not given.'),
+      canCreateBrains: b('Creating brains was not given.'),
+      ask: list(s('The name of an administrator to ask.')),
+    }),
+  ),
+})
+const EMAIL_SET = obj({
+  id: s('Account id.'),
+  email: s('The email they sign in with now.'),
+  emailConfirmed: b('It counts as theirs.'),
+})
+
 const HAND: Record<string, Op> = {
   'GET /v1/brains/{slug}/wiki/pages': {
     summary:
@@ -1688,6 +1709,9 @@ const HAND: Record<string, Op> = {
     reply: obj({
       invitation: obj({
         email: s('Who it is for.'),
+        hasAccount: b(
+          'Somebody already signs in here with that email: sign in with that account and accept with POST /v1/invitations/join.',
+        ),
         installation: s('The name of the installation.'),
         brains: list(obj({ slug: s('Slug.'), name: s('Name.'), role: s('reader, contributor or curator.') })),
         isAdmin: b('It makes you an administrator.'),
@@ -1699,21 +1723,13 @@ const HAND: Record<string, Op> = {
     summary: 'Accept an invitation (the rsc-brain web only): your account, your roles and a web session.',
     status: 201,
     body: obj({ token: s('The token.'), name: s('Your name.'), password: s('12 to 200 characters.') }),
-    reply: obj({
-      account: ACCOUNT_SIGNED_IN,
-      brains: list(
-        obj({ slug: s('Slug.'), name: s('Name.'), role: s('reader, contributor or curator.') }),
-        'The brains you joined, with your role in each.',
-      ),
-      notGiven: nul(
-        obj({
-          brains: list(s('The name of a brain you did not join.')),
-          isAdmin: b('Administering the installation was not given.'),
-          canCreateBrains: b('Creating brains was not given.'),
-          ask: list(s('The name of an administrator to ask.')),
-        }),
-      ),
-    }),
+    reply: JOINED,
+  },
+  'POST /v1/invitations/join': {
+    summary:
+      'Accept an invitation with the account you are signed in with (the rsc-brain web only), when it was sent to the email you sign in with. That email counts as yours from then on. No role you have is lowered. 409 invitation_for_another: it is for another email; 409 invitation_own: you made that link yourself.',
+    body: obj({ token: s('The token after #token= in the link.') }),
+    reply: JOINED,
   },
   'GET /v1/health': {
     summary:
@@ -1737,6 +1753,11 @@ const HAND: Record<string, Op> = {
         kind: s('person or service.'),
         name: s('Name.'),
         email: nul(s('Email.')),
+        emailConfirmed: nul(
+          b(
+            'The email counts as theirs; false: they put it on themselves, and what is given to it waits as an invitation. Null for a service account.',
+          ),
+        ),
         isAdmin: b('Administration rights travel with this key.'),
         canCreateBrains: b('This key may create brains.'),
         canInvite: b(
@@ -1917,7 +1938,7 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/me/email': {
     summary:
-      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your pending reset links and your other web sessions; tokens and connected apps go on. Taking an email that was invited gives nothing of that invitation. At most 5 times a day.',
+      'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your pending reset links and your other web sessions; tokens and connected apps go on. An email you put yourself is not confirmed: it signs you in, and whatever is given to it waits as an invitation, until you accept one with its link or an administrator confirms it. At most 5 times in 24 hours.',
     body: obj(
       {
         current: s('The password you sign in with.'),
@@ -1929,6 +1950,9 @@ const HAND: Record<string, Op> = {
     reply: obj({
       email: s('The email you sign in with from now on.'),
       told: b('The old email was written to (false: this installation sends no mail, or it failed).'),
+      confirmed: b(
+        'It counts as yours already: you administer the installation, or it is the one you had confirmed.',
+      ),
     }),
   },
   'POST /v1/me/revoke-all': {
@@ -2308,6 +2332,11 @@ const HAND: Record<string, Op> = {
           kind: s('person or service.', { enum: ['person', 'service'] }),
           name: s('Name.'),
           email: nul(s('Email (people). A curator does not get that of someone deactivated.')),
+          emailConfirmed: nul(
+            b(
+              'It counts as theirs; false: they put it on themselves and nobody confirmed it. Null with no email.',
+            ),
+          ),
           status: s('active or removed.', { enum: ['active', 'removed'] }),
           brains: list(
             obj({ slug: s('A brain of the list above.'), role: s('reader, contributor or curator.') }),
@@ -3817,6 +3846,18 @@ const HAND: Record<string, Op> = {
       brainsWithoutCurator: list(s('A brain left without an active curator.')),
       invitationsWithdrawn: WITHDRAWN,
     }),
+  },
+  'POST /v1/admin/accounts/{id}/email/confirm': {
+    summary:
+      'Say that the email a person put on themselves is theirs: what is given to it from now on is theirs (administration, in the rsc-brain web; not your own). 409 email_changed if it is another by now.',
+    body: obj({ email: s('The email you see on that person.') }),
+    reply: obj({ account: EMAIL_SET }),
+  },
+  'POST /v1/admin/accounts/{id}/email/free': {
+    summary:
+      'Take from a person an email nobody confirmed, so that whoever it belongs to can accept their invitation. They sign in again with the one they had confirmed or, if somebody has it by now, with one ending in @no-email.invalid, and are told in the web. 409 email_confirmed: it counts as theirs (administration, in the rsc-brain web).',
+    body: obj({ email: s('The email you see on that person.') }),
+    reply: obj({ account: EMAIL_SET }),
   },
   'POST /v1/admin/accounts/{id}/restore': {
     summary: 'Reactivate an account; its old keys stay revoked (administration).',

@@ -324,7 +324,7 @@ describe('changing the email you sign in with', { skip: skipPg }, () => {
       assert.equal((await w.callWeb(web, 'GET', '/v1/brains/secret')).status, 404)
       const r = await accept(inv.token)
       assert.deepEqual([r.status, r.body.error?.code], [409, 'email_taken'], r.text)
-      assert.match(String(r.body.error?.howToProceed), /add/)
+      assert.match(String(r.body.error?.howToProceed), /sign in with it and open this link again/)
       assert.deepEqual(await brainsOf(p.id), [])
       // Still open, for whoever sent it to see and withdraw.
       const row = await w.db.one('SELECT used_at, revoked_at FROM invitations WHERE id = $1', [inv.id])
