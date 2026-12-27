@@ -19,6 +19,7 @@ import { taughtBy } from './changes.ts'
 import { KEPT, withoutStarts } from './cuts.ts'
 import { mentionsOf, type Source } from './model.ts'
 import { pageNotFound } from './pages.ts'
+import { pastAddresses, scrubPast } from './purge-past.ts'
 import { webOnly } from './review.ts'
 import { purgeTurn } from './turn.ts'
 
@@ -174,6 +175,11 @@ const TARGETS: Target[] = [
     json: [],
   },
   { table: 'trail', scope: 'brain_id = $1', key: ['id'], text: { query: null }, arrays: [], json: [] },
+]
+// The columns that the scrub goes through, as «table.column» (test/privacy/purge-columns.test.ts).
+export const SCRUBBED: readonly string[] = [
+  ...TARGETS.flatMap((t) => [...Object.keys(t.text), ...t.arrays, ...t.json].map((c) => `${t.table}.${c}`)),
+  'evidence.note',
 ]
 const MARK = '[purged]'
 // Inside JSON (operations, revision sources) only these keys hold free text; the rest (op, address,
@@ -567,6 +573,15 @@ export async function purgePageRevisions(
     const found = await scrubWiki(db, brainId, re, needles, false)
     // A mark is longer than some words: what no longer fits may have been cut in another place.
     for (let again = 0; again < 5 && (await scrubNames(db, names, needles)) > 0; ) again += 1
+    // The addresses that nothing leads to any more.
+    const past = await scrubPast(db, brainId, re, needles)
+    // What only an address of a Sleep holds was found there.
+    for (const n of needles)
+      if (!found.has(n)) {
+        const its = past.ofSleep.filter((a) => new RegExp(pattern([n]).source, 'iu').test(a))
+        if (its.length > 0) found.set(n, its.length)
+      }
+    const address = past.now.get(String(page.address)) ?? String(page.address)
     // A named text found nowhere was mistyped (or written another way): say so instead of a false success.
     // (A text inside a longer one that was found went with it.)
     const low = (x: string) => x.normalize('NFC').toLowerCase()
@@ -655,7 +670,7 @@ export async function purgePageRevisions(
     )
     await db.query("DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions'", [page.id])
     for (const a of mentionsOf(body)) {
-      if (a === page.address) continue
+      if (a === address) continue
       await db.query(
         `INSERT INTO page_links (brain_id, from_page, kind, to_address) VALUES ($1, $2, 'mentions', $3)
          ON CONFLICT (from_page, to_address) WHERE to_address IS NOT NULL DO NOTHING`,
@@ -663,7 +678,11 @@ export async function purgePageRevisions(
       )
     }
     const left = await scrubWiki(db, brainId, re, needles, true)
-    if (left.size > 0 || (await scrubNames(db, names, needles)) > 0) {
+    if (
+      left.size > 0 ||
+      (await scrubNames(db, names, needles)) > 0 ||
+      (await pastAddresses(db, brainId, re, needles)).length > 0
+    ) {
       throw conflict(
         'purge_incomplete',
         'Some copy of the text could not be removed; nothing was purged.',
@@ -701,8 +720,8 @@ export async function purgePageRevisions(
         brainId,
         now,
         ctx.who.accountId,
-        `Purged revision ${purged.join(', ')} of ${page.address}`.slice(0, 500),
-        [String(page.address)],
+        `Purged revision ${purged.join(', ')} of ${address}`.slice(0, 500),
+        [address],
         newId('wlg'),
       ],
     )
@@ -717,6 +736,17 @@ export async function purgePageRevisions(
       backupsNote: BACKUPS,
     }
   })
+}
+
+// What a person said with these undos is kept with the problems they brought back too (undone.ts), which do not say which undo
+// it was: it is told by who said it, the words, and when, less than a minute away.
+async function forgetSaid(db: Db, brainId: string, lines: string[]): Promise<void> {
+  await db.query(
+    `UPDATE wiki_health_undone u SET comment = '' FROM wiki_log l
+      WHERE l.id = ANY($2) AND l.kind = 'undo' AND l.reason <> '' AND u.brain_id = $1 AND u.comment = l.reason
+        AND u.undone_by = l.actor_id AND u.undone_at BETWEEN l.at - interval '1 minute' AND l.at + interval '1 minute'`,
+    [brainId, lines],
+  )
 }
 
 // Purging a whole proposal: its words, and everything its changes and their undos said of it. The mark is that of the
@@ -786,6 +816,7 @@ export async function purgeProposal(
             AND l.at BETWEEN e.at - interval '1 minute' AND e.at + interval '1 minute')`,
       [brainId, log],
     )
+    await forgetSaid(db, brainId, log)
     // Every log line tied to it — the «why» of an undo is the curator's comment (spec learning-memory A2; plan §8.3 H4,
     // round 1 of T008).
     await db.query("UPDATE wiki_log SET summary = '[purged proposal]', reason = NULL WHERE id = ANY($1)", [
@@ -828,7 +859,9 @@ export async function purgeProposal(
          RETURNING id, undo_log_id`,
         [brainId, ofSleep],
       )
-      await db.query('UPDATE wiki_log SET reason = NULL WHERE id = ANY($1)', [said.map((r) => r.undo_log_id)])
+      const lines = said.flatMap((r) => r.undo_log_id ?? [])
+      await forgetSaid(db, brainId, lines)
+      await db.query('UPDATE wiki_log SET reason = NULL WHERE id = ANY($1)', [lines])
       await db.query(
         `UPDATE page_revisions r SET reason = NULL FROM wiki_change_parts x
           WHERE x.change_id = ANY($1) AND r.page_id = x.page_id AND r.revision = x.undo_revision AND r.kind = 'undo'`,

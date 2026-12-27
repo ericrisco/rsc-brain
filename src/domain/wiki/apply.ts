@@ -889,7 +889,8 @@ export async function applyOps(
           await setMentions(
             { id, address: String(o.addressBefore ?? row.address) },
             String(was.body),
-            o.mentionsBefore,
+            // Those that the text still says: a purge may have taken some off it since.
+            o.mentionsBefore?.filter((a) => mentionsOf(String(was.body)).includes(a)),
           )
           await revise(it, id, o.note, Number(was.revision))
           break

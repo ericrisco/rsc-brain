@@ -1,0 +1,392 @@
+// What a purge takes away stays away, whatever a Sleep kept of it (spec rsc-brain-sleep, «Deshacer»; round 2, E1): a rare
+// word is put wherever a Sleep can write one, it is purged, the Sleep is undone, in every order, and no table has it.
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
+import { backup } from '../../src/ops/backup/backup.ts'
+import { restore } from '../../src/ops/backup/restore.ts'
+import { treeFromZip } from '../../src/ops/import/tree.ts'
+import { anywhere } from '../helpers/anywhere.ts'
+import { download } from '../helpers/download.ts'
+import { freshDatabase, skipPg } from '../helpers/pg.ts'
+import { TEST_SECRET, type World } from '../helpers/world.ts'
+import { type B, type Json, sleepKit } from './kit.ts'
+
+const kit = sleepKit()
+const { brain, open, done, ok, refused, propose, write, edit, create, entry, relate, byHand } = kit
+const { undoSleep, undoChange, cole, cora, rita } = kit
+
+describe('a purge and what a Sleep kept', { skip: skipPg }, () => {
+  let w: World
+  let boss: string
+  let n = 0
+  before(async () => {
+    w = await kit.start()
+    boss = await w.web((await w.person('Ada', { isAdmin: true })).id)
+  })
+  after(async () => w?.close())
+
+  // A word nobody has said yet, that an address can have too.
+  const rare = () =>
+    `zorbelina${(n++).toString(26).replace(/\d/g, (d) => 'qrstuvwxyz'[Number(d)] as string)}x`
+  const nowhere = async (word: string, what = '') => assert.deepEqual(await anywhere(w.db, word), [], what)
+  const tryPurge = (b: B, address: string, word: string, revisions = [1]) =>
+    w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, {
+      address,
+      revisions,
+      text: [word],
+      reason: 'A private name.',
+    })
+  const purge = async (b: B, address: string, word: string, revisions = [1]) =>
+    ok(await tryPurge(b, address, word, revisions))
+  const purgeEntry = async (id: string) =>
+    ok(await w.callWeb(boss, 'POST', `/v1/entries/${id}/purge`, { reason: 'Private.' }))
+  const undone = async (id: string, o: Json = {}) => {
+    const out = ok(await undoSleep(id, o))
+    assert.deepEqual(out.notUndone, [])
+    return out
+  }
+  const page = async (b: B, address: string) =>
+    ok(await w.call(rita.key, 'GET', `/v1/brains/${b.slug}/pages/${address}`)).page as { body: string }
+  const change = async (b: B, ops: Json[], o: Json = {}) =>
+    String(ok(await propose(b, cole.key, ops, o)).undo)
+
+  it('E1: a mention that a Sleep took off and a purge erased does not come back with the undo', async () => {
+    for (const order of ['purge, undo', 'undo, purge', 'purge, undo, purge']) {
+      const word = rare()
+      const b = await brain()
+      await byHand(b, create('q', { body: `See [[people/${word}]] for it, and [[people/ana]].` }))
+      await byHand(b, create('p', { body: `It was ${word}.` }))
+      const { sleep } = await open(b, cole.key)
+      await change(b, [edit('q', 1, 'See nobody.')])
+      await done(sleep.id, cole.key)
+      if (order.startsWith('purge')) await purge(b, 'p', word)
+      if (order === 'undo, purge') {
+        await undone(sleep.id, { comment: `As ${word} said.` })
+        // Now it is a link of a page: as any address, it is taken off by hand first.
+        refused(await tryPurge(b, 'p', word), 409, 'text_in_address')
+        await byHand(b, edit('q', 3, 'See nobody.'))
+        await purge(b, 'p', word)
+      } else {
+        await undone(sleep.id, { comment: 'As it was.' })
+        assert.equal((await page(b, 'q')).body, 'See [[people/[purged]]] for it, and [[people/ana]].')
+        const links = await w.db.query(
+          "SELECT to_address AS a FROM page_links WHERE brain_id = $1 AND kind = 'mentions'",
+          [b.id],
+        )
+        assert.deepEqual(links, [{ a: 'people/ana' }])
+        const health = await w.call(rita.key, 'GET', `/v1/brains/${b.slug}/wiki/health`)
+        ok(health)
+        assert.ok(!health.text.includes(word), health.text)
+        const told = await w.db.query(
+          "SELECT to_address AS a FROM wiki_health_undone WHERE brain_id = $1 AND kind = 'broken'",
+          [b.id],
+        )
+        assert.deepEqual(told, [{ a: 'people/ana' }])
+      }
+      const left = (await anywhere(w.db, word)).filter((x) => !x.startsWith('entr'))
+      assert.deepEqual(left, [], order)
+      // The comment is an entry of the journal too, which is purged as one.
+      for (const e of await w.db.query("SELECT id FROM entries WHERE brain_id = $1 AND type = 'correction'", [
+        b.id,
+      ]))
+        await purgeEntry(String(e.id))
+      await nowhere(word, order)
+    }
+  })
+
+  // A Sleep that writes the word in every place it can, over a wiki where it was already. Answers its changes, in their order.
+  const everywhere = async (word: string) => {
+    const Word = `${word[0]?.toUpperCase()}${word.slice(1)}`
+    const b = await brain()
+    await kit.letWrite(b, cole.key)
+    await byHand(b, create('p', { body: `It was ${Word}.` }))
+    await byHand(b, create('q', { body: `See [[people/${word}]], [[people/${word}|her]] and [[p]].` }))
+    await byHand(b, create('r', { body: `Ask [[r]] and [[nowhere/${word}]].` }))
+    await byHand(b, create('s', { links: [{ kind: 'related', to: 'p' }] }))
+    ok(
+      await w.call(cole.key, 'POST', `/v1/brains/${b.slug}/wiki/health/ok`, {
+        kind: 'broken',
+        items: [{ address: 'r', other: `nowhere/${word}` }],
+        ok: true,
+        reason: `${Word} will write it.`,
+      }),
+    )
+    // The page whose text is asked to go: the Sleep has nothing to do with it.
+    await byHand(b, create('z', { body: `${Word} lives here.` }))
+    const { sleep } = await open(b, cole.key)
+    const made: string[] = []
+    const does = async (ops: Json[], o: Json = {}) => made.push(await change(b, ops, o))
+    const writes = async (ops: Json[], o: Json = {}) =>
+      made.push(String(ok(await write(b, cole.key, ops, o)).undo))
+    const said = { title: `About ${Word}`, reason: `As ${Word} asked.` }
+    const why = `Because of ${Word}.`
+    await does([{ ...edit('q', 1, `See ${Word}, [[later/${word}]] and [[p]].`), reason: why }], {
+      ...said,
+      requestKey: `${word}1`,
+    })
+    await does([
+      {
+        ...edit('p', 1, `Now ${Word}.`),
+        title: `${Word} at work`,
+        summary: `Of ${Word}.`,
+        tags: [word],
+        sources: [{ url: `https://example.com/${word}`, title: Word }],
+      },
+    ])
+    await does([{ ...edit('r', 1, 'Ask nobody.'), reason: why }])
+    // Pages at an address with it, which are no more, or are elsewhere again.
+    await writes([create(`people/${word}`, { body: 'Hers.' })], { requestKey: `${word}2` })
+    await writes([{ op: 'move', address: 's', to: `now/${word}`, reason: why }])
+    await writes([edit(`now/${word}`, 2, `Of [[now/${word}]].`)])
+    for (const id of [made[5], made[4], made[3]])
+      ok(await undoChange(id, cole.key, { requestKey: `u${id}`, overwrite: [`now/${word}`] }))
+    await does([edit('q', 2, 'See nobody.')])
+    const session = sleep.session
+    const [one, two] = [
+      await entry(b, cole.key, `Of ${Word}`, {
+        content: `She is ${Word}, ${word}.`,
+        tags: [word],
+        refs: [word],
+      }),
+      await entry(b, cole.key, 'Another'),
+    ]
+    ok(await relate(b, cole.key, two, one, { reason: `Both of ${Word}.` }))
+    ok(await w.call(cole.key, 'GET', `/v1/search?brains=${b.slug}&q=${word}`))
+    const closed = await done(sleep.id, cole.key, {
+      summary: `Went through what ${Word} said.`,
+      left: `Ask ${Word}.`,
+      requestKey: `${word}3`,
+    })
+    assert.ok(session)
+    const summary = String((closed.receipt as Json).entryId)
+    return { b, sleep, made, one, summary }
+  }
+
+  it('a word that a Sleep wrote wherever it can is nowhere once purged, whenever the Sleep is undone', async () => {
+    type All = Awaited<ReturnType<typeof everywhere>>
+    const wiki = ({ b }: All, word: string) => purge(b, 'z', word)
+    const steps: Record<string, (x: All, word: string) => Promise<unknown>> = {
+      purge: wiki,
+      undo: ({ sleep }) => undone(sleep.id, { requestKey: `s${sleep.id}` }),
+      // One change alone: of another page, the last of `q`, and the one before that.
+      other: ({ made }) => undoOne(made[1]),
+      last: ({ made }) => undoOne(made[6]),
+      first: ({ made }) => undoOne(made[0]),
+      proposals: async ({ b }) => {
+        for (const p of await w.db.query('SELECT id FROM proposals WHERE brain_id = $1', [b.id]))
+          ok(await w.callWeb(boss, 'POST', `/v1/proposals/${p.id}/purge`, { reason: 'Private.' }))
+      },
+      entries: async ({ one, summary }) => {
+        await purgeEntry(one)
+        await purgeEntry(summary)
+      },
+    }
+    const undoOne = async (id: unknown) =>
+      ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${id}/undo`, { overwrite: ['q'] }))
+    for (const order of [
+      'entries purge undo',
+      'purge entries undo',
+      'proposals purge entries undo',
+      'purge proposals undo entries',
+      'purge last undo entries',
+      'other purge undo entries',
+      'other purge last undo entries',
+      'purge last first undo entries',
+    ]) {
+      const word = rare()
+      const x = await everywhere(word)
+      const at = await anywhere(w.db, word)
+      // The word is where it is thought to be, or this proves nothing.
+      for (const c of [
+        'wiki_change_parts.links_out_before',
+        'wiki_change_parts.links_out_after',
+        'wiki_change_parts.addresses_added',
+        'wiki_change_parts.address_after',
+        'wiki_health_ok.to_address',
+        'wiki_health_ok.reason',
+        'wiki_log.pages',
+        'pages.address',
+        'page_revisions.address',
+        'request_keys.receipt',
+        'sleeps.left_note',
+        'relations.reason',
+        'entry_revisions.content',
+        'proposal_ops.op',
+        'trail.query',
+      ])
+        assert.ok(at.includes(c), `${c} in ${at}`)
+      for (const step of order.split(' ')) await steps[step]?.(x, word)
+      await nowhere(word, order)
+      assert.equal((await page(x.b, 'q')).body, 'See [[people/[purged]]], [[people/[purged]|her]] and [[p]].')
+      const links = await w.db.query(
+        `SELECT p.address AS a, l.to_address AS b FROM page_links l JOIN pages p ON p.id = l.from_page
+          WHERE l.brain_id = $1 AND kind = 'mentions' ORDER BY 1, 2`,
+        [x.b.id],
+      )
+      assert.deepEqual(links, [{ a: 'q', b: 'p' }], order)
+      for (const path of ['wiki/health', 'wiki/log', 'pages', 'activity']) {
+        const r = await w.callWeb(cora.web, 'GET', `/v1/brains/${x.b.slug}/${path}`)
+        assert.ok(!r.text.includes(word), `${order}: ${path}`)
+      }
+      // The change that made a page at an address with it can be brought back, at another.
+      const [back] = await w.db.query(
+        `SELECT c.id, p.id AS page FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id AND l.kind = 'undo'
+           JOIN wiki_change_parts x ON x.change_id = c.id JOIN pages p ON p.id = x.page_id
+          WHERE c.brain_id = $1 AND p.status = 'retired'`,
+        [x.b.id],
+      )
+      await undoOne(back?.id)
+      const again = await w.db.one(
+        'SELECT p.address, a.page_id FROM pages p JOIN page_addresses a USING (address) WHERE p.id = $1',
+        [back?.page],
+      )
+      assert.match(String(again?.address), /^purged\/[0-9a-f]{16}$/)
+      assert.equal(again?.page_id, back?.page)
+      await nowhere(word, `${order}, and back`)
+    }
+  })
+
+  it('nor is it in a copy or an export made after', async () => {
+    const word = rare()
+    const { b, sleep, one, summary } = await everywhere(word)
+    await purge(b, 'z', word)
+    await purgeEntry(one)
+    await purgeEntry(summary)
+    await undone(sleep.id)
+    const dir = await mkdtemp(join(tmpdir(), 'brain-purged-'))
+    const target = await freshDatabase()
+    try {
+      const made = await backup.create(w.db, { dir, secret: TEST_SECRET, reason: 'manual', clock: w.clock })
+      await restore(target.db, {
+        file: join(dir, made.file),
+        key: TEST_SECRET,
+        targetSecret: TEST_SECRET,
+        keepKeys: false,
+        clock: w.clock,
+      })
+      const pages = await target.db.one('SELECT count(*)::int AS n FROM pages WHERE brain_id = $1', [b.id])
+      assert.equal(pages?.n, 6)
+      assert.deepEqual(await anywhere(target.db, word), [])
+    } finally {
+      await target.drop()
+      await rm(dir, { recursive: true, force: true })
+    }
+    for (const format of ['faithful', 'readable']) {
+      const zip = await download(w, { session: cora.web }, `/v1/brains/${b.slug}/export?format=${format}`)
+      const { files } = treeFromZip(zip.bytes)
+      assert.ok(files.length > 3, format)
+      for (const f of files) {
+        assert.ok(!f.path.includes(word), f.path)
+        assert.ok(!(await f.read()).toString('utf8').toLowerCase().includes(word), `${format}: ${f.path}`)
+      }
+    }
+  })
+
+  it('a mention broken by a purge that is not of its address does not come back, nor stops the undo', async () => {
+    const b = await brain()
+    await byHand(b, create('q', { body: 'Then see [[people/ana]] and [[people/pau]].' }))
+    const { sleep } = await open(b, cole.key)
+    await change(b, [edit('q', 1, 'Then see [[people/ana]] and [[people/eva]].')])
+    await change(b, [edit('q', 2, 'See nobody.')])
+    await done(sleep.id, cole.key)
+    await byHand(b, create('p', { body: 'Then see [[people/ana.' }))
+    await purge(b, 'p', 'Then see [[people/ana')
+    await undone(sleep.id)
+    const links = await w.db.query('SELECT to_address AS a FROM page_links WHERE brain_id = $1', [b.id])
+    assert.deepEqual(links, [{ a: 'people/pau' }])
+  })
+
+  it('the undo gives back the mentions that the text it puts back says, whatever was kept of them', async () => {
+    const b = await brain()
+    await byHand(b, create('q', { body: 'See [[people/ana]].' }))
+    const { sleep } = await open(b, cole.key)
+    await change(b, [edit('q', 1, 'See nobody.')])
+    await done(sleep.id, cole.key)
+    await w.db.query(
+      `UPDATE wiki_change_parts SET links_out_before = links_out_before || '[{"kind": "mentions", "address": "people/pau"}]'
+        WHERE change_id IN (SELECT id FROM wiki_changes WHERE brain_id = $1)`,
+      [b.id],
+    )
+    await undone(sleep.id)
+    const links = await w.db.query('SELECT to_address AS a FROM page_links WHERE brain_id = $1', [b.id])
+    assert.deepEqual(links, [{ a: 'people/ana' }])
+  })
+
+  it('a word that only the address of a page a Sleep made has is found, and goes', async () => {
+    const word = rare()
+    const b = await brain()
+    await kit.letWrite(b, cole.key)
+    await byHand(b, create('p'))
+    const { sleep } = await open(b, cole.key)
+    ok(await write(b, cole.key, [create(`people/${word}`, { title: 'T', summary: 'S.', body: 'B.' })]))
+    await done(sleep.id, cole.key)
+    refused(await tryPurge(b, 'p', word), 409, 'text_in_address')
+    await undone(sleep.id)
+    const out = await purge(b, `people/${word}`, word)
+    assert.equal(out.address, `people/${word}`)
+    await nowhere(word)
+    // One that is nowhere is still told so.
+    refused(await tryPurge(b, 'p', rare()), 409, 'text_not_found')
+    // With no Sleep in it, it is answered as v0.23.0 did.
+    const plain = rare()
+    const made = ok(
+      await write(b, cole.key, [create(`people/${plain}`, { title: 'T', summary: 'S.', body: 'B.' })]),
+    )
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${made.undo}/undo`, {}))
+    refused(await tryPurge(b, 'p', plain), 409, 'text_not_found')
+  })
+
+  it('what another brain says of the same address stays', async () => {
+    const word = rare()
+    const [a, b] = [await everywhere(word), await everywhere(word)]
+    const its = async () =>
+      JSON.stringify(
+        await Promise.all(
+          [
+            'SELECT x FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id WHERE c.brain_id = $1 ORDER BY change_id, part',
+            'SELECT address FROM pages WHERE brain_id = $1 ORDER BY id',
+            'SELECT pages FROM wiki_log WHERE brain_id = $1 ORDER BY id',
+            "SELECT receipt FROM request_keys r JOIN wiki_log l ON l.id = r.receipt ->> 'logId' WHERE l.brain_id = $1 ORDER BY l.id",
+          ].map((q) => w.db.query(q, [b.b.id])),
+        ),
+      )
+    const was = await its()
+    await purge(a.b, 'z', word)
+    assert.equal(await its(), was)
+  })
+
+  it('E5: the comment of an undo goes with its proposal from the problems it brought back, and no other does', async () => {
+    for (const how of ['the change', 'the Sleep', 'with no Sleep']) {
+      const b = await brain()
+      for (const i of [0, 1, 2]) await byHand(b, create(`p/${i}`, { body: `See [[nowhere/${i}]].` }))
+      const sleep = how === 'with no Sleep' ? null : (await open(b, cole.key)).sleep
+      const made = []
+      for (const i of [0, 1, 2]) made.push(await change(b, [edit(`p/${i}`, 1, 'See.')]))
+      if (sleep) await done(sleep.id, cole.key)
+      const by = (id: unknown, comment: string) =>
+        w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${id}/undo`, { comment })
+      ok(await by(made[2], 'Kept.'))
+      if (how === 'the Sleep') await undone(String(sleep?.id), { comment: 'Zoe did.' })
+      else ok(await by(made[0], 'Zoe did.'))
+      const [p] = await w.db.query('SELECT proposal_id AS id FROM wiki_changes WHERE id = $1', [made[0]])
+      ok(await w.callWeb(boss, 'POST', `/v1/proposals/${p?.id}/purge`, { reason: 'Private.' }))
+      const left = await w.db.query(
+        `SELECT DISTINCT p.address, u.comment FROM wiki_health_undone u JOIN pages p ON p.id = u.page_id
+          WHERE u.brain_id = $1 AND u.kind = 'broken' ORDER BY 1`,
+        [b.id],
+      )
+      assert.deepEqual(
+        left.filter((r) => r.address !== 'p/1'),
+        [
+          { address: 'p/0', comment: '' },
+          { address: 'p/2', comment: 'Kept.' },
+        ],
+        how,
+      )
+      await nowhere('Zoe did', how)
+    }
+  })
+})
