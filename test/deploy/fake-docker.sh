@@ -135,8 +135,13 @@ case "$args" in
   ;;
 *" rsc-brain address "*)
   [ "${FAKE_ADDRESS_EXIT:-0}" = 0 ] || { echo 'Unknown command "address".' >&2 && exit "$FAKE_ADDRESS_EXIT"; }
-  for last; do :; done
-  echo "The address people open is $last now: links and invitations use it."
+  from='' to='' prev=''
+  for a; do
+    [ "$prev" != --from ] || from=$a
+    [ "$prev" != --to ] || to=$a
+    prev=$a
+  done
+  [ "$from" = "$to" ] || echo "The address people open is $to now: links and invitations use it."
   exit 0
   ;;
 *" rsc-brain version "*)

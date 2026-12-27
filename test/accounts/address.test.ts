@@ -122,6 +122,31 @@ describe('the address of the installation', { skip: skipPg }, () => {
     })
   })
 
+  it('the other administrators get it by mail too, when mail is set up', async () => {
+    await store(OLD)
+    await w.setUpMail()
+    w.mails.length = 0
+    assert.equal((await put({ publicUrl: NEW })).status, 200)
+    const email = String((await w.db.one('SELECT email FROM accounts WHERE id = $1', [bea.id]))?.email)
+    const sent = w.mails.filter((m) => m.text.includes(NEW))
+    assert.deepEqual(
+      sent.map((m) => m.to),
+      [email],
+    )
+    await w.db.query('UPDATE installation SET mail = NULL WHERE id = 1')
+  })
+
+  it('one with a path, from a version that took it, is in the way of no other setting while nobody changes it', async () => {
+    const path = 'https://example.com/brain'
+    await store(path)
+    const base = { publicUrl: path, name: 'Test' }
+    const r = await put({ base, publicUrl: path, name: 'Test two' })
+    assert.deepEqual([r.status, r.body.name, r.body.publicUrl], [200, 'Test two', path], r.text)
+    assert.equal((await put({ publicUrl: 'https://example.com/other' })).status, 400)
+    assert.equal((await put({ publicUrl: 'https://example.com' })).status, 200)
+    await put({ name: 'Test' })
+  })
+
   describe('D7: only an administrator, in the web', () => {
     it('anyone else is refused, and so is any key, an administrator’s too', async () => {
       await store(OLD)
@@ -238,6 +263,31 @@ describe('the address of the installation', { skip: skipPg }, () => {
       assert.equal(r.code, 0, r.err)
       assert.match(r.out, /by-hand\.example\.com/)
       assert.equal(await stored(), 'https://by-hand.example.com')
+    })
+
+    it('one left half done goes on, unless somebody set the address by hand since it began', async () => {
+      await store('https://any.example.com')
+      const began = w.clock().toISOString()
+      assert.equal((await put({ publicUrl: OLD })).status, 200)
+      const r = await run('--from', OLD, '--to', NEW, '--since', began)
+      assert.equal(r.code, 0, r.err)
+      assert.equal(await stored(), OLD, 'a person chose it after')
+      assert.ok(r.out.includes(OLD), r.out)
+      // Before it began, it was the address of the installation as any other.
+      w.advance(1000)
+      assert.equal((await run('--from', OLD, '--to', NEW, '--since', w.clock().toISOString())).code, 0)
+      assert.equal(await stored(), NEW)
+      assert.equal((await run('--from', OLD, '--to', NEW, '--since', 'yesterday')).code, 2)
+    })
+
+    it('says nothing when it is that one already', async () => {
+      await store(NEW)
+      for (const from of [OLD, NEW]) {
+        const r = await run('--from', from, '--to', NEW)
+        assert.deepEqual([r.code, r.out], [0, ''], r.err)
+      }
+      await store(OLD)
+      assert.match((await run('--from', NEW, '--to', NEW)).out, /stays https:\/\/old/)
     })
 
     it('before the first-time setup there is none to change', async () => {

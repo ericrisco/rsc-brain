@@ -561,7 +561,11 @@ export async function updateSettings(
       throw invalid('The installation name has 1 to 80 characters.', 'Shorten it.')
   }
   const factoryUrl = input.factoryUrl === undefined ? undefined : factoryUrlOf(input.factoryUrl)
-  const publicUrl = input.publicUrl === undefined ? undefined : addressOf(input.publicUrl)
+  // The one there is, sent back with the rest of the settings, is no change: it may have a path, from a version that took it.
+  const publicUrl =
+    input.publicUrl === undefined || input.publicUrl === (await installation(ctx.db)).publicUrl
+      ? undefined
+      : addressOf(input.publicUrl)
   const { letters, ...out } = await ctx.db.tx(async (db) => {
     await asAdmin(db, ctx.who)
     // Saves of the installation's settings take turns, so two on the same value cannot both pass.

@@ -10,7 +10,7 @@ import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/er
 import { newId } from '../core/ids.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
-import { accountByEmail, confirmEmail, createAccount, freeEmail, holderOf } from './accounts.ts'
+import { accountByEmail, confirmEmail, createAccount, freeEmail, holderOf, ownName } from './accounts.ts'
 import { tellAdmins, tellLateOfMail } from './admin-notices.ts'
 import { adminTurn, rightsNow } from './admin-turn.ts'
 import { audit } from './audit.ts'
@@ -1036,9 +1036,7 @@ export async function acceptInvitation(
 ) {
   requireSecure(conn)
   if (typeof input.token !== 'string' || !input.token) throw badInvitation()
-  const name = typeof input.name === 'string' ? input.name.trim() : ''
-  if (!name || name.length > 80)
-    throw invalid('Your name has 1 to 80 characters.', 'Type the name others will see.')
+  const name = ownName(input.name)
   const password = checkPassword(input.password)
   const hash = await hashPassword(password)
   const make = async (tx: Db, r: Row, stands: Standing) => {

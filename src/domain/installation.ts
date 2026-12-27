@@ -162,18 +162,29 @@ export function addressOf(v: unknown): string {
 }
 
 // The installer, when it moves the installation to another address (rsc-brain address): only while the one there is is
-// that of before. Any other was set by hand, or the first-time setup is yet to say one.
+// that of before. Any other was set by hand, or the first-time setup is yet to say one. `since`: when that move began, if it
+// was cut and this finishes it: an address a person chose after that stays, even the one of before.
 export async function moveAddress(
   db: Db,
   clock: Clock,
   from: string,
   to: string,
+  since?: Date,
 ): Promise<{ moved: boolean; address: string | null }> {
   const [was, next] = [publicUrlOf(from), addressOf(to)]
   return db.tx(async (tx) => {
     await tx.query('SELECT 1 FROM installation WHERE id = 1 FOR UPDATE')
     const { publicUrl } = await installation(tx)
     if (publicUrl !== was || was === next) return { moved: false, address: publicUrl }
+    // In the audit, whoever changes it in the web has a name, and the installer none.
+    const byHand =
+      since &&
+      (await tx.one(
+        `SELECT 1 FROM audit WHERE action = 'settings.update' AND outcome = 'ok' AND actor_id IS NOT NULL AND at >= $1
+            AND detail LIKE '%"publicUrl":%' LIMIT 1`,
+        [since],
+      ))
+    if (byHand) return { moved: false, address: publicUrl }
     await tx.query('UPDATE installation SET public_url = $1 WHERE id = 1', [next])
     await audit(tx, {
       at: clock(),

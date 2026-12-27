@@ -864,6 +864,7 @@ describe('the launcher: another domain (the address people open goes with it)', 
     return launch(c, ['install', '--domain', domain, '--yes', '--dir', c.dir, ...ports, ...more], o)
   }
   const asked = (r: Run) => r.calls.filter((l) => / rsc-brain address /.test(l))
+  const froms = (r: Run) => asked(r).map((l) => / --from (\S+)/.exec(l)?.[1])
 
   it('says the domain before and the new one to rsc-brain, once it answers; a first install says nothing', async () => {
     const c = fresh()
@@ -875,15 +876,81 @@ describe('the launcher: another domain (the address people open goes with it)', 
     assert.equal(asked(r).length, 1, r.calls.join('\n'))
     assert.match(
       String(asked(r)[0]),
-      /exec -T app rsc-brain address --from https:\/\/old\.example\.com --to https:\/\/brain\.example\.com$/,
+      /exec -T app rsc-brain address --from https:\/\/old\.example\.com --to https:\/\/brain\.example\.com --since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/,
     )
     const last = r.calls.findLastIndex((l) => / up -d /.test(l))
     assert.ok(r.calls.findIndex((l) => / rsc-brain address /.test(l)) > last, 'after it started')
     // What it answered is for the person, never in the answer of --json.
     assert.match(r.stderr, /The address people open is https:\/\/brain\.example\.com now/)
     assert.equal(JSON.parse(r.stdout).url, 'https://brain.example.com')
-    // Again with the same domain: nothing to say.
-    assert.deepEqual(asked(await at(c, 'brain.example.com')), [])
+    // Again with the same domain: it only asks whether that is the one, and there is nothing to say.
+    const again = await at(c, 'brain.example.com')
+    assert.deepEqual(froms(again), ['https://brain.example.com'])
+    assert.doesNotMatch(again.stderr, /address people open|Branding/)
+  })
+
+  it('one that was killed after the settings changed: the next install finishes it, and the one after has nothing left', async () => {
+    const c = fresh()
+    assert.equal((await at(c, 'old.example.com', {}, ...IMAGE)).code, 0)
+    const args = ['install', '--domain', 'brain.example.com', '--yes', '--dir', c.dir]
+    // While it waits for the service to answer: the settings are written, and nothing was said of the address.
+    const p = spawn(join(SYSBIN, 'sh'), [LAUNCHER, ...args], {
+      stdio: 'ignore',
+      env: {
+        PATH: `${FAKEBIN}:${SYSBIN}`,
+        HOME: c.home,
+        LANG: 'C',
+        FAKE_LOG: c.log,
+        FAKE_STDIN: c.stdin,
+        FAKE_STATE: c.state,
+        RSC_BRAIN_TTY: c.tty,
+        FAKE_HEALTH_SLEEP: `${readEnv(c.dir).RSC_BRAIN_IMAGE}=2`,
+      },
+    })
+    const over = new Promise((resolve) => p.on('close', (_code, signal) => resolve(signal)))
+    while (!existsSync(join(c.state, 'health-started'))) await new Promise((r) => setTimeout(r, 20))
+    p.kill('SIGKILL')
+    assert.equal(await over, 'SIGKILL')
+    assert.equal(
+      readEnv(c.dir).RSC_BRAIN_DOMAIN,
+      'brain.example.com',
+      'the settings are the new ones already',
+    )
+    assert.doesNotMatch(readFileSync(c.log, 'utf8'), / rsc-brain address /)
+    // As anybody runs it again, with nothing said of the domain.
+    const next = launch(c, ['install', '--yes', '--dir', c.dir])
+    assert.equal(next.code, 0, next.stderr)
+    assert.equal(froms(next)[0], 'https://old.example.com')
+    assert.match(next.stderr, /The address people open is https:\/\/brain\.example\.com now/)
+    assert.deepEqual(froms(launch(c, ['install', '--yes', '--dir', c.dir])), ['https://brain.example.com'])
+  })
+
+  it('one that could not change the address: it is tried again, from every address left behind', async () => {
+    const c = fresh()
+    assert.equal((await at(c, 'one.example.com', {}, ...IMAGE)).code, 0)
+    const env = { FAKE_ADDRESS_EXIT: '1' }
+    const failed = await at(c, 'two.example.com', { env })
+    assert.equal(failed.code, 0, failed.stderr)
+    assert.match(failed.stderr, /https:\/\/one\.example\.com.*(\n.*)*install.*again/)
+    await at(c, 'two.example.com', { env })
+    const r = await at(c, 'three.example.com')
+    assert.deepEqual(froms(r).slice(0, 2), ['https://one.example.com', 'https://two.example.com'])
+    assert.match(r.stderr, /The address people open is https:\/\/three\.example\.com now/)
+  })
+
+  it('when rsc-brain does not answer, the settings go back and the address is not touched', async () => {
+    const c = fresh()
+    assert.equal((await at(c, 'old.example.com', {}, ...IMAGE)).code, 0)
+    const r = await at(c, 'brain.example.com', { env: { FAKE_HEALTH_EXIT: '1', RSC_BRAIN_TEST_WAIT: '1' } })
+    assert.notEqual(r.code, 0)
+    assert.deepEqual(asked(r), [])
+    assert.equal(readEnv(c.dir).RSC_BRAIN_DOMAIN, 'old.example.com')
+    // Nor does the next one, with the domain there was, move anything.
+    const next = launch(c, ['install', '--yes', '--dir', c.dir])
+    assert.ok(
+      asked(next).every((l) => / --to https:\/\/old\.example\.com( |$)/.test(l)),
+      asked(next).join('\n'),
+    )
   })
 
   it('a version that does not know how: the settings are applied, and it says where to change it', async () => {

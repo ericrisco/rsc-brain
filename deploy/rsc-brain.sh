@@ -1000,12 +1000,39 @@ said_web_updates() {
   return 0
 }
 
-# move_address FROM TO: the address people open is kept with the data, and links are made with it. rsc-brain changes it
-# only while it is the one these settings had before: another was set by hand. Never a failure: the rest is done.
+# The address people open is kept with the data, and links are made with it: it changes once the service answers at the new
+# one, after these settings. So what is left to do is written down before them, one line for each address left behind (when
+# that began, and which it was), and stays there until rsc-brain has done it: an install cut in between is finished by the
+# next one.
+MOVES=address.moves
+leaves_address() {
+  [ -n "$OLD_SITE" ] && [ "$OLD_SITE" != "$SITE" ] || return 0
+  {
+    [ ! -f "$DIR/$STATE/$MOVES" ] || while read -r since from; do
+      [ "$from" = "$OLD_SITE" ] || printf '%s %s\n' "$since" "$from"
+    done <"$DIR/$STATE/$MOVES"
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$OLD_SITE"
+  } >"$DIR/$STATE/$MOVES.new" &&
+    mv -f "$DIR/$STATE/$MOVES.new" "$DIR/$STATE/$MOVES"
+}
+# rsc-brain changes it only while it is one of those, and nobody chose it by hand since; if it is another, it says which.
+# With nothing left to do, it is only asked. Never a failure: the rest is done.
 move_address() {
-  if moved=$(dc exec -T app rsc-brain address --from "$1" --to "$2" 2>/dev/null </dev/null); then say "$moved"; else
-    say "Links and invitations may still use $1: change the address in the web, in Administration > Branding."
+  if [ ! -f "$DIR/$STATE/$MOVES" ]; then
+    moved=$(dc exec -T app rsc-brain address --from "$SITE" --to "$SITE" 2>/dev/null </dev/null) && [ -n "$moved" ] && say "$moved"
+    return 0
   fi
+  last=''
+  while read -r since from; do
+    if ! moved=$(dc exec -T app rsc-brain address --from "$from" --to "$SITE" --since "$since" 2>/dev/null </dev/null); then
+      say "Links and invitations may still use $from: run install again,"
+      say 'or change the address in the web, in Administration > Branding.'
+      return 0
+    fi
+    [ -z "$moved" ] || last=$moved
+  done <"$DIR/$STATE/$MOVES"
+  [ -z "$last" ] || say "$last"
+  rm -f "${DIR:?}/${STATE:?}/${MOVES:?}"
 }
 
 install() {
@@ -1365,6 +1392,9 @@ install() {
     fi
     write_companion_compose || failed 4 "Could not write \"$DIR/compose.companion.yaml\"."
   fi
+  if [ "$REINSTALL" = 1 ]; then
+    leaves_address || failed 4 "Cannot write in \"$DIR/$STATE\"."
+  fi
   if [ "$REINSTALL" = 1 ]; then write_env "$DIR/.env" || failed 4 "Could not write \"$DIR/.env\"."; fi
   STARTED=1
   save_state
@@ -1408,7 +1438,7 @@ install() {
   fi
   rm -f "${DIR:?}/${STATE:?}/env.previous" "${DIR:?}/last-failure.log"
   trap - HUP INT TERM
-  [ "$REINSTALL" = 0 ] || [ -z "$OLD_SITE" ] || [ "$OLD_SITE" = "$SITE" ] || move_address "$OLD_SITE" "$SITE"
+  [ "$REINSTALL" = 0 ] || move_address
   [ "$WEB_UPDATES" != 1 ] || install_web_updates
 
   if [ "$JSON" = 1 ]; then

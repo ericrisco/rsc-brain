@@ -8,6 +8,7 @@ import { checkTotp, newTotpSecret, otpauthUrl, stepOf } from '../auth/totp.ts'
 import { seal, unseal } from '../auth/vault.ts'
 import type { Clock } from '../core/clock.ts'
 import { AppError, conflict, invalid, notFound, unauthorized } from '../core/errors.ts'
+import { hasHidden } from '../core/invisible.ts'
 import type { Db, Row } from '../db/db.ts'
 import { send } from '../mail/mail.ts'
 import { holderOf, isConfirmed } from './accounts.ts'
@@ -800,7 +801,7 @@ export async function changeEmail(
   inWeb(ctx, 'Changing an email')
   const email = emailOf(input.email)
   // Nor one with characters nobody sees: it would read as somebody else's.
-  if (!email || /[\p{C}\p{Z}]/u.test(email))
+  if (!email || /[\p{C}\p{Z}]/u.test(email) || hasHidden(email))
     throw invalid('The new email is not an email.', 'Type it like ana@example.com.')
   const same = () => invalid('That is already the email you sign in with.', 'Type another one.')
   if (email === ctx.who.email) throw same()

@@ -5,6 +5,13 @@ import { after, before, describe, it } from 'node:test'
 import { skipPg } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
+// Zero-width, soft hyphen, fillers that are letters, the blank of Braille, marks of direction, selectors, tags, half a pair.
+const UNSEEN = [
+  ...'\u00ad\u034f\u061c\u115f\u1160\u17b4\u180e\u200b\u200c\u200d\u200e\u202e\u2060\u2066\u2800\u3164\ufe0f\ufeff\uffa0\u{e0041}',
+  '\ud800',
+  '\u0007',
+]
+
 describe('changing your own name', { skip: skipPg }, () => {
   let w: World
   let ana: { id: string; key: string }
@@ -73,8 +80,22 @@ describe('changing your own name', { skip: skipPg }, () => {
       const r = await put(name)
       assert.deepEqual([r.status, r.body.error?.code], [400, 'invalid_request'], JSON.stringify(name))
     }
+    // Every one that nobody sees, inside a name or as the whole of it; and one with nothing to see.
+    for (const c of UNSEEN)
+      for (const name of [`A${c}da`, c, `${c} ${c}`]) {
+        const r = await put(name)
+        assert.equal(r.status, 400, JSON.stringify([...name].map((x) => x.codePointAt(0)?.toString(16))))
+      }
+    for (const name of ['\u0301', '\u0301 \u0301']) assert.equal((await put(name)).status, 400)
     assert.equal(await nameNow(), was)
-    for (const name of ['Zoë Ñandú', '李小龍', "Aoife O'Brien-Ní", 'x'.repeat(80)])
+    for (const name of [
+      'Ana \u{1f469}\u200d\u{1f4bb}',
+      'عل\u06cc\u200cرضا',
+      'Zoë Ñandú',
+      '李小龍',
+      "Aoife O'Brien-Ní",
+      'x'.repeat(80),
+    ])
       assert.equal((await put(name)).status, 200, name)
   })
 

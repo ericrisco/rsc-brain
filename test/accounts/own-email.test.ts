@@ -214,7 +214,12 @@ describe('changing the email you sign in with', { skip: skipPg }, () => {
       const [taken, free] = [await change(web, b.email), await change(web, 'many.x@example.com')]
       assert.deepEqual([taken.status, taken.body.error?.code], [429, 'too_many_changes'], taken.text)
       assert.equal(free.status, 429)
-      w.advance(24 * 3_600_000 + 1000)
+      // A day is a day, not an hour or two.
+      for (const hours of [2, 21]) {
+        w.advance(hours * 3_600_000)
+        assert.equal((await change(web, 'many.x@example.com')).status, 429, `${hours} hours later`)
+      }
+      w.advance(3_600_000 + 1000)
       assert.equal((await change(await w.web(a.id), 'many.x@example.com')).status, 200)
     })
 
@@ -230,6 +235,9 @@ describe('changing the email you sign in with', { skip: skipPg }, () => {
         'odd\u200b@example.com',
         'odd\u202e@example.com',
         'odd\n@example.com',
+        ...[...'\u00ad\u034f\u061c\u115f\u180e\u200d\u2066\u2800\u3164\ufe0f\uffa0\u{e0041}'].map(
+          (c) => `odd${c}@example.com`,
+        ),
         `${'x'.repeat(320)}@example.com`,
         7,
         null,
@@ -373,6 +381,32 @@ describe('changing the email you sign in with', { skip: skipPg }, () => {
         const got = await Promise.all([wa, wb].map((s) => change(s, `same${i}@example.com`)))
         assert.deepEqual(got.map((r) => r.status).sort(), [200, 409], got.map((r) => r.text).join('\n'))
       }
+    })
+
+    it('the same change sent twice at once: done once, and the second hears it is theirs already', async () => {
+      const p = await person('Twice')
+      const web = await w.web(p.id)
+      const sent: Array<ReturnType<typeof change>> = []
+      await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [p.id])
+        const send = () => sent.push(outside(() => change(web, 'twice.new@example.com')))
+        send()
+        assert.equal(await waitsFor(db, sent[0] as Promise<unknown>), true)
+        // The second waits for the first, that has the turn of the email, and not for this.
+        send()
+        const waiting = async () =>
+          Number((await db.one('SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted'))?.n)
+        for (const end = Date.now() + 10_000; (await waiting()) < 2 && Date.now() < end; )
+          await new Promise((r) => setTimeout(r, 10))
+      })
+      const got = await Promise.all(sent)
+      assert.deepEqual(got.map((r) => r.status).sort(), [200, 400], got.map((r) => r.text).join('\n'))
+      assert.match(String(got.find((r) => r.status === 400)?.body.error?.message), /already the email/)
+      const lines = await w.db.query(
+        "SELECT outcome FROM audit WHERE action = 'auth.email_change' AND actor_id = $1",
+        [p.id],
+      )
+      assert.deepEqual(lines, [{ outcome: 'ok' }], 'nothing is held against them')
     })
 
     it('two who swap theirs at once neither fail nor end with one email', async () => {

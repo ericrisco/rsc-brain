@@ -319,7 +319,7 @@ The address people open goes in every link, invitation and email, and agents are
 
 1. Point the new domain at the server, and run `sh rsc-brain.sh install --domain new.example.com` there: that gets its
    certificate. If the address was the one of the domain before, this changes it too, and you are done; one you had set by hand
-   stays.
+   stays. If the install was cut, or rsc-brain could not change it, run `install` again: it finishes what was left.
 2. If it did not change, or you have your own proxy: Administration › Branding › **Address**. If you opened the page at the
    new address, one button uses it. An address goes without anything after the name; a port is fine.
 
@@ -577,6 +577,9 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
   somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. It is also how an email
   that a stranger changed is put back; make a link for a new password after it. Deactivating that person frees it too.
+- If whoever administers cannot get in because their email was changed, at the terminal of the server
+  `docker compose exec app rsc-brain admin reset-link --email THEIRS`, with an email nobody has, lists the accounts that
+  administer, with the email each has now and the command that makes a link for a new password.
 - RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.

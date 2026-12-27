@@ -17,7 +17,7 @@ import { VERSION } from '../core/version.ts'
 import { openPool } from '../db/db.ts'
 import { searchFeatures } from '../db/extensions.ts'
 import { migrate } from '../db/migrate.ts'
-import { accountByEmail, createAccount } from '../domain/accounts.ts'
+import { createAccount, holderOf } from '../domain/accounts.ts'
 import { tellLateOfMail } from '../domain/admin-notices.ts'
 import { companionSetup, moveAddress, setupDone } from '../domain/installation.ts'
 import { mintMainKey, mintPersonToken } from '../domain/keys.ts'
@@ -66,7 +66,8 @@ Usage:
   rsc-brain address --from OLD --to NEW               change the address people open (links and invitations use
                                                       it), only while it is OLD: what the launcher runs when
                                                       install changes the domain. Any other time, change it in
-                                                      the web: Administration > Branding
+                                                      the web: Administration > Branding. --since WHEN: that
+                                                      install was cut, and an address chosen after WHEN stays
   rsc-brain service create --name N [--can-create-brains] [--can-invite]
                                                       create a service account and print its main key
   rsc-brain bridge --url U [--token-file F]           MCP over stdio for local agents, carried to the
@@ -370,11 +371,32 @@ async function main(argv: string[]): Promise<number> {
     }
     return withDb(async (pool) => {
       await migrate(pool)
-      const a = await accountByEmail(pool, values.email as string)
-      if (!a) {
-        process.stderr.write('There is no person with that email.\n')
-        return 1
+      const a = await holderOf(pool, (values.email as string).trim().toLowerCase())
+      const say = (s: string) => process.stderr.write(s)
+      if (!a) say('There is no person with that email.\n')
+      else if (!a.confirmed) {
+        const who = await pool.one('SELECT name FROM accounts WHERE id = $1', [a.id])
+        say(
+          `That is the account of ${plain(who?.name)}, who put that email on it: it is not confirmed as theirs.\n`,
+        )
       }
+      // Whoever administers may have another email by now, changed by them or by somebody else (spec
+      // own-email-and-address, D20). Whoever is at this terminal reads the database already.
+      if (!a?.confirmed) {
+        const admins = await pool.query(
+          "SELECT name, email FROM accounts WHERE is_admin AND kind = 'person' AND status = 'active' ORDER BY created_at, id",
+        )
+        if (admins.length) {
+          say('These accounts administer rsc-brain:\n')
+          for (const x of admins) say(`  ${plain(x.name)}  ${plain(x.email)}\n`)
+          say('To set a new password for one of them:\n')
+          for (const x of admins) say(`  rsc-brain admin reset-link --email ${quoted(plain(x.email))}\n`)
+        } else
+          say(
+            'Nobody administers rsc-brain. To make an administrator:\n  rsc-brain admin bootstrap --email ana@example.com --name Ana\n',
+          )
+      }
+      if (!a) return 1
       out(
         `${await resetLink(pool, await newReset(pool, a.id, null, systemClock()))}\n(valid once, for one hour)\n`,
       )
@@ -1034,17 +1056,27 @@ async function bridgeCommand(args: string[]): Promise<number> {
   }
 }
 
+// What people wrote, on a terminal: nothing that moves the cursor, and nothing a shell reads as more than text when the
+// command is pasted.
+const plain = (v: unknown) => String(v).replace(/\p{C}/gu, '')
+const quoted = (v: string) => (/^[\w.+@%-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`)
+
 async function addressCommand(args: string[]): Promise<number> {
-  const { values } = parseArgs({ args, options: { from: { type: 'string' }, to: { type: 'string' } } })
+  const { values } = parseArgs({
+    args,
+    options: { from: { type: 'string' }, to: { type: 'string' }, since: { type: 'string' } },
+  })
   const { from, to } = values
-  if (!from || !to) {
+  const since = values.since === undefined ? undefined : new Date(values.since)
+  if (!from || !to || (since && Number.isNaN(since.getTime()))) {
     process.stderr.write(
       'Pass --from and --to, for example: rsc-brain address --from https://old.example.com --to https://brain.example.com\n',
     )
     return 2
   }
   return withDb(async (db) => {
-    const { moved, address } = await moveAddress(db, systemClock, from, to)
+    const { moved, address } = await moveAddress(db, systemClock, from, to, since)
+    if (!moved && address === new URL(to).origin) return 0
     out(
       moved
         ? `The address people open is ${address} now: links and invitations use it.\n`
