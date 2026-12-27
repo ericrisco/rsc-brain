@@ -1,6 +1,6 @@
 // Undoing a whole Sleep, asked first in a dialog (spec rsc-brain-sleep, S9): with a comment that teaches the agent if the
 // person wants. When something changed after it, nothing is undone yet: the person ticks the pages to undo anyway, and undoes
-// the others with the same button, which says what it will do. What cannot go back at all is said, with why.
+// the others with the same button, which says whether those ticked go too. What cannot go back at all is said, with why.
 import { useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
@@ -50,7 +50,9 @@ function Dialogue({
     over.includes(x.address) || (x.why === 'linked' && over.includes(x.other ?? ''))
   const left = stays.filter((x) => !going(x)).length
   const others = sleep.changedPages.filter((p) => !p.undone).length - stays.length
-  const nothing = conflict && others <= 0 && over.length === 0 && sleep.joined <= sleep.separated
+  // Whether anything goes besides the pages ticked: other pages, or entries that it joined.
+  const more = others > 0 || sleep.joined > sleep.separated
+  const nothing = conflict && !more && over.length === 0
   const send = async () => {
     if (pending || nothing) return
     setPending(true)
@@ -170,7 +172,13 @@ function Dialogue({
           pendingLabel={w.undoing}
           blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
         >
-          {conflict && left > 0 ? z.undoOthers : z.undoAll}
+          {!conflict || left === 0
+            ? z.undoAll
+            : !over.length
+              ? z.undoOthers
+              : more
+                ? z.undoBoth
+                : z.undoTicked}
         </Button>
         <Button kind="quiet" onClick={onClose}>
           {w.cancel}

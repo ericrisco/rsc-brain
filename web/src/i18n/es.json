@@ -2119,7 +2119,7 @@
     "what helped agents most, from 1 to 2": "lo que más ayudó a los agentes, de 1 a 2",
     "Sleep": "Sleep",
     "an agent tidies the whole memory": "un agente ordena toda la memoria",
-    "In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what misled. You ask for it, and you can undo it whole.": "En un Sleep, un agente repasa una vez todo lo que recuerda este cerebro. Lleva lo útil a páginas de la wiki, une las entradas que dicen lo mismo y corrige lo que engañó. Lo pides tú y puedes deshacerlo entero.",
+    "In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what confused an agent. You ask for it, and you can undo it whole.": "En un Sleep, un agente repasa una vez todo lo que recuerda este cerebro. Lleva lo útil a páginas de la wiki, une las entradas que dicen lo mismo y corrige lo que confundió a un agente. Lo pides tú y puedes deshacerlo entero.",
     "Ask an agent to do Sleep": "Pedir a un agente que haga Sleep",
     "Under way": "En marcha",
     "Due now": "Toca ahora",
@@ -2146,6 +2146,8 @@
     "These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.": "Estas páginas cambiaron después del Sleep. Marca las que quieras deshacer de todos modos: lo que vino después desaparece de la página y queda en su historial.",
     "These stay as they are:": "Estas se quedan como están:",
     "Undo the others": "Deshacer las demás",
+    "Undo the ticked ones": "Deshacer las marcadas",
+    "Undo the others and the ticked ones": "Deshacer las demás y las marcadas",
     "Undo all of it": "Deshacerlo todo",
     "There is nothing else to undo: tick a page.": "No hay nada más que deshacer: marca una página.",
     "The last Sleep left this for you": "El último Sleep te dejó esto",
@@ -2156,7 +2158,7 @@
     "Hours between one and the next": "Horas entre uno y el siguiente",
     "From 1 to 720. None is due before.": "De 1 a 720. Antes no toca ninguno.",
     "New entries that make one due": "Entradas nuevas para que toque uno",
-    "From 1 to 1,000. One is due with fewer when something misled an agent, or when there is something to fix or to take to a page.": "De 1 a 1.000. Toca con menos si algo engañó a un agente, o si hay algo que arreglar o que llevar a una página.",
+    "From 1 to 1,000. One is due with fewer when something misled an agent, or when there is something to fix or to take to a page.": "De 1 a 1.000. Toca con menos si algo confundió a un agente, o si hay algo que arreglar o que llevar a una página.",
     "on": "encendido",
     "off": "apagado",
     "Who is in charge": "Quién se encarga",
@@ -9892,11 +9894,11 @@
       "entries": [
         {
           "from": "1 note of something that misled an agent",
-          "to": "1 aviso de algo que engañó a un agente"
+          "to": "1 aviso de algo que confundió a un agente"
         },
         {
           "from": "⟦a0⟧ notes of what misled agents",
-          "to": "⟦a0⟧ avisos de cosas que engañaron a los agentes"
+          "to": "⟦a0⟧ avisos de cosas que confundieron a los agentes"
         }
       ]
     },

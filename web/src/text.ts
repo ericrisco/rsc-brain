@@ -3623,7 +3623,7 @@ const english = {
   sleep: {
     title: 'Sleep',
     about: 'an agent tidies the whole memory',
-    what: 'In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what misled. You ask for it, and you can undo it whole.',
+    what: 'In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what confused an agent. You ask for it, and you can undo it whole.',
     ask: 'Ask an agent to do Sleep',
     askHow: 'Copies an instruction to paste into your agent.',
     askText: (brain: string) =>
@@ -3712,6 +3712,8 @@ const english = {
       person: (address: string) => `${address}: a person decided on it.`,
     } as Record<string, (address: string, other: string) => string>,
     undoOthers: 'Undo the others',
+    undoTicked: 'Undo the ticked ones',
+    undoBoth: 'Undo the others and the ticked ones',
     undoAll: 'Undo all of it',
     nothingElse: 'There is nothing else to undo: tick a page.',
     done: (n: number) =>

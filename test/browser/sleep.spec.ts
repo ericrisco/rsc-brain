@@ -270,14 +270,36 @@ test.describe('undoing one', () => {
     await dialog(page).getByRole('button', { name: 'Undo all of it' }).click()
     await dialog(page).getByLabel('Undo audience/intros too').check()
     await expect(dialog(page).getByText(/^agents\/narrator:/)).toHaveCount(0)
+    // The button says what goes: with none ticked, the others alone.
+    await dialog(page).getByLabel('Undo audience/intros too').uncheck()
+    await expect(dialog(page).getByRole('button', { name: 'Undo the others', exact: true })).toBeVisible()
+    await dialog(page).getByLabel('Undo audience/intros too').check()
+    await expect(dialog(page).getByRole('button', { name: 'Undo the others', exact: true })).toHaveCount(0)
     const [sent] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith('/undo')),
-      dialog(page).getByRole('button', { name: 'Undo the others' }).click(),
+      dialog(page).getByRole('button', { name: 'Undo the others and the ticked ones' }).click(),
     ])
     expect(sent.postDataJSON()).toEqual({ overwrite: ['audience/intros'], partial: true })
     await expect(
       panel(page).getByRole('status').filter({ hasText: '1 page stays as the Sleep left it.' }),
     ).toBeFocused()
+  })
+
+  test('in Spanish, the button says the ticked ones too, and what a Sleep corrects is said plainly', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await inSpanish(page)
+    await go(page, context, baseURL, 'conflict')
+    await page.getByRole('button', { name: 'Deshacer este Sleep…' }).click()
+    const asked = page.getByRole('dialog', { name: 'Deshacer este Sleep' })
+    await asked.getByRole('button', { name: 'Deshacerlo todo' }).click()
+    await expect(asked.getByRole('button', { name: 'Deshacer las demás', exact: true })).toBeVisible()
+    await asked.getByRole('checkbox').check()
+    await expect(asked.getByRole('button', { name: 'Deshacer las demás y las marcadas' })).toBeVisible()
+    await go(page, context, baseURL, 'never')
+    await expect(page.locator('#sleep')).toContainText('corrige lo que confundió a un agente')
   })
 
   test('with the keyboard alone: closing the dialog leaves it where it was', async ({
