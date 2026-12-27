@@ -1034,6 +1034,12 @@ move_address() {
   [ -z "$last" ] || say "$last"
   rm -f "${DIR:?}/${STATE:?}/${MOVES:?}"
 }
+# A change of address that an install left half done, finished by an update: also by one with nothing newer to go to.
+finish_address() {
+  [ -f "$DIR/$STATE/$MOVES" ] || return 0
+  SITE=$(env_get RSC_BRAIN_SITE)
+  move_address
+}
 
 install() {
   # Where, and what is there already.
@@ -2021,6 +2027,7 @@ update() {
   if [ -n "$IMAGE" ]; then
     if [ "$IMAGE" = "$old_image" ]; then
       out "rsc-brain runs $IMAGE already. Nothing to update."
+      finish_address
       exit 0
     fi
     docker image inspect "$IMAGE" >/dev/null 2>&1 </dev/null ||
@@ -2035,6 +2042,7 @@ update() {
     fi
     if same_version "$VERSION" "$UPDATE_FROM" || { [ -z "$asked" ] && ! newer "$VERSION" "$UPDATE_FROM"; }; then
       out "rsc-brain $UPDATE_FROM is installed and $VERSION is the newest asked for. Nothing to update."
+      finish_address
       exit 0
     fi
     newer "$VERSION" "$UPDATE_FROM" ||
@@ -2178,9 +2186,7 @@ update() {
   SHIELD=0
   trap - HUP INT TERM
   checkpoint update-signals-back
-  # A change of address that an install left half done: finished here too.
-  SITE=$(env_get RSC_BRAIN_SITE)
-  [ ! -f "$DIR/$STATE/$MOVES" ] || move_address
+  finish_address
   updater_refresh
   if [ "$JSON" = 1 ]; then
     printf '{"from":%s,"to":%s,"image":%s,"copy":%s,"dir":%s}\n' "$(json_str "$UPDATE_FROM")" \
