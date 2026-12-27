@@ -4,8 +4,9 @@ import type { Page } from '@playwright/test'
 import { expect, openSearch, scenario, tabTo, test } from './fixture.ts'
 import { ROWS } from './screens.ts'
 
-// What the shortcuts were made of: their letters, "g" then a letter, "?", "/", and the zoom of the graph.
-const KEYS = 'ghgogwgggdglgjgmgpgrgqneardjkv?/+-0'.split('')
+// Every letter, alone and after "g"; what the others were made of ("?", "/"), and the zoom of the graph.
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('')
+const KEYS = [...LETTERS, ...LETTERS.flatMap((c) => ['g', c]), ...'?/+-=0'.split('')]
 const SCREENS = [
   '/',
   '/people',
@@ -30,17 +31,17 @@ const now = (page: Page) =>
       dialogs: document.querySelectorAll('dialog[open]').length,
       focus: `${a?.tagName}#${a?.id}.${a?.className}`,
       ticked: document.querySelectorAll('main input:checked').length,
-      graph: document.querySelector('canvas.graph-canvas')?.getAttribute('data-view') ?? null,
+      graph: document.querySelector('canvas.graph-canvas')?.getAttribute('data-scale') ?? null,
     }
   })
 
-async function nothingHappens(page: Page) {
-  // Out of any field: the title of the screen has the keyboard.
+async function nothingHappens(page: Page, at = 'main h1') {
+  // Out of any field: the title of the screen has the keyboard, or what is asked.
   await page
-    .locator('main h1')
+    .locator(at)
     .first()
     .evaluate((el) => {
-      el.setAttribute('tabindex', '-1')
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
       ;(el as HTMLElement).focus()
     })
   const before = await now(page)
@@ -64,6 +65,70 @@ for (const path of SCREENS)
     await expect(page.locator('main [data-state="loading"]')).toHaveCount(0)
     await nothingHappens(page)
   })
+
+test('D17: nor with the keyboard on the graph: its size stays', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth/wiki/graph')
+  const canvas = page.locator('canvas.graph-canvas')
+  await expect(canvas).toHaveAttribute('data-scale', /\d/)
+  // Until it is still: what moves on its own is not what a key does.
+  let last = ''
+  await expect
+    .poll(
+      async () => {
+        const was = last
+        last = String(await canvas.getAttribute('data-scale'))
+        return was === last
+      },
+      { intervals: [400] },
+    )
+    .toBe(true)
+  await nothingHappens(page, 'canvas.graph-canvas')
+  expect(await canvas.getAttribute('data-scale')).toBe(last)
+  // The buttons do: this can tell.
+  await page.locator('.graph-tools').getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await expect(canvas).not.toHaveAttribute('data-scale', last)
+})
+
+test('D17: letters typed while looking for something are text, and nothing else', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/b/growth')
+  await openSearch(page)
+  const field = page.getByLabel('Search for')
+  await expect(field).toBeFocused()
+  await page.keyboard.type('g h ? / a r')
+  await expect(field).toHaveValue('g h ? / a r')
+  await expect(page).toHaveURL(/\/b\/growth$/)
+  await page.goto('/b/growth/wiki')
+  await page.locator('#lib-q').fill('')
+  await page.keyboard.type('g j n +')
+  await expect(page.locator('#lib-q')).toHaveValue('g j n +')
+  await expect(page).toHaveURL(/\/b\/growth\/wiki/)
+})
+
+test('D17: Enter in the comment of a proposal is a new line, never a decision', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  let sent = 0
+  page.on('request', (r) => {
+    if (/\/(approve|return)$/.test(r.url())) sent += 1
+  })
+  await page.goto('/b/growth/proposals/prp_growth2')
+  const comment = page.getByLabel('Comment for the agent')
+  await comment.fill('Not sure yet.')
+  await comment.press('Enter')
+  await page.keyboard.type('a r')
+  await expect(comment).toHaveValue('Not sure yet.\na r')
+  await page.waitForTimeout(200)
+  expect(sent).toBe(0)
+})
 
 test('D17: nor before signing in', async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-out')
