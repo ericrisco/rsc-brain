@@ -3,14 +3,32 @@
 // somebody who waits for them.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { type Db, openPool, type Pool } from '../../src/db/db.ts'
 import { closeIdle } from '../../src/domain/sessions.ts'
 import { wikiTurn } from '../../src/domain/wiki/turn.ts'
+import { MODERN } from '../../src/mcp/server.ts'
 import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import type { Call, World } from '../helpers/world.ts'
 import { type B, HOUR, type Json, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
-const { brain, open, done, ok, pages, propose, edit, create, entry, relate, undoSleep, cole, cora, fab } = kit
+const {
+  brain,
+  open,
+  done,
+  ok,
+  pages,
+  propose,
+  edit,
+  create,
+  entry,
+  relate,
+  undoSleep,
+  cole,
+  cora,
+  fab,
+  rita,
+} = kit
 
 describe('undoing a Sleep while others work', { skip: skipPg }, () => {
   let w: World
@@ -219,5 +237,80 @@ describe('undoing a Sleep while others work', { skip: skipPg }, () => {
       ),
     )
     assert.equal(n?.n, 0)
+  })
+})
+
+// One caller has four of the connections of everybody at most (src/http/turns.ts), as with the searches: undoing a Sleep takes
+// long, also when it is refused, and those who wait for it wait with a connection.
+describe('undoing Sleeps over and over', { skip: skipPg }, () => {
+  let w: World
+  let holder: Pool
+  before(async () => {
+    w = await kit.start({ pool: 5 })
+    holder = openPool(w.url, { max: 2 })
+  })
+  after(async () => {
+    await holder?.close()
+    await w?.close()
+  })
+
+  const mcp = (key: string, name: string, args: Json) =>
+    w.raw('POST', '/mcp', {
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args, _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN } },
+      },
+      headers: {
+        authorization: `Bearer ${key}`,
+        'mcp-protocol-version': MODERN,
+        'mcp-method': 'tools/call',
+        'mcp-name': name,
+      },
+    })
+
+  it('a key that asks for it many times at once, by HTTP and by MCP, leaves the other brains answered', async () => {
+    const [b, other] = [await brain(), await brain()]
+    await pages(b, 1)
+    await pages(other, 1)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const change = ok(await propose(b, cole.key, [edit('p/0', 1)])).undo as string
+    const undo = `/v1/sleeps/${sleep.id}/undo`
+    const asked = [
+      () => w.call(cole.key, 'POST', undo, {}),
+      () => mcp(cole.key, 'brain_undo', { id: sleep.id }),
+      () => w.call(cole.key, 'POST', `/v1/wiki/changes/${change}/undo`, {}),
+      () => mcp(cole.key, 'brain_undo', { id: change }),
+      () => w.call(cole.key, 'POST', `/v1/sleeps/${sleep.id}/done`, { summary: 'So.' }),
+    ]
+    const count = async (db: Db) =>
+      Number(
+        (
+          await db.one(
+            "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          )
+        )?.n,
+      )
+    // Each kind by itself, and then all together: while somebody else has the turn, none of them ends.
+    const end = () => w.call(cora.key, 'POST', `/v1/sleeps/${sleep.id}/end`, {})
+    for (const some of [...asked.map((one) => [one]), asked, [end]]) {
+      const { going } = await holder.tx(async (db) => {
+        await wikiTurn(db, b.id)
+        const going = outside(() => Array.from({ length: 12 }, (_, i) => some[i % some.length]?.()))
+        let most = 0
+        for (let quiet = 0; quiet < 30; quiet++) {
+          const n = await outside(() => count(holder))
+          if (n > most) [most, quiet] = [n, 0]
+          await new Promise((r) => setTimeout(r, 10))
+        }
+        assert.equal(most, 4)
+        const read = await outside(() => w.call(rita.key, 'GET', `/v1/brains/${other.slug}/pages/p/0`))
+        assert.equal(read.status, 200, read.text)
+        return { going }
+      })
+      for (const r of await Promise.all(going)) assert.ok((r?.status ?? 500) < 500, r?.text)
+    }
   })
 })
