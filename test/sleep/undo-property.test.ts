@@ -238,8 +238,16 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
               reason,
             }
           }
-          case 'move':
-            return { op: 'move', address: p.address, to: `m/${made}`, reason }
+          case 'move': {
+            // Sometimes to an address that another page had, and has no more.
+            const free = await w.db.query<{ address: string }>(
+              `SELECT address FROM pages p WHERE brain_id = $1
+                  AND NOT EXISTS (SELECT 1 FROM page_addresses a WHERE a.brain_id = p.brain_id AND a.address = p.address) ORDER BY 1`,
+              [b.id],
+            )
+            const to = free.length > 0 && rnd(3) > 0 ? pick(free).address : `m/${made}`
+            return { op: 'move', address: p.address, to, reason }
+          }
           case 'status':
             return { op: 'status', address: p.address, status: pick(['stale', 'current', 'retired']), reason }
           case 'create':
@@ -396,9 +404,17 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const told = async () => {
         const log = await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/wiki/log?limit=200`)
         const t = (ok(log).sleeps as Record<string, Told>)[sleep.id]
-        return (
-          t && { undone: new Map(t.changedPages.map((p) => [p.address, p.undone])), undoable: t.undoable }
+        // One that is no more is named by the address it had: when another page has it now, nobody knows which of them it is.
+        const shared = new Set(
+          (
+            await w.db.query(
+              'SELECT address FROM pages WHERE brain_id = $1 GROUP BY address HAVING count(*) > 1',
+              [b.id],
+            )
+          ).map((x) => String(x.address)),
         )
+        const pages = (t?.changedPages ?? []).filter((p) => !shared.has(p.address))
+        return t && { undone: new Map(pages.map((p) => [p.address, p.undone])), undoable: t.undoable }
       }
       // Who has each address, and what each page is at.
       const held = async () =>
@@ -541,7 +557,7 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
         if (t.undoable) assert.ok(!more.alreadyUndone, `${where}${r.text}\noffered, and does nothing`)
         else
           assert.deepEqual(
-            [more.undone?.filter((x) => !t.undone.get(x.address)) ?? [], more.separated ?? []],
+            [more.undone?.filter((x) => t.undone.get(x.address) === false) ?? [], more.separated ?? []],
             [[], []],
             `${where}${r.text}\nnot offered`,
           )
