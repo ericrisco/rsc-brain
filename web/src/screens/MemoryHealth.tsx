@@ -1,8 +1,8 @@
 // Memory use (spec learning-memory E, plan §11.4.3; T029; usability T2). Who: the curators of a brain. Job: see whether what the
 // brain shows its agents gets used, what misled them and what needs a look, and act on it. Done when: the curator has
 // read the figures and, for each item that misled, opened where it is corrected, edited or forgotten. List first: the
-// key figures, then the lists, then the weekly series as a chart with its table, then the cuts as tables. Figures of
-// later versions say so instead of showing a number. The same answer as the API (CA-E2).
+// key figures, then the lists, then the weekly series as a chart with its table, then the cuts as tables. The Sleep
+// comes before all, and asks for its own answer (sleep/Panel.tsx). The same answer as the API (CA-E2).
 import { useState } from 'preact/hooks'
 import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
@@ -15,6 +15,7 @@ import { Dash } from '../ui/Dash.tsx'
 import { SectionHead } from '../ui/Section.tsx'
 import { viewState } from '../ui/state.ts'
 import { Empty, ErrorState, Skeleton } from '../ui/states.tsx'
+import { SleepPanel } from './sleep/Panel.tsx'
 import { HealthNav, useBrain } from './wiki/common.tsx'
 
 type Cut = { key: string; used: number; shown: number; rate: number | null }
@@ -56,8 +57,6 @@ export type MemoryHealth = {
   }[]
   expiringSoon: { id: string; title: string; type: string; lapsesAt: string }[]
   candidates: Candidates
-  sleep: null
-  availableFrom: { sleep: string }
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -215,6 +214,7 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
       </div>
       <p class="lead">{m.lead}</p>
       <HealthNav brain={brain} at="memory" />
+      <SleepPanel slug={slug} archived={brain.status === 'archived'} />
       <div class="memory-controls">
         <label class="field-inline">
           <span>{m.weeks}</span>{' '}
@@ -240,41 +240,18 @@ export function MemoryHealthScreen({ slug }: { slug: string }) {
           <ErrorState error={r.error.value} onRetry={() => void r.reload()} />
         ) : null
       ) : state === 'empty' && data ? (
-        <>
-          <Empty title={m.emptyTitle}>
-            <p>{m.emptyLead}</p>
-            <p>
-              <a class="button secondary" href="/connect">
-                {m.connect}
-              </a>
-            </p>
-          </Empty>
-          <Later />
-        </>
+        <Empty title={m.emptyTitle}>
+          <p>{m.emptyLead}</p>
+          <p>
+            <a class="button secondary" href="/connect">
+              {m.connect}
+            </a>
+          </p>
+        </Empty>
       ) : data ? (
         <Ready slug={slug} data={data} />
       ) : null}
     </>
-  )
-}
-
-function Later() {
-  const m = T.memory
-  return (
-    <section class="memory-section" aria-labelledby="memory-later">
-      <SectionHead id="memory-later" title={m.later} />
-      <ul class="tiles memory-later">
-        {([[m.sleep, m.sleepAbout]] as const).map(([label, about]) => (
-          <li key={label}>
-            <span class="tile">
-              <span class="tile-label">{label}</span>
-              <span class="small">{about}</span>
-              <span class="muted small">{m.arrives}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
 
@@ -565,8 +542,6 @@ function Ready({ slug, data }: { slug: string; data: MemoryHealth }) {
           />
         </div>
       </section>
-
-      <Later />
     </>
   )
 }

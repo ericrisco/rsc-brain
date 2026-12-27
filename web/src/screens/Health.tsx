@@ -41,6 +41,7 @@ import { viewState } from '../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { TextArea } from '../ui/TextArea.tsx'
 import { curatorNames } from './journal/data.ts'
+import { SleepForYou } from './sleep/ForYou.tsx'
 import { blockedNow, HealthNav, logHref, useBrain } from './wiki/common.tsx'
 import { pageResource } from './wiki/data.ts'
 
@@ -953,6 +954,7 @@ export function HealthScreen({ slug }: { slug: string }) {
       ) : data ? (
         <>
           <Summary slug={slug} data={data} total={total} can={can} />
+          {judge ? <SleepForYou slug={slug} /> : null}
           <div class="hk-list" style={{ '--kinds': there.length + (none.length && total ? 1 : 0) + 1 }}>
             {there.map((id) => (
               <Kind

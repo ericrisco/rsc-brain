@@ -100,6 +100,8 @@ export type LogLine = {
   // The change it tells of, for whoever may read it, and whether they can undo it now (older servers do not say it).
   change?: string | null
   undoable?: boolean
+  // The Sleep it is of, for the curators.
+  sleep?: string | null
 }
 export type Listing<T> = { items: T[]; next: string | null; total: number }
 export type TrailLine = {

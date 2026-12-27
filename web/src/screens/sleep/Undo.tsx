@@ -1,0 +1,214 @@
+// Undoing a whole Sleep, asked first in a dialog (spec rsc-brain-sleep, S9): with a comment that teaches the agent if the
+// person wants. When something changed after it, nothing is undone yet: the person ticks the pages to undo anyway, and undoes
+// the others with the same button, which says what it will do. What cannot go back at all is said, with why.
+import { useRef, useState } from 'preact/hooks'
+import type { ApiError } from '../../api/client.ts'
+import { api } from '../../api/index.ts'
+import { inTheWay, type NotUndone, type SleepTold, type SleepUndone } from '../../lib/sleep.ts'
+import { T } from '../../text.ts'
+import { Button } from '../../ui/Button.tsx'
+import { Dialog } from '../../ui/Dialog.tsx'
+import { FormAlert } from '../../ui/states.tsx'
+import { blockedNow } from '../wiki/common.tsx'
+import { sleepUndone } from './data.ts'
+
+const w = T.review
+const z = T.sleep
+
+const said = (a: SleepUndone): string =>
+  'alreadyUndone' in a
+    ? w.alreadyUndone
+    : [
+        z.done(a.undone.length),
+        a.separated.length ? z.doneApart(a.separated.length) : null,
+        a.notUndone.length ? z.doneStays(a.notUndone.length) : null,
+      ]
+        .filter(Boolean)
+        .join(' ')
+
+function Dialogue({
+  sleep,
+  onDone,
+  onClose,
+  onPending,
+}: {
+  sleep: SleepTold
+  onDone: (a: SleepUndone) => void
+  onClose: () => void
+  onPending: (on: boolean) => void
+}) {
+  const [comment, setComment] = useState('')
+  const [stays, setStays] = useState<NotUndone[]>([])
+  const [over, setOver] = useState<string[]>([])
+  const [error, setError] = useState<ApiError | null>(null)
+  const [pending, setPending] = useState(false)
+  const warned = useRef<HTMLDivElement>(null)
+  const { ask, stay } = inTheWay(stays)
+  const conflict = stays.length > 0
+  // A page ticked goes, and those that only stayed because of it.
+  const going = (x: NotUndone) =>
+    over.includes(x.address) || (x.why === 'linked' && over.includes(x.other ?? ''))
+  const left = stays.filter((x) => !going(x)).length
+  const others = sleep.changedPages.filter((p) => !p.undone).length - stays.length
+  const nothing = conflict && others <= 0 && over.length === 0 && sleep.joined <= sleep.separated
+  const send = async () => {
+    if (pending || nothing) return
+    setPending(true)
+    onPending(true)
+    setError(null)
+    try {
+      const a = await api.call<SleepUndone>('undoSleep', {
+        path: { id: sleep.id },
+        body: {
+          ...(comment.trim() ? { comment: comment.trim() } : {}),
+          ...(over.length ? { overwrite: over } : {}),
+          // Once it was said what stands in the way, the rest goes.
+          ...(conflict ? { partial: true } : {}),
+        },
+      })
+      onDone(a)
+    } catch (e) {
+      const x = e as ApiError
+      const found = (x.fields as { notUndone?: NotUndone[] } | undefined)?.notUndone ?? []
+      if (found.length > 0) {
+        setStays(found)
+        setTimeout(() => warned.current?.focus())
+      } else setError(x)
+    } finally {
+      setPending(false)
+      onPending(false)
+    }
+  }
+  return (
+    <form
+      class="undo-form sleep-undo"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        void send()
+      }}
+    >
+      {conflict ? (
+        <div
+          class="alert warn sleep-conflict"
+          role="alert"
+          tabIndex={-1}
+          ref={warned}
+          data-state="undo-conflict"
+        >
+          <p>
+            <strong>{z.conflictTitle}</strong>
+          </p>
+          {ask.length ? (
+            <>
+              <p>{z.conflictLead}</p>
+              <ul class="plain">
+                {ask.map((x) => (
+                  <li key={x.address}>
+                    <div class="pick">
+                      <input
+                        type="checkbox"
+                        id={`sleep-over-${x.address}`}
+                        checked={over.includes(x.address)}
+                        aria-describedby={`sleep-over-${x.address}-why`}
+                        onChange={(e) => {
+                          const on = e.currentTarget.checked
+                          setOver((o) => (on ? [...o, x.address] : o.filter((a) => a !== x.address)))
+                        }}
+                      />
+                      <label for={`sleep-over-${x.address}`}>{z.overwrite(x.address)}</label>
+                    </div>
+                    <p class="hint" id={`sleep-over-${x.address}-why`}>
+                      {x.other
+                        ? z.changedLinks(x.other)
+                        : z.changedBy(x.editedBy ?? '', x.editedAt ? T.dateTime(x.editedAt) : '')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {stay.some((x) => !going(x)) ? (
+            <>
+              <p>{z.stay}</p>
+              <ul class="plain">
+                {stay
+                  .filter((x) => !going(x))
+                  .map((x) => (
+                    <li key={x.address}>
+                      {(z.stayWhy[x.why] ?? z.stayWhy.person)?.(x.address, x.other ?? '')}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <p>{z.undoLead}</p>
+      )}
+      <FormAlert error={error} />
+      <label class="field-label" for="sleep-undo-comment">
+        {w.comment}
+      </label>
+      <textarea
+        id="sleep-undo-comment"
+        class="input"
+        rows={3}
+        maxLength={2000}
+        aria-describedby="sleep-undo-comment-hint"
+        value={comment}
+        onInput={(e) => setComment(e.currentTarget.value)}
+      />
+      <p class="hint" id="sleep-undo-comment-hint">
+        {w.commentHint}
+      </p>
+      <div class="actions">
+        <Button
+          type="submit"
+          kind="danger"
+          pending={pending}
+          pendingLabel={w.undoing}
+          blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
+        >
+          {conflict && left > 0 ? z.undoOthers : z.undoAll}
+        </Button>
+        <Button kind="quiet" onClick={onClose}>
+          {w.cancel}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+// The button and its dialog. `onSaid`: what it did, in words, for the place that keeps the keyboard afterwards.
+export function UndoSleep({
+  slug,
+  sleep,
+  onSaid,
+}: {
+  slug: string
+  sleep: SleepTold
+  onSaid: (text: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+  return (
+    <>
+      <Button blocked={blockedNow(false)} onClick={() => setOpen(true)}>
+        {z.undo}
+      </Button>
+      <Dialog open={open} title={z.undoTitle} onClose={() => setOpen(false)} locked={pending}>
+        <Dialogue
+          sleep={sleep}
+          onClose={() => setOpen(false)}
+          onPending={setPending}
+          onDone={(a) => {
+            setOpen(false)
+            sleepUndone(slug)
+            onSaid(said(a))
+          }}
+        />
+      </Dialog>
+    </>
+  )
+}

@@ -3591,7 +3591,6 @@ const english = {
       entry: 'Journal entry',
       page_reviewed: 'Wiki page',
     } as Record<string, string>,
-    later: 'Coming later',
     candidates: 'Candidates to a page',
     candidatesAbout: 'what agents keep using and no page cites yet',
     candidatesHow: 'Nobody has to approve them: an agent takes them to the wiki.',
@@ -3602,9 +3601,6 @@ const english = {
     mostUseful: 'Most useful',
     mostUsefulAbout: 'what helped agents most, from 1 to 2',
     noMostUseful: 'Nothing has proved useful yet.',
-    sleep: 'Last Sleep',
-    sleepAbout: 'The nightly tidy-up of the memory, and what it changed.',
-    arrives: 'Arrives in a later version',
     silenceSince: (when: string) =>
       `Since ${when}, your agents have closed sessions without saying which items they used, so the rate can’t move.`,
     silenceWeek:
@@ -3621,6 +3617,138 @@ const english = {
     overviewNone: 'No session has said what it used yet.',
     open: 'Open Memory use',
     backTo: 'Back to Memory use',
+  },
+
+  // Sleep (spec rsc-brain-sleep): in Memory use, in the log of the wiki, in its health and in the settings.
+  sleep: {
+    title: 'Sleep',
+    about: 'an agent tidies the whole memory',
+    what: 'In a Sleep, an agent goes over everything this brain remembers, once. It takes what is useful to pages of the wiki, joins entries that say the same and corrects what misled. You ask for it, and you can undo it whole.',
+    ask: 'Ask an agent to do Sleep',
+    askHow: 'Copies an instruction to paste into your agent.',
+    askText: (brain: string) =>
+      `Do Sleep in the brain "${brain}" with rsc-brain: call brain_sleep, follow the "guide" of its answer, and close it with brain_sleep_done. Then tell me, in a few lines, what you tidied and what you left for me.`,
+    tag: {
+      running: 'Under way',
+      due: 'Due now',
+      resting: 'Not needed now',
+      off: 'Off',
+    } as Record<string, string>,
+    due: (since: string) => `There is something new to go through since ${since}:`,
+    why: {
+      candidates: (n: number) =>
+        n === 1
+          ? '1 entry that agents keep using and no page has'
+          : `${fmt(n)} entries that agents keep using and no page has`,
+      entries: (n: number) =>
+        n === 1
+          ? '1 new entry that is not in the wiki yet'
+          : `${fmt(n)} or more new entries that are not in the wiki yet`,
+      misleading: (n: number) =>
+        n === 1 ? '1 note of something that misled an agent' : `${fmt(n)} notes of what misled agents`,
+      health: (n: number) =>
+        n === 1
+          ? '1 problem of the wiki that an agent can fix'
+          : `${fmt(n)} problems of the wiki that an agent can fix`,
+    } as Record<string, (n: number) => string>,
+    resting: 'There is nothing new to go through. When there is, it will say so here.',
+    notBefore: (when: string) =>
+      `The next one may be due from ${when}, if there is something new by then. You can ask for one before.`,
+    running: (who: string, key: string, since: string) =>
+      `${who} is doing one with the key “${key}” since ${since}.`,
+    runningUntil: (until: string) => `If it is not finished by ${until}, another agent can start one.`,
+    off: 'Sleep is off in this brain: nobody is told that one is due, and agents are not offered it. You can still ask for one.',
+    toSettings: 'Turn it on in Settings',
+    archived: 'This brain is archived, so no Sleep is due.',
+    keeper: (who: string, since: string) => `${who} is in charge of doing it, since ${since}.`,
+    keeperLate: (who: string, since: string) =>
+      `${who} is in charge of doing it, and has not: one has been due since ${since}. Meanwhile other agents are offered a small part of it.`,
+    keeperChange: 'Change who is in charge',
+
+    last: 'The last Sleep',
+    never: 'There has been none in this brain yet.',
+    doneBy: (who: string, key: string, when: string) => `${who} with the key “${key}”, ${when}`,
+    half: 'Left half done',
+    halfLead:
+      'It was not finished, so it does not count as done. What it changed stays, and you can undo it.',
+    whole: 'Read all of it',
+    pages: (n: number) => (n === 1 ? '1 page changed' : `${fmt(n)} pages changed`),
+    joined: (n: number) =>
+      n === 1
+        ? '1 pair of entries joined, as they said the same'
+        : `${fmt(n)} pairs of entries joined, as they said the same`,
+    nothingChanged: 'It changed nothing.',
+    pageUndone: 'Undone',
+    undoneAll: (who: string, when: string) => `${who} undid it, ${when}. Everything is as it was before.`,
+    undoneSome: (n: number, of: number) =>
+      `${fmt(n)} of the ${fmt(of)} pages are again as they were before it.`,
+    undoneBy: (who: string, when: string) => `Undone in part by ${who}, ${when}.`,
+    leaves: 'What it leaves for a person',
+    waiting: (n: number) =>
+      n === 1 ? '1 change of it waits for your decision' : `${fmt(n)} changes of it wait for your decision`,
+    seeWaiting: 'See it in To review',
+    seeLog: 'See each change in the log',
+    undo: 'Undo this Sleep…',
+
+    card: 'Sleep: an agent tidied the memory',
+    changes: (n: number) => (n === 1 ? 'See its change' : `See its ${fmt(n)} changes`),
+    someHere: (n: number, of: number) => `${fmt(n)} of its ${fmt(of)} changes are in this list.`,
+
+    undoTitle: 'Undo this Sleep',
+    undoLead:
+      'Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
+    conflictTitle: 'Nothing is undone yet: part of it has changed',
+    conflictLead:
+      'These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',
+    overwrite: (address: string) => `Undo ${address} too`,
+    changedBy: (who: string, when: string) => `${who || 'Somebody'} changed it, ${when}.`,
+    changedLinks: (other: string) => `What links to it changed after: ${other}.`,
+    stay: 'These stay as they are:',
+    stayWhy: {
+      address_taken: (address: string, other: string) =>
+        `${address}: another page, ${other}, has its address now.`,
+      purged: (address: string) => `${address}: the text it had before was purged.`,
+      linked: (address: string, other: string) => `${address}: it goes with ${other}, which stays.`,
+      person: (address: string) => `${address}: a person decided on it.`,
+    } as Record<string, (address: string, other: string) => string>,
+    undoOthers: 'Undo the others',
+    undoAll: 'Undo all of it',
+    nothingElse: 'There is nothing else to undo: tick a page.',
+    done: (n: number) =>
+      n === 1 ? 'Undone: 1 page is as it was before.' : `Undone: ${fmt(n)} pages are as they were before.`,
+    doneStays: (n: number) =>
+      n === 1 ? '1 page stays as the Sleep left it.' : `${fmt(n)} pages stay as the Sleep left them.`,
+    doneApart: (n: number) =>
+      n === 1 ? '1 pair of entries is apart again.' : `${fmt(n)} pairs of entries are apart again.`,
+
+    forYou: 'The last Sleep left this for you',
+    forYouAbout: (when: string) => `an agent tidied the memory, ${when}, and could not decide it`,
+    seeLast: 'See that Sleep',
+
+    settings: 'Sleep',
+    settingsLead:
+      'In a Sleep, an agent goes over the whole memory and tidies it. It does not start by itself: this brain says when one is due, and you ask an agent for it.',
+    enabled: 'Say when a Sleep is due',
+    enabledHint:
+      'When this is off, nobody is told that one is due and agents are not offered it. You can still ask for one.',
+    hours: 'Hours between one and the next',
+    hoursHint: 'From 1 to 720. None is due before.',
+    entries: 'New entries that make one due',
+    entriesHint:
+      'From 1 to 1,000. One is due with fewer when something misled an agent, or when there is something to fix or to take to a page.',
+    theirsOn: 'on',
+    theirsOff: 'off',
+    charge: 'Who is in charge',
+    chargeNobody:
+      'Nobody: the agent you ask does it. A service, such as rsc-factory, can put itself in charge.',
+    chargeNote: 'While it is, other agents are not offered a small part of it when they save.',
+    remove: 'Remove…',
+    removeTitle: (who: string) => `Remove ${who} from the Sleep?`,
+    removeLead:
+      'It is no longer in charge, and other agents may be offered a small part of it. What it did stays. The service can put itself in charge again.',
+    removeDo: 'Remove',
+    removing: 'Removing…',
+    removed: (who: string) => `${who} is not in charge any more.`,
   },
 
   // How agents rated an entry or a page (spec learning-memory C2; usability T2, U-1).

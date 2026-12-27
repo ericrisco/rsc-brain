@@ -179,16 +179,15 @@ test('the weekly series starts at its first week with data, labelled; the cuts a
   )
 })
 
-test('the last Sleep says what it will be; expiring items offer Extend', async ({
+test('expiring items offer Extend; what comes in a later version is nothing now', async ({
   page,
   context,
   baseURL,
 }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto(M)
-  const later = page.getByRole('region', { name: 'Coming later' })
-  await expect(later.getByText('Last Sleep')).toBeVisible()
-  await expect(later.getByText('Arrives in a later version')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Key figures' })).toBeVisible()
+  await expect(page.getByText(/later version|Coming later/)).toHaveCount(0)
   await expect(
     page.getByRole('region', { name: 'Expiring soon' }).getByRole('link', { name: /^Extend:/ }),
   ).toHaveAttribute('href', /\?dates=1$/)
@@ -336,7 +335,7 @@ test('a contributor does not see it in the rail; opening it says only curators s
   await expect(page.getByText('Only curators see Memory use.')).toBeVisible()
 })
 
-test('nothing yet: says what fills it, the next step, and what comes later', async ({
+test('nothing yet: says what fills it, the next step, and how Sleep is all the same', async ({
   page,
   context,
   baseURL,
@@ -345,7 +344,7 @@ test('nothing yet: says what fills it, the next step, and what comes later', asy
   await page.goto(M)
   await expect(page.getByRole('heading', { name: 'Nothing to measure yet' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute('href', '/connect')
-  await expect(page.getByText('Arrives in a later version')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Sleep', exact: true })).toBeVisible()
 })
 
 test('a phone: one column, no side scroll, and the Rate column of each cut in view', async ({
