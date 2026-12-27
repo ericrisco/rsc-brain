@@ -563,4 +563,56 @@ describe('a purge and what a Sleep kept', { skip: skipPg }, () => {
       await nowhere('Zoe did', how)
     }
   })
+
+  // They are gone through a hundred at a time.
+  it('a paragraph with a mention, in more than a hundred pages that agents changed: each of those changes is undone after its purge', async () => {
+    const b = await brain()
+    const secret = `Of ${rare()}, see [[clients/acme]].`
+    await byHand(b, create('old', { body: secret }))
+    const made: string[] = []
+    for (let g = 0; g < 8; g++) {
+      const its = Array.from({ length: 15 }, (_, i) => `p/${g}-${i}`)
+      for (const a of its) await byHand(b, create(a, { body: `Before. ${secret}` }))
+      made.push(
+        await change(
+          b,
+          its.map((address) => ({ op: 'link', address, kind: 'related', to: 'old', reason: 'So.' })),
+        ),
+      )
+    }
+    await purge(b, 'old', secret)
+    for (const id of made) {
+      const r = await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${id}/undo`, {})
+      assert.equal(r.status, 200, r.text)
+    }
+  })
+
+  it('a word in the address of what a page linked to: the refusal names that page', async () => {
+    const word = rare()
+    const b = await brain()
+    await kit.letWrite(b, cole.key)
+    await byHand(b, create('z', { body: `Of ${word} Pérez.` }))
+    const other = ok(await write(b, cole.key, [create(`people/${word}`)])) as { undo: string }
+    await byHand(b, create('q', { links: [{ kind: 'related', to: `people/${word}` }], body: 'Hi.' }))
+    await byHand(b, { op: 'unlink', address: 'q', kind: 'related', to: `people/${word}`, reason: 'So.' })
+    const over = { overwrite: [`people/${word}`] }
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${other.undo}/undo`, over))
+    const e = refused(await tryPurge(b, 'z', word), 409, 'text_in_address')
+    assert.ok(e.message.includes(`"people/${word}" in the history of the page "q"`), e.message)
+  })
+
+  it('a page that mentions itself has no link to itself after a purge either', async () => {
+    const word = rare()
+    const b = await brain()
+    await byHand(b, create('own', { body: 'First.' }))
+    await byHand(b, edit('own', 1, 'Before.'))
+    const id = await change(b, [edit('own', 2, `As [[own]] and [[nowhere]] say, ${word}.`)])
+    await purge(b, 'own', word)
+    const links = await w.db.query(
+      "SELECT to_address FROM page_links WHERE brain_id = $1 AND kind = 'mentions'",
+      [b.id],
+    )
+    assert.deepEqual(links, [{ to_address: 'nowhere' }])
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${id}/undo`, {}))
+  })
 })

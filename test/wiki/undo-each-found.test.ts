@@ -86,6 +86,38 @@ describe('undoing parts of an undo, and of what is none', { skip: skipPg }, () =
     )
   })
 
+  it('undone by parts, what was said with the first is kept when nothing is said with the second', async () => {
+    const b = await prepared(2)
+    const made = ok(await propose(b, cole.key, [edit('p/0', 1), edit('p/1', 1)]))
+    ok(await undo(made.undo, { parts: [0], comment: 'The price was right.' }))
+    ok(await undo(made.undo, { parts: [1] }))
+    const r = await w.db.one('SELECT state, comment FROM wiki_changes WHERE id = $1', [made.undo])
+    assert.deepEqual(r, { state: 'undone', comment: 'The price was right.' })
+  })
+
+  it('a page that another supersedes since is told to have changed its state, though its state is the same', async () => {
+    const b = await prepared(3)
+    const by = (address: string) => ({ op: 'link', address, kind: 'supersedes', to: 'p/1', reason: 'So.' })
+    const made = ok(await propose(b, cole.key, [by('p/0')]))
+    await byHand(b, by('p/2'))
+    const e = refused(await undo(made.undo, {}), 409, 'undo_conflict')
+    const pages = e.pages as { address: string; differs: string[] }[]
+    assert.ok(pages.find((p) => p.address === 'p/1')?.differs.includes('status'), JSON.stringify(pages))
+  })
+
+  it('the undo of a «supersedes», in a Sleep, is not undone by halves: neither page without the other', async () => {
+    const b = await prepared(2)
+    await kit.open(b, cole.key)
+    const link = { op: 'link', address: 'p/0', kind: 'supersedes', to: 'p/1', reason: 'So.' }
+    ok(await kit.undoChange(ok(await propose(b, cole.key, [link])).undo, cole.key))
+    const u = await theUndo(b)
+    for (const a of ['p/0', 'p/1'])
+      refused(await undo(u.id, { parts: [u.part(a)] }), 400, 'missing_dependencies')
+    ok(await undo(u.id, {}))
+    const p = await w.db.one("SELECT status FROM pages WHERE brain_id = $1 AND address = 'p/1'", [b.id])
+    assert.equal(p?.status, 'superseded')
+  })
+
   it('the undo of a merge, in a Sleep: with an address that others took since, all of it is refused', async () => {
     const b = await prepared(3)
     const { sleep } = await kit.open(b, cole.key)
