@@ -28,6 +28,8 @@ type Invitation = {
   email: string
   // Somebody signs in here with it already.
   hasAccount?: boolean
+  // And that account is deactivated.
+  accountOff?: boolean
   installation: string
   brains: Array<{ slug: string; name: string; role: string }>
   isAdmin: boolean
@@ -212,7 +214,14 @@ function InvitationPage({
           <span>{T.invite.otherAccount(who.account.name, inv.email)}</span>
         </p>
       ) : null}
-      {inv.hasAccount ? (
+      {inv.accountOff ? (
+        <div class="form">
+          <p>
+            <strong>{T.invite.accountOff}</strong>
+          </p>
+          <p>{T.invite.accountOffHow}</p>
+        </div>
+      ) : inv.hasAccount ? (
         <form class="form" onSubmit={theirs ? submit : (e) => e.preventDefault()} noValidate>
           <FormAlert error={error} />
           {theirs ? (

@@ -1,8 +1,8 @@
 // Characters nobody sees, for what a person writes about themselves and others read to know who they are: the name, the
 // email. The same as web/src/lib/invisible.ts, which writes them out where a person decides on a text: zero-width ones,
-// those that turn the direction, the tag letters, the fillers that count as letters and draw nothing.
+// those that turn the direction, the tag letters, the fillers that count as letters or signs and draw nothing.
 const HIDDEN =
-  /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800])+|[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]{3,}/gu
+  /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800\u{16FE4}\u{1D159}])+|[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]{3,}/gu
 const JOINED =
   /[\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/u
 

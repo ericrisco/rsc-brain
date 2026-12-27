@@ -78,7 +78,7 @@ export async function scenario(
     told?: boolean
     less?: boolean
     // Ana signs in with an email she put on herself, that of Marta, who is invited. gone: hers is of somebody else by now.
-    unconfirmed?: true | 'gone'
+    unconfirmed?: true | 'gone' | 'off'
   } = {},
 ): Promise<Scenario> {
   const res = await fetch(`${baseURL}/__fixture/scenarios`, {

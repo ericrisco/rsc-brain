@@ -105,16 +105,31 @@ export async function accountByEmail(
   )
 }
 
+// Whether they sign in with the last email somebody else vouched for. An administrator's own counts as theirs, and yet may
+// have been put there by whoever got into their account.
+export const isLast = 'coalesce(email = confirmed_email, false)'
+
 // Whoever signs in with this email, confirmed or not.
 export const holderOf = (db: Db, email: string) =>
-  db.one<{ id: string; status: string; confirmed: boolean }>(
-    `SELECT id, status, ${isConfirmed()} AS confirmed FROM accounts WHERE email = $1`,
+  db.one<{ id: string; status: string; confirmed: boolean; last: boolean }>(
+    `SELECT id, status, ${isConfirmed()} AS confirmed, ${isLast} AS last FROM accounts WHERE email = $1`,
     [email],
   )
 
-// An email that becomes somebody's stops being whoever's it was before and left it.
+// Whose account an email becoming somebody's may change: whoever has it, had it, or had it taken off. For whoever holds the
+// accounts in order before that.
+export const concerns = (email: string) =>
+  `(email = ${email} OR confirmed_email = ${email} OR ${email} = ANY(emails_off))`
+
+// An email that becomes somebody's stops being whoever's it was before and left it. Whoever had it taken off was in its
+// owner's way, and that is over: they came in.
 const notOthers = (db: Db, id: string, email: string) =>
-  db.query('UPDATE accounts SET confirmed_email = NULL WHERE confirmed_email = $2 AND id <> $1', [id, email])
+  db.query(
+    `UPDATE accounts SET emails_off = array_remove(emails_off, $2),
+            confirmed_email = CASE WHEN confirmed_email = $2 AND id <> $1 THEN NULL ELSE confirmed_email END
+      WHERE (confirmed_email = $2 AND id <> $1) OR $2 = ANY(emails_off)`,
+    [id, email],
+  )
 
 // From now on it counts as theirs. The caller has the turn of the email (INVITATION_LOCK).
 export async function confirmEmail(db: Db, id: string, email: string): Promise<void> {
@@ -124,12 +139,14 @@ export async function confirmEmail(db: Db, id: string, email: string): Promise<v
 
 // Takes from an account an email that never counted as theirs, so that whoever it belongs to can have it. They sign in
 // again with the one that did. If somebody has that one by now, or none ever did, with one that is nobody's: no mail is
-// sent there, and they change it in their profile. The links for a new password went to the one that goes.
+// sent there, and they change it in their profile. The links for a new password went to the one that goes. They do not take
+// it again (login.ts, changeEmail), or it would be a race with whoever it belongs to.
 export async function freeEmail(db: Db, id: string, now: Date): Promise<string> {
   const r = await db.one<{ email: string }>(
     `UPDATE accounts a SET email = CASE WHEN a.confirmed_email IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.email = a.confirmed_email AND o.id <> a.id)
-       THEN a.confirmed_email ELSE a.id || $2 END
+       THEN a.confirmed_email ELSE a.id || $2 END,
+            emails_off = array_append(array_remove(a.emails_off, a.email), a.email)
       WHERE a.id = $1 RETURNING a.email`,
     [id, NOBODYS],
   )

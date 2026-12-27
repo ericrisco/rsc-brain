@@ -11,7 +11,7 @@ import { AppError, conflict, invalid, notFound, unauthorized } from '../core/err
 import { hasHidden } from '../core/invisible.ts'
 import type { Db, Row } from '../db/db.ts'
 import { send } from '../mail/mail.ts'
-import { holderOf, isConfirmed } from './accounts.ts'
+import { holderOf, isLast } from './accounts.ts'
 import { asAdmin } from './admin-turn.ts'
 import { audit } from './audit.ts'
 import type { Ctx } from './context.ts'
@@ -525,7 +525,7 @@ export async function confirmReset(
     const id = String(r.account_id)
     await endResets(tx, id, now)
     const acc = await tx.one<Row>(
-      `UPDATE accounts SET password_hash = $2 WHERE id = $1 RETURNING email, ${isConfirmed()} AS confirmed`,
+      `UPDATE accounts SET password_hash = $2 WHERE id = $1 RETURNING email, ${isLast} AS last`,
       [id, hash],
     )
     // A new password lifts the brake on its email.
@@ -534,9 +534,10 @@ export async function confirmReset(
       "UPDATE credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'web' AND revoked_at IS NULL",
       [id, now],
     )
-    // With an email nobody confirmed, whoever reads it may be another person than whoever typed it: the keys of the one
-    // before would go on reading what is given to the one of now.
-    const keys = acc?.confirmed ? 0 : await endKeys(tx, id, now)
+    // With an email nobody else vouched for, whoever comes back may be another person than whoever typed it: the keys of the
+    // one before would go on reading what is given to the one of now. An administrator's too: whoever got into their account
+    // may have changed it.
+    const keys = acc?.last ? 0 : await endKeys(tx, id, now)
     await audit(tx, {
       at: now,
       actorId: id,
@@ -834,6 +835,19 @@ export async function changeEmail(
             'Try again tomorrow. Your email stays as it is.',
           ),
         }
+      if (
+        !account.is_admin &&
+        (await tx.one('SELECT 1 FROM accounts WHERE id = $1 AND $2 = ANY(emails_off)', [me, email]))
+      ) {
+        await line('denied', 'an email taken off them')
+        return {
+          refused: conflict(
+            'email_taken_off',
+            'An administrator took that email off your account.',
+            'Type another email. If that one is yours, ask an administrator to let you use it, in People.',
+          ),
+        }
+      }
       if (await tx.one('SELECT 1 FROM accounts WHERE email = $1', [email])) {
         await line('denied', 'an email another account has')
         return {

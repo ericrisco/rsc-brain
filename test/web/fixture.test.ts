@@ -295,6 +295,11 @@ describe('the fixture API', () => {
     assert.deepEqual((await on('free', 'acc_ana', 'ana.two@example.test')).body, {
       account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
     })
+    const two = { scenario: eric.s.id, cookie: ana }
+    assert.equal(codeOf(await put(two, 'ana.two@example.test')), 'email_taken_off')
+    assert.equal(codeOf(await on('allow', 'acc_ana', 'ana.x@example.test')), 'email_changed')
+    assert.equal((await on('allow', 'acc_ana', 'ana.two@example.test')).status, 200)
+    assert.equal((await put(two, 'ana.two@example.test')).status, 200)
   })
 
   it('asks for and confirms a password reset', async () => {

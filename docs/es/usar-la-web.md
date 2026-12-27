@@ -53,6 +53,7 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
   tu nombre en tu propia ficha de Personas; nadie más puede. **Conecta tu agente** da los pasos exactos para cada agente.
   Un correo que cambias tú queda **sin confirmar**: entras con él como siempre, y si alguien da acceso a ese correo lo aceptas
   con el enlace de la invitación. Se confirma al aceptarla, o cuando quien administra lo confirma en tu ficha de Personas.
+  Si quien administra te quita un correo que te pusiste, no puedes volver a ponértelo hasta que te lo permita.
   **Administración** es para quien gestiona la instalación. Su nombre, su dirección y su logotipo están en **Marca**.
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
   curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan

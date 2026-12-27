@@ -8,7 +8,7 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { rightsChanged } from '../../lib/flags.ts'
-import { isNobodys, type Managed, ROLES, type Role, type Row, whyNot } from '../../lib/people.ts'
+import { isNobodys, type Managed, ROLES, type Role, type Row, rowsOf, whyNot } from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -18,10 +18,10 @@ import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
 import { OwnName } from '../OwnName.tsx'
 import { DeactivateDialog } from './Deactivate.tsx'
-import { agentsResource, changed, peopleResource } from './data.ts'
+import { agentsResource, changed, invitationsResource, peopleResource } from './data.ts'
 import { type Late, type Saving, useHere, useSaving } from './late.tsx'
 import { LinkBox, type Links } from './links.tsx'
-import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
+import { Avatar, BrainChip, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
 import { Side } from './Side.tsx'
 import { ToCheck } from './ToCheck.tsx'
 import { canUndo, type Undo, UndoButton, undo, undoneText } from './Undo.tsx'
@@ -534,6 +534,30 @@ export function PersonPanel({
             )}
           </div>
         ) : null}
+        {active && !row.rights?.isAdmin
+          ? row.takenOff.map((e) => (
+              <div key={e} class="unconfirmed">
+                <p>{P.takenOffLead(e, row.name)}</p>
+                <div class="actions">
+                  <Button
+                    blocked={off}
+                    pending={saving.has(`allow:${e}`)}
+                    aria-label={`${P.allowEmail}: ${e}`}
+                    onClick={() =>
+                      void act(
+                        `allow:${e}`,
+                        () => api.call('allowPersonEmail', { path: { id: row.id }, body: { email: e } }),
+                        P.emailAllowed(row.name, e),
+                        { focus: true },
+                      )
+                    }
+                  >
+                    {P.allowEmail}
+                  </Button>
+                </div>
+              </div>
+            ))
+          : null}
         <p class="meta">
           {admin
             ? seen
@@ -718,6 +742,11 @@ export function PersonPanel({
 
       <Ask
         row={row}
+        waiting={
+          rowsOf(managed, invitationsResource().data.value ?? [], '').find(
+            (r) => r.state === 'invited' && r.email?.toLowerCase() === row.email?.toLowerCase(),
+          ) ?? null
+        }
         asking={asking}
         onClose={() => setAsking(null)}
         setRole={setRole}
@@ -753,6 +782,7 @@ export function PersonPanel({
 // What is asked before it is done: leaving a brain, giving up one's own role, the administrator's rights.
 function Ask({
   row,
+  waiting,
   asking,
   onClose,
   setRole,
@@ -761,6 +791,8 @@ function Ask({
   undoOf,
 }: {
   row: Row
+  // The invitation that waits for their email.
+  waiting: Row | null
   asking: Asking | null
   onClose: () => void
   setRole: (slug: string, name: string, role: string) => Promise<boolean>
@@ -839,6 +871,24 @@ function Ask({
   return (
     <Dialog open={what !== null} title={texts.title} onClose={onClose}>
       <p>{texts.lead}</p>
+      {what?.what === 'confirm-email' && waiting?.invitation ? (
+        <>
+          <p>{P.openInvite(email)}</p>
+          {waiting.brains.length ? (
+            <p class="chips-line">
+              {waiting.brains.map((b) => (
+                <BrainChip key={b.slug} b={b} />
+              ))}
+            </p>
+          ) : null}
+          {waiting.invitation.isAdmin ? (
+            <p>{P.joinsAdmin}</p>
+          ) : waiting.invitation.canCreateBrains ? (
+            <p>{P.joinsCreates}</p>
+          ) : null}
+          <p>{P.openInviteStop(row.name)}</p>
+        </>
+      ) : null}
       {what?.what === 'admin' && !what.to ? <p>{row.you ? P.invitesLessSelf : P.invitesLess}</p> : null}
       {what?.what === 'admin' && !what.to && !row.you ? <ToCheck id={row.id} /> : null}
       {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}

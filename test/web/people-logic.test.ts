@@ -84,7 +84,17 @@ describe('an email somebody put on themselves (spec own-email-and-address, D19)'
     assert.ok(is.some((r) => r.id === 'inv_true'))
     const then = rowsOf(with_(true), [invited], 'eric')
     assert.equal(then.find((r) => r.id === 'mal')?.unconfirmed, false)
-    assert.ok(!then.some((r) => r.id === 'inv_true'), 'once it is theirs, they came in')
+    assert.ok(!then.some((r) => r.id === 'inv_true'), 'nobody says it is open: they came in with it')
+  })
+  it('confirmed, the invitation is a row while it is open: it still gives what it says', () => {
+    const d = with_(true)
+    const mal = d.people.at(-1) as (typeof d.people)[number]
+    const open = rowsOf(
+      { ...d, people: [...DATA.people, { ...mal, invitationOpen: true }] },
+      [invited],
+      'eric',
+    )
+    assert.deepEqual(open.filter((r) => /^(mal|inv_true)$/.test(r.id)).length, 2)
   })
   it('whoever types it invites: it is the email of nobody here', () => {
     assert.equal(accountsByEmail(with_(false).people).has('boss@example.test'), false)

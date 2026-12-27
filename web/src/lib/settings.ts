@@ -45,7 +45,15 @@ import { ROLES } from './roles.ts'
 
 export { ROLES }
 
-export type Member = { accountId: string; kind: string; name: string; email: string | null; role: string }
+export type Member = {
+  accountId: string
+  kind: string
+  name: string
+  email: string | null
+  // False: they put it on themselves, and nobody confirmed it.
+  emailConfirmed?: boolean | null
+  role: string
+}
 export type MemberRow = Member & {
   you: boolean
   // The only curator: a brain always keeps one (B4), so its role and its place cannot change.
@@ -63,6 +71,14 @@ export function memberRows(members: readonly Member[], me: string): MemberRow[] 
     roles: m.kind === 'service' ? ['reader', 'contributor'] : [...ROLES],
   }))
 }
+
+// Who somebody means when they type an id or an email. An email its person put on themselves is nobody's yet, here as for
+// the server: whoever types it means whoever it belongs to.
+export const memberNamed = (rows: readonly MemberRow[], typed: string): MemberRow | undefined =>
+  rows.find(
+    (m) =>
+      m.accountId === typed || (m.emailConfirmed !== false && m.email?.toLowerCase() === typed.toLowerCase()),
+  )
 
 // The health thresholds, with the ranges the server accepts (src/domain/wiki/direct.ts). Since v0.6 a cleanup is
 // suggested daily, so how often by approvals is no longer one of them.

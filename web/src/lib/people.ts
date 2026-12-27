@@ -37,6 +37,10 @@ export type ManagedPerson = {
   name: string
   email: string | null
   emailConfirmed?: boolean | null
+  // What an administrator took off them; null for a curator.
+  emailsTakenOff?: string[] | null
+  // An invitation to that email is open.
+  invitationOpen?: boolean
   status: string
   brains: Array<{ slug: string; role: string }>
   lastSeenAt: string | null
@@ -72,6 +76,8 @@ export type Row = {
   email: string | null
   // They put it on themselves, and nobody confirmed it: what is given to it goes by an invitation, as if nobody had it.
   unconfirmed: boolean
+  // What was taken off them, which they do not put on again unless an administrator lets them.
+  takenOff: string[]
   state: RowState
   brains: InBrain[]
   lastSeenAt: string | null
@@ -114,6 +120,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       name: p.name,
       email: p.email,
       unconfirmed: p.emailConfirmed === false,
+      takenOff: p.emailsTakenOff ?? [],
       state: active ? 'active' : 'removed',
       brains: p.brains.map((b) => ({
         slug: b.slug,
@@ -128,8 +135,11 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       invitation: null,
     }
   })
-  // Someone who came in between one answer and the other is a person already.
-  const here = new Set(accountsByEmail(d.people).keys())
+  // Someone who came in between one answer and the other is a person already. An invitation that is still open is a row,
+  // though its email is of somebody here by now: its link gives what it says.
+  const here = new Set(
+    [...accountsByEmail(d.people)].flatMap(([email, p]) => (p.invitationOpen ? [] : [email])),
+  )
   const waiting = invitations
     .filter((i) => (i.status === 'pending' || i.status === 'expired') && !here.has(i.email.toLowerCase()))
     .map(
@@ -139,6 +149,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
         name: i.email,
         email: i.email,
         unconfirmed: false,
+        takenOff: [],
         state: i.status === 'pending' ? 'invited' : 'expired',
         brains: i.brains.map((b) => ({
           slug: b.slug,

@@ -84,6 +84,69 @@ test('People marks it, does not hide the invitation behind it, and confirms it a
   await expect(card(page)).not.toContainText('not confirmed')
 })
 
+test('confirming says what an open invitation gives, and leaves it in the list to send again or withdraw', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Confirm the email' }).click()
+  const ask = page.getByRole('dialog', { name: `Is ${THEIRS} theirs?` })
+  await expect(ask).toContainText(`${THEIRS} has an open invitation.`)
+  await expect(ask.locator('.chips-line')).toContainText('Growth')
+  await expect(ask).toContainText('If Ana must not get that, withdraw the invitation')
+  await ask.getByRole('button', { name: 'Yes, confirm it' }).click()
+  await expect(card(page)).not.toContainText('not confirmed')
+  const row = page.locator('[data-row="inv_pending_marta"]')
+  await expect(row).toContainText('Invited')
+  await row.getByRole('button', { name: THEIRS }).click()
+  await expect(
+    card(page)
+      .getByRole('button', { name: /Send it again|again/ })
+      .first(),
+  ).toBeEnabled()
+  await card(page).getByRole('button', { name: 'Withdraw' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).last().click()
+  await expect(row).toHaveCount(0)
+  await expect(page.locator('[data-row="acc_ana"]')).toContainText(THEIRS)
+  // With nothing open, there is nothing to say of it.
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await page.goto('/people?who=inv_pending_marta')
+  await card(page).getByRole('button', { name: 'Withdraw' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).last().click()
+  await expect(row).toHaveCount(0)
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Confirm the email' }).click()
+  await expect(ask).toContainText('only if you know')
+  await expect(ask).not.toContainText('open invitation')
+})
+
+test('in the members of a brain it is marked, and whoever types it means nobody who is there', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await page.goto('/b/growth/members')
+  const ana = page.locator('[data-member="acc_ana"]')
+  await expect(ana).toContainText(THEIRS)
+  await expect(ana.getByText('Email not confirmed')).toBeVisible()
+  const form = page.getByRole('region', { name: 'Add a member' })
+  const type = async (who: string) => {
+    await form.getByRole('textbox').fill(who)
+    await form.getByRole('textbox').press('Enter')
+  }
+  const said = form.getByRole('alert')
+  await type('nobody.at.all@example.test')
+  await expect(said).toBeVisible()
+  const nobodys = String(await said.textContent())
+  await type(THEIRS)
+  await expect(said).toHaveText(nobodys)
+  await expect(form).not.toContainText('Ana')
+  await expect(ana.getByRole('combobox')).not.toBeFocused()
+})
+
 test('taken off them, they go back to the one they had, or to one of nobody', async ({
   page,
   context,
@@ -101,6 +164,13 @@ test('taken off them, they go back to the one they had, or to one of nobody', as
     'Done. Ana signs in with ana@example.test again.',
   )
   await expect(card(page)).not.toContainText('not confirmed')
+  // It is said that they do not take it again, and an administrator may let them.
+  await expect(card(page)).toContainText(`${THEIRS} was taken off Ana`)
+  await card(page)
+    .getByRole('button', { name: `Let them use it: ${THEIRS}` })
+    .press('Enter')
+  await expect(card(page).getByRole('status').filter({ hasText: 'on their account again' })).toBeFocused()
+  await expect(card(page)).not.toContainText('was taken off')
 
   await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'gone' })
   await openAna(page)
@@ -186,6 +256,19 @@ test('signed out, or in as another: it leads to signing in with it and back, and
   }
 })
 
+test('the account of that email is deactivated: the page says who brings it back, and sends nobody to sign in', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-out', {}, { unconfirmed: 'off' })
+  await page.goto(`/invite#token=${INVITE}`)
+  await expect(page.getByText('The account of this email is deactivated.')).toBeVisible()
+  await expect(page.getByText('Ask an administrator to reactivate it in People.')).toBeVisible()
+  await expect(page.locator('.door-card').getByRole('button', { name: 'Sign in' })).toHaveCount(0)
+  await expect(page.getByLabel('Choose a password')).toHaveCount(0)
+})
+
 const T = {
   en: { email: 'Email', confirm: 'Confirm the email', free: 'Take this email off them', keep: 'Cancel' },
   es: {
@@ -203,7 +286,7 @@ for (const mode of ['light', 'dark'] as const)
         context,
         baseURL,
       }) => {
-        test.setTimeout(90_000)
+        test.setTimeout(120_000)
         const t = T[locale]
         await page.addInitScript(keepMode, mode)
         await page.addInitScript((l) => localStorage.setItem('rscb.locale', l), locale)
@@ -252,4 +335,15 @@ for (const mode of ['light', 'dark'] as const)
         await ask.getByRole('button', { name: t.free }).click()
         await expect(card(page).locator('#people-said')).toContainText('no-email.invalid')
         await check('people-freed', card(page).locator('.who-facts'))
+
+        await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+        await page.goto('/b/growth/members')
+        await expect(page.locator('[data-member="acc_ana"] .tag')).toBeVisible()
+        await check('members', page.locator('[data-member="acc_ana"]'))
+        await context.clearCookies()
+        await scenario(context, baseURL as string, 'signed-out', {}, { unconfirmed: 'off' })
+        await page.goto('/sign-in')
+        await page.goto(`/invite#token=${INVITE}`)
+        await expect(door.locator('div.form')).toBeVisible()
+        await check('invite-off', door)
       })

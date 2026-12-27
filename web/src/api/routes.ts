@@ -45,6 +45,7 @@ export const ROUTE_TABLE = {
   authors: { route: 'GET /v1/admin/authors' },
   resetLink: { route: 'POST /v1/admin/accounts/{id}/reset-link' },
   confirmPersonEmail: { route: 'POST /v1/admin/accounts/{id}/email/confirm' },
+  allowPersonEmail: { route: 'POST /v1/admin/accounts/{id}/email/allow' },
   freePersonEmail: { route: 'POST /v1/admin/accounts/{id}/email/free' },
   allBrains: { route: 'GET /v1/admin/brains' },
   createToken: { route: 'POST /v1/me/tokens' },

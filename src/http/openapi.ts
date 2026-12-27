@@ -1712,6 +1712,7 @@ const HAND: Record<string, Op> = {
         hasAccount: b(
           'Somebody already signs in here with that email: sign in with that account and accept with POST /v1/invitations/join.',
         ),
+        accountOff: b('That account is deactivated: an administrator reactivates it first.'),
         installation: s('The name of the installation.'),
         brains: list(obj({ slug: s('Slug.'), name: s('Name.'), role: s('reader, contributor or curator.') })),
         isAdmin: b('It makes you an administrator.'),
@@ -2337,6 +2338,10 @@ const HAND: Record<string, Op> = {
               'It counts as theirs; false: they put it on themselves and nobody confirmed it. Null with no email.',
             ),
           ),
+          emailsTakenOff: nul(
+            list(s('An email an administrator took off them, which they do not put on again.')),
+          ),
+          invitationOpen: b('One of your list of invitations is for their email, and nobody has used it.'),
           status: s('active or removed.', { enum: ['active', 'removed'] }),
           brains: list(
             obj({ slug: s('A brain of the list above.'), role: s('reader, contributor or curator.') }),
@@ -2453,6 +2458,9 @@ const HAND: Record<string, Op> = {
             kind: s('person or service.'),
             name: s('Name.'),
             email: nul(s('Their email, for curators only.')),
+            emailConfirmed: nul(
+              b('It counts as theirs; false: they put it on themselves. Null when no email is said.'),
+            ),
             role: s('reader, contributor or curator.'),
             notifyProposals: b('Your own choice of mail for new proposals (only on your line).'),
           },
@@ -3855,8 +3863,14 @@ const HAND: Record<string, Op> = {
   },
   'POST /v1/admin/accounts/{id}/email/free': {
     summary:
-      'Take from a person an email nobody confirmed, so that whoever it belongs to can accept their invitation. They sign in again with the one they had confirmed or, if somebody has it by now, with one ending in @no-email.invalid, and are told in the web. 409 email_confirmed: it counts as theirs (administration, in the rsc-brain web).',
+      'Take from a person an email nobody confirmed, so that whoever it belongs to can accept their invitation. They sign in again with the one they had confirmed or, if somebody has it by now, with one ending in @no-email.invalid, and are told in the web. They do not put it on again (409 email_taken_off) until an administrator allows it, or its owner came in and left it. 409 email_confirmed: it counts as theirs (administration, in the rsc-brain web).',
     body: obj({ email: s('The email you see on that person.') }),
+    reply: obj({ account: EMAIL_SET }),
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
+    summary:
+      'Let a person use again an email that was taken off them: they put it on themselves, and it is not confirmed. 409 email_changed if it is not one of those (administration, in the rsc-brain web).',
+    body: obj({ email: s('One of emailsTakenOff (GET /v1/people).') }),
     reply: obj({ account: EMAIL_SET }),
   },
   'POST /v1/admin/accounts/{id}/restore': {

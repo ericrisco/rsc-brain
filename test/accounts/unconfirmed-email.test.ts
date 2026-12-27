@@ -152,6 +152,24 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       const [theirs, nobodys] = [await add('boss@example.com'), await add('nobody.at.all@example.com')]
       assert.deepEqual([theirs.status, theirs.body], [nobodys.status, nobodys.body])
       assert.equal(await roleIn(slug, m.id), null)
+      // The list of the brain says that it is not confirmed, so that nobody takes them for who has it.
+      assert.equal((await add(m.id)).status, 201)
+      const listed = async (by: string) =>
+        (
+          (await w.callWeb(by, 'GET', `/v1/brains/${slug}/members`)).body.members as Array<
+            Record<string, unknown>
+          >
+        ).map((x) => [x.name, x.email, x.emailConfirmed])
+      assert.deepEqual(await listed(web), [
+        ['Cara', cara.email, true],
+        ['Maker', null, null],
+        ['Meg', 'boss@example.com', false],
+      ])
+      assert.deepEqual(
+        (await listed(await w.web(m.id))).map((x) => x[2]),
+        [null, null, null],
+      )
+      await w.callWeb(web, 'DELETE', `/v1/brains/${slug}/members/${m.id}`)
       // By PUT too, and invited, when curators may: an invitation as any other.
       const put = await w.callWeb(web, 'PUT', `/v1/brains/${slug}/members/boss@example.com`, {
         role: 'reader',
@@ -511,6 +529,215 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       const r = await accept(token)
       assert.equal(r.status, 201, r.text)
       assert.equal(await emailOf(m.id), old)
+    })
+
+    it('taken off somebody, that same person does not put it on again, until an administrator lets them', async () => {
+      const m = await person('Bea')
+      const old = m.email
+      const theirs = 'bea.true@example.com'
+      assert.equal((await change(m, theirs)).status, 200)
+      assert.equal((await free(m, theirs)).status, 200)
+      const again = await change(m, 'Bea.True@example.com')
+      assert.deepEqual([again.status, again.body.error?.code], [409, 'email_taken_off'], again.text)
+      assert.equal(await emailOf(m.id), old)
+      // Only that person, and only that email.
+      const other = await person('Bo')
+      assert.equal((await change(other, theirs)).status, 200)
+      assert.equal((await change(other, 'bo.next@example.com')).status, 200)
+      assert.equal((await change(m, 'bea.other@example.com')).status, 200)
+      // Being out and back changes nothing of it.
+      const web = await w.web(admin.id)
+      await w.callWeb(web, 'POST', `/v1/admin/accounts/${m.id}/remove`, {})
+      await w.callWeb(web, 'POST', `/v1/admin/accounts/${m.id}/restore`, {})
+      assert.equal((await change(m, theirs)).body.error?.code, 'email_taken_off')
+      const seen = async (by: { id: string }) =>
+        (
+          (await w.callWeb(await w.web(by.id), 'GET', '/v1/people')).body.people as Array<{
+            id: string
+            emailsTakenOff: string[] | null
+          }>
+        ).find((x) => x.id === m.id)?.emailsTakenOff
+      assert.deepEqual(await seen(admin), [theirs])
+      const allow = async (email: unknown, by = admin) =>
+        w.callWeb(await w.web(by.id), 'POST', `/v1/admin/accounts/${m.id}/email/allow`, { email })
+      assert.equal((await allow(theirs, m)).status, 403)
+      assert.equal((await allow('never.taken@example.com')).body.error?.code, 'email_changed')
+      const yes = await allow(theirs)
+      assert.equal(yes.status, 200, yes.text)
+      assert.deepEqual(await seen(admin), [])
+      const now = await change(m, theirs)
+      assert.deepEqual([now.status, now.body.confirmed], [200, false], now.text)
+    })
+
+    it('nor until its owner came in and left it; an administrator is not stopped', async () => {
+      const m = await taker('Cid', 'cid.true@example.com')
+      assert.equal((await free(m, m.email)).status, 200)
+      const r = await invite(admin, m.email)
+      const token = tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+      const owner = (await accept(token)).body.account as { id: string }
+      await w.db.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [owner.id, hash])
+      assert.equal((await change(m, m.email)).body.error?.code, 'email_taken')
+      assert.equal((await change(owner, 'cid.moved@example.com')).status, 200)
+      assert.equal((await change(m, m.email)).status, 200)
+      const d = await taker('Dov', 'dov.true@example.com')
+      assert.equal((await free(d, d.email)).status, 200)
+      await w.db.query('UPDATE accounts SET is_admin = true WHERE id = $1', [d.id])
+      const up = await change(d, d.email)
+      assert.deepEqual([up.status, up.body.confirmed], [200, true], up.text)
+    })
+  })
+
+  describe('what waits for an email that was confirmed', () => {
+    const waiting = async (email: string, isAdmin = true, by: { id: string } = admin) => {
+      const r = await invite(by, email, { isAdmin })
+      assert.equal(r.status, 201, r.text)
+      return tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+    }
+    const deactivate = async (p: { id: string }) => {
+      const r = await w.callWeb(await w.web(admin.id), 'POST', `/v1/admin/accounts/${p.id}/remove`, {})
+      assert.equal(r.status, 200, r.text)
+      return r.body.invitationsWithdrawn
+    }
+    const restore = async (p: { id: string }) =>
+      w.callWeb(await w.web(admin.id), 'POST', `/v1/admin/accounts/${p.id}/restore`, {})
+    const isAdmin = async (p: { id: string }) =>
+      (await w.db.one('SELECT is_admin FROM accounts WHERE id = $1', [p.id]))?.is_admin
+    const seen = async (id: string, by: { id: string } = admin) =>
+      (
+        (await w.callWeb(await w.web(by.id), 'GET', '/v1/people')).body.people as Array<{
+          id: string
+          invitationOpen: boolean
+        }>
+      ).find((x) => x.id === id)?.invitationOpen
+
+    it('the invitation is still there to see, to send again and to withdraw', async () => {
+      const token = await waiting('zoe.boss@example.com')
+      const zoe = await taker('Zoe', 'zoe.boss@example.com')
+      assert.equal((await confirm(zoe, zoe.email)).status, 200)
+      assert.equal(await seen(zoe.id), true)
+      const again = await linkFor(zoe.email)
+      assert.equal((await join(zoe, token)).body.error?.code, 'invitation_invalid')
+      const [i] = await open(zoe.email)
+      const gone = await w.callWeb(await w.web(admin.id), 'DELETE', `/v1/invitations/${i?.id}`)
+      assert.equal(gone.status, 200, gone.text)
+      assert.equal(await seen(zoe.id), false)
+      assert.equal((await join(zoe, again)).body.error?.code, 'invitation_invalid')
+      assert.equal(await isAdmin(zoe), false)
+    })
+
+    it('a curator is not told of one that is not theirs', async () => {
+      const cur = await person('Curt')
+      const { slug } = await make(cur.email)
+      await waiting('yul.boss@example.com')
+      const yul = await taker('Yul', 'yul.boss@example.com')
+      await w.member(slug, yul.id, 'reader')
+      await confirm(yul, yul.email)
+      assert.equal(await seen(yul.id), true)
+      assert.equal(await seen(yul.id, cur), false)
+    })
+
+    it('deactivating them withdraws it: brought back, the old link gives nothing', async () => {
+      const { slug } = await make('ziv.boss@example.com')
+      const token = await waiting('ziv.boss@example.com')
+      const ziv = await taker('Ziv', 'ziv.boss@example.com')
+      await confirm(ziv, ziv.email)
+      assert.equal(await deactivate(ziv), 1)
+      assert.equal((await restore(ziv)).status, 200)
+      const r = await join(ziv, token)
+      assert.deepEqual([r.status, r.body.error?.code], [400, 'invitation_invalid'], r.text)
+      assert.equal(await isAdmin(ziv), false)
+      assert.equal(await roleIn(slug, ziv.id), null)
+      const b = await w.db.one('SELECT pending_curator_email AS e FROM brains WHERE slug = $1', [slug])
+      assert.equal(b?.e, null, 'nor does the brain wait for them')
+    })
+
+    it('also when they had moved to another email since; one somebody else is invited to stays', async () => {
+      const token = await waiting('uma.boss@example.com')
+      const uma = await taker('Uma', 'uma.boss@example.com')
+      await confirm(uma, uma.email)
+      const others = await waiting('uma.other@example.com')
+      assert.equal((await change(uma, 'uma.other@example.com')).status, 200)
+      assert.equal(await deactivate(uma), 1)
+      await restore(uma)
+      assert.equal((await change(uma, 'uma.boss@example.com')).body.confirmed, true)
+      assert.equal((await join(uma, token)).body.error?.code, 'invitation_invalid')
+      assert.equal(await isAdmin(uma), false)
+      assert.equal((await accept(others)).status, 201, 'its owner comes in with it')
+    })
+
+    it('confirmed and deactivated: the page says so, and nobody is sent to sign in', async () => {
+      const token = await waiting('val.boss@example.com')
+      const val = await taker('Val', 'val.boss@example.com')
+      await deactivate(val)
+      await confirm(val, val.email)
+      const looked = (await w.raw('POST', '/v1/invitations/look', { body: { token } })).body.invitation
+      assert.deepEqual(
+        [(looked as Record<string, unknown>).hasAccount, (looked as Record<string, unknown>).accountOff],
+        [true, true],
+      )
+      const r = await accept(token)
+      assert.deepEqual([r.status, r.body.error?.code], [409, 'email_taken'], r.text)
+      assert.match(`${r.body.error?.message} ${r.body.error?.howToProceed}`, /deactivated.*reactivate/)
+      await restore(val)
+      assert.equal((await join(val, token)).status, 200)
+    })
+
+    it('two people with their emails crossed who accept at the same instant both come in', async () => {
+      const [a, b] = [await person('Kit'), await person('Lea')]
+      const [ka, lb] = [a.email, b.email]
+      assert.equal((await change(a, 'kit.for.now@example.com')).status, 200)
+      assert.equal((await change(b, ka)).status, 200)
+      assert.equal((await change(a, lb)).status, 200)
+      // Not as administrators, nor from the same one: those come in one at a time.
+      const other = await person('Mab', { isAdmin: true })
+      const [forA, forB] = [await waiting(lb, false), await waiting(ka, false, other)]
+      const webs = [await w.web(a.id), await w.web(b.id)]
+      const coming = await w.db.tx(async (db) => {
+        // Each holds what it takes first, and has not come to the account of the other.
+        await db.query('SELECT 1 FROM invitations WHERE email = ANY($1) AND used_at IS NULL FOR UPDATE', [
+          [ka, lb],
+        ])
+        const both = [forA, forB].map((token, i) =>
+          outside(() => w.callWeb(webs[i] as string, 'POST', '/v1/invitations/join', { token })),
+        )
+        assert.equal(await waitsFor(db, Promise.all(both)), true)
+        await new Promise((r) => setTimeout(r, 300))
+        return both
+      })
+      const out = await Promise.all(coming)
+      assert.deepEqual(
+        out.map((r) => r.status),
+        [200, 200],
+        out.map((r) => r.text).join('\n'),
+      )
+      assert.deepEqual([await confirmed(a), await confirmed(b)], [true, true])
+    })
+  })
+
+  describe('a new password by link', () => {
+    const recover = async (p: { id: string }) => {
+      const token = await newReset(w.db, p.id, null, w.clock())
+      const r = await w.raw('POST', '/v1/auth/reset/confirm', {
+        headers: WEB,
+        body: { token, password: 'the owner is back again' },
+      })
+      assert.equal(r.status, 200, r.text)
+    }
+    const works = async (key: string) => (await w.call(key, 'GET', '/v1/me')).status === 200
+
+    it('of an administrator whose email was changed ends their tokens and apps too', async () => {
+      const boss = await person('Hal', { isAdmin: true })
+      assert.equal((await change(boss, 'thief@example.org')).status, 200)
+      assert.equal(await confirmed(boss), true)
+      await recover(boss)
+      assert.equal(await works(boss.key), false)
+    })
+    it('of an administrator with the email they always had ends their web sessions, and nothing more', async () => {
+      const boss = await person('Ike', { isAdmin: true })
+      const web = await w.web(boss.id)
+      await recover(boss)
+      assert.equal(await works(boss.key), true)
+      assert.equal((await w.callWeb(web, 'GET', '/v1/me')).status, 401)
     })
   })
 })

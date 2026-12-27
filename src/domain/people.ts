@@ -22,6 +22,11 @@ export type ManagedPerson = {
   email: string | null
   // Whether it counts as theirs; null when no email is said.
   emailConfirmed: boolean | null
+  // What an administrator took off them, which they do not put on again; null for a curator.
+  emailsTakenOff: string[] | null
+  // An invitation to their email is open: it goes on giving what it says to whoever opens its link. Only one that whoever
+  // asks reads in their list of invitations.
+  invitationOpen: boolean
   status: 'active' | 'removed'
   brains: Array<{ slug: string; role: Role }>
   // The administration: the last use of any of their keys. A curator: their last session in the brains of the list.
@@ -67,11 +72,13 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
        UNION ALL
        SELECT c.account_id, max(c.last_used_at) FROM credentials c WHERE $2 GROUP BY c.account_id)
      SELECT a.id, a.kind, a.name, a.email, ${isConfirmed('a')} AS confirmed, a.status, a.is_admin, a.can_create_brains,
+            a.emails_off, EXISTS (SELECT 1 FROM invitations i WHERE i.email = a.email AND i.used_at IS NULL
+              AND i.revoked_at IS NULL AND ($2 OR i.invited_by = $3)) AS invited,
             coalesce(mine.brains, '[]'::json) AS brains, seen.at AS last_seen
        FROM accounts a LEFT JOIN mine ON mine.account_id = a.id LEFT JOIN seen ON seen.account_id = a.id
       WHERE a.kind <> 'author' AND ($2 OR mine.account_id IS NOT NULL)
       ORDER BY lower(a.name), a.id`,
-    [ids, admin],
+    [ids, admin, me],
   )
   return {
     scope: admin ? 'installation' : 'brains',
@@ -90,6 +97,8 @@ export async function managedPeople(ctx: Ctx): Promise<ManagedPeople> {
         // As in the members of a brain: a curator reads the email of whoever is active.
         email: a.email != null && (admin || active) ? String(a.email) : null,
         emailConfirmed: a.email != null && (admin || active) ? Boolean(a.confirmed) : null,
+        emailsTakenOff: admin ? (a.emails_off as string[]) : null,
+        invitationOpen: Boolean(a.invited) && a.email != null && (admin || active),
         status: active ? ('active' as const) : ('removed' as const),
         brains: a.brains as ManagedPerson['brains'],
         lastSeenAt: a.last_seen == null ? null : (a.last_seen as Date).toISOString(),

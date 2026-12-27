@@ -571,12 +571,19 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and then the email is
   confirmed; a link they made themselves does not do it. An administrator can also confirm it in People. An administrator's
   own is confirmed while they are one, and going back to the email you had confirmed needs nothing. The accounts of before are
-  all confirmed. A new password made with a link, while the email is not confirmed, also ends the tokens and the connected
-  apps of that account: whoever reads that email may not be whoever typed it.
+  all confirmed.
 - If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
   administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
   somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. It is also how an email
-  that a stranger changed is put back; make a link for a new password after it. Deactivating that person frees it too.
+  that a stranger changed is put back; make a link for a new password after it. Deactivating that person frees it too. They
+  cannot put that email on again, until an administrator lets them (on that person, **Let them use it**), or its owner has
+  come in and then left it.
+- Confirming an email does not touch an invitation that was open for it: it stays in People, where it can be sent again or
+  withdrawn, and the question before confirming says what it gives. Deactivating a person withdraws the open invitations for
+  the email that counts as theirs, and a brain that waited for them as its first curator waits no longer.
+- A new password made with a link leaves the tokens and connected apps of an account as they are, also an administrator's,
+  while its email is the last one somebody else confirmed. If it is another, because they changed it or somebody who got in
+  did, it ends them. The terminal says which of the two it will be.
 - If whoever administers cannot get in because their email was changed, at the terminal of the server
   `docker compose exec app rsc-brain admin reset-link --email THEIRS`, with an email nobody has, lists the accounts that
   administer, with the email each has now and the command that makes a link for a new password.

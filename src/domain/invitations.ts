@@ -10,7 +10,15 @@ import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/er
 import { newId } from '../core/ids.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
-import { accountByEmail, confirmEmail, createAccount, freeEmail, holderOf, ownName } from './accounts.ts'
+import {
+  accountByEmail,
+  concerns,
+  confirmEmail,
+  createAccount,
+  freeEmail,
+  holderOf,
+  ownName,
+} from './accounts.ts'
 import { tellAdmins, tellLateOfMail } from './admin-notices.ts'
 import { adminTurn, rightsNow } from './admin-turn.ts'
 import { audit } from './audit.ts'
@@ -717,13 +725,17 @@ export async function revokeInvitation(ctx: Ctx, id: string): Promise<void> {
 
 // Before someone loses what an invitation stands on: the turns of the emails of those, before the brain (as everyone takes
 // them). Then, once it is lost, withdrawSent.
-export async function lockSentInvitations(db: Db, account: unknown): Promise<void> {
+// `also`: other emails whose turn is wanted, in the same order.
+export async function lockSentInvitations(db: Db, account: unknown, also: string[] = []): Promise<void> {
   if (typeof account !== 'string') return
   const a = await db.one<{ id: string }>('SELECT id FROM accounts WHERE id = $1 OR email = lower($1)', [
     account.trim(),
   ])
   if (!a) return
-  const rows = await db.query(`SELECT i.email FROM invitations i WHERE ${PART_OF} ORDER BY i.email`, [a.id])
+  const rows = await db.query(
+    `SELECT i.email FROM invitations i WHERE ${PART_OF} UNION SELECT unnest($2::text[]) ORDER BY email`,
+    [a.id, also],
+  )
   for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
 }
 
@@ -759,6 +771,22 @@ export async function withdrawSent(c: Ctx, accountId: string): Promise<number> {
     if (stands.valid && !stands.linked) await endLink(c, r, stands)
   }
   return n
+}
+
+// Whoever is deactivated is invited to nothing: brought back, a link from before would give them what it says. The caller
+// has the turns of these emails and the brains that wait for them. How many still worked.
+export async function withdrawFor(c: Ctx, name: string, emails: string[]): Promise<number> {
+  const now = c.clock()
+  const rows = await c.db.query<Row>(
+    `UPDATE invitations SET revoked_at = $2 WHERE email = ANY($1) AND used_at IS NULL AND revoked_at IS NULL
+     RETURNING email, expires_at`,
+    [emails, now],
+  )
+  await c.db.query('UPDATE brains SET pending_curator_email = NULL WHERE pending_curator_email = ANY($1)', [
+    emails,
+  ])
+  for (const r of rows) await ok(c, 'invitation.revoke', null, String(r.email), `${name} was deactivated`)
+  return rows.filter((r) => (r.expires_at as Date).getTime() > now.getTime()).length
 }
 
 // Deleting a brain takes from its service what let it have a link too. Before the brain: the turns of the emails invited to
@@ -860,6 +888,8 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
     email: String(r.email),
     // Whether somebody here signs in with it: accepting goes by that account then, not by a new one.
     hasAccount: holder !== undefined && !inNobodysWay(holder),
+    // And nobody can sign in with it now.
+    accountOff: holder?.status === 'removed' && holder.confirmed,
     installation: (await installation(db)).name,
     brains: grants.flatMap((g) => {
       const b = names.get(g.brainId)
@@ -906,9 +936,13 @@ async function accepted<T extends Accepting>(
     if (!on) throw badInvitation()
     const needs = standsOn(on)
     await tx.query('SELECT id FROM brains WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE', [needs.brains])
+    // With them, whoever's this email was: it stops being theirs. Each held after another, two people with their emails
+    // crossed would each wait for the other. Whoever has it and is in nobody's way loses it, and it is a key of the account.
+    const had = await tx.query(`SELECT id, email FROM accounts WHERE ${concerns('$1')}`, [peek.email])
+    const loses = had.some((a) => a.email === peek.email && a.id !== me)
     await tx.query(
-      `SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR ${me ? 'NO KEY UPDATE' : 'SHARE'}`,
-      [[...needs.accounts, ...(me ? [me] : [])]],
+      `SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR ${loses ? 'UPDATE' : me || had.length ? 'NO KEY UPDATE' : 'SHARE'}`,
+      [[...needs.accounts, ...had.map((a) => a.id), ...(me ? [me] : [])]],
     )
     const r = await tx.one<Row>(
       'SELECT * FROM invitations WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2 FOR UPDATE',
@@ -1044,6 +1078,12 @@ export async function acceptInvitation(
     // Somebody here took it since (login.ts, changeEmail). What the invitation gives is not theirs by that.
     const holder = await holderOf(tx, email)
     if (holder && inNobodysWay(holder)) await freeEmail(tx, holder.id, clock())
+    else if (holder?.status === 'removed')
+      throw conflict(
+        'email_taken',
+        'The account of this email is deactivated, and this invitation cannot make another.',
+        'Ask an administrator to reactivate it in People. Then sign in with it and open this link again.',
+      )
     else if (holder)
       throw conflict(
         'email_taken',

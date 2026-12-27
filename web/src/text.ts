@@ -425,6 +425,9 @@ const english = {
     join: 'Accept with this account',
     joining: 'Accepting…',
     hasAccount: 'An account here already signs in with this email.',
+    accountOff: 'The account of this email is deactivated.',
+    accountOffHow:
+      'Ask an administrator to reactivate it in People. Then open this link again to accept with that account.',
     ifYours: 'If it is yours, sign in with it. You come back here to accept.',
     ifYoursNow: (current: string) =>
       `If it is yours, sign in with it. That signs ${current} out, and you come back here to accept.`,
@@ -1029,6 +1032,15 @@ const english = {
     noEmailLead: (name: string) =>
       `${name} signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.`,
     unconfirmedAsk: 'An administrator can confirm it.',
+    // Confirming an email that somebody is invited to.
+    openInvite: (email: string) =>
+      `${email} has an open invitation. Confirming the email neither accepts it nor withdraws it. Its link gives this:`,
+    openInviteStop: (name: string) =>
+      `If ${name} must not get that, withdraw the invitation in this list first.`,
+    takenOffLead: (email: string, name: string) =>
+      `${email} was taken off ${name}, so they cannot put it on again.`,
+    allowEmail: 'Let them use it',
+    emailAllowed: (name: string, email: string) => `${name} can put ${email} on their account again.`,
     confirmEmail: 'Confirm the email',
     confirmEmailTitle: (email: string) => `Is ${email} theirs?`,
     confirmEmailLead: (name: string) =>
@@ -1038,7 +1050,7 @@ const english = {
     freeEmail: 'Take this email off them',
     freeEmailTitle: (email: string) => `Take ${email} off them?`,
     freeEmailLead: (name: string) =>
-      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told.`,
+      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them.`,
     emailFreed: (name: string, email: string) => `Done. ${name} signs in with ${email} again.`,
     emailFreedNone: (name: string, email: string) =>
       `Done. The email ${name} had before is in use, so they sign in with ${email} for now. Tell them: they can change it in their profile.`,
@@ -1088,11 +1100,9 @@ const english = {
     checkKeysGo: 'Look at the service accounts',
     invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
     invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
-    invitesGo: 'The open invitations they sent are withdrawn.',
+    invitesGo: 'The open invitations they sent, and any for their email, are withdrawn.',
     invitesGone: (n: number) =>
-      n === 1
-        ? '1 open invitation they had sent was withdrawn.'
-        : `${fmt(n)} open invitations they had sent were withdrawn.`,
+      n === 1 ? '1 open invitation was withdrawn.' : `${fmt(n)} open invitations were withdrawn.`,
     addToBrain: 'Add to a brain',
     addNow: (n: number) => (n > 1 ? `Add to ${fmt(n)} brains` : 'Add to the brain'),
     addedTo: (name: string, brains: string) => `${name} is now in ${brains}.`,

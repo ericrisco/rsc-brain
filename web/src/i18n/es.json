@@ -2258,7 +2258,7 @@
     "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
     "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
     "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
-    "The open invitations they sent are withdrawn.": "Se retiran las invitaciones que envió y nadie ha usado.",
+    "The open invitations they sent, and any for their email, are withdrawn.": "Se retiran las invitaciones abiertas que ha enviado, y la que haya para su correo.",
     "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
     "Notices for you": "Avisos para ti",
     "Got it": "Entendido",
@@ -2413,6 +2413,7 @@
     "\"publicUrl\" goes without a path: rsc-brain answers at the start of its address.": "La dirección va sin ninguna ruta detrás: rsc-brain responde en el principio.",
     "Give only its start, such as https://brain.example.com.": "Da solo el principio, como https://brain.example.com.",
     "an email another account has": "un correo que tiene otra cuenta",
+    "an email taken off them": "un correo que se le quitó",
     "Parts of your profile": "Partes de tu perfil",
     "Notices": "Avisos",
     "What others read beside what you do. What you signed before shows it too.": "Lo que leen los demás junto a lo que haces. También sale en lo que ya firmaste.",
@@ -2438,6 +2439,15 @@
     "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
     "Email not confirmed": "Correo sin confirmar",
     "An administrator can confirm it.": "Quien administra puede confirmarlo.",
+    "Let them use it": "Dejar que lo use",
+    "The account of this email is deactivated.": "La cuenta de este correo está desactivada.",
+    "Ask an administrator to reactivate it in People. Then open this link again to accept with that account.": "Pide a quien administra que la reactive en Personas. Después abre otra vez este enlace para aceptar con esa cuenta.",
+    "The account of this email is deactivated, and this invitation cannot make another.": "La cuenta de este correo está desactivada, y esta invitación no puede crear otra.",
+    "Ask an administrator to reactivate it in People. Then sign in with it and open this link again.": "Pide a quien administra que la reactive en Personas. Después inicia sesión con ella y abre otra vez este enlace.",
+    "An administrator took that email off your account.": "Quien administra quitó ese correo de tu cuenta.",
+    "Type another email. If that one is yours, ask an administrator to let you use it, in People.": "Escribe otro correo. Si ese es tuyo, pide a quien administra que te deje usarlo, en Personas.",
+    "That email is not one that was taken off them.": "Ese correo no es uno de los que se le quitaron.",
+    "Look at that person again, then decide.": "Mira otra vez a esa persona y decide.",
     "Confirm the email": "Confirmar el correo",
     "Yes, confirm it": "Sí, confirmarlo",
     "Take this email off them": "Quitarle este correo",
@@ -3301,12 +3311,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "1 open invitation they had sent was withdrawn.",
-          "to": "Se ha retirado 1 invitación que había enviado."
+          "from": "1 open invitation was withdrawn.",
+          "to": "Se ha retirado 1 invitación abierta."
         },
         {
-          "from": "⟦a0⟧ open invitations they had sent were withdrawn.",
-          "to": "Se han retirado ⟦a0⟧ invitaciones que había enviado."
+          "from": "⟦a0⟧ open invitations were withdrawn.",
+          "to": "Se han retirado ⟦a0⟧ invitaciones abiertas."
         }
       ]
     },
@@ -3779,7 +3789,7 @@
       "entries": [
         {
           "from": "Remove ⟦a0⟧",
-          "to": "Quitar a ⟦a0⟧"
+          "to": "Eliminar a ⟦a0⟧"
         }
       ]
     },
@@ -8431,6 +8441,10 @@
           "to": "⟦a0⟧, por la administración"
         },
         {
+          "from": "⟦a0⟧ was deactivated",
+          "to": "⟦a0⟧ se desactivó"
+        },
+        {
           "from": "⟦a0⟧, by its invitation",
           "to": "⟦a0⟧, con su invitación"
         },
@@ -9989,6 +10003,42 @@
         }
       ]
     },
+    "people.openInvite": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ has an open invitation. Confirming the email neither accepts it nor withdraws it. Its link gives this:",
+          "to": "⟦a0⟧ tiene una invitación abierta. Confirmar el correo no la acepta ni la retira. Su enlace da esto:"
+        }
+      ]
+    },
+    "people.openInviteStop": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "If ⟦a0⟧ must not get that, withdraw the invitation in this list first.",
+          "to": "Si ⟦a0⟧ no debe tener eso, retira antes la invitación en esta lista."
+        }
+      ]
+    },
+    "people.takenOffLead": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ was taken off ⟦a1⟧, so they cannot put it on again.",
+          "to": "A ⟦a1⟧ se le quitó el correo ⟦a0⟧, y no puede volver a ponérselo."
+        }
+      ]
+    },
+    "people.emailAllowed": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ can put ⟦a1⟧ on their account again.",
+          "to": "⟦a0⟧ puede volver a poner ⟦a1⟧ en su cuenta."
+        }
+      ]
+    },
     "people.confirmEmailLead": {
       "args": ["name"],
       "entries": [
@@ -10020,8 +10070,8 @@
       "args": ["name"],
       "entries": [
         {
-          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told.",
-          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso."
+          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them.",
+          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso. No podrá volver a ponerse este, salvo que se lo permitas."
         }
       ]
     },

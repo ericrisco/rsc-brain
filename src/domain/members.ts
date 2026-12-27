@@ -8,7 +8,7 @@ import { memberRole } from '../auth/principal.ts'
 import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
 import { type Letter, sendAll } from '../mail/mail.ts'
-import { NAMED } from './accounts.ts'
+import { isConfirmed, NAMED } from './accounts.ts'
 import { rightsNow } from './admin-turn.ts'
 import { addMember } from './brains.ts'
 import { type Ctx, inBrain, ok } from './context.ts'
@@ -21,6 +21,8 @@ export type Member = {
   kind: 'person' | 'service'
   name: string
   email: string | null
+  // Whether it counts as theirs; null when no email is said.
+  emailConfirmed: boolean | null
   role: Role
   notifyProposals?: boolean
 }
@@ -31,7 +33,7 @@ export type Former = { accountId: string; name: string; label: 'former member' }
 export async function listMembers(ctx: Ctx, slug: string) {
   const { brain, role } = await inBrain(ctx, { slug })
   const rows = await ctx.db.query(
-    `SELECT m.account_id, m.role, m.notify_proposals, a.kind, a.name, a.email, a.status
+    `SELECT m.account_id, m.role, m.notify_proposals, a.kind, a.name, a.email, a.status, ${isConfirmed('a')} AS confirmed
        FROM memberships m JOIN accounts a ON a.id = m.account_id
       WHERE m.brain_id = $1 ORDER BY array_position(ARRAY['curator','contributor','reader'], m.role), lower(a.name)`,
     [brain.id],
@@ -50,6 +52,7 @@ export async function listMembers(ctx: Ctx, slug: string) {
       name: String(r.name),
       // Emails are for whoever manages the brain.
       email: curator && r.email != null ? String(r.email) : null,
+      emailConfirmed: curator && r.email != null ? Boolean(r.confirmed) : null,
       role: r.role as Role,
       ...(r.account_id === ctx.who.accountId ? { notifyProposals: Boolean(r.notify_proposals) } : {}),
     })

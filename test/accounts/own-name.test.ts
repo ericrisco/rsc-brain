@@ -7,7 +7,7 @@ import { type World, world } from '../helpers/world.ts'
 
 // Zero-width, soft hyphen, fillers that are letters, the blank of Braille, marks of direction, selectors, tags, half a pair.
 const UNSEEN = [
-  ...'\u00ad\u034f\u061c\u115f\u1160\u17b4\u180e\u200b\u200c\u200d\u200e\u202e\u2060\u2066\u2800\u3164\ufe0f\ufeff\uffa0\u{e0041}',
+  ...'\u00ad\u034f\u061c\u115f\u1160\u17b4\u180e\u200b\u200c\u200d\u200e\u202e\u2060\u2066\u2800\u3164\ufe0f\ufeff\uffa0\u{e0041}\u{1d159}\u{16fe4}',
   '\ud800',
   '\u0007',
 ]

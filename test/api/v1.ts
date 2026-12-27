@@ -99,6 +99,7 @@ export const V1 = [
   'POST /v1/admin/accounts/{id}/reset-link',
   'POST /v1/admin/accounts/{id}/email/confirm',
   'POST /v1/admin/accounts/{id}/email/free',
+  'POST /v1/admin/accounts/{id}/email/allow',
   'POST /v1/admin/accounts/{id}/restore',
   'POST /v1/admin/authors/{id}/anonymise',
   'POST /v1/admin/backups',
@@ -206,6 +207,7 @@ export const ERROR_STATUS: Record<string, number> = {
   // The email a person put on themselves, and the invitations accepted with an account there is.
   email_changed: 409,
   email_confirmed: 409,
+  email_taken_off: 409,
   invitation_for_another: 409,
   invitation_own: 409,
   too_many_changes: 429,

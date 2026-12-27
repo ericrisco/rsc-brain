@@ -5,6 +5,7 @@ import { invalid } from '../../core/errors.ts'
 import {
   accountKeys,
   adminBrains,
+  allowPersonEmail,
   anonymiseAuthor,
   confirmPersonEmail,
   createService,
@@ -201,6 +202,10 @@ export const peopleRoutes: Route[] = [
   })),
   route('POST /v1/admin/accounts/:id/email/free', async (r) => ({
     body: { account: await freePersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
+  })),
+  // Or let them use it after all.
+  route('POST /v1/admin/accounts/:id/email/allow', async (r) => ({
+    body: { account: await allowPersonEmail(ctxOf(r), r.params.id as string, obj(r.body).email) },
   })),
   // Imported authors: listed apart, and erasable (review of PR32).
   route('GET /v1/admin/authors', async (r) => ({ body: { authors: await listAuthors(ctxOf(r)) } })),

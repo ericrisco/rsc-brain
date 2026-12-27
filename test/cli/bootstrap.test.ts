@@ -99,11 +99,11 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       assert.equal(lost.out, '')
       assert.match(lost.err, /no person with that email/)
       assert.match(lost.err, /Boot +stranger@example\.org/)
-      assert.match(lost.err, /rsc-brain admin reset-link --email stranger@example\.org/)
+      assert.match(lost.err, /rsc-brain admin reset-link --email=stranger@example\.org/)
       assert.doesNotMatch(lost.err, /out@example|ana@example/)
       const found = await link('stranger@example.org')
       assert.match(found.out, /reset#token=rscb_/)
-      assert.equal(found.err, '')
+      assert.match(found.err, /also ends their tokens and connected apps/)
       // Somebody else put it on themselves since: a link, but it says whose it is, and who administers.
       await t2.db.query("UPDATE accounts SET email = 'owner@example.com' WHERE id = 'acc_ana'")
       const other = await link('owner@example.com')
@@ -117,7 +117,16 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
       )
       const odd = (await link('nobody@example.com')).err
       assert.ok(!odd.includes('\x1b'), odd)
-      assert.ok(odd.includes(`--email 'a\`id\`;$x'\\''y@example.org'`), odd)
+      assert.ok(odd.includes(`--email='a\`id\`;$x'\\''y@example.org'`), odd)
+      // One that begins with a dash: the command it gives works as it is.
+      await t2.db.query("UPDATE accounts SET email = '-ox@example.org' WHERE id = $1", [id])
+      const said = /--email\S*( \S+)?$/m.exec((await link('nobody@example.com')).err)?.[0].split(' ') ?? []
+      assert.equal((await run(t2.url, ['admin', 'reset-link', ...said])).code, 0)
+      // Theirs since always: tokens stay as they are, and it says to look at them.
+      await t2.db.query('UPDATE accounts SET confirmed_email = email WHERE id = $1', [id])
+      const kept = await run(t2.url, ['admin', 'reset-link', '--email=-ox@example.org'])
+      assert.match(kept.err, /tokens and connected apps go on working/)
+      assert.doesNotMatch(kept.err, /also ends/)
       // With nobody left, how to make one.
       await t2.db.query("UPDATE accounts SET status = 'removed'")
       assert.match((await link('nobody@example.com')).err, /rsc-brain admin bootstrap/)

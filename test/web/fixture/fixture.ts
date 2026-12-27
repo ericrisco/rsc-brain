@@ -134,6 +134,8 @@ type Account = {
   removed?: boolean
   // The email that counts as theirs, once they put another on themselves. None: the one they sign in with.
   mine?: string
+  // The emails an administrator took off them.
+  off?: string[]
   // How many times they changed their email today, or tried to.
   changes?: number
 }
@@ -961,6 +963,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           invitation: {
             email: 'marta@example.test',
             hasAccount: s.accounts.some((a) => a.email === 'marta@example.test'),
+            accountOff: s.accounts.some((a) => a.email === 'marta@example.test' && a.removed && confirmed(a)),
             installation: s.name,
             brains: [
               { slug: 'growth', name: 'Growth', role: 'contributor' },
@@ -1698,6 +1701,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Try again tomorrow. Your email stays as it is.',
         )
       who.changes = (who.changes ?? 0) + 1
+      if (!who.isAdmin && who.off?.includes(email))
+        return err(
+          409,
+          'email_taken_off',
+          'An administrator took that email off your account.',
+          'Type another email. If that one is yours, ask an administrator to let you use it, in People.',
+        )
       if (s.accounts.some((a) => a.email === email))
         return err(
           409,
@@ -1875,10 +1885,32 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             'That email is confirmed as theirs, so it is not taken from them.',
             'If they must not come in with it, deactivate them.',
           )
+        a.off = [...(a.off ?? []).filter((e) => e !== a.email), a.email]
         const taken = c.s.accounts.some((x) => x !== a && x.email === a.mine)
         a.email = taken ? `${a.id}${NOBODYS}` : (a.mine as string)
         return null
       }),
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
+    run: ({ s, who, params, body, web }) => {
+      if (!web) return CSRF
+      if (!who?.isAdmin) return ADMIN_ONLY
+      const a = s.accounts.find((x) => x.id === params.id)
+      if (!a)
+        return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
+      if (!a.off?.includes(String(body.email)))
+        return err(
+          409,
+          'email_changed',
+          'That email is not one that was taken off them.',
+          'Look at that person again, then decide.',
+        )
+      a.off = a.off.filter((e) => e !== body.email)
+      return {
+        status: 200,
+        body: { account: { id: a.id, email: a.email, emailConfirmed: confirmed(a) } },
+      }
+    },
   },
   'GET /v1/admin/brains': {
     run: ({ s, who }) => {
@@ -2481,9 +2513,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         })
         .map((b) => b.slug)
       let keysRevoked = 0
+      let withdrawn = 0
       if (a) {
         if (!a.removed) keysRevoked = s.tokens.filter((t) => t.account === a.id).length
         a.removed = true
+        withdrawn = confirmed(a) ? withdrawFor(s, a.email) : 0
         for (const sid of [...s.sessions]) if (sid === `fx.${a.id}`) s.sessions.delete(sid)
       }
       if (v) {
@@ -2502,7 +2536,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           removed: true,
           keysRevoked,
           brainsWithoutCurator: orphan,
-          invitationsWithdrawn: a ? withdrawSent(s, a.id, null) : 0,
+          invitationsWithdrawn: withdrawn + (a ? withdrawSent(s, a.id, null) : 0),
         },
       }
     },
@@ -2826,7 +2860,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inJournal(c, 'members', (_j, w) => {
         const members = membersOf(c.s, c.params.slug as string).map((m) => ({
           ...m,
-          email: w.role === 'curator' ? m.email : null,
+          ...emailIn(c.s, m, w.role === 'curator'),
         }))
         return {
           status: 200,
@@ -3608,6 +3642,7 @@ const PRIVATE = new Set([
   'POST /v1/admin/accounts/{id}/reset-link',
   'POST /v1/admin/accounts/{id}/email/confirm',
   'POST /v1/admin/accounts/{id}/email/free',
+  'POST /v1/admin/accounts/{id}/email/allow',
   'POST /v1/invitations/join',
   'GET /v1/admin/brains',
   'GET /v1/brains/{slug}/wiki/map',
@@ -3860,6 +3895,15 @@ function brainsOf(s: Scen, who: Account | null): Brain[] {
 // The members of a brain as the fixture first shows them (each person with their role there, Eric a
 // curator wherever no one else is, and the service accounts the administration added), kept once read
 // so the settings can change them.
+// Their email as it is now, and whether it counts as theirs, for a curator.
+function emailIn(s: Scen, m: FxMember, curator: boolean) {
+  const a = s.accounts.find((x) => x.id === m.accountId)
+  const email = a?.email ?? m.email
+  return curator && email
+    ? { email, emailConfirmed: a ? confirmed(a) : true }
+    : { email: null, emailConfirmed: null }
+}
+
 function membersOf(s: Scen, slug: string): FxMember[] {
   let m = s.members.get(slug)
   if (m) return m
@@ -4137,6 +4181,13 @@ function managedPeople(s: Scen, who: Account): Answer {
     name: a.name,
     email: who.isAdmin || !a.removed ? a.email : null,
     emailConfirmed: who.isAdmin || !a.removed ? confirmed(a) : null,
+    emailsTakenOff: who.isAdmin ? (a.off ?? []) : null,
+    invitationOpen: s.invitations.some(
+      (i) =>
+        i.email === a.email &&
+        (i.status === 'pending' || i.status === 'expired') &&
+        (who.isAdmin || i.invitedBy === who.name),
+    ),
     status: a.removed ? 'removed' : 'active',
     brains: a.alone ? mine.map((b) => ({ slug: b.slug, role: b.role })) : placesOf(a.id),
     lastSeenAt: seen(a.id),
@@ -4150,6 +4201,8 @@ function managedPeople(s: Scen, who: Account): Answer {
         name: v.name,
         email: null as string | null,
         emailConfirmed: null as boolean | null,
+        emailsTakenOff: null as string[] | null,
+        invitationOpen: false,
         status: v.removed ? 'removed' : 'active',
         brains: placesOf(v.id),
         lastSeenAt: v.lastSeenAt,
@@ -4163,6 +4216,8 @@ function managedPeople(s: Scen, who: Account): Answer {
           name: `Person ${String(i + 1).padStart(2, '0')}`,
           email: `person${i + 1}@example.test`,
           emailConfirmed: true,
+          emailsTakenOff: who.isAdmin ? [] : null,
+          invitationOpen: false,
           status: 'active',
           brains: brains[0] ? [{ slug: brains[0].slug, role: 'reader' }] : [],
           lastSeenAt: null,
@@ -4188,6 +4243,16 @@ function managedPeople(s: Scen, who: Account): Answer {
             : all.filter((p) => p.brains.length),
     },
   }
+}
+
+// Whoever is deactivated is invited to nothing.
+function withdrawFor(s: Scen, email: string): number {
+  const open = s.invitations.filter(
+    (i) => i.email === email && (i.status === 'pending' || i.status === 'expired'),
+  )
+  for (const i of open) i.status = 'revoked'
+  if (email === 'marta@example.test') s.inviteUsed = true
+  return open.length
 }
 
 // What an administrator does with the email a person put on themselves.
@@ -4579,6 +4644,8 @@ export async function startFixture(
             s.accounts.find((a) => a.id === id),
           ) as Account[]
           if (ana) Object.assign(ana, { mine: ana.email, email: 'marta@example.test' })
+          // Confirmed, and deactivated before that.
+          if (ana && b.unconfirmed === 'off') Object.assign(ana, { mine: ana.email, removed: true })
           if (eric && b.unconfirmed === 'gone') Object.assign(eric, { mine: eric.email, email: ana?.mine })
           s.invitations.unshift({
             id: 'inv_pending_marta',

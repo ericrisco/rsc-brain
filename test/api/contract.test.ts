@@ -145,7 +145,19 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/people': {
     '': ['scope', 'brains', 'people'],
     'brains[]': ['slug', 'name', 'status', 'yourRole'],
-    'people[]': ['id', 'kind', 'name', 'email', 'emailConfirmed', 'status', 'brains', 'lastSeenAt', 'rights'],
+    'people[]': [
+      'id',
+      'kind',
+      'name',
+      'email',
+      'emailConfirmed',
+      'emailsTakenOff',
+      'invitationOpen',
+      'status',
+      'brains',
+      'lastSeenAt',
+      'rights',
+    ],
   },
   'GET /v1/admin/accounts': {
     'accounts[]': [
@@ -449,7 +461,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['signedOut'],
   },
   'POST /v1/invitations/look': {
-    invitation: ['email', 'hasAccount', 'installation', 'brains', 'isAdmin', 'expiresAt'],
+    invitation: ['email', 'hasAccount', 'accountOff', 'installation', 'brains', 'isAdmin', 'expiresAt'],
   },
   'POST /v1/invitations/accept': {
     '': ['account', 'brains'],
@@ -465,6 +477,9 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     account: ['id', 'email', 'emailConfirmed'],
   },
   'POST /v1/admin/accounts/{id}/email/free': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
     account: ['id', 'email', 'emailConfirmed'],
   },
   'POST /v1/auth/reset': {
@@ -553,7 +568,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/brains/{slug}/members': {
     '': ['members', 'former', 'pendingCurator'],
-    'members[]': ['accountId', 'kind', 'name', 'email', 'role'],
+    'members[]': ['accountId', 'kind', 'name', 'email', 'emailConfirmed', 'role'],
   },
   'GET /v1/sessions/{id}': {
     session: [
@@ -1358,6 +1373,9 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['POST /v1/admin/accounts/{id}/email/free'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/free`, other)
     ).body
+    out['POST /v1/admin/accounts/{id}/email/allow'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/allow`, other)
+    ).body
     out['POST /v1/admin/accounts/{id}/email/confirm'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, own)
     ).body
@@ -1714,6 +1732,12 @@ describe('the v1 contract', { skip: skipPg }, () => {
     await add(
       'too_many_changes',
       w.callWeb(await w.web(lou.id), 'POST', '/v1/me/email', { current: PW, email: 'lou.new@example.com' }),
+    )
+    const off = await withPassword('Off')
+    await w.db.query("UPDATE accounts SET emails_off = '{off.true@example.com}' WHERE id = $1", [off.id])
+    await add(
+      'email_taken_off',
+      w.callWeb(await w.web(off.id), 'POST', '/v1/me/email', { current: PW, email: 'off.true@example.com' }),
     )
     const emailOfLou = `/v1/admin/accounts/${lou.id}/email`
     await add(

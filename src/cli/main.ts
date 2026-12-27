@@ -390,13 +390,18 @@ async function main(argv: string[]): Promise<number> {
           say('These accounts administer rsc-brain:\n')
           for (const x of admins) say(`  ${plain(x.name)}  ${plain(x.email)}\n`)
           say('To set a new password for one of them:\n')
-          for (const x of admins) say(`  rsc-brain admin reset-link --email ${quoted(plain(x.email))}\n`)
+          for (const x of admins) say(`  rsc-brain admin reset-link --email=${quoted(plain(x.email))}\n`)
         } else
           say(
             'Nobody administers rsc-brain. To make an administrator:\n  rsc-brain admin bootstrap --email ana@example.com --name Ana\n',
           )
       }
       if (!a) return 1
+      say(
+        a.last
+          ? 'Their tokens and connected apps go on working after it. If somebody else may have got in, look at them in Profile > Agents.\n'
+          : 'Nobody else confirmed that email, so using the link also ends their tokens and connected apps.\n',
+      )
       out(
         `${await resetLink(pool, await newReset(pool, a.id, null, systemClock()))}\n(valid once, for one hour)\n`,
       )

@@ -14,7 +14,7 @@ import {
   sendAll,
   storeMail,
 } from '../mail/mail.ts'
-import { confirmEmail, createAccount, freeEmail, isConfirmed } from './accounts.ts'
+import { concerns, confirmEmail, createAccount, freeEmail, isConfirmed } from './accounts.ts'
 import { tellAdmins, tellLateOfMail, tellOfAddress, tellOfMail } from './admin-notices.ts'
 import { adminTurn, asAdmin } from './admin-turn.ts'
 import { addMember } from './brains.ts'
@@ -30,7 +30,7 @@ import {
   MAX_RATE_LIMIT,
   MIN_RATE_LIMIT,
 } from './installation.ts'
-import { INVITATION_LOCK, lockSentInvitations, withdrawSent } from './invitations.ts'
+import { INVITATION_LOCK, lockSentInvitations, withdrawFor, withdrawSent } from './invitations.ts'
 import { endKeys, type Minted, mintMainKey } from './keys.ts'
 import { lockResets } from './login.ts'
 import { allCuratorsOf, NOTICE_DAYS, notify } from './notices.ts'
@@ -237,7 +237,11 @@ async function onOwnEmail(
     // back to as well, or somebody could take it at that instant.
     for (const e of [...new Set([seen, before.back ?? seen])].sort()) await db.query(INVITATION_LOCK, [e])
     await lockResets(db, id)
-    await db.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [id])
+    // With whoever else it was of, in the order of everyone who takes several (invitations.ts, accepted).
+    await db.query(`SELECT 1 FROM accounts WHERE id = $1 OR ${concerns('$2')} ORDER BY id FOR UPDATE`, [
+      id,
+      seen,
+    ])
     const now = await read()
     if (now?.email !== seen || now.back !== before.back) throw moved()
     return work(db, now)
@@ -285,6 +289,31 @@ export async function freePersonEmail(ctx: Ctx, id: string, email: unknown) {
   return { ...out, emailConfirmed: confirmed }
 }
 
+// One that was taken off them is theirs to use after all: they put it on again themselves, as any other.
+export async function allowPersonEmail(ctx: Ctx, id: string, email: unknown) {
+  adminOnly(ctx)
+  const seen = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  return ctx.db.tx(async (db) => {
+    await asAdmin(db, ctx.who)
+    const a = await db.one<{ email: string; confirmed: boolean }>(
+      `UPDATE accounts SET emails_off = array_remove(emails_off, $2)
+        WHERE id = $1 AND kind = 'person' AND $2 = ANY(emails_off) RETURNING email, ${isConfirmed()} AS confirmed`,
+      [id, seen],
+    )
+    if (!a) {
+      if (!(await db.one("SELECT 1 FROM accounts WHERE id = $1 AND kind = 'person'", [id])))
+        throw notFound('account')
+      throw conflict(
+        'email_changed',
+        'That email is not one that was taken off them.',
+        'Look at that person again, then decide.',
+      )
+    }
+    await ok({ ...ctx, db }, 'auth.email_allow', null, id, seen)
+    return { id, email: a.email, emailConfirmed: a.confirmed }
+  })
+}
+
 // The links for a new password they made for others and nobody used yet: whoever has one opens that account, so none
 // outlives their being an administrator (login.ts asks it again when one is used).
 const endResetsMadeBy = (db: Db, id: string, now: Date) =>
@@ -300,13 +329,23 @@ export async function removeAccount(ctx: Ctx, id: string) {
   }
   const { letters, ...out } = await ctx.db.tx(async (db) => {
     await adminTurn(db, ctx.who, true)
-    await lockSentInvitations(db, id)
+    // The emails that count as theirs: what waits for them ends with this.
+    const theirs = async () => {
+      const e = await db.one<{ emails: string[] }>(
+        `SELECT array_remove(ARRAY[confirmed_email, CASE WHEN ${isConfirmed()} THEN email END], NULL) AS emails
+           FROM accounts WHERE id = $1`,
+        [id],
+      )
+      return [...new Set(e?.emails ?? [])].sort()
+    }
+    const emails = await theirs()
+    await lockSentInvitations(db, id, emails)
     // The brains it curates are locked like a member change locks them, so a curator leaving at the
-    // same moment is seen, and a brain left without a curator is reported.
+    // same moment is seen, and a brain left without a curator is reported. And those that wait for them.
     await db.query(
-      `SELECT b.id FROM brains b JOIN memberships m ON m.brain_id = b.id
-        WHERE m.account_id = $1 AND m.role = 'curator' ORDER BY b.id FOR UPDATE OF b`,
-      [id],
+      `SELECT b.id FROM brains b WHERE b.pending_curator_email = ANY($2) OR b.id IN (
+         SELECT brain_id FROM memberships WHERE account_id = $1 AND role = 'curator') ORDER BY b.id FOR UPDATE`,
+      [id, emails],
     )
     // Its row, not its id: a connection of its being refreshed may still make its key, which names the account, and is then
     // ended here with the rest. Waiting for each other, one of the two would fail.
@@ -325,6 +364,13 @@ export async function removeAccount(ctx: Ctx, id: string) {
       }
     }
     if (a.is_admin && (await otherAdmins(db, id)) === 0) throw lastAdmin()
+    // Another email since, whose turn is not held.
+    if ((await theirs()).join(' ') !== emails.join(' '))
+      throw conflict(
+        'email_changed',
+        'The email of that person changed meanwhile.',
+        'Look at it again, then decide.',
+      )
     const now = ctx.clock()
     await db.query("UPDATE accounts SET status = 'removed', removed_at = $2 WHERE id = $1", [id, now])
     const keys = await endKeys(db, id, now)
@@ -341,7 +387,9 @@ export async function removeAccount(ctx: Ctx, id: string) {
       removed: true,
       keysRevoked: keys,
       brainsWithoutCurator: orphan.map((r) => String(r.slug)),
-      invitationsWithdrawn: await withdrawSent({ ...ctx, db }, id),
+      invitationsWithdrawn:
+        (await withdrawFor({ ...ctx, db }, String(a.name), emails)) +
+        (await withdrawSent({ ...ctx, db }, id)),
       letters: [
         ...(await tellOfCurator(ctx, db, id, 'deactivated')),
         ...(a.is_admin ? await tellOfAdmin(ctx, db, a, 'deactivated') : []),
