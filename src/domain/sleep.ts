@@ -329,7 +329,7 @@ export async function openSleep(
     }
     const mine = await db.one(
       `SELECT p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
-        WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.id DESC LIMIT 1`,
+        WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
       [brain.id, keyId],
     )
     if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)

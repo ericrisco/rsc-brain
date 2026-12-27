@@ -21,8 +21,9 @@ that somebody puts on themselves gives them nothing until it is confirmed.
 - **Change your own name**, in Profile → Account or in your card in People. What you signed shows the new one. Nobody changes the
   name of somebody else. A name or an email with characters that nobody sees is refused.
 - **Change the address of the installation**, in Administration → Branding. It goes in the links, the invitations, the emails and
-  what agents are told, and the other administrators get a notice. `install --domain` changes it too when it was the one of the domain before; one that you set by hand
-  stays. If an install was cut before it was done, the next install or update finishes it.
+  what agents are told, and the other administrators get a notice. `install --domain` changes it too when it was the one of the
+  domain before; one that you set by hand stays. If an install was cut before it was done, the next install or update finishes
+  it.
 - **Profile has four tabs**: Account, Security, Agents and Notices.
 - **There are no keyboard shortcuts any more**, nor the list that `?` opened. Each did what a button on the screen does. Search
   opens from its button in the side bar. Tab, Enter, Escape and the arrows work as before.
