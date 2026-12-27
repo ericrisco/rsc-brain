@@ -49,6 +49,8 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
         endedAt: null,
         pages: { changed: 0, left: 20 },
         left: null,
+        undoneAt: null,
+        undoneBy: null,
       },
     )
     assert.deepEqual({ ...(await sessionRow(sleep.session)) }, { status: 'open', work: 'sleep', day: null })

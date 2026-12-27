@@ -14,7 +14,16 @@ type Json = Record<string, unknown>
 type Answers = Record<string, Json>
 
 // By answer, what it said and what it says now. All the rest is to be the same, to the last field.
-const ADDED: Record<string, (was: Json, all: Answers) => Json> = {
+// v0.24.0: Memory use tells the last Sleep, so no version is said any more to bring it; there was none here.
+const NO_SLEEP = (was: Json): Json => ({ ...was, availableFrom: {} })
+type Added = Record<string, (was: Json, all: Answers) => Json>
+const ALWAYS: Added = {
+  'curator GET memory/health': NO_SLEEP,
+  'curator GET memory/health?weeks=4': NO_SLEEP,
+  'curator GET memory/health?weeks=52': NO_SLEEP,
+}
+const ADDED: Added = {
+  ...ALWAYS,
   // v0.24.0: the small care, with Sleep on, has two candidates among its three things, with what to do about them.
   'agent GET wiki/health?small=1': (was, all) => {
     const memory = all['curator GET memory/health'] as {
@@ -48,16 +57,19 @@ describe('whoever opens no Sleep is answered as in v0.23.0 (S14)', { skip: skipP
     for (const [k, v] of Object.entries(now)) assert.deepEqual(v, expected[k], k)
   }
 
+  const but = (added: Added) =>
+    Object.fromEntries(Object.entries(was).map(([k, v]) => [k, added[k]?.(v, was) ?? v]))
+
   it('the same of everything, but for what was added on purpose', async () => {
-    await same(Object.fromEntries(Object.entries(was).map(([k, v]) => [k, ADDED[k]?.(v, was) ?? v])))
+    await same(but(ADDED))
   })
 
-  it('with Sleep off, the same of everything', async () => {
+  it('with Sleep off, the same of everything, but for what says when Sleep arrives', async () => {
     await w.db.query(
       `INSERT INTO wiki_settings (brain_id, sleep_enabled) SELECT id, false FROM brains WHERE slug = $1
        ON CONFLICT (brain_id) DO UPDATE SET sleep_enabled = false`,
       [asked.slug],
     )
-    await same(was)
+    await same(but(ALWAYS))
   })
 })

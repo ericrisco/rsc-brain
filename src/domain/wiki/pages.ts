@@ -8,6 +8,7 @@ import { type Ctx, inBrain, personInWeb } from '../context.ts'
 import { installation } from '../installation.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
+import { type SleepTold, tellSleeps } from '../sleep-told.ts'
 import { asEachFound, mayWithChanges } from './changes.ts'
 import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
@@ -567,6 +568,8 @@ export type LogLine = {
   // applies to is one a person's correction points at, and no mark of a person goes: that undo is refused (undo.ts).
   change: string | null
   undoable: boolean
+  // The Sleep whose change this is, or undoes in the web; for the curators.
+  sleep: string | null
 }
 
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
@@ -656,7 +659,7 @@ export async function wikiLog(
   ctx: Ctx,
   slug: string,
   o: { cursor?: string; limit?: number; kind?: string; page?: string } = {},
-): Promise<PageOf<LogLine>> {
+): Promise<PageOf<LogLine> & { sleeps: Record<string, SleepTold> }> {
   if (o.kind !== undefined && !(LOG_KINDS as readonly string[]).includes(o.kind))
     throw invalid(`"kind" is one of: ${LOG_KINDS.join(', ')}.`, 'Fix "kind".')
   const { brain, role } = await inBrain(ctx, { slug })
@@ -666,6 +669,7 @@ export async function wikiLog(
   const only = `($2::text IS NULL OR l.kind = $2) AND ($3::text IS NULL OR $3 = ANY(l.pages))`
   const rows = await ctx.db.query(
     `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why,
+            (SELECT c.sleep_id FROM wiki_changes c WHERE c.id = l.change_id) AS sleep_id,
             EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.state = 'applied'
                       LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before
                      WHERE c.id = l.change_id AND c.log_id = l.id
@@ -682,6 +686,12 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const told =
+    role === 'curator'
+      ? await tellSleeps(ctx, brain, role, [
+          ...new Set(page.flatMap((r) => (r.sleep_id == null ? [] : [String(r.sleep_id)]))),
+        ])
+      : new Map<string, SleepTold>()
   const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
   // A few more than it names: some may be gone.
   const firstOf = (r: Row) => ((r.pages as string[]) ?? []).slice(0, LOG_NAMED * 4)
@@ -705,7 +715,9 @@ export async function wikiLog(
       maintenance: Boolean(r.maintenance),
       change: may.read && r.change_id != null ? String(r.change_id) : null,
       undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
+      sleep: told.has(String(r.sleep_id)) ? String(r.sleep_id) : null,
     })),
+    sleeps: Object.fromEntries(told),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
   }

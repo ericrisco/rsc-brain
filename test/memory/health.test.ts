@@ -75,7 +75,7 @@ describe('Memory health of the test brain (spec learning-memory E)', { skip: ski
     via.unshift({ key: 'priority', rate: 0, shown: 1, used: 0 })
     via.sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1))
     // Since tranche 3c: the candidates and the most useful, counted by hand from the same table (README, «Since then»).
-    assert.deepEqual([got.candidates, got.availableFrom], [{ count: 0, items: [] }, { sleep: 'tranche 4' }])
+    assert.deepEqual([got.candidates, got.availableFrom], [{ count: 0, items: [] }, {}])
     got.candidates = null
     got.availableFrom = expected.health.availableFrom
     const useful = (got.mostUseful as Json[]).map((x) => [x.item, x.usefulness])

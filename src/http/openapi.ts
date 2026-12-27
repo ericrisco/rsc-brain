@@ -465,7 +465,7 @@ const SLEEP_ENTRY = {
   title: s('Its title.'),
   content: s('Its text.'),
 }
-const SLEEP_VIEW = obj({
+const SLEEP_FIELDS = {
   id: s('Its id (slp_…).'),
   session: s('Its session: name it in what you do.'),
   state: s('open, closed, or left (it ended half done).', { enum: ['open', 'closed', 'left'] }),
@@ -476,6 +476,27 @@ const SLEEP_VIEW = obj({
   endedAt: nul(DATE),
   pages: obj({ changed: n('Pages it changed.'), left: n('Pages it may still change.') }),
   left: nul(s('What it leaves for a person.')),
+  undoneAt: nul(s('When it was last undone.', { format: 'date-time' })),
+  undoneBy: nul(obj({ id: s('Account id.'), name: s('Name.') })),
+}
+const SLEEP_VIEW = obj(SLEEP_FIELDS)
+// What the curators are told of one.
+const SLEEP_TOLD = obj({
+  ...SLEEP_FIELDS,
+  summary: nul(s('Its summary; null when it ended half done, or its text was purged.')),
+  changes: n('How many changes it made in the wiki.'),
+  changedPages: list(
+    obj({
+      address: s('Its address now.'),
+      title: s('Its title now.'),
+      undone: b('What the Sleep did in it was undone.'),
+    }),
+    'The pages it changed, 20 at most.',
+  ),
+  joined: n('Pairs of entries that said the same, of which it left one.'),
+  separated: n('Those of them that are apart again.'),
+  waiting: list(s('Proposal id.'), 'Its proposals that still wait for a person.'),
+  undoable: b('You can undo something of it now (POST /v1/sleeps/{id}/undo).'),
 })
 const SLEEP_KEEPER = obj({
   by: obj({ id: s('Account id.'), name: s('Name.') }),
@@ -1539,8 +1560,19 @@ const HAND: Record<string, Op> = {
           undoable: b(
             'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge), or when the undo would take off what a person marked as fine.',
           ),
+          sleep: nul(
+            s(
+              'The Sleep whose change this is, or undoes by hand (slp_…). For the curators; null for the rest.',
+            ),
+          ),
         }),
       ),
+      sleeps: {
+        type: 'object',
+        description:
+          'The Sleeps of these lines, by id, for the curators: each as "last" in GET /v1/brains/{slug}/sleep. Its figures are of all it did, though only some of its lines are here.',
+        additionalProperties: SLEEP_TOLD,
+      },
       next: NEXT,
       total: n('Lines that match.'),
     }),
@@ -2451,7 +2483,7 @@ const HAND: Record<string, Op> = {
           }),
         ),
         nextFrom: nul(s('From when it may be due; null when it is off.', { format: 'date-time' })),
-        last: nul(SLEEP_VIEW),
+        last: nul(SLEEP_TOLD),
         keeper: {
           ...nul(SLEEP_KEEPER),
           description:
@@ -2899,12 +2931,12 @@ const HAND: Record<string, Op> = {
   },
   'GET /v1/brains/{slug}/memory/health': {
     summary:
-      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, the most useful, the candidates to a page of the wiki, what misled and what lapses soon. The last Sleep is null, with the tranche it arrives in.',
+      'Memory use (curators only): the usage rate and its cuts, the weekly series, undeclared sessions, what moved, the most used, the most useful, the candidates to a page of the wiki, what misled, what lapses soon and the last Sleep.',
     query: { weeks: 'The last this many ISO weeks, the current one included (1–52, 12 by default).' },
     reply: {
       type: 'object',
       description:
-        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; mostUseful[] (up to 10, each with its usefulness, from 1 to 2); misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview (always 0: it stays for older clients); candidates {count, items[] (up to 20, the most useful first: id, title, type, for, against, usefulness and the sessions that used it)}: entries whose use has earned them a page that no page in force cites yet; they wait for nobody; sleep null; availableFrom {sleep}; silence {lastFactAt, alert}.',
+        'window {from, to, weeks}; usage {rate, used, shown, byType, byVia, byOrigin}; sessions {declared, undeclared}; weeks[]; moved {entries, pages}; mostUsed[]; mostUseful[] (up to 10, each with its usefulness, from 1 to 2); misleading[] with links, who marked it, its state and the address of a page; expiringSoon[]; awaitingReview (always 0: it stays for older clients); candidates {count, items[] (up to 20, the most useful first: id, title, type, for, against, usefulness and the sessions that used it)}: entries whose use has earned them a page that no page in force cites yet; they wait for nobody; sleep, the last there was, as "last" in GET /v1/brains/{slug}/sleep (null when there was none); availableFrom {} (it stays for older clients); silence {lastFactAt, alert}.',
     },
   },
   'GET /v1/brains/{slug}/items/{id}/evidence': {

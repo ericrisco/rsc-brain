@@ -13,6 +13,7 @@ import { inForceIn, vigentEntry } from './lapse.ts'
 import { markedMisleading } from './memory-health.ts'
 import { runningIn, type Sleep, sleepView } from './sleep.ts'
 import { forgetKeepers, type Keeper, keeperView } from './sleep-keeper.ts'
+import { lastSleep, type SleepTold } from './sleep-told.ts'
 import { compareRound } from './suspects.ts'
 import { problemsNow } from './wiki/health.ts'
 import { settingsOf } from './wiki/pages.ts'
@@ -230,7 +231,7 @@ export type SleepStatus = {
   // may be due; the last one that is over, closed or half done.
   counts?: Counts | null
   nextFrom?: string | null
-  last?: Sleep | null
+  last?: SleepTold | null
   // Who is in charge of doing it: for the curators, and for whoever is.
   keeper?: Keeper | null
 }
@@ -264,14 +265,6 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
   const keeper = await keeperView(ctx, brain.id, on ? look.since : null)
   const open = await runningIn(ctx, brain.id)
   const running = open === null ? null : await sleepView(db, open)
-  // One that nobody can go on with is the last there was.
-  const last = async () => {
-    const r = await db.one<{ id: string }>(
-      'SELECT id FROM sleeps WHERE brain_id = $1 AND id IS DISTINCT FROM $2 ORDER BY opened_at DESC LIMIT 1',
-      [brain.id, open],
-    )
-    return r ? sleepView(db, r.id) : null
-  }
   return {
     enabled: s.enabled,
     due,
@@ -287,7 +280,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
       ? {
           counts: look.counts,
           nextFrom: on ? s.from.toISOString() : null,
-          last: await last(),
+          last: await lastSleep(ctx, brain, role),
         }
       : {}),
     ...(role === 'curator' || keeper?.by.id === ctx.who.accountId ? { keeper } : {}),

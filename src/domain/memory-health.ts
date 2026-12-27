@@ -1,7 +1,7 @@
 // Memory health (spec learning-memory E, plan §11.2.8): how much of what the brain shows its agents is used, cut by
 // type, way and origin; the weekly series; the sessions that did not say; what moved from neutral; the most used and the
-// most useful; the candidates to a page of the wiki; what misled with its note; what lapses soon; and the silence. The last
-// Sleep is null, with the tranche it arrives in. One function for the web and the API (CA-E2); curators only
+// most useful; the candidates to a page of the wiki; what misled with its note; what lapses soon; the last
+// Sleep; and the silence. One function for the web and the API (CA-E2); curators only
 // (CA-E3). The evidence of one item (CA-C19): everything for a curator, only one's own facts and no counts for others.
 import { denied, invalid, notFound } from '../core/errors.ts'
 import type { Db, Row } from '../db/db.ts'
@@ -10,6 +10,7 @@ import { type Ctx, inBrain } from './context.ts'
 import { saidByAgents } from './evidence.ts'
 import { lapsesAt, vigentEntry } from './lapse.ts'
 import { dayIn } from './sessions.ts'
+import { lastSleep, type SleepTold } from './sleep-told.ts'
 import { short, usefulSql } from './value.ts'
 
 export type Cut = { key: string; used: number; shown: number; rate: number | null }
@@ -64,8 +65,10 @@ export type MemoryHealth = {
     count: number
     items: CandidateLine[]
   }
-  sleep: null
-  availableFrom: { sleep: 'tranche 4' }
+  // The last there was; whether one is due is asked apart (sleep-due.ts).
+  sleep: SleepTold | null
+  // What a later version brings: nothing now.
+  availableFrom: Record<string, never>
   silence: { lastFactAt: string | null; alert: boolean }
 }
 
@@ -341,8 +344,8 @@ export async function memoryHealth(
       count: candidates.length,
       items: candidates.slice(0, 20).map((x) => ({ ...x, usefulness: short(x.usefulness) })),
     },
-    sleep: null,
-    availableFrom: { sleep: 'tranche 4' },
+    sleep: await lastSleep(ctx, brain, role),
+    availableFrom: {},
     silence: { lastFactAt: silence?.last ? iso(silence.last) : null, alert: Boolean(silence?.alert) },
   }
 }

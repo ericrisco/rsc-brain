@@ -7,6 +7,8 @@ export type ErrorBody = {
   howToProceed: string
   current?: unknown
   problems?: unknown
+  // Of a Sleep that is not undone: what stays, and why (wiki/undo-sleep.ts).
+  notUndone?: unknown
 }
 
 export class AppError extends Error {

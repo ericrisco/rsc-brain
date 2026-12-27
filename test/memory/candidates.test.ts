@@ -404,7 +404,7 @@ describe('candidates and promotion (spec learning-memory A5)', { skip: skipPg },
         ['entry', 'Some', 1.333, undefined],
       ],
     )
-    assert.deepEqual(h.availableFrom, { sleep: 'tranche 4' })
+    assert.deepEqual(h.availableFrom, {})
     assert.equal(h.sleep, null)
   })
 

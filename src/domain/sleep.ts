@@ -39,13 +39,23 @@ export type Sleep = {
   pages: { changed: number; left: number }
   // What it leaves for a person, one thing a line.
   left: string | null
+  // When it was last undone, whole or what could be, and by whom.
+  undoneAt: string | null
+  undoneBy: { id: string; name: string } | null
 }
 
 export async function sleepView(db: Db, id: string): Promise<Sleep> {
-  const r = (await db.one(
-    'SELECT p.*, a.name AS account_name FROM sleeps p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1',
-    [id],
-  )) as Row
+  return viewOf(
+    (await db.one(
+      `SELECT p.*, a.name AS account_name, u.name AS undone_name FROM sleeps p JOIN accounts a ON a.id = p.account_id
+         LEFT JOIN accounts u ON u.id = p.undone_by WHERE p.id = $1`,
+      [id],
+    )) as Row,
+  )
+}
+
+// Of its row, with the names of whoever did it and whoever undid it.
+export function viewOf(r: Row): Sleep {
   const changed = (r.page_ids as string[]).length
   return {
     id: String(r.id),
@@ -58,6 +68,8 @@ export async function sleepView(db: Db, id: string): Promise<Sleep> {
     endedAt: r.ended_at == null ? null : (r.ended_at as Date).toISOString(),
     pages: { changed, left: SLEEP.pages - changed },
     left: r.left_note == null ? null : String(r.left_note),
+    undoneAt: r.undone_at == null ? null : (r.undone_at as Date).toISOString(),
+    undoneBy: r.undone_by == null ? null : { id: String(r.undone_by), name: String(r.undone_name ?? '') },
   }
 }
 

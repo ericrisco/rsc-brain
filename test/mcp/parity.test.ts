@@ -118,6 +118,9 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
   const seen = async (id: string) =>
     String((await w.callWeb(web, 'GET', `/v1/proposals/${id}/review`)).body.fingerprint)
 
+  const sleeping = async () =>
+    String((await w.db.one('SELECT session_id FROM sleeps ORDER BY opened_at DESC LIMIT 1'))?.session_id)
+
   const CASES: Record<string, Case> = {
     brain_list: { args: () => ({}), api: () => ['GET', '/v1/brains'] },
     brain_resolve: {
@@ -258,6 +261,31 @@ describe('CA10: parity between the MCP tools and the API', { skip: skipPg }, () 
     brain_compile_pack: {
       args: () => ({ brain: 'par', maxChars: 8000 }),
       api: () => ['GET', '/v1/brains/par/wiki/compile?maxChars=8000'],
+    },
+    // Spec rsc-brain-sleep: the first opens it and the second goes on with it, so what the first was given comes as seen.
+    brain_sleep: {
+      args: () => ({ brain: 'par', maxChars: 20_000 }),
+      api: () => ['POST', '/v1/brains/par/sleep', { maxChars: 20_000 }],
+      drop: (r) => {
+        delete r.resumed
+        for (const list of ['candidates', 'misleading', 'suspects', 'entries', 'corrections', 'pages'])
+          for (const x of r[list] as Json[]) delete x.seen
+        for (const g of r.wiki as { items: Json[] }[]) for (const x of g.items) delete x.seen
+      },
+    },
+    // Closed once: with the same request key, the API answers what the tool got.
+    brain_sleep_done: {
+      args: async () => ({
+        session: await sleeping(),
+        summary: 'Went through it.',
+        left: 'One for a person.',
+        requestKey: 'k-s',
+      }),
+      api: async () => [
+        'POST',
+        `/v1/sleeps/${await sleeping()}/done`,
+        { summary: 'Went through it.', left: 'One for a person.', requestKey: 'k-s' },
+      ],
     },
     brain_propose: {
       args: (s) => ({ brain: 'par', title: `Hooks ${s}side`, ops: [opOn(`audience/${s}side`)] }),
