@@ -310,9 +310,9 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const stillOpen = rnd(5) === 0
       if (stillOpen) n.stillOpen += 1
       else await done(sleep.id, cole.key)
-      const its = async () =>
+      const howMany = async () =>
         (await w.db.query('SELECT 1 FROM wiki_changes WHERE sleep_id = $1', [sleep.id])).length
-      const kept = await its()
+      const kept = await howMany()
 
       // What others do after it. `leftBefore`: the pages that a person who undid a change was told keep another's.
       const leftBefore: string[] = []
@@ -373,22 +373,20 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const now = await bytes(b)
       const pre = await whole(b)
       const first = await told()
-      if (!others) {
-        // One told as before it says what it said then: its links are of the pages at the other end too.
-        const its = await w.db.query<{ id: string; address: string }>(
-          'SELECT id, address FROM pages WHERE brain_id = $1',
-          [b.id],
-        )
-        const words = (says: string | undefined) => {
-          const { title, summary, body, status } = JSON.parse(says ?? '{"gone":0}') as Json
-          return [title, summary, body, status]
-        }
-        for (const [a, undone] of first?.undone ?? []) {
-          const id = String(its.find((p) => p.address === a)?.id)
-          if (undone)
-            assert.deepEqual(words(pre.get(id)), words(was.get(id)), `${where}${a}, told as before it`)
-        }
+      // One told as before it says what it said then: its links are of the pages at the other end too.
+      const words = (says: string | undefined) => {
+        const { title, summary, body, status } = JSON.parse(says ?? '{"gone":0}') as Json
+        return [title, summary, body, status]
       }
+      const idOf = async (address: string) =>
+        String(
+          (await w.db.one('SELECT id FROM pages WHERE brain_id = $1 AND address = $2', [b.id, address]))?.id,
+        )
+      const asWas = async (address: string, says: Map<string, string>) => {
+        const id = await idOf(address)
+        assert.deepEqual(words(says.get(id)), words(was.get(id)), `${where}${address}, told as before it`)
+      }
+      if (!others) for (const [a, undone] of first?.undone ?? []) if (undone) await asWas(a, pre)
       let r = await undo()
       if (!others) assert.equal(r.status, 200, `${where}${r.text}`)
       if (r.status !== 200) {
@@ -417,39 +415,42 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       ])
       const any = Boolean(out.undone?.length || unsaid.length)
       const ended = (await kit.row(sleep.id)).state
-      assert.deepEqual([ended, await its()], [!stillOpen ? 'closed' : any ? 'left' : 'open', kept], where)
+      assert.deepEqual([ended, await howMany()], [!stillOpen ? 'closed' : any ? 'left' : 'open', kept], where)
       n.stay += stays.length
-      // Those told as they were before it are those that the answer does not name; it may name one that the Sleep itself had
-      // left as it was, when its undo of that cannot be undone with the rest.
+      const then = await whole(b)
+      const its = await w.db.query<{ id: string; address: string }>(
+        'SELECT id, address FROM pages WHERE id = ANY(SELECT unnest(page_ids) FROM sleeps WHERE id = $1)',
+        [sleep.id],
+      )
+      // Those that say what others wrote since it began, now or put back.
+      const theirs = new Set(
+        (
+          await w.db.query(
+            `WITH RECURSIVE said AS (
+               SELECT r.page_id, r.kind, r.restores, r.created_at FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision
+                WHERE p.id = ANY($1)
+               UNION ALL
+               SELECT r.page_id, r.kind, r.restores, r.created_at FROM said s JOIN page_revisions r ON r.page_id = s.page_id AND r.revision = s.restores)
+             SELECT page_id AS id FROM said WHERE restores IS NULL AND kind = 'direct' AND created_at > $2`,
+            [its.map((p) => p.id), sleep.openedAt],
+          )
+        ).map((x) => String(x.id)),
+      )
+      // Those told as they were before it are those that the answer does not name. It may name one that is as it was, when a
+      // change of it that the Sleep itself undid cannot be undone with the rest. And it does not name one that says what others
+      // wrote, over what of the Sleep somebody brought back: that is left as it is, and told so.
       const t = await told()
-      for (const [a, undone] of t?.undone ?? [])
-        if (!(undone && first?.undone.get(a)))
-          assert.equal(undone, !stays.includes(a), `${where}${a}, told as undone: ${undone}: ${r.text}`)
+      for (const [a, undone] of t?.undone ?? []) {
+        const mine = !theirs.has(await idOf(a))
+        if (!undone) assert.ok(stays.includes(a) || !mine, `${where}${a}, told as not undone: ${r.text}`)
+        else if (stays.includes(a) && mine) await asWas(a, then)
+      }
       if (!others) {
         assert.deepEqual(stays, [], where)
         assert.deepEqual(await notAsWas(b, was), [], where)
       } else {
         // Each page of the Sleep that the answer does not name says what it said, where it was. Its links may lead to those
         // that stay, and be written by others.
-        const then = await whole(b)
-        const its = await w.db.query<{ id: string; address: string }>(
-          'SELECT id, address FROM pages WHERE id = ANY(SELECT unnest(page_ids) FROM sleeps WHERE id = $1)',
-          [sleep.id],
-        )
-        // Those that say what others wrote since it began, now or put back.
-        const theirs = new Set(
-          (
-            await w.db.query(
-              `WITH RECURSIVE said AS (
-                 SELECT r.page_id, r.kind, r.restores, r.created_at FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision
-                  WHERE p.id = ANY($1)
-                 UNION ALL
-                 SELECT r.page_id, r.kind, r.restores, r.created_at FROM said s JOIN page_revisions r ON r.page_id = s.page_id AND r.revision = s.restores)
-               SELECT page_id AS id FROM said WHERE restores IS NULL AND kind = 'direct' AND created_at > $2`,
-              [its.map((p) => p.id), sleep.openedAt],
-            )
-          ).map((x) => String(x.id)),
-        )
         const own = (says: string | undefined, loose: boolean) => {
           if (says === undefined) return 'none'
           const { links: _l, by: _b, ...rest } = JSON.parse(says) as Json

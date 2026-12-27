@@ -178,6 +178,24 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
   })
 
+  it('and one that the Sleep itself brought back may be undone, though it was written over since', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    ok(await kit.undoChange(ok(await propose(b, cole.key, [edit('p/0', 1)])).undo, cole.key))
+    const undo = await w.db.one(
+      'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1',
+      [sleep.id],
+    )
+    ok(await kit.undoChange(undo?.id, cole.key))
+    await done(sleep.id, cole.key)
+    await kit.byHand(b, edit('p/0', 4, 'By hand, over it.'))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', false]], true])
+    ok(await undoSleep(sleep.id, { overwrite: ['p/0'] }))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
+  })
+
   it('a page whose text before the Sleep was purged once undone shows that of the Sleep, and is not told as before it', async () => {
     const boss = await w.web((await w.person('Bea', { isAdmin: true })).id)
     // Only the revision that the undo made, or with it the one it put back too, which cannot be put back again.
@@ -221,6 +239,19 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
         text,
       )
     }
+  })
+
+  it('a page undone, and left by a purge with no text at all, has nothing of the Sleep', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1, 'Text of p/0, and more.')]))
+    await done(sleep.id, cole.key)
+    ok(await undoSleep(sleep.id))
+    const boss = await w.web((await w.person('Ida', { isAdmin: true })).id)
+    const purge = { address: 'p/0', revisions: [1, 2, 3], text: ['Text of p/0'], reason: 'Private.' }
+    ok(await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, purge))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
   })
 
   it('one that changed nothing has nothing to undo; the text of one that was purged is not told, nor is it offered', async () => {

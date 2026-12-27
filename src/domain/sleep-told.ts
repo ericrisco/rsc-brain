@@ -40,12 +40,11 @@ type Part = {
 }
 
 // Which revisions the text of each of these pages is. `is`: the one it has now, and those that one put back, as an undo of a
-// Sleep asks it (wiki/undo-sleep.ts). `from`: those, and all that they were written over.
+// Sleep asks it (wiki/undo-sleep.ts). `from`: those, and all that they were written over. Of a page that a purge left with no
+// text at all, none.
+type Page = { id: string; address: string; title: string; revision: number; status: string; empty: boolean }
 type Lineage = { is: Set<number>; from: Set<number>; retired: boolean }
-async function lineages(
-  db: Ctx['db'],
-  pages: { id: string; revision: number; status: string }[],
-): Promise<Map<string, Lineage>> {
+async function lineages(db: Ctx['db'], pages: Page[]): Promise<Map<string, Lineage>> {
   const back = new Map(
     (pages.length
       ? await db.query<{ page_id: string; revision: number; restores: number }>(
@@ -60,7 +59,7 @@ async function lineages(
       const is = new Set<number>()
       const from = new Set<number>()
       let still = true
-      for (let n = Number(p.revision); n > 0 && !from.has(n); ) {
+      for (let n = p.empty ? 0 : Number(p.revision); n > 0 && !from.has(n); ) {
         from.add(n)
         if (still) is.add(n)
         const to = back.get(`${p.id} ${n}`)
@@ -85,6 +84,16 @@ function standing(parts: Part[], now: Lineage | undefined): Part[] {
   const own = (p: Part) =>
     p.undo && ((p.undid !== null && its.has(p.undid)) || parts.some((x) => x.undoneAt === p.after))
   return parts.filter((p) => !own(p) && stands(p, now))
+}
+
+// Whether an undo of the Sleep would take back one that stands. It is applied; or it is there again as it left the page, which
+// is what that undo looks for; or an undo of its own that is applied still brought it back, and goes first. One that somebody
+// else brought back and that was written over since is left as it is.
+function mayGo(p: Part, all: Part[], now: Lineage | undefined): boolean {
+  if (p.applied || now?.is.has(p.after)) return true
+  const undoOf = (x: Part | undefined) => all.find((u) => u.undo && u.after === x?.undoneAt)
+  const again = undoOf(undoOf(p))
+  return again !== undefined && mayGo(again, all, now)
 }
 
 export async function tellSleeps(
@@ -117,8 +126,9 @@ export async function tellSleeps(
   )
   const pages = new Map(
     (
-      await db.query<{ id: string; address: string; title: string; revision: number; status: string }>(
-        'SELECT id, address, title, revision, status FROM pages WHERE id = ANY($1)',
+      await db.query<Page>(
+        `SELECT p.id, p.address, p.title, p.revision, p.status, r.purged_at IS NOT NULL AND r.restores IS NULL AS empty
+           FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision WHERE p.id = ANY($1)`,
         [[...new Set(rows.flatMap((r) => r.page_ids as string[]))]],
       )
     ).map((p) => [p.id, p]),
@@ -138,21 +148,17 @@ export async function tellSleeps(
       ORDER BY created_at, id`,
     [ids],
   )
-  // One that is there again and was written over since is left as it is by an undo of the Sleep.
-  const mayGo = (p: Part) => p.kept && (p.applied || (now.get(p.page)?.is.has(p.after) ?? false))
   const { undo } = await mayWithChanges(ctx, brain, role)
   return new Map(
     rows.map((r) => {
       const id = String(r.id)
       const its = parts.filter((p) => p.sleep === id)
       const there = new Map(
-        (r.page_ids as string[]).map((page) => [
-          page,
-          standing(
-            its.filter((p) => p.page === page),
-            now.get(page),
-          ),
-        ]),
+        (r.page_ids as string[]).map((page) => {
+          const all = its.filter((p) => p.page === page)
+          const left = standing(all, now.get(page))
+          return [page, { left, goes: left.some((p) => p.kept && mayGo(p, all, now.get(page))) }]
+        }),
       )
       const joined = pairs.filter((p) => p.sleep === id)
       return [
@@ -161,16 +167,16 @@ export async function tellSleeps(
           ...viewOf(r),
           summary: r.summary == null ? null : String(r.summary),
           changes: Number(r.changes),
-          changedPages: [...there].flatMap(([page, parts]) => {
+          changedPages: [...there].flatMap(([page, { left }]) => {
             const p = pages.get(page)
-            return p ? [{ address: p.address, title: p.title, undone: parts.length === 0 }] : []
+            return p ? [{ address: p.address, title: p.title, undone: left.length === 0 }] : []
           }),
           joined: joined.length,
           separated: joined.filter((p) => p.status === 'rejected').length,
           waiting: waiting.filter((p) => p.sleep === id).map((p) => p.id),
           undoable:
             undo &&
-            ([...there.values()].some((parts) => parts.some(mayGo)) ||
+            ([...there.values()].some((x) => x.goes) ||
               joined.some((p) => p.status === 'active' && !p.person)),
         },
       ]
