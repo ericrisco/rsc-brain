@@ -4,6 +4,67 @@ What each published version of rsc-brain changes. Every release carries the same
 `rsc-brain.sh` as a file of the release and its SHA-256. Versions follow `vX.Y.Z`; updates only move
 forward.
 
+## v0.25.0
+
+You change your own email and name, and whoever administers changes the address of the installation, all from the web. An email
+that somebody puts on themselves gives them nothing until it is confirmed.
+
+- **Change the email you sign in with**, in Profile → Account, with your password (and the code, with a second factor), up to
+  5 times a day. Your password, your tokens and your connected apps stay. Your other sessions and any link for a new password
+  end. The old email is told, when mail is set up. RSC Factory knows people by their email: change it there too.
+- **An email you put on yourself starts as not confirmed.** You sign in with it as usual and keep all you had. What somebody
+  gives to that email (a brain, a role, administering) waits as an invitation, as if nobody had that email. It becomes yours
+  when you accept with the link of the invitation, or when an administrator confirms it in People. An administrator's own
+  counts as confirmed while they are one.
+- **If somebody put your email on their account**, an administrator takes it off them in People, and the link of your
+  invitation works. They cannot put it on again until an administrator lets them, or until you came in and left it.
+- **Change your own name**, in Profile → Account or in your card in People. What you signed shows the new one. Nobody changes the
+  name of somebody else. A name or an email with characters that nobody sees is refused.
+- **Change the address of the installation**, in Administration → Branding. It goes in the links, the invitations, the emails and
+  what agents are told, and the other administrators get a notice. `install --domain` changes it too when it was the one of the domain before; one that you set by hand
+  stays. If an install was cut before it was done, the next install or update finishes it.
+- **Profile has four tabs**: Account, Security, Agents and Notices.
+- **There are no keyboard shortcuts any more**, nor the list that `?` opened. Each did what a button on the screen does. Search
+  opens from its button in the side bar. Tab, Enter, Escape and the arrows work as before.
+
+Sleep:
+
+- **You stop a Sleep that is under way from Memory use too**, also when it has changed nothing yet. Before, the button was only
+  in the log of the wiki, once there was something to undo.
+- **An agent whose Sleep you stopped is told so**: who stopped it, whether it was undone, and not to begin another unless you
+  ask. It used to be told that its changes were kept, and to start again.
+- The name of a person or of a key, in a message that agents read, has no hidden characters.
+
+What you will notice when you update:
+
+- The email of everybody who has an account counts as confirmed. Migration 0062 does it, in less than a second for thousands of
+  accounts. Nobody signs in again.
+- **Members** and **People** mark the emails that are not confirmed. In Members, an email like that finds nobody, as one that
+  has no account.
+- **Before you confirm an email** you are told what its open invitation gives. That invitation stays in People, to send again or
+  withdraw. Deactivating a person withdraws the open invitations for their email.
+- **A new password made with a link** also ends the tokens and the connected apps of an account when its email is not the last
+  one that somebody else confirmed, also an administrator's: whoever changed it may be a stranger. If the email is the one it
+  always was, they go on working as before.
+- `rsc-brain admin reset-link`, with an email that nobody has, says who administers and gives the command for each of them. It is
+  how you get back in if somebody changed your email.
+- The invitation page of an email that has an account here offers to accept with that account, and makes no second one.
+
+API and MCP:
+
+- New routes: `POST /v1/me/email`, `PUT /v1/me/name`, `POST /v1/invitations/join`, and `email/confirm`, `email/free` and
+  `email/allow` under `POST /v1/admin/accounts/{id}/`.
+- For a service such as rsc-factory, an email that is not confirmed is an email that nobody has: `POST /v1/access` answers
+  `found: false`, and the people it gives a brain to are `invited`, `raised` or `already`. It needs no change.
+- `GET /v1/me`, `GET /v1/people` and the members of a brain say `emailConfirmed`. People also has `emailsTakenOff` and
+  `invitationOpen`, and the page of an invitation reads `hasAccount` and `accountOff`.
+- `GET /v1/brains/{slug}/sleep` has the one under way in `current`, for the curators.
+- After a person stops the Sleep of a key, `brain_sleep` and `POST …/sleep` with that key answer `409 sleep_stopped` until the 2
+  hours of that one are over, unless they send `"again": true`, for when the person asks for another. `409 sleep_ended` says
+  who stopped it.
+- New codes: `email_changed`, `email_confirmed`, `email_taken_off`, `invitation_for_another`, `invitation_own`, `sleep_stopped`
+  (409) and `too_many_changes` (429).
+
 ## v0.24.0
 
 Say «do Sleep», and an agent goes over the whole memory of a brain and leaves it tidy.
