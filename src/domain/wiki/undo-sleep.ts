@@ -10,7 +10,7 @@
 //     before them is already there. The undo of that undo is, and so on, by turns. When one of them went over something else,
 //     they are undone one after the other, as they were done.
 //   - One that is open still ends here, half done, before the first change is undone: what a key undoes is no change of the
-//     Sleep, or undoing it again would undo that. A refusal ends nothing, nor does an undo that undid and separated nothing.
+//     Sleep, or undoing it again would undo that. A refusal ends nothing, nor does an undo that took nothing back.
 //   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
 //     entry goes back to whatever superseded it before, if anything did.
 import { AppError, conflict, notFound } from '../../core/errors.ts'
@@ -176,11 +176,13 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
     // Its session is over, and nothing of this is of it.
     const { session, ...rest } = c
     const mine = session === undefined || session === sleep.session_id ? rest : c
-    const out = await undoAll(mine, brain, sleep, { ...input, ...(comment === undefined ? {} : { comment }) })
+    const { out, did } = await undoAll(mine, brain, sleep, {
+      ...input,
+      ...(comment === undefined ? {} : { comment }),
+    })
     // It is over because something of it was undone: else whoever may not end it would end it so.
     if (running) {
-      if ('alreadyUndone' in out || (out.undone.length === 0 && out.separated.length === 0))
-        await db.query('ROLLBACK TO SAVEPOINT brain_sleep_ends')
+      if (!did) await db.query('ROLLBACK TO SAVEPOINT brain_sleep_ends')
       await db.query('RELEASE SAVEPOINT brain_sleep_ends')
     }
     await keep(out)
@@ -199,7 +201,14 @@ async function mayUndoSleep(c: Ctx, id: string, lock: boolean): Promise<{ sleep:
   return { sleep, brain: at.brain }
 }
 
-async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput): Promise<Kept> {
+// `did`: whether anything was taken back: a change, or what the Sleep said of two entries, which may have been apart no more or
+// joined by somebody else too.
+async function undoAll(
+  c: Ctx,
+  brain: Brain,
+  sleep: Row,
+  input: UndoSleepInput,
+): Promise<{ out: Kept; did: boolean }> {
   const { db } = c
   const changes = await db.query('SELECT * FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC', [
     sleep.id,
@@ -298,7 +307,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
     joined.length === 0 &&
     !left.some((x) => partsBy.get(String(x.id))?.some((p) => p.state === 'applied' || isBack(p)))
   )
-    return { alreadyUndone: true }
+    return { out: { alreadyUndone: true }, did: false }
 
   // All that this will write in, at once and in order: the pages, and then the entries they cite, would cite again or cited
   // for the Sleep, and the two of each that it joined. Whoever relates two of them takes no turn (turn.ts).
@@ -421,7 +430,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
   const pair = (r: Row): Pair => ({ from: String(r.from_id), to: String(r.to_id) })
   // Where each page is now: undoing the last changes of one that stays may have moved it.
   const moved = new Map([...pages.values()].map((p) => [p.address, undone.get(p.id)?.address ?? p.address]))
-  return {
+  const out: Kept = {
     sleep: String(sleep.id),
     undone: [...undone.values()],
     notUndone: [...stays.values()].map((x) => ({
@@ -457,6 +466,7 @@ async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput):
         }
       : {}),
   }
+  return { out, did: done.length > 0 || joined.length > 0 }
 }
 
 // The undos the Sleep made of its own changes that are left alone: with what they undid, they change nothing. By turns: of a

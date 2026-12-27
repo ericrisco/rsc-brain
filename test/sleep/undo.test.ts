@@ -910,6 +910,13 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       ok(await relate(b, cole.key, x, y))
       assert.equal((await undo(none)).separated.length, 1)
       assert.equal((await kit.row(none.id)).state, 'left')
+      // Also when somebody had joined them before, so they are not apart: what it said is taken back, and once.
+      ok(await relate(b, fab.key, x, y))
+      const again = (await open(b, cole.key)).sleep
+      ok(await relate(b, cole.key, x, y))
+      assert.deepEqual((await undo(again)).separated, [])
+      assert.equal((await kit.row(again.id)).state, 'left')
+      assert.deepEqual(await undo(again), { alreadyUndone: true })
     })
 
     it('one before, undone in another Sleep of the key: that one goes on, and what is undone counts in it', async () => {
