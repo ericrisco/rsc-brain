@@ -54,6 +54,7 @@ type Line = {
   change?: string | null
   // The Sleep it is of (spec rsc-brain-sleep).
   sleep?: string | null
+  own?: boolean
 }
 export type PageCorrection = {
   id: string
@@ -697,6 +698,7 @@ export function logOf(
     keyName: null,
     maintenance: false,
     sleep: null,
+    own: !!w.changes?.some((c) => c.logId === l.id),
     ...l,
     named: l.pages
       .flatMap((a) => {

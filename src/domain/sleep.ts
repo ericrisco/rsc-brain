@@ -11,7 +11,7 @@ import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
 import { allow, brainWith, type Ctx, inBrain, ok } from './context.ts'
-import { type Receipt, summarizeSession } from './entries.ts'
+import { LIMITS, type Receipt, summarizeSession } from './entries.ts'
 import { emit } from './events.ts'
 import { newSession, ownSession, ownsSession, sleeperOf } from './sessions.ts'
 import { lookAt, seenOf, together } from './sleep-due.ts'
@@ -337,6 +337,11 @@ export async function doneSleep(
     if (!at) throw notFound('session')
     // Whose it is before what is said of it: whoever may not know of it learns nothing.
     await ownSession({ ...ctx, db }, String(at.session_id), false)
+    // Said by its name here: to the journal it is the content of a note.
+    if (!input.summary.trim())
+      throw invalid('"summary" is empty.', 'Say in "summary", in a few lines, what you did in the Sleep.')
+    if (input.summary.length > LIMITS.content)
+      throw invalid(`"summary" is longer than ${LIMITS.content} characters.`, 'Say it shorter.')
     const left = redact((input.left ?? '').trim()).text
     if (left.length > LEFT_MAX)
       throw invalid(`"left" is longer than ${LEFT_MAX} characters.`, 'Say it shorter, one thing a line.')

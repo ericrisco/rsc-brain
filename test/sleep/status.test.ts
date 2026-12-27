@@ -24,7 +24,7 @@ type Told = Sleep & {
   waiting: string[]
   undoable: boolean
 }
-type Line = { summary: string; kind: string; sleep: string | null; undoable: boolean }
+type Line = { summary: string; kind: string; sleep: string | null; undoable: boolean; own: boolean }
 type Log = { items: Line[]; sleeps: Record<string, Told> }
 
 describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
@@ -111,6 +111,24 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     ok(await kit.undoChange(change, cole.key))
     let t = (await log(b)).sleeps[sleep.id] as Told
     assert.deepEqual([undoneOf(t), t.undoable, t.changes], [[['p/0', true]], false, 2])
+    // Though a purge took the note that says what it undid.
+    await w.db.tx(async (db) => {
+      await db.query("SELECT set_config('rsc.purge', 'on', true)")
+      await db.query(
+        "UPDATE page_revisions r SET note = NULL FROM pages p WHERE p.id = r.page_id AND p.brain_id = $1 AND r.kind = 'undo'",
+        [b.id],
+      )
+    })
+    const { items, sleeps } = await log(b)
+    assert.deepEqual(undoneOf(sleeps[sleep.id] as Told), [['p/0', true]])
+    // Both are changes of its own, as many as it is told to have made.
+    assert.deepEqual(
+      items
+        .filter((l) => l.sleep === sleep.id && l.own)
+        .map((l) => l.kind)
+        .sort(),
+      ['proposal', 'undo'],
+    )
     const undo = await w.db.one(
       'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1',
       [sleep.id],
@@ -118,6 +136,91 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     ok(await kit.undoChange(undo?.id, cole.key))
     t = (await log(b)).sleeps[sleep.id] as Told
     assert.deepEqual([undoneOf(t), t.undoable], [[['p/0', false]], true])
+  })
+
+  it('one undone whole that had undone part of a change of its own is told as undone, with nothing left to undo', async () => {
+    const b = await brain()
+    await kit.pages(b, 2)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const first = ok(await propose(b, cole.key, [edit('p/0', 1), edit('p/1', 1)])).undo
+    ok(await propose(b, cole.key, [edit('p/0', 2, 'Over it.')]))
+    // Over its later change, so all of it is undone one after the other, with that undo and what it had undone.
+    ok(await kit.undoChange(first, cole.key, { parts: [0], overwrite: ['p/0'] }))
+    await done(sleep.id, cole.key)
+    assert.equal((await last(b))?.undoable, true)
+    ok(await undoSleep(sleep.id))
+    const t = await last(b)
+    assert.deepEqual(undoneOf(t), [
+      ['p/0', true],
+      ['p/1', true],
+    ])
+    assert.equal(t?.undoable, false)
+    assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
+  })
+
+  it('what somebody brought back is there; written over since, it is there still, and an undo would do nothing', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    ok(await kit.undoChange(ok(await propose(b, cole.key, [edit('p/0', 1)])).undo, cole.key))
+    await done(sleep.id, cole.key)
+    const [, undo] = await w.db.query(
+      'SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order',
+      [sleep.id],
+    )
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
+    ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${undo?.id}/undo`, {}))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', false]], true])
+    await kit.byHand(b, edit('p/0', 4, 'By hand, over it.'))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', false]], false])
+    assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
+  })
+
+  it('a page whose text before the Sleep was purged once undone shows that of the Sleep, and is not told as before it', async () => {
+    const boss = await w.web((await w.person('Bea', { isAdmin: true })).id)
+    // Only the revision that the undo made, or with it the one it put back too, which cannot be put back again.
+    for (const [text, undoable] of [
+      ['Because of Zoe', true],
+      ['Text of p/0', false],
+    ] as const) {
+      const b = await brain()
+      await kit.pages(b, 1)
+      await kit.letWrite(b, cole.key)
+      const { sleep } = await open(b, cole.key)
+      ok(await propose(b, cole.key, [edit('p/0', 1), kit.create('n/a')]))
+      await done(sleep.id, cole.key)
+      ok(await undoSleep(sleep.id, { comment: 'Because of Zoe.' }))
+      assert.equal(
+        (await last(b))?.changedPages.every((p) => p.undone),
+        true,
+      )
+      for (const address of ['p/0', 'n/a'])
+        ok(
+          await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, {
+            address,
+            revisions: [address === 'p/0' ? 3 : 2],
+            text: [address === 'p/0' ? text : 'n/a.'],
+            reason: 'Private.',
+          }),
+        )
+      const page = await w.db.one("SELECT body FROM pages WHERE brain_id = $1 AND address = 'p/0'", [b.id])
+      assert.equal(page?.body, 'More of p/0.')
+      const t = await last(b)
+      // The page that it made is no more, whatever is left of its text.
+      assert.deepEqual(
+        [undoneOf(t), t?.undoable],
+        [
+          [
+            ['p/0', false],
+            ['n/a', true],
+          ],
+          undoable,
+        ],
+        text,
+      )
+    }
   })
 
   it('one that changed nothing has nothing to undo; the text of one that was purged is not told, nor is it offered', async () => {
@@ -158,6 +261,54 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     assert.deepEqual([t?.separated, t?.undoable], [1, false])
   })
 
+  it('of two Sleeps the last is told; one that only made a page has that to undo', async () => {
+    const b = await brain()
+    await kit.letWrite(b, cole.key)
+    const one = (await open(b, cole.key)).sleep
+    await done(one.id, cole.key)
+    w.advance(HOUR)
+    const two = (await open(b, cole.key)).sleep
+    ok(await kit.write(b, cole.key, [kit.create('n/a')]))
+    await done(two.id, cole.key)
+    const t = await last(b)
+    assert.deepEqual([t?.id, undoneOf(t), t?.undoable], [two.id, [['n/a', false]], true])
+  })
+
+  it('of what it said of entries, those it joined are told, and one that a person confirmed since is not offered', async () => {
+    const b = await brain()
+    const e: string[] = []
+    for (let i = 0; i < 4; i++) e.push(await entry(b, cole.key, `Lamp ${i}`))
+    const { sleep } = await open(b, cole.key)
+    ok(await relate(b, cole.key, e[0] as string, e[1] as string))
+    ok(await relate(b, cole.key, e[2] as string, e[3] as string, { kind: 'contradicts' }))
+    await done(sleep.id, cole.key)
+    let t = await last(b)
+    assert.deepEqual([t?.joined, t?.separated, t?.undoable], [1, 0, true])
+    await w.db.query("UPDATE relations SET decided_at = $2 WHERE sleep_id = $1 AND kind = 'supersedes'", [
+      sleep.id,
+      w.clock(),
+    ])
+    t = await last(b)
+    assert.deepEqual([t?.joined, t?.undoable], [1, false])
+  })
+
+  it('once its summary is purged, no other entry of the Sleep is told in its place', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    await entry(b, cole.key, 'Said in it', { session: sleep.session })
+    await done(sleep.id, cole.key)
+    const its = await w.db.query('SELECT id, type FROM entries WHERE session_id = $1 ORDER BY type', [
+      sleep.session,
+    ])
+    assert.deepEqual(
+      its.map((x) => x.type),
+      ['learning', 'summary'],
+    )
+    const boss = await w.web((await w.person('Eve', { isAdmin: true })).id)
+    ok(await w.callWeb(boss, 'POST', `/v1/entries/${its[1]?.id}/purge`, { reason: 'Private.' }))
+    assert.equal((await last(b))?.summary, null)
+  })
+
   it('its answers are as the description of the API says, before and after undoing it', async () => {
     const doc = openapi(ROUTES, 'http://localhost')
     const { b, sleep } = await slept()
@@ -190,11 +341,11 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${first}/undo`, {}))
     const { items, sleeps } = await log(b)
     assert.deepEqual(
-      items.filter((l) => l.sleep !== null).map((l) => [l.kind, l.sleep]),
+      items.filter((l) => l.sleep !== null).map((l) => [l.kind, l.sleep, l.own]),
       [
-        ['undo', sleep.id],
-        ['proposal', sleep.id],
-        ['proposal', sleep.id],
+        ['undo', sleep.id, false],
+        ['proposal', sleep.id, true],
+        ['proposal', sleep.id, true],
       ],
     )
     assert.deepEqual(Object.keys(sleeps), [sleep.id])

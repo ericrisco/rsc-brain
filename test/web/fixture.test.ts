@@ -608,16 +608,24 @@ describe('the fixture API', () => {
       const told = await last()
       assert.equal(told === null, state === 'never', state)
       const log = (await call('GET', '/v1/brains/growth/wiki/log', at)).body as {
-        items: { sleep: string | null }[]
+        items: { sleep: string | null; own: boolean }[]
         sleeps: Record<string, unknown>
       }
-      assert.equal(log.items.filter((l) => l.sleep).length, told?.changes ?? 0, state)
+      assert.equal(log.items.filter((l) => l.sleep && l.own).length, told?.changes ?? 0, state)
       assert.deepEqual(Object.keys(log.sleeps), told?.changes ? [told.id] : [], state)
       const memory = (await call('GET', '/v1/brains/growth/memory/health', at)).body as { sleep: Told }
       assert.equal(memory.sleep?.id, told?.id)
       if (!told) continue
       const undo = (body: unknown) => call('POST', `/v1/sleeps/${told.id}/undo`, { ...at, body })
-      if (state === 'conflict') assert.equal((await undo({})).status, 409)
+      // In the shape that the description gives, which the server is held to as well (test/sleep/undo.test.ts).
+      if (state === 'conflict') {
+        const no = await undo({})
+        const { notUndone } = (no.body as { error: { notUndone: { why: string }[] } }).error
+        assert.deepEqual(
+          [no.status, notUndone.map((x) => x.why)],
+          [409, ['changed', 'address_taken', 'linked']],
+        )
+      }
       assert.equal((await undo({ partial: true })).status, 200)
       assert.equal((await last())?.undoable, state === 'conflict')
     }

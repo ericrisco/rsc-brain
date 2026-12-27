@@ -28,6 +28,24 @@ const panel = (page: Page) => page.getByRole('region', { name: 'Sleep', exact: t
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Undo this Sleep' })
 const inSpanish = (page: Page) => page.addInitScript(() => localStorage.setItem('rscb.locale', 'es'))
 
+// The answer of the fixture about how Sleep is, with something else in it.
+type Told = { last: Record<string, unknown> & { changedPages: { undone: boolean }[] }; [k: string]: unknown }
+const but = (page: Page, change: (b: Told) => void) =>
+  page.route('**/v1/brains/growth/sleep', async (r) => {
+    const response = await r.fetch()
+    const json = (await response.json()) as Told
+    change(json)
+    await r.fulfill({ response, json })
+  })
+const BUSY = {
+  status: 503,
+  json: { error: { code: 'busy', message: 'The brain is busy.', howToProceed: 'Try again.' } },
+}
+const undoAll = async (page: Page) => {
+  await panel(page).getByRole('button', { name: 'Undo this Sleep…' }).click()
+  await dialog(page).getByRole('button', { name: 'Undo all of it' }).click()
+}
+
 async function audit(page: Page) {
   const r = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
@@ -115,7 +133,51 @@ test.describe('how it is, in Memory use', () => {
     await expect(
       panel(page).getByText(/^Cole is doing one with the key “Claude Code laptop” since/),
     ).toBeVisible()
+    await expect(
+      panel(page).getByText(/If it is not finished by .*, another agent can start one/),
+    ).toBeVisible()
     await expect(panel(page).getByRole('button', { name: /^Ask an agent/ })).toHaveCount(0)
+  })
+
+  test('archived: it says that none is due, and offers nothing to ask', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.route(/\/v1\/brains(\/growth)?$/, async (r) => {
+      const response = await r.fetch()
+      const json = await response.json()
+      for (const x of json.brains ?? [json.brain ?? json]) if (x.slug === 'growth') x.status = 'archived'
+      await r.fulfill({ response, json })
+    })
+    await go(page, context, baseURL, 'due')
+    await expect(panel(page).getByText('This brain is archived, so no Sleep is due.')).toBeVisible()
+    await expect(panel(page).getByText('Due now')).toHaveCount(0)
+    await expect(panel(page).getByRole('button', { name: 'Ask an agent to do Sleep' })).toHaveCount(0)
+  })
+
+  test('it changed nothing: it says so, and there is nothing to undo', async ({ page, context, baseURL }) => {
+    await go(page, context, baseURL, 'nothing')
+    await expect(panel(page).getByText('It changed nothing.')).toBeVisible()
+    await expect(panel(page).getByRole('button', { name: 'Undo this Sleep…' })).toHaveCount(0)
+  })
+
+  test('part undone: who did it, and how much is as before', async ({ page, context, baseURL }) => {
+    await go(page, context, baseURL, 'undone')
+    await expect(panel(page).getByText('Partly undone')).toBeVisible()
+    await expect(
+      panel(page).getByText(/^Undone in part by Eric, .* 3 of the 5 pages are again as they were/),
+    ).toBeVisible()
+  })
+
+  test('off, whoever is in charge of doing it is not told to be late', async ({ page, context, baseURL }) => {
+    await but(page, (b) => {
+      b.enabled = false
+      b.due = false
+    })
+    await go(page, context, baseURL, 'late')
+    await expect(panel(page).getByText('Off', { exact: true })).toBeVisible()
+    await expect(panel(page).getByText(/in charge of doing it/)).toHaveCount(0)
   })
 
   test('left half done: it says that it does not count, and it can be undone', async ({
@@ -126,7 +188,25 @@ test.describe('how it is, in Memory use', () => {
     await go(page, context, baseURL, 'half')
     await expect(panel(page).getByText('Left half done')).toBeVisible()
     await expect(panel(page).getByText(/^It was not finished, so it does not count/)).toBeVisible()
-    await expect(panel(page).getByRole('button', { name: 'Undo this Sleep…' })).toBeVisible()
+    await expect(panel(page).getByText(/What it changed stays, and you can undo it/)).toBeVisible()
+    await undoAll(page)
+    // Nothing of it stays: it does not say that it does.
+    await expect(panel(page).getByText(/^Eric undid it/)).toBeVisible()
+    await expect(panel(page).getByText('It was not finished, so it does not count as done.')).toBeVisible()
+    await expect(panel(page).getByText(/What it changed stays/)).toHaveCount(0)
+  })
+
+  test('left half done with nothing changed: nor does it say that something stays', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await but(page, (b) => {
+      b.last.state = 'left'
+    })
+    await go(page, context, baseURL, 'nothing')
+    await expect(panel(page).getByText('It was not finished, so it does not count as done.')).toBeVisible()
+    await expect(panel(page).getByText(/What it changed stays/)).toHaveCount(0)
   })
 
   test('S13: the one in charge is late: it says who and since when, and where to change it', async ({
@@ -302,6 +382,111 @@ test.describe('undoing one', () => {
     await expect(page.locator('#sleep')).toContainText('corrige lo que confundió a un agente')
   })
 
+  test('it fails: it says so and the dialog stays; and once all is undone, nothing is offered', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await go(page, context, baseURL, 'resting')
+    await page.route('**/undo', (r) => r.fulfill(BUSY))
+    await undoAll(page)
+    await expect(dialog(page).getByRole('alert')).toContainText(/busy/i)
+    await page.unroute('**/undo')
+    await dialog(page).getByRole('button', { name: 'Undo all of it' }).click()
+    await expect(panel(page).getByText(/^Eric undid it/)).toBeVisible()
+    await expect(panel(page).getByRole('button', { name: 'Undo this Sleep…' })).toHaveCount(0)
+  })
+
+  test('somebody undid it meanwhile: it says so', async ({ page, context, baseURL }) => {
+    await go(page, context, baseURL, 'resting')
+    await page.route('**/undo', (r) => r.fulfill({ status: 200, json: { alreadyUndone: true } }))
+    await undoAll(page)
+    await expect(
+      panel(page)
+        .getByRole('status')
+        .filter({ hasText: /already/i }),
+    ).toBeFocused()
+  })
+
+  test('all of it changed after: with no page ticked there is nothing to undo, and the button says so', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await but(page, (b) => {
+      b.last.joined = 0
+      b.last.changedPages = b.last.changedPages.slice(0, 2)
+    })
+    await go(page, context, baseURL, 'resting')
+    const notUndone = ['audience/retention', 'audience/intros'].map((address) => ({
+      address,
+      why: 'changed',
+      editedBy: 'Ana',
+      editedAt: new Date().toISOString(),
+    }))
+    const error = { code: 'undo_conflict', message: 'm', howToProceed: 'h', notUndone }
+    let sent = 0
+    await page.route('**/undo', (r) => {
+      sent += 1
+      return r.fulfill({ status: 409, json: { error } })
+    })
+    await undoAll(page)
+    await expect(dialog(page).getByText('There is nothing else to undo: tick a page.')).toBeAttached()
+    await dialog(page).getByRole('button', { name: 'Undo the others' }).click({ force: true })
+    expect(sent).toBe(1)
+    await dialog(page).getByRole('checkbox').first().check()
+    await expect(dialog(page).getByRole('button', { name: 'Undo the ticked ones' })).toBeVisible()
+    await dialog(page).getByRole('checkbox').last().check()
+    await expect(dialog(page).getByRole('button', { name: 'Undo all of it' })).toBeVisible()
+  })
+
+  test('one that undid a change of its own: its card has all its changes, and that of a person is none of them', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await go(page, context, baseURL, 'own', LOG)
+    const card = page.locator('.log-sleep')
+    await card.getByText('See its 6 changes').click()
+    // Five, its undo of one, and the undo of another by a person.
+    await expect(card.locator('ul.log > li')).toHaveCount(7)
+    await expect(card.getByText(/are in this list/)).toHaveCount(0)
+    await expect(card.getByText(/2 of the 5 pages are again as they were before it/)).toBeVisible()
+    await card.getByRole('button', { name: 'Undo this Sleep…' }).click()
+    await dialog(page).getByRole('button', { name: 'Undo all of it' }).click()
+    await expect(card.getByText('Undone', { exact: true })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Undo this Sleep…' })).toHaveCount(0)
+    // Of the page that a person undid, both lines: one is a change of it.
+    await page.goto(`${LOG}?page=product/pricing`)
+    await card.getByText('See its 6 changes').click()
+    await expect(card.locator('ul.log > li')).toHaveCount(2)
+    await expect(card.getByText('1 of its 6 changes are in this list.')).toBeVisible()
+  })
+
+  test('its lines that come with «Show more» are in its card, which comes with them', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    type Log = { items: { sleep: string | null }[]; sleeps: object; next: string | null }
+    await page.route('**/wiki/log?**', async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as Log
+      if (new URL(r.request().url()).searchParams.get('cursor'))
+        json.items = json.items.filter((l) => l.sleep)
+      else
+        Object.assign(json, { items: json.items.filter((l) => !l.sleep).slice(0, 2), sleeps: {}, next: 'MA' })
+      await r.fulfill({ response, json })
+    })
+    await go(page, context, baseURL, 'resting', LOG)
+    await expect(page.locator('ul.log > li')).toHaveCount(2)
+    await expect(page.locator('.log-sleep')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show more' }).click()
+    await expect(page.locator('.log-sleep')).toHaveCount(1)
+    await page.locator('.log-sleep').getByText('See its 6 changes').click()
+    await expect(page.locator('.log-sleep ul.log > li')).toHaveCount(6)
+  })
+
   test('with the keyboard alone: closing the dialog leaves it where it was', async ({
     page,
     context,
@@ -349,6 +534,25 @@ test('what it leaves for a person is in the health of the wiki, and not once all
   await expect(left).toHaveCount(0)
 })
 
+test('what it leaves for a person: not of one half done, and still there of one undone in part', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const left = page.getByRole('region', { name: 'The last Sleep left this for you' })
+  let half = true
+  await but(page, (b) => {
+    if (half) b.last.state = 'left'
+    else (b.last.changedPages[0] as { undone: boolean }).undone = true
+  })
+  await go(page, context, baseURL, 'resting', '/b/growth/health')
+  await expect(page.getByText('things to look at')).toBeVisible()
+  await expect(left).toHaveCount(0)
+  half = false
+  await page.reload()
+  await expect(left).toBeVisible()
+})
+
 test.describe('in the settings', () => {
   test('S10: it is turned off, with its hours and its entries, and a number out of range is said', async ({
     page,
@@ -387,6 +591,11 @@ test.describe('in the settings', () => {
     await ask.getByRole('button', { name: 'Cancel' }).click()
     await expect(part.getByRole('button', { name: 'Remove…' })).toBeFocused()
     await part.getByRole('button', { name: 'Remove…' }).click()
+    // It fails: it says so, and it can be tried again there.
+    await page.route('**/sleep/keeper', (r) => r.fulfill(BUSY))
+    await ask.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(ask.getByRole('alert')).toContainText(/busy/i)
+    await page.unroute('**/sleep/keeper')
     await ask.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(
       part.getByRole('status').filter({ hasText: 'Factory runner is not in charge any more.' }),

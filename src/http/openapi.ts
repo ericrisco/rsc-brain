@@ -480,6 +480,20 @@ const SLEEP_FIELDS = {
   undoneBy: nul(obj({ id: s('Account id.'), name: s('Name.') })),
 }
 const SLEEP_VIEW = obj(SLEEP_FIELDS)
+// A page that is not undone with its Sleep: the refusal says each that stands in the way, and the answer each that stays.
+const NOT_UNDONE_PAGE = obj(
+  {
+    address: s('The page.'),
+    why: s(
+      'changed after the Sleep; address_taken by another page; purged, what it would go back to; corrected, protected or marked by a person, for a key; linked, it goes with a page that stays.',
+      { enum: [...NOT_UNDONE] },
+    ),
+    other: s('The page it is because of, when it is another.'),
+    editedBy: s('Who changed it last.'),
+    editedAt: DATE,
+  },
+  ['other', 'editedBy', 'editedAt'],
+)
 // What the curators are told of one.
 const SLEEP_TOLD = obj({
   ...SLEEP_FIELDS,
@@ -1559,6 +1573,9 @@ const HAND: Record<string, Op> = {
           ),
           undoable: b(
             'You can undo that change from this line (POST /v1/wiki/changes/{id}/undo). False for a key when a person’s correction points at a page of it, or at another page whose links the undo would write (that of a merge), or when the undo would take off what a person marked as fine.',
+          ),
+          own: b(
+            'It is the line of that change itself, and not that of its undo by hand, whose "change" is the same.',
           ),
           sleep: nul(
             s(
@@ -2660,19 +2677,7 @@ const HAND: Record<string, Op> = {
             sleep: s('Its id.'),
             undone: list(obj({ address: s('The page.'), revision: n('Its revision now.') })),
             notUndone: list(
-              obj(
-                {
-                  address: s('The page.'),
-                  why: s(
-                    'changed after the Sleep; address_taken by another page; purged, what it would go back to; corrected, protected or marked by a person, for a key; linked, it goes with a page that stays.',
-                    { enum: [...NOT_UNDONE] },
-                  ),
-                  other: s('The page it is because of, when it is another.'),
-                  editedBy: s('Who changed it last.'),
-                  editedAt: DATE,
-                },
-                ['other', 'editedBy', 'editedAt'],
-              ),
+              NOT_UNDONE_PAGE,
               'The pages that are not as before the Sleep. One may be in "undone" too: its last changes were undone, and not the first.',
             ),
             separated: list(
@@ -4304,8 +4309,12 @@ const ERROR = obj(
         retryAfter: n('Seconds to wait (rate_limited, under_maintenance).'),
         current: { description: 'The current version, after a conflict.' },
         problems: { description: 'Everything wrong with a request checked as a whole.' },
+        notUndone: list(
+          NOT_UNDONE_PAGE,
+          'Of a Sleep that is not undone (undo_conflict, undo_purged, undo_needs_person): each page that would stay, and why.',
+        ),
       },
-      ['retryAfter', 'current', 'problems'],
+      ['retryAfter', 'current', 'problems', 'notUndone'],
     ),
     // 503 under_maintenance also says it next to the error (plan §3.1), as the Retry-After header does.
     retryAfter: n('Seconds to wait before sending a write again (under_maintenance).'),

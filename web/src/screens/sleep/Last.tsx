@@ -1,6 +1,6 @@
 // What a Sleep did (spec rsc-brain-sleep, S15): who did it and when, its summary, what it changed and which part of that was
 // undone, and what it leaves for a person. In Memory use, and in its card in the log of the wiki.
-import { leftOf, type SleepTold, startOf, undoneOf } from '../../lib/sleep.ts'
+import { leftOf, type SleepTold, startOf, stays, undoneOf } from '../../lib/sleep.ts'
 import { T } from '../../text.ts'
 import { sessionHref } from '../journal/common.tsx'
 import { pageHref } from '../wiki/common.tsx'
@@ -26,7 +26,7 @@ export const SleepBy = ({ sleep }: { sleep: SleepTold }) => (
 )
 
 export function SleepSummary({ slug, sleep }: { slug: string; sleep: SleepTold }) {
-  if (sleep.state !== 'closed') return <p>{z.halfLead}</p>
+  if (sleep.state !== 'closed') return <p>{stays(sleep) && sleep.undoable ? z.halfLead : z.halfOver}</p>
   if (!sleep.summary) return null
   const { text, cut } = startOf(sleep.summary)
   return (

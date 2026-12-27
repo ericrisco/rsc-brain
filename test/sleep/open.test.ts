@@ -218,7 +218,12 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
     const b = await brain()
     const { sleep } = await open(b, cole.key)
     refused(await tryDone(sleep.id, cole.key, { left: 'x'.repeat(2001) }), 400, 'invalid_request')
-    refused(await tryDone(sleep.id, cole.key, { summary: ' ' }), 400, 'invalid_request')
+    // Of its summary it is told by that name, which is the one it has here.
+    for (const summary of [' ', '', 'x'.repeat(32_001)]) {
+      const e = refused(await tryDone(sleep.id, cole.key, { summary }), 400, 'invalid_request')
+      assert.match(e.message, /^"summary" is /)
+      assert.doesNotMatch(`${e.message} ${e.howToProceed}`, /entry|entries|content/i)
+    }
     assert.equal((await row(sleep.id)).state, 'open')
     await done(sleep.session, cole.key, { left: 'x'.repeat(2000) })
     assert.equal((await row(sleep.id)).state, 'closed')

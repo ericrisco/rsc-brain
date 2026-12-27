@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { recount } from '../../src/domain/evidence.ts'
+import { ROUTES } from '../../src/http/app.ts'
+import { openapi } from '../../src/http/openapi.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { Call, World } from '../helpers/world.ts'
+import { validate } from '../web/fixture/schema.ts'
 import { type B, type Json, type Sleep, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
@@ -623,6 +626,24 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.equal(JSON.stringify([...(await whole(b))]), now)
       assert.equal((await kit.row(sleep.id)).undone_at, null)
       assert.equal((await notAsWas(b, was)).length, 4)
+    })
+
+    it('is refused as the description of the API says: which pages stay and why, as the web reads it', async () => {
+      const doc = openapi(ROUTES, 'http://localhost')
+      const { b, sleep } = await three()
+      await hand(b, 'p/0')
+      const path = `/v1/sleeps/${sleep.id}/undo`
+      const r = await undoSleep(sleep.id)
+      refused(r, 409, 'undo_conflict')
+      assert.deepEqual(validate(doc, 'POST', path, r.status, r.body), [])
+      // And it would be told if it were another.
+      const stays = (r.body.error as unknown as { notUndone: Json[] }).notUndone
+      assert.deepEqual(Object.keys(stays[0] as Json).sort(), ['address', 'editedAt', 'editedBy', 'why'])
+      for (const wrong of [{ address: 'p/0' }, { address: 'p/0', why: 'because' }, 'p/0'])
+        assert.equal(
+          validate(doc, 'POST', path, r.status, { error: { ...r.body.error, notUndone: [wrong] } }).length,
+          1,
+        )
     })
 
     it('goes when they say so, and only over the pages they name', async () => {

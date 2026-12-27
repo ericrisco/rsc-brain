@@ -242,7 +242,7 @@ export function WikiLog({ slug }: { slug: string }) {
                       slug={slug}
                       sleep={x.sleep}
                       time={x.at}
-                      here={x.lines.filter((l) => l.kind !== 'undo' || l.keyName).length}
+                      here={x.lines.filter((l) => l.own).length}
                       onSaid={(text) => {
                         setSaid({ text })
                         void again()

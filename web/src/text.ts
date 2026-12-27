@@ -3671,6 +3671,7 @@ const english = {
     half: 'Left half done',
     halfLead:
       'It was not finished, so it does not count as done. What it changed stays, and you can undo it.',
+    halfOver: 'It was not finished, so it does not count as done.',
     whole: 'Read all of it',
     pages: (n: number) => (n === 1 ? '1 page changed' : `${fmt(n)} pages changed`),
     joined: (n: number) =>

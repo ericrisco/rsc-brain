@@ -25,22 +25,66 @@ type Part = {
   sleep: string
   change: string
   page: string
+  created: boolean
+  // The revision it left the page at.
+  after: number
   applied: boolean
   // What was before it is there still.
   kept: boolean
-  // The change it undid, when it is an undo.
+  // The revision that undid it, the last time.
+  undoneAt: number | null
+  // It is an undo.
+  undo: boolean
+  // The change it undid, when it is an undo: a purge takes the note that says it.
   undid: string | null
 }
 
-// Of the parts of one page in a Sleep, in their order: those of its changes that are there still. One that the Sleep undid
-// itself is not, unless that undo was undone in turn.
-function standing(parts: Part[]): Part[] {
+// Which revisions the text of each of these pages is. `is`: the one it has now, and those that one put back, as an undo of a
+// Sleep asks it (wiki/undo-sleep.ts). `from`: those, and all that they were written over.
+type Lineage = { is: Set<number>; from: Set<number>; retired: boolean }
+async function lineages(
+  db: Ctx['db'],
+  pages: { id: string; revision: number; status: string }[],
+): Promise<Map<string, Lineage>> {
+  const back = new Map(
+    (pages.length
+      ? await db.query<{ page_id: string; revision: number; restores: number }>(
+          'SELECT page_id, revision, restores FROM page_revisions WHERE page_id = ANY($1) AND restores IS NOT NULL',
+          [pages.map((p) => p.id)],
+        )
+      : []
+    ).map((r) => [`${r.page_id} ${r.revision}`, Number(r.restores)]),
+  )
+  return new Map(
+    pages.map((p) => {
+      const is = new Set<number>()
+      const from = new Set<number>()
+      let still = true
+      for (let n = Number(p.revision); n > 0 && !from.has(n); ) {
+        from.add(n)
+        if (still) is.add(n)
+        const to = back.get(`${p.id} ${n}`)
+        if (to === undefined) still = false
+        n = to ?? n - 1
+      }
+      return [p.id, { is, from, retired: p.status === 'retired' }]
+    }),
+  )
+}
+
+// Whether a change is in its page still. One undone is again when what undid it was undone in turn, by the Sleep or by
+// anybody, or when a purge of what the undo put back left the page with its text (wiki/purge.ts): the page tells, for all of
+// it may have been undone once more since. A page that it made and that was undone is no more, whatever its text is.
+const stands = (p: Part, now: Lineage | undefined): boolean =>
+  p.applied || (now !== undefined && (p.created ? !now.retired : now.from.has(p.after)))
+
+// Of the parts of one page in a Sleep, those of its changes that stand. The undos of its own are none of them: what they
+// undid says it.
+function standing(parts: Part[], now: Lineage | undefined): Part[] {
   const its = new Set(parts.map((p) => p.change))
-  const stands = (p: Part): boolean => {
-    const undo = parts.findLast((x) => x.undid === p.change)
-    return undo ? !stands(undo) : p.applied
-  }
-  return parts.filter((p) => !(p.undid !== null && its.has(p.undid)) && stands(p))
+  const own = (p: Part) =>
+    p.undo && ((p.undid !== null && its.has(p.undid)) || parts.some((x) => x.undoneAt === p.after))
+  return parts.filter((p) => !own(p) && stands(p, now))
 }
 
 export async function tellSleeps(
@@ -61,7 +105,8 @@ export async function tellSleeps(
     [ids, brain.id],
   )
   const parts = await db.query<Part>(
-    `SELECT c.sleep_id AS sleep, c.id AS change, x.page_id AS page, x.state = 'applied' AS applied,
+    `SELECT c.sleep_id AS sleep, c.id AS change, x.page_id AS page, x.created, x.revision_after AS after, x.state = 'applied' AS applied,
+            x.undo_revision AS "undoneAt", l.kind = 'undo' AS undo,
             x.created OR (b.page_id IS NOT NULL AND b.purged_at IS NULL) AS kept,
             CASE WHEN l.kind = 'undo' THEN substr(r.note, length('undo of change ') + 1) END AS undid
        FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id JOIN wiki_log l ON l.id = c.log_id
@@ -72,11 +117,16 @@ export async function tellSleeps(
   )
   const pages = new Map(
     (
-      await db.query<{ id: string; address: string; title: string }>(
-        'SELECT id, address, title FROM pages WHERE id = ANY($1)',
+      await db.query<{ id: string; address: string; title: string; revision: number; status: string }>(
+        'SELECT id, address, title, revision, status FROM pages WHERE id = ANY($1)',
         [[...new Set(rows.flatMap((r) => r.page_ids as string[]))]],
       )
     ).map((p) => [p.id, p]),
+  )
+  const undone = new Set(parts.filter((p) => !p.applied).map((p) => p.page))
+  const now = await lineages(
+    db,
+    [...pages.values()].filter((p) => undone.has(p.id)),
   )
   const pairs = await db.query<{ sleep: string; status: string; person: boolean }>(
     `SELECT sleep_id AS sleep, status, decided_at IS NOT NULL AS person FROM relations
@@ -88,13 +138,21 @@ export async function tellSleeps(
       ORDER BY created_at, id`,
     [ids],
   )
+  // One that is there again and was written over since is left as it is by an undo of the Sleep.
+  const mayGo = (p: Part) => p.kept && (p.applied || (now.get(p.page)?.is.has(p.after) ?? false))
   const { undo } = await mayWithChanges(ctx, brain, role)
   return new Map(
     rows.map((r) => {
       const id = String(r.id)
       const its = parts.filter((p) => p.sleep === id)
       const there = new Map(
-        (r.page_ids as string[]).map((page) => [page, standing(its.filter((p) => p.page === page))]),
+        (r.page_ids as string[]).map((page) => [
+          page,
+          standing(
+            its.filter((p) => p.page === page),
+            now.get(page),
+          ),
+        ]),
       )
       const joined = pairs.filter((p) => p.sleep === id)
       return [
@@ -112,7 +170,7 @@ export async function tellSleeps(
           waiting: waiting.filter((p) => p.sleep === id).map((p) => p.id),
           undoable:
             undo &&
-            ([...there.values()].some((parts) => parts.some((p) => p.kept)) ||
+            ([...there.values()].some((parts) => parts.some(mayGo)) ||
               joined.some((p) => p.status === 'active' && !p.person)),
         },
       ]

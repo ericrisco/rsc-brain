@@ -18,6 +18,8 @@ export const SLEEP_STATES = [
   'much',
   // It changed nothing.
   'nothing',
+  // It undid a change of its own, and a person undid another: two of its pages are as before it, one by its own hand.
+  'own',
 ] as const
 export type SleepState = (typeof SLEEP_STATES)[number]
 export type FxSleep = {
@@ -30,7 +32,13 @@ export type FxSleep = {
 }
 export const freshSleep = (state: SleepState): FxSleep => ({
   state,
-  undone: new Set(state === 'undone' ? ['audience/retention', 'audience/intros', 'product/pricing'] : []),
+  undone: new Set(
+    state === 'undone'
+      ? ['audience/retention', 'audience/intros', 'product/pricing']
+      : state === 'own'
+        ? ['audience/intros', 'product/pricing']
+        : [],
+  ),
   separated: 0,
   undoneAt: state === 'undone' ? ago(20) : null,
   keeper: state === 'late' || state === 'resting',
@@ -139,10 +147,40 @@ export function statusOf(
   }
 }
 
-// Its lines in the log, the last first: one a change.
+// Its lines in the log, the last first: one a change. That of a change that a person undid, which is no change of it, is with
+// them.
 export function linesOf(x: FxSleep) {
   const pages = pagesOf(x)
   const end = endedAgo(x)
+  if (x.state === 'own') {
+    const line = (i: number, change: string, of: string, o: Json = {}) => ({
+      id: `log_sleep_${String(i).padStart(2, '0')}`,
+      at: ago(end + 0.01 * i),
+      actorId: COLE.id,
+      actorName: COLE.name,
+      kind: 'proposal' as const,
+      proposalId: `prp_sleep_${change}`,
+      summary: `Applied at once: ${pages.find(([a]) => a === of)?.[1]}`,
+      reason: null,
+      pages: [of],
+      sleep: SLEEP_ID,
+      change: `chg_sleep_${change}`,
+      own: true,
+      ...o,
+    })
+    return [
+      line(0, 'pricing', 'product/pricing', {
+        at: ago(end - 1),
+        actorId: 'acc_eric',
+        actorName: 'Eric',
+        kind: 'undo',
+        summary: 'Undone: Annual plans',
+        own: false,
+      }),
+      line(1, 'back', 'audience/intros', { kind: 'undo', summary: 'Undone: Writing intros' }),
+      ...pages.map(([a], i) => line(i + 2, (a.split('/')[1] as string).replace(/-/g, '_'), a)),
+    ]
+  }
   return Array.from({ length: changesOf(x) }, (_, i) => {
     const [address, title] = pages[i % pages.length] as [string, string]
     return {
@@ -156,6 +194,7 @@ export function linesOf(x: FxSleep) {
       reason: i % 2 ? null : 'Agents keep using it and no page said it.',
       pages: [address],
       sleep: SLEEP_ID,
+      own: true,
     }
   })
 }

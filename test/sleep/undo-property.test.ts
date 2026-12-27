@@ -23,6 +23,7 @@ const FROM = Number(process.env.SLEEP_UNDO_FROM ?? 1)
 const kit = sleepKit()
 const { brain, open, done, ok, propose, edit, create, entry, relate, whole, notAsWas, cole, cora, fab } = kit
 
+type Told = { changedPages: { address: string; undone: boolean }[]; undoable: boolean }
 type Page = { id: string; address: string; revision: number }
 
 describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
@@ -361,8 +362,33 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const key = rnd(3) === 0 ? fab.key : null
       const undo = (o: Json = {}) =>
         key ? w.call(key, 'POST', `/v1/sleeps/${sleep.id}/undo`, o) : kit.undoSleep(sleep.id, o)
+      // What a curator is told of it: which of its pages are as before it, and whether there is anything left to undo.
+      const told = async () => {
+        const log = await w.callWeb(cora.web, 'GET', `/v1/brains/${b.slug}/wiki/log?limit=200`)
+        const t = (ok(log).sleeps as Record<string, Told>)[sleep.id]
+        return (
+          t && { undone: new Map(t.changedPages.map((p) => [p.address, p.undone])), undoable: t.undoable }
+        )
+      }
       const now = await bytes(b)
       const pre = await whole(b)
+      const first = await told()
+      if (!others) {
+        // One told as before it says what it said then: its links are of the pages at the other end too.
+        const its = await w.db.query<{ id: string; address: string }>(
+          'SELECT id, address FROM pages WHERE brain_id = $1',
+          [b.id],
+        )
+        const words = (says: string | undefined) => {
+          const { title, summary, body, status } = JSON.parse(says ?? '{"gone":0}') as Json
+          return [title, summary, body, status]
+        }
+        for (const [a, undone] of first?.undone ?? []) {
+          const id = String(its.find((p) => p.address === a)?.id)
+          if (undone)
+            assert.deepEqual(words(pre.get(id)), words(was.get(id)), `${where}${a}, told as before it`)
+        }
+      }
       let r = await undo()
       if (!others) assert.equal(r.status, 200, `${where}${r.text}`)
       if (r.status !== 200) {
@@ -393,6 +419,12 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       const ended = (await kit.row(sleep.id)).state
       assert.deepEqual([ended, await its()], [!stillOpen ? 'closed' : any ? 'left' : 'open', kept], where)
       n.stay += stays.length
+      // Those told as they were before it are those that the answer does not name; it may name one that the Sleep itself had
+      // left as it was, when its undo of that cannot be undone with the rest.
+      const t = await told()
+      for (const [a, undone] of t?.undone ?? [])
+        if (!(undone && first?.undone.get(a)))
+          assert.equal(undone, !stays.includes(a), `${where}${a}, told as undone: ${undone}: ${r.text}`)
       if (!others) {
         assert.deepEqual(stays, [], where)
         assert.deepEqual(await notAsWas(b, was), [], where)
@@ -443,6 +475,21 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       if (stays.length === 0 && !out.alreadyUndone) {
         const again = await undo()
         assert.equal(again.text, JSON.stringify({ alreadyUndone: true }), `${where}${r.text}`)
+      }
+      // A button that is offered does something, and what is not offered would do nothing.
+      if (t) {
+        const more = ok(await kit.undoSleep(sleep.id, { partial: true, overwrite: stays })) as {
+          alreadyUndone?: true
+          undone?: { address: string }[]
+          separated?: Json[]
+        }
+        if (t.undoable) assert.ok(!more.alreadyUndone, `${where}${r.text}\noffered, and does nothing`)
+        else
+          assert.deepEqual(
+            [more.undone?.filter((x) => !t.undone.get(x.address)) ?? [], more.separated ?? []],
+            [[], []],
+            `${where}${r.text}\nnot offered`,
+          )
       }
     }
     assert.deepEqual(await recount(w.db), [])

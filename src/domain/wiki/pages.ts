@@ -568,6 +568,8 @@ export type LogLine = {
   // applies to is one a person's correction points at, and no mark of a person goes: that undo is refused (undo.ts).
   change: string | null
   undoable: boolean
+  // It is the line of that change itself, and not that of its undo by hand, which has the same change.
+  own: boolean
   // The Sleep whose change this is, or undoes in the web; for the curators.
   sleep: string | null
 }
@@ -670,6 +672,7 @@ export async function wikiLog(
   const rows = await ctx.db.query(
     `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why,
             (SELECT c.sleep_id FROM wiki_changes c WHERE c.id = l.change_id) AS sleep_id,
+            (SELECT c.log_id = l.id FROM wiki_changes c WHERE c.id = l.change_id) AS own,
             EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.state = 'applied'
                       LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before
                      WHERE c.id = l.change_id AND c.log_id = l.id
@@ -715,6 +718,7 @@ export async function wikiLog(
       maintenance: Boolean(r.maintenance),
       change: may.read && r.change_id != null ? String(r.change_id) : null,
       undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
+      own: may.read && r.own === true,
       sleep: told.has(String(r.sleep_id)) ? String(r.sleep_id) : null,
     })),
     sleeps: Object.fromEntries(told),

@@ -12,6 +12,7 @@ import {
   type SleepTold,
   startOf,
   stateOf,
+  stays,
   undoneOf,
 } from '../../web/src/lib/sleep.ts'
 import { setLocale } from '../../web/src/locale.ts'
@@ -92,6 +93,13 @@ describe('Sleep, as the web tells it', () => {
     assert.equal(undoneOf(told([true], { joined: 1, separated: 1 })).how, 'all')
     assert.equal(undoneOf(told([], { joined: 1, separated: 1 })).how, 'all')
     assert.equal(undoneOf(told([])).how, 'none')
+  })
+
+  it('whether something it changed is there still', () => {
+    assert.equal(stays(told([true, false])), true)
+    assert.equal(stays(told([true], { joined: 2, separated: 1 })), true)
+    assert.equal(stays(told([true], { joined: 1, separated: 1 })), false)
+    assert.equal(stays(told([])), false)
   })
 
   it('a long summary is cut at the end of a word', () => {

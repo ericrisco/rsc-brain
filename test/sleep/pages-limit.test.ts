@@ -220,20 +220,22 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     const back = await undo(first.undo)
     ok(back)
     // 38 of another page, and with the first one 39: the undo is none of them.
-    ok(await propose(b, cole.key, edits(1, 2)))
+    const other = ok(await propose(b, cole.key, edits(1, 2))) as { undo: string }
     await w.db.query(
       `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, sleep_order)
        SELECT 'chg_g' || n || right(id, 6), brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, sleep_order + n
          FROM (SELECT * FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1) c, generate_series(1, 37) n`,
       [sleep.id],
     )
-    // The 40th, that brings the first change back; it may be undone in turn, as the first one, and not brought back again.
+    // The 40th, that brings the first change back; taking it away again would be one more.
     const again = await undo(back.change)
     ok(again)
     refused(await propose(b, cole.key, [edit('p/1', 2)]), 409, 'sleep_full')
-    const once = await undo(first.undo)
-    ok(once)
-    refused(await undo(once.change), 409, 'sleep_full')
+    refused(await undo(again.change), 409, 'sleep_full')
+    assert.equal(await revision(b, 'p/0'), 4)
+    // One that it made and is there still is undone whole, as ever.
+    ok(await undo(other.undo))
+    assert.equal(await revision(b, 'p/1'), 3)
   })
 
   it('it undoes its own changes 40 times and no more, part by part or whole: that is not a way round either', async () => {
@@ -556,6 +558,14 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
            FROM relations r, generate_series(1, 198) i WHERE r.sleep_id = $1`,
         [sleep.id],
       )
+      // What it said of two entries that is no joining, and one taken apart again, are none of them.
+      for (const [i, said] of ["'contradicts', 'active'", "'supersedes', 'rejected'"].entries())
+        await w.db.query(
+          `INSERT INTO relations (id, brain_id, from_id, to_id, kind, status, created_by, credential_id, created_at, sleep_id)
+           SELECT id || 'no' || $2::text, brain_id, to_id, $3, ${said}, created_by, credential_id, created_at, sleep_id
+             FROM relations WHERE sleep_id = $1 ORDER BY id LIMIT 1`,
+          [sleep.id, i, v],
+        )
       // 199: of two at once, one goes in.
       const both = await kit.oneByOneOf(
         (db) => db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`supersede:${b.id}`]),

@@ -76,6 +76,10 @@ export function undoneOf(s: SleepTold): { how: 'none' | 'some' | 'all'; pages: n
   return { how: all ? 'all' : 'some', pages }
 }
 
+// Something that it changed is there still.
+export const stays = (s: SleepTold): boolean =>
+  s.changedPages.some((p) => !p.undone) || s.joined > s.separated
+
 // The start of a long text, up to the end of a word.
 export function startOf(text: string, most = 600): { text: string; cut: boolean } {
   if (text.length <= most) return { text, cut: false }
