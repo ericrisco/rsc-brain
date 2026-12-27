@@ -2470,7 +2470,24 @@
     "If the account is yours, sign in and ask whoever invited you to add it to the brains. If not, tell them.": "Si la cuenta es tuya, inicia sesión y pide a quien te invitó que la añada a los cerebros. Si no, avísale.",
     "\"publicUrl\" goes without a path: rsc-brain answers at the start of its address.": "La dirección va sin ninguna ruta detrás: rsc-brain responde en el principio.",
     "Give only its start, such as https://brain.example.com.": "Da solo el principio, como https://brain.example.com.",
-    "an email another account has": "un correo que tiene otra cuenta"
+    "an email another account has": "un correo que tiene otra cuenta",
+    "Parts of your profile": "Partes de tu perfil",
+    "Notices": "Avisos",
+    "What others read beside what you do. What you signed before shows it too.": "Lo que leen los demás junto a lo que haces. También sale en lo que ya firmaste.",
+    "Change your name": "Cambia tu nombre",
+    "Type a name of 1 to 80 characters.": "Escribe un nombre de 1 a 80 caracteres.",
+    "Edit name": "Editar nombre",
+    "Nobody changes the name of another person.": "Nadie cambia el nombre de otra persona.",
+    "Each one changes their own, in their profile.": "Cada uno cambia el suyo, en su perfil.",
+    "For a script, or an agent that cannot open your browser. It never does more than your role allows.": "Para un script, o para un agente que no puede abrir tu navegador. Nunca hace más de lo que permite tu rol.",
+    "You need one only for a script, or for an agent that cannot open your browser.": "Solo necesitas uno para un script, o para un agente que no puede abrir tu navegador.",
+    "They act as you, in the brains you chose.": "Actúan como tú, en los cerebros que elegiste.",
+    "An agent such as Claude Code can read and write your brains as you. Connecting it takes a minute: you copy one command, and approve it in your browser.": "Un agente como Claude Code puede leer y escribir en tus cerebros como tú. Conectarlo lleva un minuto: copias una orden y lo apruebas en tu navegador.",
+    "Connect another agent": "Conectar otro agente",
+    "A new password does not stop your agents.": "Una contraseña nueva no detiene a tus agentes.",
+    "See your agents": "Ver tus agentes",
+    "If somebody else may have one of them, stop them all at once. Your agents have to be connected again.": "Si alguien más puede tener alguno, detenlos todos a la vez. Habrá que volver a conectar tus agentes.",
+    "On every device, this one too. Tokens and connected apps keep working.": "En todos los dispositivos, también en este. Los tokens y las aplicaciones conectadas siguen funcionando."
   },
   "functions": {
     "shell.yourRole": {
@@ -9934,6 +9951,15 @@
         {
           "from": "Give only the start of the address: ⟦a0⟧.",
           "to": "Solo el principio de la dirección: ⟦a0⟧."
+        }
+      ]
+    },
+    "profile.nameSaved": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Saved. Others see you as ⟦a0⟧ now.",
+          "to": "Guardado. Los demás te ven ahora como ⟦a0⟧."
         }
       ]
     }

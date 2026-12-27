@@ -23,8 +23,8 @@ test.describe('the email you sign in with', () => {
     await page.goto('/profile')
     const box = email(page)
     await expect(box).toContainText('You sign in with eric@example.test')
-    // Closed until it is asked for: the profile has one form for a password in sight, not two.
-    await expect(page.getByLabel('Current password', { exact: true })).toHaveCount(1)
+    // Closed until it is asked for.
+    await expect(page.getByLabel('Current password', { exact: true })).toHaveCount(0)
     await box.getByRole('button', { name: 'Change email' }).press('Enter')
     await expect(box.getByLabel('New email')).toBeFocused()
     await expect(box.getByRole('listitem')).toHaveCount(4)
@@ -99,12 +99,13 @@ test.describe('the email you sign in with', () => {
         factoryUrl: 'https://factory.example.test',
       },
     )
-    await page.goto('/profile')
+    await page.goto('/profile/security')
     const factor = page.getByRole('region', { name: 'Second factor' })
     await factor.getByRole('button', { name: 'Turn on' }).click()
     await factor.getByLabel('Code from the app').fill(CODE)
     await factor.getByRole('button', { name: 'Turn on' }).click()
     await expect(factor.getByRole('status')).toContainText('The second factor is on.')
+    await page.goto('/profile')
     const box = email(page)
     await box.getByRole('button', { name: 'Change email' }).click()
     await expect(box).toContainText('ask an administrator of RSC Factory to confirm it')

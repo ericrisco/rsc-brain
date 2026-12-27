@@ -1599,6 +1599,21 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       return { status: 200, body: { notifyProposals: body.notifyProposals } }
     },
   },
+  'PUT /v1/me/name': {
+    run: ({ who, body }) => {
+      if (!who) return UNAUTHORIZED
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!name || name.length > 80)
+        return err(
+          400,
+          'invalid_request',
+          'Your name has 1 to 80 characters.',
+          'Type the name others will see.',
+        )
+      who.name = name
+      return { status: 200, body: { name } }
+    },
+  },
   'POST /v1/me/email': {
     run: ({ s, who, body }) => {
       if (!who) return UNAUTHORIZED
@@ -3489,6 +3504,7 @@ const PRIVATE = new Set([
   'GET /v1/me/apps',
   'DELETE /v1/me/apps/{id}',
   'PUT /v1/brains/{slug}/notify',
+  'PUT /v1/me/name',
   'POST /v1/me/email',
   'POST /v1/me/password',
   'POST /v1/me/revoke-all',

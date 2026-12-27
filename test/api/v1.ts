@@ -149,6 +149,7 @@ export const V1 = [
   'POST /v1/keys/short',
   'POST /v1/me/notices/read',
   'POST /v1/me/email',
+  'PUT /v1/me/name',
   'POST /v1/me/password',
   'POST /v1/me/revoke-all',
   'POST /v1/me/tokens',

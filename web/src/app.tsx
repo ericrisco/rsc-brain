@@ -308,7 +308,10 @@ function SignedIn() {
           <Route path="/admin/system" component={AdminSystem} />
           <Route path="/admin/branding" component={AdminBranding} />
           <Route path="/profile" component={Profile} />
+          <Route path="/profile/security" component={Profile} />
+          <Route path="/profile/agents" component={Profile} />
           <Route path="/profile/tokens" component={Profile} />
+          <Route path="/profile/notices" component={Profile} />
           <Route path="/connect" component={Connect} />
           <Route path="/words" component={Words} />
           <Route path="/version" component={VersionPage} />

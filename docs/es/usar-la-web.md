@@ -48,8 +48,10 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Modo**, en el menú de tu cuenta, es claro, oscuro o el de tu sistema. **Más contraste** es un interruptor aparte, para
   cualquiera de ellos: cada palabra a 7:1, cada borde dibujado y nada dicho solo con el color. Mientras no lo toques, es
   como lo pida tu sistema.
-- **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
-  cada agente. **Administración** es para quien gestiona la instalación.
+- **Perfil** tiene cuatro pestañas. **Cuenta**: el nombre que leen los demás y el correo con el que inicias sesión.
+  **Seguridad**: tu contraseña, el segundo factor y cerrar sesión en todas partes. **Agentes**: las aplicaciones que
+  conectaste y tus tokens, cada uno con el botón que lo detiene. **Avisos**: los correos que recibes. **Conecta tu agente** da los pasos exactos para cada agente.
+  **Administración** es para quien gestiona la instalación. Su nombre, su dirección y su logotipo están en **Marca**.
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
   curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan
   ella y sus agentes, cambiarle el rol o añadirla a un cerebro; quien administra también cambia sus permisos, le da un

@@ -1909,6 +1909,12 @@ const HAND: Record<string, Op> = {
       ['code'],
     ),
   },
+  'PUT /v1/me/name': {
+    summary:
+      'Change your own name (the rsc-brain web only). What you signed shows the new one. Nobody changes the name of another person.',
+    body: obj({ name: s('1 to 80 characters: what others see.') }),
+    reply: obj({ name: s('Your name from now on.') }),
+  },
   'POST /v1/me/email': {
     summary:
       'Change the email you sign in with (the rsc-brain web only), with your current password, which stays the same. Ends your pending reset links and your other web sessions; tokens and connected apps go on. Taking an email that was invited gives nothing of that invitation. At most 5 times a day.',

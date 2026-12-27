@@ -1111,6 +1111,9 @@ describe('the fixture API', () => {
       email: 'eric.new@example.test',
       told: true,
     })
+    const rename = (name: string) => call('PUT', '/v1/me/name', { ...o, body: { name } })
+    assert.equal((await rename('  ')).status, 400)
+    assert.deepEqual((await rename(' Eric R. ')).body, { name: 'Eric R.' })
     assert.equal((await call('POST', '/v1/me/totp/confirm', { ...o, body: { code: fx.code } })).status, 400)
     const started = (await call('POST', '/v1/me/totp', { ...o, body: {} })).body as { secret: string }
     assert.ok(started.secret)

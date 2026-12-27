@@ -174,6 +174,7 @@ export const peopleRoutes: Route[] = [
     return {
       body: {
         account: await updateAccount(ctxOf(r), r.params.id as string, {
+          name: b.name,
           isAdmin: b.isAdmin,
           canCreateBrains: b.canCreateBrains,
           canInvite: b.canInvite,

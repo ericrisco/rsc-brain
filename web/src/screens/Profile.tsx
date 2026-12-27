@@ -1,4 +1,5 @@
-// Profile (spec B6 «Profile», B4 «Tokens personales», plan T042). Who: anyone signed in. Jobs: make a
+// Profile, in four tabs, each with its address (spec own-email-and-address: account, security, agents, notices; B6
+// «Profile», B4 «Tokens personales», plan T042). Who: anyone signed in. Jobs: make a
 // token for an agent or a script and copy it once; see and revoke tokens and connected apps; choose email
 // notices by brain; change the email they sign in with and the password; turn the second factor on or off; sign out everywhere. Done
 // when: each says it is done, in words. Risks: a token or a second-factor key that leaks — each lives
@@ -19,8 +20,10 @@ import {
   groupKey,
   lastUseLabel,
   notifyRows,
+  PROFILE_TABS,
   passwordChanged,
   permLabel,
+  profileTab,
   TOKEN_DAYS,
   type TokenForm,
   tokenRequest,
@@ -36,6 +39,7 @@ import { PasswordField } from '../ui/PasswordField.tsx'
 import { writeBlocked } from '../ui/state.ts'
 import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { brainsResource } from './Home.tsx'
+import { OwnName } from './OwnName.tsx'
 
 type Token = {
   id: string
@@ -74,6 +78,48 @@ export const tokensResource = () =>
 const appsResource = () => resource<{ apps: App[] }>('profile:apps', () => api.call<{ apps: App[] }>('apps'))
 
 const blocked = () => writeBlocked({ online: online.value, pending: false })
+
+// One thing of the profile: its title, a line on what it is, and its controls right under it.
+function Card({
+  id,
+  title,
+  lead,
+  start = false,
+  wide = false,
+  tall = false,
+  apart = false,
+  children,
+}: {
+  id: string
+  title: string
+  lead?: string | undefined
+  // The first of its tab: the keyboard lands on its title.
+  start?: boolean
+  // It holds a list: all the width.
+  wide?: boolean
+  // The long one of its tab: the short ones go at its side.
+  tall?: boolean
+  // What stops things for good, away from the rest.
+  apart?: boolean
+  children: ComponentChildren
+}) {
+  return (
+    <section
+      class="profile-card"
+      data-wide={wide}
+      data-tall={tall}
+      data-apart={apart}
+      aria-labelledby={`${id}-title`}
+    >
+      <h2 id={`${id}-title`} class="part-heading" tabIndex={-1} data-start={start ? '' : undefined}>
+        {title}
+      </h2>
+      {lead ? <p class="muted">{lead}</p> : null}
+      {children}
+    </section>
+  )
+}
+const toTitle = (id: string) => document.getElementById(`${id}-title`)?.focus()
 
 // A list that shows 20 at first and the rest on request (spec B6 «Mucho dato»).
 function useShowAll<X>(items: X[]): { shown: X[]; more: number; showAll: () => void } {
@@ -231,7 +277,7 @@ function NewTokenForm({
       <div ref={nameRef}>
         <Field
           id="token-name"
-          label={P.name}
+          label={P.tokenName}
           hint={P.nameHint}
           problem={problems.name}
           maxLength={120}
@@ -403,14 +449,13 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
   const [form, setForm] = useState(false)
   const [made, setMade] = useState<Made | null>(null)
   const [said, setSaid] = useState<string | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
   const createRef = useRef<HTMLDivElement>(null)
   const all = r.data.value?.tokens ?? []
   const items = all.filter((t) => !t.expired)
   const expired = all.filter((t) => t.expired)
   const { shown, more, showAll } = useShowAll(items)
   useEffect(() => {
-    if (start) heading.current?.scrollIntoView({ block: 'start' })
+    if (start) document.getElementById('tokens-title')?.scrollIntoView({ block: 'start' })
   }, [])
   // Put in the back/forward cache, the token shown is forgotten.
   useEffect(() => {
@@ -423,17 +468,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
     if (toSaid) document.getElementById('tokens-said')?.focus()
   }, [toSaid])
   return (
-    <section class="profile-part" id="tokens" aria-labelledby="tokens-title">
-      <h2
-        id="tokens-title"
-        class="section-title flush"
-        tabIndex={-1}
-        ref={heading}
-        data-start={start ? '' : undefined}
-      >
-        {P.tokens}
-      </h2>
-      <p class="muted">{P.tokensLead}</p>
+    <Card id="tokens" title={P.tokens} lead={P.tokensLead} start={start} wide>
       <p role="status" class="said" tabIndex={-1} id="tokens-said">
         {said}
       </p>
@@ -463,7 +498,6 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
       ) : (
         <div class="actions" ref={createRef}>
           <Button
-            kind="primary"
             blocked={blocked()}
             onClick={() => {
               setSaid(null)
@@ -487,7 +521,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
         </div>
       ) : (
         <>
-          <ul class="list" aria-label={P.list}>
+          <ul class="list agent-cards" aria-label={P.list}>
             {shown.map((t) => (
               <Revocable
                 key={t.id}
@@ -497,7 +531,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
                   await api.call('revokeToken', { path: { id: t.id } })
                   setSaid(P.revoked(t.name))
                   await r.reload()
-                  heading.current?.focus()
+                  toTitle('tokens')
                 }}
               >
                 <p class="list-title">
@@ -524,7 +558,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
               <h3 class="part-title" id="expired-title">
                 {P.expired}
               </h3>
-              <ul class="list" aria-labelledby="expired-title">
+              <ul class="list agent-cards" aria-labelledby="expired-title">
                 {expired.map((t) => (
                   <Revocable
                     key={t.id}
@@ -534,7 +568,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
                       await api.call('revokeToken', { path: { id: t.id } })
                       setSaid(P.revoked(t.name))
                       await r.reload()
-                      heading.current?.focus()
+                      toTitle('tokens')
                     }}
                   >
                     <p class="list-title">
@@ -553,7 +587,7 @@ function Tokens({ start, forget }: { start: boolean; forget: number }) {
           ) : null}
         </>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -608,21 +642,16 @@ function WikiWrite({ token, onSaid }: { token: Token; onSaid: (s: string) => voi
   )
 }
 
-function Apps() {
+function Apps({ start }: { start: boolean }) {
   const r = appsResource()
   // Brains by their names, as people know them (the API gives their addresses).
   const names = new Map((brainsResource().data.value?.brains ?? []).map((b) => [b.slug, b.name]))
   useFresh(r)
   const [said, setSaid] = useState<string | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
   const items = r.data.value?.apps ?? []
   const { shown, more, showAll } = useShowAll(items)
   return (
-    <section class="profile-part" aria-labelledby="apps-title">
-      <h2 id="apps-title" class="section-title flush" tabIndex={-1} ref={heading}>
-        {P.apps}
-      </h2>
-      <p class="muted">{P.appsLead}</p>
+    <Card id="apps" title={P.apps} lead={items.length ? P.appsLead : undefined} start={start} wide>
       <p role="status" class="said">
         {said}
       </p>
@@ -633,15 +662,23 @@ function Apps() {
           <Skeleton rows={1} />
         )
       ) : items.length === 0 ? (
-        <div class="quiet-empty" data-state="empty">
+        <div class="no-agents" data-state="empty">
           <p class="list-title">{P.noApps}</p>
-          <p class="muted">
-            {P.noAppsLead} <a href="/connect">{T.connect.open}</a>.
-          </p>
+          <p>{P.noAppsLead}</p>
+          <div class="actions">
+            <a class="button primary" href="/connect">
+              {T.connect.open}
+            </a>
+          </div>
         </div>
       ) : (
         <>
-          <ul class="list" aria-label={P.apps}>
+          <div class="actions">
+            <a class="button primary" href="/connect">
+              {P.connectAnother}
+            </a>
+          </div>
+          <ul class="list agent-cards" aria-label={P.apps}>
             {shown.map((a) => (
               <Revocable
                 key={a.id}
@@ -651,7 +688,7 @@ function Apps() {
                   await api.call('revokeApp', { path: { id: a.id } })
                   setSaid(P.revoked(a.name))
                   await r.reload()
-                  heading.current?.focus()
+                  toTitle('apps')
                 }}
               >
                 <p class="list-title">{a.name}</p>
@@ -673,7 +710,7 @@ function Apps() {
           ) : null}
         </>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -704,11 +741,7 @@ function Notices() {
     }
   }
   return (
-    <section class="profile-part" aria-labelledby="notices-title">
-      <h2 id="notices-title" class="section-title flush">
-        {P.notices}
-      </h2>
-      <p class="muted">{P.noticesLead}</p>
+    <Card id="notices" title={P.notices} lead={P.noticesLead} start wide>
       {mail ? null : <p class="meta">{P.noMail}</p>}
       <p role="status" class="said">
         {said}
@@ -725,7 +758,7 @@ function Notices() {
           {P.noBrains}
         </p>
       ) : (
-        <ul class="list compact">
+        <ul class="list compact notice-list">
           {rows.map((b) => {
             const on = told[b.slug] ?? b.on
             return (
@@ -759,7 +792,7 @@ function Notices() {
           })}
         </ul>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -810,62 +843,72 @@ function Password({ who }: { who: Me }) {
     }
   }
   return (
-    <form class="form profile-sub" aria-label={P.passwordForm} onSubmit={submit} noValidate ref={form}>
-      <h3 class="part-title">{P.password}</h3>
-      <p role="status" class="said">
-        {done}
-      </p>
-      <FormAlert error={error} focus={!bad} />
-      <input
-        type="email"
-        name="email"
-        autocomplete="username"
-        value={who.account.email ?? ''}
-        hidden
-        readOnly
-      />
-      <PasswordField
-        id="pw-current"
-        label={P.current}
-        name="current-password"
-        autocomplete="current-password"
-        maxLength={200}
-        value={current}
-        onValue={setCurrent}
-        problem={bad === 'current' ? error?.message : null}
-      />
-      <PasswordField
-        id="pw-next"
-        label={P.next}
-        hint={P.nextHint}
-        name="new-password"
-        autocomplete="new-password"
-        minLength={12}
-        maxLength={200}
-        value={next}
-        onValue={setNext}
-        problem={bad === 'next' ? error?.message : null}
-      />
-      {totp ? (
-        <Field
-          id="pw-code"
-          label={P.codeField}
-          hint={P.codeHint}
-          name="one-time-code"
-          autocomplete="one-time-code"
-          inputMode="numeric"
-          maxLength={6}
-          value={code}
-          onValue={setCode}
-          problem={bad === 'code' ? error?.message : null}
+    <Card id="password" title={P.password} start tall>
+      <form class="form" aria-label={P.passwordForm} onSubmit={submit} noValidate ref={form}>
+        <p role="status" class="said">
+          {done}
+        </p>
+        <FormAlert error={error} focus={!bad} />
+        <input
+          type="email"
+          name="email"
+          autocomplete="username"
+          value={who.account.email ?? ''}
+          hidden
+          readOnly
         />
-      ) : null}
-      <div class="actions">
-        <Button type="submit" pending={pending} pendingLabel={P.changing} blocked={blocked()}>
-          {P.change}
-        </Button>
-      </div>
-    </form>
+        <PasswordField
+          id="pw-current"
+          label={P.current}
+          name="current-password"
+          autocomplete="current-password"
+          maxLength={200}
+          value={current}
+          onValue={setCurrent}
+          problem={bad === 'current' ? error?.message : null}
+        />
+        <PasswordField
+          id="pw-next"
+          label={P.next}
+          hint={P.nextHint}
+          name="new-password"
+          autocomplete="new-password"
+          minLength={12}
+          maxLength={200}
+          value={next}
+          onValue={setNext}
+          problem={bad === 'next' ? error?.message : null}
+        />
+        {totp ? (
+          <Field
+            id="pw-code"
+            label={P.codeField}
+            hint={P.codeHint}
+            name="one-time-code"
+            autocomplete="one-time-code"
+            inputMode="numeric"
+            maxLength={6}
+            value={code}
+            onValue={setCode}
+            problem={bad === 'code' ? error?.message : null}
+          />
+        ) : null}
+        <div class="actions">
+          <Button
+            type="submit"
+            kind="primary"
+            pending={pending}
+            pendingLabel={P.changing}
+            blocked={blocked()}
+          >
+            {P.change}
+          </Button>
+        </div>
+        <p class="muted">
+          {P.passwordAgents} <a href="/profile/agents">{P.seeAgents}</a>
+        </p>
+      </form>
+    </Card>
   )
 }
 
@@ -942,10 +985,7 @@ function Email({ who }: { who: Me }) {
     if (problems[f]) setProblems({ ...problems, [f]: undefined })
   }
   return (
-    <section class="profile-sub" aria-labelledby="email-title">
-      <h3 id="email-title" class="part-title">
-        {P.email}
-      </h3>
+    <Card id="email" title={P.email}>
       <p class="breaks">
         {P.emailNow} <strong>{now}</strong>
       </p>
@@ -1034,7 +1074,7 @@ function Email({ who }: { who: Me }) {
           </Button>
         </div>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -1067,11 +1107,7 @@ function RevokeAll() {
     }
   }
   return (
-    <section class="profile-sub" aria-labelledby="keys-title">
-      <h3 id="keys-title" class="part-title">
-        {P.keys}
-      </h3>
-      <p class="muted">{P.keysLead}</p>
+    <Card id="keys" title={P.keys} lead={P.keysLead} wide apart>
       <p role="status" class="said" tabIndex={-1} ref={status}>
         {said}
       </p>
@@ -1107,7 +1143,7 @@ function RevokeAll() {
           </Button>
         </div>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -1147,15 +1183,14 @@ function SecondFactor({ who, forget }: { who: Me; forget: number }) {
   const [said, setSaid] = useState<string | null>(null)
   // Where the keyboard goes next: the code (opened), the status (done) or the button (cancelled).
   const [land, setLand] = useState<'code' | 'status' | 'button' | null>(null)
-  const box = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!land) return
     const at =
       land === 'code'
-        ? box.current?.querySelector<HTMLElement>('#totp-code')
+        ? document.getElementById('totp-code')
         : land === 'status'
-          ? box.current?.querySelector<HTMLElement>('#totp-said')
-          : box.current?.querySelector<HTMLElement>('#totp-open')
+          ? document.getElementById('totp-said')
+          : document.getElementById('totp-open')
     at?.focus()
     setLand(null)
   }, [land, step, said, on])
@@ -1208,11 +1243,7 @@ function SecondFactor({ who, forget }: { who: Me; forget: number }) {
     }
   }
   return (
-    <section class="profile-sub" aria-labelledby="totp-title" ref={box}>
-      <h3 id="totp-title" class="part-title">
-        {P.totp}
-      </h3>
-      <p class="muted">{P.totpLead}</p>
+    <Card id="totp" title={P.totp} lead={P.totpLead}>
       <p>
         <span class={`tag${on ? ' ok' : ''}`}>{on ? P.totpOn : P.totpOff}</span>
       </p>
@@ -1305,7 +1336,7 @@ function SecondFactor({ who, forget }: { who: Me; forget: number }) {
           </div>
         </form>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -1337,11 +1368,7 @@ function Everywhere() {
     route('/sign-in', true)
   }
   return (
-    <section class="profile-sub" aria-labelledby="everywhere-title">
-      <h3 id="everywhere-title" class="part-title">
-        {P.everywhere}
-      </h3>
-      <p class="muted">{P.everywhereLead}</p>
+    <Card id="everywhere" title={P.everywhere} lead={P.everywhereLead}>
       <FormAlert error={error} />
       {asking ? (
         <div class="confirm">
@@ -1368,12 +1395,13 @@ function Everywhere() {
           </Button>
         </div>
       )}
-    </section>
+    </Card>
   )
 }
 
 export function Profile() {
   const { path } = useLocation()
+  const tab = profileTab(path)
   const who = me().data.value
   // Each time the page goes to the back/forward cache, what it shows once is forgotten.
   const [forget, setForget] = useState(0)
@@ -1394,24 +1422,40 @@ export function Profile() {
           </span>
         </div>
       </div>
-      <div class="profile-grid">
-        <div class="profile-main">
-          <Tokens start={path === '/profile/tokens'} forget={forget} />
-          <Apps />
-        </div>
-        <div class="profile-side">
-          <Notices />
-          <section class="profile-part" aria-labelledby="security-title">
-            <h2 id="security-title" class="section-title flush">
-              {P.security}
-            </h2>
+      <nav class="tabs" aria-label={P.tabsLabel}>
+        <ul class="tab-list">
+          {PROFILE_TABS.map((t) => (
+            <li key={t.id}>
+              <a href={t.href} aria-current={tab === t.id ? 'page' : undefined}>
+                {P.tabs[t.id]}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div class="profile-cards">
+        {tab === 'account' ? (
+          <>
+            <Card id="name" title={P.name} lead={P.nameLead} start>
+              <OwnName name={who.account.name} />
+            </Card>
             <Email who={who} />
+          </>
+        ) : tab === 'security' ? (
+          <>
             <Password who={who} />
-            <RevokeAll />
             <SecondFactor who={who} forget={forget} />
             <Everywhere />
-          </section>
-        </div>
+          </>
+        ) : tab === 'agents' ? (
+          <>
+            <Apps start={path !== '/profile/tokens'} />
+            <Tokens start={path === '/profile/tokens'} forget={forget} />
+            <RevokeAll />
+          </>
+        ) : (
+          <Notices />
+        )}
       </div>
     </div>
   )

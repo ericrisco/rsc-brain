@@ -4,6 +4,8 @@ import type { Clock } from '../core/clock.ts'
 import { conflict, invalid } from '../core/errors.ts'
 import { newId } from '../core/ids.ts'
 import type { Db } from '../db/db.ts'
+import { type Ctx, ok } from './context.ts'
+import { inWeb } from './guards.ts'
 
 export type NewAccount = {
   kind: 'person' | 'service'
@@ -52,6 +54,29 @@ export async function createAccount(db: Db, clock: Clock, a: NewAccount): Promis
     throw err
   }
   return id
+}
+
+// Controls, line ends, and what is not seen or turns the text around: a name with them would read as somebody else's.
+const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u
+
+// A person's own name, from the web (spec own-email-and-address): whose it is, only the session says. What they signed
+// names their account, so it shows the new one; notices and lines of the audit keep the name of that day.
+export async function changeName(ctx: Ctx, input: { name: unknown }): Promise<{ name: string }> {
+  inWeb(ctx, 'Changing your name')
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  if (!name || name.length > 80 || HIDDEN.test(name))
+    throw invalid('Your name has 1 to 80 characters.', 'Type the name others will see.')
+  return ctx.db.tx(async (db) => {
+    const was = await db.one<{ name: string }>(
+      "SELECT name FROM accounts WHERE id = $1 AND kind = 'person' FOR NO KEY UPDATE",
+      [ctx.who.accountId],
+    )
+    if (was && was.name !== name) {
+      await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ctx.who.accountId, name])
+      await ok({ ...ctx, db }, 'account.rename', null, ctx.who.accountId, `${was.name} -> ${name}`)
+    }
+    return { name }
+  })
 }
 
 export async function accountByEmail(

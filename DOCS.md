@@ -422,8 +422,10 @@ mean**, in the menu of your account, says what each word is, in one screen.
   entries last, import and export, and archive.
 - **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
-- **Profile** holds your tokens and the apps you connected, and there you change your email, your password and the second
-  factor; **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
+- **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
+  the second factor, and signing out everywhere. **Agents**: the apps you connected and your tokens, each with the button that stops
+  it. **Notices**: the emails you get.
+  **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
   Its name, its address and its logo are in **Branding**.
 
 ## Searching, and listing
@@ -560,7 +562,7 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
-- People change the email they sign in with in Profile › Security › Email, with their password (and the code, with a second
+- People change the email they sign in with in Profile › Account, with their password (and the code, with a second
   factor), at most 5 times a day. The password stays, and so do their tokens and connected apps; their other sessions and any
   link for a new password end. The old email is written to, when mail is set up. Nothing is sent to the new one to
   confirm it, so an email here does not prove who reads it: an invitation to that email gives nothing to whoever takes it, and

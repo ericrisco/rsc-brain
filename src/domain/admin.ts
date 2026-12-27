@@ -123,9 +123,14 @@ const lastAdmin = () =>
 export async function updateAccount(
   ctx: Ctx,
   id: string,
-  input: { isAdmin?: unknown; canCreateBrains?: unknown; canInvite?: unknown },
+  input: { name?: unknown; isAdmin?: unknown; canCreateBrains?: unknown; canInvite?: unknown },
 ) {
   adminOnly(ctx)
+  if (input.name !== undefined)
+    throw invalid(
+      'Nobody changes the name of another person.',
+      'Each one changes their own, in their profile.',
+    )
   for (const k of ['isAdmin', 'canCreateBrains', 'canInvite'] as const) {
     if (input[k] !== undefined && typeof input[k] !== 'boolean') {
       throw invalid(`"${k}" is true or false.`, `Fix "${k}".`)

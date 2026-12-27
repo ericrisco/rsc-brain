@@ -19,9 +19,12 @@ import {
   effectivePerm,
   groupKey,
   lastUseLabel,
+  nameProblem,
   notifyRows,
+  PROFILE_TABS,
   passwordChanged,
   permLabel,
+  profileTab,
   tokenRequest,
   wikiWriteChoices,
   writeAllowed,
@@ -33,6 +36,28 @@ const token = (o: { id?: string; lastUsedAt?: string | null; lastClient?: string
   lastUsedAt: null as string | null,
   lastClient: null as string | null,
   ...o,
+})
+
+describe('the tabs of the profile', () => {
+  it('D13: four, each with its own address; the address of the tokens leads to the agents', () => {
+    assert.deepEqual(
+      PROFILE_TABS.map((t) => [t.id, t.href]),
+      [
+        ['account', '/profile'],
+        ['security', '/profile/security'],
+        ['agents', '/profile/agents'],
+        ['notices', '/profile/notices'],
+      ],
+    )
+    for (const t of PROFILE_TABS) assert.equal(profileTab(t.href), t.id)
+    assert.equal(profileTab('/profile/tokens'), 'agents')
+    assert.equal(profileTab('/profile/elsewhere'), 'account')
+  })
+  it('D15: a name is from 1 to 80 characters, without counting the spaces around it', () => {
+    for (const ok of ['A', ' Ana ', 'x'.repeat(80), ` ${'x'.repeat(80)} `])
+      assert.equal(nameProblem(ok), null)
+    for (const no of ['', '   ', 'x'.repeat(81)]) assert.ok(nameProblem(no))
+  })
 })
 
 describe('a token in the list', () => {

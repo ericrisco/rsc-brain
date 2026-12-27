@@ -4297,35 +4297,100 @@ dialog.search-dialog {
 
 /* ── Profile (PR24) ──────────────────────────────────────────────────── */
 
-.profile-grid {
+.profile {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 40px;
+  gap: 0;
+  min-width: 0;
+}
+
+/* Each thing of a tab in a panel, side by side while they fit and no wider than the eye follows; one with a list takes
+   the whole row, and its list fills it. */
+.profile-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: var(--gap);
   align-items: start;
 }
 
-.profile-main,
-.profile-side {
-  display: grid;
-  gap: 40px;
-  min-width: 0;
-}
-
-.profile-part {
+.profile-card {
   display: grid;
   gap: 12px;
+  align-content: start;
   min-width: 0;
+  max-width: 760px;
+  padding: var(--space-5);
+  background: var(--surface);
+  border: var(--line) solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.profile-card[data-wide="true"] {
+  grid-column: 1 / -1;
+  max-width: none;
+}
+
+/* The two lists of the agents beside each other where both have room. */
+@media (min-width: 1900px) {
+  .profile-cards:has(> [data-wide="true"] ~ [data-wide="true"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-cards:has(> [data-wide="true"] ~ [data-wide="true"])
+    > [data-wide="true"]:not([data-apart="true"]) {
+    grid-column: auto;
+  }
+}
+
+/* What is short goes at the side of the password, not under it. */
+@media (min-width: 1100px) {
+  .profile-card[data-tall="true"] {
+    grid-row: span 2;
+  }
+}
+
+.profile-card[data-apart="true"] {
+  margin-top: var(--gap);
+}
+
+.profile-card .form {
+  gap: 12px;
+}
+
+/* An agent is what it is called, what it reaches and the button that stops it, together. */
+.list.agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 12px;
+  border: 0;
+}
+
+.list.agent-cards > li,
+.list.agent-cards > li:last-child {
+  align-items: start;
+  align-content: start;
+  padding: 16px;
+  border: var(--line) solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.list.notice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 0 var(--gap);
+}
+
+.no-agents {
+  display: grid;
+  gap: 8px;
+  max-width: 68ch;
+}
+
+.own-name {
+  width: 100%;
 }
 
 .flush {
   margin-bottom: 0;
-}
-
-.profile-sub {
-  display: grid;
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
 }
 
 .token-form {
@@ -4355,12 +4420,6 @@ dialog.search-dialog {
   font: 500 16px / 1.5 var(--font-mono);
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 1023px) {
-  .profile-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 479px) {

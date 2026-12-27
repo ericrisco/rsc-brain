@@ -54,6 +54,7 @@ export const ROUTE_TABLE = {
   apps: { route: 'GET /v1/me/apps' },
   revokeApp: { route: 'DELETE /v1/me/apps/{id}' },
   notify: { route: 'PUT /v1/brains/{slug}/notify' },
+  changeName: { route: 'PUT /v1/me/name' },
   changeEmail: { route: 'POST /v1/me/email' },
   changePassword: { route: 'POST /v1/me/password' },
   revokeAll: { route: 'POST /v1/me/revoke-all' },

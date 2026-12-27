@@ -415,7 +415,7 @@ test('CA13: a token made in the profile is shown once, then never again, on the 
   baseURL,
 }) => {
   await signedInAdmin(page, baseURL as string)
-  await page.goto('/profile')
+  await page.goto('/profile/agents')
   const tokens = page.getByRole('region', { name: 'Tokens' })
   await tokens.getByRole('button', { name: 'Create a token' }).click()
   await tokens.getByLabel('Name').fill('CA13 e2e')
@@ -477,7 +477,7 @@ test('G6: a new password from the profile signs the person out of their other se
   await p.getByLabel('Password').fill(ADMIN.password)
   await p.getByRole('button', { name: 'Sign in' }).click()
   await expect(p.getByRole('heading', { level: 1, name: 'Your brains' })).toBeVisible()
-  await p.goto('/profile')
+  await p.goto('/profile/security')
   const form = p.getByRole('form', { name: 'Change your password' })
   await form.getByLabel('Current password').fill(ADMIN.password)
   await form.getByLabel('New password').fill('a brand new passphrase for pia')

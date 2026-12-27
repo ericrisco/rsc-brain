@@ -110,6 +110,25 @@ export function notifyRows(brains: readonly BrainNotice[]) {
   return brains.map((b) => ({ slug: b.slug, name: b.name, on: b.notifyProposals, can: b.role === 'curator' }))
 }
 
+// The four tabs of the profile, each at its own address. The tokens had one before the tabs, and links in mails and in the
+// answers of the server go to it: it is in the tab of the agents.
+export const PROFILE_TABS = [
+  { id: 'account', href: '/profile' },
+  { id: 'security', href: '/profile/security' },
+  { id: 'agents', href: '/profile/agents' },
+  { id: 'notices', href: '/profile/notices' },
+] as const
+export type ProfileTab = (typeof PROFILE_TABS)[number]['id']
+export function profileTab(path: string): ProfileTab {
+  if (path === '/profile/tokens') return 'agents'
+  return PROFILE_TABS.find((t) => t.href === path)?.id ?? 'account'
+}
+
+export function nameProblem(text: string): string | null {
+  const n = text.trim()
+  return n && n.length <= 80 ? null : T.profile.nameNeed
+}
+
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
 // Another email to sign in with, before it is sent; whether somebody has it already, only the server knows.
 export function emailProblem(text: string, now: string | null): string | null {

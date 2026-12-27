@@ -4,6 +4,7 @@
 
 import { SESSION_COOKIE, WEB_SESSION_DAYS } from '../../auth/principal.ts'
 import { AppError } from '../../core/errors.ts'
+import { changeName } from '../../domain/accounts.ts'
 import { refuseWhileCompanion } from '../../domain/companion.ts'
 import { runSetup, setupState } from '../../domain/installation.ts'
 import {
@@ -128,6 +129,7 @@ export const authRoutes: Route[] = [
     await changePassword(ctxOf(r), r.conn, r.secret, { current: b.current, next: b.next, code: b.code })
     return { status: 204, body: null }
   }),
+  route('PUT /v1/me/name', async (r) => ({ body: await changeName(ctxOf(r), { name: obj(r.body).name }) })),
   // Another email to sign in with; `told`: whether the old one was written to.
   route('POST /v1/me/email', async (r) => {
     const b = obj(r.body)
