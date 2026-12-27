@@ -196,6 +196,20 @@ test.describe('how it is, in Memory use', () => {
     await expect(panel(page).getByText(/What it changed stays/)).toHaveCount(0)
   })
 
+  test('left half done, and whoever looks may not undo it: it does not say that they can', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await but(page, (b) => {
+      b.last.undoable = false
+    })
+    await go(page, context, baseURL, 'half')
+    await expect(panel(page).getByText('It was not finished, so it does not count as done.')).toBeVisible()
+    await expect(panel(page).getByRole('button', { name: 'Undo this Sleep…' })).toHaveCount(0)
+    await expect(panel(page).getByText(/What it changed stays/)).toHaveCount(0)
+  })
+
   test('left half done with nothing changed: nor does it say that something stays', async ({
     page,
     context,
@@ -549,6 +563,33 @@ test.describe('undoing one', () => {
     await expect(page.locator('.log-sleep')).toHaveCount(1)
     await page.locator('.log-sleep').getByText('See its 6 changes').click()
     await expect(page.locator('.log-sleep ul.log > li')).toHaveCount(6)
+  })
+
+  test('«Show more» brings another Sleep: the card of the first is there still', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    type Line = { id: string; sleep: string | null }
+    type Log = { items: Line[]; sleeps: Record<string, { id: string }>; next: string | null }
+    const other = 'slp_000000000002'
+    await page.route('**/wiki/log?**', async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as Log
+      const its = json.items.filter((l) => l.sleep)
+      if (new URL(r.request().url()).searchParams.get('cursor'))
+        Object.assign(json, {
+          items: its.map((l) => ({ ...l, id: `${l.id}b`, sleep: other })),
+          sleeps: Object.fromEntries(Object.values(json.sleeps).map((s) => [other, { ...s, id: other }])),
+          next: null,
+        })
+      else Object.assign(json, { items: its, next: 'MA' })
+      await r.fulfill({ response, json })
+    })
+    await go(page, context, baseURL, 'resting', LOG)
+    await expect(page.locator('.log-sleep')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Show more' }).click()
+    await expect(page.locator('.log-sleep')).toHaveCount(2)
   })
 
   test('with the keyboard alone: closing the dialog leaves it where it was', async ({
