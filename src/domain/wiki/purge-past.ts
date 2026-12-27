@@ -53,12 +53,20 @@ const listed = ({ table, scope, column, holds }: Column): string =>
       ? `SELECT unnest(${column}) FROM ${table} WHERE ${scope}`
       : `SELECT ${holds === 'json' ? "l #>> '{}'" : MENTION} FROM ${table} CROSS JOIN LATERAL ${elements(column)} l WHERE ${scope}`
 
-// Those that hold what must go. A text with a space, or an accent, is in none: they are not looked at.
+// Those that hold what must go. A text with a space, or an accent, is in none: they are not looked at. Only the rows that may
+// hold one are taken apart, and only what may be one is brought: a large wiki has hundreds of thousands. They have
+// letters, digits, `-` and `/`, which stand for themselves in LIKE (a regular expression takes four times as long, and more
+// than bringing them all); what decides is `re`.
 export async function pastAddresses(db: Db, brainId: string, re: RegExp, texts: string[]): Promise<string[]> {
-  if (!texts.some((t) => /^[a-z0-9/-]+$/iu.test(t))) return []
+  const may = texts.flatMap((t) => (/^[a-z0-9/-]+$/iu.test(t) ? [`%${t.toUpperCase().toLowerCase()}%`] : []))
+  if (may.length === 0) return []
   const one = new RegExp(re.source, 'iu')
-  const all = await db.query<{ a: string | null }>(PAST.map(listed).join(' UNION '), [brainId])
-  return all.flatMap(({ a }) => (a !== null && one.test(a) ? [a] : []))
+  const all = await db.query<{ a: string }>(
+    `SELECT a FROM (${PAST.map((c) => listed({ ...c, scope: `${c.scope} AND lower(${c.column}::text) LIKE ANY($2)` })).join(' UNION ')}) x
+      WHERE lower(a) LIKE ANY($2)`,
+    [brainId, may],
+  )
+  return all.flatMap(({ a }) => (one.test(a) ? [a] : []))
 }
 
 // Made again if what must go is in it by chance, which three letters may be.

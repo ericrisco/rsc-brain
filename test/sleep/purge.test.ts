@@ -5,6 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
+import type { Params } from '../../src/db/db.ts'
+import { pastAddresses } from '../../src/domain/wiki/purge-past.ts'
 import { backup } from '../../src/ops/backup/backup.ts'
 import { restore } from '../../src/ops/backup/restore.ts'
 import { treeFromZip } from '../../src/ops/import/tree.ts'
@@ -16,7 +18,7 @@ import { type B, type Json, sleepKit } from './kit.ts'
 
 const kit = sleepKit()
 const { brain, open, done, ok, refused, propose, write, edit, create, entry, relate, byHand } = kit
-const { undoSleep, undoChange, cole, cora, rita } = kit
+const { undoSleep, undoChange, pages, cole, cora, rita } = kit
 
 describe('a purge and what a Sleep kept', { skip: skipPg }, () => {
   let w: World
@@ -337,6 +339,31 @@ describe('a purge and what a Sleep kept', { skip: skipPg }, () => {
     )
     ok(await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${made.undo}/undo`, {}))
     refused(await tryPurge(b, 'p', plain), 409, 'text_not_found')
+  })
+
+  // A purge goes through all that a wiki was: with 80,000 pages, asking for every address of its history took a second, twice.
+  it('of the addresses in the history, only those that may hold the word are asked for, however it is written', async () => {
+    const b = await brain()
+    await pages(b, 12)
+    await change(b, [edit('p/0', 1, 'See [[people/ana-kiss]].')])
+    await change(b, [edit('p/0', 2, 'See nobody.')])
+    const asked: number[] = []
+    const db = new Proxy(w.db, {
+      get: (t, k) =>
+        k === 'query'
+          ? async (sql: string, params?: Params) => {
+              const rows = await t.query(sql, params)
+              asked.push(rows.length)
+              return rows
+            }
+          : Reflect.get(t, k),
+    })
+    // The sign of the kelvin and the long s are a K and an S to whoever looks for words in any case.
+    for (const word of ['ana-kiss', 'ANA-KISS', 'ana-\u212ai\u017fs']) {
+      const found = await pastAddresses(db, b.id, new RegExp(word, 'giu'), [word, 'with a space'])
+      assert.deepEqual(found, ['people/ana-kiss'], word)
+    }
+    assert.deepEqual(asked, [1, 1, 1])
   })
 
   it('what another brain says of the same address stays', async () => {
