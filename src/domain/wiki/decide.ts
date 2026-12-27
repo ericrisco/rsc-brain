@@ -13,6 +13,7 @@ import type { Row } from '../../db/db.ts'
 import { redact } from '../../privacy/redact.ts'
 import { allow, type Brain, brainWith, type Ctx } from '../context.ts'
 import { emit } from '../events.ts'
+import { refuseInSleep } from '../sleep.ts'
 import { ApplyError, type ApplyItem, applyOps, type Revised } from './apply.ts'
 import { RETURNED, recordChange, teach } from './changes.ts'
 import { type ByKey, byKeyLabel } from './labels.ts'
@@ -543,6 +544,8 @@ export async function returnProposal(
     const { row, brainId, byKey, curator } = await loadToDecide(c, id)
     const { again, keep } = await once(c, input.requestKey, ['return', id, input.fingerprint, comment])
     if (again) return again
+    // What goes back leaves a correction: said before any work, and not at the end of it (webCorrection).
+    await refuseInSleep(c, brainId, 'write corrections, and what is returned leaves one')
     const ops = await stillAsSeen(c, row, input.fingerprint, curator)
     const now = ctx.clock()
     // Only what waits goes back; parts applied at once stay applied (spec learning-memory A1).

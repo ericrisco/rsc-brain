@@ -8,7 +8,8 @@ import { type Ctx, inBrain, personInWeb } from '../context.ts'
 import { installation } from '../installation.ts'
 import { type Lifetimes, lifetimesOf, notLapsed } from '../lapse.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
-import { mayWithChanges } from './changes.ts'
+import { type SleepTold, tellSleeps } from '../sleep-told.ts'
+import { asEachFound, mayWithChanges } from './changes.ts'
 import { guardedInUndo } from './corrected.ts'
 import { checkFilters } from './graph.ts'
 import { marksInUndo } from './marks-in-undo.ts'
@@ -567,10 +568,42 @@ export type LogLine = {
   // applies to is one a person's correction points at, and no mark of a person goes: that undo is refused (undo.ts).
   change: string | null
   undoable: boolean
+  // It is the line of that change itself, and not that of its undo by hand, which has the same change.
+  own: boolean
+  // The Sleep whose change this is, or undoes in the web; for the curators.
+  sleep: string | null
 }
 
 export const LOG_KINDS = ['proposal', 'direct', 'revert', 'purge', 'write', 'undo', 'protect'] as const
 export type LogKind = (typeof LOG_KINDS)[number]
+
+// Of the undos among these changes, what the parts that are left of each would put back (asEachFound).
+async function inUndos(db: Db, brainId: string, ids: string[], applied: Row[]): Promise<void> {
+  const rows = await db.query(
+    `SELECT x.change_id, x.part, x.page_id, x.state, x.addresses_before, x.addresses_added, c.log_id, c.sleep_id
+       FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id JOIN wiki_log l ON l.id = c.log_id AND l.kind = 'undo'
+      WHERE x.change_id = ANY($1)`,
+    [ids],
+  )
+  if (rows.length === 0) return
+  const going = (r: Row) => r.state === 'applied'
+  await asEachFound(
+    db,
+    brainId,
+    [...new Set(rows.map((r) => r.change_id))].map((id) => {
+      const its = rows.filter((r) => r.change_id === id)
+      return {
+        change: its[0] as Row,
+        rows: its,
+        going: new Set(its.filter(going).map((r) => Number(r.part))),
+      }
+    }),
+  )
+  const found = new Map(rows.map((r) => [`${r.change_id} ${r.page_id}`, r.addresses_before]))
+  for (const r of applied)
+    if (found.has(`${r.change_id} ${r.page_id}`))
+      r.addresses_before = found.get(`${r.change_id} ${r.page_id}`)
+}
 
 // The changes of these lines that a key does not undo, because of a person's correction or of what a person marked. None for
 // a person in the web.
@@ -585,6 +618,7 @@ async function forPersonOnly(ctx: Ctx, brainId: string, lines: Row[]): Promise<S
          FROM wiki_change_parts WHERE change_id = ANY($1) AND state = 'applied'`,
     [ids],
   )
+  await inUndos(ctx.db, brainId, ids, rows)
   // All the pages of a change, undone or not, read once for it and only when it moved links.
   const moved = [...new Set(rows.filter((r) => r.links_in_after != null).map((r) => String(r.change_id)))]
   const pagesOf = new Map<string, Set<string>>(moved.map((id) => [id, new Set()]))
@@ -627,7 +661,7 @@ export async function wikiLog(
   ctx: Ctx,
   slug: string,
   o: { cursor?: string; limit?: number; kind?: string; page?: string } = {},
-): Promise<PageOf<LogLine>> {
+): Promise<PageOf<LogLine> & { sleeps: Record<string, SleepTold> }> {
   if (o.kind !== undefined && !(LOG_KINDS as readonly string[]).includes(o.kind))
     throw invalid(`"kind" is one of: ${LOG_KINDS.join(', ')}.`, 'Fix "kind".')
   const { brain, role } = await inBrain(ctx, { slug })
@@ -637,6 +671,8 @@ export async function wikiLog(
   const only = `($2::text IS NULL OR l.kind = $2) AND ($3::text IS NULL OR $3 = ANY(l.pages))`
   const rows = await ctx.db.query(
     `SELECT l.*, a.name AS actor_name, coalesce(l.reason, pr.reason) AS why,
+            (SELECT c.sleep_id FROM wiki_changes c WHERE c.id = l.change_id) AS sleep_id,
+            (SELECT c.log_id = l.id FROM wiki_changes c WHERE c.id = l.change_id) AS own,
             EXISTS (SELECT 1 FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id AND x.state = 'applied'
                       LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before
                      WHERE c.id = l.change_id AND c.log_id = l.id
@@ -653,6 +689,12 @@ export async function wikiLog(
   )
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const told =
+    role === 'curator'
+      ? await tellSleeps(ctx, brain, role, [
+          ...new Set(page.flatMap((r) => (r.sleep_id == null ? [] : [String(r.sleep_id)]))),
+        ])
+      : new Map<string, SleepTold>()
   const forPerson = may.undo ? await forPersonOnly(ctx, brain.id, page) : new Set<string>()
   // A few more than it names: some may be gone.
   const firstOf = (r: Row) => ((r.pages as string[]) ?? []).slice(0, LOG_NAMED * 4)
@@ -676,7 +718,10 @@ export async function wikiLog(
       maintenance: Boolean(r.maintenance),
       change: may.read && r.change_id != null ? String(r.change_id) : null,
       undoable: may.undo && r.undoable === true && !forPerson.has(String(r.change_id)),
+      own: may.read && r.own === true,
+      sleep: told.has(String(r.sleep_id)) ? String(r.sleep_id) : null,
     })),
+    sleeps: Object.fromEntries(told),
     total: total?.n ?? 0,
     next: rows.length > limit && last ? encode(last.at as Date, String(last.id)) : null,
   }
@@ -694,6 +739,11 @@ export type WikiSettings = {
   approvalsSince: number
   // How long each type of entry lasts without use, in days (null: never), as in force (spec learning-memory B2).
   entryLifetimes: Lifetimes
+  // Sleep (spec rsc-brain-sleep): whether it is offered and said to be due, every how many hours at most, and how many
+  // entries that wait to be compiled make it due.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
   // Always «auto», for the clients that read it: what an agent changes applies at once (spec rsc-brain-trust-valid-keys, D8).
   writeMode: 'auto'
 }
@@ -723,6 +773,9 @@ export async function settingsOf(db: Db, brainId: string): Promise<WikiSettings>
     maintenanceEvery: r ? Number(r.maintenance_every) : 20,
     approvalsSince: r ? Number(r.approvals_since) : 0,
     entryLifetimes: lifetimesOf(r?.entry_lifetimes),
+    sleepEnabled: r ? Boolean(r.sleep_enabled) : true,
+    sleepHours: r ? Number(r.sleep_hours) : 24,
+    sleepEntries: r ? Number(r.sleep_entries) : 20,
     writeMode: 'auto',
   }
 }

@@ -444,8 +444,10 @@ async function callTool(
       const e = err.body()
       const problems = e.problems ? `\nProblems: ${JSON.stringify(e.problems)}` : ''
       const current = e.current === undefined ? '' : currentOf(e.current)
+      // What stands in the way of undoing a Sleep, all of it: the message says only what refused it first.
+      const stays = e.notUndone === undefined ? '' : `\nNot undone: ${JSON.stringify(e.notUndone)}`
       const how = e.code === 'brain_not_found' ? BRAIN_NOT_FOUND_HOW_MCP : e.howToProceed
-      return toolError(`${e.code}: ${e.message} How to proceed: ${how}${problems}${current}`)
+      return toolError(`${e.code}: ${e.message} How to proceed: ${how}${problems}${stays}${current}`)
     }
     throw err
   }

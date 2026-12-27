@@ -20,9 +20,11 @@ import { meaningMatches, QUERY_TIMEOUT_MS } from './meaning.ts'
 import { NEAR_SIMILARITY, nearHash } from './near.ts'
 import { dayText, noteWrite, ownSession, ownsSession, sessionFor, touch, writtenBy } from './sessions.ts'
 import { acceptable, classifyDeclared, counted, NOT_SHOWN, refusedId } from './shown.ts'
+import { refuseInSleep, sleepClosed, sleepEnded, sleepStateOf } from './sleep.ts'
+import { keepClose } from './suspects.ts'
 import { track } from './trail.ts'
 import { pageNotFound } from './wiki/pages.ts'
-import { sharedTurn } from './wiki/turn.ts'
+import { inTurn, sharedTurn } from './wiki/turn.ts'
 
 export const ENTRY_TYPES = [
   'decision',
@@ -162,8 +164,8 @@ const STOP = new Set(
   ),
 )
 
-// The significant words of a text (for "similar entries" without meaning search).
-export function words(text: string): string[] {
+// The significant words of a text.
+export function significantWords(text: string): Set<string> {
   const out = new Set<string>()
   for (const w of text
     .normalize('NFKD')
@@ -172,8 +174,10 @@ export function words(text: string): string[] {
     .split(/[^a-z0-9]+/)) {
     if (w.length >= 3 && !STOP.has(w)) out.add(w)
   }
-  return [...out].slice(0, 40)
+  return out
 }
+// The first of them (for "similar entries" without meaning search).
+export const words = (text: string): string[] => [...significantWords(text)].slice(0, 40)
 
 // Up to five entries of the brain that may be about the same thing: the topic's own entry, then the ones close in
 // meaning, closest first, then the ones sharing at least two significant words, most shared first. Only entries in
@@ -343,6 +347,29 @@ async function lockAll(
 }
 
 // The heart of saving, shared by agents (`saveEntry`) and by the correction relay.
+const requestHashOf = (
+  brainId: string,
+  p: Prepared,
+  w: Writer,
+  o: { sessionId?: string; used?: string[]; left?: string },
+) =>
+  sha(
+    JSON.stringify([
+      brainId,
+      p,
+      w.onBehalfId,
+      o.sessionId ?? null,
+      ...(o.used === undefined ? [] : [o.used]),
+      ...(o.left === undefined ? [] : [{ left: o.left }]),
+    ]),
+  )
+const keyReused = () =>
+  conflict(
+    'request_key_reused',
+    'This request key was already used for a different request.',
+    'Use a new request key for a new entry; reuse a key only to retry the very same request.',
+  )
+
 async function write(
   ctx: Ctx,
   db: Db,
@@ -350,7 +377,15 @@ async function write(
   p: Prepared,
   w: Writer,
   // `alike`: whether its receipt names the entries that share words with it.
-  o: { sessionId?: string; requestKey?: string; used?: string[]; near?: NearMeaning; alike?: boolean },
+  // `left`: what a Sleep leaves for a person, said in the same request.
+  o: {
+    sessionId?: string
+    requestKey?: string
+    used?: string[]
+    near?: NearMeaning
+    alike?: boolean
+    left?: string
+  },
 ): Promise<Receipt> {
   const c = { ...ctx, db }
   const now = ctx.clock()
@@ -366,15 +401,7 @@ async function write(
     }
     // Same key, same redacted request: the same receipt. Two retries racing are serialised here.
     // What it used is part of it only when it says so: a request 0.10.0 kept is the same one after the update.
-    requestHash = sha(
-      JSON.stringify([
-        brainId,
-        p,
-        w.onBehalfId,
-        o.sessionId ?? null,
-        ...(o.used === undefined ? [] : [o.used]),
-      ]),
-    )
+    requestHash = requestHashOf(brainId, p, w, o)
     // Only the key's hash is kept: a client could use anything, even a secret, as its key.
     keyHash = sha(o.requestKey)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -386,11 +413,7 @@ async function write(
     )
     if (seen) {
       if (seen.request_hash === requestHash) return canonical(seen.receipt)
-      throw conflict(
-        'request_key_reused',
-        'This request key was already used for a different request.',
-        'Use a new request key for a new entry; reuse a key only to retry the very same request.',
-      )
+      throw keyReused()
     }
   }
   const sessionId = await sessionFor(db, c, brainId, o.sessionId)
@@ -427,6 +450,8 @@ async function write(
     : undefined
 
   if (existingTopic) {
+    // An expiry date takes what the topic had out of sight: the same as forgetting it (curation.ts).
+    if (p.expiresAt) await refuseInSleep(c, brainId, 'set when an entry expires', o.sessionId)
     const revision = Number(existingTopic.revision) + 1
     // Who may not change its dates (as in scheduleEntry) revises the text and leaves each date as it is, unless it has
     // passed: the new text would be saved lapsed, and nobody would find it, or waiting for the review it just had.
@@ -597,6 +622,9 @@ async function write(
             now,
           ],
         )
+      // Those close to it in meaning, for the next Sleep to look at (suspects.ts).
+      const close = (o.near?.candidates ?? []).filter((x) => x.sim >= NEAR_SIMILARITY)
+      if (close.length > 0) await keepClose(db, brainId, id, close)
       await emit(db, c, { brainId, kind: 'entry.saved', targetId: id, label: p.title })
       receipt = {
         entryId: id,
@@ -807,6 +835,7 @@ export async function webCorrection(
   if (!o.decidedByKey && (ctx.who.credential.kind !== 'web' || ctx.who.kind !== 'person')) {
     throw invalid('Only a person in the web writes corrections this way.', 'Use the rsc-brain web.')
   }
+  await refuseInSleep({ ...ctx, db }, brainId, 'write corrections')
   return write(
     { ...ctx, db },
     db,
@@ -887,6 +916,7 @@ export async function relayCorrection(
       await allow(c, 'correction.relay', { role, brainStatus: brain.status, onBehalfRole }, brain.id)
       return { brain, role, person }
     })
+    await refuseInSleep(c, brain.id, 'write corrections', input.sessionId)
     return write(ctx, db, brain.id, p, { onBehalfId: person?.id ?? null }, compactO(input))
   })
 }
@@ -1021,6 +1051,8 @@ export type CloseInput = {
   learnings?: Lesson[]
   used?: string[]
   misleading?: { id: string; note?: string }[]
+  // What a Sleep leaves for a person, redacted (sleep.ts).
+  left?: string
 }
 export type Closed = {
   declared: boolean
@@ -1104,22 +1136,31 @@ export async function summarizeSession(
     }
     // What it used and what misled it are pages too: a close that says so shares the turn of the wiki (wiki/turn.ts).
     const says = input.used !== undefined || Boolean(input.misleading?.length)
-    const { s, brain, purged } = says
-      ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
-      : { ...(await may(true)), purged: false }
+    // A Sleep closes in the turn, as it was opened, and its words are of the whole memory (sleep.ts).
+    const sleep = await sleepStateOf(db, sessionId)
+    const { s, brain, purged } = sleep
+      ? await inTurn(c, may, { notes: true })
+      : says
+        ? await sharedTurn(c, may, { notes: Boolean(input.misleading?.some((m) => m.note?.trim())) })
+        : { ...(await may(true)), purged: false }
+    const asked = { sessionId, ...(input.left === undefined ? {} : { left: input.left }) }
     if (s.status !== 'open') {
       // A retry of the summary that closed it gets the same answer back (CA5, CA-C15).
       if (input.requestKey !== undefined) {
-        const seen = await db.one<{ receipt: Receipt & { closed?: Closed } }>(
-          'SELECT receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
+        const seen = await db.one<{ request_hash: string; receipt: Receipt & { closed?: Closed } }>(
+          'SELECT request_hash, receipt FROM request_keys WHERE credential_id = $1 AND key = $2',
           [ctx.who.credential.id, sha(input.requestKey)],
         )
+        // Whoever closes a Sleep with other words is not told that they were kept.
+        if (seen && sleep && seen.request_hash !== requestHashOf(brain.id, p, agentWriter(ctx), asked))
+          throw keyReused()
         if (seen && seen.receipt.entryId === s.summary_entry_id)
           return {
             ...canonical(seen.receipt),
             ...(seen.receipt.closed ? { closed: canonicalClosed(seen.receipt.closed) } : {}),
           }
       }
+      if (sleep && (await sleepStateOf(db, sessionId)) === 'left') throw sleepEnded()
       throw conflict('session_closed', 'That session is already closed.', 'Open a new session for new work.')
     }
     if (purged) throw purgedMeanwhile()
@@ -1134,7 +1175,7 @@ export async function summarizeSession(
     )
     const shown = counts.filter((x) => there.has(x.id))
     const receipt = await write(ctx, db, brain.id, p, agentWriter(ctx), {
-      sessionId,
+      ...asked,
       ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
     })
     const learnings: Closed['learnings'] = []
@@ -1170,6 +1211,7 @@ export async function summarizeSession(
       "UPDATE sessions SET status = 'closed', summary_entry_id = $2, closed_at = $3, declared = $4 WHERE id = $1",
       [sessionId, receipt.entryId, now, declared],
     )
+    if (sleep) await sleepClosed(c, brain.id, sessionId, input.left ?? '')
     if (declared)
       await snapshot(
         c,

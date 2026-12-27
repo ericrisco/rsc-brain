@@ -175,6 +175,18 @@ export function notLapsedIn(
                              AND ls.entry_id IS NOT NULL) END)`
 }
 
+// Whether an active entry of a brain is in force, for a question over many of them: with what notLapsedIn needs read already.
+// `param` adds a value to the query and gives its placeholder.
+export async function inForceIn(
+  db: Db,
+  brainId: string,
+  now: Date,
+): Promise<(e: string, param: (v: unknown) => string) => string> {
+  const lifetimes = await lifetimesByBrain(db, [brainId])
+  const kept = await keptByUse(db, now, lifetimes)
+  return (e, param) => `(${e}.superseded_by IS NULL AND ${notLapsedIn(e, now, lifetimes, kept, param)})`
+}
+
 // A value written into the SQL itself, for queries whose parameters are fixed: only dates and ids this code made.
 export function sqlLiteral(v: unknown): string {
   if (v instanceof Date) return `'${v.toISOString()}'`

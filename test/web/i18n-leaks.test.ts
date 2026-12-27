@@ -32,6 +32,9 @@ const SAME_IN_BOTH = new Set([
   'review.otherChanged',
   // «Roles» is the same word in Spanish.
   'words.items.6.term',
+  // Its name, in both languages.
+  'sleep.title',
+  'sleep.settings',
 ])
 
 const ARGSETS: unknown[][] = [

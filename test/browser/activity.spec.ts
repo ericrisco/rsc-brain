@@ -18,6 +18,8 @@ async function tab(page: Page, hidden: boolean) {
   }, hidden)
 }
 
+// The filter: the chips of the timeline, once it has loaded, are a group of the same name.
+const kind = (page: Page) => page.getByRole('combobox', { name: 'Kind', exact: true })
 const feed = (page: Page) => page.getByRole('list', { name: 'Live feed' }).getByRole('listitem')
 
 test('CA8: an agent’s write shows in under 2 s; paused, the list stays still and counts what waits', async ({
@@ -209,10 +211,10 @@ test('filters by client, kind and reference; filtered empty clears', async ({ pa
   await expect(feed(page)).toHaveCount(1)
   await expect(feed(page).first()).toContainText('By Codex')
   await page.getByLabel('Client').selectOption('')
-  await page.getByLabel('Kind', { exact: true }).selectOption('proposals')
+  await kind(page).selectOption('proposals')
   await expect(feed(page)).toHaveCount(1)
   await expect(feed(page).first()).toContainText('A proposal')
-  await page.getByLabel('Kind', { exact: true }).selectOption('')
+  await kind(page).selectOption('')
   await page.getByLabel('Reference').fill('r_3f9a1c2e')
   await expect(feed(page)).toHaveCount(1)
   await page.getByLabel('Reference').fill('nothing-like-this')
@@ -295,7 +297,7 @@ test('«N new» counts what the filters would show; «Retry now» while reconnec
   await page.goto(A)
   await expect(page.locator('.live-state')).toHaveText('Live')
   await openFilters(page)
-  await page.getByLabel('Kind', { exact: true }).selectOption('proposals')
+  await kind(page).selectOption('proposals')
   await page.getByRole('button', { name: 'Pause' }).click()
   await s.emit('growth', 'entry.saved', { target: { id: 'e1', label: 'Not a proposal' } })
   await s.emit('growth', 'proposal.submitted', { target: { id: 'p1', label: 'A proposal' } })

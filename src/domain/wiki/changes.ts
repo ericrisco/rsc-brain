@@ -10,6 +10,7 @@ import type { Db, Row } from '../../db/db.ts'
 import { allow, type Brain, brainWith, type Ctx, curatorInWeb, inBrain, personInWeb } from '../context.ts'
 import { webCorrection } from '../entries.ts'
 import { decode, encode, PAGE, type Page as PageOf } from '../listing.ts'
+import { countInSleep } from '../sleep.ts'
 import type { PageBefore, Revised } from './apply.ts'
 import { changesInNotes } from './chain.ts'
 import type { Op, Source } from './model.ts'
@@ -35,16 +36,19 @@ export async function recordChange(
     proposalId?: string | null
     before: PageBefore[]
     revised: Revised[]
-    // An undo: a page it puts in force again has all its sources from it, as when it was made.
-    undo?: true
+    // An undo, and the change it undoes: a page it puts in force again has all its sources from it, as when it was made.
+    undo?: Row
   },
 ): Promise<string | null> {
   if (c.revised.length === 0 || (await curatorInWeb(db, ctx, c.brainId))) return null
   const id = newId('chg')
   const now = ctx.clock()
+  const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised, c.undo)
   await db.query(
-    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id,
+       sleep_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+             CASE WHEN $10::text IS NOT NULL THEN (SELECT count(*) + 1 FROM wiki_changes WHERE sleep_id = $10) END)`,
     [
       id,
       c.brainId,
@@ -55,6 +59,7 @@ export async function recordChange(
       (await keyName(db, ctx)).slice(0, 200),
       ctx.who.credential.ref?.slice(0, 200) ?? null,
       now,
+      sleepId,
     ],
   )
   const last = new Map<string, Revised>()
@@ -63,6 +68,7 @@ export async function recordChange(
     last.set(r.pageId, r)
     if (!first.has(r.pageId)) first.set(r.pageId, r)
   }
+  const states = await afterStates(db, [...last.keys()])
   // One part per page the change revised, in the order the writer first locked them.
   let part = 0
   for (const b of c.before) {
@@ -92,13 +98,13 @@ export async function recordChange(
       [b.pageId],
     )
     // The rest of the state the change left the page in: an undo compares it with the page now (replanteo of CA-A10).
-    const state = await afterState(db, b.pageId)
+    const state = states.get(b.pageId) as AfterState
     await db.query(
       `INSERT INTO wiki_change_parts (change_id, part, op_index, page_id, created, revision_before, revision_after,
          address_before, address_after, status_before, superseded_by_before, addresses_before, addresses_added,
          links_in_before, sources_added, links_in_after, status_after, superseded_by_after, addresses_after,
-         links_out_after)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+         links_out_after, links_out_before)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [
         id,
         part,
@@ -120,12 +126,96 @@ export async function recordChange(
         state.supersededBy,
         JSON.stringify(state.addresses),
         JSON.stringify(state.linksOut),
+        sleepId === null || b.created
+          ? null
+          : JSON.stringify([
+              ...linksOutBefore(b, c.before),
+              ...b.mentions.map((address) => ({ kind: 'mentions', address })),
+            ]),
       ],
     )
     part += 1
   }
   await db.query('UPDATE wiki_log SET change_id = $2 WHERE id = $1', [c.logId, id])
   return id
+}
+
+// Where the links of a page led before a change. Each page was looked at when the change first needed it, and what the change
+// did before to others (a merge) may have moved links of this one: a link between two of them is as the first one looked at
+// had it, for nothing changes a link without looking at one of its ends.
+function linksOutBefore(b: PageBefore, all: PageBefore[]): PageBefore['linksOut'] {
+  const sooner = all.slice(0, all.indexOf(b))
+  const its = new Set(sooner.map((x) => x.pageId))
+  return [
+    ...b.linksOut.filter((l) => !its.has(l.toPage)),
+    ...sooner.flatMap((x) =>
+      x.linksIn.filter((l) => l.fromPage === b.pageId).map((l) => ({ toPage: x.pageId, kind: l.kind })),
+    ),
+  ]
+}
+
+// An undo keeps how all its pages were before the first of them was put back, so that the undo of all of it gives a page that
+// was merged its address back to the one that had taken it in. But each was put back over what the ones before it did, and a
+// page undone without those finds it done: what they gave their pages (an address, links) is theirs still. The same for an
+// address that a page of no part of it has taken since. Changes the rows of the parts of an undo to what each of those in
+// `going` found. In a Sleep the pages of a merge go together (partsOf), and all is as it was before.
+export async function asEachFound(
+  db: Db,
+  brainId: string,
+  undos: { change: Row; rows: Row[]; going: ReadonlySet<number> }[],
+): Promise<void> {
+  type L = { fromPage: string; kind: string }
+  const given = (rows: Row[]) => new Set(rows.flatMap((r) => (r.addresses_added as string[] | null) ?? []))
+  const some = undos.filter((u) => u.change.sleep_id == null && given(u.rows).size > 0)
+  if (some.length === 0) return
+  const kinds = await db.query<{ id: string }>(
+    "SELECT id FROM wiki_log WHERE id = ANY($1) AND kind = 'undo'",
+    [some.map((u) => u.change.log_id)],
+  )
+  const its = some.filter((u) => kinds.some((l) => l.id === u.change.log_id))
+  if (its.length === 0) return
+  const holders = new Map(
+    (
+      await db.query<{ address: string; page_id: string }>(
+        'SELECT address, page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)',
+        [brainId, its.flatMap((u) => [...given(u.rows)])],
+      )
+    ).map((r) => [r.address, r.page_id]),
+  )
+  for (const { rows, going } of its) {
+    const pages = new Set(rows.map((r) => String(r.page_id)))
+    const ofOthers = (a: string) => holders.has(a) && !pages.has(holders.get(a) as string)
+    for (const r of rows.filter((x) => going.has(Number(x.part)))) {
+      const sooner = rows.filter((x) => Number(x.part) < Number(r.part))
+      const stay = sooner.filter((x) => !going.has(Number(x.part)))
+      const [theirs, all] = [given(stay), given(sooner)]
+      r.addresses_before = ((r.addresses_before as string[] | null) ?? []).filter(
+        (a) => !theirs.has(a) && !(all.has(a) && ofOthers(a)),
+      )
+      const after = r.links_in_after as L[] | null
+      if (!after) continue
+      // Nothing is written by this: the links between pages of the change are not put back from here. It is for the check of
+      // the pages of the change that link to it, or did (undo.ts): one whose link the undo had taken off already when it came
+      // to this page did not link to it, so it may have been written since, as in v0.23.0.
+      const from = new Set(stay.map((x) => String(x.page_id)))
+      r.links_in_before = [
+        ...((r.links_in_before as L[] | null) ?? []).filter((l) => !from.has(l.fromPage)),
+        ...after.filter((l) => from.has(l.fromPage)),
+      ]
+    }
+  }
+}
+
+// What a change of a Sleep kept of where the links of a page led: the typed ones, by page, and the addresses it mentioned. Null
+// when it kept nothing.
+export function keptLinks(row: Row): { typed: PageBefore['linksOut']; mentions: string[] } | null {
+  const all = row.links_out_before as (PageBefore['linksOut'][number] & { address?: string })[] | null
+  return (
+    all && {
+      typed: all.filter((l) => l.address === undefined),
+      mentions: all.flatMap((l) => l.address ?? []),
+    }
+  )
 }
 
 // The state of a page an undo compares (replanteo of CA-A10): status, what supersedes it, its addresses and its links
@@ -136,25 +226,25 @@ export type AfterState = {
   addresses: string[]
   linksOut: string[]
 }
-export async function afterState(db: Db, pageId: string): Promise<AfterState> {
-  const p = await db.one<{ status: string; superseded_by: string | null }>(
-    'SELECT status, superseded_by FROM pages WHERE id = $1',
-    [pageId],
+export async function afterStates(db: Db, pageIds: string[]): Promise<Map<string, AfterState>> {
+  const rows = await db.query<Row>(
+    `SELECT p.id, p.status, p.superseded_by,
+            ARRAY(SELECT address FROM page_addresses WHERE page_id = p.id ORDER BY address) AS addresses,
+            ARRAY(SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = p.id ORDER BY 1) AS out
+       FROM pages p WHERE p.id = ANY($1)`,
+    [pageIds],
   )
-  const addresses = await db.query<{ address: string }>(
-    'SELECT address FROM page_addresses WHERE page_id = $1 ORDER BY address',
-    [pageId],
+  return new Map(
+    rows.map((p) => [
+      String(p.id),
+      {
+        status: String(p.status),
+        supersededBy: p.superseded_by == null ? null : String(p.superseded_by),
+        addresses: p.addresses as string[],
+        linksOut: p.out as string[],
+      },
+    ]),
   )
-  const out = await db.query<{ k: string }>(
-    `SELECT kind || ' ' || coalesce(to_page, '@' || to_address) AS k FROM page_links WHERE from_page = $1 ORDER BY 1`,
-    [pageId],
-  )
-  return {
-    status: String(p?.status ?? ''),
-    supersededBy: p?.superseded_by == null ? null : String(p.superseded_by),
-    addresses: addresses.map((a) => a.address),
-    linksOut: out.map((l) => l.k),
-  }
 }
 
 // What a correction left by a return or an undo says of it, in its own words: teach() ends with it.
@@ -338,6 +428,10 @@ export async function mayUndoChange(
   lock: boolean,
 ): Promise<{ row: Row; brain: Brain; role: string }> {
   const at = await changeOf(ctx, id, lock)
+  await mayUndoIn(ctx, at, lock)
+  return at
+}
+export async function mayUndoIn(ctx: Ctx, at: { brain: Brain; role: string }, lock: boolean): Promise<void> {
   const byKey = !personInWeb(ctx)
   if (byKey && !(await hasPermission(ctx.db, at.brain.id, ctx.who.credential, lock)))
     throw new AppError(
@@ -352,7 +446,6 @@ export async function mayUndoChange(
     { role: at.role as 'curator', brainStatus: at.brain.status },
     at.brain.id,
   )
-  return at
 }
 
 export async function listChanges(
@@ -491,7 +584,9 @@ function fieldsOf(
 
 // The parts of a change and what each needs to stay (plan §2.5): a part needs the parts of the same operation (a merge,
 // a «supersedes» link: one gesture, several pages), the parts that created a page it links to, and — for a proposal —
-// the parts of the operations its own operation needed (dependencies of a proposal).
+// the parts of the operations its own operation needed (dependencies of a proposal). An undo keeps no operations, and what
+// two pages gave each other in it (an address, being superseded by the other) ties them too: in one of a Sleep, so that it
+// can be undone whole after.
 export async function partsOf(
   db: Db,
   row: Row,
@@ -516,7 +611,20 @@ export async function partsOf(
   const opDeps = ops.size
     ? dependencies([...ops.keys()].sort((a, b) => a - b).map((i) => ops.get(i) as Op))
     : []
-  type Built = { part: ChangePart & { pageId: string }; links: Set<string>; opIndex: number | null }
+  type Built = {
+    part: ChangePart & { pageId: string }
+    links: Set<string>
+    opIndex: number | null
+    had: string[]
+    has: string[]
+    under: unknown[]
+  }
+  const gave = (a: Built, b: Built) =>
+    row.sleep_id != null &&
+    (a.had.some((x) => b.has.includes(x)) ||
+      b.had.some((x) => a.has.includes(x)) ||
+      a.under.includes(b.part.pageId) ||
+      b.under.includes(a.part.pageId))
   const built: Built[] = []
   for (const r of rows) {
     const revs = await db.query<Revision>(
@@ -531,6 +639,9 @@ export async function partsOf(
     built.push({
       links: new Set((after?.links ?? []).map((l) => l.to)),
       opIndex,
+      had: (r.addresses_before as string[] | null) ?? [],
+      has: (r.addresses_after as string[] | null) ?? [],
+      under: [r.superseded_by_before, r.superseded_by_after],
       part: {
         pageId: String(r.page_id),
         part: Number(r.part),
@@ -559,6 +670,7 @@ export async function partsOf(
           b !== a &&
           ((a.opIndex != null && b.opIndex === a.opIndex) ||
             (b.part.created && a.links.has(b.part.address)) ||
+            gave(a, b) ||
             (b.opIndex != null && needOps.has(b.opIndex))),
       )
       .map((b) => b.part.part)

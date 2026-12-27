@@ -22,7 +22,7 @@ import { readTrail } from '../../domain/trail.ts'
 import { compact, day, flag, int, type Obj, obj, reqStr, str, strList, upTo } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { inTurn } from '../turns.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 const q = (v: string | null) => (v === null || v === '' ? undefined : v)
 
@@ -47,7 +47,7 @@ export const recallRoutes: Route[] = [
   route('PATCH /v1/entries/:id', async (r) => {
     const b = obj(r.body)
     const entry = await editEntry(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.id as string,
       compact({
         baseRevision: int(b, 'baseRevision', { required: true, min: 1 }) as number,
@@ -61,9 +61,10 @@ export const recallRoutes: Route[] = [
     )
     return { body: { entry } }
   }),
-  route('POST /v1/entries/:id/forget', async (r) => ({
-    body: { entry: await forgetEntry(ctxOf(r), r.params.id as string, reqStr(obj(r.body), 'reason')) },
-  })),
+  route('POST /v1/entries/:id/forget', async (r) => {
+    const b = obj(r.body)
+    return { body: { entry: await forgetEntry(ctxIn(r, b), r.params.id as string, reqStr(b, 'reason')) } }
+  }),
   route('POST /v1/entries/:id/recover', async (r) => ({
     body: { entry: await recoverEntry(ctxOf(r), r.params.id as string) },
   })),
@@ -79,11 +80,12 @@ export const recallRoutes: Route[] = [
       reviewAfter: nullableDate(b, 'reviewAfter'),
       expiresAt: nullableDate(b, 'expiresAt'),
     })
-    return { body: { entry: await scheduleEntry(ctxOf(r), r.params.id as string, s) } }
+    return { body: { entry: await scheduleEntry(ctxIn(r, b), r.params.id as string, s) } }
   }),
-  route('POST /v1/entries/:id/purge', async (r) => ({
-    body: await purgeEntry(ctxOf(r), r.params.id as string, reqStr(obj(r.body), 'reason')),
-  })),
+  route('POST /v1/entries/:id/purge', async (r) => {
+    const b = obj(r.body)
+    return { body: await purgeEntry(ctxIn(r, b), r.params.id as string, reqStr(b, 'reason')) }
+  }),
   route('GET /v1/entries/:id/around', async (r) => {
     const n = r.query.get('n') ? Number(r.query.get('n')) : 5
     if (!Number.isInteger(n) || n < 1 || n > 50)
@@ -92,7 +94,7 @@ export const recallRoutes: Route[] = [
   }),
   route('POST /v1/brains/:slug/relations', async (r) => {
     const b = obj(r.body)
-    const rel = await relate(ctxOf(r), r.params.slug as string, {
+    const rel = await relate(ctxIn(r, b), r.params.slug as string, {
       from: reqStr(b, 'from', 40),
       to: reqStr(b, 'to', 40),
       kind: reqStr(b, 'kind', 40),

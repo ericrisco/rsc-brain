@@ -34,6 +34,7 @@ import { homeData } from './home.ts'
 import * as J from './journal.ts'
 import * as P from './proposals.ts'
 import { areasOf, type Day, dayOf, type Happened, pulseOf } from './pulse.ts'
+import * as Z from './sleep.ts'
 import * as W from './wiki.ts'
 import {
   changeWiki,
@@ -92,6 +93,7 @@ export type Screen =
   | 'queue'
   | 'health'
   | 'memory'
+  | 'sleep'
   | 'evidence'
   | 'tokens'
   | 'apps'
@@ -220,6 +222,8 @@ type Scen = {
   tokens: FxToken[]
   // What is marked as fine in the health of the wiki, the known debates among it (health.ts).
   fine: FineMarks
+  // How Sleep is in «growth» (sleep.ts); never done, unless a test asks for something else.
+  sleep: Z.FxSleep
   apps: FxApp[]
   notify: Map<string, boolean>
   totpPending: Set<string>
@@ -255,6 +259,10 @@ type FxSettings = {
   approvalsSince: number
   // Spec learning-memory B2.
   entryLifetimes?: Record<string, number | null>
+  // Spec rsc-brain-sleep.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
 }
 type FxService = {
   id: string
@@ -594,6 +602,7 @@ function freshScenario(id: string, preset: Preset): Scen {
     endedApps: new Set<string>(),
     inboxes: new Map(),
     fine: new Map(),
+    sleep: Z.freshSleep('never'),
     tokens: [
       {
         account: 'acc_eric',
@@ -1919,6 +1928,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         'maintenanceEvery',
         'writeMode',
         'entryLifetimes',
+        'sleepEnabled',
+        'sleepHours',
+        'sleepEntries',
       ]
       const base = body.base
       if (
@@ -1960,14 +1972,22 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             },
           }
       }
-      const range = (k: 'staleDays' | 'longChars' | 'maintenanceEvery', min: number, max: number) => {
+      const range = (
+        k: 'staleDays' | 'longChars' | 'maintenanceEvery' | 'sleepHours' | 'sleepEntries',
+        min: number,
+        max: number,
+      ) => {
         const v = body[k]
         return v === undefined || (Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max)
           ? null
           : err(400, 'invalid_request', `"${k}" goes from ${min} to ${max}.`, `Fix "${k}".`)
       }
       const bad =
-        range('staleDays', 1, 3650) ?? range('longChars', 1000, 100000) ?? range('maintenanceEvery', 1, 1000)
+        range('staleDays', 1, 3650) ??
+        range('longChars', 1000, 100000) ??
+        range('maintenanceEvery', 1, 1000) ??
+        range('sleepHours', 1, 720) ??
+        range('sleepEntries', 1, 1000)
       if (bad) return bad
       if (body.writeMode !== undefined && body.writeMode !== 'auto')
         return err(
@@ -1995,7 +2015,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
       if (typeof body.usageNote === 'string') x.usageNote = body.usageNote.trim()
       if (typeof body.meaningExcluded === 'boolean') x.meaningExcluded = body.meaningExcluded
-      for (const k of ['staleDays', 'longChars', 'maintenanceEvery'] as const)
+      if (typeof body.sleepEnabled === 'boolean') x.sleepEnabled = body.sleepEnabled
+      for (const k of ['staleDays', 'longChars', 'maintenanceEvery', 'sleepHours', 'sleepEntries'] as const)
         if (typeof body[k] === 'number') x[k] = body[k] as number
       if (body.entryLifetimes !== undefined) {
         const l = body.entryLifetimes as Record<string, unknown>
@@ -2635,7 +2656,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       inWiki(c, (w, curator) => {
         const st = c.s.states.get('log')
         if (st === 'empty') return { status: 200, body: { items: [], next: null, total: 0 } }
-        return logOf(w, c.query, st === 'much-data', curator)
+        const x = c.params.slug === 'growth' && curator ? c.s.sleep : null
+        const of = x && x.state !== 'never' ? { lines: Z.linesOf(x), told: Z.toldOf(x) } : null
+        return logOf(w, c.query, st === 'much-data', curator, of)
       }),
   },
   'GET /v1/brains/{slug}/pages/{address}': {
@@ -3002,6 +3025,36 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       }
     },
   },
+  // Sleep (spec rsc-brain-sleep): how it is, for whoever may propose; the figures, for the curators.
+  'GET /v1/brains/{slug}/sleep': {
+    screen: 'sleep',
+    run: (c) => {
+      const b = brainsOf(c.s, c.who).find((x) => x.slug === c.params.slug)
+      if (!b) return NO_BRAIN
+      if (b.role === 'reader') return err(403, 'forbidden', 'A reader does not propose.', 'Ask a curator.')
+      const set = settingsOf(c.s, b.slug)
+      return {
+        status: 200,
+        body: Z.statusOf(b.slug === 'growth' ? c.s.sleep : Z.freshSleep('never'), {
+          curator: b.role === 'curator',
+          archived: b.status === 'archived',
+          enabled: set.sleepEnabled,
+          hours: set.sleepHours,
+        }),
+      }
+    },
+  },
+  'DELETE /v1/brains/{slug}/sleep/keeper': {
+    run: (c) => {
+      const m = manages(c)
+      if (!('brain' in m)) return m
+      c.s.sleep.keeper = false
+      return { status: 200, body: { keeper: null } }
+    },
+  },
+  'POST /v1/sleeps/{id}/undo': {
+    run: (c) => Z.undoSleepOf(c.s.sleep, c.body),
+  },
   // Memory health (spec learning-memory E): curators only; the figures of the API's shape, made from the journal.
   'GET /v1/brains/{slug}/memory/health': {
     screen: 'memory',
@@ -3025,6 +3078,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           journalOf(c.s, b.slug, c.s.states.get('entries') === 'much-data'),
           c.s.states.get('memory'),
           weeks,
+          b.slug === 'growth' && !(c.s.sleep.state === 'doing' && !c.s.sleep.undoneAt)
+            ? Z.toldOf(c.s.sleep)
+            : null,
         ),
       }
     },
@@ -3245,7 +3301,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
 }
 
 // Memory health of a fixture brain (spec learning-memory E): figures counted for its journal, in the API's shape.
-function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number) {
+function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: number, sleep: unknown) {
   const DAY = 86_400_000
   const monday = (d: Date) =>
     new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10)
@@ -3387,8 +3443,8 @@ function memoryOf(slug: string, j: J.Journal, st: State | undefined, weeks: numb
         })),
     awaitingReview: 0,
     candidates: { count: candidates.length, items: candidates.slice(0, 20) },
-    sleep: null,
-    availableFrom: { sleep: 'tranche 4' },
+    sleep,
+    availableFrom: {},
     silence: { lastFactAt: empty ? null : new Date(Date.now() - DAY).toISOString(), alert: false },
   }
 }
@@ -3435,6 +3491,9 @@ const PRIVATE = new Set([
   'GET /v1/search',
   'GET /v1/brains/{slug}/wiki/health',
   'GET /v1/brains/{slug}/memory/health',
+  'GET /v1/brains/{slug}/sleep',
+  'DELETE /v1/brains/{slug}/sleep/keeper',
+  'POST /v1/sleeps/{id}/undo',
   'GET /v1/brains/{slug}/items/{id}/evidence',
   'GET /v1/people',
   'GET /v1/admin/accounts/{id}/apps',
@@ -3800,6 +3859,9 @@ function settingsOf(s: Scen, slug: string): FxSettings {
       longChars: 20000,
       maintenanceEvery: 20,
       approvalsSince: 3,
+      sleepEnabled: true,
+      sleepHours: 24,
+      sleepEntries: 20,
     }
     s.settings.set(slug, x)
   }
@@ -3820,6 +3882,9 @@ const settingsView = (x: FxSettings) => ({
   // Spec learning-memory B2: the lifetimes of each type (the web edits them with T010).
   entryLifetimes: { ...ENTRY_LIFETIMES, ...(x.entryLifetimes ?? {}) },
   entryLifetimesDefault: { ...ENTRY_LIFETIMES },
+  sleepEnabled: x.sleepEnabled,
+  sleepHours: x.sleepHours,
+  sleepEntries: x.sleepEntries,
   writeMode: 'auto',
 })
 const ENTRY_LIFETIMES = {
@@ -4407,6 +4472,7 @@ export async function startFixture(
         if (b.curatorsInvite === true) s.curatorsInvite = true
         if (b.told === true) s.told = TOLD.map((_, i) => String(i + 1))
         if (b.less === true) s.less = true
+        if (Z.SLEEP_STATES.includes(b.sleep as Z.SleepState)) s.sleep = Z.freshSleep(b.sleep as Z.SleepState)
         // Ana cures Growth and is in nothing else.
         if (b.curator === true) {
           s.roleChanges.set('acc_ana:growth', 'curator')

@@ -144,9 +144,12 @@ in the agent's journal. All or nothing when it applies.
 Orphan pages, broken links, open contradictions, stale pages the journal keeps mentioning, sources no longer
 available, pages grown too long, near-duplicate titles. Whoever proposes or writes is warned before sending and
 gets the neighbouring pages to check for contradictions in meaning; and when nobody has cleaned up for a day, the
-next agent to start a session is asked to.
+next agent that saves something is asked to tidy up to three small things, once it has answered you.
 
-**[Docs →](DOCS.md#warnings-before-and-after-a-change)**
+Say *"do Sleep"* and your agent goes over the whole memory once: what is useful goes to pages, what is said twice is
+joined, what misled somebody is corrected, and what needs a person is left on a list. It has limits, and you undo it whole.
+
+**[Docs →](DOCS.md#warnings-before-and-after-a-change)** · **[Sleep →](DOCS.md#sleep-one-pass-over-the-whole-memory)**
 
 ---
 
@@ -154,7 +157,7 @@ next agent to start a session is asked to.
 
 | Component | What it does |
 | :--- | :--- |
-| **[MCP server](#for-agents)** | 33 tools: resolve the brain, read context, save, search, list and read pages, propose, review, decide; each key sees only the ones it may use |
+| **[MCP server](#for-agents)** | 35 tools: resolve the brain, read context, save, search, list and read pages, propose, review, decide; each key sees only the ones it may use |
 | **[HTTP API](DOCS.md#the-api-for-programs)** | The same routes for programs, with OpenAPI; each MCP tool runs the same route with the same key |
 | **[Many brains](DOCS.md#people-keys-and-mail)** | One installation, a brain per product, client or channel; people invited by role |
 | **[Live feed](DOCS.md#following-a-brain-live)** | Follow what agents save, search and propose as it happens |
@@ -223,8 +226,8 @@ when there is no remote).
 
 On connecting, an agent receives a short protocol: **resolve its brain, read the context, search before deciding,
 save as it works, never save secrets, close with a summary.** A key sees only the tools it may use: 15 to read
-for every key; 26 with read + write (27 for a curator, who also sees `brain_changes`; 28 when the person may create
-brains and uses a personal token: the standard sign-in never creates brains); all 33 only when a curator let the
+for every key; 28 with read + write (29 for a curator, who also sees `brain_changes`; 30 when the person may create
+brains and uses a personal token: the standard sign-in never creates brains); all 35 only when a curator let the
 key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 
 | Intent | Tools |
@@ -234,6 +237,7 @@ key write to the wiki. [The rule, tool by tool →](DOCS.md#agents-over-mcp)
 | Close the session (what was used, what misled) | `mem_rate` · `mem_session_summary` · `mem_session_end` |
 | Search and read | `mem_search` · `mem_get` · `mem_timeline` · `brain_page` · `brain_pages` (list and count) · `brain_neighbors` · `brain_map` |
 | Keep the wiki healthy | `brain_health` (what to fix, how, and what is safe without asking) · `brain_health_ok` (with the permission) · `brain_health_done` · `brain_compile_pack` · `brain_check` |
+| Go over the whole memory (Sleep) | `brain_sleep` · `brain_sleep_done` |
 | Change the wiki | `brain_propose` · `brain_proposals` · `brain_withdraw` · `brain_write` (with the permission) |
 | See and undo what applied | `brain_changes` · `brain_undo` (with the permission) |
 | Decide proposals | `brain_review` · `brain_decide` (with the permission) |

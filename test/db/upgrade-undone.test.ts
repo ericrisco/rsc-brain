@@ -135,6 +135,93 @@ describe('the update to 0060: the sources of what was undone', { skip: skipPg },
     assert.deepEqual(await marksOf(b), was)
   })
 
+  it('a curator who writes there without the source, or had cited it before, brings nothing back; who puts the page back does', async () => {
+    const b = await brain()
+    const edit = (address: string, baseRevision: number, sources: string[]) => ({
+      op: 'edit',
+      address,
+      baseRevision,
+      body: `Written at ${baseRevision}.`,
+      sources: sources.map((entryId) => ({ entryId })),
+      reason: 'New.',
+    })
+    const undone = async (address: string, base: number, id: string) =>
+      undo((await propose(b, [edit(address, base, [id])])).undo)
+    const [without, putBack, before, twice] = [
+      await save(b, 'Written without'),
+      await save(b, 'Put back'),
+      await save(b, 'Cited before'),
+      await save(b, 'Undone twice'),
+    ]
+    await byHand(b, page('without', []))
+    await undone('without', 1, without)
+    await byHand(b, edit('without', 3, []))
+    // An agent puts it again, and a curator retires the page and puts it back: by their hand, it cites it.
+    await byHand(b, page('put-back', []))
+    await undone('put-back', 1, putBack)
+    await propose(b, [edit('put-back', 3, [putBack])])
+    await status(b, 'put-back', 'retired')
+    await status(b, 'put-back', 'current')
+    // A curator had it as a source, and took it out, before any of it.
+    await byHand(b, page('before', [before]))
+    w.advance(60_000)
+    await byHand(b, edit('before', 1, []))
+    w.advance(60_000)
+    await undone('before', 2, before)
+    for (const a of ['first', 'last']) {
+      await undo((await propose(b, [page(a, [twice])])).undo)
+      w.advance(60_000)
+    }
+    const was = await marksOf(b)
+    assert.deepEqual(was.map((r) => r.entry_id).sort(), [without, before, twice, twice].sort())
+    const dates = was.filter((r) => r.entry_id === twice)
+    const last = Math.max(...dates.map((r) => (r.at as Date).getTime()))
+    assert.notEqual(String(dates[0]?.at), String(dates[1]?.at))
+    await upgrade()
+    assert.deepEqual(await marksOf(b), was)
+    for (const r of (await marksOf(b)).filter((x) => x.entry_id === twice))
+      assert.equal((r.undone_at as Date).getTime(), last)
+  })
+
+  it('of a change undone by parts, what a curator wrote brings back what was undone by then, there, and nothing else', async () => {
+    const b = await brain()
+    // One page is undone and written again by hand, and then the other is undone.
+    const later = await save(b, 'Undone later')
+    const c = await propose(b, [page('pa', [later]), page('pb', [later])])
+    await undo(c.undo, { parts: [0] })
+    await byHand(b, page('pa', [later]))
+    w.advance(60_000)
+    await undo(c.undo, { parts: [1] })
+    // One is undone; in the other a curator takes the source out and puts it again, and then that one is undone too.
+    const there = await save(b, 'Written there')
+    await byHand(b, page('pc', []))
+    const edit = (baseRevision: number, sources: string[]) => ({
+      op: 'edit',
+      address: 'pc',
+      baseRevision,
+      body: `Written at ${baseRevision}.`,
+      sources: sources.map((entryId) => ({ entryId })),
+      reason: 'New.',
+    })
+    const d = await propose(b, [edit(1, [there]), page('pd', [there])])
+    await undo(d.undo, { parts: [1] })
+    await byHand(b, edit(2, []))
+    await byHand(b, edit(3, [there]))
+    w.advance(60_000)
+    await undo(d.undo, { parts: [0], overwrite: ['pc'] })
+    const was = await marksOf(b)
+    assert.deepEqual(
+      was.map((r) => [r.entry_id, r.part]).sort(),
+      [
+        [later, 1],
+        [there, 0],
+        [there, 1],
+      ].sort(),
+    )
+    await upgrade()
+    assert.deepEqual(await marksOf(b), was)
+  })
+
   it('an undo that a key undid before the update is as if it had not been, and undoing that marks its sources', async () => {
     const b = await brain()
     const chain = async (a: string) => {

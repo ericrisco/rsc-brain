@@ -52,6 +52,9 @@ type Line = {
   maintenance?: boolean
   // The change it tells of (spec rsc-brain-trust-valid-keys, C5).
   change?: string | null
+  // The Sleep it is of (spec rsc-brain-sleep).
+  sleep?: string | null
+  own?: boolean
 }
 export type PageCorrection = {
   id: string
@@ -656,7 +659,14 @@ export function decisionsOf(w: Wiki, extra: GenPage[]) {
     }))
 }
 
-export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
+// `sleep`: the lines of the last Sleep, and what is told of it (sleep.ts).
+export function logOf(
+  w: Wiki,
+  q: Q,
+  many: boolean,
+  curator: boolean,
+  sleep: { lines: Line[]; told: unknown } | null = null,
+): Answer {
   const kind = q.get('kind')
   if (kind && !['proposal', 'direct', 'revert', 'purge', 'write'].includes(kind))
     return err(
@@ -679,7 +689,7 @@ export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
       }))
     : []
   const page = q.get('page')
-  const rows = [...w.log, ...extra].filter(
+  const rows = [...(sleep?.lines ?? []), ...w.log, ...extra].filter(
     (l) => (!kind || l.kind === kind) && (!page || l.pages.includes(page)),
   )
   const limit = Math.min(200, Number(q.get('limit') ?? 50) || 50)
@@ -687,6 +697,8 @@ export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
   const items = rows.slice(start, start + limit).map((l) => ({
     keyName: null,
     maintenance: false,
+    sleep: null,
+    own: !!w.changes?.some((c) => c.logId === l.id),
     ...l,
     named: l.pages
       .flatMap((a) => {
@@ -706,6 +718,7 @@ export function logOf(w: Wiki, q: Q, many: boolean, curator: boolean): Answer {
     status: 200,
     body: {
       items,
+      sleeps: Object.fromEntries(items.flatMap((l) => (l.sleep ? [[l.sleep, sleep?.told]] : []))),
       total: rows.length,
       next: end < rows.length ? Buffer.from(String(end)).toString('base64url') : null,
     },

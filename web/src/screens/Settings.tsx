@@ -7,7 +7,7 @@
 // with what stops). Who may do what is the server's (B4); this screen only offers it to whoever may.
 //
 // Five tabs, one job each, each its own address: Agents (what agents find and read: repositories, guide, usage
-// note, meaning search), Memory, Health, Import and export, Archive (archive, delete). On a phone each fits in about
+// note, meaning search), Memory, Health (its thresholds, and Sleep), Import and export, Archive. On a phone each fits in about
 // two screens. Who is in the brain is not a setting: it has its own section (Members.tsx).
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -28,7 +28,10 @@ import {
   lifetimeShare,
   repoKey,
   type SettingsRead,
+  SLEEP_LIMITS,
+  type SleepLimit,
   settingsSave,
+  sleepProblems,
   THRESHOLDS,
   type ThresholdName,
   textDrafts,
@@ -46,6 +49,8 @@ import { ErrorState, FormAlert, Skeleton } from '../ui/states.tsx'
 import { TextArea } from '../ui/TextArea.tsx'
 import { brainResource, overviewResource } from './Brain.tsx'
 import { curatorNames } from './journal/data.ts'
+import { useArrival } from './sleep/data.ts'
+import { SleepKeeper } from './sleep/Settings.tsx'
 
 const S = T.settings
 
@@ -946,6 +951,138 @@ function Health({ slug, archived, account }: { slug: string; archived: boolean; 
   )
 }
 
+// Sleep (spec rsc-brain-sleep): whether this brain says that one is due, every how long and with how many entries; and who is
+// in charge of doing it.
+const SLEEP_FIELDS = ['sleepEnabled', 'sleepHours', 'sleepEntries'] as const
+type SleepField = (typeof SLEEP_FIELDS)[number]
+
+function SleepPart({ slug, archived, account }: { slug: string; archived: boolean; account: string }) {
+  const Z = T.sleep
+  const { r, base, pending, error, said, theirs, save, follow } = usePart(slug)
+  const [v, setV] = useState<Record<SleepField, string> | null>(null)
+  const [problems, setProblems] = useState<Partial<Record<SleepLimit, string>>>({})
+  useEffect(() => {
+    if (base && v === null) {
+      const kept = (k: SleepField) => fieldDrafts.get(account, slug, k) ?? String(base[k])
+      setV({
+        sleepEnabled: kept('sleepEnabled'),
+        sleepHours: kept('sleepHours'),
+        sleepEntries: kept('sleepEntries'),
+      })
+    } else
+      for (const k of SLEEP_FIELDS)
+        follow(
+          (x) => String(x[k]),
+          (f) => setV((prev) => (prev ? { ...prev, [k]: f(prev[k]) } : prev)),
+        )
+  }, [base])
+  useArrival('sleep-title', v !== null)
+  const fields: Array<{ k: SleepLimit; label: string; hint: string }> = [
+    { k: 'sleepHours', label: Z.hours, hint: Z.hoursHint },
+    { k: 'sleepEntries', label: Z.entries, hint: Z.entriesHint },
+  ]
+  const change = (k: SleepField, x: string) => {
+    setV((prev) => (prev ? { ...prev, [k]: x } : prev))
+    if (base && x === String(base[k])) fieldDrafts.clear(account, slug, k)
+    else fieldDrafts.set(account, slug, k, x)
+    said.say(null)
+  }
+  return (
+    <Part id="sleep" title={Z.settings} lead={Z.settingsLead}>
+      <PartBody r={r} rows={3} ready={base !== null && v !== null}>
+        {v ? (
+          <form
+            class="settings-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              const p = sleepProblems(v)
+              setProblems(p)
+              const first = fields.find((f) => p[f.k])
+              if (first) {
+                document.getElementById(`sleep-${first.k}`)?.focus()
+                return
+              }
+              void save({
+                sleepEnabled: v.sleepEnabled === 'true',
+                sleepHours: Number(v.sleepHours),
+                sleepEntries: Number(v.sleepEntries),
+              }).then((done) => {
+                if (!done) return
+                for (const k of SLEEP_FIELDS) fieldDrafts.clear(account, slug, k)
+                // Memory use says whether one is due with what was saved.
+                invalidate(`brain:${slug}:sleep`)
+              })
+            }}
+          >
+            {archived ? <p class="note">{S.archivedNote}</p> : null}
+            <FormAlert error={error} />
+            {theirs ? (
+              <Conflict>
+                <ul class="theirs-values">
+                  <li>
+                    {Z.enabled}: <strong>{theirs.sleepEnabled ? Z.theirsOn : Z.theirsOff}</strong>
+                  </li>
+                  {fields.map((f) => (
+                    <li key={f.k}>
+                      {f.label}: <strong>{theirs[f.k]}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </Conflict>
+            ) : null}
+            <div class="pick">
+              <input
+                type="checkbox"
+                id="sleep-enabled"
+                checked={v.sleepEnabled === 'true'}
+                aria-describedby="sleep-enabled-hint"
+                onChange={(e) => change('sleepEnabled', String(e.currentTarget.checked))}
+              />
+              <label for="sleep-enabled">{Z.enabled}</label>
+            </div>
+            <p class="hint" id="sleep-enabled-hint">
+              {Z.enabledHint}
+            </p>
+            <div class="thresholds">
+              {fields.map((f) => (
+                <Field
+                  key={f.k}
+                  id={`sleep-${f.k}`}
+                  label={f.label}
+                  hint={f.hint}
+                  inputMode="numeric"
+                  value={v[f.k]}
+                  problem={problems[f.k] ?? null}
+                  min={SLEEP_LIMITS[f.k].min}
+                  max={SLEEP_LIMITS[f.k].max}
+                  onValue={(x) => {
+                    change(f.k, x)
+                    if (problems[f.k])
+                      setProblems(Object.fromEntries(Object.entries(problems).filter(([k]) => k !== f.k)))
+                  }}
+                />
+              ))}
+            </div>
+            <Said text={said.said} id="sleep-said" focus={said.focus} />
+            <div class="actions">
+              <Button
+                type="submit"
+                pending={pending}
+                pendingLabel={S.saving}
+                blocked={archived ? S.archivedNote : blocked()}
+              >
+                {S.save}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </PartBody>
+      <SleepKeeper slug={slug} />
+    </Part>
+  )
+}
+
 function Archive({ brain }: { brain: BrainInfo }) {
   const [asking, setAsking] = useState(false)
   const [pending, setPending] = useState(false)
@@ -1489,7 +1626,12 @@ export function BrainSettings({ slug, tab }: { slug: string; tab: SettingsTab })
           </>
         ) : null}
         {tab === 'memory' ? <Lifetimes slug={brain.slug} archived={archived} /> : null}
-        {tab === 'health' ? <Health slug={brain.slug} archived={archived} account={who.account.id} /> : null}
+        {tab === 'health' ? (
+          <>
+            <Health slug={brain.slug} archived={archived} account={who.account.id} />
+            <SleepPart slug={brain.slug} archived={archived} account={who.account.id} />
+          </>
+        ) : null}
         {tab === 'import' ? (
           <>
             <Import brain={info} />

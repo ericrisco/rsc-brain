@@ -71,11 +71,23 @@ export const THRESHOLDS = {
   longChars: { min: 1000, max: 100_000 },
 } as const
 export type ThresholdName = keyof typeof THRESHOLDS
+// When a Sleep is due (spec rsc-brain-sleep), with the ranges of the server.
+export const SLEEP_LIMITS = {
+  sleepHours: { min: 1, max: 720 },
+  sleepEntries: { min: 1, max: 1000 },
+} as const
+export type SleepLimit = keyof typeof SLEEP_LIMITS
 
-export function thresholdProblems(v: Record<ThresholdName, string>): Partial<Record<ThresholdName, string>> {
-  const out: Partial<Record<ThresholdName, string>> = {}
-  for (const k of Object.keys(THRESHOLDS) as ThresholdName[]) {
-    const { min, max } = THRESHOLDS[k]
+export const thresholdProblems = (v: Record<ThresholdName, string>) => rangeProblems(THRESHOLDS, v)
+export const sleepProblems = (v: Record<SleepLimit, string>) => rangeProblems(SLEEP_LIMITS, v)
+
+function rangeProblems<K extends string>(
+  limits: Record<K, { min: number; max: number }>,
+  v: Record<K, string>,
+): Partial<Record<K, string>> {
+  const out: Partial<Record<K, string>> = {}
+  for (const k of Object.keys(limits) as K[]) {
+    const { min, max } = limits[k]
     const t = v[k].trim()
     const n = /^\d+$/.test(t) ? Number(t) : Number.NaN
     if (!(n >= min && n <= max))
@@ -98,6 +110,10 @@ export type SettingsRead = {
   // Spec learning-memory B2 (older servers do not send them).
   entryLifetimes?: Record<string, number | null>
   entryLifetimesDefault?: Record<string, number | null>
+  // Spec rsc-brain-sleep.
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
 }
 type Edit = Partial<{
   guide: string
@@ -106,6 +122,9 @@ type Edit = Partial<{
   staleDays: number
   longChars: number
   entryLifetimes: Record<string, number | null>
+  sleepEnabled: boolean
+  sleepHours: number
+  sleepEntries: number
 }>
 // The days a person typed for a type of entry: whole days from 1 to 3650, or empty for never (null). Undefined when
 // it is neither.
@@ -163,7 +182,14 @@ export function settingsSave(read: SettingsRead, edit: Edit): SettingsBody {
     out.base.usageNote = read.usageNote
     if (edit.usageNote.trim() !== read.usageNote) out.usageNote = edit.usageNote.trim()
   }
-  for (const k of ['meaningExcluded', 'staleDays', 'longChars'] as const) {
+  for (const k of [
+    'meaningExcluded',
+    'staleDays',
+    'longChars',
+    'sleepEnabled',
+    'sleepHours',
+    'sleepEntries',
+  ] as const) {
     if (edit[k] === undefined) continue
     out.base[k] = read[k]
     if (edit[k] !== read[k]) out[k] = edit[k]

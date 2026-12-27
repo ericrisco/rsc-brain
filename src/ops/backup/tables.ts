@@ -50,6 +50,17 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
      last_activity_at closed_at client run_ref work evidence_key declared`,
   ),
   t(
+    'sleeps',
+    `id brain_id session_id account_id credential_id key_id key_name state opened_at ends_at ended_at page_ids shown
+     left_note undone_at undone_by`,
+  ),
+  t(
+    'sleep_state',
+    `brain_id since last_closed_at last_sleep_id seen due_since due_why checked_at health_new health_at
+     keeper_account_id keeper_at`,
+    'brain_id',
+  ),
+  t(
     'entries',
     `id brain_id session_id type topic title content applies_to tags refs author_id credential_id on_behalf_id
      stamped_ref revision repeat_count norm_hash pinned review_after expires_at state forgotten_by
@@ -70,12 +81,13 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   ),
   t(
     'relations',
-    'id brain_id from_id to_id kind status reason created_by credential_id created_at decided_at',
+    'id brain_id from_id to_id kind status reason created_by credential_id created_at decided_at sleep_id',
   ),
+  t('entry_suspects', 'brain_id a b rev_a rev_b score why left_at', 'a b'),
   t(
     'proposals',
     `id brain_id title reason author_id credential_id agent status supersedes_id superseded_by collected comment
-     decided_by decided_at last_error created_at purged_by purged_at purged_reason maintenance`,
+     decided_by decided_at last_error created_at purged_by purged_at purged_reason maintenance sleep_id`,
   ),
   t(
     'proposal_ops',
@@ -120,7 +132,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_health_undone',
     'id brain_id kind page_id other_page to_address entry_id comment undone_by undone_at since',
   ),
-  t('wiki_health_shown', 'brain_id shown_at keys small', 'brain_id shown_at'),
+  t('wiki_health_shown', 'brain_id shown_at keys small sleep', 'brain_id shown_at'),
   t(
     'wiki_cleanup',
     'brain_id checked_at checked_plain_at looked_at looked_by key_name note left_keys',
@@ -173,20 +185,20 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_changes',
     `id brain_id log_id proposal_id actor_id credential_id key_name ref session_id created_at state decided_by
      decided_at comment undo_log_id correction_id agent_reviewed_by agent_reviewed_key agent_reviewed_reason
-     agent_reviewed_at`,
+     agent_reviewed_at sleep_id sleep_order`,
   ),
   t(
     'wiki_change_parts',
     `change_id part op_index page_id created revision_before revision_after address_before address_after status_before
      superseded_by_before addresses_before addresses_added links_in_before sources_added state undone_by_person
-     undo_revision links_in_after status_after superseded_by_after addresses_after links_out_after`,
+     undo_revision links_in_after status_after superseded_by_after addresses_after links_out_after links_out_before`,
     'change_id part',
   ),
   t('undone_sources', 'brain_id entry_id change_id part page_id at', 'entry_id change_id part'),
   t(
     'wiki_settings',
     `brain_id guide map_intro stale_days long_chars maintenance_every approvals_since usage_note meaning_excluded
-     write_mode entry_lifetimes`,
+     write_mode entry_lifetimes sleep_enabled sleep_hours sleep_entries`,
     'brain_id',
   ),
   t(
@@ -213,6 +225,8 @@ export const SKIP: Readonly<Record<string, string>> = {
     'Single-use sign-in codes of the standard sign-in that live for minutes; a restore ends every key anyway.',
   login_brakes:
     'Counters of failed sign-ins that slow down guessing; they reset on their own and mean nothing elsewhere.',
+  entry_bands: 'Worked out from the words of the entries; the sweep of the server works them out again.',
+  entry_sketches: 'Which entries were compared; those a restore puts in wait to be compared, with a trigger.',
   request_keys:
     'Receipts that make a retried write answer the same for minutes; a restore ends the keys they belong to.',
 }
