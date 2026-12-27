@@ -9,6 +9,7 @@ import { DONE_NOTE_MAX } from '../domain/wiki/health.ts'
 import { OK_ITEMS_MAX, OK_REASON_MAX } from '../domain/wiki/health-ok.ts'
 import { HEALTH_KINDS } from '../domain/wiki/health-todo.ts'
 import { PROPOSAL_STATUSES } from '../domain/wiki/proposals.ts'
+import { NOT_UNDONE, STILL } from '../domain/wiki/undo-sleep.ts'
 import type { ChunkKind } from './chunked-reply.ts'
 import type { Route } from './router.ts'
 
@@ -2576,6 +2577,87 @@ const HAND: Record<string, Op> = {
     summary:
       'End the Sleep of somebody else, by its id or that of its session, for the curators of the brain: it stays half done, as when its time runs out, what it changed is kept, and another may begin at once. One that is over already stays as it is.',
     reply: obj({ sleep: SLEEP_VIEW }),
+  },
+  'POST /v1/sleeps/{id}/undo': {
+    summary:
+      'Undo a whole Sleep, by its id or that of its session (whoever may undo a change: curators in the web, or a key with the permission to write to the wiki): every change it made in the wiki goes back, from the last to the first, and the entries it joined are apart again. All at once: when something stands in the way, nothing is undone and the answer says all of it in "notUndone": 409 undo_conflict for the pages that changed after it ("pages") and the addresses that another page took ("addresses"), 409 undo_purged for text that was purged, 403 undo_needs_person for what a person corrected, protected or marked, with a key. "overwrite" undoes those pages over what came after; "partial" undoes the rest and leaves them. What a page that stays needs stays with it. 409 purged_meanwhile when text was purged from the brain while it waited. A "comment" becomes one correction for whoever did the Sleep. Undoing it again answers alreadyUndone when there is nothing left to undo.',
+    body: obj(
+      {
+        comment: s('Why; it becomes a correction for whoever did the Sleep.'),
+        overwrite: list(
+          s('Address.'),
+          'Pages that changed after the Sleep, to undo anyway. Not with a key when a person protected the page.',
+        ),
+        partial: b('Undo what can be undone, and say what stays.'),
+        requestKey: s('Any unique text: a retry with it returns the same answer.'),
+        session: IN_SLEEP,
+      },
+      ['comment', 'overwrite', 'partial', 'requestKey', 'session'],
+    ),
+    reply: {
+      oneOf: [
+        obj(
+          {
+            sleep: s('Its id.'),
+            undone: list(obj({ address: s('The page.'), revision: n('Its revision now.') })),
+            notUndone: list(
+              obj(
+                {
+                  address: s('The page.'),
+                  why: s(
+                    'changed after the Sleep; address_taken by another page; purged, what it would go back to; corrected, protected or marked by a person, for a key; linked, it goes with a page that stays.',
+                    { enum: [...NOT_UNDONE] },
+                  ),
+                  other: s('The page it is because of, when it is another.'),
+                  editedBy: s('Who changed it last.'),
+                  editedAt: DATE,
+                },
+                ['other', 'editedBy', 'editedAt'],
+              ),
+              'The pages that are not as before the Sleep. One may be in "undone" too: its last changes were undone, and not the first.',
+            ),
+            separated: list(
+              obj({ from: s('The entry that superseded it.'), to: s('The entry that is back.') }),
+              'The entries it had joined.',
+            ),
+            stillRelated: list(
+              obj({
+                from: s('Entry.'),
+                to: s('Entry.'),
+                kind: s('supersedes, contradicts or not_related.'),
+                why: s(
+                  'person: a person confirmed it; others: somebody else says it, or something else since; said: it is no joining, and stays; waits: for a person.',
+                  { enum: [...STILL] },
+                ),
+              }),
+              'What is still said of the entries it related.',
+            ),
+            discarded: list(
+              obj({ proposal: s('Proposal.'), parts: list(n('Operation.')) }),
+              'Parts of its proposals that waited and needed what was undone: discarded.',
+            ),
+            waiting: list(s('Proposal.'), 'Its proposals that still wait for a person.'),
+            correction: s('The correction left for whoever did it.'),
+            overwritten: list(
+              obj({
+                address: s('The page.'),
+                revisions: list(
+                  n('Revision.'),
+                  'The revisions of others it went over: they stay in the history.',
+                ),
+                leftAsIs: list(
+                  s('links_in, addresses, status, links_out or linked_page:<address>.'),
+                  'What of theirs was left as it is.',
+                ),
+              }),
+              'With "overwrite".',
+            ),
+          },
+          ['correction', 'overwritten'],
+        ),
+        obj({ alreadyUndone: b('There was nothing left to undo.') }),
+      ],
+    },
   },
   'POST /v1/brains/{slug}/sessions': {
     summary: 'Open a session (a service: for one of its short keys, with forKey).',

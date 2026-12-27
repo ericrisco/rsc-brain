@@ -45,8 +45,10 @@ export async function recordChange(
   const now = ctx.clock()
   const sleepId = await countInSleep({ ...ctx, db }, c.brainId, c.revised)
   await db.query(
-    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    `INSERT INTO wiki_changes (id, brain_id, log_id, proposal_id, actor_id, credential_id, key_name, ref, created_at, sleep_id,
+       sleep_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+             CASE WHEN $10::text IS NOT NULL THEN (SELECT count(*) + 1 FROM wiki_changes WHERE sleep_id = $10) END)`,
     [
       id,
       c.brainId,
@@ -341,6 +343,10 @@ export async function mayUndoChange(
   lock: boolean,
 ): Promise<{ row: Row; brain: Brain; role: string }> {
   const at = await changeOf(ctx, id, lock)
+  await mayUndoIn(ctx, at, lock)
+  return at
+}
+export async function mayUndoIn(ctx: Ctx, at: { brain: Brain; role: string }, lock: boolean): Promise<void> {
   const byKey = !personInWeb(ctx)
   if (byKey && !(await hasPermission(ctx.db, at.brain.id, ctx.who.credential, lock)))
     throw new AppError(
@@ -355,7 +361,6 @@ export async function mayUndoChange(
     { role: at.role as 'curator', brainStatus: at.brain.status },
     at.brain.id,
   )
-  return at
 }
 
 export async function listChanges(
@@ -494,7 +499,9 @@ function fieldsOf(
 
 // The parts of a change and what each needs to stay (plan §2.5): a part needs the parts of the same operation (a merge,
 // a «supersedes» link: one gesture, several pages), the parts that created a page it links to, and — for a proposal —
-// the parts of the operations its own operation needed (dependencies of a proposal).
+// the parts of the operations its own operation needed (dependencies of a proposal). An undo keeps no operations, and what
+// two pages gave each other in it (an address, being superseded by the other) ties them too: in one of a Sleep, so that it
+// can be undone whole after.
 export async function partsOf(
   db: Db,
   row: Row,
@@ -519,7 +526,20 @@ export async function partsOf(
   const opDeps = ops.size
     ? dependencies([...ops.keys()].sort((a, b) => a - b).map((i) => ops.get(i) as Op))
     : []
-  type Built = { part: ChangePart & { pageId: string }; links: Set<string>; opIndex: number | null }
+  type Built = {
+    part: ChangePart & { pageId: string }
+    links: Set<string>
+    opIndex: number | null
+    had: string[]
+    has: string[]
+    under: unknown[]
+  }
+  const gave = (a: Built, b: Built) =>
+    row.sleep_id != null &&
+    (a.had.some((x) => b.has.includes(x)) ||
+      b.had.some((x) => a.has.includes(x)) ||
+      a.under.includes(b.part.pageId) ||
+      b.under.includes(a.part.pageId))
   const built: Built[] = []
   for (const r of rows) {
     const revs = await db.query<Revision>(
@@ -534,6 +554,9 @@ export async function partsOf(
     built.push({
       links: new Set((after?.links ?? []).map((l) => l.to)),
       opIndex,
+      had: (r.addresses_before as string[] | null) ?? [],
+      has: (r.addresses_after as string[] | null) ?? [],
+      under: [r.superseded_by_before, r.superseded_by_after],
       part: {
         pageId: String(r.page_id),
         part: Number(r.part),
@@ -562,6 +585,7 @@ export async function partsOf(
           b !== a &&
           ((a.opIndex != null && b.opIndex === a.opIndex) ||
             (b.part.created && a.links.has(b.part.address)) ||
+            gave(a, b) ||
             (b.opIndex != null && needOps.has(b.opIndex))),
       )
       .map((b) => b.part.part)

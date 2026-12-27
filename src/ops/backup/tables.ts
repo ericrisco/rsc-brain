@@ -184,7 +184,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     'wiki_changes',
     `id brain_id log_id proposal_id actor_id credential_id key_name ref session_id created_at state decided_by
      decided_at comment undo_log_id correction_id agent_reviewed_by agent_reviewed_key agent_reviewed_reason
-     agent_reviewed_at sleep_id`,
+     agent_reviewed_at sleep_id sleep_order`,
   ),
   t(
     'wiki_change_parts',

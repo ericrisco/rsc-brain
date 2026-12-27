@@ -1,0 +1,298 @@
+// Undoing a whole Sleep, by property (spec rsc-brain-sleep, S9), as test/wiki/undo-property.test.ts does with one change. A
+// seeded generator draws a wiki and a journal, and a Sleep over them: changes of every kind, often of the same pages, undos
+// of its own changes, whole or in part and sometimes over later ones, undos of those, and entries it joins. In half of the
+// seeds others write during it and after it. Then a person, or a key, undoes it. Whatever is drawn:
+//   - with nothing after it, every page, link, address, source and entry is as before the Sleep, and undoing it again does nothing;
+//   - with something after it, a refusal leaves everything as it was, to the last revision; and asked for what can be
+//     undone, or told to go over what changed, every page of the Sleep is as before it, or as somebody else left it, or the
+//     answer names it.
+// 40 seeds by default; SLEEP_UNDO_SEEDS=1000 for a long run, and SLEEP_UNDO_SEED=7 for that one alone.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { recount } from '../../src/domain/evidence.ts'
+import { skipPg } from '../helpers/pg.ts'
+import type { World } from '../helpers/world.ts'
+import { type B, type Json, sleepKit } from './kit.ts'
+
+const SEEDS = Number(process.env.SLEEP_UNDO_SEEDS ?? 40)
+const ONLY = Number(process.env.SLEEP_UNDO_SEED ?? 0)
+const kit = sleepKit()
+const { brain, open, done, ok, propose, edit, create, entry, relate, whole, notAsWas, cole, cora, fab } = kit
+
+type Page = { id: string; address: string; revision: number }
+
+describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
+  let w: World
+  before(async () => {
+    w = await kit.start()
+  })
+  after(async () => w?.close())
+
+  // All there is of a wiki and of what its entries lose to, down to its revisions, its log and its evidence.
+  const bytes = async (b: B) =>
+    JSON.stringify(
+      await Promise.all(
+        [
+          'SELECT to_jsonb(p) AS r FROM pages p WHERE brain_id = $1 ORDER BY id',
+          'SELECT to_jsonb(l) AS r FROM page_links l WHERE brain_id = $1 ORDER BY to_jsonb(l)::text',
+          'SELECT to_jsonb(a) AS r FROM page_addresses a WHERE brain_id = $1 ORDER BY address',
+          'SELECT r.page_id, r.revision FROM page_revisions r JOIN pages p ON p.id = r.page_id WHERE p.brain_id = $1 ORDER BY 1, 2',
+          'SELECT id FROM wiki_log WHERE brain_id = $1 ORDER BY id',
+          'SELECT to_jsonb(c) AS r FROM wiki_changes c WHERE brain_id = $1 ORDER BY id',
+          'SELECT to_jsonb(x) AS r FROM wiki_change_parts x JOIN wiki_changes c ON c.id = x.change_id WHERE c.brain_id = $1 ORDER BY x.change_id, x.part',
+          'SELECT to_jsonb(r) AS r FROM relations r WHERE brain_id = $1 ORDER BY id',
+          'SELECT to_jsonb(e) AS r FROM entries e WHERE brain_id = $1 ORDER BY id',
+          'SELECT to_jsonb(u) AS r FROM undone_sources u WHERE brain_id = $1 ORDER BY entry_id, change_id, part',
+          'SELECT to_jsonb(s) AS r FROM sleeps s WHERE brain_id = $1',
+        ].map((q) => w.db.query(q, [b.id])),
+      ),
+    )
+
+  it(`${ONLY || SEEDS} seeds: as before it, or the answer says which are not`, async () => {
+    const n = { clean: 0, refused: 0, partial: 0, over: 0, ownUndos: 0, joins: 0, changes: 0, stay: 0 }
+    for (let seed = ONLY || 1; seed <= (ONLY || SEEDS); seed++) {
+      // mulberry32: every draw uses all the bits.
+      let state = seed * 7919
+      const rnd = (k: number) => {
+        state = (state + 0x6d2b79f5) | 0
+        let t = Math.imul(state ^ (state >>> 15), 1 | state)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) % k
+      }
+      const pick = <T>(xs: T[]): T => xs[rnd(xs.length)] as T
+      w.advance(61_000)
+      const b = await brain()
+      await kit.letWrite(b, cole.key)
+      await kit.letWrite(b, fab.key)
+      const entries: string[] = []
+      for (let i = 0; i < 4; i++) entries.push(await entry(b, cora.key, `Note ${i} of ${b.slug}`))
+      for (let i = 0; i < 6; i++)
+        await kit.byHand(b, create(`p/${i}`, { sources: rnd(2) ? [{ entryId: pick(entries) }] : [] }))
+      const live = () =>
+        w.db.query<Page>(
+          `SELECT id, address, revision FROM pages p WHERE brain_id = $1 AND status NOT IN ('retired', 'superseded')
+              AND EXISTS (SELECT 1 FROM page_addresses a WHERE a.page_id = p.id AND a.address = p.address) ORDER BY address`,
+          [b.id],
+        )
+      const linksOf = async (p: Page) =>
+        w.db.query<{ kind: string; to: string }>(
+          `SELECT l.kind, t.address AS to FROM page_links l JOIN pages t ON t.id = l.to_page WHERE l.from_page = $1 ORDER BY 2, 1`,
+          [p.id],
+        )
+      const kinds = ['related', 'depends-on', 'part-of', 'contradicts', 'supersedes']
+      let made = 0
+      // An operation on one of these pages, which are not used again in the same change.
+      const draw = async (free: Page[]): Promise<Json | null> => {
+        const take = () => free.splice(rnd(free.length), 1)[0] as Page
+        if (free.length < 2) return null
+        const what = pick([
+          'edit',
+          'edit',
+          'edit',
+          'link',
+          'link',
+          'unlink',
+          'merge',
+          'move',
+          'status',
+          'create',
+        ])
+        const p = take()
+        const reason = 'R.'
+        made += 1
+        switch (what) {
+          case 'link':
+            return { op: 'link', address: p.address, kind: pick(kinds), to: pick(free).address, reason }
+          case 'unlink': {
+            const out = (await linksOf(p)).filter((l) => l.kind !== 'mentions')
+            return out.length ? { op: 'unlink', address: p.address, ...pick(out), reason } : null
+          }
+          case 'merge': {
+            const from = take().address
+            return {
+              op: 'merge',
+              address: p.address,
+              from,
+              baseRevision: p.revision,
+              body: `Both ${made}.`,
+              reason,
+            }
+          }
+          case 'move':
+            return { op: 'move', address: p.address, to: `m/${made}`, reason }
+          case 'status':
+            return { op: 'status', address: p.address, status: pick(['stale', 'current', 'retired']), reason }
+          case 'create':
+            return create(`n/${made}`, {
+              sources: [{ entryId: pick(entries) }],
+              links: rnd(2) ? [{ kind: pick(kinds.slice(0, 3)), to: p.address }] : [],
+            })
+          default:
+            return {
+              ...edit(p.address, p.revision, `Words ${made} [[${pick(free).address}]].`),
+              ...(rnd(2) ? { sources: [{ entryId: pick(entries) }] } : {}),
+            }
+        }
+      }
+
+      const others = rnd(2) === 0
+      const was = await whole(b)
+      const { sleep } = await open(b, cole.key)
+      const steps: string[] = []
+      for (let i = 0, many = 2 + rnd(8); i < many; i++) {
+        w.advance(1000)
+        if (others && rnd(6) === 0) {
+          const op = await draw(await live())
+          const path = `/v1/brains/${b.slug}/wiki/changes`
+          if (op)
+            steps.push(
+              `meanwhile ${(await w.callWeb(cora.web, 'POST', path, op)).status} ${JSON.stringify(op)}`,
+            )
+        }
+        const what = rnd(10)
+        if (what < 6) {
+          const free = await live()
+          const ops: Json[] = []
+          for (let k = 0, m = 1 + rnd(3); k < m; k++) {
+            const op = await draw(free)
+            if (op) ops.push(op)
+          }
+          if (ops.length === 0) continue
+          const r = await propose(b, cole.key, ops)
+          steps.push(`${r.status} ${JSON.stringify(ops)}`)
+          if (r.status === 201) n.changes += 1
+        } else if (what < 9) {
+          const mine = await w.db.query<{ id: string; parts: number[] }>(
+            `SELECT c.id, array_agg(x.part ORDER BY x.part) AS parts FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
+              WHERE c.sleep_id = $1 AND x.state = 'applied' GROUP BY c.id, c.sleep_order ORDER BY c.sleep_order DESC`,
+            [sleep.id],
+          )
+          if (mine.length === 0) continue
+          const c = rnd(2) ? (mine[0] as (typeof mine)[number]) : pick(mine)
+          const o: Json = {
+            ...(rnd(3) === 0 ? { parts: [pick(c.parts)] } : {}),
+            ...(rnd(2) ? { overwrite: (await live()).map((p) => p.address) } : {}),
+          }
+          const r = await kit.undoChange(c.id, cole.key, o)
+          steps.push(`${r.status} undo ${c.id} ${JSON.stringify(o)}`)
+          if (r.status === 200) n.ownUndos += 1
+        } else {
+          const [x, y] = [pick(entries), pick(entries)]
+          if (x === y) continue
+          const r = await relate(b, cole.key, x, y)
+          steps.push(`${r.status} join`)
+          if (r.status === 201) n.joins += 1
+        }
+      }
+      await done(sleep.id, cole.key)
+
+      // What others do after it.
+      if (others)
+        for (let i = 0, many = 1 + rnd(3); i < many; i++) {
+          w.advance(1000)
+          if (rnd(4) === 0) {
+            const [x, y] = [pick(entries), pick(entries)]
+            if (x !== y) await relate(b, cora.key, x, y)
+            continue
+          }
+          if (rnd(4) === 0) {
+            const mine = await w.db.query('SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY id', [
+              sleep.id,
+            ])
+            if (mine.length > 0)
+              await w.callWeb(cora.web, 'POST', `/v1/wiki/changes/${pick(mine).id}/undo`, {
+                overwrite: (await live()).map((p) => p.address),
+              })
+            continue
+          }
+          const op = await draw(await live())
+          if (op)
+            steps.push(
+              `later ${(await w.callWeb(cora.web, 'POST', `/v1/brains/${b.slug}/wiki/changes`, op)).status} ${JSON.stringify(op)}`,
+            )
+        }
+      w.advance(1000)
+      const where = `seed ${seed}\n${steps.join('\n')}\n`
+
+      const key = rnd(3) === 0 ? fab.key : null
+      const undo = (o: Json = {}) =>
+        key ? w.call(key, 'POST', `/v1/sleeps/${sleep.id}/undo`, o) : kit.undoSleep(sleep.id, o)
+      const now = await bytes(b)
+      let r = await undo()
+      if (!others) assert.equal(r.status, 200, `${where}${r.text}`)
+      if (r.status !== 200) {
+        assert.equal(r.status, 409, `${where}${r.text}`)
+        assert.equal(r.body.error?.code, 'undo_conflict', `${where}${r.text}`)
+        assert.equal(await bytes(b), now, `${where}a refusal changed something`)
+        n.refused += 1
+        const overwrite = ((r.body.error as unknown as Json).pages as { address: string }[]).map(
+          (p) => p.address,
+        )
+        const over = rnd(2) === 0
+        r = await undo({ partial: true, ...(over ? { overwrite } : {}) })
+        assert.equal(r.status, 200, `${where}${r.text}`)
+        n[over ? 'over' : 'partial'] += 1
+      } else n.clean += 1
+      const out = ok(r) as unknown as {
+        alreadyUndone?: true
+        notUndone?: { address: string }[]
+        overwritten?: { address: string; leftAsIs: string[] }[]
+        stillRelated?: Json[]
+      }
+      const stays = (out.notUndone ?? []).map((x) => x.address)
+      n.stay += stays.length
+      if (!others) {
+        assert.deepEqual(stays, [], where)
+        assert.deepEqual(await notAsWas(b, was), [], where)
+      } else {
+        // Each page of the Sleep that the answer does not name says what it said, where it was. Its links may lead to those
+        // that stay, and be written by others.
+        const then = await whole(b)
+        const its = await w.db.query<{ id: string; address: string }>(
+          'SELECT id, address FROM pages WHERE id = ANY(SELECT unnest(page_ids) FROM sleeps WHERE id = $1)',
+          [sleep.id],
+        )
+        // Those that say what others wrote since it began, now or put back.
+        const theirs = new Set(
+          (
+            await w.db.query(
+              `WITH RECURSIVE said AS (
+                 SELECT r.page_id, r.kind, r.restores, r.created_at FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision
+                  WHERE p.id = ANY($1)
+                 UNION ALL
+                 SELECT r.page_id, r.kind, r.restores, r.created_at FROM said s JOIN page_revisions r ON r.page_id = s.page_id AND r.revision = s.restores)
+               SELECT page_id AS id FROM said WHERE restores IS NULL AND kind = 'direct' AND created_at > $2`,
+              [its.map((p) => p.id), sleep.openedAt],
+            )
+          ).map((x) => String(x.id)),
+        )
+        const own = (says: string | undefined, loose: boolean) => {
+          if (says === undefined) return 'none'
+          const { links: _l, by: _b, ...rest } = JSON.parse(says) as Json
+          if (loose) delete rest.addresses
+          return 'gone' in rest ? 'none' : JSON.stringify(rest)
+        }
+        // An address that others gave it stays, and is said.
+        const kept = new Set(
+          (out.overwritten ?? []).flatMap((x) => (x.leftAsIs.includes('addresses') ? [x.address] : [])),
+        )
+        for (const p of its)
+          if (!stays.includes(p.address) && !theirs.has(p.id))
+            assert.equal(
+              own(then.get(p.id), kept.has(p.address)),
+              own(was.get(p.id), kept.has(p.address)),
+              `${where}${p.address}, not named: ${r.text}`,
+            )
+      }
+      if (stays.length === 0 && !out.alreadyUndone) {
+        const again = ok(await undo())
+        assert.deepEqual(again, { alreadyUndone: true }, where)
+      }
+    }
+    assert.deepEqual(await recount(w.db), [])
+    process.stdout.write(`# undoing a Sleep: ${JSON.stringify(n)}\n`)
+    if (!ONLY)
+      for (const k of ['clean', 'refused', 'partial', 'over', 'ownUndos', 'joins'] as const)
+        assert.ok(n[k] > 0, `no ${k}`)
+  })
+})

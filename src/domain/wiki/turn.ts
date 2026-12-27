@@ -4,10 +4,11 @@
 // each other for ever, and PostgreSQL ends one of them with an error:
 //   1. The turn, before any row. Everything that writes the wiki takes it first: keeping, undoing, proposing, deciding,
 //      withdrawing, writing with a key or by hand, protecting, debates, the purges (an entry's too: it writes in the
-//      proposals that cite it), opening and ending a Sleep (sleep.ts), and deleting the brain.
+//      proposals that cite it), opening, ending and undoing a Sleep (sleep.ts, undo-sleep.ts), and deleting the brain.
 //   2. Then the brain, and after it whatever is of it: the change or the proposal, the permission of the key, the
 //      request key, the pages, the entries, the sessions (and then the Sleep of one), the trail. A change or a proposal
-//      may be locked just before the brain, but only with the turn, which nobody else has.
+//      may be locked just before the brain, but only with the turn, which nobody else has. Undoing a Sleep takes the Sleep, and
+//      then every page and every entry of all its changes at once, in the order of their ids, before it writes in the first.
 // Whoever says what a session used or misled it (spec learning-memory C2) moves the counts of several pages and entries
 // and writes nothing in the wiki: it shares the turn (sharedTurn). They go on side by side, the pages first and then the
 // entries, each in the order of their ids (lockItems, in evidence.ts); who writes the wiki waits for them, and they for

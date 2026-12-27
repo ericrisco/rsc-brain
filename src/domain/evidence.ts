@@ -445,6 +445,7 @@ export async function recordFacts(tx: Db, ctx: Ctx, facts: FactInput[]): Promise
   return out
 }
 
+// One that was taken back, as the change was there again, is said again when it is undone again with its Sleep.
 // The error a person says by undoing a change of the wiki (spec C2, A2; CA-A15): 1 against, of error, for each entry the
 // parts undone had added as a source of their pages. Once for each entry and change, however many pages cited it and
 // however many times the change is undone by parts. The undo of an undo puts the change back, and says nothing of its
@@ -476,7 +477,9 @@ export async function personUndid(
   await db.query(
     `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, error, evidence_key, account_id, credential_id,
        day, cause, at)
-     SELECT $1, 'entry', x.id, 'person_error', 'against', 1, true, $2, $3, $4, $5, $6 || x.part, $7
+     SELECT $1, 'entry', x.id, 'person_error', 'against', 1, true, $2, $3, $4, $5,
+            $6 || x.part || (SELECT CASE WHEN count(*) > 0 THEN ':' || count(*) + 1 ELSE '' END FROM evidence e
+                              WHERE e.item_id = x.id AND e.fact = 'person_error' AND starts_with(e.cause, $6)), $7
        FROM unnest($8::text[], $9::int[]) AS x(id, part) ORDER BY x.id`,
     [
       u.brainId,

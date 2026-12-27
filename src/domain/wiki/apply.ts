@@ -459,6 +459,18 @@ export async function applyOps(
     await revise(it, String(p.id))
   }
 
+  // What an undo puts back moves addresses from one of its pages to another: each is kept as it was before all of it.
+  for (const { op } of items) {
+    if (op.op !== 'restore') continue
+    const r = await db.one('SELECT * FROM pages WHERE id = $1 AND brain_id = $2 FOR UPDATE', [
+      op.pageId,
+      brainId,
+    ])
+    if (!r || snapped.has(op.pageId)) continue
+    startRevision.set(op.pageId, Number(r.revision))
+    snapped.add(op.pageId)
+    await snapshot(r)
+  }
   for (const group of groups) {
     // A cyclic group's supersedes effects follow create order, whether its links were ready or deferred.
     const supersedes: { it: ApplyItem; from: string; to: string }[] = []
@@ -700,11 +712,6 @@ export async function applyOps(
           if (!p) fail(it, `the page "${o.address}" is gone.`)
           const row = p as Row
           const id = String(row.id)
-          if (!startRevision.has(id)) startRevision.set(id, Number(row.revision))
-          if (!snapped.has(id)) {
-            snapped.add(id)
-            await snapshot(row)
-          }
           if (o.created) {
             // Created by the change: retired, out of search and context, its links gone and its address free (M7).
             await db.query('DELETE FROM page_links WHERE from_page = $1', [id])

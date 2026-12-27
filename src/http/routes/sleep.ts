@@ -2,10 +2,11 @@
 import { doneSleep, endSleep } from '../../domain/sleep.ts'
 import { sleepStatus } from '../../domain/sleep-due.ts'
 import { beginSleep } from '../../domain/sleep-pack.ts'
-import { compact, int, obj, reqStr, str } from '../input.ts'
+import { undoSleep } from '../../domain/wiki/undo-sleep.ts'
+import { bool, compact, int, obj, reqStr, str, strList } from '../input.ts'
 import { type Route, route } from '../router.ts'
 import { inTurn } from '../turns.ts'
-import { ctxOf } from './brains.ts'
+import { ctxIn, ctxOf } from './brains.ts'
 
 export const sleepRoutes: Route[] = [
   route('GET /v1/brains/:slug/sleep', async (r) => ({
@@ -33,4 +34,19 @@ export const sleepRoutes: Route[] = [
   route('POST /v1/sleeps/:id/end', async (r) => ({
     body: await endSleep(ctxOf(r), r.params.id as string),
   })),
+  route('POST /v1/sleeps/:id/undo', async (r) => {
+    const b = obj(r.body)
+    return {
+      body: await undoSleep(
+        ctxIn(r, b),
+        r.params.id as string,
+        compact({
+          comment: str(b, 'comment'),
+          overwrite: strList(b, 'overwrite'),
+          partial: bool(b, 'partial'),
+          requestKey: str(b, 'requestKey', { max: 200 }),
+        }),
+      ),
+    }
+  }),
 ]

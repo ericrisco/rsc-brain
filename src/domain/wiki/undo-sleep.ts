@@ -1,0 +1,688 @@
+// Undoing a whole Sleep (spec rsc-brain-sleep, S9; plan §8): every change of the wiki made in it goes back, from the last to
+// the first, and the entries it joined are apart again. In one transaction and one turn, each change through the one way there
+// is of undoing one (undo.ts), so its pages, its marks and its errors are as if somebody undid them one by one.
+//   - What changed after the Sleep, an address another page took, a text that was purged, or what only a person undoes is
+//     told all at once, and nothing is undone. With «overwrite», over those pages, as with one change. With «partial», the
+//     rest is undone, and the answer says what stays and why (`notUndone`): what a page that stays needs stays with it.
+//   - The Sleep may have changed a page twice. Once the second change is undone the page has another number, and is as the
+//     first one left it (`isAt`).
+//   - The Sleep may have undone one of its own changes. That undo is not undone: both are left as they are, and what was
+//     before them is already there. The undo of that undo is, and so on, by turns. When one of them went over something else,
+//     they are undone one after the other, as they were done.
+//   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
+//     entry goes back to whatever superseded it before, if anything did.
+import { AppError, conflict, notFound } from '../../core/errors.ts'
+import type { Db, Row } from '../../db/db.ts'
+import { type Brain, brainWith, type Ctx, personInWeb } from '../context.ts'
+import { emit } from '../events.ts'
+import { lockItems } from '../evidence.ts'
+import { refuseInSleep } from '../sleep.ts'
+import { mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
+import { inTurn } from './turn.ts'
+import {
+  type InGroup,
+  onceFor,
+  type Refusal,
+  refusalOf,
+  saidWith,
+  UndoRefused,
+  undoParts,
+  whoMade,
+} from './undo.ts'
+import { type Before, beforeUndo, broughtBack } from './undone.ts'
+
+export type UndoSleepInput = {
+  comment?: string
+  overwrite?: string[]
+  partial?: boolean
+  requestKey?: string
+}
+export const NOT_UNDONE = [
+  // Written again after the Sleep, or what links to it was.
+  'changed',
+  // Another page has an address it had.
+  'address_taken',
+  // The text it would go back to was purged.
+  'purged',
+  // For a key: a person corrected it, protected it, or marked it as fine.
+  'corrected',
+  'protected',
+  'marked',
+  // It goes with another page that stays.
+  'linked',
+] as const
+export type NotUndone = {
+  address: string
+  why: (typeof NOT_UNDONE)[number]
+  // The page it is because of, when it is another.
+  other?: string
+  // Who changed it last, and when.
+  editedBy?: string
+  editedAt?: string
+}
+// As kept with a request key: names are read when answering.
+type Stays = Omit<NotUndone, 'editedBy'> & { editedById?: string }
+type Pair = { from: string; to: string }
+export const STILL = ['person', 'others', 'said', 'waits'] as const
+export type SleepUndone =
+  | {
+      sleep: string
+      undone: { address: string; revision: number }[]
+      notUndone: NotUndone[]
+      // The entries that are apart again: `to` was superseded by `from`.
+      separated: Pair[]
+      // What it said of two entries that stays: a person confirmed it (person); somebody else says it too, or something else
+      // since (others); it is no joining (said); or it waits for a person (waits).
+      stillRelated: (Pair & { kind: string; why: (typeof STILL)[number] })[]
+      // Parts of its proposals that waited and needed what was undone.
+      discarded: { proposal: string; parts: number[] }[]
+      // Its proposals that still wait for a person.
+      waiting: string[]
+      correction?: string
+      // The revisions of others that it went over, and what of theirs it left as it is, as in the undo of one change.
+      overwritten?: { address: string; revisions: number[]; leftAsIs: string[] }[]
+    }
+  | { alreadyUndone: true }
+
+type Kept =
+  | (Omit<Exclude<SleepUndone, { alreadyUndone: true }>, 'notUndone'> & { notUndone: Stays[] })
+  | { alreadyUndone: true }
+
+async function named(db: Db, stays: Stays[]): Promise<NotUndone[]> {
+  const ids = [...new Set(stays.flatMap((x) => x.editedById ?? []))]
+  const names = new Map(
+    (ids.length
+      ? await db.query<{ id: string; name: string }>('SELECT id, name FROM accounts WHERE id = ANY($1)', [
+          ids,
+        ])
+      : []
+    ).map((a) => [a.id, a.name]),
+  )
+  return stays.map(({ editedById, ...x }) => ({
+    ...x,
+    ...(editedById === undefined ? {} : { editedBy: names.get(editedById) ?? '' }),
+  }))
+}
+
+type Part = {
+  change: string
+  part: number
+  page: string
+  created: boolean
+  state: string
+  before: number | null
+  after: number
+  undoneAt: number | null
+  address: string
+  // The pages that linked to it, before the change or after it.
+  linkedBy: string[]
+}
+
+export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Promise<SleepUndone> {
+  const comment = saidWith(input)
+  return ctx.db.tx(async (db) => {
+    const c = { ...ctx, db }
+    const { sleep, brain, purged } = await inTurn(c, (lock) => mayUndoSleep(c, id, lock), {
+      notes: comment !== undefined,
+    })
+    const answer = async (k: Kept): Promise<SleepUndone> =>
+      'alreadyUndone' in k ? k : { ...k, notUndone: await named(db, k.notUndone) }
+    const { seen, keep } = await onceFor<Kept>(c, input.requestKey, [
+      'sleep.undo',
+      sleep.id,
+      comment ?? null,
+      input.overwrite ?? null,
+      input.partial ?? false,
+    ])
+    if (seen) return answer(seen)
+    // Its comment becomes a correction: said before any work.
+    if (comment !== undefined) await refuseInSleep(c, brain.id, 'write corrections, and a comment is one')
+    if (purged)
+      throw conflict(
+        'purged_meanwhile',
+        'Text was purged from this brain while your undo waited; nothing was undone.',
+        'Look at the Sleep as it is now and undo it again, with the comment written anew.',
+      )
+    const out = await undoAll(c, brain, sleep, { ...input, ...(comment === undefined ? {} : { comment }) })
+    await keep(out)
+    return answer(out)
+  })
+}
+
+// Whoever may undo a change of the wiki may undo a Sleep; outside the brain it does not exist.
+async function mayUndoSleep(c: Ctx, id: string, lock: boolean): Promise<{ sleep: Row; brain: Brain }> {
+  const of = await c.db.one('SELECT id, brain_id FROM sleeps WHERE id = $1 OR session_id = $1', [id])
+  if (!of) throw notFound('Sleep')
+  const at = await brainWith(c, 'Sleep', of.brain_id, lock ? 'share' : null)
+  await mayUndoIn(c, at, lock)
+  const sleep = (await c.db.one(`SELECT * FROM sleeps WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [
+    of.id,
+  ])) as Row
+  return { sleep, brain: at.brain }
+}
+
+async function undoAll(c: Ctx, brain: Brain, sleep: Row, input: UndoSleepInput): Promise<Kept> {
+  const { db } = c
+  const changes = await db.query('SELECT * FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC', [
+    sleep.id,
+  ])
+  const parts = (
+    await db.query(
+      `SELECT change_id, part, page_id, created, state, revision_before, revision_after, undo_revision, address_after,
+              links_in_before, links_in_after
+         FROM wiki_change_parts WHERE change_id = ANY($1) ORDER BY change_id, part`,
+      [changes.map((x) => x.id)],
+    )
+  ).map(
+    (r): Part => ({
+      change: String(r.change_id),
+      part: Number(r.part),
+      page: String(r.page_id),
+      created: Boolean(r.created),
+      state: String(r.state),
+      before: r.revision_before == null ? null : Number(r.revision_before),
+      after: Number(r.revision_after),
+      undoneAt: r.undo_revision == null ? null : Number(r.undo_revision),
+      address: String(r.address_after),
+      linkedBy: [r.links_in_before, r.links_in_after].flatMap((l) =>
+        ((l as { fromPage: string }[] | null) ?? []).map((x) => x.fromPage),
+      ),
+    }),
+  )
+  const partsBy = new Map(changes.map((x) => [String(x.id), parts.filter((p) => p.change === x.id)]))
+  const pages = new Map(
+    (
+      await db.query<{ id: string; address: string; revision: number }>(
+        'SELECT id, address, revision FROM pages WHERE id = ANY($1)',
+        [[...new Set(parts.map((p) => p.page))]],
+      )
+    ).map((p) => [p.id, p]),
+  )
+  const its = await db.query(
+    'SELECT * FROM relations WHERE brain_id = $1 AND sleep_id = $2 ORDER BY created_at, id',
+    [brain.id, sleep.id],
+  )
+  const joined = its.filter((r) => r.kind === 'supersedes' && r.status === 'active' && r.decided_at == null)
+
+  // Which revision each page is as. What an undo wrote is as what it put back.
+  const restores = new Map<string, number>()
+  for (const r of await db.query(
+    `SELECT page_id, revision, restores FROM page_revisions
+      WHERE page_id = ANY($1) AND kind = 'undo' AND restores IS NOT NULL`,
+    [[...pages.keys()]],
+  ))
+    restores.set(`${r.page_id} ${r.revision}`, Number(r.restores))
+  const at = new Map<string, Set<number>>()
+  const now = (page: string, ...revisions: number[]) => {
+    const all = new Set<number>()
+    for (let n of revisions) for (; !all.has(n); n = restores.get(`${page} ${n}`) ?? n) all.add(n)
+    at.set(page, all)
+  }
+  for (const p of pages.values()) now(p.id, p.revision)
+  const isAt = (page: string, revision: number) => at.get(page)?.has(revision) ?? false
+  // Undone before, and there again: somebody brought it back, or what had undone it is undone here.
+  const returned = new Set<Part>()
+  const isBack = (p: Part) => p.state !== 'applied' && (returned.has(p) || isAt(p.page, p.after))
+
+  const untouched = ownUndos(changes, partsBy)
+  const left = changes.filter((x) => !untouched.has(String(x.id)))
+  if (
+    joined.length === 0 &&
+    !left.some((x) => partsBy.get(String(x.id))?.some((p) => p.state === 'applied' || isBack(p)))
+  )
+    return { alreadyUndone: true }
+
+  // All that this will write in, at once and in order: the pages, and then the entries they cite, would cite again or cited
+  // for the Sleep, and the two of each that it joined. Whoever relates two of them takes no turn (turn.ts).
+  await lockItems(db, brain.id, [
+    ...pages.keys(),
+    ...(await citedIn(
+      db,
+      left.map((x) => String(x.id)),
+    )),
+    ...joined.flatMap((r) => [String(r.from_id), String(r.to_id)]),
+  ])
+
+  const own = new Map<string, Set<number>>([...pages.keys()].map((p) => [p, new Set()]))
+  for (const p of parts) for (let n = (p.before ?? 0) + 1; n <= p.after; n++) own.get(p.page)?.add(n)
+  const over = pagesNamed(
+    input.overwrite ?? [],
+    parts,
+    pages,
+    await holders(db, brain.id, input.overwrite ?? []),
+  )
+  const stays = new Map<string, Stays>()
+  const refused: Refusal = { purged: [], guarded: [], refused: false, marks: [], conflicts: [], taken: [] }
+  const undone = new Map<string, { address: string; revision: number }>()
+  const discarded: { proposal: string; parts: number[] }[] = []
+  const overwritten = new Map<string, { revisions: Set<number>; leftAsIs: Set<string> }>()
+  const done: Row[] = []
+  const looked: Before | null = personInWeb(c) ? await beforeUndo(c, brain.id, [...pages.keys()]) : null
+
+  for (const change of left) {
+    const mine = partsBy.get(String(change.id)) as Part[]
+    const again = new Set(mine.filter(isBack).map((p) => p.part))
+    const going = new Set(mine.filter((p) => p.state === 'applied' || again.has(p.part)).map((p) => p.part))
+    const group: InGroup = {
+      isAt,
+      again,
+      own,
+      was: new Map([...pages.values()].map((p) => [p.id, p.revision])),
+    }
+    const out = await (async () => {
+      for (;;) {
+        await keepWhatIsNeeded(c, change, mine, going, stays, pages)
+        if (going.size === 0) return null
+        await db.query('SAVEPOINT brain_undo')
+        try {
+          const r = await undoParts(
+            c,
+            { row: change, brain },
+            {
+              parts: [...going],
+              overwrite: mine.filter((p) => over.has(p.page)).map((p) => p.address),
+              // Said once, with the last change: whoever purges any of them takes it away (purge.ts).
+              ...(input.comment !== undefined && done.length === 0 ? { comment: input.comment } : {}),
+            },
+            group,
+          )
+          await db.query('RELEASE SAVEPOINT brain_undo')
+          return r
+        } catch (e) {
+          // Told late, by the one that writes: what a key undoes would take off what a person marked (apply.ts).
+          const marked = e instanceof AppError && e.code === 'waits_for_person' && input.partial === true
+          if (!marked && !(e instanceof UndoRefused)) throw e
+          await db.query('ROLLBACK TO SAVEPOINT brain_undo')
+          await db.query('RELEASE SAVEPOINT brain_undo')
+          if (e instanceof UndoRefused) notNow(e.why, { mine, going, stays, pages, refused })
+          else
+            for (const p of mine.filter((x) => going.has(x.part)))
+              stays.set(p.page, { address: String(pages.get(p.page)?.address), why: 'marked' })
+        }
+      }
+    })()
+    if (!out) continue
+    done.push(change)
+    for (const u of out.undone) {
+      const p = mine.find((x) => x.page === u.pageId) as Part
+      own.get(p.page)?.add(u.revision)
+      now(p.page, u.revision, ...(p.before === null ? [] : [p.before]))
+      undone.set(p.page, { address: u.address, revision: u.revision })
+      const undid = parts.find((x) => x.page === p.page && x.undoneAt === p.after && x !== p)
+      if (undid) returned.add(undid)
+    }
+    for (const o of out.overwritten) {
+      const page = String(mine.find((p) => p.part === o.part)?.page)
+      const was = overwritten.get(page) ?? { revisions: new Set(), leftAsIs: new Set() }
+      overwritten.set(page, {
+        revisions: new Set([...was.revisions, ...o.revisions]),
+        leftAsIs: new Set([...was.leftAsIs, ...o.leftAsIs]),
+      })
+    }
+    if (out.discarded.length > 0)
+      discarded.push({ proposal: String(change.proposal_id), parts: out.discarded })
+  }
+  if (stays.size > 0 && !input.partial) {
+    const err = refusalOf(refused, 'this Sleep')
+    err.extra = { ...err.extra, notUndone: await named(db, [...stays.values()]) }
+    throw err
+  }
+
+  await markApplied(
+    db,
+    [...returned].filter((p) => stays.has(p.page)),
+  )
+  const { separated, still } = await separate(c, brain.id, joined)
+  if (looked && undone.size > 0)
+    await broughtBack(c, brain.id, { ...looked, pages: new Set(undone.keys()) }, input.comment ?? '')
+  const correction =
+    input.comment !== undefined && (done.length > 0 || separated.length > 0)
+      ? await teachOf(c, brain.id, sleep, done, [...undone.values()], input.comment)
+      : null
+  if (done.length > 0 || separated.length > 0)
+    await db.query('UPDATE sleeps SET undone_at = $2, undone_by = $3 WHERE id = $1', [
+      sleep.id,
+      c.clock(),
+      c.who.accountId,
+    ])
+  const waiting = await db.query<{ id: string }>(
+    "SELECT id FROM proposals WHERE sleep_id = $1 AND status IN ('pending', 'partially_applied') ORDER BY created_at, id",
+    [sleep.id],
+  )
+  const pair = (r: Row): Pair => ({ from: String(r.from_id), to: String(r.to_id) })
+  // Where each page is now: undoing the last changes of one that stays may have moved it.
+  const moved = new Map([...pages.values()].map((p) => [p.address, undone.get(p.id)?.address ?? p.address]))
+  return {
+    sleep: String(sleep.id),
+    undone: [...undone.values()],
+    notUndone: [...stays.values()].map((x) => ({
+      ...x,
+      address: moved.get(x.address) ?? x.address,
+      ...(x.other === undefined ? {} : { other: moved.get(x.other) ?? x.other }),
+    })),
+    separated,
+    stillRelated: [
+      ...still,
+      ...its
+        .filter((r) => r.status !== 'rejected' && !joined.includes(r))
+        .map((r) => ({
+          ...pair(r),
+          kind: String(r.kind),
+          why: (r.status === 'pending_person'
+            ? 'waits'
+            : r.decided_at == null
+              ? 'said'
+              : 'person') as (typeof STILL)[number],
+        })),
+    ],
+    discarded,
+    waiting: waiting.map((p) => p.id),
+    ...(correction ? { correction } : {}),
+    ...(overwritten.size > 0
+      ? {
+          overwritten: [...overwritten].map(([page, { revisions, leftAsIs }]) => ({
+            address: String(undone.get(page)?.address ?? pages.get(page)?.address),
+            revisions: [...revisions].sort((a, b) => a - b),
+            leftAsIs: [...leftAsIs],
+          })),
+        }
+      : {}),
+  }
+}
+
+// The undos the Sleep made of its own changes that are left alone: with what they undid, they change nothing. By turns: of a
+// change undone, brought back and undone again, the last. Only when what the Sleep did between the two has nothing to do with
+// their pages, nor with the links into them, so that it would have been the same without them. Else all of it is undone one
+// after the other, as it was done, and each finds its pages as it left them.
+function ownUndos(changes: Row[], partsBy: Map<string, Part[]>): Set<string> {
+  const order = changes.map((x) => String(x.id)).reverse()
+  const place = new Map(order.map((id, i) => [id, i]))
+  const partsOfAll = (ids: string[]) => ids.flatMap((id) => partsBy.get(id) ?? [])
+  const undid = new Map<string, Part>()
+  for (const p of partsOfAll(order)) if (p.undoneAt !== null) undid.set(`${p.page} ${p.undoneAt}`, p)
+  // Each change with its undos, the undos of those, and so on. `steps`: a page as it was left, and as it was when that was undone.
+  type Chain = { ids: string[]; steps: { page: string; left: number; found: number | null }[] }
+  // How many undos there are from the first: those in odd places are left alone.
+  const depth = new Map<string, number>()
+  const chains = new Map<string, Chain>()
+  for (const id of order)
+    for (const u of partsBy.get(id) ?? []) {
+      const p = undid.get(`${u.page} ${u.after}`)
+      if (!p || p.change === id) continue
+      const chain = chains.get(p.change) ?? { ids: [p.change], steps: [] }
+      if (!chain.ids.includes(id)) chain.ids.push(id)
+      chain.steps.push({ page: u.page, left: p.after, found: u.before })
+      depth.set(id, (depth.get(p.change) ?? 0) + 1)
+      for (const x of chain.ids) chains.set(x, chain)
+    }
+  const at = (id: string) => place.get(id) as number
+  const ends = ({ ids }: Chain) => [Math.min(...ids.map(at)), Math.max(...ids.map(at))] as const
+  const span = (c: Chain) => ends(c)[1] - ends(c)[0]
+  const touch = (a: Part[], b: Part[]) => {
+    const pages = new Set(a.map((p) => p.page))
+    return b.some((p) => pages.has(p.page) || p.linkedBy.some((x) => pages.has(x)))
+  }
+  const out = new Set<string>()
+  const nothing = new Set<string>()
+  // The revisions of each page that change nothing, together.
+  const idle = new Set<string>()
+  const over = (c: Chain) =>
+    c.steps.some(({ page, left, found }) => {
+      for (let n = left + 1; n <= (found ?? 0); n++) if (!idle.has(`${page} ${n}`)) return true
+      return false
+    })
+  // The shortest first: one that is whole inside another, and changes nothing, is not between its ends.
+  for (const chain of [...new Set(chains.values())].sort((a, b) => span(a) - span(b))) {
+    const [from, to] = ends(chain)
+    const between = order.slice(from, to).filter((id) => !chain.ids.includes(id) && !nothing.has(id))
+    const [own, others] = [partsOfAll(chain.ids), partsOfAll(between)]
+    if (over(chain) || touch(own, others) || touch(others, own)) continue
+    const odd = chain.ids.filter((id) => (depth.get(id) ?? 0) % 2 === 1)
+    for (const id of odd) out.add(id)
+    // Each undid the whole of the one before, and the last was an undo.
+    const whole = chain.ids.every(
+      (id, i) =>
+        (depth.get(id) ?? 0) === i && partsBy.get(id)?.length === partsBy.get(chain.ids[0] as string)?.length,
+    )
+    if (!whole || chain.ids.length % 2 === 1) continue
+    for (const id of chain.ids) nothing.add(id)
+    for (const p of own) for (let n = (p.before ?? 0) + 1; n <= p.after; n++) idle.add(`${p.page} ${n}`)
+  }
+  return out
+}
+
+// Parts that the Sleep had undone, whose undo is undone, and that stay: they are there, under what came after.
+async function markApplied(db: Db, parts: Part[]): Promise<void> {
+  for (const p of parts) {
+    await db.query(
+      `UPDATE wiki_change_parts SET state = 'applied', undone_by_person = false, undo_revision = NULL WHERE change_id = $1 AND part = $2`,
+      [p.change, p.part],
+    )
+    await db.query(
+      `UPDATE wiki_changes SET state = CASE WHEN EXISTS (SELECT 1 FROM wiki_change_parts WHERE change_id = $1 AND state = 'undone')
+                                            THEN 'partly_undone' ELSE 'accepted' END WHERE id = $1`,
+      [p.change],
+    )
+  }
+}
+
+// The entries that these changes cited for the first time, and those that their pages cited before.
+async function citedIn(db: Db, changes: string[]): Promise<string[]> {
+  return (
+    await db.query<{ id: string }>(
+      `SELECT jsonb_array_elements_text(sources_added) AS id FROM wiki_change_parts WHERE change_id = ANY($1)
+       UNION
+       SELECT s ->> 'entryId' FROM wiki_change_parts x
+         JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_before
+         CROSS JOIN LATERAL jsonb_array_elements(r.sources) s WHERE x.change_id = ANY($1) AND s ? 'entryId'`,
+      [changes],
+    )
+  ).map((r) => r.id)
+}
+
+const holders = async (db: Db, brainId: string, addresses: string[]): Promise<Map<string, string>> =>
+  new Map(
+    (addresses.length
+      ? await db.query<{ address: string; page_id: string }>(
+          'SELECT address, page_id FROM page_addresses WHERE brain_id = $1 AND address = ANY($2)',
+          [brainId, addresses],
+        )
+      : []
+    ).map((r) => [r.address, r.page_id]),
+  )
+// The pages of the Sleep that these addresses name: now, or as the Sleep left them.
+function pagesNamed(
+  addresses: string[],
+  parts: Part[],
+  pages: Map<string, { address: string }>,
+  held: Map<string, string>,
+): Set<string> {
+  const out = new Set<string>()
+  for (const a of addresses) {
+    const holder = held.get(a)
+    if (holder && pages.has(holder)) out.add(holder)
+    else for (const p of parts) if (p.address === a) out.add(p.page)
+  }
+  return out
+}
+
+// Out of what goes: the pages that stay, and what the parts that stay need.
+async function keepWhatIsNeeded(
+  c: Ctx,
+  change: Row,
+  mine: Part[],
+  going: Set<number>,
+  stays: Map<string, Stays>,
+  pages: Map<string, { address: string }>,
+): Promise<void> {
+  for (const p of mine) if (stays.has(p.page)) going.delete(p.part)
+  if (mine.every((p) => p.state !== 'applied' || going.has(p.part))) return
+  const all = new Map((await partsOf(c.db, change)).map((p) => [p.part, p]))
+  const wait = mine.filter((p) => p.state === 'applied' && !going.has(p.part))
+  for (const p of wait)
+    for (const n of all.get(p.part)?.dependsOn ?? []) {
+      const needed = mine.find((x) => x.part === n) as Part
+      if (!going.delete(n)) continue
+      stays.set(needed.page, {
+        address: String(pages.get(needed.page)?.address),
+        why: 'linked',
+        other: String(pages.get(p.page)?.address),
+      })
+      wait.push(needed)
+    }
+}
+
+// Takes out what cannot be undone, and keeps why. What only stays because of a page that stays is no reason of its own, so
+// whoever is asked about a page is asked about that one.
+function notNow(
+  why: Refusal,
+  o: {
+    mine: Part[]
+    going: Set<number>
+    stays: Map<string, Stays>
+    pages: Map<string, { address: string }>
+    refused: Refusal
+  },
+): void {
+  const { mine, going, stays, pages, refused } = o
+  const pageOf = (part: number) => (mine.find((p) => p.part === part) as Part).page
+  const addressOf = (page: string) => String(pages.get(page)?.address ?? page)
+  const stay = (page: string, x: Omit<Stays, 'address'>) => {
+    if (!stays.has(page)) stays.set(page, { address: addressOf(page), ...x })
+    for (const p of mine) if (p.page === page) going.delete(p.part)
+  }
+  for (const x of why.purged) {
+    refused.purged.push({ ...x, address: addressOf(pageOf(x.part)) })
+    stay(pageOf(x.part), { why: 'purged' })
+  }
+  if (why.refused) {
+    refused.refused = true
+    for (const g of why.guarded) {
+      refused.guarded.push(g.linksOnly ? g : { ...g, address: addressOf(pageOf(g.part)) })
+      stay(pageOf(g.part), {
+        why: g.reason === 'protected' ? 'protected' : 'corrected',
+        ...(g.linksOnly ? { other: g.address } : {}),
+      })
+    }
+  }
+  if (why.marks.length > 0) {
+    refused.marks.push(...why.marks)
+    const marked = new Set(why.marks.flatMap((m) => [m.a, m.b]))
+    const those = mine.filter((p) => going.has(p.part) && marked.has(addressOf(p.page)))
+    for (const p of those.length > 0 ? those : mine.filter((x) => going.has(x.part)))
+      stay(p.page, { why: 'marked' })
+  }
+  // First those that changed themselves.
+  const itself = (d: Refusal['conflicts'][number]) => d.by.includes(pageOf(d.part))
+  for (const d of [...why.conflicts].sort((x, y) => Number(itself(y)) - Number(itself(x)))) {
+    const page = pageOf(d.part)
+    const needs = itself(d) ? undefined : d.by.find((x) => stays.has(x))
+    if (needs !== undefined && d.by.every((x) => stays.has(x)))
+      stay(page, { why: 'linked', other: addressOf(needs) })
+    else {
+      refused.conflicts.push({ ...d, address: addressOf(page) })
+      const from = itself(d) ? undefined : d.links[0]?.from
+      stay(page, {
+        why: 'changed',
+        ...(from === undefined ? {} : { other: from }),
+        ...(d.who === null ? {} : { editedById: d.who, editedAt: d.editedAt }),
+      })
+    }
+  }
+  for (const x of why.taken) {
+    if (stays.has(x.holder)) stay(pageOf(x.part), { why: 'linked', other: addressOf(x.holder) })
+    else {
+      refused.taken.push(x)
+      stay(pageOf(x.part), { why: 'address_taken', other: x.heldBy })
+    }
+  }
+}
+
+// Takes back what the Sleep said by itself, that one entry supersedes another. The entries are locked already, and the lock of
+// whoever makes one supersede another comes after them, as there (relations.ts).
+async function separate(
+  c: Ctx,
+  brainId: string,
+  joined: Row[],
+): Promise<{ separated: Pair[]; still: (Pair & { kind: string; why: 'others' })[] }> {
+  const { db } = c
+  const separated: Pair[] = []
+  const still: (Pair & { kind: string; why: 'others' })[] = []
+  if (joined.length === 0) return { separated, still }
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`supersede:${brainId}`])
+  await db.query("UPDATE relations SET status = 'rejected', decided_at = $2 WHERE id = ANY($1)", [
+    joined.map((r) => r.id),
+    c.clock(),
+  ])
+  for (const to of new Set(joined.map((r) => String(r.to_id)))) {
+    const mine = joined.filter((r) => r.to_id === to)
+    const by = await supersededBy(db, to)
+    // What others say of it: the last of them holds.
+    const said = await db.one<{ from_id: string; at: Date }>(
+      `SELECT from_id, coalesce(decided_at, created_at) AS at FROM relations
+        WHERE brain_id = $1 AND to_id = $2 AND kind = 'supersedes' AND status = 'active' ORDER BY 2 DESC, id DESC LIMIT 1`,
+      [brainId, to],
+    )
+    if (mine.some((r) => r.from_id === by)) {
+      const back = said && !(await leadsTo(db, said.from_id, to)) ? said.from_id : null
+      await db.query('UPDATE entries SET superseded_by = $2, updated_at = $3 WHERE id = $1', [
+        to,
+        back,
+        c.clock(),
+      ])
+      await emit(db, c, { brainId, kind: 'entry.changed', targetId: to, label: 'supersedes (rejected)' })
+    }
+    const now = await supersededBy(db, to)
+    for (const r of mine) if (r.from_id !== now) separated.push({ from: String(r.from_id), to })
+    // Whoever said it, or something else, after the Sleep.
+    const since = !mine.some((r) => r.from_id === by) || (said && said.at > (mine.at(-1)?.created_at as Date))
+    if (now !== null && since) still.push({ from: now, to, kind: 'supersedes', why: 'others' })
+  }
+  return { separated, still }
+}
+const supersededBy = async (db: Db, id: string): Promise<string | null> =>
+  (await db.one<{ by: string | null }>('SELECT superseded_by AS by FROM entries WHERE id = $1', [id]))?.by ??
+  null
+// Whether an entry loses, through any chain, to another.
+async function leadsTo(db: Db, from: string, to: string): Promise<boolean> {
+  return Boolean(
+    await db.one(
+      `WITH RECURSIVE chain(id) AS (
+         SELECT superseded_by FROM entries WHERE id = $1 AND superseded_by IS NOT NULL
+         UNION SELECT e.superseded_by FROM entries e JOIN chain ON e.id = chain.id WHERE e.superseded_by IS NOT NULL)
+       SELECT 1 AS hit FROM chain WHERE id = $2 LIMIT 1`,
+      [from, to],
+    ),
+  )
+}
+
+// The comment becomes one correction, for whoever did the Sleep. It refers to the last change, and all of them to it.
+async function teachOf(
+  c: Ctx,
+  brainId: string,
+  sleep: Row,
+  done: Row[],
+  undone: { address: string }[],
+  comment: string,
+): Promise<string> {
+  const last = done[0]
+  const who = last
+    ? await whoMade(c, last)
+    : { authorId: String(sleep.account_id), agent: null, ref: String(sleep.id) }
+  const { entryId } = await teach(
+    c,
+    brainId,
+    { ...who, title: 'Sleep' },
+    comment,
+    last
+      ? `${UNDONE(String(last.id))}${undone.map((u) => u.address).join(', ')}.`
+      : `Undone what the Sleep ${sleep.id} joined.`,
+    !personInWeb(c),
+    'Undone: Sleep',
+  )
+  await c.db.query('UPDATE wiki_changes SET correction_id = $2 WHERE id = ANY($1)', [
+    done.map((x) => x.id),
+    entryId,
+  ])
+  return entryId
+}

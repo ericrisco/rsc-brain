@@ -26,6 +26,7 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     // As the version before left it, and the update.
     for (const t of ['wiki_changes', 'proposals', 'relations'])
       await w.db.query(`ALTER TABLE ${t} DROP COLUMN sleep_id`)
+    await w.db.query('ALTER TABLE wiki_changes DROP COLUMN sleep_order')
     await w.db.query('DROP TRIGGER entries_to_compare ON entries; DROP FUNCTION brain_to_compare()')
     await w.db.query('DROP TABLE sleep_state, sleeps, entry_bands, entry_sketches, entry_suspects')
     await w.db.query('DROP INDEX entries_uncompiled, evidence_misleading, entries_brain_id')

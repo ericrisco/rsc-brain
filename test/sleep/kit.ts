@@ -159,6 +159,45 @@ export function sleepKit() {
     })
     return Promise.all(going)
   }
+  const relate = (b: B, key: string, from: string, to: string, o: Json = {}) =>
+    w.call(key, 'POST', `/v1/brains/${b.slug}/relations`, { from, to, kind: 'supersedes', ...o })
+  const undoChange = (id: unknown, key: string, o: Json = {}) =>
+    w.call(key, 'POST', `/v1/wiki/changes/${id}/undo`, o)
+  const undoSleep = (id: string, o: Json = {}) => w.callWeb(cora.web, 'POST', `/v1/sleeps/${id}/undo`, o)
+  // All that a wiki says, and what its entries lose to, by id: what an undo leaves as it was. Of a page that is no more, that
+  // it is no more.
+  const whole = async (b: B): Promise<Map<string, string>> => {
+    const rows = await w.db.query(
+      `SELECT p.id, CASE WHEN p.status = 'retired' AND NOT EXISTS (SELECT 1 FROM page_addresses a WHERE a.page_id = p.id)
+                    THEN json_build_object('gone', (SELECT count(*) FROM page_links l WHERE l.from_page = p.id OR l.to_page = p.id))
+              ELSE json_build_object('address', p.address, 'type', p.type, 'title', p.title, 'summary', p.summary, 'body', p.body,
+                'tags', p.tags, 'status', p.status, 'by', p.superseded_by,
+                'addresses', (SELECT json_agg(a.address ORDER BY a.address) FROM page_addresses a WHERE a.page_id = p.id),
+                'links', (SELECT json_agg(l.kind || ' ' || coalesce(l.to_page, '@' || l.to_address) ORDER BY 1) FROM (
+                            SELECT kind, to_page, to_address FROM page_links WHERE from_page = p.id ORDER BY 1, 2, 3) l),
+                'sources', (SELECT json_agg(coalesce(s.entry_id, s.url) ORDER BY coalesce(s.entry_id, s.url)) FROM page_sources s WHERE s.page_id = p.id))
+              END::text AS says FROM pages p WHERE p.brain_id = $1
+       UNION ALL
+       SELECT e.id, json_build_object('by', e.superseded_by, 'state', e.state, 'content', e.content)::text FROM entries e
+        WHERE e.brain_id = $1 AND e.type NOT IN ('summary', 'correction')`,
+      [b.id],
+    )
+    return new Map(rows.map((r) => [String(r.id), String(r.says)]))
+  }
+  // Those that are not as they were. A page made since is as it was when it is no more.
+  const notAsWas = async (b: B, was: Map<string, string>): Promise<string[]> => {
+    const now = await whole(b)
+    const names = new Map(
+      (await w.db.query('SELECT id, address AS n FROM pages WHERE brain_id = $1', [b.id])).map((r) => [
+        String(r.id),
+        String(r.n),
+      ]),
+    )
+    return [...now]
+      .filter(([id, says]) => says !== (was.get(id) ?? '{"gone" : 0}'))
+      .map(([id]) => names.get(id) ?? id)
+      .sort()
+  }
   // What there is in a brain now, as a Sleep that was given all of it would say.
   const thereIs = async (b: B): Promise<Seen> => {
     const at = { db: w.db, clock: w.clock }
@@ -214,6 +253,11 @@ export function sleepKit() {
     letWrite,
     refreshed,
     oneByOne,
+    relate,
+    undoChange,
+    undoSleep,
+    whole,
+    notAsWas,
     thereIs,
     ctxOf,
     ctxOfWeb,

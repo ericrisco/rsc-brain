@@ -814,8 +814,30 @@ export async function purgeProposal(
     )
     // The corrections its returns and its undos left in the journal quote it: they go too.
     // And the notes that quote them, about anything else.
+    // What was said when a whole Sleep was undone is said of each of its changes, and kept with one (undo-sleep.ts).
+    const ofSleep = (
+      await db.query<{ id: string }>(
+        `SELECT DISTINCT e.id FROM wiki_changes x JOIN entries e ON e.id = x.correction_id
+          WHERE x.id = ANY($1) AND x.sleep_id IS NOT NULL AND e.state <> 'purged'`,
+        [changes],
+      )
+    ).map((r) => r.id)
+    if (ofSleep.length > 0) {
+      const said = await db.query<{ id: string; undo_log_id: string | null }>(
+        `UPDATE wiki_changes SET comment = NULL, correction_id = NULL WHERE brain_id = $1 AND correction_id = ANY($2)
+         RETURNING id, undo_log_id`,
+        [brainId, ofSleep],
+      )
+      await db.query('UPDATE wiki_log SET reason = NULL WHERE id = ANY($1)', [said.map((r) => r.undo_log_id)])
+      await db.query(
+        `UPDATE page_revisions r SET reason = NULL FROM wiki_change_parts x
+          WHERE x.change_id = ANY($1) AND r.page_id = x.page_id AND r.revision = x.undo_revision AND r.kind = 'undo'`,
+        [said.map((r) => r.id)],
+      )
+    }
     const words: Text[] = []
-    for (const e of await taughtBy(db, brainId, id, changes)) words.push(...(await scrubEntry(c, e, why)))
+    for (const e of new Set([...(await taughtBy(db, brainId, id, changes)), ...ofSleep]))
+      words.push(...(await scrubEntry(c, e, why)))
     if (words.length > 0) await emptyNotes(db, brainId, words)
     await db.query(
       `UPDATE wiki_changes SET comment = NULL, correction_id = NULL, agent_reviewed_reason = NULL
