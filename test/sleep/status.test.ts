@@ -273,6 +273,40 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
     assert.deepEqual(ok(await undoSleep(sleep.id)), { alreadyUndone: true })
   })
 
+  it('brought back by its own undo, taken away by another key and brought back again, written over each time: told as it is', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    await kit.letWrite(b, fab.key)
+    const { sleep } = await open(b, cole.key)
+    const undoLast = async (key: string) => {
+      const c = await w.db.one(
+        `SELECT c.id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id WHERE c.brain_id = $1
+          ORDER BY x.revision_after DESC LIMIT 1`,
+        [b.id],
+      )
+      ok(await kit.undoChange(c?.id, key, { overwrite: ['p/0'] }))
+    }
+    ok(await propose(b, cole.key, [edit('p/0', 1, 'Slept.')]))
+    await undoLast(cole.key)
+    await undoLast(cole.key)
+    await done(sleep.id, cole.key)
+    await undoLast(fab.key)
+    await kit.byHand(b, edit('p/0', 5, 'By hand, over what was before.'))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
+    assert.deepEqual(ok(await undoSleep(sleep.id, { overwrite: ['p/0'] })), { alreadyUndone: true })
+    await undoLast(fab.key)
+    // Nothing that undid what the Sleep did stands now, whatever is written over it.
+    await kit.byHand(b, edit('p/0', 7, 'By hand, over the Sleep.'))
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', false]], true])
+    const e = refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+    assert.deepEqual(namedOf(e), [['p/0', 'changed', 'Cora']])
+    ok(await undoSleep(sleep.id, { overwrite: ['p/0'] }))
+    const page = await w.db.one("SELECT body FROM pages WHERE brain_id = $1 AND address = 'p/0'", [b.id])
+    assert.equal(page?.body, 'Text of p/0.')
+    assert.deepEqual([undoneOf(await last(b)), (await last(b))?.undoable], [[['p/0', true]], false])
+  })
+
   it('a page that stays, for its text before the last change of the Sleep was purged, is not offered for the one before', async () => {
     const b = await brain()
     await kit.pages(b, 1)
@@ -524,6 +558,10 @@ describe('what is told of a Sleep (S15)', { skip: skipPg }, () => {
       const { items, sleeps } = await log(b, key)
       assert.deepEqual([sleeps, items.filter((l) => l.sleep !== null)], [{}, []])
     }
+    // Who may not read the changes is not told either which lines are of one, by an agent or by its key.
+    const seen = (await log(b, rita.key)).items as (Line & { change: string | null })[]
+    assert.ok(seen.length > 0 && seen.every((l) => l.change === null && !l.own))
+    assert.ok((await log(b)).items.some((l) => l.own))
     for (const path of ['sleep', 'memory/health'])
       refused(await w.call(read, 'GET', `/v1/brains/${b.slug}/${path}`), 403, 'forbidden')
     const { last, counts } = ok(await w.call(cole.key, 'GET', `/v1/brains/${b.slug}/sleep`))

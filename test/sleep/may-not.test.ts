@@ -72,6 +72,21 @@ describe('what a Sleep may not do (S7)', { skip: skipPg }, () => {
     return { b, change, waits, fingerprint: String(fingerprint), note: await entry(b, cole.key, 'Mine') }
   }
 
+  it('S7: over what a topic had, nothing is saved with an expiry date, though it names the session of the Sleep', async () => {
+    const b = await brain()
+    const topic = { type: 'learning', title: 'Hours', topic: 'hours' }
+    const id = await entry(b, cole.key, 'Hours', topic)
+    const { sleep } = await open(b, cole.key)
+    const save = (o: Json) =>
+      w.call(cole.key, 'POST', `/v1/brains/${b.slug}/entries`, { ...topic, content: 'Never mind.', ...o })
+    for (const o of [{}, { sessionId: sleep.session }])
+      mayNot(await save({ expiresAt: '2099-01-01T00:00:00.000Z', ...o }))
+    const now = await w.db.one('SELECT revision, expires_at FROM entries WHERE id = $1', [id])
+    assert.deepEqual(now, { revision: 1, expires_at: null })
+    // Without the date it is revised, as ever.
+    ok(await save({ sessionId: sleep.session }))
+  })
+
   it('S7: it writes no correction, whichever way: the comment of an undo, a return, an approval in part', async () => {
     const { b, change, waits, fingerprint } = await setUp()
     await open(b, cole.key)

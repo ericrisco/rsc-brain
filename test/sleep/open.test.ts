@@ -56,6 +56,19 @@ describe('one Sleep at a time (S4)', { skip: skipPg }, () => {
     assert.deepEqual({ ...(await sessionRow(sleep.session)) }, { status: 'open', work: 'sleep', day: null })
   })
 
+  it('a summary as long as one may be closes it, whole; one character more does not', async () => {
+    const b = await brain()
+    const { sleep } = await open(b, cole.key)
+    const most = 32_000
+    refused(await tryDone(sleep.id, cole.key, { summary: 'x'.repeat(most + 1) }), 400, 'invalid_request')
+    await done(sleep.id, cole.key, { summary: 'x'.repeat(most) })
+    const said = await w.db.one(
+      "SELECT length(content)::int AS n FROM entries WHERE session_id = $1 AND type = 'summary'",
+      [sleep.session],
+    )
+    assert.equal(said?.n, most)
+  })
+
   it('S4: two that open it at once: one gets it, and the other is told who has it and until when', async () => {
     const b = await brain()
     const both = await atOnce(b, [() => tryOpen(b, cole.key), () => tryOpen(b, fab.key)])
