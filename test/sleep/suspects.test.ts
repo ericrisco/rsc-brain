@@ -399,6 +399,30 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     assert.deepEqual(await pairs(b), [])
   })
 
+  it('one that was forgotten when its text was to be read, and is brought back meanwhile, still waits', async () => {
+    for (const later of [true, false]) {
+      const b = await brain()
+      const [x, y] = [...(await alike(b))].sort() as [string, string]
+      // The one that is held, and the one that is brought back, whichever of the two is locked first.
+      const [held, back] = later ? [x, y] : [y, x]
+      await w.db.query("UPDATE entries SET state = 'forgotten' WHERE id = $1", [back])
+      const { comparing, bringing } = await w.db.tx(async (db) => {
+        await db.query('SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE', [held])
+        const comparing = outside(() => compare(b))
+        assert.ok(await waitsFor(db, comparing))
+        // It ends now, or waits for whoever compares.
+        const bringing = outside(() =>
+          w.db.query("UPDATE entries SET state = 'active' WHERE id = $1", [back]),
+        )
+        await Promise.race([bringing, new Promise((r) => setTimeout(r, 200))])
+        return { comparing, bringing }
+      })
+      await Promise.all([comparing, bringing])
+      await compare(b)
+      assert.equal((await pairs(b)).length, 1, later ? 'after' : 'before')
+    }
+  })
+
   it('half of the words in common is enough, and less is not', async () => {
     // Two texts with so many words in common, and as many of their own each, that share a band.
     const two = (common: number, own: number): string[][] => {

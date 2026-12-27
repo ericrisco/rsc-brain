@@ -74,25 +74,22 @@ const textsOf = async (db: Db, brainId: string, ids: string[]): Promise<Text[]> 
       )
 
 // Keeps these pairs, if both are still as they were read. The entries are locked together, in the order of their ids, as
-// whoever relates two does, and so that a purge goes before or after. Answers those that are as they were.
+// whoever relates two does, and so that a purge goes before or after. Answers those that are as they were, and of the others
+// asked for (`besides`), those that are still not in force.
 async function keep(
   db: Db,
   brainId: string,
   read: Map<string, number>,
   pairs: Pair[],
   why: 'words' | 'meaning',
-): Promise<Set<string>> {
-  const there = new Set(
-    (
-      await db.query<{ id: string; revision: number }>(
-        `SELECT e.id, e.revision FROM entries e WHERE e.id = ANY($2) AND ${inBrain} AND ${inForce()}
-          ORDER BY e.id FOR SHARE`,
-        [brainId, [...read.keys()]],
-      )
-    )
-      .filter((r) => read.get(r.id) === r.revision)
-      .map((r) => r.id),
+  besides: string[] = [],
+): Promise<{ there: Set<string>; out: string[] }> {
+  const now = await db.query<{ id: string; revision: number; now: boolean }>(
+    `SELECT e.id, e.revision, (${inForce()}) AS now FROM entries e WHERE e.id = ANY($2) AND ${inBrain}
+      ORDER BY e.id FOR SHARE`,
+    [brainId, [...read.keys(), ...besides]],
   )
+  const there = new Set(now.filter((r) => r.now && read.get(r.id) === r.revision).map((r) => r.id))
   const still = pairs
     .filter((p) => there.has(p.a) && there.has(p.b))
     .sort((x, y) => (x.a < y.a || (x.a === y.a && x.b < y.b) ? -1 : 1))
@@ -114,7 +111,7 @@ async function keep(
         why,
       ],
     )
-  return there
+  return { there, out: now.filter((r) => !r.now && !read.has(r.id)).map((r) => r.id) }
 }
 
 const inOrder = (x: Text, y: Text, score: number): Pair => {
@@ -202,7 +199,8 @@ async function compareFew(db: Db, clock: Clock, brainId: string, many: number): 
         all.get(id)?.text.revision as number,
       ]),
     )
-    const there = await keep(tx, brainId, read, once, 'words')
+    const unread = waiting.filter((id) => !texts.some((t) => t.id === id))
+    const { there, out } = await keep(tx, brainId, read, once, 'words', unread)
     const done = texts.flatMap((t, n) => (there.has(t.id) ? [{ ...t, bands: bands[n] as string[] }] : []))
     const ids = done.map((t) => t.id)
     const revisions = done.map((t) => t.revision)
@@ -222,11 +220,11 @@ async function compareFew(db: Db, clock: Clock, brainId: string, many: number): 
        SELECT $1, x.band, x.id FROM unnest($2::bigint[], $3::text[]) x(band, id) ON CONFLICT DO NOTHING`,
       [brainId, done.flatMap((t) => t.bands), done.flatMap((t) => t.bands.map(() => t.id))],
     )
-    // What is not in force has nothing to compare: when it is again, it waits again. One that changed meanwhile waits.
-    const read_ = new Set(texts.map((t) => t.id))
+    // What is not in force has nothing to compare: when it is again, it waits again. One that changed meanwhile waits, and one
+    // that was not in force when it was to be read and is now.
     await tx.query(
       'UPDATE entry_sketches SET compared_at = $2 WHERE entry_id = ANY($1) AND compared_at IS NULL',
-      [[...ids, ...waiting.filter((id) => !read_.has(id))], clock()],
+      [[...ids, ...out], clock()],
     )
     return waiting.length
   })
