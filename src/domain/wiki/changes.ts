@@ -194,6 +194,9 @@ export async function asEachFound(
       )
       const after = r.links_in_after as L[] | null
       if (!after) continue
+      // Nothing is written by this: the links between pages of the change are not put back from here. It is for the check of
+      // the pages of the change that link to it, or did (undo.ts): one whose link the undo had taken off already when it came
+      // to this page did not link to it, so it may have been written since, as in v0.23.0.
       const from = new Set(stay.map((x) => String(x.page_id)))
       r.links_in_before = [
         ...((r.links_in_before as L[] | null) ?? []).filter((l) => !from.has(l.fromPage)),

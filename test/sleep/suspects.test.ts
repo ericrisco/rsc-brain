@@ -423,6 +423,21 @@ describe('the pairs that may say the same (S5)', { skip: skipPg }, () => {
     }
   })
 
+  it('an entry that says something else leaves the bands of what it said', async () => {
+    const b = await brain()
+    const text = (k: string) => Array.from({ length: 12 }, (_, i) => `${k}word${i}`).join(' ')
+    const id = await entry(b, cole.key, 'One', { content: text('old') })
+    const bands = async () =>
+      (await w.db.query('SELECT band::text FROM entry_bands WHERE entry_id = $1', [id])).map((r) => r.band)
+    await compare(b)
+    const old = await bands()
+    assert.equal(old.length, 12)
+    ok(await w.call(cole.key, 'PATCH', `/v1/entries/${id}`, { baseRevision: 1, content: text('new') }))
+    await compare(b)
+    const now = await bands()
+    assert.deepEqual([now.length, now.filter((x) => old.includes(x))], [12, []])
+  })
+
   it('half of the words in common is enough, and less is not', async () => {
     // Two texts with so many words in common, and as many of their own each, that share a band.
     const two = (common: number, own: number): string[][] => {

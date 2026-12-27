@@ -119,6 +119,54 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
     assert.deepEqual([await notAsWas(b, was), out.notUndone], [[], []])
   })
 
+  it('a page may be named by any address that leads to it, and by the one the Sleep left it at, though that leads to another', async () => {
+    // It had been at o/0 before the Sleep, and at z/0 after it.
+    const moved = async () => {
+      const b = await brain()
+      await byHand(b, create('o/0'))
+      await byHand(b, { op: 'move', address: 'o/0', to: 'p/0', reason: 'So.' })
+      const { sleep } = await open(b, cole.key)
+      await does(b, [{ op: 'move', address: 'p/0', to: 'm/0', reason: 'So.' }])
+      await done(sleep.id, cole.key)
+      await byHand(b, { op: 'move', address: 'm/0', to: 'z/0', reason: 'So.' })
+      return { b, sleep }
+    }
+    for (const a of ['z/0', 'm/0', 'p/0', 'o/0']) {
+      const { sleep } = await moved()
+      refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+      assert.deepEqual(addresses(await undo(sleep, { overwrite: [a] })), ['p/0'], a)
+    }
+    // Merged into another since: all its addresses lead there. Named, only the address is in the way.
+    const { b, sleep } = await moved()
+    await byHand(b, create('other'))
+    await byHand(b, { op: 'merge', address: 'other', from: 'z/0', body: 'Both.', reason: 'So.' })
+    assert.deepEqual(whyOf(await undo(sleep, { partial: true })), { 'z/0': 'changed' })
+    assert.deepEqual(whyOf(await undo(sleep, { partial: true, overwrite: ['m/0'] })), {
+      'z/0': 'address_taken',
+    })
+  })
+
+  it('undoing one that is open says in the audit that it ended, and one that was closed does not', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const said = async (s: Sleep) =>
+      (
+        await w.db.query(
+          "SELECT actor_id FROM audit WHERE action = 'sleep.end' AND target = $1 AND brain_id = $2",
+          [s.id, b.id],
+        )
+      ).map((r) => r.actor_id)
+    const one = (await open(b, cole.key)).sleep
+    await does(b, [edit('p/0', 1)])
+    await undo(one)
+    assert.deepEqual(await said(one), [cora.id])
+    const two = (await open(b, cole.key)).sleep
+    await does(b, [edit('p/0', 3)])
+    await done(two.id, cole.key)
+    await undo(two)
+    assert.deepEqual([await said(two), (await kit.row(two.id)).state], [[], 'closed'])
+  })
+
   it('one that changed nothing has nothing to undo', async () => {
     const { sleep } = await slept(1, async () => {})
     assert.deepEqual(await undo(sleep), { alreadyUndone: true })

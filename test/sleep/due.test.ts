@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { lookAt, sleepRound } from '../../src/domain/sleep-due.ts'
+import { waitingNear } from '../../src/domain/wiki/compile.ts'
 import { asAccount, session as makeSession, record } from '../evidence/helpers.ts'
 import { skipPg } from '../helpers/pg.ts'
 import type { World } from '../helpers/world.ts'
@@ -701,5 +702,125 @@ describe('when a Sleep is due', { skip: skipPg }, () => {
     } finally {
       await w.db.query('UPDATE installation SET maintenance_until = NULL, maintenance_reason = NULL')
     }
+  })
+
+  // Nothing new in it but what each test puts, and its hours over.
+  const later = async (hours = 25) => {
+    const b = await brain()
+    w.advance(hours * HOUR)
+    return b
+  }
+  const look = (b: B, o: Parameters<typeof lookAt>[2] = {}) => lookAt({ db: w.db, clock: w.clock }, b.id, o)
+  const kept = async (b: B) => (await stateOf(b)) as Json
+
+  it('one look that ran out of time after one that found nothing is no reason; the second in a row is', async () => {
+    const b = await later()
+    assert.equal((await look(b)).since, null)
+    w.advance(HOUR)
+    assert.equal((await look(b, { skip: 'health' })).since, null)
+    w.advance(HOUR)
+    const { since } = await look(b, { skip: 'health' })
+    assert.deepEqual(since, w.clock())
+    assert.deepEqual((await kept(b)).due_why, { health: 1 })
+  })
+
+  it('whoever asks with what was found a moment before does not count as a look', async () => {
+    const b = await later()
+    await look(b)
+    const { checked_at } = await kept(b)
+    w.advance(MIN)
+    await look(b, { health: 0 })
+    assert.deepEqual((await kept(b)).checked_at, checked_at)
+    w.advance(HOUR)
+    assert.equal((await look(b, { skip: 'health' })).since, null)
+  })
+
+  it('a look with no time for anything leaves it as due as it was, since when and why', async () => {
+    const b = await later()
+    await kit.candidate(b, 'Used')
+    const { since } = await look(b)
+    assert.notEqual(since, null)
+    const { due_why } = await kept(b)
+    w.advance(HOUR)
+    assert.deepEqual((await look(b, { skip: 'all' })).since, since)
+    assert.deepEqual((await kept(b)).due_why, due_why)
+  })
+
+  it('a look before its hours were over, with no time, does not make the next one the second', async () => {
+    const b = await later(20)
+    await look(b, { skip: 'health' })
+    w.advance(5 * HOUR)
+    assert.equal((await look(b, { skip: 'health' })).since, null)
+  })
+
+  it('S3: an entry that was given and left is new once it says something else, and not for what it said before', async () => {
+    const b = await brain()
+    ok(
+      await w.callWeb(await w.web(cora.id), 'PUT', `/v1/brains/${b.slug}/wiki/settings`, { sleepEntries: 1 }),
+    )
+    const id = await entry(b, cole.key, 'One')
+    const says = async (baseRevision: number) =>
+      ok(
+        await w.call(cole.key, 'PATCH', `/v1/entries/${id}`, {
+          baseRevision,
+          content: `Said ${baseRevision}.`,
+        }),
+      )
+    await says(1)
+    const { sleep } = await open(b, cole.key)
+    await done(sleep.id, cole.key)
+    w.advance(25 * HOUR)
+    cole.key = await w.token(cole.id, { days: 365 })
+    assert.equal((await look(b)).since, null)
+    await says(2)
+    assert.notEqual((await look(b)).since, null)
+  })
+
+  it('an entry past its lifetime that its use keeps waits for a Sleep as any', async () => {
+    const b = await brain()
+    const [used, not] = [await kit.candidate(b, 'Kept by use'), await entry(b, cole.key, 'Not used')]
+    await w.db.query('UPDATE entries SET lapse_from = $2 WHERE id = ANY($1)', [
+      [used, not],
+      new Date(w.clock().getTime() - 4000 * 24 * HOUR),
+    ])
+    const near = await waitingNear(w.db, b.id, w.clock(), { corrections: false, inForce: true }, 10_000)
+    assert.deepEqual([near.count, near.entries.map((x) => x.id)], [1, [used]])
+  })
+
+  it('the round forgets what was repaired before its hours are over, also when it is not known if the wiki changed', async () => {
+    const b = await brain()
+    await w.db.query(
+      'INSERT INTO sleep_state (brain_id, since, seen, last_closed_at) VALUES ($1, $2, $3, $2)',
+      [b.id, w.clock(), JSON.stringify({ health: ['gone'] })],
+    )
+    w.advance(2 * HOUR)
+    await sleepRound(w.db, w.clock)
+    assert.deepEqual(((await kept(b)).seen as Json).health, [])
+  })
+
+  it('the round takes off that it is due in a brain that was archived', async () => {
+    const b = await later()
+    await kit.candidate(b, 'Used')
+    assert.notEqual((await look(b)).since, null)
+    await w.db.query("UPDATE brains SET status = 'archived' WHERE id = $1", [b.id])
+    await sleepRound(w.db, w.clock)
+    const { due_since, due_why } = await kept(b)
+    assert.deepEqual([due_since, due_why], [null, null])
+  })
+
+  it('a round where nothing could be compared says so, and looks at the brains all the same', async () => {
+    const b = await later()
+    await kit.candidate(b, 'Used')
+    const failed: unknown[] = []
+    const db: typeof w.db = {
+      ...w.db,
+      query: (text, params) =>
+        text.includes('entry_sketches')
+          ? Promise.reject(new Error('no comparing'))
+          : w.db.query(text, params),
+    }
+    await sleepRound(db, w.clock, { failed: (err) => failed.push((err as Error).message) })
+    assert.deepEqual(failed, ['no comparing'])
+    assert.notEqual((await kept(b)).due_since, null)
   })
 })

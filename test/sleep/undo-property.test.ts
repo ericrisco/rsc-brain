@@ -91,7 +91,6 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
     const theirs = new Set([
       ...byOthers,
       ...o.leftBefore,
-      ...o.linked,
       ...[...address].filter(([, a]) => told.includes(a)).map(([id]) => id),
     ])
     type Says = { links?: string[] | null; by?: string | null }
@@ -100,7 +99,11 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
     const links = (all: Map<string, string>) =>
       [...all]
         .flatMap(([id, says]) => (read(says).links ?? []).map((l) => [id, ...l.split(' ')] as string[]))
-        .filter(([from, , to]) => !theirs.has(String(from)) && !theirs.has(String(to)))
+        // Those into a page that was linked by the undo of somebody else are theirs; what it says and what it links to is not.
+        .filter(
+          ([from, , to]) =>
+            !theirs.has(String(from)) && !theirs.has(String(to)) && !o.linked.includes(String(to)),
+        )
         .map((l) => l.join(' '))
         .sort()
     const end = await whole(b)
@@ -109,9 +112,26 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
       if (id.startsWith('ent_')) {
         // Nor when what it lost to loses to it since, through any other: that would be a circle.
         const back = read(was.get(id)).by
+        // Only for what others said, and then it loses to nothing.
         let at = back
-        while (at && at !== id) at = read(end.get(at)).by
-        if (!said.has(id) && !(back && at === id)) assert.equal(says, was.get(id), `${where}\nentry ${id}`)
+        let others = false
+        const passed = new Set<string>()
+        while (at && at !== id && !passed.has(at)) {
+          passed.add(at)
+          if (said.has(at)) others = true
+          at = read(end.get(at)).by
+        }
+        assert.ok(!at || !passed.has(at), `${where}\na circle from ${id}`)
+        if (said.has(id)) continue
+        const alone = (s: string | undefined) => JSON.stringify({ ...read(s), by: null })
+        if (back && at === id) {
+          assert.ok(others, `${where}\nentry ${id}: a circle that nobody else made`)
+          assert.deepEqual(
+            [alone(says), read(says).by ?? null],
+            [alone(was.get(id)), null],
+            `${where}\nentry ${id}`,
+          )
+        } else assert.equal(says, was.get(id), `${where}\nentry ${id}`)
         continue
       }
       if (!its.has(id)) assert.equal(text(says), text(pre.get(id)), `${where}\n${address.get(id)}, not of it`)
