@@ -20,6 +20,10 @@ const said = (line: string) =>
   [...line.matchAll(/'([^']*)'|"([^"]*)"|`([^`]*)`|>([^<>{}]+)</g)].map((m) => m.slice(1).join(''))
 const names = (line: string) => NAMES.test(line) || said(line).some((t) => AFTER.test(t))
 
+// Or told to press it, also in capitals: «Press K».
+const PRESS =
+  /\b(?:[Pp]ress|[Pp]ulsar?)(?: the)?(?: key| la tecla)? (?:["`“«][A-Za-z?/+]["`”»]|[A-Z?/+](?![\w'’]))/
+
 describe('D17: the keyboard shortcuts are gone', () => {
   it('from the source of the web', () => {
     assert.ok(web.length > 100)
@@ -40,7 +44,7 @@ describe('D17: the keyboard shortcuts are gone', () => {
       let text = read(f).replace(/\s+/g, ' ')
       assert.ok(text.length > 1000, f)
       for (const x of none) text = text.replace(x, '')
-      for (const what of [NAMES, KEY, AFTER]) assert.doesNotMatch(text, what, f)
+      for (const what of [NAMES, KEY, AFTER, PRESS]) assert.doesNotMatch(text, what, f)
     }
   })
 
@@ -49,6 +53,9 @@ describe('D17: the keyboard shortcuts are gone', () => {
       assert.match(t, NAMES, t)
     for (const t of ['press `n`', 'or `g w`', 'type `?` or', '`/` searches']) assert.match(t, KEY, t)
     for (const t of ["zoomIn: 'Zoom in (+)',", '<b>Search (g s)</b>', '"Buscar (/)"']) assert.ok(names(t), t)
+    for (const t of ['Press K to search', 'press `n`', 'press the key “?”', 'Pulsa la tecla K'])
+      assert.match(t, PRESS, t)
+    for (const t of ['press Enter', 'press a button', 'Press Escape']) assert.doesNotMatch(t, PRESS, t)
     for (const t of ['a Ctrl-C ends it', 'controls a page', 'Command: rsc-brain'])
       assert.doesNotMatch(t, NAMES, t)
   })

@@ -141,6 +141,46 @@ describe('a Sleep that a person stopped', { skip: skipPg }, () => {
     ok(await tryOpen(b, cole.key))
   })
 
+  it('in the middle of those 2 hours it is still told; in another brain it is not', async () => {
+    const [b, other] = [await brain(), await brain()]
+    ok(await end((await open(b, cole.key)).sleep.id))
+    w.advance(1.5 * HOUR)
+    refused(await tryOpen(b, cole.key), 409, 'sleep_stopped')
+    ok(await tryOpen(other, cole.key))
+  })
+
+  it('what counts is the last one: after another that went well, it begins one with nothing said', async () => {
+    const b = await brain()
+    ok(await end((await open(b, cole.key)).sleep.id))
+    w.advance(60_000)
+    const next = await open(b, cole.key, { again: true })
+    ok(await tryDone(next.sleep.id, cole.key))
+    w.advance(60_000)
+    ok(await tryOpen(b, cole.key))
+  })
+
+  it('one that its agent closed, undone by a person later, was not stopped: another begins', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1)], { session: sleep.session }))
+    ok(await tryDone(sleep.id, cole.key))
+    ok(await undoSleep(sleep.id))
+    ok(await tryOpen(b, cole.key))
+  })
+
+  it('stopped by one person and undone later by another: who stopped it is who did', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    const { sleep } = await open(b, cole.key)
+    ok(await propose(b, cole.key, [edit('p/0', 1)], { session: sleep.session }))
+    ok(await end(sleep.id))
+    const dan = await w.person('Dan')
+    await w.member(b.slug, dan.id, 'curator')
+    ok(await w.callWeb(await w.web(dan.id), 'POST', `/v1/sleeps/${sleep.id}/undo`, {}))
+    assert.match(refused(await tryDone(sleep.id, cole.key), 409, 'sleep_ended').message, /^"Cora" stopped/)
+  })
+
   it('left half done by itself and undone by a person afterwards: it is told that too', async () => {
     const b = await brain()
     await pages(b, 1)

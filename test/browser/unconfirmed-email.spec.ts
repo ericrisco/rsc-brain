@@ -184,16 +184,48 @@ test('taken off them, they go back to the one they had, or to one of nobody', as
   await expect(card(page).getByRole('button', { name: 'Confirm the email' })).toHaveCount(0)
 })
 
-test('a curator sees the mark, and no button: an administrator decides', async ({
+test('a curator sees the mark on somebody else, and no button: an administrator decides', async ({
   page,
   context,
   baseURL,
 }) => {
-  await scenario(context, baseURL as string, 'member', {}, { curator: true, unconfirmed: true })
-  await openAna(page)
+  await scenario(context, baseURL as string, 'member', {}, { curator: true })
+  // Of another person: nobody confirms their own, whoever they are.
+  await page.route('**/v1/people', async (r) => {
+    const response = await r.fetch()
+    const json = (await response.json()) as { people: Array<Record<string, unknown>> }
+    for (const p of json.people) if (p.id === 'acc_eric') p.emailConfirmed = false
+    await r.fulfill({ response, json })
+  })
+  await page.goto('/people')
+  await page.getByRole('main').getByRole('button', { name: 'Eric', exact: true }).click()
+  await expect(card(page).getByRole('heading', { level: 2 })).toContainText('Eric')
   await expect(card(page)).toContainText('An administrator can confirm it.')
   await expect(card(page).getByRole('button', { name: 'Confirm the email' })).toHaveCount(0)
   await expect(card(page).getByRole('button', { name: 'Take this email off them' })).toHaveCount(0)
+})
+
+test('confirming says that an open invitation makes them an administrator, or lets them create brains', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  for (const [rights, says] of [
+    [{ isAdmin: true, canCreateBrains: true }, 'They will be an administrator of the installation.'],
+    [{ isAdmin: false, canCreateBrains: true }, 'They will be able to create brains.'],
+  ] as const) {
+    await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+    await page.route(/\/v1\/invitations(\?|$)/, async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as { invitations: Array<Record<string, unknown>> }
+      for (const i of json.invitations) if (i.email === THEIRS) Object.assign(i, rights)
+      await r.fulfill({ response, json })
+    })
+    await openAna(page)
+    await card(page).getByRole('button', { name: 'Confirm the email' }).click()
+    await expect(page.getByRole('dialog', { name: `Is ${THEIRS} theirs?` })).toContainText(says)
+    await page.unrouteAll({ behavior: 'wait' })
+  }
 })
 
 test('whoever invites that email invites: it is not taken for the person who put it on themselves', async ({

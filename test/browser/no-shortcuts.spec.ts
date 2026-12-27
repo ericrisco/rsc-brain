@@ -7,21 +7,20 @@ import { ROWS } from './screens.ts'
 // Every letter, alone and after "g"; what the others were made of ("?", "/"), and the zoom of the graph.
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('')
 const KEYS = [...LETTERS, ...LETTERS.flatMap((c) => ['g', c]), ...'?/+-=0'.split('')]
+// With another key held too: Shift and Alt are what is left of them, and Ctrl and Command are tried with K.
+const HELD = LETTERS.flatMap((c) => [`Shift+${c.toUpperCase()}`, `Alt+${c}`])
+// Every screen of the map (screens.ts), so one that is made later comes in by itself, and those the map has not.
 const SCREENS = [
-  '/',
-  '/people',
-  '/profile',
-  '/review',
-  '/b/growth',
-  '/b/growth/members',
-  '/b/growth/journal',
-  '/b/growth/wiki',
-  '/b/growth/wiki/graph',
-  '/b/growth/wiki/log',
-  '/b/growth/wiki/log/chg_many_000',
-  '/b/growth/pages/audience/retention',
-  '/b/growth/proposals/prp_growth1',
-  '/b/growth/proposals/prp_growth1?queue=1',
+  ...new Map(
+    [
+      ...ROWS,
+      ...[
+        '/b/growth/wiki/graph',
+        '/b/growth/wiki/log/chg_many_000',
+        '/b/growth/proposals/prp_growth1?queue=1',
+      ].map((path) => ({ path, preset: undefined })),
+    ].map((r) => [r.path, r.preset] as const),
+  ),
 ]
 const now = (page: Page) =>
   page.evaluate(() => {
@@ -62,7 +61,7 @@ async function nothingHappens(page: Page, at = 'main h1') {
       ;(el as HTMLElement).focus()
     })
   const before = await now(page)
-  for (const k of KEYS) await page.keyboard.press(k)
+  for (const k of [...KEYS, ...HELD]) await page.keyboard.press(k)
   await page.keyboard.press('Control+k')
   // The real ⌘K stays with the browser on a Mac: the page gets the event it would get.
   await page.evaluate(() =>
@@ -74,14 +73,28 @@ async function nothingHappens(page: Page, at = 'main h1') {
   expect(await now(page)).toEqual(before)
 }
 
-for (const path of SCREENS)
+test('the map has the screens that had none of this looked at', () => {
+  const paths = SCREENS.map(([path]) => path)
+  for (const p of ['/connect', '/admin/limits', '/admin/branding', '/people', '/b/growth/wiki/graph'])
+    expect(paths).toContain(p)
+  expect(paths.length).toBeGreaterThan(45)
+})
+
+for (const [path, preset] of SCREENS)
   test(`D17: no key does anything out of a field: ${path}`, async ({ page, context, baseURL }) => {
-    await scenario(context, baseURL as string, 'signed-in', { changes: 'much-data' }, { queue: true })
+    await scenario(
+      context,
+      baseURL as string,
+      preset ?? 'signed-in',
+      { changes: 'much-data' },
+      { queue: true },
+    )
     await page.goto(path)
     await expect(page.locator('main h1').first()).toBeVisible()
     await expect(page.locator('main [data-state="loading"]')).toHaveCount(0)
     if (path.endsWith('/graph')) await still(page)
-    await nothingHappens(page)
+    // Beside the list, a panel that is open has the keyboard, and holds it.
+    await nothingHappens(page, path.includes('/people?') ? 'dialog[open] h2' : undefined)
   })
 
 test('D17: nor with the keyboard on the graph: its size stays', async ({ page, context, baseURL }) => {

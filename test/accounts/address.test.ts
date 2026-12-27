@@ -280,6 +280,16 @@ describe('the address of the installation', { skip: skipPg }, () => {
       assert.equal((await run('--from', OLD, '--to', NEW, '--since', 'yesterday')).code, 2)
     })
 
+    it('nor does another setting changed since, nor an address that was refused, stop it', async () => {
+      await store(OLD)
+      w.advance(1000)
+      const began = w.clock().toISOString()
+      assert.equal((await put({ rateLimit: 500 })).status, 200)
+      assert.equal((await put({ publicUrl: 'javascript:alert(1)' })).status, 400)
+      assert.equal((await run('--from', OLD, '--to', NEW, '--since', began)).code, 0)
+      assert.equal(await stored(), NEW)
+    })
+
     it('says nothing when it is that one already', async () => {
       await store(NEW)
       for (const from of [OLD, NEW]) {

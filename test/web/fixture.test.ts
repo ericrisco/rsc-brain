@@ -517,6 +517,39 @@ describe('the fixture API', () => {
     )
   })
 
+  it('answers as the server of an email a person put on themselves: who may invite it, and what goes with them', async () => {
+    const made = async (o: Record<string, unknown>) => {
+      const r = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ ...o, unconfirmed: true }),
+      })
+      return ((await r.json()) as { id: string }).id
+    }
+    const own = await made({ preset: 'member', curator: true, curatorsInvite: true })
+    const mine = await call('POST', '/v1/invitations', {
+      scenario: own,
+      cookie: 'rscb_session=fx.acc_ana',
+      body: { emails: ['marta@example.test'], brains: [{ slug: 'growth', role: 'reader' }] },
+    })
+    assert.equal((mine.body as { error?: { code: string } }).error?.code, 'email_taken')
+
+    const s = await made({ preset: 'signed-in' })
+    const cookie = 'rscb_session=fx.acc_eric'
+    const invited = await call('POST', '/v1/invitations', {
+      scenario: s,
+      cookie,
+      body: { emails: ['ana@example.test'], brains: [] },
+    })
+    assert.equal(invited.status, 201)
+    const gone = await call('POST', '/v1/admin/accounts/acc_ana/remove', { scenario: s, cookie, body: {} })
+    assert.equal((gone.body as { invitationsWithdrawn: number }).invitationsWithdrawn, 1)
+    const { invitations } = (await call('GET', '/v1/invitations', { scenario: s, cookie })).body as {
+      invitations: Array<{ email: string; status: string }>
+    }
+    const of = (email: string) => invitations.find((i) => i.email === email)?.status
+    assert.deepEqual([of('ana@example.test'), of('marta@example.test')], ['revoked', 'pending'])
+  })
+
   it('streams the live events of a brain, and an emitted entry marks its first steps', async () => {
     const s = fx.scenario('signed-in')
     const cookie = s.cookie

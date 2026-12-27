@@ -367,7 +367,80 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
     })
   })
 
+  describe('accepting with an account', () => {
+    const isAdmin = async (p: { id: string }) =>
+      (await w.db.one('SELECT is_admin FROM accounts WHERE id = $1', [p.id]))?.is_admin
+    const linkTo = async (email: string, o: Record<string, unknown> = {}) => {
+      const r = await invite(admin, email, o)
+      assert.equal(r.status, 201, r.text)
+      return tokenOf((r.body.invitations as Array<{ link: string }>)[0]?.link)
+    }
+    const toldOf = async (name: string) =>
+      (
+        await w.db.query('SELECT account_id FROM notices WHERE text LIKE $1', [
+          `${name} joined as an administrator%`,
+        ])
+      ).map((x) => x.account_id)
+
+    it('gives the administration it carries, and the other administrators are told', async () => {
+      const [m, other] = [await taker('Jo', 'jo.true@example.com'), await person('Oth', { isAdmin: true })]
+      const r = await join(m, await linkTo(m.email, { isAdmin: true }))
+      assert.equal(r.status, 200, r.text)
+      assert.equal((r.body.account as { isAdmin: boolean }).isAdmin, true)
+      assert.equal(await isAdmin(m), true)
+      assert.ok((await toldOf('Jo')).includes(other.id))
+    })
+    it('takes it from nobody who has it, and who has it already is not told of as new', async () => {
+      for (const [name, gives] of [
+        ['Bosco', false],
+        ['Bruna', true],
+      ] as const) {
+        const b = await person(name, { isAdmin: true })
+        const email = `${name.toLowerCase()}.true@example.com`
+        const token = await linkTo(email, { isAdmin: gives })
+        assert.equal((await change(b, email)).status, 200)
+        const r = await join(b, token)
+        assert.equal(r.status, 200, r.text)
+        assert.equal(await isAdmin(b), true)
+        assert.deepEqual(await toldOf(name), [])
+      }
+    })
+    it('a new person has a name with nothing hidden in it', async () => {
+      const token = await linkTo('hidden.name@example.com')
+      const r = await w.raw('POST', '/v1/invitations/accept', {
+        headers: WEB,
+        body: { token, name: 'A\u200bda', password: 'yet another long password' },
+      })
+      assert.equal(r.status, 400, r.text)
+      assert.equal((await accept(token)).status, 201)
+    })
+    it('nobody invites the email they put on themselves, also with no invitation open', async () => {
+      await w.db.query('UPDATE installation SET curators_invite = true WHERE id = 1')
+      const c = await person('Cur')
+      const { slug } = await make(c.email)
+      assert.equal((await change(c, 'cur.chief@example.com')).status, 200)
+      const r = await invite(c, 'cur.chief@example.com', { brains: [{ slug, role: 'reader' }] })
+      assert.deepEqual([r.status, r.body.error?.code], [409, 'email_taken'], r.text)
+    })
+  })
+
   describe('becomes theirs when an administrator confirms it', () => {
+    it('one that changed while the administrator waited is not the one that is confirmed', async () => {
+      const m = await taker('Rac', 'seen@example.com')
+      const web = await w.web(admin.id)
+      let coming: ReturnType<World['callWeb']> | undefined
+      await w.db.tx(async (db) => {
+        await db.query(INVITATION_LOCK, ['seen@example.com'])
+        coming = outside(() =>
+          w.callWeb(web, 'POST', `/v1/admin/accounts/${m.id}/email/confirm`, { email: 'seen@example.com' }),
+        )
+        assert.equal(await waitsFor(db, coming), true)
+        await db.query("UPDATE accounts SET email = 'unseen@example.com' WHERE id = $1", [m.id])
+      })
+      const r = await coming
+      assert.deepEqual([r?.status, r?.body.error?.code], [409, 'email_changed'], r?.text)
+      assert.equal(await confirmed(m), false)
+    })
     it('in People, with the email on screen: what is given after is theirs, what waited goes on waiting', async () => {
       const { slug: waits } = await make('zed.true@example.com')
       const m = await taker('Zed', 'zed.true@example.com')
@@ -500,6 +573,63 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
         body: { token: again, password: 'and one more after' },
       })
       assert.equal((await w.call(key, 'GET', `/v1/brains/${slug}`)).status, 200)
+    })
+
+    it('the link sent to it opens nothing once it is taken off; the one of the administration goes on', async () => {
+      const m = await taker('Lin', 'lin.owner@example.com')
+      const look = async (token: string) =>
+        (await w.raw('POST', '/v1/auth/reset/look', { headers: WEB, body: { token } })).status
+      // Made first, or it would end the other.
+      const byAdmin = await newReset(w.db, m.id, admin.id, w.clock())
+      const sent = await newReset(w.db, m.id, null, w.clock())
+      assert.deepEqual([await look(sent), await look(byAdmin)], [200, 200])
+      assert.equal((await free(m, m.email)).status, 200)
+      const r = await w.raw('POST', '/v1/auth/reset/confirm', {
+        headers: WEB,
+        body: { token: sent, password: 'whoever reads that mailbox' },
+      })
+      assert.equal(r.status, 400, r.text)
+      assert.equal(await look(byAdmin), 200)
+    })
+
+    it('taken off somebody with no email confirmed, it does not become theirs for later', async () => {
+      const m = await taker('Fre', 'fre.owner@example.com')
+      await w.db.query('UPDATE accounts SET confirmed_email = NULL WHERE id = $1', [m.id])
+      assert.equal((await free(m, m.email)).status, 200)
+      const web = await w.web(admin.id)
+      await w.callWeb(web, 'POST', `/v1/admin/accounts/${m.id}/email/allow`, { email: m.email })
+      const again = await change(m, m.email)
+      assert.deepEqual([again.status, again.body.confirmed], [200, false], again.text)
+    })
+
+    it('a curator is not told which emails were taken off a member', async () => {
+      const cur = await person('Kur')
+      const { slug } = await make(cur.email)
+      const m = await taker('Tak', 'tak.owner@example.com')
+      await w.member(slug, m.id, 'reader')
+      assert.equal((await free(m, m.email)).status, 200)
+      const seen = async (by: { id: string }) =>
+        (
+          (await w.callWeb(await w.web(by.id), 'GET', '/v1/people')).body.people as Array<{
+            id: string
+            emailsTakenOff: string[] | null
+          }>
+        ).find((x) => x.id === m.id)?.emailsTakenOff
+      assert.deepEqual([await seen(admin), await seen(cur)], [[m.email], null])
+    })
+
+    it('an administrator deactivated with it is in nobody’s way, and the page says nothing of them', async () => {
+      const e = await person('Exa', { isAdmin: true })
+      assert.equal((await change(e, 'exa.owner@example.com')).status, 200)
+      const web = await w.web(admin.id)
+      assert.equal((await w.callWeb(web, 'POST', `/v1/admin/accounts/${e.id}/remove`, {})).status, 200)
+      const i = await invite(admin, 'exa.owner@example.com')
+      assert.equal(i.status, 201, i.text)
+      const token = tokenOf((i.body.invitations as Array<{ link: string }>)[0]?.link)
+      const page = (await w.raw('POST', '/v1/invitations/look', { body: { token } })).body
+        .invitation as Record<string, unknown>
+      assert.deepEqual([page.hasAccount, page.accountOff], [false, false])
+      assert.equal((await accept(token)).status, 201)
     })
 
     it('with the email they had before taken too, they keep one to sign in with that is nobody’s', async () => {
@@ -680,6 +810,23 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.equal((await join(uma, token)).body.error?.code, 'invitation_invalid')
       assert.equal(await isAdmin(uma), false)
       assert.equal((await accept(others)).status, 201, 'its owner comes in with it')
+    })
+
+    it('the email that was confirmed changed while the deactivation waited: it does not go on with the old one', async () => {
+      const m = await person('Rem')
+      const web = await w.web(admin.id)
+      let coming: ReturnType<World['callWeb']> | undefined
+      await w.db.tx(async (db) => {
+        await db.query(INVITATION_LOCK, [m.email])
+        coming = outside(() => w.callWeb(web, 'POST', `/v1/admin/accounts/${m.id}/remove`, {}))
+        assert.equal(await waitsFor(db, coming), true)
+        await db.query('UPDATE accounts SET email = $2, confirmed_email = $2 WHERE id = $1', [
+          m.id,
+          'rem.moved@example.com',
+        ])
+      })
+      const r = await coming
+      assert.deepEqual([r?.status, r?.body.error?.code], [409, 'email_changed'], r?.text)
     })
 
     // An administrator's own counts as theirs while they are one, but nobody else said that it is.
