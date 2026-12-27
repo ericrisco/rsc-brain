@@ -6,8 +6,9 @@ import { after, before, describe, it } from 'node:test'
 import { getEntry, saveEntry } from '../../src/domain/entries.ts'
 import { endSession } from '../../src/domain/sessions.ts'
 import { doneSleep, endSleep, openSleep } from '../../src/domain/sleep.ts'
-import { sleepStatus } from '../../src/domain/sleep-due.ts'
+import { openMarks, sleepStatus } from '../../src/domain/sleep-due.ts'
 import { beginSleep } from '../../src/domain/sleep-pack.ts'
+import { waitingNear } from '../../src/domain/wiki/compile.ts'
 import { problemsNow } from '../../src/domain/wiki/health.ts'
 import { submitProposal } from '../../src/domain/wiki/proposals.ts'
 import { skipPg } from '../helpers/pg.ts'
@@ -73,6 +74,8 @@ describe('what another brain has costs a Sleep, a save and a read nothing', { sk
       const rows = {
         save: await read((c) => saveEntry(c, b.slug, note)),
         read: await read((c) => getEntry(c, one)),
+        // How it is, with the last one there was.
+        status: await read((c) => sleepStatus({ ...curator, db: c.db }, b.slug)),
         propose: await read((c) => submitProposal(c, b.slug, page)),
         sleep: await read(async (c) => {
           const { sleep } = await openSleep(c, b.slug)
@@ -254,5 +257,76 @@ describe('the health of a wiki whose journal is long', { skip: skipPg }, () => {
     assert.ok((rows.entry_revisions ?? 0) <= 200, `${rows.entry_revisions} revisions`)
     // Each kind of problem goes through the pages; the journal, in four parts, does not add its own each time.
     assert.ok((rows.pages ?? 0) < 3100, `${rows.pages} pages`)
+  })
+})
+
+// What a brain has behind it: thousands of entries that a page has, and of facts that say they were used.
+describe('what a brain did long ago costs its Sleep nothing', { skip: skipPg }, () => {
+  let w: World
+  before(async () => {
+    w = await kit.start()
+  })
+  after(async () => w?.close())
+
+  it('the few that wait, the few marks and the journal in parts are read by themselves, and not among all the rest', async () => {
+    const b = await brain()
+    const first = await entry(b, cole.key, 'First')
+    const many = 6000
+    await w.db.query('ALTER TABLE entries DISABLE TRIGGER entries_to_compare')
+    await w.db.query(
+      `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash, created_at, updated_at, compiled)
+       SELECT 'ent_' || md5(i::text), brain_id, session_id, type, 'Note ' || i, 'So.', author_id, credential_id, 'n' || i,
+              created_at + i * interval '1 second', updated_at, i % 1000 <> 0
+         FROM entries CROSS JOIN generate_series(1, $2::int) i WHERE id = $1`,
+      [first, many],
+    )
+    await w.db.query(
+      `INSERT INTO evidence (brain_id, item_kind, item_id, fact, side, weight, evidence_key, account_id, day, note, cause, at)
+       SELECT $1, 'entry', 'ent_' || md5(i::text), CASE WHEN i % 1000 = 0 THEN 'misleading' ELSE 'used' END, 'for', 1, 'k', $2,
+              $3::timestamptz::date, 'So.', 'c' || i, $3::timestamptz FROM generate_series(1, $4::int) i`,
+      [b.id, cole.id, w.clock(), many],
+    )
+    // A page older than all of them, so that its health goes through the journal.
+    await kit.byHand(b, kit.create('old'))
+    await w.db.query(
+      "UPDATE pages SET created_at = created_at - interval '200 days', updated_at = updated_at - interval '200 days'",
+    )
+    const back = new Error('put back')
+    const read = async (table: string, f: (db: Parameters<typeof waitingNear>[0]) => Promise<unknown>) => {
+      let n = 0
+      await w.db
+        .tx(async (db) => {
+          const rows = async () =>
+            Number(
+              (
+                await db.one(
+                  'SELECT (seq_tup_read + coalesce(idx_tup_fetch, 0))::int AS n FROM pg_stat_xact_user_tables WHERE relname = $1',
+                  [table],
+                )
+              )?.n,
+            )
+          const was = await rows()
+          await f(db)
+          n = (await rows()) - was
+          throw back
+        })
+        .catch((err) => assert.equal(err, back))
+      return n
+    }
+    await w.db.query('ANALYZE')
+    const rows = {
+      waiting: await read('entries', async (db) => {
+        const o = { corrections: false, inForce: true }
+        assert.equal((await waitingNear(db, b.id, w.clock(), o, 10_000)).count, 7)
+      }),
+      marks: await read('evidence', async (db) =>
+        assert.equal((await openMarks({ db, clock: w.clock }, b.id)).length, 6),
+      ),
+      journal: await read('entries', (db) => problemsNow({ db, clock: w.clock }, b.id)),
+    }
+    assert.ok(rows.waiting > 0 && rows.waiting < 200, `${rows.waiting} entries for the 7 that wait`)
+    assert.ok(rows.marks > 0 && rows.marks < 100, `${rows.marks} facts for 6 marks`)
+    // Once each, in seven parts; and not all that is left in each part.
+    assert.ok(rows.journal >= many && rows.journal < 1.5 * many, `${rows.journal} entries of ${many}`)
   })
 })

@@ -3,6 +3,7 @@
 // be the same: the agent reads both and decides.
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { scrubEntry } from '../../src/domain/curation.ts'
 import {
   bandsOf,
   compareRound,
@@ -614,7 +615,8 @@ describe('what another brain has costs the pairs of this one nothing', { skip: s
     const [loud, b] = [await brain(), await brain()]
     const said = (i: number) => ({ content: `${HARBOUR} So said number ${i}.` })
     const first = await entry(loud, cole.key, 'Harbour gates', said(0))
-    for (let i = 0; i < 4; i++) await entry(b, cole.key, 'Harbour gates', said(i))
+    const mine: string[] = []
+    for (let i = 0; i < 4; i++) mine.push(await entry(b, cole.key, 'Harbour gates', said(i)))
     await compareSome(w.db, w.clock, loud.id, { entries: 10, ms: 60_000 })
     const many = 6000
     await w.db.query(
@@ -671,6 +673,13 @@ describe('what another brain has costs the pairs of this one nothing', { skip: s
       // Nor does it go through all of a band there, though it is of its own: twelve bands of 6 000, for each entry.
       const own = await read((db) => compareSome(db, w.clock, loud.id, { entries: 1, ms: 60_000 }))
       assert.ok(own > 0 && own < 1500, `${own} rows of its own, analyzed: ${analyzed}`)
+      // Nor does whoever forgets or purges one of this one go through the bands and the pairs of there.
+      const ctx = await kit.ctxOf(cole.key)
+      const gone = await read(async (db) => {
+        await db.query("UPDATE entries SET state = 'forgotten' WHERE id = $1", [mine[0]])
+        await scrubEntry({ ...ctx, db }, mine[1] as string, 'Private.')
+      })
+      assert.ok(gone > 0 && gone < 100, `${gone} rows to forget and purge, analyzed: ${analyzed}`)
     }
   })
 })
