@@ -103,6 +103,63 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     assert.deepEqual([out.waiting, typeof out.nextFrom], [[], 'string'])
   })
 
+  it('asked only how it is, it says whether one is due and how the last went, and opens none; a curator is told more', async () => {
+    const b = await brain()
+    await entry(b, cole.key, 'Waits')
+    const { sleep } = await tool(cora.key, 'brain_sleep', { brain: b.slug })
+    const session = (sleep as Sleep).session
+    const during = await tool(cole.key, 'brain_sleep', { brain: b.slug, status: true })
+    assert.equal((during.running as { by: { name: string } }).by.name, 'Cora')
+    await tool(cora.key, 'brain_sleep_done', { session, summary: 'Went through it.' })
+    const how = await tool(cora.key, 'brain_sleep', { brain: b.slug, status: true })
+    assert.deepEqual([how.due, how.why, how.running], [false, [], null])
+    assert.deepEqual((how.last as Json).summary, 'Went through it.')
+    assert.equal(typeof how.nextFrom, 'string')
+    const less = await tool(cole.key, 'brain_sleep', { brain: b.slug, status: true })
+    assert.deepEqual([less.due, less.last, less.counts], [false, undefined, undefined])
+    assert.equal((await w.db.query('SELECT 1 FROM sleeps WHERE brain_id = $1', [b.id])).length, 1)
+    // false is as if it were left out.
+    assert.ok((await tool(cole.key, 'brain_sleep', { brain: b.slug, status: false })).guide)
+  })
+
+  it('the guide says to name the session in what it does, and each tool it sends to takes it', async () => {
+    const b = await brain()
+    const pack = await tool(cole.key, 'brain_sleep', { brain: b.slug })
+    assert.match((pack.guide as { sleep: string }).sleep, /name the session of the Sleep in what you do/)
+    const { session } = pack.sleep as Sleep
+    const saved = await tool(cole.key, 'mem_save', {
+      session,
+      type: 'learning',
+      title: 'Blue',
+      content: 'It is the red one.',
+    })
+    const id = (saved.receipt as { entryId: string }).entryId
+    const { entry: now } = await tool(cole.key, 'mem_update', {
+      session,
+      id,
+      baseRevision: 1,
+      content: 'It is the blue one.',
+    })
+    assert.equal((now as Json).content, 'It is the blue one.')
+    for (const name of [
+      'mem_save',
+      'mem_update',
+      'mem_relate',
+      'mem_get',
+      'brain_page',
+      'brain_propose',
+      'brain_write',
+      'brain_undo',
+      'brain_health',
+      'brain_health_ok',
+      'brain_map',
+      'brain_pages',
+    ]) {
+      const props = TOOLS.find((t) => t.name === name)?.inputSchema.properties as Json
+      assert.ok('session' in props, name)
+    }
+  })
+
   it('the largest answer comes whole: what an agent is given is never cut in the middle', async () => {
     const b = await brain()
     // Quotes take twice as much once in the answer of a tool.

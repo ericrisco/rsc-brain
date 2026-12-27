@@ -348,8 +348,11 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
     const q = await pack(b, cora.key)
     assert.deepEqual(
       [q.candidates[0]?.for, q.candidates[0]?.sessions, q.misleading[0]?.notes],
-      ['9.00', 3, [{ note: 'Not so.', at: w.clock().toISOString(), by: 'Cora' }]],
+      // Nor to a curator's agent: what it writes is read by everybody in the brain, and real ones wrote who it was in an entry,
+      // even when told not to. A curator sees it in Memory use.
+      ['9.00', 3, [{ note: 'Not so.' }]],
     )
+    assert.ok(!JSON.stringify(q.misleading).includes('Cora'))
     refused(await ask(b, rita.key), 403, 'forbidden')
   })
 
@@ -664,6 +667,15 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
     for (const x of [p.note, p.guide.sleep, ...p.wiki.map((g) => g.how)]) assert.ok(!x.includes(order))
     assert.match(p.guide.sleep, /20 pages, makes 40 changes and joins 200 entries at most/)
     assert.match(p.guide.sleep, /the opposite/)
+    // Where agents went wrong in the trials: the wrong entry left in force beside the right one, the newer of two that
+    // contradict each other taken for the good one, a detail nobody said, and a session given to the search, which has none.
+    for (const said of [
+      /then relate the new one to it with "supersedes" \(mem_relate\): until you do, both are found/,
+      /do not let the newer win for being newer/,
+      /only what you read/,
+      /mem_search takes none/,
+    ])
+      assert.match(p.guide.sleep, said)
   })
 
   it('a problem of the wiki read here can be marked as fine with its checkedAt; one that was not there cannot', async () => {

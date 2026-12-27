@@ -47,7 +47,7 @@ export const recallRoutes: Route[] = [
   route('PATCH /v1/entries/:id', async (r) => {
     const b = obj(r.body)
     const entry = await editEntry(
-      ctxOf(r),
+      ctxIn(r, b),
       r.params.id as string,
       compact({
         baseRevision: int(b, 'baseRevision', { required: true, min: 1 }) as number,

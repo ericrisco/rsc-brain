@@ -243,6 +243,7 @@ export const TOOLS: Tool[] = [
         appliesTo: ENTRY_FIELDS.appliesTo,
         tags: ENTRY_FIELDS.tags,
         refs: ENTRY_FIELDS.refs,
+        session: SESSION_OF,
       },
       ['id', 'baseRevision'],
     ),
@@ -251,7 +252,7 @@ export const TOOLS: Tool[] = [
     call: async (a) => ({
       method: 'PATCH',
       path: `/v1/entries/${enc(text(a, 'id', true) as string)}`,
-      body: pick(a, ['baseRevision', 'type', 'title', 'content', 'appliesTo', 'tags', 'refs']),
+      body: pick(a, ['baseRevision', 'type', 'title', 'content', 'appliesTo', 'tags', 'refs', 'session']),
     }),
   },
   {
@@ -698,7 +699,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'brain_sleep',
     title: 'Do Sleep',
-    description: `Sleep is one pass over the whole memory of a brain, to leave it tidy. Do it when the person asks for it ("do Sleep"), whether it is due or not. It opens one, or goes on with yours, and gives in one answer what to go through, in order: "candidates" to a page, "misleading" with what was said of each, "suspects" (pairs of entries that may say the same), problems of the "wiki", and the "entries" that wait to be compiled. Read "guide" first: it says how to go about each. You work with the tools you know, naming "sleep.session" as "session". "remaining" says how much did not fit: call again for the next. A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most (then sleep_full says what to do), in ${SLEEP.ms / 3_600_000} hours, and only one is done at a time in a brain (sleep_taken says who has it, and until when). End with brain_sleep_done. ${DATA_NOTE}`,
+    description: `Sleep is one pass over the whole memory of a brain, to leave it tidy. Do it when the person asks for it ("do Sleep"), whether it is due or not. Asked only whether one is needed, or how the last one went: "status": true. It opens one, or goes on with yours, and gives in one answer what to go through, in order: "candidates" to a page, "misleading" with what was said of each, "suspects" (pairs of entries that may say the same), problems of the "wiki", and the "entries" that wait to be compiled. Read "guide" first: it says how to go about each. You work with the tools you know, naming "sleep.session" as "session". "remaining" says how much did not fit: call again for the next. A Sleep changes ${SLEEP.pages} pages, makes ${SLEEP.changes} changes and joins ${SLEEP.joined} entries at most (then sleep_full says what to do), in ${SLEEP.ms / 3_600_000} hours, and only one is done at a time in a brain (sleep_taken says who has it, and until when). End with brain_sleep_done. ${DATA_NOTE}`,
     inputSchema: obj({
       brain: BRAIN,
       session: str('The session of your Sleep, to go on with it; its brain becomes the default.', {
@@ -710,14 +711,20 @@ export const TOOLS: Tool[] = [
         maximum: SLEEP_MAX,
         description: `The most characters of the answer (${SLEEP_PACK.default}).`,
       },
+      status: {
+        type: 'boolean',
+        description:
+          'true when the person only asks how it is: it opens none and gives no lists. Answers whether one is due and why, who is doing one and, to a curator, the last one and from when another may be due.',
+      },
     }),
     writes: true,
     annotations: { readOnlyHint: false, idempotentHint: true },
-    call: async (a, k) => ({
-      method: 'POST',
-      path: `/v1/brains/${enc(await k.brain(a))}/sleep`,
-      body: pick(a, ['maxChars']),
-    }),
+    call: async (a, k) => {
+      const path = `/v1/brains/${enc(await k.brain(a))}/sleep`
+      return a.status === true
+        ? { method: 'GET', path }
+        : { method: 'POST', path, body: pick(a, ['maxChars']) }
+    },
   },
   {
     name: 'brain_sleep_done',

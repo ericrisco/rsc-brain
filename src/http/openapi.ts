@@ -2551,15 +2551,8 @@ const HAND: Record<string, Op> = {
             title: s('Its title.'),
             content: s('The text of the entry, or the summary of the page.'),
             notes: list(
-              obj(
-                {
-                  note: s('What was wrong.'),
-                  at: s('When it was said, for curators.', { format: 'date-time' }),
-                  by: s('Who said it, for curators.'),
-                },
-                ['at', 'by'],
-              ),
-              'Three at most, the newest first, and before any other those that were not given yet.',
+              obj({ note: s('What was wrong.') }),
+              'Three at most, the newest first, and before any other those that were not given yet. Not who said them: a curator sees it in GET /v1/brains/{slug}/memory/health.',
             ),
             notesLeft: n('How many more notes it has. Those that were not given yet are new for the next.'),
             ...SLEEP_MARKS,
@@ -3034,8 +3027,9 @@ const HAND: Record<string, Op> = {
         appliesTo: nul(s('Who it applies to.')),
         tags: list(s('A tag.')),
         refs: list(s('A reference.')),
+        session: IN_SLEEP,
       },
-      ['type', 'title', 'content', 'appliesTo', 'tags', 'refs'],
+      ['type', 'title', 'content', 'appliesTo', 'tags', 'refs', 'session'],
     ),
     reply: obj({ entry: ENTRY }),
   },
