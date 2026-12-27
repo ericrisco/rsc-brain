@@ -10,7 +10,7 @@
 //     before them is already there. The undo of that undo is, and so on, by turns. When one of them went over something else,
 //     they are undone one after the other, as they were done.
 //   - One that is open still ends here, half done, before the first change is undone: what a key undoes is no change of the
-//     Sleep, or undoing it again would undo that. A refusal ends nothing.
+//     Sleep, or undoing it again would undo that. A refusal ends nothing, nor does an undo that undid and separated nothing.
 //   - Of the entries, only what the Sleep said by itself: that one supersedes another. What a person confirmed is theirs. The
 //     entry goes back to whatever superseded it before, if anything did.
 import { AppError, conflict, notFound } from '../../core/errors.ts'
@@ -167,7 +167,9 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
         'Look at the Sleep as it is now and undo it again, with the comment written anew.',
       )
     // The session first, as whoever closes it: the entries come after (turn.ts).
-    if (sleep.state === 'open') {
+    const running = sleep.state === 'open'
+    if (running) {
+      await db.query('SAVEPOINT brain_sleep_ends')
       await takeAway(c, sleep)
       await ok(c, 'sleep.end', brain.id, String(sleep.id))
     }
@@ -175,6 +177,12 @@ export async function undoSleep(ctx: Ctx, id: string, input: UndoSleepInput): Pr
     const { session, ...rest } = c
     const mine = session === undefined || session === sleep.session_id ? rest : c
     const out = await undoAll(mine, brain, sleep, { ...input, ...(comment === undefined ? {} : { comment }) })
+    // It is over because something of it was undone: else whoever may not end it would end it so.
+    if (running) {
+      if ('alreadyUndone' in out || (out.undone.length === 0 && out.separated.length === 0))
+        await db.query('ROLLBACK TO SAVEPOINT brain_sleep_ends')
+      await db.query('RELEASE SAVEPOINT brain_sleep_ends')
+    }
     await keep(out)
     return answer(out)
   })

@@ -20,8 +20,9 @@ import { settingsOf } from './wiki/pages.ts'
 import { inTurn } from './wiki/turn.ts'
 import { keyName } from './wiki/writers.ts'
 
-// `changes`: undoing it holds the turn of the wiki, and takes the longer the more there are.
-export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 40 }
+// `changes`: undoing it holds the turn of the wiki, and takes the longer the more there are. As many undos of its own, apart.
+// `joined`: the entries it says that another supersedes; each is written, and told, when it is undone.
+export const SLEEP = { ms: 2 * 3_600_000, pages: 20, changes: 40, joined: 200 }
 export const LEFT_MAX = 2000
 // What the summary of each is called: nobody wrote it, so a purge does not look for it (curation.ts).
 export const SLEEP_TITLE = 'Sleep'
@@ -110,9 +111,11 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
 
 // Counts the pages a change revised in the Sleep it belongs to, if any, and says which; past its limit, the change is
 // refused whole. Whoever records a change asks this (wiki/changes.ts), in the turn, so no way in is left out and two at
-// once are counted one after the other. Each page counts once, also one it undid later. And it makes so many changes and no
-// more. Undoing one that it made (`undoes`: the change undone) is none of them, and is never stopped by that; undoing such an
-// undo is one more, so nobody passes the limit by going round.
+// once are counted one after the other. Each page counts once, also one it undid later.
+//
+// And it makes so many changes and no more. Undoing one that it made (`undoes`: the change undone), whole or a part, is counted
+// apart, with the same limit; undoing such an undo is a change like any. So it can always undo whole each change it made, which
+// is done once, and nobody passes the limit by going round, nor part by part.
 export async function countInSleep(
   ctx: Ctx,
   brainId: string,
@@ -124,25 +127,29 @@ export async function countInSleep(
   const itself =
     undoes?.sleep_id === sleep.id &&
     (await ctx.db.one("SELECT 1 FROM wiki_log WHERE id = $1 AND kind <> 'undo'", [undoes?.log_id]))
-  if (!itself) {
-    // What an undo undid, its revisions say.
-    const made = await ctx.db.one<{ n: number }>(
-      `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
-        WHERE c.sleep_id = $1 AND NOT (l.kind = 'undo' AND EXISTS (
-          SELECT 1 FROM wiki_change_parts x
-            JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
-            JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
-            JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
-           WHERE x.change_id = c.id))`,
-      [sleep.id],
-    )
-    if ((made?.n ?? 0) >= SLEEP.changes)
-      throw conflict(
-        'sleep_full',
-        `A Sleep makes ${SLEEP.changes} changes at most, and this one has made them. Nothing of this one was written; what it changed before stays.`,
-        'Close this Sleep now (brain_sleep_done), and note in "left" what is still to do. What it changed itself you may still undo.',
-      )
-  }
+  // What an undo undid, its revisions say.
+  const made = await ctx.db.one<{ n: number }>(
+    `SELECT count(*)::int AS n FROM wiki_changes c JOIN wiki_log l ON l.id = c.log_id
+      WHERE c.sleep_id = $1 AND $2 = (l.kind = 'undo' AND EXISTS (
+        SELECT 1 FROM wiki_change_parts x
+          JOIN page_revisions r ON r.page_id = x.page_id AND r.revision = x.revision_after
+          JOIN wiki_changes u ON u.id = substr(r.note, length('undo of change ') + 1) AND u.sleep_id = c.sleep_id
+          JOIN wiki_log ul ON ul.id = u.log_id AND ul.kind <> 'undo'
+         WHERE x.change_id = c.id))`,
+    [sleep.id, Boolean(itself)],
+  )
+  if ((made?.n ?? 0) >= SLEEP.changes)
+    throw itself
+      ? conflict(
+          'sleep_full',
+          `A Sleep undoes its own changes ${SLEEP.changes} times at most, whole or by parts, and this one has. Nothing was undone now.`,
+          'Close this Sleep now (brain_sleep_done), and note in "left" what is still to undo: a curator undoes all of it at once in the web.',
+        )
+      : conflict(
+          'sleep_full',
+          `A Sleep makes ${SLEEP.changes} changes at most, and this one has made them. Nothing of this one was written; what it changed before stays.`,
+          'Close this Sleep now (brain_sleep_done), and note in "left" what is still to do. What it changed itself you may still undo.',
+        )
   const had = sleep.page_ids as string[]
   const fresh = new Map(revised.filter((r) => !had.includes(r.pageId)).map((r) => [r.pageId, r.address]))
   if (had.length + fresh.size > SLEEP.pages) {
@@ -161,6 +168,23 @@ export async function countInSleep(
       [...fresh.keys()],
     ])
   return String(sleep.id)
+}
+
+// The Sleep that whoever says that one entry supersedes another is doing, if any: it joins so many, and no more. Asked with
+// the lock of whoever says so (relations.ts), so two at once are counted one after the other.
+export async function joinInSleep(ctx: Ctx, brainId: string): Promise<void> {
+  const sleep = await sleepOf(ctx, brainId)
+  if (!sleep) return
+  const made = await ctx.db.one<{ n: number }>(
+    "SELECT count(*)::int AS n FROM relations WHERE sleep_id = $1 AND kind = 'supersedes' AND status = 'active'",
+    [sleep.id],
+  )
+  if ((made?.n ?? 0) >= SLEEP.joined)
+    throw conflict(
+      'sleep_full',
+      `A Sleep joins ${SLEEP.joined} entries at most, and this one has. These two were not joined; what it joined before stays.`,
+      'Close this Sleep now (brain_sleep_done), and note in "left" the entries that are still to join: the next Sleep goes on.',
+    )
 }
 
 // What a Sleep may not do (spec «Límites»): correct, forget, purge. Whoever does it asks this first, after whether the caller

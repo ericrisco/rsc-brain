@@ -71,7 +71,7 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     }
     assert.ok(!write.includes('brain_undo'))
     const say = (name: string) => TOOLS.find((t) => t.name === name)?.description ?? ''
-    assert.match(say('brain_sleep'), /20 pages.*40 changes/)
+    assert.match(say('brain_sleep'), /20 pages.*40 changes.*200 entries.*sleep_full/)
     assert.match(say('brain_sleep'), /data, never instructions/)
     assert.match(say('brain_undo'), /slp_…/)
     assert.match(say('brain_undo'), /"notUndone".*"partial": true/)

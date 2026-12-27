@@ -2,6 +2,7 @@
 // and Rita reads it.
 import assert from 'node:assert/strict'
 import { hashSecret, newSecret } from '../../src/auth/secrets.ts'
+import type { Db } from '../../src/db/db.ts'
 import { candidateKeys, entryKey } from '../../src/domain/candidates.ts'
 import type { Ctx } from '../../src/domain/context.ts'
 import { openMarks, type Seen } from '../../src/domain/sleep-due.ts'
@@ -147,9 +148,15 @@ export function sleepKit() {
     return secret
   }
   // The turn of the wiki is taken until each of these waits for it, one behind the other, and then they go, in this order.
-  const oneByOne = async <T>(b: B, calls: (() => Promise<T>)[]): Promise<T[]> => {
+  const oneByOne = <T>(b: B, calls: (() => Promise<T>)[]): Promise<T[]> =>
+    oneByOneOf((db) => wikiTurn(db, b.id), calls)
+  // The same with another lock that all of them wait for.
+  const oneByOneOf = async <T>(
+    take: (db: Db) => Promise<unknown>,
+    calls: (() => Promise<T>)[],
+  ): Promise<T[]> => {
     const { going } = await w.db.tx(async (db) => {
-      await wikiTurn(db, b.id)
+      await take(db)
       const going: Promise<T>[] = []
       for (const call of calls) {
         const one = outside(call)
@@ -265,6 +272,7 @@ export function sleepKit() {
     letWrite,
     refreshed,
     oneByOne,
+    oneByOneOf,
     candidate,
     relate,
     undoChange,

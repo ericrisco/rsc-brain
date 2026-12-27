@@ -876,12 +876,40 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual([addresses(again), whyOf(again)], [[], { 'p/0': 'changed' }])
       assert.deepEqual(addresses(await undo(sleep, { overwrite: ['p/0'] })), ['p/0'])
       assert.deepEqual([await notAsWas(b, was), await revision(b, 'p/1')], [[], at])
-      const none = (await open(b, fab.key)).sleep
+    })
+
+    it('one still open of which nothing is undone goes on: whoever may not end it does not end it so', async () => {
+      const { b, sleep } = await going()
+      const told = async (id: string) =>
+        JSON.stringify([
+          await kit.row(id),
+          await w.db.query('SELECT * FROM sessions WHERE brain_id = $1 ORDER BY id', [b.id]),
+          await w.db.query('SELECT * FROM events WHERE brain_id = $1 ORDER BY id', [b.id]),
+          await w.db.query("SELECT * FROM audit WHERE action = 'sleep.end' ORDER BY id"),
+        ])
+      // All of its pages were written again: with «partial», every one stays.
+      for (const p of ['p/0', 'p/1']) await hand(b, p)
+      const was = await told(sleep.id)
+      await kit.letWrite(b, fab.key)
+      for (let i = 0; i < 2; i++) {
+        const out = ok(await byKey(sleep, { partial: true, requestKey: 'all' }, fab.key)) as unknown as Out
+        assert.deepEqual([out.undone, whyOf(out)], [[], { 'p/0': 'changed', 'p/1': 'changed' }])
+        assert.equal(await told(sleep.id), was)
+      }
+      // It is still theirs, and closes as any.
+      assert.equal((await open(b, cole.key)).resumed, true)
+      await done(sleep.id, cole.key)
+      // Nor one that changed nothing.
+      const none = (await open(b, cole.key)).sleep
+      const at = await told(none.id)
+      assert.deepEqual(ok(await byKey(none, {}, fab.key)), { alreadyUndone: true })
       assert.deepEqual(await undo(none), { alreadyUndone: true })
-      assert.deepEqual(
-        [(await kit.row(none.id)).state, await session(none.session)],
-        ['left', 'closed_no_summary'],
-      )
+      assert.equal(await told(none.id), at)
+      // With entries that it joined and nothing else, it ends.
+      const [x, y] = [await entry(b, cole.key, 'X'), await entry(b, cole.key, 'Y')]
+      ok(await relate(b, cole.key, x, y))
+      assert.equal((await undo(none)).separated.length, 1)
+      assert.equal((await kit.row(none.id)).state, 'left')
     })
 
     it('one before, undone in another Sleep of the key: that one goes on, and what is undone counts in it', async () => {

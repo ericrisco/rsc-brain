@@ -236,6 +236,63 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
     refused(await undo(once.change), 409, 'sleep_full')
   })
 
+  it('it undoes its own changes 40 times and no more, part by part or whole: that is not a way round either', async () => {
+    const b = await brain()
+    await pages(b, 3)
+    const { sleep } = await open(b, cole.key)
+    await kit.letWrite(b, cole.key)
+    const three = ok(await propose(b, cole.key, edits(0, 3))) as { undo: string }
+    const undo = (id: unknown, o: Json = {}) => w.call(cole.key, 'POST', `/v1/wiki/changes/${id}/undo`, o)
+    const last = async () =>
+      (
+        await w.db.one('SELECT id FROM wiki_changes WHERE sleep_id = $1 ORDER BY sleep_order DESC LIMIT 1', [
+          sleep.id,
+        ])
+      )?.id
+    ok(await undo(three.undo, { parts: [0] }))
+    // As many more of these as leave room for one, of the 40.
+    const own = await w.db.one(
+      `SELECT c.id, c.log_id, x.revision_after AS n, x.page_id FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id WHERE c.id = $1`,
+      [await last()],
+    )
+    await w.db.query(
+      `INSERT INTO wiki_changes (id, brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, sleep_order)
+       SELECT 'chg_u' || n || right(id, 6), brain_id, log_id, actor_id, credential_id, key_name, created_at, sleep_id, 100 + n
+         FROM wiki_changes, generate_series(1, 38) n WHERE id = $1`,
+      [own?.id],
+    )
+    await w.db.query(
+      `INSERT INTO wiki_change_parts (change_id, part, page_id, created, revision_before, revision_after, address_after, state)
+       SELECT c.id, 0, $2, false, 1, $3, 'p/0', 'applied' FROM wiki_changes c WHERE c.id LIKE 'chg_u%' AND sleep_id = $1`,
+      [sleep.id, own?.page_id, own?.n],
+    )
+    ok(await undo(three.undo, { parts: [1] }))
+    const e = refused(await undo(three.undo, { parts: [2] }), 409, 'sleep_full')
+    assert.match(e.message, /undoes its own changes 40 times/)
+    assert.match(e.howToProceed, /Close this Sleep now/)
+    assert.match(e.howToProceed, /a curator undoes all of it/)
+    assert.equal(await revision(b, 'p/2'), 2)
+    // What it changes is counted apart: it has made one.
+    ok(await propose(b, cole.key, [edit('p/2', 2)]))
+  })
+
+  it('each of its 40 changes may be undone whole: none of these is refused', async () => {
+    const b = await brain()
+    await pages(b, 1)
+    await kit.letWrite(b, cole.key)
+    const { sleep } = await open(b, cole.key)
+    const made: string[] = []
+    for (let i = 1; i <= 40; i++)
+      made.push(String(ok(await propose(b, cole.key, [edit('p/0', i, `Text ${i}.`)])).undo))
+    refused(await propose(b, cole.key, [edit('p/0', 41)]), 409, 'sleep_full')
+    for (const id of made.reverse())
+      ok(await w.call(cole.key, 'POST', `/v1/wiki/changes/${id}/undo`, { overwrite: ['p/0'] }))
+    assert.equal((await changes(b)).length, 80)
+    ok(await kit.undoSleep(sleep.id))
+    const page = await w.db.one('SELECT body FROM pages WHERE brain_id = $1', [b.id])
+    assert.equal(page?.body, 'Text of p/0.')
+  })
+
   it('two writes at once with 18 done: one goes in, and the other is refused', async () => {
     const b = await brain()
     await pages(b, 22)
@@ -476,6 +533,50 @@ describe('the pages of a Sleep (S6, S11)', { skip: skipPg }, () => {
       assert.equal(await sleepOfRelation(await relate(b, x, y)), sleep.id)
       assert.equal(await sleepOfRelation(await relate(b, x, z, { session: mine })), null)
       assert.equal(await sleepOfRelation(await relate(b, x, v, {}, fab.key)), null)
+    })
+
+    it('200 at most: past them it is told to close, and what else is said of two entries goes on', async () => {
+      const b = await brain()
+      const e: string[] = []
+      for (const t of ['a', 'b', 'c', 'd', 'e']) e.push(await kit.entry(b, cole.key, t))
+      const [x, y, z, v, n] = e as [string, string, string, string, string]
+      const { sleep } = await open(b, cole.key)
+      ok(await relate(b, x, y))
+      // As if it had joined these too.
+      await w.db.query(
+        `INSERT INTO entries (id, brain_id, session_id, type, title, content, author_id, credential_id, norm_hash, created_at,
+           updated_at, superseded_by)
+         SELECT id || 'n' || i, brain_id, session_id, type, 'T' || i, 'C' || i, author_id, credential_id, id || i, created_at, updated_at, id
+           FROM entries, generate_series(1, 198) i WHERE id = $1`,
+        [x],
+      )
+      await w.db.query(
+        `INSERT INTO relations (id, brain_id, from_id, to_id, kind, status, created_by, credential_id, created_at, sleep_id)
+         SELECT r.id || i, r.brain_id, r.from_id, r.from_id || 'n' || i, r.kind, r.status, r.created_by, r.credential_id, r.created_at, r.sleep_id
+           FROM relations r, generate_series(1, 198) i WHERE r.sleep_id = $1`,
+        [sleep.id],
+      )
+      // 199: of two at once, one goes in.
+      const both = await kit.oneByOneOf(
+        (db) => db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`supersede:${b.id}`]),
+        [() => relate(b, x, z), () => relate(b, v, n)],
+      )
+      assert.deepEqual(both.map((r) => r.status).sort(), [201, 409])
+      const e409 = refused(both.find((r) => r.status === 409) as Call, 409, 'sleep_full')
+      assert.match(e409.message, /joins 200 entries at most/)
+      assert.match(e409.howToProceed, /Close this Sleep now \(brain_sleep_done\)/)
+      assert.match(e409.howToProceed, /"left"/)
+      const lost = await w.db.query(
+        'SELECT id FROM entries WHERE brain_id = $1 AND superseded_by IS NOT NULL',
+        [b.id],
+      )
+      assert.equal(lost.length, 200)
+      // What joins nothing, and what is not of the Sleep.
+      ok(await relate(b, z, v, { kind: 'contradicts' }))
+      ok(await relate(b, y, n, {}, fab.key))
+      await kit.done(sleep.id, cole.key)
+      const out = ok(await kit.undoSleep(sleep.id))
+      assert.equal((out.separated as Json[]).length, 200)
     })
 
     it('joining two while a change of the same Sleep that cites others is applied: neither waits for the other for ever', async () => {

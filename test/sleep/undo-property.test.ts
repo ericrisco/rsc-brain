@@ -7,7 +7,7 @@
 //     undone, or told to go over what changed, every page of the Sleep is as before it, or as somebody else left it, or the
 //     answer names it. No page out of the Sleep says anything else than before the undo; and between the pages that nobody
 //     else wrote and that do not stay, the links, what supersedes each and what each entry loses to are as before the Sleep.
-// Some are undone still open: they end there, and nothing of the undo is of them.
+// Some are undone still open: they end there if anything was undone or separated, and nothing of the undo is of them.
 // 40 seeds by default; SLEEP_UNDO_SEEDS=1000 for a long run (SLEEP_UNDO_FROM=501 for the second half of it), and
 // SLEEP_UNDO_SEED=7 for that one alone.
 import assert from 'node:assert/strict'
@@ -363,10 +363,13 @@ describe('undoing a whole Sleep, by property (S9)', { skip: skipPg }, () => {
         notUndone?: { address: string }[]
         overwritten?: { address: string; leftAsIs: string[] }[]
         stillRelated?: Json[]
+        undone?: Json[]
+        separated?: Json[]
       }
       const stays = (out.notUndone ?? []).map((x) => x.address)
+      const any = Boolean(out.undone?.length || out.separated?.length)
       const ended = (await kit.row(sleep.id)).state
-      assert.deepEqual([ended, await its()], [stillOpen ? 'left' : 'closed', kept], where)
+      assert.deepEqual([ended, await its()], [!stillOpen ? 'closed' : any ? 'left' : 'open', kept], where)
       n.stay += stays.length
       if (!others) {
         assert.deepEqual(stays, [], where)

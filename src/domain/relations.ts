@@ -19,7 +19,7 @@ import {
   withByline,
 } from './entries.ts'
 import { emit } from './events.ts'
-import { sleepOf } from './sleep.ts'
+import { joinInSleep, sleepOf } from './sleep.ts'
 
 export const RELATION_KINDS = ['contradicts', 'supersedes', 'not_related'] as const
 export type RelationKind = (typeof RELATION_KINDS)[number]
@@ -144,6 +144,7 @@ export async function relate(
           'Pick the one that wins.',
         )
       }
+      if (!confirmed) await joinInSleep(c, brain.id)
       await db.query('UPDATE entries SET superseded_by = $2, updated_at = $3 WHERE id = $1', [
         to.id,
         from.id,
