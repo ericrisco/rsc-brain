@@ -223,6 +223,7 @@ async function newIn(
 export type SleepStatus = {
   enabled: boolean
   due: boolean
+  // Null too for who is not a curator, as what made it due may be what somebody marked, and that has no moment (sleep-pack.ts).
   since: string | null
   why: string[]
   // Who is doing one, and until when nobody else can begin another.
@@ -268,7 +269,7 @@ export async function sleepStatus(ctx: Ctx, slug: string): Promise<SleepStatus> 
   return {
     enabled: s.enabled,
     due,
-    since: look.since?.toISOString() ?? null,
+    since: role === 'curator' ? (look.since?.toISOString() ?? null) : null,
     why: due ? reasonsOf(look.counts as Counts, s.enough) : [],
     running: running && {
       by: running.by,

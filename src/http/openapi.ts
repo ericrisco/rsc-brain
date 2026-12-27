@@ -2481,7 +2481,7 @@ const HAND: Record<string, Op> = {
       {
         enabled: b('Sleep is on in this brain. Off, it is never due; a person may still ask for one.'),
         due: b('One is due now.'),
-        since: nul(s('Since when.', { format: 'date-time' })),
+        since: nul(s('Since when, for the curators; null for the others.', { format: 'date-time' })),
         why: list(s('candidates, entries, misleading or health.', { enum: [...REASONS] })),
         running: nul(
           obj({
@@ -2569,7 +2569,7 @@ const HAND: Record<string, Op> = {
             content: s('The text of the entry, or the summary of the page.'),
             notes: list(
               obj({ note: s('What was wrong.') }),
-              'Three at most, the newest first, and before any other those that were not given yet. Not who said them: a curator sees it in GET /v1/brains/{slug}/memory/health.',
+              'Three at most, and before any other those that were not given yet. Not who said them, nor when, nor which came first: a curator sees it in GET /v1/brains/{slug}/memory/health.',
             ),
             notesLeft: n('How many more notes it has. Those that were not given yet are new for the next.'),
             ...SLEEP_MARKS,

@@ -333,6 +333,9 @@ describe('when a Sleep is due', { skip: skipPg }, () => {
     const { sleep } = await open(b, fab.key)
     const s = await status(b, cole.key)
     assert.deepEqual(Object.keys(s), ['enabled', 'due', 'since', 'why', 'running'])
+    // Since when, neither: due for something that misled somebody, it says when that was, and beside the sessions who it was.
+    assert.deepEqual([s.due, s.since], [true, null])
+    assert.notEqual((await status(b)).since, null)
     assert.deepEqual(s.running, {
       by: sleep.by,
       key: sleep.key,

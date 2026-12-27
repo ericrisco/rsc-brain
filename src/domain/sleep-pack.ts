@@ -5,6 +5,7 @@
 //
 // It is worked out after the Sleep is open, with no turn held. What it gives is written down in the Sleep (`shown`), and is
 // not new for the next one once this one is closed (sleep-due.ts).
+import { createHash } from 'node:crypto'
 import { atLeast } from '../auth/can.ts'
 import { invalid } from '../core/errors.ts'
 import type { Db } from '../db/db.ts'
@@ -47,9 +48,9 @@ export type SleepMisled = {
   title: string
   // The text of the entry, or the summary of the page.
   content: string
-  // Three at most, the last first, and before any other those that were not given yet. Not who said each, nor when
-  // (beside the list of sessions, the moment says who it was): not to the agent of a curator either, as the whole brain reads
-  // what it writes. Memory use tells the curators.
+  // Three at most, and before any other those that were not given yet. Not who said each, nor when (beside the list of
+  // sessions, the moment says who it was), nor which came first: whoever marked it too would have a clock in their own. Not
+  // to the agent of a curator either, as the whole brain reads what it writes. Memory use tells the curators.
   notes: { note: string }[]
   // How many more there are.
   notesLeft?: number
@@ -280,6 +281,13 @@ const newFirst = <T>(list: T[], seen: (x: T) => boolean): T[] => [
   ...list.filter((x) => !seen(x)),
   ...list.filter(seen),
 ]
+// In an order that says nothing of when each was made, nor by whom: that of ids and digests.
+const byChance = <T>(list: T[], of: (x: T) => string): T[] =>
+  list
+    .map((x) => [of(x), x] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, x]) => x)
+const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const marked = (seen: boolean) => (seen ? { seen: true as const } : {})
 const NOTES = 3
 
@@ -319,12 +327,17 @@ export async function sleepPack(
   const marks = new Map<string, Awaited<ReturnType<typeof openMarks>>>()
   for (const m of await openMarks(ctx, brain.id)) marks.set(m.id, [...(marks.get(m.id) ?? []), m])
   const seenMark = (m: { key: string }) => was.marks.has(m.key)
-  const allMarks = newFirst([...marks.values()], (ms) => ms.every(seenMark))
+  // Both what is given and its order: which are left out says as much.
+  const allMarks = newFirst(
+    byChance([...marks.values()], (ms) => String(ms[0]?.id)),
+    (ms) => ms.every(seenMark),
+  )
   // Of something marked many times, the marks that are given: only those are seen.
-  const someOf = <T extends { key: string }>(ms: T[]): T[] => {
-    const some = new Set(newFirst([...ms].reverse(), seenMark).slice(0, NOTES))
-    return ms.filter((m) => some.has(m)).reverse()
-  }
+  const someOf = <T extends { key: string; note: string }>(ms: T[]): T[] =>
+    newFirst(
+      byChance(ms, (m) => digest(m.note)),
+      seenMark,
+    ).slice(0, NOTES)
   const nearMarks = allMarks.slice(0, Math.floor(maxChars / 100))
   const misled = await textsOfMisled(db, brain.id, nearMarks, maxChars, each)
   const pairs = newFirst(await openPairs(db, brain.id, now), (p) => was.pairs.has(p.key))

@@ -217,7 +217,7 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
       p.candidates.map((c) => c.cut === true),
       [true, false, false, false, false, false],
     )
-    assert.deepEqual(got.misleading, bad)
+    assert.deepEqual(got.misleading, [...(bad ?? [])].sort())
     assert.deepEqual([got.entries, p.entries.map((e) => e.cut === true)], [bad, [true, false, false, false]])
   })
 
@@ -356,6 +356,36 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
     refused(await ask(b, rita.key), 403, 'forbidden')
   })
 
+  // Marks that each time come in another order in time: what is given is in the same one, so it says nothing of when each was
+  // made, and nobody's own marks serve as a clock for those of the others (the list of sessions says who closed one then).
+  it('S12: the order of what misled, of its notes and of which are given is of the texts and ids, never of the time', async () => {
+    const said = async (first: string[], items: number[]) => {
+      const b = await brain()
+      const all: string[] = []
+      for (let i = 0; i < 4; i++) all.push(await entry(b, cole.key, `M${i}`))
+      for (const [i, note] of first.entries()) {
+        await says(b, all[0] as string, 'misleading', note, 'entry', i % 2 ? cole.id : cora.id)
+        w.advance(24 * HOUR)
+      }
+      for (const i of items) {
+        await says(b, all[i] as string, 'misleading')
+        w.advance(60_000)
+      }
+      const p = await pack(b)
+      const ids = p.misleading.map((m) => m.id)
+      assert.deepEqual([ids.length, ids], [4, [...ids].sort()])
+      return p.misleading.find((m) => m.id === all[0])
+    }
+    const notes = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
+    const orders = [notes, [...notes].reverse(), ['delta', 'alpha', 'epsilon', 'beta', 'gamma']]
+    const got = []
+    for (const [i, o] of orders.entries()) got.push(await said(o, i % 2 ? [3, 1, 2] : [2, 3, 1]))
+    for (const g of got) {
+      assert.deepEqual([g?.notes.length, g?.notesLeft], [3, 2])
+      assert.deepEqual(g?.notes, got[0]?.notes)
+    }
+  })
+
   it('nothing that was forgotten or purged is in it, nor a page that was retired, nor what waits for a person', async () => {
     const b = await brain()
     const gone = await entry(b, cole.key, 'Hidden words one', { content: HARBOUR })
@@ -427,9 +457,9 @@ describe('what a Sleep goes through (S5)', { skip: skipPg }, () => {
     w.advance(24 * HOUR)
     const due = async () => ok(await w.call(cora.key, 'GET', `/v1/brains/${b.slug}/sleep`))
     assert.deepEqual((await due()).why, ['misleading'])
-    // The one that was not given, and with it the last ones there are.
+    // The one that was not given goes first.
     const q = await pack(b)
-    assert.deepEqual(notes(q), ['dca', 1, undefined])
+    assert.deepEqual(notes(q), ['adc', 1, undefined])
     assert.deepEqual(notes(await pack(b)), ['dcb', 1, true])
     await done(q.sleep.id, cole.key)
     w.advance(24 * HOUR)
