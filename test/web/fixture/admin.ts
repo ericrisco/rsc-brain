@@ -4,8 +4,10 @@
 // processing that moves on each read; the audit, paged, and its download with the same rows; the health of
 // the service; the logo. In the server's own words, and checked against the description like the rest.
 import { createHash } from 'node:crypto'
+import type { AppError } from '../../../src/core/errors.ts'
 import { imageInfo } from '../../../src/core/images.ts'
 import { csvCell } from '../../../src/domain/auditlog.ts'
+import { addressOf } from '../../../src/domain/installation.ts'
 
 export type Answer = {
   status: number
@@ -714,13 +716,13 @@ export const ADMIN_OPS: Record<string, Op> = {
         }
         let address: string | undefined
         if (b.publicUrl !== undefined) {
-          const got = String(b.publicUrl).replace(/\/+$/, '')
-          if (!SAFE_URL.test(got))
-            return invalid(
-              '"publicUrl" is not an address.',
-              'Give an address such as https://brain.example.com.',
-            )
-          address = got
+          // As the server takes it, and says why not.
+          try {
+            address = b.publicUrl === s.publicUrl ? s.publicUrl : addressOf(b.publicUrl)
+          } catch (e) {
+            const no = e as AppError
+            return invalid(no.message, no.howToProceed)
+          }
         }
         const now = settingsView(s) as Record<string, unknown>
         const base = (b.base ?? null) as Record<string, unknown> | null

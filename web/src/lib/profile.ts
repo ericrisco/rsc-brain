@@ -3,6 +3,7 @@
 // the key of the second factor in groups people can type.
 import { localizeMessage, T } from '../text.ts'
 import { ago, clientLabel } from './brains.ts'
+import { hasHidden } from './invisible.ts'
 
 export function brainsLabel(t: { allBrains: boolean; brains: string[] | null }): string {
   if (t.allBrains) return localizeMessage('All your brains, and the ones you join later')
@@ -126,14 +127,18 @@ export function profileTab(path: string): ProfileTab {
 
 export function nameProblem(text: string): string | null {
   const n = text.trim()
-  return n && n.length <= 80 ? null : T.profile.nameNeed
+  if (!n || n.length > 80) return T.profile.nameNeed
+  // As the server takes it: with characters nobody sees, or nothing but them, it would read as another.
+  return hasHidden(n) || /[\p{Cc}\p{Cs}]/u.test(n) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(n)
+    ? T.profile.nameHidden
+    : null
 }
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
 // Another email to sign in with, before it is sent; whether somebody has it already, only the server knows.
 export function emailProblem(text: string, now: string | null): string | null {
   const e = text.trim().toLowerCase()
-  if (!EMAIL.test(e)) return T.profile.emailNeed
+  if (!EMAIL.test(e) || hasHidden(e)) return T.profile.emailNeed
   return e === now ? T.profile.emailSame : null
 }
 

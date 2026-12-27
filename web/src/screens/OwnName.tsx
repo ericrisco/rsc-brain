@@ -50,7 +50,8 @@ export function OwnName({
     try {
       const r = await api.call<{ name: string }>('changeName', { body: { name: v } })
       setV(r.name)
-      await me().reload()
+      // Saved: whatever is read again meanwhile is not waited for.
+      void me().reload()
       // Wherever the web shows who did what.
       for (const k of ['people:', 'brain', 'admin:']) invalidate(k)
       if (onSaved) onSaved()

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  accountsByEmail,
   counts,
   forAddress,
   found,
@@ -70,6 +71,28 @@ const INVITED: Invitation[] = ['pending', 'expired', 'used', 'revoked'].map((sta
   expiresAt: '2026-12-26T10:00:00.000Z',
 }))
 const rows = rowsOf(DATA, INVITED, 'eric')
+
+describe('an email somebody put on themselves (spec own-email-and-address, D19)', () => {
+  const invited = { ...INVITED[0], id: 'inv_true', email: 'Boss@example.test' } as Invitation
+  const with_ = (emailConfirmed: boolean) => ({
+    ...DATA,
+    people: [...DATA.people, p('mal', 'Mal', { email: 'boss@example.test', emailConfirmed })],
+  })
+  it('is marked, and the invitation of whoever it belongs to is not hidden by them', () => {
+    const is = rowsOf(with_(false), [invited], 'eric')
+    assert.equal(is.find((r) => r.id === 'mal')?.unconfirmed, true)
+    assert.ok(is.some((r) => r.id === 'inv_true'))
+    const then = rowsOf(with_(true), [invited], 'eric')
+    assert.equal(then.find((r) => r.id === 'mal')?.unconfirmed, false)
+    assert.ok(!then.some((r) => r.id === 'inv_true'), 'once it is theirs, they came in')
+  })
+  it('whoever types it invites: it is the email of nobody here', () => {
+    assert.equal(accountsByEmail(with_(false).people).has('boss@example.test'), false)
+    assert.equal(accountsByEmail(with_(true).people).get('boss@example.test')?.id, 'mal')
+    // One from a server that does not say it yet is as before.
+    assert.ok(accountsByEmail(DATA.people).has('ines@example.test'))
+  })
+})
 const row = (id: string) => rows.find((r) => r.id === id) as Row
 const NONE = { q: '', brain: '', role: '', state: '' }
 const ids = (f: Partial<typeof NONE>) => found(rows, { ...NONE, ...f }).map((r) => r.id)

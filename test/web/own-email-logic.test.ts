@@ -2,6 +2,8 @@
 // own-email-and-address, D3, D8, D9): the same rules as the server, in words for a person, and what each change brings.
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
+import { nameOf, hasHidden as serverHides } from '../../src/core/invisible.ts'
+import { emailOf } from '../../src/domain/guards.ts'
 import { addressOf } from '../../src/domain/installation.ts'
 import {
   addressElsewhere,
@@ -11,7 +13,8 @@ import {
   type InstallationRead,
   installationSave,
 } from '../../web/src/lib/admin.ts'
-import { emailProblem } from '../../web/src/lib/profile.ts'
+import { hasHidden } from '../../web/src/lib/invisible.ts'
+import { emailProblem, nameProblem } from '../../web/src/lib/profile.ts'
 import { setLocale } from '../../web/src/locale.ts'
 
 const READ = { name: 'Acme', publicUrl: 'https://old.example.com' } as InstallationRead
@@ -100,5 +103,49 @@ describe('the email, before it is sent', () => {
       assert.match(String(emailProblem(t, 'ana@example.com')), /Type an email/)
     assert.match(String(emailProblem(' ANA@example.com ', 'ana@example.com')), /already/)
     assert.equal(emailProblem('Ana.New@example.com', 'ana@example.com'), null)
+  })
+})
+
+describe('a name and an email, before they are sent', () => {
+  afterEach(() => setLocale('en'))
+  // Every character of the first plane and the tags, alone and in the middle of a word.
+  const all = Array.from({ length: 0x10000 }, (_, i) => String.fromCharCode(i)).concat(
+    Array.from({ length: 0x80 }, (_, i) => String.fromCodePoint(0xe0000 + i)),
+  )
+
+  it('the web and the server hide the same characters', () => {
+    for (const c of all)
+      for (const t of [c, `A${c}da`, `\u06cc${c}\u0631`, `\u{1f469}${c}\u{1f4bb}`])
+        assert.equal(hasHidden(t), serverHides(t), c.codePointAt(0)?.toString(16))
+  })
+
+  it('refuses what the server refuses and nothing else', () => {
+    const names = [
+      '',
+      '  ',
+      'Ana',
+      'x'.repeat(80),
+      'x'.repeat(81),
+      '\u0301',
+      '\u3164',
+      '李',
+      '\u{1f469}\u200d\u{1f4bb}',
+      '…',
+    ]
+    for (const t of [...names, ...all.flatMap((c) => [c, `A${c}da`])])
+      assert.equal(nameProblem(t) === null, nameOf(t) !== null, JSON.stringify(t))
+    for (const c of all) {
+      const e = `a${c}b@example.com`
+      if (emailOf(e) === null || serverHides(e.trim())) continue
+      assert.equal(emailProblem(e, null), null, JSON.stringify(e))
+    }
+    for (const c of ['\u00ad', '\u200b', '\u3164', '\u2800'])
+      assert.notEqual(emailProblem(`ana${c}@example.com`, null), null)
+  })
+
+  it('a name with characters nobody sees is told so, in both languages', () => {
+    assert.match(String(nameProblem('A\u200bda')), /nobody can see/)
+    setLocale('es')
+    assert.match(String(nameProblem('A\u200bda')), /no se ven/)
   })
 })

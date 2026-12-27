@@ -138,7 +138,14 @@ function PersonRow({
             {row.kind === 'service' ? (
               <span class="meta">{P.service}</span>
             ) : row.email && row.kind === 'person' ? (
-              <span class="meta">{row.email}</span>
+              <>
+                <span class="meta">{row.email}</span>
+                {row.unconfirmed ? (
+                  <span class="who-line">
+                    <span class="tag">{P.unconfirmed}</span>
+                  </span>
+                ) : null}
+              </>
             ) : inv ? (
               <span class="meta">{P.invitedLead(inv.invitedBy, ago(inv.createdAt) ?? '')}</span>
             ) : null}

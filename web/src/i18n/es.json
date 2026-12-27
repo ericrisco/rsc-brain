@@ -2410,8 +2410,6 @@
     "Another account here already uses that email.": "Otra cuenta de aquí ya usa ese correo.",
     "Type another email. If that account is yours too, sign in with it, or ask an administrator.": "Escribe otro correo. Si esa cuenta también es tuya, entra con ella o pregunta a quien administra.",
     "Try again tomorrow. Your email stays as it is.": "Vuelve a intentarlo mañana. Tu correo se queda como está.",
-    "This email already has an account here, so this invitation cannot make another.": "Este correo ya tiene una cuenta aquí, así que esta invitación no puede crear otra.",
-    "If the account is yours, sign in and ask whoever invited you to add it to the brains. If not, tell them.": "Si la cuenta es tuya, inicia sesión y pide a quien te invitó que la añada a los cerebros. Si no, avísale.",
     "\"publicUrl\" goes without a path: rsc-brain answers at the start of its address.": "La dirección va sin ninguna ruta detrás: rsc-brain responde en el principio.",
     "Give only its start, such as https://brain.example.com.": "Da solo el principio, como https://brain.example.com.",
     "an email another account has": "un correo que tiene otra cuenta",
@@ -2432,7 +2430,32 @@
     "See your agents": "Ver tus agentes",
     "If somebody else may have one of them, stop them all at once. Your agents have to be connected again.": "Si alguien más puede tener alguno, detenlos todos a la vez. Habrá que volver a conectar tus agentes.",
     "On every device, this one too. Tokens and connected apps keep working.": "En todos los dispositivos, también en este. Los tokens y las aplicaciones conectadas siguen funcionando.",
-    "How to move around": "Cómo moverse"
+    "How to move around": "Cómo moverse",
+    "That name has characters nobody can see. Type it again by hand, without pasting it.": "Ese nombre tiene caracteres que no se ven. Escríbelo a mano, sin pegarlo.",
+    "The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.": "El correo nuevo empieza sin confirmar: si alguien le da acceso, lo aceptas con el enlace de la invitación.",
+    "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it, and that confirms the email too.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla, y eso confirma también el correo.",
+    "To confirm it before that, ask an administrator. They do it in People.": "Para confirmarlo antes, pídeselo a quien administra. Lo hace en Personas.",
+    "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
+    "Email not confirmed": "Correo sin confirmar",
+    "An administrator can confirm it.": "Quien administra puede confirmarlo.",
+    "Confirm the email": "Confirmar el correo",
+    "Yes, confirm it": "Sí, confirmarlo",
+    "Take this email off them": "Quitarle este correo",
+    "Accept with this account": "Aceptar con esta cuenta",
+    "Accepting…": "Aceptando…",
+    "An account here already signs in with this email.": "Ya hay una cuenta aquí que entra con este correo.",
+    "If it is yours, sign in with it. You come back here to accept.": "Si es tuya, inicia sesión con ella. Después vuelves aquí para aceptar.",
+    "If it is not yours, tell an administrator that somebody else has your email. They can free it in People, and then this link works.": "Si no es tuya, di a quien administra que otra persona tiene tu correo. Puede liberarlo en Personas, y entonces este enlace funciona.",
+    "An account here already signs in with this email, so this invitation cannot make another.": "Ya hay una cuenta aquí que entra con este correo, así que esta invitación no puede crear otra.",
+    "If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.": "Si esa cuenta es tuya, inicia sesión con ella y abre otra vez este enlace. Si no lo es, pide a quien administra que la mire en Personas: cuando libere el correo, este enlace funciona.",
+    "Sign in with the account of that email, or sign out to make one.": "Inicia sesión con la cuenta de ese correo, o cierra sesión para crear una.",
+    "You made this link yourself, so it does not show that the email is yours.": "Este enlace lo creaste tú, así que no demuestra que el correo sea tuyo.",
+    "Ask an administrator to confirm your email in People, or to send the invitation again.": "Pide a quien administra que confirme tu correo en Personas, o que envíe otra vez la invitación.",
+    "The email of that person changed meanwhile.": "El correo de esa persona ha cambiado mientras tanto.",
+    "Look at it again, then decide.": "Míralo otra vez y decide.",
+    "That email is confirmed as theirs, so it is not taken from them.": "Ese correo está confirmado como suyo, así que no se le quita.",
+    "If they must not come in with it, deactivate them.": "Si no debe entrar con él, desactiva su cuenta.",
+    "You cannot confirm your own email.": "No puedes confirmar tu propio correo."
   },
   "functions": {
     "shell.yourRole": {
@@ -8391,6 +8414,34 @@
         {
           "from": "⟦a0⟧ changed the address of rsc-brain to ⟦a1⟧ (it was ⟦a2⟧). Links and invitations use it from now on. If you did not expect it, look at Branding in the administration.",
           "to": "⟦a0⟧ ha cambiado la dirección de rsc-brain a ⟦a1⟧ (antes era ⟦a2⟧). Los enlaces y las invitaciones la usan desde ahora. Si no te lo esperabas, mira Marca en la administración."
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧ (not confirmed), 1 other session ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧ (sin confirmar), se cerró otra sesión"
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧ (not confirmed), ⟦a2⟧ other sessions ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧ (sin confirmar), se cerraron otras ⟦a2⟧ sesiones"
+        },
+        {
+          "from": "⟦a0⟧, by the administration",
+          "to": "⟦a0⟧, por la administración"
+        },
+        {
+          "from": "⟦a0⟧, by its invitation",
+          "to": "⟦a0⟧, con su invitación"
+        },
+        {
+          "from": "from ⟦a0⟧, ⟦a1⟧ key(s) revoked: the email is not confirmed",
+          "to": "desde ⟦a0⟧, ⟦a1⟧ claves revocadas: el correo no está confirmado"
+        },
+        {
+          "from": "This invitation is for ⟦a0⟧, and you sign in with another email.",
+          "to": "Esta invitación es para ⟦a0⟧, y tú entras con otro correo."
+        },
+        {
+          "from": "⟦a0⟧ took the email ⟦a1⟧ off your account, because nobody had confirmed it is yours. You sign in with ⟦a2⟧ now, with the same password. You can change it in your profile.",
+          "to": "⟦a0⟧ ha quitado el correo ⟦a1⟧ de tu cuenta, porque nadie había confirmado que fuera tuyo. Ahora entras con ⟦a2⟧ y la misma contraseña. Puedes cambiarlo en tu perfil."
         }
       ]
     },
@@ -9905,6 +9956,105 @@
         {
           "from": "Saved. Others see you as ⟦a0⟧ now.",
           "to": "Guardado. Los demás te ven ahora como ⟦a0⟧."
+        }
+      ]
+    },
+    "profile.emailUnconfirmedHow": {
+      "args": ["admins"],
+      "entries": [
+        {
+          "from": "To confirm it before that, ask an administrator (⟦a0⟧). They do it in People.",
+          "to": "Para confirmarlo antes, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas."
+        }
+      ]
+    },
+    "people.unconfirmedLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ chose this email, and nobody has confirmed yet that it is theirs. They sign in with it. If you give access to this email, it goes as an invitation.",
+          "to": "⟦a0⟧ eligió este correo y nadie ha confirmado todavía que sea suyo. Entra con él. Si das acceso a este correo, va como invitación."
+        }
+      ]
+    },
+    "people.confirmEmailTitle": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Is ⟦a0⟧ theirs?",
+          "to": "¿Es suyo ⟦a0⟧?"
+        }
+      ]
+    },
+    "people.confirmEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Confirm it only if you know that ⟦a0⟧ reads that email. From then on, whatever is given to it goes straight to them.",
+          "to": "Confírmalo solo si sabes que ⟦a0⟧ lee ese correo. A partir de ahí, lo que se dé a ese correo le llega directamente."
+        }
+      ]
+    },
+    "people.emailConfirmed": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is confirmed as the email of ⟦a1⟧.",
+          "to": "⟦a0⟧ queda confirmado como el correo de ⟦a1⟧."
+        }
+      ]
+    },
+    "people.freeEmailTitle": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Take ⟦a0⟧ off them?",
+          "to": "¿Quitarle ⟦a0⟧?"
+        }
+      ]
+    },
+    "people.freeEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told.",
+          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso."
+        }
+      ]
+    },
+    "people.emailFreed": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Done. ⟦a0⟧ signs in with ⟦a1⟧ again.",
+          "to": "Hecho. ⟦a0⟧ vuelve a entrar con ⟦a1⟧."
+        }
+      ]
+    },
+    "people.emailFreedNone": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Done. The email ⟦a0⟧ had before is in use, so they sign in with ⟦a1⟧ for now. Tell them: they can change it in their profile.",
+          "to": "Hecho. El correo que tenía ⟦a0⟧ está en uso, así que de momento entra con ⟦a1⟧. Avísale: puede cambiarlo en su perfil."
+        }
+      ]
+    },
+    "invite.joinWith": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "You are signed in as ⟦a0⟧, with this email. Accept it with this account: you keep what you had.",
+          "to": "Has iniciado sesión como ⟦a0⟧, con este correo. Acéptala con esta cuenta: conservas lo que tenías."
+        }
+      ]
+    },
+    "invite.ifYoursNow": {
+      "args": ["current"],
+      "entries": [
+        {
+          "from": "If it is yours, sign in with it. That signs ⟦a0⟧ out, and you come back here to accept.",
+          "to": "Si es tuya, inicia sesión con ella. Se cierra la sesión de ⟦a0⟧ y vuelves aquí para aceptar."
         }
       ]
     }

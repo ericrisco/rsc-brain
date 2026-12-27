@@ -241,6 +241,62 @@ describe('the fixture API', () => {
     )
   })
 
+  it('an email somebody put on themselves: accepted with its link, confirmed or taken off by an administrator', async () => {
+    const as = async (email: string) => {
+      const s = fx.scenario()
+      const login = (password: string, code?: string) =>
+        call('POST', '/v1/auth/login', {
+          scenario: s.id,
+          body: { email, password, ...(code ? { code } : {}) },
+        })
+      const first = await login(fx.password)
+      return {
+        s,
+        o: {
+          scenario: s.id,
+          cookie: cookieOf(first.status === 200 ? first : await login(fx.password, fx.code)),
+        },
+      }
+    }
+    const put = (o: { scenario: string; cookie: string }, email: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current: fx.password, email, code: fx.code } })
+    const { o } = await as('ana@example.test')
+    const { token } = { token: fx.inviteToken }
+    const early = await call('POST', '/v1/invitations/join', { ...o, body: { token } })
+    assert.equal((early.body as { error: { code: string } }).error.code, 'invitation_for_another')
+    assert.equal(((await put(o, 'marta@example.test')).body as { confirmed: boolean }).confirmed, false)
+    const look = await call('POST', '/v1/invitations/look', { scenario: o.scenario, body: { token } })
+    assert.equal((look.body as { invitation: { hasAccount: boolean } }).invitation.hasAccount, true)
+    const taken = await call('POST', '/v1/invitations/accept', {
+      scenario: o.scenario,
+      body: { token, name: 'Marta', password: fx.password },
+    })
+    assert.equal((taken.body as { error: { code: string } }).error.code, 'email_taken')
+    assert.equal((await call('POST', '/v1/invitations/join', { ...o, body: { token } })).status, 200)
+
+    const eric = await as('eric@example.test')
+    const ana = cookieOf(
+      await call('POST', '/v1/auth/login', {
+        scenario: eric.s.id,
+        body: { email: 'ana@example.test', password: fx.password, code: fx.code },
+      }),
+    )
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.new@example.test')
+    const on = (what: string, id: string, email: string) =>
+      call('POST', `/v1/admin/accounts/${id}/email/${what}`, { ...eric.o, body: { email } })
+    const codeOf = (r: { body: unknown }) => (r.body as { error?: { code: string } }).error?.code
+    assert.equal(codeOf(await on('confirm', 'acc_ana', 'ana@example.test')), 'email_changed')
+    assert.equal((await on('confirm', 'acc_eric', 'eric@example.test')).status, 400)
+    assert.deepEqual((await on('confirm', 'acc_ana', 'ana.new@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+    assert.equal(codeOf(await on('free', 'acc_ana', 'ana.new@example.test')), 'email_confirmed')
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.two@example.test')
+    assert.deepEqual((await on('free', 'acc_ana', 'ana.two@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+  })
+
   it('asks for and confirms a password reset', async () => {
     const s = fx.scenario()
     assert.equal(
@@ -1110,9 +1166,22 @@ describe('the fixture API', () => {
     assert.deepEqual((await email('a newer passphrase', 'eric.new@example.test')).body, {
       email: 'eric.new@example.test',
       told: true,
+      confirmed: true,
     })
+    // What the server refuses, this refuses: one's own, one with what is not seen, and the sixth in a day.
+    const own = await email('a newer passphrase', 'ERIC.new@example.test')
+    assert.match((own.body as { error: { message: string } }).error.message, /already the email/)
+    assert.equal((await email('a newer passphrase', 'er\u00adic@example.test')).status, 400)
+    for (let i = 0; i < 3; i++)
+      assert.equal((await email('a newer passphrase', `e${i}@example.test`)).status, 200)
+    const sixth = await email('a newer passphrase', 'eric.new@example.test')
+    assert.equal((sixth.body as { error: { code: string } }).error.code, 'too_many_changes')
+    const settings = (publicUrl: string) => call('PUT', '/v1/admin/settings', { ...o, body: { publicUrl } })
+    assert.equal((await settings('https://brain.example.test/admin')).status, 400)
+    assert.equal((await settings('https://new.example.test')).status, 200)
     const rename = (name: string) => call('PUT', '/v1/me/name', { ...o, body: { name } })
-    assert.equal((await rename('  ')).status, 400)
+    for (const no of ['  ', 'Er\u200bic', '\u3164', 'x'.repeat(81)])
+      assert.equal((await rename(no)).status, 400)
     assert.deepEqual((await rename(' Eric R. ')).body, { name: 'Eric R.' })
     assert.equal((await call('POST', '/v1/me/totp/confirm', { ...o, body: { code: fx.code } })).status, 400)
     const started = (await call('POST', '/v1/me/totp', { ...o, body: {} })).body as { secret: string }

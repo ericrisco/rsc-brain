@@ -16,6 +16,7 @@ export const ROUTE_TABLE = {
   resetConfirm: { route: 'POST /v1/auth/reset/confirm', public: true },
   inviteLook: { route: 'POST /v1/invitations/look', public: true },
   inviteAccept: { route: 'POST /v1/invitations/accept', public: true },
+  inviteJoin: { route: 'POST /v1/invitations/join' },
   me: { route: 'GET /v1/me' },
   brains: { route: 'GET /v1/brains' },
   home: { route: 'GET /v1/home' },
@@ -43,6 +44,8 @@ export const ROUTE_TABLE = {
   accounts: { route: 'GET /v1/admin/accounts' },
   authors: { route: 'GET /v1/admin/authors' },
   resetLink: { route: 'POST /v1/admin/accounts/{id}/reset-link' },
+  confirmPersonEmail: { route: 'POST /v1/admin/accounts/{id}/email/confirm' },
+  freePersonEmail: { route: 'POST /v1/admin/accounts/{id}/email/free' },
   allBrains: { route: 'GET /v1/admin/brains' },
   createToken: { route: 'POST /v1/me/tokens' },
   // The profile and «Connect your agent» (PR24).

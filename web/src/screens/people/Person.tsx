@@ -154,7 +154,8 @@ const withdrawnBy = (out: unknown): number => {
 type Act = (
   key: string,
   run: () => Promise<unknown>,
-  done: string,
+  // What is said of it, from the answer when only that knows.
+  done: string | ((out: unknown) => string),
   o?: { focus?: boolean; undo?: Undo | undefined },
 ) => Promise<boolean>
 
@@ -324,6 +325,8 @@ type Asking =
   | { what: 'demote'; slug: string; name: string; role: string }
   | { what: 'raise'; slug: string; name: string; role: string }
   | { what: 'admin'; to: boolean }
+  | { what: 'confirm-email' }
+  | { what: 'free-email' }
   | { what: 'deactivate' }
 
 export function PersonPanel({
@@ -389,12 +392,14 @@ export function PersonPanel({
   const failed = (e: unknown) =>
     here(row.id) ? setErrors((all) => [...all, e as ApiError]) : late.fail(row.name, e as ApiError)
   // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
-  const act: Act = async (key, run, done, o = {}) => {
+  const act: Act = async (key, run, words, o = {}) => {
     // Its control says it is being saved, and does not send it again.
     if (saving.has(key)) return false
     begin(key)
     try {
-      const gone = withdrawnBy(await run())
+      const out = await run()
+      const gone = withdrawnBy(out)
+      let done = typeof words === 'function' ? words(out) : words
       if (gone) done = `${done} ${P.invitesGone(gone)}`
       await changed(row.you)
       if (peopleResource().data.value?.people.every((p) => p.id !== row.id)) {
@@ -497,13 +502,37 @@ export function PersonPanel({
   const link = links.of(row.id)
   const off = blocked()
   return (
-    <Side title={row.name} land={land} onClose={onClose} head={<WhoHead row={row} />}>
+    <Side title={row.name} land={land} onClose={onClose} head={<WhoHead key={row.id} row={row} />}>
       <div class="who-facts">
         {row.email ? (
           <p class="who-email">
             <span>{row.email}</span>
             <CopyButton text={row.email} label={P.copyEmail} />
           </p>
+        ) : null}
+        {row.unconfirmed ? (
+          <div class="unconfirmed">
+            <p>
+              <span class="tag">{P.unconfirmed}</span>
+            </p>
+            <p>{P.unconfirmedLead(row.name)}</p>
+            {admin && !row.you ? (
+              <div class="actions">
+                <Button
+                  blocked={off}
+                  pending={saving.has('email')}
+                  onClick={() => setAsking({ what: 'confirm-email' })}
+                >
+                  {P.confirmEmail}
+                </Button>
+                <Button kind="quiet" blocked={off} onClick={() => setAsking({ what: 'free-email' })}>
+                  {P.freeEmail}
+                </Button>
+              </div>
+            ) : (
+              <p class="meta">{P.unconfirmedAsk}</p>
+            )}
+          </div>
         ) : null}
         <p class="meta">
           {admin
@@ -740,6 +769,7 @@ function Ask({
   undoOf: (slug: string, now: string | null) => Undo | undefined
 }) {
   const what = asking && asking.what !== 'deactivate' ? asking : null
+  const email = row.email ?? ''
   const texts = !what
     ? { title: '', lead: '', go: '' }
     : what.what === 'leave'
@@ -750,23 +780,27 @@ function Ask({
             lead: S.removeLead(row.name, what.name),
             go: S.removeFrom(row.name, what.name),
           }
-      : what.what === 'raise'
-        ? {
-            title: P.raiseSelfTitle(P.roles[what.role] ?? what.role, what.name),
-            lead: P.curatorsTold,
-            go: P.raiseSelfGo(P.roles[what.role] ?? what.role),
-          }
-        : what.what === 'demote'
-          ? {
-              title: S.demoteSelfTitle,
-              lead: S.demoteSelfLead(what.name, what.role),
-              go: S.demoteSelfConfirm,
-            }
-          : what.to
-            ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
-            : row.you
-              ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
-              : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
+      : what.what === 'confirm-email'
+        ? { title: P.confirmEmailTitle(email), lead: P.confirmEmailLead(row.name), go: P.confirmEmailGo }
+        : what.what === 'free-email'
+          ? { title: P.freeEmailTitle(email), lead: P.freeEmailLead(row.name), go: P.freeEmail }
+          : what.what === 'raise'
+            ? {
+                title: P.raiseSelfTitle(P.roles[what.role] ?? what.role, what.name),
+                lead: P.curatorsTold,
+                go: P.raiseSelfGo(P.roles[what.role] ?? what.role),
+              }
+            : what.what === 'demote'
+              ? {
+                  title: S.demoteSelfTitle,
+                  lead: S.demoteSelfLead(what.name, what.role),
+                  go: S.demoteSelfConfirm,
+                }
+              : what.to
+                ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
+                : row.you
+                  ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
+                  : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
   // An administrator invites without curating: theirs stay.
   const endsCurating =
     !row.rights?.isAdmin &&
@@ -782,6 +816,23 @@ function Ask({
         S.removed(row.name, what.name),
         { focus: true, undo: undoOf(what.slug, null) },
       )
+    else if (what.what === 'confirm-email')
+      void act(
+        'email',
+        () => api.call('confirmPersonEmail', { path: { id: row.id }, body: { email } }),
+        P.emailConfirmed(email, row.name),
+        { focus: true },
+      )
+    else if (what.what === 'free-email')
+      void act(
+        'email',
+        () => api.call('freePersonEmail', { path: { id: row.id }, body: { email } }),
+        (out) => {
+          const { account } = out as { account: { email: string; emailConfirmed: boolean } }
+          return (account.emailConfirmed ? P.emailFreed : P.emailFreedNone)(row.name, account.email)
+        },
+        { focus: true },
+      )
     else if (what.what === 'demote' || what.what === 'raise') void setRole(what.slug, what.name, what.role)
     else void patch({ isAdmin: what.to }, what.to ? A.nowAdmin(row.name) : A.noLongerAdmin(row.name))
   }
@@ -793,7 +844,11 @@ function Ask({
       {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}
       <div class="actions">
         <Button
-          kind={what?.what === 'raise' || (what?.what === 'admin' && what.to) ? 'primary' : 'danger'}
+          kind={
+            what?.what === 'raise' || what?.what === 'confirm-email' || (what?.what === 'admin' && what.to)
+              ? 'primary'
+              : 'danger'
+          }
           blocked={blocked()}
           onClick={go}
         >

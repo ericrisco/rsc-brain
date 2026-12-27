@@ -9,6 +9,9 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
+import { hasHidden, nameOf } from '../../../src/core/invisible.ts'
+import { emailOf, NOBODYS } from '../../../src/domain/guards.ts'
+import { EMAIL_CHANGES_PER_DAY } from '../../../src/domain/login.ts'
 import { repoKey } from '../../../src/domain/repos.ts'
 import { DEFAULT_GUIDE } from '../../../src/domain/wiki/pages.ts'
 import { answerWeb, openWeb } from '../../../src/http/web.ts'
@@ -129,7 +132,13 @@ type Account = {
   joined?: boolean
   // Deactivated by the administration (B4): it cannot sign in; what it wrote stays.
   removed?: boolean
+  // The email that counts as theirs, once they put another on themselves. None: the one they sign in with.
+  mine?: string
+  // How many times they changed their email today, or tried to.
+  changes?: number
 }
+// An administrator's counts while they are one.
+const confirmed = (a: Account) => a.isAdmin || a.mine === undefined || a.mine === a.email
 type Brain = ReturnType<typeof brain>
 type Invitation = {
   id: string
@@ -951,6 +960,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         body: {
           invitation: {
             email: 'marta@example.test',
+            hasAccount: s.accounts.some((a) => a.email === 'marta@example.test'),
             installation: s.name,
             brains: [
               { slug: 'growth', name: 'Growth', role: 'contributor' },
@@ -973,8 +983,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'This invitation link is not valid: it expired, was already used, or was withdrawn.',
           'Ask an administrator to send a new one.',
         )
-      const name = typeof body.name === 'string' ? body.name.trim() : ''
-      if (!name || name.length > 80)
+      const name = nameOf(body.name)
+      if (!name)
         return err(
           400,
           'invalid_request',
@@ -982,6 +992,13 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Type the name others will see.',
         )
       if (typeof body.password !== 'string' || body.password.length < 12) return SHORT
+      if (s.accounts.some((x) => x.email === 'marta@example.test'))
+        return err(
+          409,
+          'email_taken',
+          'An account here already signs in with this email, so this invitation cannot make another.',
+          'If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.',
+        )
       const a: Account = {
         id: 'acc_marta',
         name,
@@ -1008,6 +1025,40 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             : null,
         },
         headers: { 'set-cookie': sessionCookie(a) },
+      }
+    },
+  },
+  'POST /v1/invitations/join': {
+    run: ({ s, who, body, web }) => {
+      if (!who) return UNAUTHORIZED
+      if (!web) return CSRF
+      if (body.token !== INVITE_TOKEN || s.inviteUsed)
+        return err(
+          400,
+          'invitation_invalid',
+          'This invitation link is not valid: it expired, was already used, or was withdrawn.',
+          'Ask an administrator to send a new one.',
+        )
+      if (who.email !== 'marta@example.test')
+        return err(
+          409,
+          'invitation_for_another',
+          'This invitation is for marta@example.test, and you sign in with another email.',
+          'Sign in with the account of that email, or sign out to make one.',
+        )
+      delete who.mine
+      s.inviteUsed = true
+      s.invitations = s.invitations.filter((x) => x.email !== who.email)
+      return {
+        status: 200,
+        body: {
+          account: account(who),
+          brains: [
+            { slug: 'growth', name: 'Growth', role: 'contributor' },
+            { slug: 'support', name: 'Support', role: 'contributor' },
+          ],
+          notGiven: null,
+        },
       }
     },
   },
@@ -1049,6 +1100,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
             body: {
               account: {
                 ...account(who),
+                emailConfirmed: confirmed(who),
                 kind: 'person',
                 canCreateBrains: who.isAdmin || Boolean(who.canCreate),
                 canInvite: mayInvite(s, who),
@@ -1275,14 +1327,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const out = []
       for (const v of raw) {
         const email = String(v).trim().toLowerCase()
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        if (!emailOf(email))
           return err(
             400,
             'invalid_request',
             `"${String(v).slice(0, 80)}" is not an email.`,
             'Give plain emails such as ana@example.com.',
           )
-        if (s.accounts.some((a) => a.email === email))
+        if (s.accounts.some((a) => a.email === email && (confirmed(a) || a === who)))
           return err(
             409,
             'email_taken',
@@ -1602,8 +1654,8 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'PUT /v1/me/name': {
     run: ({ who, body }) => {
       if (!who) return UNAUTHORIZED
-      const name = typeof body.name === 'string' ? body.name.trim() : ''
-      if (!name || name.length > 80)
+      const name = nameOf(body.name)
+      if (!name)
         return err(
           400,
           'invalid_request',
@@ -1617,9 +1669,11 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
   'POST /v1/me/email': {
     run: ({ s, who, body }) => {
       if (!who) return UNAUTHORIZED
-      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      const email = emailOf(body.email)
+      if (!email || hasHidden(email))
         return err(400, 'invalid_request', 'The new email is not an email.', 'Type it like ana@example.com.')
+      if (email === who.email)
+        return err(400, 'invalid_request', 'That is already the email you sign in with.', 'Type another one.')
       if (body.current !== who.password)
         return err(
           400,
@@ -1636,6 +1690,14 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
               'This account has a second factor: send the code of the authenticator app in "code" too.',
               'Type the 6 digits your app shows now.',
             )
+      if ((who.changes ?? 0) >= EMAIL_CHANGES_PER_DAY)
+        return err(
+          429,
+          'too_many_changes',
+          `You can change your email, or try to, ${EMAIL_CHANGES_PER_DAY} times a day.`,
+          'Try again tomorrow. Your email stays as it is.',
+        )
+      who.changes = (who.changes ?? 0) + 1
       if (s.accounts.some((a) => a.email === email))
         return err(
           409,
@@ -1643,8 +1705,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           'Another account here already uses that email.',
           'Type another email. If that account is yours too, sign in with it, or ask an administrator.',
         )
+      who.mine ??= who.email
       who.email = email
-      return { status: 200, body: { email, told: s.mail } }
+      return { status: 200, body: { email, told: s.mail, confirmed: confirmed(who) } }
     },
   },
   'POST /v1/me/password': {
@@ -1787,6 +1850,35 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
         body: { link: `${s.publicUrl}/reset#token=${RESET_TOKEN}`, expiresAt: '2026-10-29T11:00:00.000Z' },
       }
     },
+  },
+  'POST /v1/admin/accounts/{id}/email/confirm': {
+    run: (c) =>
+      onEmail(c, (a) => {
+        if (a === c.who)
+          return err(
+            400,
+            'invalid_request',
+            'You cannot confirm your own email.',
+            'Ask another administrator.',
+          )
+        delete a.mine
+        return null
+      }),
+  },
+  'POST /v1/admin/accounts/{id}/email/free': {
+    run: (c) =>
+      onEmail(c, (a) => {
+        if (confirmed(a))
+          return err(
+            409,
+            'email_confirmed',
+            'That email is confirmed as theirs, so it is not taken from them.',
+            'If they must not come in with it, deactivate them.',
+          )
+        const taken = c.s.accounts.some((x) => x !== a && x.email === a.mine)
+        a.email = taken ? `${a.id}${NOBODYS}` : (a.mine as string)
+        return null
+      }),
   },
   'GET /v1/admin/brains': {
     run: ({ s, who }) => {
@@ -2083,7 +2175,7 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
       const ref = String(c.body.account ?? '')
         .trim()
         .toLowerCase()
-      const person = c.s.accounts.find((a) => !a.alone && (a.id === ref || a.email === ref))
+      const person = c.s.accounts.find((a) => !a.alone && (a.id === ref || (a.email === ref && confirmed(a))))
       const service = c.s.services.find((v) => v.id === ref)
       if (!person && !service)
         return err(
@@ -3514,6 +3606,9 @@ const PRIVATE = new Set([
   'POST /v1/auth/logout-everywhere',
   'GET /v1/admin/accounts',
   'POST /v1/admin/accounts/{id}/reset-link',
+  'POST /v1/admin/accounts/{id}/email/confirm',
+  'POST /v1/admin/accounts/{id}/email/free',
+  'POST /v1/invitations/join',
   'GET /v1/admin/brains',
   'GET /v1/brains/{slug}/wiki/map',
   'GET /v1/brains/{slug}/wiki/pages',
@@ -4041,6 +4136,7 @@ function managedPeople(s: Scen, who: Account): Answer {
     kind: 'person',
     name: a.name,
     email: who.isAdmin || !a.removed ? a.email : null,
+    emailConfirmed: who.isAdmin || !a.removed ? confirmed(a) : null,
     status: a.removed ? 'removed' : 'active',
     brains: a.alone ? mine.map((b) => ({ slug: b.slug, role: b.role })) : placesOf(a.id),
     lastSeenAt: seen(a.id),
@@ -4053,6 +4149,7 @@ function managedPeople(s: Scen, who: Account): Answer {
         kind: 'service',
         name: v.name,
         email: null as string | null,
+        emailConfirmed: null as boolean | null,
         status: v.removed ? 'removed' : 'active',
         brains: placesOf(v.id),
         lastSeenAt: v.lastSeenAt,
@@ -4065,6 +4162,7 @@ function managedPeople(s: Scen, who: Account): Answer {
           kind: 'person',
           name: `Person ${String(i + 1).padStart(2, '0')}`,
           email: `person${i + 1}@example.test`,
+          emailConfirmed: true,
           status: 'active',
           brains: brains[0] ? [{ slug: brains[0].slug, role: 'reader' }] : [],
           lastSeenAt: null,
@@ -4090,6 +4188,24 @@ function managedPeople(s: Scen, who: Account): Answer {
             : all.filter((p) => p.brains.length),
     },
   }
+}
+
+// What an administrator does with the email a person put on themselves.
+function onEmail({ s, who, params, body, web }: Ctx, work: (a: Account) => Answer | null): Answer {
+  if (!web) return CSRF
+  if (!who?.isAdmin) return ADMIN_ONLY
+  const a = s.accounts.find((x) => x.id === params.id)
+  if (!a)
+    return err(404, 'not_found', 'No account with that id is available to you.', 'Check the account id.')
+  if (a.email !== body.email)
+    return err(
+      409,
+      'email_changed',
+      'The email of that person changed meanwhile.',
+      'Look at it again, then decide.',
+    )
+  const no = work(a)
+  return no ?? { status: 200, body: { account: { id: a.id, email: a.email, emailConfirmed: confirmed(a) } } }
 }
 
 // The accounts as the administration lists them: people with their role in each brain, then services.
@@ -4457,6 +4573,26 @@ export async function startFixture(
         if (b.curatorsInvite === true) s.curatorsInvite = true
         if (b.told === true) s.told = TOLD.map((_, i) => String(i + 1))
         if (b.less === true) s.less = true
+        // Ana signs in with the email of Marta, who is invited; `gone`: and Eric with the one Ana had.
+        if (b.unconfirmed) {
+          const [ana, eric] = ['acc_ana', 'acc_eric'].map((id) =>
+            s.accounts.find((a) => a.id === id),
+          ) as Account[]
+          if (ana) Object.assign(ana, { mine: ana.email, email: 'marta@example.test' })
+          if (eric && b.unconfirmed === 'gone') Object.assign(eric, { mine: eric.email, email: ana?.mine })
+          s.invitations.unshift({
+            id: 'inv_pending_marta',
+            email: 'marta@example.test',
+            status: 'pending',
+            brains: [{ slug: 'growth', role: 'contributor' }],
+            isAdmin: false,
+            canCreateBrains: false,
+            invitedBy: 'RSC Factory',
+            linkEnded: false,
+            createdAt: '2026-10-28T10:00:00.000Z',
+            expiresAt: '2026-10-31T10:00:00.000Z',
+          })
+        }
         // Ana cures Growth and is in nothing else.
         if (b.curator === true) {
           s.roleChanges.set('acc_ana:growth', 'curator')

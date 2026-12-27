@@ -36,6 +36,7 @@ export type ManagedPerson = {
   kind: string
   name: string
   email: string | null
+  emailConfirmed?: boolean | null
   status: string
   brains: Array<{ slug: string; role: string }>
   lastSeenAt: string | null
@@ -69,6 +70,8 @@ export type Row = {
   kind: 'person' | 'service' | 'invitation'
   name: string
   email: string | null
+  // They put it on themselves, and nobody confirmed it: what is given to it goes by an invitation, as if nobody had it.
+  unconfirmed: boolean
   state: RowState
   brains: InBrain[]
   lastSeenAt: string | null
@@ -78,6 +81,14 @@ export type Row = {
   you: boolean
   invitation: Invitation | null
 }
+
+// Whose each email is. One somebody put on themselves is nobody's yet: it is invited, and its invitation waits in the list.
+export const accountsByEmail = (people: readonly ManagedPerson[]) =>
+  new Map(
+    people.flatMap((p) =>
+      p.email && p.emailConfirmed !== false ? [[p.email.toLowerCase(), p] as const] : [],
+    ),
+  )
 
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
@@ -99,6 +110,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       kind: p.kind === 'service' ? 'service' : 'person',
       name: p.name,
       email: p.email,
+      unconfirmed: p.emailConfirmed === false,
       state: active ? 'active' : 'removed',
       brains: p.brains.map((b) => ({
         slug: b.slug,
@@ -114,7 +126,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
     }
   })
   // Someone who came in between one answer and the other is a person already.
-  const here = new Set(d.people.flatMap((p) => (p.email ? [p.email.toLowerCase()] : [])))
+  const here = new Set(accountsByEmail(d.people).keys())
   const waiting = invitations
     .filter((i) => (i.status === 'pending' || i.status === 'expired') && !here.has(i.email.toLowerCase()))
     .map(
@@ -123,6 +135,7 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
         kind: 'invitation',
         name: i.email,
         email: i.email,
+        unconfirmed: false,
         state: i.status === 'pending' ? 'invited' : 'expired',
         brains: i.brains.map((b) => ({
           slug: b.slug,

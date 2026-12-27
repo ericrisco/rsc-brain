@@ -635,6 +635,69 @@ test('D16: in People, my own card changes my name in place; the card of another 
   await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveValue('Eric the Third')
 })
 
+test('D16: with my name being changed, another person is another card: the form does not stay on it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/people')
+  const list = page.getByRole('main')
+  await list.getByRole('button', { name: /^Eric/ }).first().click()
+  const panel = page.locator('dialog.side')
+  await panel.getByRole('button', { name: 'Edit name' }).click()
+  await panel.getByRole('textbox', { name: 'Your name' }).fill('Half typed')
+  await list.getByRole('button', { name: 'Ana', exact: true }).click()
+  await expect(panel.getByRole('heading', { level: 2 })).toContainText('Ana')
+  await expect(panel.getByRole('textbox', { name: 'Your name' })).toHaveCount(0)
+  await list.getByRole('button', { name: /^Eric/ }).first().click()
+  await expect(panel.getByRole('button', { name: 'Edit name' })).toBeVisible()
+  await expect(panel.getByRole('textbox', { name: 'Your name' })).toHaveCount(0)
+})
+
+test('D15: saved is saved, whatever takes its time after', async ({ page, context, baseURL }) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/profile')
+  const form = page.getByRole('form', { name: 'Change your name' })
+  await expect(form).toBeVisible()
+  // Who I am is asked again and never answers.
+  await page.route('**/v1/me', () => {})
+  await form.getByLabel('Your name').fill('Eric the Patient')
+  await form.getByLabel('Your name').press('Enter')
+  await expect(form.getByRole('status')).toHaveText('Saved. Others see you as Eric the Patient now.')
+  await expect(form.getByRole('button', { name: 'Save the name' })).toBeEnabled()
+  // A name with what nobody sees is said here, not sent.
+  await form.getByLabel('Your name').fill('Er\u200bic')
+  await form.getByLabel('Your name').press('Enter')
+  await expect(form.getByLabel('Your name')).toHaveAccessibleDescription(/characters nobody can see/)
+})
+
+test('D13: the links from inside lead to their tab, and the one of the tokens down to them', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in')
+  const tabNow = page
+    .getByRole('navigation', { name: 'Parts of your profile' })
+    .locator('[aria-current="page"]')
+  await page.goto('/people')
+  await page.getByRole('main').getByRole('button', { name: /^Eric/ }).first().click()
+  await page.locator('dialog.side').getByRole('link', { name: 'Open your profile' }).click()
+  await expect(tabNow).toHaveText('Security')
+  await expect(page.getByRole('region', { name: 'Password' })).toBeVisible()
+  await page.getByRole('link', { name: 'See your agents' }).click()
+  await expect(tabNow).toHaveText('Agents')
+  await expect(page.getByRole('region', { name: 'Tokens' })).toBeVisible()
+  // On a phone the tokens are under the connected apps.
+  await page.setViewportSize({ width: 390, height: 600 })
+  await page.goto('/profile/tokens')
+  await expect(page.getByRole('heading', { name: 'Tokens', exact: true })).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBeGreaterThan(100)
+  await page.goto('/profile/agents')
+  await expect(page.getByRole('heading', { name: 'Connected apps', exact: true })).toBeInViewport()
+})
+
 for (const width of [390, 1440])
   for (const mode of ['light', 'dark'] as const)
     test(`D16: my card reads whole while I change my name: ${width} px, ${mode}`, async ({

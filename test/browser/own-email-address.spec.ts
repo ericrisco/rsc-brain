@@ -127,6 +127,60 @@ test.describe('the email you sign in with', () => {
   })
 })
 
+test.describe('an answer that is lost on its way', () => {
+  test('the change was done: the page reads the account again, says so and shows the new one', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/profile')
+    const box = email(page)
+    const fill = async (to: string) => {
+      await box.getByRole('button', { name: 'Change email' }).click()
+      await box.getByLabel('New email').fill(to)
+      await box.getByLabel('Current password', { exact: true }).fill(PASSWORD)
+      await box.getByRole('button', { name: 'Change email' }).click()
+    }
+    // The server does it, and the connection goes before it can say.
+    await page.route('**/v1/me/email', async (r) => {
+      await r.fetch()
+      await r.abort('connectionreset')
+    })
+    await fill('eric.new@example.test')
+    await expect(status(page, 'From now on you sign in with eric.new@example.test')).toBeFocused()
+    await expect(box).toContainText('You sign in with eric.new@example.test')
+    // Nothing at all answers for a while: tried again, it was done the first time.
+    await page.route('**/v1/me', (r) => r.abort('connectionreset'))
+    await fill('eric.two@example.test')
+    await expect(box.getByRole('alert')).toBeVisible()
+    await page.unroute('**/v1/me')
+    await page.unroute('**/v1/me/email')
+    await box.getByLabel('Current password', { exact: true }).fill(PASSWORD)
+    await box.getByRole('button', { name: 'Change email' }).click()
+    await expect(status(page, 'From now on you sign in with eric.two@example.test')).toBeFocused()
+    await expect(box).toContainText('You sign in with eric.two@example.test')
+  })
+
+  test('the change was not done: what is said is that it could not be reached, and nothing else', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await scenario(context, baseURL as string, 'signed-in')
+    await page.goto('/profile')
+    const box = email(page)
+    await page.route('**/v1/me/email', (r) => r.abort('connectionreset'))
+    await box.getByRole('button', { name: 'Change email' }).click()
+    await box.getByLabel('New email').fill('eric.new@example.test')
+    await box.getByLabel('Current password', { exact: true }).fill(PASSWORD)
+    await box.getByRole('button', { name: 'Change email' }).click()
+    await expect(box.getByRole('alert')).toContainText('could not be reached')
+    await expect(box.getByLabel('New email')).toHaveValue('eric.new@example.test')
+    await expect(box).toContainText('You sign in with eric@example.test')
+  })
+})
+
 test.describe('the address of the installation', () => {
   test('D9: opened at another address, it says so and offers it; saved, the notice goes', async ({
     page,

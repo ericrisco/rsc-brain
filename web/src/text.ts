@@ -419,6 +419,17 @@ const english = {
       `You are signed in as ${current}. Accepting signs ${current} out and continues as ${invited}.`,
     signIn: 'Sign in',
     role: { reader: 'reader', contributor: 'contributor', curator: 'curator' } as Record<string, string>,
+    // Somebody signs in with that email already.
+    joinWith: (name: string) =>
+      `You are signed in as ${name}, with this email. Accept it with this account: you keep what you had.`,
+    join: 'Accept with this account',
+    joining: 'Accepting…',
+    hasAccount: 'An account here already signs in with this email.',
+    ifYours: 'If it is yours, sign in with it. You come back here to accept.',
+    ifYoursNow: (current: string) =>
+      `If it is yours, sign in with it. That signs ${current} out, and you come back here to accept.`,
+    ifNotYours:
+      'If it is not yours, tell an administrator that somebody else has your email. They can free it in People, and then this link works.',
   },
 
   reset: {
@@ -613,6 +624,7 @@ const english = {
     saveName: 'Save the name',
     nameSaved: (name: string) => `Saved. Others see you as ${name} now.`,
     nameNeed: 'Type a name of 1 to 80 characters.',
+    nameHidden: 'That name has characters nobody can see. Type it again by hand, without pasting it.',
     editName: 'Edit name',
     tokens: 'Tokens',
     tokensLead:
@@ -686,6 +698,17 @@ const english = {
       'You sign in with the new email and the same password. The old email no longer opens your account.',
     emailSessions: 'You are signed out everywhere else. Here you stay signed in.',
     emailAgents: 'Your agents go on working. You do not have to connect them again.',
+    emailWaits:
+      'The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.',
+    // One they put on themselves, and nobody confirmed.
+    emailUnconfirmed:
+      'You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it, and that confirms the email too.',
+    emailUnconfirmedHow: (admins: string) =>
+      admins
+        ? `To confirm it before that, ask an administrator (${admins}). They do it in People.`
+        : 'To confirm it before that, ask an administrator. They do it in People.',
+    emailTaken:
+      'An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.',
     emailTells: (old: string) => `We write to ${old} to say that it changed.`,
     emailApp: 'Your authenticator app may go on showing the old email. Its codes still work.',
     emailFactory:
@@ -998,6 +1021,24 @@ const english = {
     lastUsed: (when: string) => `Last used ${when}`,
     neverUsed: 'Never used',
     copyEmail: 'Copy email',
+    // An email they put on themselves.
+    unconfirmed: 'Email not confirmed',
+    unconfirmedLead: (name: string) =>
+      `${name} chose this email, and nobody has confirmed yet that it is theirs. They sign in with it. If you give access to this email, it goes as an invitation.`,
+    unconfirmedAsk: 'An administrator can confirm it.',
+    confirmEmail: 'Confirm the email',
+    confirmEmailTitle: (email: string) => `Is ${email} theirs?`,
+    confirmEmailLead: (name: string) =>
+      `Confirm it only if you know that ${name} reads that email. From then on, whatever is given to it goes straight to them.`,
+    confirmEmailGo: 'Yes, confirm it',
+    emailConfirmed: (email: string, name: string) => `${email} is confirmed as the email of ${name}.`,
+    freeEmail: 'Take this email off them',
+    freeEmailTitle: (email: string) => `Take ${email} off them?`,
+    freeEmailLead: (name: string) =>
+      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told.`,
+    emailFreed: (name: string, email: string) => `Done. ${name} signs in with ${email} again.`,
+    emailFreedNone: (name: string, email: string) =>
+      `Done. The email ${name} had before is in use, so they sign in with ${email} for now. Tell them: they can change it in their profile.`,
     reaches: 'What they reach',
     reachesNote:
       'Their agents reach the same brains and never do more than this role allows; a read-only key only reads.',

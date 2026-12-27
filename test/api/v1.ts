@@ -208,6 +208,7 @@ export const ERROR_STATUS: Record<string, number> = {
   email_confirmed: 409,
   invitation_for_another: 409,
   invitation_own: 409,
+  too_many_changes: 429,
   invitation_open: 409,
   invitation_closed: 409,
   csrf: 403,

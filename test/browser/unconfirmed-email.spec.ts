@@ -1,0 +1,252 @@
+// An email somebody put on themselves (spec own-email-and-address, D19), as people see it: their profile says what it means
+// and what to do, without alarm; People marks it, and an administrator confirms it or takes it off; and the page of an
+// invitation to it leads to the account there is. Phone and desk, light and dark, English and Spanish, with axe. With
+// SHOTS_DIR set, each state is also written there as a picture. In the fixture, Ana signs in with the email of Marta, who
+// is invited.
+import { join } from 'node:path'
+import AxeBuilder from '@axe-core/playwright'
+import type { Locator, Page } from '@playwright/test'
+import { CODE, expect, INVITE, keepMode, noSideScroll, PASSWORD, scenario, test } from './fixture.ts'
+
+const THEIRS = 'marta@example.test'
+const SHOTS = process.env.SHOTS_DIR
+const email = (page: Page) => page.getByRole('region', { name: 'Email', exact: true })
+const card = (page: Page) => page.locator('dialog.side')
+const openAna = async (page: Page) => {
+  await page.goto('/people')
+  await page.getByRole('main').getByRole('button', { name: 'Ana', exact: true }).click()
+  await expect(card(page).getByRole('heading', { level: 2 })).toContainText('Ana')
+}
+
+test('the profile says it is not confirmed, what that means and whom to ask; an administrator has nothing to read', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member')
+  await page.goto('/profile')
+  const box = email(page)
+  await expect(box).toContainText('You sign in with ana@example.test')
+  await expect(box).not.toContainText('not confirmed')
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await expect(box.getByRole('listitem').filter({ hasText: 'starts as not confirmed' })).toHaveCount(1)
+  await box.getByLabel('New email').fill('ana.new@example.test')
+  await box.getByLabel('Current password', { exact: true }).fill(PASSWORD)
+  await box.getByLabel('Code from your authenticator app').fill(CODE)
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await expect(box).toContainText('Email not confirmed')
+  await expect(box).toContainText('You sign in with it as usual')
+  await expect(box).toContainText('ask an administrator (Eric)')
+  // Back to the one that was hers: nothing to say.
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await box.getByLabel('New email').fill('ana@example.test')
+  await box.getByLabel('Current password', { exact: true }).fill(PASSWORD)
+  await box.getByLabel('Code from your authenticator app').fill(CODE)
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await expect(box).toContainText('You sign in with ana@example.test')
+  await expect(box).not.toContainText('not confirmed')
+
+  await scenario(context, baseURL as string, 'signed-in')
+  await page.goto('/profile')
+  await box.getByRole('button', { name: 'Change email' }).click()
+  await expect(box.getByRole('listitem').filter({ hasText: 'not confirmed' })).toHaveCount(0)
+})
+
+test('People marks it, does not hide the invitation behind it, and confirms it after asking', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await page.goto('/people')
+  const row = page.locator('[data-row="acc_ana"]')
+  await expect(row).toContainText('Email not confirmed')
+  // Whole, with the panel open at its side too.
+  const mark = row.getByText('Email not confirmed')
+  const cut = () =>
+    mark.evaluate((el) => {
+      const [box, cell] = [el.getBoundingClientRect(), el.closest('th')?.getBoundingClientRect()]
+      return el.scrollWidth > el.clientWidth + 1 || box.right > (cell?.right ?? 0) + 1 || box.width < 80
+    })
+  expect(await cut()).toBe(false)
+  await expect(page.getByRole('button', { name: THEIRS })).toBeVisible()
+  await openAna(page)
+  expect(await cut()).toBe(false)
+  await expect(card(page)).toContainText(
+    'Ana chose this email, and nobody has confirmed yet that it is theirs.',
+  )
+  await card(page).getByRole('button', { name: 'Confirm the email' }).press('Enter')
+  const ask = page.getByRole('dialog', { name: `Is ${THEIRS} theirs?` })
+  await expect(ask).toContainText('only if you know that Ana reads that email')
+  await ask.getByRole('button', { name: 'Yes, confirm it' }).click()
+  const said = card(page).getByRole('status').filter({ hasText: 'is confirmed as the email of Ana' })
+  await expect(said).toBeFocused()
+  await expect(card(page)).not.toContainText('not confirmed')
+})
+
+test('taken off them, they go back to the one they had, or to one of nobody', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Take this email off them' }).click()
+  const ask = page.getByRole('dialog', { name: `Take ${THEIRS} off them?` })
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(card(page)).toContainText('Email not confirmed')
+  await card(page).getByRole('button', { name: 'Take this email off them' }).click()
+  await ask.getByRole('button', { name: 'Take this email off them' }).click()
+  await expect(card(page).getByRole('status').filter({ hasText: 'Done.' })).toHaveText(
+    'Done. Ana signs in with ana@example.test again.',
+  )
+  await expect(card(page)).not.toContainText('not confirmed')
+
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'gone' })
+  await openAna(page)
+  await card(page).getByRole('button', { name: 'Take this email off them' }).click()
+  await ask.getByRole('button', { name: 'Take this email off them' }).click()
+  await expect(card(page).getByRole('status').filter({ hasText: 'Done.' })).toContainText(
+    'they sign in with acc_ana@no-email.invalid for now',
+  )
+})
+
+test('a curator sees the mark, and no button: an administrator decides', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member', {}, { curator: true, unconfirmed: true })
+  await openAna(page)
+  await expect(card(page)).toContainText('An administrator can confirm it.')
+  await expect(card(page).getByRole('button', { name: 'Confirm the email' })).toHaveCount(0)
+  await expect(card(page).getByRole('button', { name: 'Take this email off them' })).toHaveCount(0)
+})
+
+test('whoever invites that email invites: it is not taken for the person who put it on themselves', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: true })
+  const asked: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST') asked.push(new URL(r.url()).pathname)
+  })
+  await page.goto('/people?invite=1')
+  await page.getByLabel('Emails').fill(THEIRS)
+  await page.getByLabel('Emails').press('Enter')
+  await card(page).getByRole('checkbox', { name: 'Growth' }).check()
+  await card(page).locator('button[type="submit"], .actions button').first().click()
+  await expect.poll(() => asked.filter((x) => x === '/v1/invitations').length).toBe(1)
+  expect(asked.filter((x) => x.endsWith('/members'))).toEqual([])
+})
+
+test('the page of the invitation: signed in with that email, it is accepted with that account', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await scenario(context, baseURL as string, 'member', {}, { unconfirmed: true })
+  await page.goto(`/invite#token=${INVITE}`)
+  await expect(page.getByText('You are signed in as Ana, with this email.')).toBeVisible()
+  await expect(page.getByLabel('Choose a password')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Accept with this account' }).press('Enter')
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('main')).toContainText('Growth')
+  await page.goto('/profile')
+  await expect(email(page)).toContainText(THEIRS)
+  await expect(email(page)).not.toContainText('not confirmed')
+})
+
+test('signed out, or in as another: it leads to signing in with it and back, and says what to do if it is not theirs', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  for (const preset of ['signed-out', 'signed-in'] as const) {
+    await context.clearCookies()
+    await scenario(context, baseURL as string, preset, {}, { unconfirmed: true })
+    await page.goto('/sign-in')
+    await page.goto(`/invite#token=${INVITE}`)
+    await expect(page.getByText('An account here already signs in with this email.')).toBeVisible()
+    await expect(page.getByText('tell an administrator that somebody else has your email')).toBeVisible()
+    if (preset === 'signed-in') await expect(page.getByText('That signs Eric out')).toBeVisible()
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByLabel('Email').fill(THEIRS)
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByLabel('Code from your authenticator app').fill(CODE)
+    await page.getByRole('button', { name: 'Verify and sign in' }).click()
+    await expect(page).toHaveURL(/\/invite$/)
+    await expect(page.getByRole('button', { name: 'Accept with this account' })).toBeVisible()
+  }
+})
+
+const T = {
+  en: { email: 'Email', confirm: 'Confirm the email', free: 'Take this email off them', keep: 'Cancel' },
+  es: {
+    email: 'Correo electrónico',
+    confirm: 'Confirmar el correo',
+    free: 'Quitarle este correo',
+    keep: 'Cancelar',
+  },
+}
+for (const mode of ['light', 'dark'] as const)
+  for (const width of [390, 1440])
+    for (const locale of ['en', 'es'] as const)
+      test(`each state reads whole and passes axe: ${mode}, ${width} px, ${locale}`, async ({
+        page,
+        context,
+        baseURL,
+      }) => {
+        test.setTimeout(90_000)
+        const t = T[locale]
+        await page.addInitScript(keepMode, mode)
+        await page.addInitScript((l) => localStorage.setItem('rscb.locale', l), locale)
+        await page.setViewportSize({ width, height: 900 })
+        const check = async (state: string, box: Locator) => {
+          await noSideScroll(page)
+          const cut = await box.evaluate((el) =>
+            [el, ...el.querySelectorAll<HTMLElement>('p, .actions, button, strong, .tag')]
+              .filter((x) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0)
+              .map((x) => `${x.tagName}: ${x.textContent?.slice(0, 60)}`),
+          )
+          expect(cut, state).toEqual([])
+          expect((await new AxeBuilder({ page }).analyze()).violations, state).toEqual([])
+          if (!SHOTS) return
+          await box.scrollIntoViewIfNeeded()
+          await page.screenshot({ path: join(SHOTS, `unconfirmed-${state}-${mode}-${width}-${locale}.png`) })
+        }
+        await scenario(context, baseURL as string, 'member', {}, { unconfirmed: true })
+        await page.goto('/profile')
+        const mine = page.getByRole('region', { name: t.email, exact: true })
+        await expect(mine.locator('.unconfirmed')).toBeVisible()
+        await check('profile', mine)
+        await page.goto(`/invite#token=${INVITE}`)
+        const door = page.locator('.door-card')
+        await expect(door.locator('button[type="submit"]')).toBeVisible()
+        await check('invite-own', door)
+
+        await context.clearCookies()
+        await scenario(context, baseURL as string, 'signed-in', {}, { unconfirmed: 'gone' })
+        await page.goto('/sign-in')
+        await page.goto(`/invite#token=${INVITE}`)
+        await expect(door.getByRole('button')).toBeVisible()
+        await check('invite-other', door)
+        await page.goto('/people')
+        await expect(page.locator('[data-row="acc_ana"]').locator('.tag')).toBeVisible()
+        await check('people-list', page.locator('.people-table'))
+        await page.getByRole('main').getByRole('button', { name: 'Ana', exact: true }).click()
+        await expect(card(page).locator('.unconfirmed')).toBeVisible()
+        await check('people-card', card(page).locator('.unconfirmed'))
+        await card(page).getByRole('button', { name: t.confirm }).click()
+        const ask = page.locator('dialog[open]').last()
+        await check('people-confirm', ask)
+        await ask.getByRole('button', { name: t.keep }).click()
+        await card(page).getByRole('button', { name: t.free }).click()
+        await check('people-free', ask)
+        await ask.getByRole('button', { name: t.free }).click()
+        await expect(card(page).locator('#people-said')).toContainText('no-email.invalid')
+        await check('people-freed', card(page).locator('.who-facts'))
+      })

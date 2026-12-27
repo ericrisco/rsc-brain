@@ -4758,6 +4758,19 @@ dialog.search-dialog {
   list-style: disc;
 }
 
+/* An email nobody confirmed yet: what it means and what to do, calm, where the email is. */
+.unconfirmed {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--raised);
+  border: var(--line) solid var(--border);
+  border-radius: var(--radius-card);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+
 /* What a change brings, read before it is made. */
 .what-happens {
   display: grid;

@@ -174,6 +174,15 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
         person: { found: true },
         brains: [{ slug, serviceRole: 'contributor', personRole: 'curator' }],
       })
+      const relay = (onBehalf: string) =>
+        w.call(maker.key, 'POST', `/v1/brains/${slug}/corrections/relay`, {
+          title: 'It is blue',
+          content: 'Not red: blue.',
+          onBehalf,
+          refs: ['https://example.com/blue'],
+        })
+      const hers = await relay(vic.email)
+      assert.equal(hers.status, 201, hers.text)
       await change(vic, 'chair@example.com')
       const nobody = {
         person: { found: false },
@@ -184,13 +193,6 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
         person: { found: true },
         brains: [{ slug, serviceRole: 'contributor', personRole: 'curator' }],
       })
-      const relay = (onBehalf: string) =>
-        w.call(maker.key, 'POST', `/v1/brains/${slug}/corrections`, {
-          title: 'It is blue',
-          content: 'Not red: blue.',
-          onBehalf,
-          refs: ['https://example.com/blue'],
-        })
       const [theirs, nobodys] = [await relay('chair@example.com'), await relay('nobody.here@example.com')]
       assert.deepEqual([theirs.status, theirs.body.error?.code], [nobodys.status, nobodys.body.error?.code])
       assert.ok(theirs.status >= 400, theirs.text)

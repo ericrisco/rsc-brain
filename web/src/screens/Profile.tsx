@@ -972,6 +972,16 @@ function Email({ who }: { who: Me }) {
       close('said')
       void me().reload()
     } catch (err) {
+      // The answer may have been lost, this one or that of the time before, and the change done: what there is now says so.
+      const { status, rawMessage } = err as ApiError
+      if (status === 0 || status >= 500 || /^That is already the email/.test(rawMessage)) {
+        await me().reload()
+        const there = me().data.value?.account.email
+        if (there && there !== now && there === email.trim().toLowerCase()) {
+          setSaid(P.emailChanged(there))
+          return close('said')
+        }
+      }
       // A code works once, and a refusal may have used it.
       setCode('')
       setError(err as ApiError)
@@ -992,6 +1002,21 @@ function Email({ who }: { who: Me }) {
       <p role="status" class="said breaks" id="email-said" tabIndex={-1}>
         {said}
       </p>
+      {who.account.emailConfirmed === false ? (
+        <div class="unconfirmed">
+          <p>
+            <span class="tag">{T.people.unconfirmed}</span>
+          </p>
+          {now.endsWith('@no-email.invalid') ? (
+            <p>{P.emailTaken}</p>
+          ) : (
+            <>
+              <p>{P.emailUnconfirmed}</p>
+              <p class="muted">{P.emailUnconfirmedHow((who.installation.admins ?? []).join(', '))}</p>
+            </>
+          )}
+        </div>
+      ) : null}
       {open ? (
         <form class="form" aria-label={P.emailForm} onSubmit={submit} noValidate>
           <div class="what-happens">
@@ -1000,6 +1025,7 @@ function Email({ who }: { who: Me }) {
               <li>{P.emailSignIn}</li>
               <li>{P.emailSessions}</li>
               <li>{P.emailAgents}</li>
+              {who.account.isAdmin ? null : <li>{P.emailWaits}</li>}
               {branding().data.value?.canSendMail ? <li>{P.emailTells(now)}</li> : null}
               {totp ? <li>{P.emailApp}</li> : null}
               {who.installation.factoryUrl ? <li>{P.emailFactory}</li> : null}

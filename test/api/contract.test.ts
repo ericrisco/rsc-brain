@@ -1706,6 +1706,15 @@ describe('the v1 contract', { skip: skipPg }, () => {
     const bossWeb = await w.web(boss.id)
     await add('email_taken', w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: [lou.email] }))
     // The email a person put on themselves.
+    for (let i = 0; i < 5; i++)
+      await w.db.query(
+        "INSERT INTO audit (at, actor_id, action, outcome) VALUES ($1, $2, 'auth.email_change', 'ok')",
+        [w.clock(), lou.id],
+      )
+    await add(
+      'too_many_changes',
+      w.callWeb(await w.web(lou.id), 'POST', '/v1/me/email', { current: PW, email: 'lou.new@example.com' }),
+    )
     const emailOfLou = `/v1/admin/accounts/${lou.id}/email`
     await add(
       'email_changed',
