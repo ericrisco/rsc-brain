@@ -1374,11 +1374,14 @@ describe('the v1 contract', { skip: skipPg }, () => {
     out['POST /v1/admin/accounts/{id}/email/free'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/free`, other)
     ).body
+    // The one they had confirmed: accepting an invitation did not put another in its place.
+    const freed = out['POST /v1/admin/accounts/{id}/email/free'] as { account: { email: string } }
+    const back = { email: freed.account.email }
     out['POST /v1/admin/accounts/{id}/email/allow'] = (
       await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/allow`, other)
     ).body
     out['POST /v1/admin/accounts/{id}/email/confirm'] = (
-      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, own)
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, back)
     ).body
     out['POST /v1/me/revoke-all'] = (await w.callWeb(web, 'POST', '/v1/me/revoke-all', {})).body
     out['POST /v1/auth/logout-everywhere'] = (
