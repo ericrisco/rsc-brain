@@ -1003,7 +1003,7 @@ said_web_updates() {
 # The address people open is kept with the data, and links are made with it: it changes once the service answers at the new
 # one, after these settings. So what is left to do is written down before them, one line for each address left behind (when
 # that began, and which it was), and stays there until rsc-brain has done it: an install cut in between is finished by the
-# next one.
+# next one, or by an update.
 MOVES=address.moves
 leaves_address() {
   [ -n "$OLD_SITE" ] && [ "$OLD_SITE" != "$SITE" ] || return 0
@@ -2178,6 +2178,9 @@ update() {
   SHIELD=0
   trap - HUP INT TERM
   checkpoint update-signals-back
+  # A change of address that an install left half done: finished here too.
+  SITE=$(env_get RSC_BRAIN_SITE)
+  [ ! -f "$DIR/$STATE/$MOVES" ] || move_address
   updater_refresh
   if [ "$JSON" = 1 ]; then
     printf '{"from":%s,"to":%s,"image":%s,"copy":%s,"dir":%s}\n' "$(json_str "$UPDATE_FROM")" \
