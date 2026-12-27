@@ -90,6 +90,9 @@ export const accountsByEmail = (people: readonly ManagedPerson[]) =>
     ),
   )
 
+// The one rsc-brain gives to sign in with, when theirs was taken off them and the one before is in use (accounts.ts).
+export const isNobodys = (email: string | null) => email?.endsWith('@no-email.invalid') === true
+
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 // Who has not come in yet goes first, since something waits there; then everyone by name, whoever cannot sign in last.

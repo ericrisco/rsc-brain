@@ -1025,6 +1025,9 @@ const english = {
     unconfirmed: 'Email not confirmed',
     unconfirmedLead: (name: string) =>
       `${name} chose this email, and nobody has confirmed yet that it is theirs. They sign in with it. If you give access to this email, it goes as an invitation.`,
+    noEmail: 'No email of their own',
+    noEmailLead: (name: string) =>
+      `${name} signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.`,
     unconfirmedAsk: 'An administrator can confirm it.',
     confirmEmail: 'Confirm the email',
     confirmEmailTitle: (email: string) => `Is ${email} theirs?`,

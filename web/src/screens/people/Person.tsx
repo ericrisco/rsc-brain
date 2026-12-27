@@ -8,7 +8,7 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { rightsChanged } from '../../lib/flags.ts'
-import { type Managed, ROLES, type Role, type Row, whyNot } from '../../lib/people.ts'
+import { isNobodys, type Managed, ROLES, type Role, type Row, whyNot } from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -513,10 +513,10 @@ export function PersonPanel({
         {row.unconfirmed ? (
           <div class="unconfirmed">
             <p>
-              <span class="tag">{P.unconfirmed}</span>
+              <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
             </p>
-            <p>{P.unconfirmedLead(row.name)}</p>
-            {admin && !row.you ? (
+            <p>{(isNobodys(row.email) ? P.noEmailLead : P.unconfirmedLead)(row.name)}</p>
+            {isNobodys(row.email) ? null : admin && !row.you ? (
               <div class="actions">
                 <Button
                   blocked={off}

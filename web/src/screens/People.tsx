@@ -17,6 +17,7 @@ import {
   forAddress,
   found,
   type InBrain,
+  isNobodys,
   type Managed,
   managesPeople,
   type Order,
@@ -142,7 +143,7 @@ function PersonRow({
                 <span class="meta">{row.email}</span>
                 {row.unconfirmed ? (
                   <span class="who-line">
-                    <span class="tag">{P.unconfirmed}</span>
+                    <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
                   </span>
                 ) : null}
               </>

@@ -35,6 +35,23 @@ const now = (page: Page) =>
     }
   })
 
+// The graph, drawn and still: what moves on its own is not what a key does.
+async function still(page: Page) {
+  const canvas = page.locator('canvas.graph-canvas')
+  await expect(canvas).toHaveAttribute('data-scale', /\d/)
+  let last = ''
+  await expect
+    .poll(
+      async () => {
+        const was = last
+        last = String(await canvas.getAttribute('data-scale'))
+        return was === last
+      },
+      { intervals: [400] },
+    )
+    .toBe(true)
+}
+
 async function nothingHappens(page: Page, at = 'main h1') {
   // Out of any field: the title of the screen has the keyboard, or what is asked.
   await page
@@ -63,6 +80,7 @@ for (const path of SCREENS)
     await page.goto(path)
     await expect(page.locator('main h1').first()).toBeVisible()
     await expect(page.locator('main [data-state="loading"]')).toHaveCount(0)
+    if (path.endsWith('/graph')) await still(page)
     await nothingHappens(page)
   })
 
@@ -70,19 +88,8 @@ test('D17: nor with the keyboard on the graph: its size stays', async ({ page, c
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth/wiki/graph')
   const canvas = page.locator('canvas.graph-canvas')
-  await expect(canvas).toHaveAttribute('data-scale', /\d/)
-  // Until it is still: what moves on its own is not what a key does.
-  let last = ''
-  await expect
-    .poll(
-      async () => {
-        const was = last
-        last = String(await canvas.getAttribute('data-scale'))
-        return was === last
-      },
-      { intervals: [400] },
-    )
-    .toBe(true)
+  await still(page)
+  const last = String(await canvas.getAttribute('data-scale'))
   await nothingHappens(page, 'canvas.graph-canvas')
   expect(await canvas.getAttribute('data-scale')).toBe(last)
   // The buttons do: this can tell.

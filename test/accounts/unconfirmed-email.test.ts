@@ -477,6 +477,10 @@ describe('an email a person put on themselves', { skip: skipPg }, () => {
       assert.deepEqual([r.status, now], [200, `${a.id}@no-email.invalid`], r.text)
       assert.equal(await signIn(now), 200)
       assert.equal(await confirmed(a), false)
+      // Nobody's: it is neither confirmed, nor invited, nor taken by another.
+      assert.equal((await confirm(a, now)).status, 400)
+      assert.equal((await invite(admin, now)).status, 400)
+      assert.equal((await change(b, now)).status, 400)
       // Val goes back to theirs, and then Uma to hers, which is still hers.
       assert.equal((await free(b, ea)).body.account && (await emailOf(b.id)), eb)
       const back = await change(a, ea)

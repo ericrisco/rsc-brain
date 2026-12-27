@@ -2455,7 +2455,10 @@
     "Look at it again, then decide.": "Míralo otra vez y decide.",
     "That email is confirmed as theirs, so it is not taken from them.": "Ese correo está confirmado como suyo, así que no se le quita.",
     "If they must not come in with it, deactivate them.": "Si no debe entrar con él, desactiva su cuenta.",
-    "You cannot confirm your own email.": "No puedes confirmar tu propio correo."
+    "You cannot confirm your own email.": "No puedes confirmar tu propio correo.",
+    "No email of their own": "Sin correo propio",
+    "That email is nobody’s: rsc-brain gave it to sign in with.": "Ese correo no es de nadie: lo dio rsc-brain para poder entrar.",
+    "They change it in their profile.": "Lo cambia en su perfil."
   },
   "functions": {
     "shell.yourRole": {
@@ -10055,6 +10058,15 @@
         {
           "from": "If it is yours, sign in with it. That signs ⟦a0⟧ out, and you come back here to accept.",
           "to": "Si es tuya, inicia sesión con ella. Se cierra la sesión de ⟦a0⟧ y vuelves aquí para aceptar."
+        }
+      ]
+    },
+    "people.noEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.",
+          "to": "⟦a0⟧ entra con este, que creó rsc-brain y que no lee nadie. Dáselo: puede poner el suyo en su perfil."
         }
       ]
     }

@@ -215,6 +215,11 @@ async function onOwnEmail(
   adminOnly(ctx)
   const seen = typeof email === 'string' ? email.trim().toLowerCase() : ''
   if (!seen) throw invalid('"email" is the one you see on that person.', 'Send the email you read.')
+  if (seen.endsWith(NOBODYS))
+    throw invalid(
+      'That email is nobody’s: rsc-brain gave it to sign in with.',
+      'They change it in their profile.',
+    )
   const moved = () =>
     conflict('email_changed', 'The email of that person changed meanwhile.', 'Look at it again, then decide.')
   const out = await ctx.db.tx(async (db) => {

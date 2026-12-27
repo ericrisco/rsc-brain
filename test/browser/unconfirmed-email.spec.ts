@@ -109,6 +109,9 @@ test('taken off them, they go back to the one they had, or to one of nobody', as
   await expect(card(page).getByRole('status').filter({ hasText: 'Done.' })).toContainText(
     'they sign in with acc_ana@no-email.invalid for now',
   )
+  // That one is nobody's: there is nothing to confirm nor to take, only to tell them.
+  await expect(card(page)).toContainText('No email of their own')
+  await expect(card(page).getByRole('button', { name: 'Confirm the email' })).toHaveCount(0)
 })
 
 test('a curator sees the mark, and no button: an administrator decides', async ({

@@ -13,6 +13,7 @@ import { useFresh } from '../api/fresh.ts'
 import { api, forgetSession } from '../api/index.ts'
 import { invalidate, resource } from '../api/resource.ts'
 import { ago } from '../lib/brains.ts'
+import { isNobodys } from '../lib/people.ts'
 import {
   brainsLabel,
   effectivePerm,
@@ -1005,9 +1006,9 @@ function Email({ who }: { who: Me }) {
       {who.account.emailConfirmed === false ? (
         <div class="unconfirmed">
           <p>
-            <span class="tag">{T.people.unconfirmed}</span>
+            <span class="tag">{isNobodys(now) ? T.people.noEmail : T.people.unconfirmed}</span>
           </p>
-          {now.endsWith('@no-email.invalid') ? (
+          {isNobodys(now) ? (
             <p>{P.emailTaken}</p>
           ) : (
             <>
