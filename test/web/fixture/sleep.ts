@@ -8,6 +8,8 @@ export const SLEEP_STATES = [
   'resting',
   'due',
   'running',
+  // Under way, with what it has changed so far in the log.
+  'doing',
   'half',
   'late',
   // Due, with one that was undone, whole or in part, before.
@@ -80,24 +82,34 @@ const changesOf = (x: FxSleep) => (x.state === 'nothing' ? 0 : x.state === 'much
 const joinedOf = (x: FxSleep) => (x.state === 'nothing' ? 0 : 2)
 // When the last one ended, in hours.
 const endedAgo = (x: FxSleep) =>
-  x.state === 'due' || x.state === 'late' ? 100 : x.state === 'half' ? 9 : x.state === 'undone' ? 26 : 3
+  x.state === 'doing'
+    ? 0.1
+    : x.state === 'due' || x.state === 'late'
+      ? 100
+      : x.state === 'half'
+        ? 9
+        : x.state === 'undone'
+          ? 26
+          : 3
 
 export function toldOf(x: FxSleep, curatorMay = true): Json | null {
   if (x.state === 'never') return null
   const pages = pagesOf(x)
-  const half = x.state === 'half'
+  // Undoing one under way ends it, half done.
+  const open = x.state === 'doing' && x.undoneAt === null
+  const half = x.state === 'half' || x.state === 'doing'
   const end = endedAgo(x)
   const left =
     x.state === 'much' ? Array.from({ length: 12 }, (_, i) => `${LEFT} (${i + 1})`).join('\n') : LEFT
   return {
     id: SLEEP_ID,
     session: 'ses_f1c7a0b1c2d3',
-    state: half ? 'left' : 'closed',
+    state: open ? 'open' : half ? 'left' : 'closed',
     by: x.state === 'late' ? FACTORY : COLE,
     key: x.state === 'late' ? 'main' : 'Claude Code laptop',
     openedAt: ago(end + 0.5),
     until: ago(end - 1.5),
-    endedAt: ago(end),
+    endedAt: open ? null : ago(end),
     pages: { changed: pages.length, left: 20 - pages.length },
     left: half || x.state === 'nothing' ? null : left,
     undoneAt: x.undoneAt,
@@ -128,19 +140,22 @@ export function statusOf(
   return {
     enabled: o.enabled,
     due,
-    since: due ? ago(x.state === 'late' ? 76 : 2) : null,
+    since: due && o.curator ? ago(x.state === 'late' ? 76 : 2) : null,
     why: due
       ? ['candidates', 'entries', 'misleading', 'health'].slice(
           0,
           x.state === 'undone' || x.state === 'half' ? 1 : 4,
         )
       : [],
-    running: x.state === 'running' ? { ...RUNNING, since: ago(0.4), until: ago(-1.6) } : null,
+    running:
+      x.state === 'running' || (x.state === 'doing' && !x.undoneAt)
+        ? { ...RUNNING, since: ago(0.4), until: ago(-1.6) }
+        : null,
     ...(o.curator
       ? {
           counts: due ? { candidates: 2, entries: 20, misleading: 1, health: 7 } : null,
           nextFrom: on ? new Date(from).toISOString() : null,
-          last: toldOf(x, !o.archived),
+          last: x.state === 'doing' && !x.undoneAt ? null : toldOf(x, !o.archived),
           keeper: x.keeper ? { by: FACTORY, since: ago(400), late: on && x.state === 'late' } : null,
         }
       : {}),

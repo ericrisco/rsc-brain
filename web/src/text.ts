@@ -3668,6 +3668,8 @@ const english = {
     last: 'The last Sleep',
     never: 'There has been none in this brain yet.',
     doneBy: (who: string, key: string, when: string) => `${who} with the key “${key}”, ${when}`,
+    doing: (who: string, key: string, since: string) =>
+      `${who} is doing it now, with the key “${key}”, since ${since}.`,
     half: 'Left half done',
     halfLead:
       'It was not finished, so it does not count as done. What it changed stays, and you can undo it.',
@@ -3698,11 +3700,18 @@ const english = {
     undoTitle: 'Undo this Sleep',
     undoLead:
       'Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
+    // Of one that an agent is doing.
+    stop: 'Stop this Sleep and undo it…',
+    stopTitle: 'Stop this Sleep and undo it',
+    stopLead:
+      'The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
+    stopAll: 'Stop it and undo all of it',
     conflictTitle: 'Nothing is undone yet: part of it has changed',
     conflictLead:
       'These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',
     overwrite: (address: string) => `Undo ${address} too`,
     changedBy: (who: string, when: string) => `${who || 'Somebody'} changed it, ${when}.`,
+    changedAfter: 'It changed after the Sleep.',
     changedLinks: (other: string) => `What links to it changed after: ${other}.`,
     stay: 'These stay as they are:',
     stayWhy: {

@@ -2132,6 +2132,11 @@
     "The last Sleep": "El último Sleep",
     "There has been none in this brain yet.": "Todavía no se ha hecho ninguno en este cerebro.",
     "Left half done": "A medias",
+    "Stop this Sleep and undo it…": "Parar este Sleep y deshacerlo…",
+    "Stop this Sleep and undo it": "Parar este Sleep y deshacerlo",
+    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "Stop it and undo all of it": "Pararlo y deshacerlo todo",
+    "It changed after the Sleep.": "Cambió después del Sleep.",
     "It was not finished, so it does not count as done.": "No se terminó, así que no cuenta como hecho.",
     "It was not finished, so it does not count as done. What it changed stays, and you can undo it.": "No se terminó, así que no cuenta como hecho. Lo que cambió se queda, y puedes deshacerlo.",
     "Read all of it": "Leerlo entero",
@@ -9967,6 +9972,15 @@
         {
           "from": "⟦a0⟧ with the key “⟦a1⟧”, ⟦a2⟧",
           "to": "⟦a0⟧ con la clave «⟦a1⟧», ⟦a2⟧"
+        }
+      ]
+    },
+    "sleep.doing": {
+      "args": ["who", "key", "since"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is doing it now, with the key “⟦a1⟧”, since ⟦a2⟧.",
+          "to": "⟦a0⟧ lo está haciendo ahora, con la clave «⟦a1⟧», desde el ⟦a2⟧."
         }
       ]
     },

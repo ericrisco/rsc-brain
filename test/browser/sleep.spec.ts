@@ -310,6 +310,70 @@ test.describe('undoing one', () => {
     await expect(panel(page).getByText(/^Eric undid it, .*Everything is as it was before\.$/)).toBeVisible()
   })
 
+  test('while an agent does it: its card says so, not that it was left half done, and undoing it says that it ends there', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await go(page, context, baseURL, 'doing', LOG)
+    const card = page.locator('.log-sleep')
+    await expect(card.getByText('Under way', { exact: true })).toBeVisible()
+    await expect(
+      card.getByText(/^Cole is doing it now, with the key “Claude Code laptop”, since .*\d\.$/),
+    ).toBeVisible()
+    await expect(card.getByText(/^If it is not finished by .*, another agent can start one\.$/)).toBeVisible()
+    await expect(card.getByText(/half done|not finished, so/)).toHaveCount(0)
+    await expect(card.getByRole('button', { name: 'Undo this Sleep…' })).toHaveCount(0)
+    await card.getByRole('button', { name: 'Stop this Sleep and undo it…' }).click()
+    const ask = page.getByRole('dialog', { name: 'Stop this Sleep and undo it' })
+    await expect(ask.getByText(/^The agent is still doing it\. Its Sleep ends here/)).toBeVisible()
+    await audit(page)
+    await ask.getByRole('button', { name: 'Stop it and undo all of it' }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /^Undone: 5 pages/ })).toBeFocused()
+    // Now it was left half done, and is undone.
+    await expect(card.getByText('Left half done')).toBeVisible()
+    await expect(card.getByText('Undone', { exact: true })).toBeVisible()
+    await expect(card.getByRole('button', { name: /undo/i })).toHaveCount(0)
+  })
+
+  test('while an agent does it, in Spanish at 390 px: the same is said', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await inSpanish(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await go(page, context, baseURL, 'doing', LOG)
+    const card = page.locator('.log-sleep')
+    await expect(card.getByText('En marcha', { exact: true })).toBeVisible()
+    await expect(card.getByText(/^Cole lo está haciendo ahora/)).toBeVisible()
+    await expect(card.getByText('A medias')).toHaveCount(0)
+    await card.getByRole('button', { name: 'Parar este Sleep y deshacerlo…' }).click()
+    await expect(page.getByRole('dialog').getByText(/^El agente todavía lo está haciendo\./)).toBeVisible()
+    await noSideScroll(page)
+  })
+
+  test('S9: a page that nobody can be named for says only that it changed', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await go(page, context, baseURL, 'conflict')
+    await page.route('**/v1/sleeps/*/undo', async (r) => {
+      const response = await r.fetch()
+      const json = (await response.json()) as { error: { notUndone: Record<string, unknown>[] } }
+      for (const x of json.error.notUndone) {
+        delete x.editedBy
+        delete x.editedAt
+      }
+      await r.fulfill({ response, json })
+    })
+    await undoAll(page)
+    await expect(dialog(page).getByText('It changed after the Sleep.', { exact: true })).toBeVisible()
+    await expect(dialog(page).getByText(/Somebody|, \./)).toHaveCount(0)
+  })
+
   test('S9: some changed after: nothing is undone, it says which and why, and «Undo the others» leaves those', async ({
     page,
     context,

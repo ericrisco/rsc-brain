@@ -605,16 +605,18 @@ describe('the fixture API', () => {
       type Told = { id: string; undoable: boolean; changes: number } | null
       const last = async () =>
         ((await call('GET', '/v1/brains/growth/sleep', at)).body as { last: Told }).last
-      const told = await last()
-      assert.equal(told === null, state === 'never', state)
+      const before = await last()
+      // One under way is not the last there was.
+      assert.equal(before === null, state === 'never' || state === 'doing', state)
       const log = (await call('GET', '/v1/brains/growth/wiki/log', at)).body as {
         items: { sleep: string | null; own: boolean }[]
-        sleeps: Record<string, unknown>
+        sleeps: Record<string, Told>
       }
+      const told = state === 'doing' ? (Object.values(log.sleeps)[0] ?? null) : before
       assert.equal(log.items.filter((l) => l.sleep && l.own).length, told?.changes ?? 0, state)
       assert.deepEqual(Object.keys(log.sleeps), told?.changes ? [told.id] : [], state)
       const memory = (await call('GET', '/v1/brains/growth/memory/health', at)).body as { sleep: Told }
-      assert.equal(memory.sleep?.id, told?.id)
+      assert.equal(memory.sleep?.id, before?.id)
       if (!told) continue
       const undo = (body: unknown) => call('POST', `/v1/sleeps/${told.id}/undo`, { ...at, body })
       // In the shape that the description gives, which the server is held to as well (test/sleep/undo.test.ts).

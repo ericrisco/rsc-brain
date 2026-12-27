@@ -13,7 +13,11 @@ export function SleepTags({ sleep }: { sleep: SleepTold }) {
   const { how } = undoneOf(sleep)
   return (
     <>
-      {sleep.state === 'closed' ? null : <span class="tag warn">{z.half}</span>}
+      {sleep.state === 'open' ? (
+        <span class="tag live">{z.tag.running}</span>
+      ) : sleep.state === 'left' ? (
+        <span class="tag warn">{z.half}</span>
+      ) : null}
       {how === 'none' ? null : (
         <span class="tag">{how === 'all' ? T.review.states.undone : T.review.states.partly_undone}</span>
       )}
@@ -22,11 +26,16 @@ export function SleepTags({ sleep }: { sleep: SleepTold }) {
 }
 
 export const SleepBy = ({ sleep }: { sleep: SleepTold }) => (
-  <>{z.doneBy(sleep.by.name, sleep.key, T.dateTime(at(sleep)))}</>
+  <>
+    {sleep.state === 'open'
+      ? z.doing(sleep.by.name, sleep.key, T.dateTime(sleep.openedAt))
+      : z.doneBy(sleep.by.name, sleep.key, T.dateTime(at(sleep)))}
+  </>
 )
 
 export function SleepSummary({ slug, sleep }: { slug: string; sleep: SleepTold }) {
-  if (sleep.state !== 'closed') return <p>{stays(sleep) && sleep.undoable ? z.halfLead : z.halfOver}</p>
+  if (sleep.state === 'open') return <p>{z.runningUntil(T.dateTime(sleep.until))}</p>
+  if (sleep.state === 'left') return <p>{stays(sleep) && sleep.undoable ? z.halfLead : z.halfOver}</p>
   if (!sleep.summary) return null
   const { text, cut } = startOf(sleep.summary)
   return (

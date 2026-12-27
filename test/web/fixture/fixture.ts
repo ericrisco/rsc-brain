@@ -3078,7 +3078,9 @@ const OPS: Record<string, { screen?: Screen; run: (c: Ctx) => Answer }> = {
           journalOf(c.s, b.slug, c.s.states.get('entries') === 'much-data'),
           c.s.states.get('memory'),
           weeks,
-          b.slug === 'growth' ? Z.toldOf(c.s.sleep) : null,
+          b.slug === 'growth' && !(c.s.sleep.state === 'doing' && !c.s.sleep.undoneAt)
+            ? Z.toldOf(c.s.sleep)
+            : null,
         ),
       }
     },

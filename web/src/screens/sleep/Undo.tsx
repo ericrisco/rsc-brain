@@ -45,6 +45,7 @@ function Dialogue({
   const warned = useRef<HTMLDivElement>(null)
   const { ask, stay } = inTheWay(stays)
   const conflict = stays.length > 0
+  const running = sleep.state === 'open'
   // A page ticked goes, and those that only stayed because of it.
   const going = (x: NotUndone) =>
     over.includes(x.address) || (x.why === 'linked' && over.includes(x.other ?? ''))
@@ -123,7 +124,9 @@ function Dialogue({
                     <p class="hint" id={`sleep-over-${x.address}-why`}>
                       {x.other
                         ? z.changedLinks(x.other)
-                        : z.changedBy(x.editedBy ?? '', x.editedAt ? T.dateTime(x.editedAt) : '')}
+                        : x.editedAt
+                          ? z.changedBy(x.editedBy ?? '', T.dateTime(x.editedAt))
+                          : z.changedAfter}
                     </p>
                   </li>
                 ))}
@@ -146,7 +149,7 @@ function Dialogue({
           ) : null}
         </div>
       ) : (
-        <p>{z.undoLead}</p>
+        <p>{running ? z.stopLead : z.undoLead}</p>
       )}
       <FormAlert error={error} />
       <label class="field-label" for="sleep-undo-comment">
@@ -173,7 +176,9 @@ function Dialogue({
           blocked={blockedNow(false) ?? (nothing ? z.nothingElse : null)}
         >
           {!conflict || left === 0
-            ? z.undoAll
+            ? running
+              ? z.stopAll
+              : z.undoAll
             : !over.length
               ? z.undoOthers
               : more
@@ -200,12 +205,19 @@ export function UndoSleep({
 }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  // Undoing one that an agent is doing ends it: the person is told so, and it is how they stop one that goes wrong.
+  const running = sleep.state === 'open'
   return (
     <>
       <Button blocked={blockedNow(false)} onClick={() => setOpen(true)}>
-        {z.undo}
+        {running ? z.stop : z.undo}
       </Button>
-      <Dialog open={open} title={z.undoTitle} onClose={() => setOpen(false)} locked={pending}>
+      <Dialog
+        open={open}
+        title={running ? z.stopTitle : z.undoTitle}
+        onClose={() => setOpen(false)}
+        locked={pending}
+      >
         <Dialogue
           sleep={sleep}
           onClose={() => setOpen(false)}
