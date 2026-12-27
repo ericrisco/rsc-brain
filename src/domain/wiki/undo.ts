@@ -223,7 +223,10 @@ export type InGroup = {
   // Whether a page is now as this revision left it: once the later ones of the group were undone, though it has another
   // number, it is.
   isAt: (pageId: string, revision: number) => boolean
-  // The parts undone before whose text the group has put back on its way: they are undone again.
+  // Whether the last revision of a page was purged, so that it shows an earlier one: it mentions what that one says, and
+  // nobody changed it.
+  purged: (pageId: string) => boolean
+  // The parts undone before that are there again (standing.ts): they are undone again.
   again: ReadonlySet<number>
   // The revision each page was at before the group, and those that are of the Sleep or of its undo, and of nobody else.
   was: ReadonlyMap<string, number>
@@ -468,7 +471,7 @@ export async function undoParts(
                      ? 'NOT EXISTS (SELECT 1 FROM unnest($2::text[], $3::int[]) o(page, n) WHERE o.page = r.page_id AND o.n = r.revision)'
                      : 'r.revision = p.revision'
                  }
-             LEFT JOIN accounts a ON a.id = r.author_id WHERE p.id = ANY($1) ORDER BY r.created_at DESC LIMIT 1`,
+             LEFT JOIN accounts a ON a.id = r.author_id WHERE p.id = ANY($1) ORDER BY r.created_at DESC, r.revision DESC LIMIT 1`,
           [pageIds, ...(group ? [own.map((o) => o.page), own.map((o) => o.n)] : [])],
         )
       : undefined
@@ -517,7 +520,9 @@ export async function undoParts(
         differs.push('status')
       if (r.addresses_after != null && !same(st.addresses, r.addresses_after as string[]))
         differs.push('addresses')
-      if (r.links_out_after != null && !same(st.linksOut, r.links_out_after as string[]))
+      const typed = (links: string[]) =>
+        group?.purged(p.pageId) ? links.filter((l) => !l.startsWith('mentions ')) : links
+      if (r.links_out_after != null && !same(typed(st.linksOut), typed(r.links_out_after as string[])))
         differs.push('links_out')
     }
     type L = { fromPage: string; kind: string }

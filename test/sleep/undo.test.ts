@@ -843,6 +843,76 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.deepEqual([addresses(out), whyOf(out)], [['p/1'], { 'q/0': 'address_taken' }])
     })
 
+    // Of the Sleep itself, that undid what made the page and what it did to the other: the address is of the one that stays.
+    it('an address that a page that stays has now is not taken from it, though both are of the same change', async () => {
+      const { b, sleep } = await slept(2, async (b) => {
+        await kit.letWrite(b, cole.key)
+        const made = await does(b, [create('n/new'), edit('p/1', 1, 'Agent.')])
+        await hand(b, 'n/new', 'Cora inside.')
+        ok(await undoChange(made, cole.key, { overwrite: ['n/new'] }))
+      })
+      await byHand(b, { op: 'move', address: 'p/1', to: 'n/new', reason: 'Mine.' })
+      const before = await whole(b)
+      const its = new Map(
+        (await w.db.query('SELECT id, status FROM pages WHERE brain_id = $1', [b.id])).map((p) => [
+          p.id,
+          p.status,
+        ]),
+      )
+      const out = await undo(sleep, { partial: true })
+      assert.deepEqual(
+        out.notUndone.map((x) => [x.address, x.why]).sort(),
+        [
+          ['n/new', 'changed'],
+          ['n/new', 'linked'],
+        ].sort(),
+      )
+      assert.deepEqual(out.undone, [])
+      // Both stay, the page that is there with its two addresses.
+      assert.deepEqual(await whole(b), before)
+      assert.deepEqual([...its.values()].sort(), ['current', 'current', 'retired'])
+      const held = await w.db.query(
+        'SELECT a.address, p.body FROM page_addresses a JOIN pages p ON p.id = a.page_id WHERE a.brain_id = $1 ORDER BY 1',
+        [b.id],
+      )
+      assert.deepEqual(
+        held.map((x) => [x.address, x.body]),
+        [
+          ['n/new', 'Text of p/1.'],
+          ['p/0', 'Text of p/0.'],
+          ['p/1', 'Text of p/1.'],
+        ],
+      )
+    })
+
+    it('a purge of what the Sleep wrote is no change of anybody: the page goes back without asking, whatever it mentions', async () => {
+      const boss = await w.web((await w.person('Bo', { isAdmin: true })).id)
+      for (const [text, wrote] of [
+        ['Old text.', 'Of Zoe, see [[p/2]].'],
+        ['Old, see [[p/2]].', 'Of Zoe.'],
+      ] as const) {
+        const { b, was, sleep } = await slept(3, async (b) => {
+          await does(b, [edit('p/0', 1, text)])
+          await does(b, [edit('p/0', 2, wrote)])
+          await does(b, [edit('p/1', 1)])
+        })
+        const purge = { address: 'p/0', revisions: [3], text: ['Of Zoe'], reason: 'Private.' }
+        ok(await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, purge))
+        const out = await undo(sleep)
+        assert.deepEqual([out.notUndone, out.overwritten, await notAsWas(b, was)], [[], undefined, []])
+      }
+      // But who wrote over it after is asked about, and named.
+      const { b, sleep } = await slept(1, (b) => does(b, [edit('p/0', 1, 'Of Zoe, see [[p/0]].')]))
+      await hand(b, 'p/0', 'Of Zoe again.')
+      const purge = { address: 'p/0', revisions: [3], text: ['Of Zoe again'], reason: 'Private.' }
+      ok(await w.callWeb(boss, 'POST', `/v1/brains/${b.slug}/wiki/purge`, purge))
+      const e = refused(await undoSleep(sleep.id), 409, 'undo_conflict')
+      assert.deepEqual(
+        (e.notUndone as Stays[]).map((x) => [x.address, x.why, x.editedBy]),
+        [['p/0', 'changed', 'Cora']],
+      )
+    })
+
     it('a text that was purged cannot come back: nothing is undone, or the rest is', async () => {
       const boss = await w.web((await w.person(`Ada-${Date.now()}`, { isAdmin: true })).id)
       const { b, sleep } = await slept(3, async (b) => {

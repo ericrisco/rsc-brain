@@ -4,6 +4,8 @@
 //   - What changed after the Sleep, an address another page took, a text that was purged, or what only a person undoes is
 //     told all at once, and nothing is undone. With «overwrite», over those pages, as with one change. With «partial», the
 //     rest is undone, and the answer says what stays and why (`notUndone`): what a page that stays needs stays with it.
+//   - What was undone and somebody brought back since, from the history or by undoing that undo, is of the Sleep again, by the
+//     rule by which it is told (standing.ts). From the history, or written over since, it changed after the Sleep.
 //   - The Sleep may have changed a page twice. Once the second change is undone the page has another number, and is as the
 //     first one left it (`isAt`).
 //   - The Sleep may have undone one of its own changes. That undo is not undone: both are left as they are, and what was
@@ -20,6 +22,7 @@ import { emit } from '../events.ts'
 import { lockItems } from '../evidence.ts'
 import { refuseInSleep, takeAway } from '../sleep.ts'
 import { keptLinks, mayUndoIn, partsOf, teach, UNDONE } from './changes.ts'
+import { pagesNow, stands } from './standing.ts'
 import { inTurn } from './turn.ts'
 import {
   type InGroup,
@@ -111,6 +114,8 @@ type Part = {
   part: number
   page: string
   created: boolean
+  // The page was retired before the change.
+  wasRetired: boolean
   state: string
   before: number | null
   after: number
@@ -228,6 +233,7 @@ async function undoAll(
       part: Number(r.part),
       page: String(r.page_id),
       created: Boolean(r.created),
+      wasRetired: r.status_before === 'retired',
       state: String(r.state),
       before: r.revision_before == null ? null : Number(r.revision_before),
       after: Number(r.revision_after),
@@ -267,11 +273,11 @@ async function undoAll(
       )
     ).map((p) => [p.id, p]),
   )
-  const its = await db.query(
+  const said = await db.query(
     'SELECT * FROM relations WHERE brain_id = $1 AND sleep_id = $2 ORDER BY created_at, id',
     [brain.id, sleep.id],
   )
-  const joined = its.filter((r) => r.kind === 'supersedes' && r.status === 'active' && r.decided_at == null)
+  const joined = said.filter((r) => r.kind === 'supersedes' && r.status === 'active' && r.decided_at == null)
 
   // Which revision each page is as. What an undo wrote is as what it put back.
   const restores = new Map<string, number>()
@@ -297,16 +303,14 @@ async function undoAll(
   }
   for (const p of pages.values()) now(p.id, p.revision)
   const isAt = (page: string, revision: number) => at.get(page)?.has(revision) ?? false
-  // Undone before, and there again: somebody brought it back, or what had undone it is undone here.
+  const its = await pagesNow(db, [...pages.keys()])
+  const standing = (p: Part) => stands({ ...p, applied: p.state === 'applied' }, its.shown(p.page))
+  // Of those undone before, what is there again because what had undone it is undone here.
   const returned = new Set<Part>()
-  const isBack = (p: Part) => p.state !== 'applied' && (returned.has(p) || isAt(p.page, p.after))
 
   const untouched = ownUndos(changes, partsBy)
   const left = changes.filter((x) => !untouched.has(String(x.id)))
-  if (
-    joined.length === 0 &&
-    !left.some((x) => partsBy.get(String(x.id))?.some((p) => p.state === 'applied' || isBack(p)))
-  )
+  if (joined.length === 0 && !left.some((x) => partsBy.get(String(x.id))?.some(standing)))
     return { out: { alreadyUndone: true }, did: false }
 
   // All that this will write in, at once and in order: the pages, and then the entries they cite, would cite again or cited
@@ -338,10 +342,12 @@ async function undoAll(
 
   for (const change of left) {
     const mine = partsBy.get(String(change.id)) as Part[]
-    const again = new Set(mine.filter(isBack).map((p) => p.part))
-    const going = new Set(mine.filter((p) => p.state === 'applied' || again.has(p.part)).map((p) => p.part))
+    const there = new Set(mine.filter(standing).map((p) => p.part))
+    const again = new Set(mine.filter((p) => p.state !== 'applied' && there.has(p.part)).map((p) => p.part))
+    const going = new Set(there)
     const group: InGroup = {
       isAt,
+      purged: its.purged,
       again,
       own,
       over,
@@ -349,7 +355,7 @@ async function undoAll(
     }
     const out = await (async () => {
       for (;;) {
-        await keepWhatIsNeeded(c, change, mine, going, stays, pages)
+        await keepWhatIsNeeded(c, change, mine, there, going, stays, pages)
         if (going.size === 0) return null
         await db.query('SAVEPOINT brain_undo')
         try {
@@ -384,6 +390,7 @@ async function undoAll(
       const p = mine.find((x) => x.page === u.pageId) as Part
       own.get(p.page)?.add(u.revision)
       now(p.page, u.revision, ...(p.before === null ? [] : [p.before]))
+      its.wrote(p.page, u.revision, p.before, p.created || p.wasRetired)
       undone.set(p.page, { address: u.address, revision: u.revision })
       // What it had undone is back; and if that was an undo, what that one had undone is not.
       if (p.undid) returned.add(p.undid)
@@ -441,7 +448,7 @@ async function undoAll(
     separated,
     stillRelated: [
       ...still,
-      ...its
+      ...said
         .filter((r) => r.status !== 'rejected' && !joined.includes(r))
         .map((r) => ({
           ...pair(r),
@@ -597,19 +604,20 @@ function pagesNamed(
   return out
 }
 
-// Out of what goes: the pages that stay, and what the parts that stay need.
+// Out of what goes: the pages that stay, and what the parts that stay (of those that are there) need.
 async function keepWhatIsNeeded(
   c: Ctx,
   change: Row,
   mine: Part[],
+  there: ReadonlySet<number>,
   going: Set<number>,
   stays: Map<string, Stays>,
   pages: Map<string, { address: string }>,
 ): Promise<void> {
   for (const p of mine) if (stays.has(p.page)) going.delete(p.part)
-  if (mine.every((p) => p.state !== 'applied' || going.has(p.part))) return
+  const wait = mine.filter((p) => there.has(p.part) && !going.has(p.part))
+  if (wait.length === 0) return
   const all = new Map((await partsOf(c.db, change)).map((p) => [p.part, p]))
-  const wait = mine.filter((p) => p.state === 'applied' && !going.has(p.part))
   for (const p of wait)
     for (const n of all.get(p.part)?.dependsOn ?? []) {
       const needed = mine.find((x) => x.part === n) as Part

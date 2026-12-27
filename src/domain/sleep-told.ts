@@ -5,7 +5,9 @@ import type { Role } from '../auth/can.ts'
 import type { Brain, Ctx } from './context.ts'
 import { runningIn, type Sleep, viewOf } from './sleep.ts'
 import { mayWithChanges } from './wiki/changes.ts'
+import { pagesNow, type Shown, stands } from './wiki/standing.ts'
 
+// `state`: one that nobody can go on with, for its time is over or its key may not any more, is told as left half done.
 export type SleepTold = Sleep & {
   // Null when it ended half done, or its text was purged.
   summary: string | null
@@ -39,61 +41,13 @@ type Part = {
   undid: string | null
 }
 
-// Which revisions the text of each of these pages is. `is`: the one it has now, and those that one put back, as an undo of a
-// Sleep asks it (wiki/undo-sleep.ts). `from`: those, and all that they were written over. Of a page that a purge left with no
-// text at all, none.
-type Page = { id: string; address: string; title: string; revision: number; status: string; empty: boolean }
-type Lineage = { is: Set<number>; from: Set<number>; retired: boolean }
-async function lineages(db: Ctx['db'], pages: Page[]): Promise<Map<string, Lineage>> {
-  const back = new Map(
-    (pages.length
-      ? await db.query<{ page_id: string; revision: number; restores: number }>(
-          'SELECT page_id, revision, restores FROM page_revisions WHERE page_id = ANY($1) AND restores IS NOT NULL',
-          [pages.map((p) => p.id)],
-        )
-      : []
-    ).map((r) => [`${r.page_id} ${r.revision}`, Number(r.restores)]),
-  )
-  return new Map(
-    pages.map((p) => {
-      const is = new Set<number>()
-      const from = new Set<number>()
-      let still = true
-      for (let n = p.empty ? 0 : Number(p.revision); n > 0 && !from.has(n); ) {
-        from.add(n)
-        if (still) is.add(n)
-        const to = back.get(`${p.id} ${n}`)
-        if (to === undefined) still = false
-        n = to ?? n - 1
-      }
-      return [p.id, { is, from, retired: p.status === 'retired' }]
-    }),
-  )
-}
-
-// Whether a change is in its page still. One undone is again when what undid it was undone in turn, by the Sleep or by
-// anybody, or when a purge of what the undo put back left the page with its text (wiki/purge.ts): the page tells, for all of
-// it may have been undone once more since. A page that it made and that was undone is no more, whatever its text is.
-const stands = (p: Part, now: Lineage | undefined): boolean =>
-  p.applied || (now !== undefined && (p.created ? !now.retired : now.from.has(p.after)))
-
 // Of the parts of one page in a Sleep, those of its changes that stand. The undos of its own are none of them: what they
 // undid says it.
-function standing(parts: Part[], now: Lineage | undefined): Part[] {
+function standing(parts: Part[], now: Shown | undefined): Part[] {
   const its = new Set(parts.map((p) => p.change))
   const own = (p: Part) =>
     p.undo && ((p.undid !== null && its.has(p.undid)) || parts.some((x) => x.undoneAt === p.after))
   return parts.filter((p) => !own(p) && stands(p, now))
-}
-
-// Whether an undo of the Sleep would take back one that stands. It is applied; or it is there again as it left the page, which
-// is what that undo looks for; or an undo of its own that is applied still brought it back, and goes first. One that somebody
-// else brought back and that was written over since is left as it is.
-function mayGo(p: Part, all: Part[], now: Lineage | undefined): boolean {
-  if (p.applied || now?.is.has(p.after)) return true
-  const undoOf = (x: Part | undefined) => all.find((u) => u.undo && u.after === x?.undoneAt)
-  const again = undoOf(undoOf(p))
-  return again !== undefined && mayGo(again, all, now)
 }
 
 export async function tellSleeps(
@@ -126,18 +80,13 @@ export async function tellSleeps(
   )
   const pages = new Map(
     (
-      await db.query<Page>(
-        `SELECT p.id, p.address, p.title, p.revision, p.status, r.purged_at IS NOT NULL AND r.restores IS NULL AS empty
-           FROM pages p JOIN page_revisions r ON r.page_id = p.id AND r.revision = p.revision WHERE p.id = ANY($1)`,
+      await db.query<{ id: string; address: string; title: string }>(
+        'SELECT id, address, title FROM pages WHERE id = ANY($1)',
         [[...new Set(rows.flatMap((r) => r.page_ids as string[]))]],
       )
     ).map((p) => [p.id, p]),
   )
-  const undone = new Set(parts.filter((p) => !p.applied).map((p) => p.page))
-  const now = await lineages(
-    db,
-    [...pages.values()].filter((p) => undone.has(p.id)),
-  )
+  const now = await pagesNow(db, [...new Set(parts.filter((p) => !p.applied).map((p) => p.page))])
   const pairs = await db.query<{ sleep: string; status: string; person: boolean }>(
     `SELECT sleep_id AS sleep, status, decided_at IS NOT NULL AS person FROM relations
       WHERE brain_id = $2 AND sleep_id = ANY($1) AND kind = 'supersedes' AND status IN ('active', 'rejected')`,
@@ -149,6 +98,7 @@ export async function tellSleeps(
     [ids],
   )
   const { undo } = await mayWithChanges(ctx, brain, role)
+  const running = rows.some((r) => r.state === 'open') ? await runningIn(ctx, brain.id) : null
   return new Map(
     rows.map((r) => {
       const id = String(r.id)
@@ -156,8 +106,9 @@ export async function tellSleeps(
       const there = new Map(
         (r.page_ids as string[]).map((page) => {
           const all = its.filter((p) => p.page === page)
-          const left = standing(all, now.get(page))
-          return [page, { left, goes: left.some((p) => p.kept && mayGo(p, all, now.get(page))) }]
+          const left = standing(all, now.shown(page))
+          // The last goes first, and the others not without it.
+          return [page, { left, goes: left.at(-1)?.kept ?? false }]
         }),
       )
       const joined = pairs.filter((p) => p.sleep === id)
@@ -165,6 +116,7 @@ export async function tellSleeps(
         id,
         {
           ...viewOf(r),
+          ...(r.state === 'open' && id !== running ? { state: 'left' as const } : {}),
           summary: r.summary == null ? null : String(r.summary),
           changes: Number(r.changes),
           changedPages: [...there].flatMap(([page, { left }]) => {
