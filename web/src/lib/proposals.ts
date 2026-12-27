@@ -336,11 +336,3 @@ export function chooseNote(
   void ops
   return gone.length ? w.alsoLeftOut(list(gone), n(i)) : null
 }
-
-// `a` approves everything only when the person chose nothing and wrote nothing; otherwise it would drop
-// what they meant (it then says why and goes to the buttons).
-export function approveKeyHold(c: Choices): string | null {
-  if (c.selected.length) return T.proposals.holdChosen
-  if (c.comment.trim()) return T.proposals.holdComment
-  return null
-}

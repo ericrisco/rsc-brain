@@ -10,7 +10,7 @@ import { AppError, conflict, denied, invalid, notFound } from '../core/errors.ts
 import { newId } from '../core/ids.ts'
 import type { Db, Row } from '../db/db.ts'
 import { redact } from '../privacy/redact.ts'
-import { allow, brainWith, type Ctx, inBrain, ok } from './context.ts'
+import { allow, brainWith, type Ctx, inBrain, ok, personInWeb } from './context.ts'
 import { LIMITS, type Receipt, summarizeSession } from './entries.ts'
 import { emit } from './events.ts'
 import { newSession, ownSession, ownsSession, sleeperOf } from './sessions.ts'
@@ -75,12 +75,33 @@ export function viewOf(r: Row): Sleep {
   }
 }
 
-export const sleepEnded = () =>
-  conflict(
+// Told to whoever goes on with one that ended. When a person stopped it, that is what the agent is told: it does not begin
+// again what they did not want.
+export async function sleepEnded(db: Db, sessionId: string): Promise<AppError> {
+  const r = await db.one<{ undone: boolean; by: string | null }>(
+    `SELECT p.undone_at IS NOT NULL AS undone, a.name AS by FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
+      WHERE p.session_id = $1`,
+    [sessionId],
+  )
+  if (r?.by != null) return conflict('sleep_ended', stoppedBy(r.by, r.undone), TELL_THEM)
+  if (r?.undone)
+    return conflict(
+      'sleep_ended',
+      'That Sleep ended half done, and it was undone, whole or in part.',
+      'Leave its session out. Start another only if the person asks for it.',
+    )
+  return conflict(
     'sleep_ended',
     'That Sleep ended half done. What it changed is kept, all together.',
     'Leave its session out. To go on, start another Sleep.',
   )
+}
+const stoppedBy = (name: string, undone: boolean) =>
+  `${nameInMessage(name)} stopped that Sleep${undone ? ' and undid it, whole or in part.' : '. Anything it changed is kept.'}`
+// The same words wherever an agent reads of it: here, in the tool and in the prompt (src/mcp) and in the guide (sleep-pack.ts).
+export const NO_OTHER = 'start no other unless the person asks for one after that: then send "again": true.'
+export const IF_STOPPED = `If a person stops it (sleep_ended, sleep_stopped), do not go on with it, tell them, and ${NO_OTHER}`
+const TELL_THEM = `Do not go on with it, nor do what it did again. Tell the person that it was stopped, and ${NO_OTHER}`
 
 // The state of the Sleep a session is of; null when it is of none, which never changes: both are made at once.
 export const sleepStateOf = async (db: Db, sessionId: string): Promise<Sleep['state'] | null> =>
@@ -98,7 +119,7 @@ export async function sleepOf(ctx: Ctx, brainId: string, session = ctx.session):
     const s = await db.one('SELECT * FROM sessions WHERE id = $1 AND brain_id = $2', [session, brainId])
     if (s && (await ownsSession(db, who, s))) {
       const named = await db.one('SELECT * FROM sleeps WHERE session_id = $1', [session])
-      if (named?.state === 'left') throw sleepEnded()
+      if (named?.state === 'left') throw await sleepEnded(db, session)
       if (named?.state === 'open') return named
       if (!named && s.status === 'open') return null
     }
@@ -206,10 +227,16 @@ export async function refuseInSleep(
 }
 
 // The Sleeps of these sessions end half done: their 24 hours do not start again (spec «Uno cada vez»).
-export async function leaveHalfDone(db: Db, sessionIds: string[], at: Date): Promise<void> {
+// `by`: the person who stopped them, if one did.
+export async function leaveHalfDone(
+  db: Db,
+  sessionIds: string[],
+  at: Date,
+  by: string | null = null,
+): Promise<void> {
   await db.query(
-    "UPDATE sleeps SET state = 'left', ended_at = $2 WHERE session_id = ANY($1::text[]) AND state = 'open'",
-    [sessionIds, at],
+    "UPDATE sleeps SET state = 'left', ended_at = $2, stopped_by = $3 WHERE session_id = ANY($1::text[]) AND state = 'open'",
+    [sessionIds, at, by],
   )
 }
 
@@ -229,13 +256,15 @@ export async function runningIn(
 }
 
 // Ends an open one that its key did not close: it is half done, and its session is over. In the turn; the session first.
-export async function takeAway(c: Ctx, sleep: Row): Promise<void> {
+// `stops`: whoever calls wants it to end, and is told of by name when it is a person; not whoever takes the place of one that
+// nobody goes on with.
+export async function takeAway(c: Ctx, sleep: Row, stops = false): Promise<void> {
   const now = c.clock()
   const s = await c.db.one(
     `UPDATE sessions SET status = 'closed_no_summary', closed_at = $2 WHERE id = $1 AND status = 'open' RETURNING id`,
     [sleep.session_id, now],
   )
-  await leaveHalfDone(c.db, [String(sleep.session_id)], now)
+  await leaveHalfDone(c.db, [String(sleep.session_id)], now, stops && personInWeb(c) ? c.who.accountId : null)
   if (s)
     await emit(c.db, c, {
       brainId: String(sleep.brain_id),
@@ -258,15 +287,21 @@ export async function endSleep(ctx: Ctx, id: string): Promise<{ sleep: Sleep }> 
       return { ...at, sleep: row }
     })
     if (sleep.state === 'open') {
-      await takeAway(c, sleep)
+      await takeAway(c, sleep, true)
       await ok(c, 'sleep.end', String(sleep.brain_id), String(sleep.id))
     }
     return { sleep: await sleepView(db, String(sleep.id)) }
   })
 }
 
-// Opens one, or goes on with the one this key is doing. A person asks for it whether it is due or not, or off.
-export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep; resumed: boolean }> {
+// Opens one, or goes on with the one this key is doing. A person asks for it whether it is due or not, or off. The agent asks
+// for the next part of its Sleep in the same way, so when a person stopped it that is what it is told, until the 2 hours of
+// that one are over; `again`: the person asked for another after that.
+export async function openSleep(
+  ctx: Ctx,
+  slug: string,
+  again = false,
+): Promise<{ sleep: Sleep; resumed: boolean }> {
   return ctx.db.tx(async (db) => {
     const c = { ...ctx, db }
     const { brain } = await inTurn(c, async (lock) => {
@@ -294,6 +329,13 @@ export async function openSleep(ctx: Ctx, slug: string): Promise<{ sleep: Sleep;
       err.extra = { by: sleep.by, key: sleep.key, since: sleep.openedAt, until: sleep.until }
       throw err
     }
+    const mine = await db.one(
+      `SELECT p.stopped_by, p.ends_at, p.undone_at, a.name FROM sleeps p LEFT JOIN accounts a ON a.id = p.stopped_by
+        WHERE p.brain_id = $1 AND p.key_id = $2 ORDER BY p.opened_at DESC, p.stopped_by IS NULL DESC LIMIT 1`,
+      [brain.id, keyId],
+    )
+    if (!again && mine?.stopped_by != null && (mine.ends_at as Date) > now)
+      throw conflict('sleep_stopped', stoppedBy(String(mine.name), mine.undone_at != null), TELL_THEM)
     if (there) await takeAway(c, there)
     // Of a step of a run, it is of that run, as any session of its key.
     const key = await db.one<{ run_ref: string | null }>('SELECT run_ref FROM credentials WHERE id = $1', [

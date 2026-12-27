@@ -81,6 +81,84 @@ describe('rsc-brain admin bootstrap', { skip: skipPg }, () => {
     }
   })
 
+  it('D20: a link for an email nobody has says who administers, and how to make theirs', async () => {
+    const t2 = await freshDatabase()
+    try {
+      const link = (email: string) => run(t2.url, ['admin', 'reset-link', '--email', email])
+      await run(t2.url, ['admin', 'bootstrap', '--email', 'owner@example.com', '--name', 'Boot'])
+      const id = String((await t2.db.one('SELECT id FROM accounts'))?.id)
+      // Somebody with their session and password changed the email of the only administrator.
+      await t2.db.query("UPDATE accounts SET email = 'stranger@example.org' WHERE id = $1", [id])
+      await t2.db.query(
+        `INSERT INTO accounts (id, kind, email, confirmed_email, name, is_admin, status, created_at) VALUES
+           ('acc_out', 'person', 'out@example.com', 'out@example.com', 'Out', true, 'removed', now()),
+           ('acc_ana', 'person', 'ana@example.com', 'ana@example.com', 'Ana', false, 'active', now())`,
+      )
+      const lost = await link('owner@example.com')
+      assert.equal(lost.code, 1)
+      assert.equal(lost.out, '')
+      assert.match(lost.err, /no person with that email/)
+      assert.match(lost.err, /Boot +stranger@example\.org/)
+      assert.match(lost.err, /rsc-brain admin reset-link --email=stranger@example\.org/)
+      assert.doesNotMatch(lost.err, /out@example|ana@example/)
+      const found = await link('stranger@example.org')
+      assert.match(found.out, /reset#token=rscb_/)
+      assert.match(found.err, /puts back owner@example\.com/)
+      // Whoever was in, as an administrator, left more than an account.
+      const places = [
+        /^ {2}the address of rsc-brain, in Administration > Branding$/m,
+        /^ {2}the outgoing mail server, in /m,
+        /^ {2}the services and their keys, in /m,
+        /^ {2}who administers rsc-brain, in People, and the open invitations$/m,
+      ]
+      for (const place of places) assert.match(found.err, place)
+      // The address may be the stranger's: it is said, and how to open the link at the one the person knows.
+      assert.match(found.err, /no address/)
+      await t2.db.query("UPDATE installation SET public_url = 'https://brain-login.example.org'")
+      const moved = await link('stranger@example.org')
+      const token = /^https:\/\/brain-login\.example\.org(\/reset#token=\S+)$/m.exec(moved.out)?.[1]
+      assert.ok(token, moved.out)
+      const at = moved.err.indexOf('This link opens https://brain-login.example.org\n')
+      assert.ok(at >= 0 && at < moved.err.indexOf('puts back'), 'before anything else')
+      assert.match(moved.err, /Check that this is the address of your rsc-brain before you open it/)
+      assert.ok(moved.out.split('\n').includes(`  ${token}`), 'the part to open at the address they know')
+      // Somebody else put it on themselves since: a link, but it says whose it is, and who administers.
+      await t2.db.query("UPDATE accounts SET email = 'owner@example.com' WHERE id = 'acc_ana'")
+      const other = await link('owner@example.com')
+      assert.equal(other.code, 0, other.err)
+      assert.match(other.err, /Ana.*not confirmed/)
+      assert.match(other.err, /stranger@example\.org/)
+      // What somebody wrote as their name or email does nothing to the terminal, nor to the shell it is pasted in.
+      await t2.db.query(
+        "UPDATE accounts SET name = E'Boot\\x1b[2J', email = 'a`id`;$x''y@example.org' WHERE id = $1",
+        [id],
+      )
+      const odd = (await link('nobody@example.com')).err
+      assert.ok(!odd.includes('\x1b'), odd)
+      assert.ok(odd.includes(`--email='a\`id\`;$x'\\''y@example.org'`), odd)
+      // One that begins with a dash: the command it gives works as it is.
+      await t2.db.query("UPDATE accounts SET email = '-ox@example.org' WHERE id = $1", [id])
+      const said = /--email\S*( \S+)?$/m.exec((await link('nobody@example.com')).err)?.[0].split(' ') ?? []
+      assert.equal((await run(t2.url, ['admin', 'reset-link', ...said])).code, 0)
+      // Theirs since always: tokens stay as they are, and it says to look at them.
+      await t2.db.query('UPDATE accounts SET confirmed_email = email WHERE id = $1', [id])
+      const kept = await run(t2.url, ['admin', 'reset-link', '--email=-ox@example.org'])
+      assert.match(kept.err, /tokens and connected apps go on working/)
+      assert.doesNotMatch(kept.err, /also ends/)
+      assert.match(kept.err, /This link opens https:/)
+      for (const place of places) assert.match(kept.err, place, 'they administer, whatever their email')
+      await t2.db.query("UPDATE accounts SET email = 'ana@example.com' WHERE id = 'acc_ana'")
+      const plain = await link('ana@example.com')
+      assert.match(plain.err, /This link opens https:/)
+      for (const place of places) assert.doesNotMatch(plain.err, place)
+      // With nobody left, how to make one.
+      await t2.db.query("UPDATE accounts SET status = 'removed'")
+      assert.match((await link('nobody@example.com')).err, /rsc-brain admin bootstrap/)
+    } finally {
+      await t2.drop()
+    }
+  })
+
   it('with every administrator gone, the one it makes is told who had the mail go where it goes', async () => {
     const t3 = await freshDatabase()
     try {

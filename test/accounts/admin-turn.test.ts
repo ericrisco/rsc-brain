@@ -13,7 +13,7 @@ import { CONNECTION_WAIT_MS, type Db } from '../../src/db/db.ts'
 import { ADMIN_TURN, adminTurn, asAdmin, demotionWaitMs, rightsNow } from '../../src/domain/admin-turn.ts'
 import { mintMainKey } from '../../src/domain/keys.ts'
 import { TURN } from '../../src/domain/wiki/turn.ts'
-import { outside, skipPg, waitsFor } from '../helpers/pg.ts'
+import { behind, outside, skipPg, waitsFor } from '../helpers/pg.ts'
 import { type World, world } from '../helpers/world.ts'
 
 type Who = { id: string; key: string; web: string }
@@ -253,19 +253,6 @@ describe('an administrator who stops being one while what they asked for waits',
     for (const end = Date.now() + 10_000; ; ) {
       const q = await db.one<{ n: number }>(
         'SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
-      )
-      if ((q?.n ?? 0) >= many) return
-      assert.ok(Date.now() < end, `${many} should be waiting, and ${q?.n} are`)
-      await new Promise((r) => setTimeout(r, 10))
-    }
-  }
-
-  // Until `many` of this database wait, for this transaction or for one that does.
-  const behind = async (db: Db, many: number) => {
-    for (const end = Date.now() + 10_000; ; ) {
-      const q = await db.one<{ n: number }>(
-        `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_get_activity(NULL) a ON a.pid = l.pid
-          WHERE NOT l.granted AND a.datid = (SELECT oid FROM pg_database WHERE datname = current_database())`,
       )
       if ((q?.n ?? 0) >= many) return
       assert.ok(Date.now() < end, `${many} should be waiting, and ${q?.n} are`)

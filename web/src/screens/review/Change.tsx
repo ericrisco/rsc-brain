@@ -112,44 +112,6 @@ function goTo(part: number) {
   el.closest('article')?.scrollIntoView({ block: 'start' })
 }
 
-// j and k go through the parts, v marks the one in focus, d goes to Undo (Enter opens it). Never while typing, and never what undoes.
-function usePartKeys(parts: Part[], seen: ReadonlySet<number>, mark: (part: number, on: boolean) => void) {
-  const now = useRef({ parts, seen, mark })
-  now.current = { parts, seen, mark }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !['j', 'k', 'v', 'd'].includes(e.key)) return
-      const t = e.target as HTMLElement | null
-      if (t && (t.matches('textarea, select, input:not([type=checkbox])') || t.isContentEditable)) return
-      if (document.querySelector('dialog[open]')) return
-      const { parts: ps, seen: s, mark: m } = now.current
-      if (e.key === 'd') {
-        const first = document.querySelector<HTMLElement>('.decide-bar-row .button')
-        first?.focus()
-        if (first) e.preventDefault()
-        return
-      }
-      if (ps.length < 2) return
-      const card = document.activeElement?.closest<HTMLElement>('[data-part]')
-      const at = card ? ps.findIndex((p) => p.part === Number(card.dataset.part)) : -1
-      if (e.key === 'v') {
-        const p = ps[at]
-        if (!p) return
-        const on = !s.has(p.part)
-        m(p.part, on)
-        const next = ps[at + 1]
-        if (on && next) requestAnimationFrame(() => goTo(next.part))
-      } else {
-        const next = ps[e.key === 'j' ? Math.min(at + 1, ps.length - 1) : Math.max(at - 1, 0)]
-        if (next) goTo(next.part)
-      }
-      e.preventDefault()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
-}
-
 function Index({
   parts,
   seen,
@@ -234,7 +196,6 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
   const status = useRef<HTMLParagraphElement>(null)
   const d = r.data.value
   const view = useParts(id, d?.parts)
-  usePartKeys(d?.parts ?? [], view.seen, view.mark)
   const totals = useMemo(() => {
     let added = 0
     let removed = 0
@@ -359,7 +320,6 @@ export function ChangeScreen({ slug, id }: { slug: string; id: string }) {
               nameOf={(n) => partTitle(parts.find((x) => x.part === n) ?? p)}
             />
           ))}
-          {several ? <p class="keys-hint">{w.partKeys}</p> : null}
         </section>
       </div>
       {undoable || said ? (

@@ -188,7 +188,6 @@ const english = {
     closeMenu: 'Close menu',
     account: 'Account',
     signedInAs: 'Signed in as',
-    shortcuts: 'Keyboard shortcuts',
     language: 'Language',
     english: 'English',
     spanish: 'Spanish',
@@ -226,7 +225,6 @@ const english = {
     connect: 'Connect your agent',
     allBrains: 'All brains',
     mainNav: 'Main',
-    help: 'Help',
     expandRail: 'Expand the side bar',
     foldRail: 'Collapse the side bar',
     expandRailShort: 'Expand',
@@ -421,6 +419,20 @@ const english = {
       `You are signed in as ${current}. Accepting signs ${current} out and continues as ${invited}.`,
     signIn: 'Sign in',
     role: { reader: 'reader', contributor: 'contributor', curator: 'curator' } as Record<string, string>,
+    // Somebody signs in with that email already.
+    joinWith: (name: string) =>
+      `You are signed in as ${name}, with this email. Accept it with this account: you keep what you had.`,
+    join: 'Accept with this account',
+    joining: 'Accepting…',
+    hasAccount: 'An account here already signs in with this email.',
+    accountOff: 'The account of this email is deactivated.',
+    accountOffHow:
+      'Ask an administrator to reactivate it in People. Then open this link again to accept with that account.',
+    ifYours: 'If it is yours, sign in with it. You come back here to accept.',
+    ifYoursNow: (current: string) =>
+      `If it is yours, sign in with it. That signs ${current} out, and you come back here to accept.`,
+    ifNotYours:
+      'If it is not yours, tell an administrator that somebody else has your email. They can free it in People, and then this link works.',
   },
 
   reset: {
@@ -443,6 +455,20 @@ const english = {
     goSignIn: 'Sign in',
     noMail: "This installation can't send email. Ask your administrator for a reset link.",
     noMailHow: 'An administrator makes a link that works once, for 1 hour, and gives it to you.',
+    // A link that recovers an account whose email is not the last confirmed one: before it is used, and after.
+    recoverBack: (email: string) =>
+      `This link puts back the last confirmed email of your account. You will sign in with ${email} and the new password.`,
+    recoverNobodys: (email: string) =>
+      `Somebody else has the last confirmed email of your account by now, so this link gives it one that rsc-brain made. You will sign in with ${email} and the new password, and then you can put your own email in your profile.`,
+    recoverSame: (email: string) => `You will sign in with ${email} and the new password.`,
+    recoverEnds:
+      'Your account has, or had, an email that nobody confirmed, so its tokens and connected apps stop too. After this, connect your agents again.',
+    recoverFactor: 'The second factor is turned off. Turn it on again once you are in.',
+    doneEmail: (email: string) => `Sign in with ${email} and the new password.`,
+    doneNobodys: 'Once you are in, put your own email in your profile, under Account.',
+    doneEnded:
+      'The tokens and the connected apps of your account stopped. Connect your agents again from your profile, under Agents.',
+    doneFactor: 'The second factor is off. Turn it on again in your profile, under Security.',
     invalidTitle: 'This reset link does not work',
     askNew: 'Ask for a new link',
   },
@@ -606,13 +632,23 @@ const english = {
 
   profile: {
     title: 'Profile',
-    sections: 'On this page',
+    tabsLabel: 'Parts of your profile',
+    tabs: { account: 'Account', security: 'Security', agents: 'Agents', notices: 'Notices' },
+    name: 'Name',
+    nameLead: 'What others read beside what you do. What you signed before shows it too.',
+    nameForm: 'Change your name',
+    yourName: 'Your name',
+    saveName: 'Save the name',
+    nameSaved: (name: string) => `Saved. Others see you as ${name} now.`,
+    nameNeed: 'Type a name of 1 to 80 characters.',
+    nameHidden: 'That name has characters nobody can see. Type it again by hand, without pasting it.',
+    editName: 'Edit name',
     tokens: 'Tokens',
     tokensLead:
-      'A token lets an agent or a program reach your brains as you, without the browser sign-in. It never does more than your role allows.',
+      'For a script, or an agent that cannot open your browser. It never does more than your role allows.',
     createToken: 'Create a token',
     newToken: 'New token',
-    name: 'Name',
+    tokenName: 'Name',
     nameHint: 'What it is for, such as "Claude Code laptop".',
     brains: 'Brains',
     allBrains: 'All my brains, and the ones I join later',
@@ -641,7 +677,7 @@ const english = {
     hidden: (name: string) => `The token ${name} is hidden now. Its last 4 characters stay in the list.`,
     list: 'Your tokens',
     noTokens: 'No tokens yet',
-    noTokensLead: 'Create one for an agent that cannot use the browser sign-in, or for a script.',
+    noTokensLead: 'You need one only for a script, or for an agent that cannot open your browser.',
     endsOn: (date: string) => `Ends ${date}`,
     endsSoon: 'Ends soon',
     revoke: 'Revoke',
@@ -651,10 +687,14 @@ const english = {
     revoked: (name: string) => `${name} is revoked.`,
     showAll: (n: number) => `Show all ${n}`,
     apps: 'Connected apps',
-    appsLead: 'Agents you connected with the standard sign-in. They act as you, in the brains you chose.',
+    appsLead: 'They act as you, in the brains you chose.',
     appAllBrains: 'All your brains, including ones you create or join later',
     noApps: 'No connected apps',
-    noAppsLead: 'Connect one from',
+    noAppsLead:
+      'An agent such as Claude Code can read and write your brains as you. Connecting it takes a minute: you copy one command, and approve it in your browser.',
+    connectAnother: 'Connect another agent',
+    passwordAgents: 'A new password does not stop your agents.',
+    seeAgents: 'See your agents',
     lastUsed: (when: string) => `Last used ${when}`,
     appEnds: (date: string) => `Ends ${date} unless used`,
     notices: 'Email notices',
@@ -665,6 +705,40 @@ const english = {
     onlyCurators: 'Only curators get these',
     noBrains: 'You are not in any brain yet.',
     security: 'Security',
+    // Another email to sign in with.
+    email: 'Email',
+    emailNow: 'You sign in with',
+    emailChange: 'Change email',
+    emailForm: 'Change your email',
+    emailWhat: 'What happens when you change it:',
+    emailSignIn:
+      'You sign in with the new email and the same password. The old email no longer opens your account.',
+    emailSessions: 'You are signed out everywhere else. Here you stay signed in.',
+    emailAgents: 'Your agents go on working. You do not have to connect them again.',
+    emailWaits:
+      'The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.',
+    // One they put on themselves, and nobody confirmed.
+    emailUnconfirmed:
+      'You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.',
+    emailUnconfirmedHow: (admins: string) =>
+      admins
+        ? `To confirm it, ask an administrator (${admins}). They do it in People. Accepting an invitation that one of them sent confirms it too.`
+        : 'To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.',
+    emailTaken:
+      'An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.',
+    emailTells: (old: string) => `We write to ${old} to say that it changed.`,
+    emailApp: 'Your authenticator app may go on showing the old email. Its codes still work.',
+    emailFactory:
+      'RSC Factory also knows you by your email. Change it there too, and ask an administrator of RSC Factory to confirm it.',
+    emailNew: 'New email',
+    emailNewHint: 'Check that it is written right: with a mistake in it you could not sign in.',
+    emailNeed: 'Type an email, such as ana@example.com.',
+    emailSame: 'That is already your email. Type another one.',
+    passwordNeed: 'Type your current password.',
+    emailChanged: (email: string) =>
+      `Your email changed. From now on you sign in with ${email} and the same password.`,
+    emailChangedTold: (email: string, old: string) =>
+      `Your email changed. From now on you sign in with ${email} and the same password. We wrote to ${old} to say so.`,
     password: 'Password',
     passwordForm: 'Change your password',
     current: 'Current password',
@@ -677,7 +751,8 @@ const english = {
     changedPlain: 'Password changed. Your other sessions are signed out.',
     codeField: 'Code from your authenticator app',
     keys: 'Revoke everything',
-    keysLead: 'A new password does not stop your tokens and connected apps. To stop them all at once:',
+    keysLead:
+      'If somebody else may have one of them, stop them all at once. Your agents have to be connected again.',
     revokeAll: 'Revoke all tokens and apps',
     revokeAllLead: 'Every agent and program using them stops at its next request. Web sessions stay.',
     revokeAllYes: 'Yes, revoke them all',
@@ -706,8 +781,7 @@ const english = {
     totpIsOff: 'The second factor is off.',
     offLead: 'Type a code from your app to turn it off.',
     everywhere: 'Sign out everywhere',
-    everywhereLead:
-      'Ends every session of yours in the web, on every device, this one too. Tokens and connected apps keep working: revoke them above.',
+    everywhereLead: 'On every device, this one too. Tokens and connected apps keep working.',
     everywhereConfirm: 'Sign out of every device now?',
     everywhereYes: 'Yes, sign out everywhere',
     leaving: 'Signing out…',
@@ -964,6 +1038,42 @@ const english = {
     lastUsed: (when: string) => `Last used ${when}`,
     neverUsed: 'Never used',
     copyEmail: 'Copy email',
+    // An email they put on themselves.
+    unconfirmed: 'Email not confirmed',
+    unconfirmedLead: (name: string) =>
+      `${name} chose this email, and nobody has confirmed yet that it is theirs. They sign in with it. If you give access to this email, it goes as an invitation.`,
+    noEmail: 'No email of their own',
+    noEmailLead: (name: string) =>
+      `${name} signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.`,
+    unconfirmedAsk: 'An administrator can confirm it.',
+    // The same, of somebody who administers.
+    toConfirmLead: (name: string) =>
+      `${name} chose this email, and nobody else has confirmed yet that it is theirs. It counts while they are an administrator, but a link for a new password puts back the one before.`,
+    toConfirmAsk: 'Another administrator can confirm it.',
+    // Confirming an email that somebody is invited to.
+    openInvite: (email: string) =>
+      `${email} has an open invitation. Confirming the email neither accepts it nor withdraws it. Its link gives this:`,
+    openInviteStop: (name: string) =>
+      `If ${name} must not get that, withdraw the invitation in this list first.`,
+    takenOffLead: (email: string, name: string) =>
+      `${email} was taken off ${name}, so they cannot put it on again.`,
+    allowEmail: 'Let them use it',
+    emailAllowed: (name: string, email: string) => `${name} can put ${email} on their account again.`,
+    confirmEmail: 'Confirm the email',
+    confirmEmailTitle: (email: string) => `Is ${email} theirs?`,
+    confirmEmailLead: (name: string) =>
+      `Confirm it only if you know that ${name} reads that email. From then on, whatever is given to it goes straight to them.`,
+    confirmAdminLead: (name: string) =>
+      `Confirm it only if you know that ${name} reads that email. From then on, a link for a new password leaves them with it.`,
+    confirmEmailGo: 'Yes, confirm it',
+    emailConfirmed: (email: string, name: string) => `${email} is confirmed as the email of ${name}.`,
+    freeEmail: 'Take this email off them',
+    freeEmailTitle: (email: string) => `Take ${email} off them?`,
+    freeEmailLead: (name: string) =>
+      `Do it if the email belongs to someone else: that person can then accept their invitation. ${name} goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them. If a stranger got into the account, make a link for a new password too: it also ends the tokens and apps they added.`,
+    emailFreed: (name: string, email: string) => `Done. ${name} signs in with ${email} again.`,
+    emailFreedNone: (name: string, email: string) =>
+      `Done. The email ${name} had before is in use, so they sign in with ${email} for now. Tell them: they can change it in their profile.`,
     reaches: 'What they reach',
     reachesNote:
       'Their agents reach the same brains and never do more than this role allows; a read-only key only reads.',
@@ -1010,11 +1120,12 @@ const english = {
     checkKeysGo: 'Look at the service accounts',
     invitesGoHere: 'The open invitations they sent for this brain are withdrawn.',
     invitesGoSelf: 'The open invitations you sent for this brain are withdrawn.',
-    invitesGo: 'The open invitations they sent are withdrawn.',
+    invitesGo: 'The open invitations they sent, and any for their confirmed email, are withdrawn.',
+    inviteStays: (email: string, name: string) =>
+      `The invitation for ${email} stays open. ${name} put that email on their own account, so it may be for somebody else: whoever has its link can still accept it.`,
+    inviteStaysGo: 'See the invitation',
     invitesGone: (n: number) =>
-      n === 1
-        ? '1 open invitation they had sent was withdrawn.'
-        : `${fmt(n)} open invitations they had sent were withdrawn.`,
+      n === 1 ? '1 open invitation was withdrawn.' : `${fmt(n)} open invitations were withdrawn.`,
     addToBrain: 'Add to a brain',
     addNow: (n: number) => (n > 1 ? `Add to ${fmt(n)} brains` : 'Add to the brain'),
     addedTo: (name: string, brains: string) => `${name} is now in ${brains}.`,
@@ -1080,6 +1191,19 @@ const english = {
     resetFor: (name: string) => `New password for ${name}`,
     linkUntil: (date: string) => `Shown only now. It works once, until ${date}.`,
     linkHour: 'Shown only now. It works once, for 1 hour.',
+    // An administrator who got in from outside may have changed the address, and the link goes to it.
+    linkAt: (address: string) =>
+      `It opens ${address}. Check that this is the address of your rsc-brain before you give it. If it is not, whoever runs that page can read the link and get into the account: do not give it. Open your own address with the part of the link from /reset on.`,
+    // What the link does besides, on an account whose email is not the last confirmed one.
+    linkBack: (name: string, email: string) =>
+      `Using it puts back the last confirmed email of ${name}: they sign in with ${email}.`,
+    linkNobodys: (name: string, email: string) =>
+      `Somebody else has the last confirmed email of ${name} by now, so using it gives them another one: they sign in with ${email}. They can change it in their profile.`,
+    linkSame: (name: string, email: string) => `${name} goes on signing in with ${email}.`,
+    linkEnds: 'It also ends their tokens and connected apps.',
+    linkFactor: 'It turns their second factor off too.',
+    linkLeft:
+      'They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.',
     mailFailed: (why: string) => `The email did not go: ${why}`,
     copyLink: 'Copy link',
     copyLinkOf: (who: string) => `Copy link for ${who}`,
@@ -1836,6 +1960,37 @@ const english = {
     nameHint_: '1 to 80 characters.',
     saveName: 'Save the name',
     needName_: 'Give it a name of 1 to 80 characters.',
+    // The address people open.
+    siteTitle: 'Address',
+    siteLead:
+      'What people open in the browser to get here. Links, invitations and emails lead to it, and agents are told to use it.',
+    siteLabel: 'Address people open',
+    siteHint:
+      'Such as https://brain.example.com, with nothing after it. It has to lead to this server already.',
+    siteOther: (here: string, kept: string) =>
+      `You opened this page at ${here}, but links and invitations lead to ${kept}.`,
+    siteNone: (here: string) =>
+      `No address is set, so links and invitations lead nowhere. You opened this page at ${here}.`,
+    siteUse: (here: string) => `Use ${here}`,
+    saveSite: 'Change the address',
+    siteAsk: 'Change the address?',
+    siteTo: 'The new address:',
+    siteWhat: 'What happens when you change it:',
+    siteLinks: 'New links, invitations and emails lead to the new address.',
+    siteSent: 'Links you already sent lead to the old one. They work only while the old one does.',
+    siteAgents:
+      'Agents already connected go on calling the old address. When it stops working, give them the new one; apps you connected through the browser then have to be connected again.',
+    siteSessions: 'At the new address everyone signs in again, with the same email and password.',
+    siteTry: 'rsc-brain does not check that the new address works. Open it first, to see that it leads here:',
+    siteOpen: (address: string) => `Open ${address} in another tab`,
+    siteClear:
+      'This address is not encrypted: passwords would travel in clear over the network, so nobody can sign in there from another computer. Use one that starts with https://.',
+    siteLocal:
+      'This address opens only on this computer: links and invitations will not work for anyone else.',
+    siteSecret: 'Take the user and the password out of the address.',
+    siteLetters: 'Use only letters, digits, dots and hyphens in the address.',
+    sitePath: (start: string) => `Give only the start of the address: ${start}.`,
+    siteKeep: 'Keep the current one',
     logo: 'Logo',
     logoLead:
       'Shown in the header and at the top of every email. A PNG, JPEG or WebP of at most 2 MB; not SVG, which can carry scripts.',
@@ -1911,9 +2066,6 @@ const english = {
     areasLeft: (n: number) => (n === 1 ? '1 area more' : `${fmt(n)} areas more`),
     findArea: 'Find them by their name in the box above.',
     results: 'Pages found',
-    keys: 'to look at a page',
-    keyOpen: 'to open it',
-    enter: 'Enter',
     look: 'Preview of the page',
     openPage: 'Open the page',
     toList: 'Back to the list',
@@ -2151,7 +2303,7 @@ const english = {
     tags: 'Tags',
     tagsHint: 'Split them with commas.',
     body: 'Body',
-    bodyHint: 'Markdown. Type [[ to link another page. Ctrl+Enter (⌘ Enter) saves.',
+    bodyHint: 'Markdown. Type [[ to link another page.',
     write: 'Write',
     preview: 'Preview',
     previewEmpty: 'Nothing to preview yet.',
@@ -2327,7 +2479,7 @@ const english = {
     canvasLabel: (n: number) => `Graph of ${plural(n, 'item')}`,
     canvasRole: 'graph',
     canvasHelp:
-      'Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.',
+      'Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.',
     touchHelp:
       'Tap a page to open it in the inspector. Drag a page to move it; drag the background to move the picture. Two fingers move and pinch it; Fit brings it back. The list shows the same as text.',
     zoomIn: 'Zoom in',
@@ -2340,7 +2492,7 @@ const english = {
     spinStop: 'Stop turning',
     spinStart: 'Turn by itself',
     cloudHelp:
-      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
+      'Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.',
     cloudTouchHelp:
       'Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.',
     amountGroups: 'Groups drawn',
@@ -2350,7 +2502,7 @@ const english = {
     amountFixed: (min: number, max: number) =>
       `Choose from ${fmt(min)} to ${fmt(max)}. The nearest is drawn.`,
     leftOut: (n: number) => `Left out: ${fmt(n)}.`,
-    keysHelp: 'Keys and gestures',
+    keysHelp: 'How to move around',
     legendSuperseded: 'Struck through and paler: superseded',
     // The strip over the canvas: what it is about, and how much it holds.
     stripMeta: (pages: number, links: number) => `${fmt(pages)} pages · ${fmt(links)} links`,
@@ -2772,7 +2924,6 @@ const english = {
     seenOf: (n: number, total: number) => `${fmt(n)} of ${fmt(total)} seen`,
     openAll: 'Open all',
     foldAll: 'Fold all',
-    partKeys: 'j and k go from part to part, v marks one as seen, d goes to Undo.',
     openPage: 'Open the page',
     asRead: 'As it reads',
     asWritten: 'As it was written',
@@ -2948,7 +3099,6 @@ const english = {
     together: 'These go together',
     choose: (n: number) => `Approve change ${n}`,
     goDecide: 'Go to the decision',
-    holdEnter: 'Press Enter to approve all of it.',
     chooseHint: 'Choose changes to approve part of the proposal; what it needs comes with it.',
     sources: 'Sources',
     openSource: 'Open',
@@ -3040,8 +3190,6 @@ const english = {
     alsoChose: (list: string, i: number) => `Also chose ${list}, which change ${i} needs.`,
     alsoLeftOut: (list: string, i: number) =>
       `Also left out ${list}, which ${list.startsWith('changes') ? 'need' : 'needs'} change ${i}.`,
-    holdChosen: 'You chose some changes: “a” does not approve them all. Approve the chosen ones here.',
-    holdComment: 'You wrote a comment: “a” does not approve it all. Finish the comment, then pick a button.',
     approveAllIgnoring: (n: number) => `Approve all ${n} (ignore my selection)`,
     nextPending: 'Next pending proposal →',
     notSent: (c: string) => `Your comment was not sent: “${c}”`,
@@ -3502,14 +3650,7 @@ const english = {
   },
 
   help: {
-    title: 'Keyboard shortcuts',
-    lead: 'Every shortcut has a visible control that does the same.',
     close: 'Close',
-    key: 'Keys',
-    does: 'What it does',
-    control: 'Same as',
-    nextKey: 'then',
-    or: 'or',
   },
 
   // Memory use (spec learning-memory E; plan §11.4.3; usability T2): curators only.
@@ -3704,8 +3845,26 @@ const english = {
     stop: 'Stop this Sleep and undo it…',
     stopTitle: 'Stop this Sleep and undo it',
     stopLead:
-      'The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
+      'The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. It is told that you stopped it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.',
     stopAll: 'Stop it and undo all of it',
+    // One that has nothing to undo yet.
+    stopOnly: 'Stop this Sleep…',
+    stopOnlyTitle: 'Stop this Sleep',
+    stopOnlyLead:
+      'The agent is still doing it, and there is nothing of it to undo now. Its Sleep ends here, and it cannot go on with it. It is told that you stopped it.',
+    stopIt: 'Stop it',
+    // Something changed after it, and the person does not want to undo.
+    conflictRunning: 'The agent is still doing it. You can stop it and leave its pages as they are now.',
+    stopLeave: 'Stop it and leave it as it is',
+    leaveComment: 'If you leave it as it is, your comment is not kept: it is for what is undone.',
+    stopped: 'The Sleep is stopped.',
+    stoppedLeft: 'The Sleep is stopped, and what it changed stays as it is.',
+    stoppedChanged: (n: number) =>
+      n === 1
+        ? 'The Sleep is stopped. It had changed 1 page: you can undo it here.'
+        : `The Sleep is stopped. It had changed ${fmt(n)} pages: you can undo them here.`,
+    wasOver: 'The agent had finished it already.',
+    undoneMeanwhile: 'The Sleep is over: somebody undid it meanwhile.',
     conflictTitle: 'Nothing is undone yet: part of it has changed',
     conflictLead:
       'These pages changed after the Sleep. Tick the ones to undo anyway: what came after goes away from the page and stays in its history.',
@@ -3724,6 +3883,9 @@ const english = {
     undoOthers: 'Undo the others',
     undoTicked: 'Undo the ticked ones',
     undoBoth: 'Undo the others and the ticked ones',
+    // With no other page, and entries that it joined.
+    undoApart: 'Put the entries it joined apart again',
+    undoRest: 'Undo the ticked ones and the rest',
     undoAll: 'Undo all of it',
     nothingElse: 'There is nothing else to undo: tick a page.',
     done: (n: number) =>

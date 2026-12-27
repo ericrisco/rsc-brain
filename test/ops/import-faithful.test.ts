@@ -708,6 +708,21 @@ describe('a faithful export imported into another installation (CA13)', { skip: 
     const report = await imp(b, bWeb, 'wrapped', await zipOf(files))
     assert.equal(report.kind, 'faithful')
   })
+
+  it('a member who put that email on themselves is not who wrote it: an author, as anybody unknown', async () => {
+    await b.call(P('beric').key, 'POST', '/v1/brains', { slug: 'copy-own', name: 'Copy own' })
+    const was = async (email: string | null) =>
+      b.db.query('UPDATE accounts SET confirmed_email = $2 WHERE id = $1', [P('beric').id, email])
+    await was(null)
+    const report = await imp(b, bWeb, 'copy-own', exported)
+    await was('eric@example.com')
+    assert.equal(report.kind, 'faithful')
+    const mine = await b.db.query(
+      `SELECT 1 FROM entries e JOIN brains x ON x.id = e.brain_id WHERE x.slug = 'copy-own' AND e.author_id = $1`,
+      [P('beric').id],
+    )
+    assert.equal(mine.length, 0)
+  })
 })
 
 // Second pass on PR32: an imported author always says so, whatever its name holds (invisible characters, a suffix of

@@ -4,7 +4,7 @@
 import { useId, useRef, useState } from 'preact/hooks'
 import type { ApiError } from '../../api/client.ts'
 import { api } from '../../api/index.ts'
-import { emailsOf, type Managed } from '../../lib/people.ts'
+import { accountsByEmail, emailsOf, type Managed } from '../../lib/people.ts'
 import { branding, me, online } from '../../session.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -191,9 +191,7 @@ export function InvitePanel({
   // Emails the server said have an account (a curator cannot see that in the list).
   const [told, setTold] = useState<string[]>([])
   const brains = managed.brains.filter((b) => b.status !== 'archived')
-  const accounts = new Map(
-    managed.people.flatMap((p) => (p.email ? [[p.email.toLowerCase(), p] as const] : [])),
-  )
+  const accounts = accountsByEmail(managed.people)
   const has = (e: string) => accounts.has(e) || told.includes(e)
   const known = new Set(canInvite ? draft.emails.filter(has) : [])
   const fresh = draft.emails.length - known.size

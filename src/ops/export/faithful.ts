@@ -13,6 +13,7 @@
 
 import type { Zip } from '../../core/zip.ts'
 import type { Db } from '../../db/db.ts'
+import { isConfirmed } from '../../domain/accounts.ts'
 import { UNDONE_WAITS } from '../../domain/wiki/health.ts'
 import type { ExportOptions } from './readable.ts'
 import { rowsOf } from './rows.ts'
@@ -211,10 +212,11 @@ export async function writeFaithful(db: Db, zip: Zip, o: ExportOptions): Promise
   }
   const people =
     // The email only of whoever is a member of the brain now (its curators see those anyway); someone who left
-    // is there by reference and name (review of PR31).
+    // is there by reference and name (review of PR31). Nor one they put on themselves: where this is imported it would
+    // sign what they wrote as whoever's it is.
     (
       await db.query(
-        `SELECT a.id, a.kind, a.name, CASE WHEN m.account_id IS NOT NULL THEN a.email END AS email
+        `SELECT a.id, a.kind, a.name, CASE WHEN m.account_id IS NOT NULL AND ${isConfirmed('a')} THEN a.email END AS email
          FROM accounts a LEFT JOIN memberships m ON m.account_id = a.id AND m.brain_id = $2
         WHERE a.id = ANY($1)`,
         [[...refs.keys()], brainId],

@@ -5,7 +5,6 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
 import { isCanvasRoute } from '../lib/nav.ts'
-import { managesPeople } from '../lib/people.ts'
 import { arrived } from '../lib/place.ts'
 import { rail } from '../lib/rail.ts'
 import { tabsMore, tabsStart } from '../lib/tabs.ts'
@@ -15,8 +14,6 @@ import { T } from '../text.ts'
 import { Dialog } from '../ui/Dialog.tsx'
 import { OfflineStrip } from '../ui/states.tsx'
 import { CreateBrainDialog } from './CreateBrainDialog.tsx'
-import { HelpDialog } from './HelpDialog.tsx'
-import { Keyboard } from './Keyboard.tsx'
 import { MaintenanceStrip } from './Maintenance.tsx'
 import { BrainLinks, type BrainNav, Rail } from './Rail.tsx'
 import { SearchDialog } from './SearchDialog.tsx'
@@ -127,9 +124,6 @@ export function Shell({
     if (main) mo.observe(main, { childList: true, subtree: true })
     return () => mo.disconnect()
   }, [path])
-  // Who may open People: the same question the rail asks.
-  const people = managesPeople(me, brainsResource().data.value?.brains)
-  const curates = (brainsResource().data.value?.brains ?? []).some((b) => b.role === 'curator')
   return (
     <div class="frame" data-rail={rail.value} data-mode={canvas ? 'canvas' : undefined}>
       <a class="skip" href="#main">
@@ -157,8 +151,6 @@ export function Shell({
         <VersionLink me={me} />
       </Dialog>
       {/* Keyed: the brain's menu appearing above them must not remount an open dialog. */}
-      <Keyboard key="keys" signedIn brain={brain?.slug ?? null} canInvite={people} curates={curates} />
-      <HelpDialog key="help" signedIn inBrain={Boolean(brain)} canInvite={people} curates={curates} />
       <SearchDialog key="search" brain={brain ? { slug: brain.slug, name: brain.name } : null} />
       <CreateBrainDialog key="create" />
     </div>

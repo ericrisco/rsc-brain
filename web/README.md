@@ -41,7 +41,7 @@ the default 8090, or put rsc-brain behind a reverse proxy on 443.
 ## How the code is laid out
 
 - `src/screens/` paints the screens. A screen holds no logic it can avoid: what decides goes in `src/lib/`.
-- `src/lib/` holds the logic of the screens (filters, the live check, settings, the shortcuts), without
+- `src/lib/` holds the logic of the screens (filters, the live check, settings), without
   the DOM, so node tests reach it.
 - `src/api/` is the client of the API: one call per operation, a cache with `useFresh`, and drafts.
 - `src/live/` follows a brain's events (reconnects, catches up from the last id, lets go when the tab hides).

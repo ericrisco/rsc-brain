@@ -10,18 +10,15 @@
     "Dark": "Oscuro",
     "More contrast": "Más contraste",
     "Where you are": "Dónde estás",
-    "Keys and gestures": "Teclas y gestos",
     "Struck through and paler: superseded": "Tachado y más tenue: sustituido",
     "rsc-brain": "rsc-brain",
     "Skip to content": "Saltar al contenido",
     "Home": "Inicio",
     "Search": "Buscar",
-    "Search your brains": "Busca entre tus cerebros",
     "Menu": "Menú",
     "Close menu": "Cerrar menú",
     "Account": "Cuenta",
     "Signed in as": "Sesión iniciada como",
-    "Keyboard shortcuts": "Atajos de teclado",
     "Dark theme": "Tema oscuro",
     "Light theme": "Tema claro",
     "Theme": "Tema",
@@ -41,7 +38,7 @@
     "Turn by itself": "Que gire solo",
     "Groups drawn": "Grupos dibujados",
     "Pages drawn": "Páginas dibujadas",
-    "Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.": "Arrastra para girar la nube, con Mayúsculas para moverla; la rueda acerca hacia el puntero. Las flechas te llevan al nodo enlazado en esa dirección. Intro lo abre en el inspector y Escape cierra el inspector. Más y menos acercan y alejan; 0 lo encaja todo. Si hay muchos enlaces, cada nodo muestra los más fuertes; señala un nodo o elígelo para ver todos los suyos. La lista muestra lo mismo en texto.",
+    "Drag to turn the cloud, with Shift to move it; the wheel zooms toward the pointer. Arrow keys move to the linked node that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. When there are many links, each node shows its strongest ones; point at a node or pick it to see all of its own. The list shows the same as text.": "Arrastra para girar la nube, con Mayúsculas para moverla; la rueda acerca hacia el puntero. Las flechas te llevan al nodo enlazado en esa dirección. Intro lo abre en el inspector y Escape cierra el inspector. Sus botones lo acercan, lo alejan y lo encajan todo. Si hay muchos enlaces, cada nodo muestra los más fuertes; señala un nodo o elígelo para ver todos los suyos. La lista muestra lo mismo en texto.",
     "Drag with one finger to turn the cloud; two fingers move and zoom it. Tap a node to open it in the inspector. Fit brings everything back. The list shows the same as text.": "Arrastra con un dedo para girar la nube; con dos la mueves y la acercas. Toca un nodo para abrirlo en el inspector. Ajustar lo devuelve todo a su sitio. La lista muestra lo mismo en texto.",
     "Journal": "Diario",
     "Proposals": "Propuestas",
@@ -55,7 +52,6 @@
     "Connect your agent": "Conecta tu agente",
     "All brains": "Todos los cerebros",
     "Main": "Principal",
-    "Help": "Ayuda",
     "Expand the side bar": "Expandir barra lateral",
     "Collapse the side bar": "Contraer barra lateral",
     "Switch brain": "Cambiar cerebro",
@@ -920,7 +916,7 @@
     "Content": "Contenido",
     "One sentence: it shows on the map and in search results.": "Una frase: se muestra en el mapa y en los resultados de búsqueda.",
     "Split them with commas.": "Sepáralas con comas.",
-    "Markdown. Type [[ to link another page. Ctrl+Enter (⌘ Enter) saves.": "Markdown. Escribe [[ para enlazar otra página. Ctrl+Intro (⌘ Intro) guarda.",
+    "Markdown. Type [[ to link another page.": "Markdown. Escribe [[ para enlazar otra página.",
     "Write": "Escribir",
     "Preview": "Vista previa",
     "Nothing to preview yet.": "Todavía no hay nada que previsualizar.",
@@ -1022,7 +1018,7 @@
     "The graph draws the pages of this wiki that are not retired. Pages arrive when agents or people write them.": "El grafo dibuja las páginas de esta wiki que no están retiradas. Las páginas llegan cuando las escriben los agentes o las personas.",
     "No pages yet": "Todavía no hay páginas",
     "graph": "grafo",
-    "Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Plus and minus zoom, 0 fits everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.": "Las flechas te llevan a la página enlazada en esa dirección. Intro la abre en el inspector y Escape cierra el inspector. Más y menos acercan y alejan; 0 lo encaja todo. Arrastra una página para moverla junto con sus vecinas; arrastra el fondo para mover la imagen. La lista muestra lo mismo en texto.",
+    "Arrow keys move to the linked page that lies that way. Enter opens it in the inspector, Escape closes the inspector. Its buttons zoom it and fit everything. Drag a page to move it and its neighbours; drag the background to move the picture. The list shows the same as text.": "Las flechas te llevan a la página enlazada en esa dirección. Intro la abre en el inspector y Escape cierra el inspector. Sus botones lo acercan, lo alejan y lo encajan todo. Arrastra una página para moverla junto con sus vecinas; arrastra el fondo para mover la imagen. La lista muestra lo mismo en texto.",
     "Tap a page to open it in the inspector. Drag a page to move it; drag the background to move the picture. Two fingers move and pinch it; Fit brings it back. The list shows the same as text.": "Toca una página para abrirla en el inspector. Arrastra una página para moverla; arrastra el fondo para mover la imagen. Con dos dedos la mueves y haces zoom; Ajustar la devuelve a su sitio. La lista muestra lo mismo en texto.",
     "Zoom in": "Acercar",
     "Zoom out": "Alejar",
@@ -1108,10 +1104,6 @@
     "That was the last one with this filter.": "Era la última con este filtro.",
     "It no longer waits.": "Ya no espera.",
     "This list may be old: it could not be read again. It is tried again by itself.": "Puede que esta lista no esté al día: no se ha podido volver a leer. Se intenta de nuevo sola.",
-    "Go to what waits for you in all your brains": "Ir a lo que te espera en todos tus cerebros",
-    "\"To review in all\" in the side bar, when it waits in more than one": "«Todo por revisar» en la barra lateral, cuando espera en más de uno",
-    "Go to the next proposal, when you opened this one from what waits in all your brains": "Ir a la siguiente propuesta, si abriste esta desde lo que espera en todos tus cerebros",
-    "The link to the next one, on the proposal": "El enlace a la siguiente, en la propuesta",
     "Forgotten": "Olvidadas",
     "Every entry that names this page or has it as its topic. Newest last.": "Todas las entradas que nombran esta página o la tienen como tema. Las más nuevas, al final.",
     "No entries about this page since then.": "No hay entradas sobre esta página desde entonces.",
@@ -1335,8 +1327,6 @@
     "Every change is chosen: use “Approve all”.": "Están elegidos todos los cambios: usa «Aprobar todo».",
     "Write why the rest goes back, in the comment.": "Escribe en el comentario por qué se devuelve el resto.",
     "Write why it goes back, in the comment.": "Escribe en el comentario por qué se devuelve.",
-    "You chose some changes: “a” does not approve them all. Approve the chosen ones here.": "Has elegido algunos cambios: «a» no los aprueba todos. Aprueba aquí los elegidos.",
-    "You wrote a comment: “a” does not approve it all. Finish the comment, then pick a button.": "Has escrito un comentario: «a» no lo aprueba todo. Termina el comentario y elige un botón.",
     "Next pending proposal →": "Siguiente propuesta pendiente →",
     "Your edit was written on an older version — check it.": "Tu edición se escribió sobre una versión anterior: revísala.",
     "Text was purged from this wiki after you edited these changes, so your edits were dropped. Write them again from what the pages hold now.": "Se purgó texto de esta wiki después de que editaras estos cambios, así que tus ediciones se descartaron. Vuelve a escribirlas a partir de lo que tienen ahora las páginas.",
@@ -1545,10 +1535,6 @@
     "long pages": "páginas largas",
     "the pair of almost equal titles": "el par de títulos casi iguales",
     "pairs of almost equal titles": "pares de títulos casi iguales",
-    "Every shortcut has a visible control that does the same.": "Cada atajo tiene un control visible que hace lo mismo.",
-    "Keys": "Teclas",
-    "What it does": "Qué hace",
-    "Same as": "Igual que",
     "Nothing here": "Aquí no hay nada",
     "This address is not a page of the rsc-brain web.": "Esta dirección no es una página de la web de rsc-brain.",
     "Go home": "Ir al inicio",
@@ -1616,30 +1602,7 @@
     "SVG is not accepted: it can carry scripts. Export the logo as PNG or WebP.": "No se aceptan SVG porque pueden contener scripts. Exporta el logotipo como PNG o WebP.",
     "Choose a PNG, JPEG or WebP image.": "Elige una imagen PNG, JPEG o WebP.",
     "The logo is larger than 2 MB; a logo needs a few kilobytes.": "El logotipo supera los 2 MB; normalmente basta con unos pocos kilobytes.",
-    "The \"Search\" button in the side bar": "El botón «Buscar» de la barra lateral",
-    "Show this list": "Mostrar esta lista",
-    "\"Help\" in the side bar, or \"Keyboard shortcuts\" in the account menu": "«Ayuda» en la barra lateral u «Atajos de teclado» en el menú de cuenta",
-    "The logo at the top of the side bar, or \"All brains\"": "El logotipo de la parte superior de la barra lateral o «Todos los cerebros»",
-    "Go to People": "Ir a Personas",
-    "\"People\" in the side bar or the account menu": "«Personas» en la barra lateral o en el menú de cuenta",
-    "Go to the overview of this brain": "Ir a la descripción general de este cerebro",
-    "\"Overview\" in the side bar": "«Descripción general» en la barra lateral",
-    "Go to the decisions of this brain": "Ir a las decisiones de este cerebro",
-    "\"Decisions\" in the side bar": "«Decisiones» en la barra lateral",
-    "Go to the log of this brain’s wiki": "Ir al registro de la wiki de este cerebro",
-    "\"Log\" in the side bar": "«Registro» en la barra lateral",
-    "Go to the journal of this brain": "Ir al diario de este cerebro",
-    "\"Journal\" in the side bar": "«Diario» en la barra lateral",
-    "Go to the proposals to review in this brain": "Ir a las propuestas por revisar de este cerebro",
     "\"Proposals\" in the side bar": "«Propuestas» en la barra lateral",
-    "Go to «Approve all» of the proposal you are reading; Enter approves (curators)": "Ir a «Aprobar todo» de la propuesta que estás leyendo; Intro aprueba (curadores)",
-    "The \"Approve all\" button of the proposal": "El botón «Aprobar todo» de la propuesta",
-    "Return the proposal you are reading, with your comment (curators)": "Devolver la propuesta que estás leyendo con tu comentario (curadores)",
-    "The \"Return\" button of the proposal": "El botón «Devolver» de la propuesta",
-    "Edit the wiki page you are reading (curators)": "Editar la página de la wiki que estás leyendo (curadores)",
-    "\"Edit\" above the page": "«Editar» encima de la página",
-    "then": "luego",
-    "or": "o",
     "Check your connection and try again.": "Comprueba tu conexión e inténtalo de nuevo.",
     "Try again.": "Vuelve a intentarlo.",
     "rsc-brain could not be reached.": "No se pudo conectar con rsc-brain.",
@@ -2000,8 +1963,6 @@
     "How a session ended": "Cómo terminó una sesión",
     "Anything else worth keeping": "Cualquier otro apunte",
     "Who is here": "Quién está",
-    "Go to the members of this brain": "Ir a los miembros de este cerebro",
-    "\"Members\" in the side bar": "«Miembros» en la barra lateral",
     "applied": "aplicada",
     "partly applied": "aplicada en parte",
     "came back": "ha vuelto",
@@ -2134,8 +2095,14 @@
     "Left half done": "A medias",
     "Stop this Sleep and undo it…": "Parar este Sleep y deshacerlo…",
     "Stop this Sleep and undo it": "Parar este Sleep y deshacerlo",
-    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
+    "The agent is still doing it. Its Sleep ends here, half done, and it cannot go on with it. It is told that you stopped it. Its pages go back to how they were before it, and the entries it joined are apart again. If somebody changed one of those pages after, you are asked first.": "El agente todavía lo está haciendo. Su Sleep termina aquí, a medias, y no podrá seguir con él. Se le dice que lo has parado. Sus páginas vuelven a como estaban antes, y las entradas que unió se separan de nuevo. Si alguien cambió después una de esas páginas, se te pregunta primero.",
     "Stop it and undo all of it": "Pararlo y deshacerlo todo",
+    "Stop this Sleep…": "Parar este Sleep…",
+    "Stop this Sleep": "Parar este Sleep",
+    "The agent is still doing it, and there is nothing of it to undo now. Its Sleep ends here, and it cannot go on with it. It is told that you stopped it.": "El agente todavía lo está haciendo, y ahora no hay nada suyo que deshacer. Su Sleep termina aquí, y no podrá seguir con él. Se le dice que lo has parado.",
+    "Stop it": "Pararlo",
+    "The Sleep is stopped.": "El Sleep está parado.",
+    "The agent had finished it already.": "El agente ya lo había terminado.",
     "It changed after the Sleep.": "Cambió después del Sleep.",
     "It was not finished, so it does not count as done.": "No se terminó, así que no cuenta como hecho.",
     "It was not finished, so it does not count as done. What it changed stays, and you can undo it.": "No se terminó, así que no cuenta como hecho. Lo que cambió se queda, y puedes deshacerlo.",
@@ -2229,20 +2196,12 @@
     "As it reads": "Como se lee",
     "As it was written": "Como se escribió",
     "Details for tools, from the original file": "Datos para herramientas, del archivo original",
-    "\"To review\" in the side bar": "«Por revisar» en la barra lateral",
     "Areas": "Áreas",
     "Pages found": "Páginas encontradas",
     "See them all in the list": "Verlos todos en la lista",
     "Run": "Ejecución",
     "not in the wiki yet": "todavía no están en la wiki",
-    "Next and previous: a change of the list, or a part of the one you are reading": "Siguiente y anterior: un cambio de la lista o una parte del que estás leyendo",
-    "The list, or the index of parts": "La lista o el índice de partes",
-    "Mark as seen the part you are on": "Marcar como vista la parte en la que estás",
-    "The \"Seen\" box of the part": "La casilla «Vista» de la parte",
-    "Go to the decision of the change you are reading; Enter takes it (curators)": "Ir a la decisión del cambio que estás leyendo; Intro la toma (curadores)",
-    "The buttons at the foot of the change": "Los botones al pie del cambio",
     "Go to the decision": "Ir a la decisión",
-    "Press Enter to approve all of it.": "Pulsa Intro para aprobarla entera.",
     "Open now": "Abierta",
     "Reload the page": "Recargar la página",
     "This server does not say which version runs.": "Este servidor no dice qué versión funciona.",
@@ -2357,7 +2316,7 @@
     "Its curators will be told, and it is recorded.": "Se avisará a sus curadores y quedará registrado.",
     "The open invitations they sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que envió y nadie ha usado.",
     "The open invitations you sent for this brain are withdrawn.": "Se retiran las invitaciones a este cerebro que enviaste y nadie ha usado.",
-    "The open invitations they sent are withdrawn.": "Se retiran las invitaciones que envió y nadie ha usado.",
+    "The open invitations they sent, and any for their confirmed email, are withdrawn.": "Se retiran las invitaciones abiertas que ha enviado, y la que haya para su correo confirmado.",
     "To change a role or give rights, pick the person in the list.": "Para cambiar un rol o dar permisos, elige a la persona en la lista.",
     "Notices for you": "Avisos para ti",
     "Got it": "Entendido",
@@ -2430,18 +2389,11 @@
     "As a contributor, your text is saved in the journal as a note of yours and the page applies at once.": "Como colaborador, tu texto se guarda en el diario como una nota tuya y la página se aplica al momento.",
     "← Log": "← Registro",
     "Back to the log": "Volver al registro",
-    "j and k go from part to part, v marks one as seen, d goes to Undo.": "j y k van de una parte a otra, v la marca como vista y d lleva a Deshacer.",
     "Undo puts each page back as it was before this change.": "Deshacer devuelve cada página a como estaba antes de este cambio.",
     "waits: when it was sent, this brain asked first": "espera: cuando se envió, este cerebro pedía aprobación antes",
     "Reader: reads. Contributor: also writes in the journal and proposes changes. Curator: also approves proposals, undoes changes and changes the settings of the brain.": "Lector: lee. Colaborador: además escribe en el diario y propone cambios. Curador: además aprueba propuestas, deshace cambios y cambia los ajustes del cerebro.",
     "The changes of the wiki are for the curators of the brain and the keys they let write to it.": "Los cambios de la wiki son para los curadores del cerebro y las claves a las que dejan escribir en ella.",
     "Ask a curator of the brain to look at it, or to give your key the permission to write to the wiki.": "Pide a un curador del cerebro que lo mire o que dé a tu clave permiso para escribir en la wiki.",
-    "Go to the pages of this brain’s wiki": "Ir a las páginas de la wiki de este cerebro",
-    "\"Pages\" in the side bar": "«Páginas» en la barra lateral",
-    "Look for a page, in the pages of the wiki": "Buscar una página, en las páginas de la wiki",
-    "The search box above the pages": "El buscador que hay sobre las páginas",
-    "Go to the graph of this brain’s wiki": "Ir al grafo de la wiki de este cerebro",
-    "\"Graph\" in the side bar": "«Grafo» en la barra lateral",
     "None has changed today.": "Hoy no ha cambiado ninguna.",
     "Read it all": "Leer todo",
     "By area": "Por áreas",
@@ -2464,8 +2416,6 @@
     "Last changed": "Último cambio",
     "Choose an area": "Elegir un área",
     "Find them by their name in the box above.": "Búscalas por su nombre en el buscador de arriba.",
-    "to look at a page": "para ojear una página",
-    "to open it": "para abrirla",
     "Enter": "Intro",
     "Preview of the page": "Vista previa de la página",
     "Go on reading in the page": "Seguir leyendo en la página",
@@ -2481,9 +2431,214 @@
     "The largest areas": "Las áreas más grandes",
     "Back to the front page": "Volver a la portada",
     "the page about this area": "la página sobre esta área",
-    "the pages of this area": "las páginas de esta área"
+    "the pages of this area": "las páginas de esta área",
+    "You sign in with": "Entras con",
+    "Change email": "Cambiar correo",
+    "Change your email": "Cambia tu correo",
+    "What happens when you change it:": "Qué pasa al cambiarlo:",
+    "You sign in with the new email and the same password. The old email no longer opens your account.": "Entrarás con el correo nuevo y la misma contraseña. El correo antiguo dejará de abrir tu cuenta.",
+    "You are signed out everywhere else. Here you stay signed in.": "Se cierra tu sesión en los demás sitios. Aquí sigues dentro.",
+    "Your agents go on working. You do not have to connect them again.": "Tus agentes siguen funcionando. No tienes que volver a conectarlos.",
+    "Your authenticator app may go on showing the old email. Its codes still work.": "Puede que tu aplicación de autenticación siga mostrando el correo antiguo. Sus códigos siguen valiendo.",
+    "RSC Factory also knows you by your email. Change it there too, and ask an administrator of RSC Factory to confirm it.": "RSC Factory también te reconoce por tu correo. Cámbialo allí también y pide a quien administra RSC Factory que lo confirme.",
+    "New email": "Correo nuevo",
+    "Check that it is written right: with a mistake in it you could not sign in.": "Comprueba que está bien escrito: con un error no podrás entrar.",
+    "Type an email, such as ana@example.com.": "Escribe un correo, como ana@example.com.",
+    "That is already your email. Type another one.": "Ese ya es tu correo. Escribe otro.",
+    "Type your current password.": "Escribe tu contraseña actual.",
+    "What people open in the browser to get here. Links, invitations and emails lead to it, and agents are told to use it.": "La que abre la gente en el navegador para llegar aquí. A ella llevan los enlaces, las invitaciones y los correos, y es la que se da a los agentes.",
+    "Such as https://brain.example.com, with nothing after it. It has to lead to this server already.": "Por ejemplo https://brain.example.com, sin nada detrás. Tiene que llevar ya a este servidor.",
+    "Change the address": "Cambiar la dirección",
+    "Change the address?": "¿Cambiar la dirección?",
+    "The new address:": "La dirección nueva:",
+    "New links, invitations and emails lead to the new address.": "Los enlaces, las invitaciones y los correos nuevos llevan a la dirección nueva.",
+    "Links you already sent lead to the old one. They work only while the old one does.": "Los enlaces ya enviados llevan a la antigua. Solo funcionan mientras funcione ella.",
+    "Agents already connected go on calling the old address. When it stops working, give them the new one; apps you connected through the browser then have to be connected again.": "Los agentes ya conectados siguen llamando a la dirección antigua. Cuando deje de funcionar, dales la nueva; las aplicaciones que conectaste desde el navegador habrá que volver a conectarlas.",
+    "At the new address everyone signs in again, with the same email and password.": "En la dirección nueva todo el mundo inicia sesión otra vez, con el mismo correo y la misma contraseña.",
+    "rsc-brain does not check that the new address works. Open it first, to see that it leads here:": "rsc-brain no comprueba que la dirección nueva funcione. Ábrela antes para ver que lleva aquí:",
+    "This address is not encrypted: passwords would travel in clear over the network, so nobody can sign in there from another computer. Use one that starts with https://.": "Esta dirección no va cifrada: las contraseñas viajarían a la vista por la red, así que nadie podrá iniciar sesión en ella desde otro ordenador. Usa una que empiece por https://.",
+    "This address opens only on this computer: links and invitations will not work for anyone else.": "Esta dirección solo se abre en este ordenador: los enlaces y las invitaciones no funcionarán para nadie más.",
+    "Take the user and the password out of the address.": "Quita el usuario y la contraseña de la dirección.",
+    "Use only letters, digits, dots and hyphens in the address.": "Usa solo letras, números, puntos y guiones en la dirección.",
+    "Keep the current one": "Conservar la actual",
+    "The new email is not an email.": "El correo nuevo no es un correo.",
+    "Type it like ana@example.com.": "Escríbelo como ana@example.com.",
+    "That is already the email you sign in with.": "Ese ya es el correo con el que entras.",
+    "Type another one.": "Escribe otro.",
+    "Another account here already uses that email.": "Otra cuenta de aquí ya usa ese correo.",
+    "Type another email. If that account is yours too, sign in with it, or ask an administrator.": "Escribe otro correo. Si esa cuenta también es tuya, entra con ella o pregunta a quien administra.",
+    "Try again tomorrow. Your email stays as it is.": "Vuelve a intentarlo mañana. Tu correo se queda como está.",
+    "\"publicUrl\" goes without a path: rsc-brain answers at the start of its address.": "La dirección va sin ninguna ruta detrás: rsc-brain responde en el principio.",
+    "Give only its start, such as https://brain.example.com.": "Da solo el principio, como https://brain.example.com.",
+    "an email another account has": "un correo que tiene otra cuenta",
+    "an email taken off them": "un correo que se le quitó",
+    "Parts of your profile": "Partes de tu perfil",
+    "Notices": "Avisos",
+    "What others read beside what you do. What you signed before shows it too.": "Lo que leen los demás junto a lo que haces. También sale en lo que ya firmaste.",
+    "Change your name": "Cambia tu nombre",
+    "Type a name of 1 to 80 characters.": "Escribe un nombre de 1 a 80 caracteres.",
+    "Edit name": "Editar nombre",
+    "Nobody changes the name of another person.": "Nadie cambia el nombre de otra persona.",
+    "Each one changes their own, in their profile.": "Cada uno cambia el suyo, en su perfil.",
+    "For a script, or an agent that cannot open your browser. It never does more than your role allows.": "Para un script, o para un agente que no puede abrir tu navegador. Nunca hace más de lo que permite tu rol.",
+    "You need one only for a script, or for an agent that cannot open your browser.": "Solo necesitas uno para un script, o para un agente que no puede abrir tu navegador.",
+    "They act as you, in the brains you chose.": "Actúan como tú, en los cerebros que elegiste.",
+    "An agent such as Claude Code can read and write your brains as you. Connecting it takes a minute: you copy one command, and approve it in your browser.": "Un agente como Claude Code puede leer y escribir en tus cerebros como tú. Conectarlo lleva un minuto: copias una orden y lo apruebas en tu navegador.",
+    "Connect another agent": "Conectar otro agente",
+    "A new password does not stop your agents.": "Una contraseña nueva no detiene a tus agentes.",
+    "See your agents": "Ver tus agentes",
+    "If somebody else may have one of them, stop them all at once. Your agents have to be connected again.": "Si alguien más puede tener alguno, detenlos todos a la vez. Habrá que volver a conectar tus agentes.",
+    "On every device, this one too. Tokens and connected apps keep working.": "En todos los dispositivos, también en este. Los tokens y las aplicaciones conectadas siguen funcionando.",
+    "How to move around": "Cómo moverse",
+    "That name has characters nobody can see. Type it again by hand, without pasting it.": "Ese nombre tiene caracteres que no se ven. Escríbelo a mano, sin pegarlo.",
+    "The new email starts as not confirmed: if somebody gives access to it, you accept that with the link of the invitation.": "El correo nuevo empieza sin confirmar: si alguien le da acceso, lo aceptas con el enlace de la invitación.",
+    "You sign in with it as usual, and you keep everything you had. If somebody gives access to this email, you get an invitation: open its link to accept it.": "Entras con él como siempre y conservas todo lo que tenías. Si alguien da acceso a este correo, te llega una invitación: abre su enlace para aceptarla.",
+    "To confirm it, ask an administrator. They do it in People. Accepting an invitation that one of them sent confirms it too.": "Para confirmarlo, pídeselo a quien administra. Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra.",
+    "An administrator took your email off this account, and the one you had before is in use. You can sign in with the one above. Better, change it for an email of yours.": "Quien administra quitó tu correo de esta cuenta, y el que tenías antes está en uso. Puedes entrar con el de arriba, pero es mejor que lo cambies por un correo tuyo.",
+    "Email not confirmed": "Correo sin confirmar",
+    "An administrator can confirm it.": "Quien administra puede confirmarlo.",
+    "Let them use it": "Dejar que lo use",
+    "The account of this email is deactivated.": "La cuenta de este correo está desactivada.",
+    "Ask an administrator to reactivate it in People. Then open this link again to accept with that account.": "Pide a quien administra que la reactive en Personas. Después abre otra vez este enlace para aceptar con esa cuenta.",
+    "The account of this email is deactivated, and this invitation cannot make another.": "La cuenta de este correo está desactivada, y esta invitación no puede crear otra.",
+    "Ask an administrator to reactivate it in People. Then sign in with it and open this link again.": "Pide a quien administra que la reactive en Personas. Después inicia sesión con ella y abre otra vez este enlace.",
+    "An administrator took that email off your account.": "Quien administra quitó ese correo de tu cuenta.",
+    "Type another email. If that one is yours, ask an administrator to let you use it, in People.": "Escribe otro correo. Si ese es tuyo, pide a quien administra que te deje usarlo, en Personas.",
+    "That email is not one that was taken off them.": "Ese correo no es uno de los que se le quitaron.",
+    "Look at that person again, then decide.": "Mira otra vez a esa persona y decide.",
+    "Confirm the email": "Confirmar el correo",
+    "Yes, confirm it": "Sí, confirmarlo",
+    "Take this email off them": "Quitarle este correo",
+    "Accept with this account": "Aceptar con esta cuenta",
+    "Accepting…": "Aceptando…",
+    "An account here already signs in with this email.": "Ya hay una cuenta aquí que entra con este correo.",
+    "If it is yours, sign in with it. You come back here to accept.": "Si es tuya, inicia sesión con ella. Después vuelves aquí para aceptar.",
+    "If it is not yours, tell an administrator that somebody else has your email. They can free it in People, and then this link works.": "Si no es tuya, di a quien administra que otra persona tiene tu correo. Puede liberarlo en Personas, y entonces este enlace funciona.",
+    "An account here already signs in with this email, so this invitation cannot make another.": "Ya hay una cuenta aquí que entra con este correo, así que esta invitación no puede crear otra.",
+    "If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.": "Si esa cuenta es tuya, inicia sesión con ella y abre otra vez este enlace. Si no lo es, pide a quien administra que la mire en Personas: cuando libere el correo, este enlace funciona.",
+    "Sign in with the account of that email, or sign out to make one.": "Inicia sesión con la cuenta de ese correo, o cierra sesión para crear una.",
+    "You made this link yourself, so it does not show that the email is yours.": "Este enlace lo creaste tú, así que no demuestra que el correo sea tuyo.",
+    "Ask an administrator to confirm your email in People, or to send the invitation again.": "Pide a quien administra que confirme tu correo en Personas, o que envíe otra vez la invitación.",
+    "The email of that person changed meanwhile.": "El correo de esa persona ha cambiado mientras tanto.",
+    "Look at it again, then decide.": "Míralo otra vez y decide.",
+    "That email is confirmed as theirs, so it is not taken from them.": "Ese correo está confirmado como suyo, así que no se le quita.",
+    "If they must not come in with it, deactivate them.": "Si no debe entrar con él, desactiva su cuenta.",
+    "You cannot confirm your own email.": "No puedes confirmar tu propio correo.",
+    "No email of their own": "Sin correo propio",
+    "That email is nobody’s: rsc-brain gave it to sign in with.": "Ese correo no es de nadie: lo dio rsc-brain para poder entrar.",
+    "They change it in their profile.": "Lo cambia en su perfil.",
+    "Your account has, or had, an email that nobody confirmed, so its tokens and connected apps stop too. After this, connect your agents again.": "Tu cuenta tiene, o ha tenido, un correo que nadie confirmó, así que también se paran sus tokens y sus aplicaciones conectadas. Después, vuelve a conectar tus agentes.",
+    "The second factor is turned off. Turn it on again once you are in.": "Se desactiva el segundo factor. Vuelve a activarlo cuando entres.",
+    "Once you are in, put your own email in your profile, under Account.": "Cuando entres, pon tu propio correo en tu perfil, en Cuenta.",
+    "The tokens and the connected apps of your account stopped. Connect your agents again from your profile, under Agents.": "Los tokens y las aplicaciones conectadas de tu cuenta se han parado. Vuelve a conectar tus agentes desde tu perfil, en Agentes.",
+    "The second factor is off. Turn it on again in your profile, under Security.": "El segundo factor está desactivado. Vuelve a activarlo en tu perfil, en Seguridad.",
+    "It also ends their tokens and connected apps.": "También se paran sus tokens y sus aplicaciones conectadas.",
+    "It turns their second factor off too.": "Y se desactiva su segundo factor.",
+    "See the invitation": "Ver la invitación",
+    "The agent is still doing it. You can stop it and leave its pages as they are now.": "El agente todavía lo está haciendo. Puedes pararlo y dejar sus páginas como están ahora.",
+    "Stop it and leave it as it is": "Pararlo y dejarlo como está",
+    "The Sleep is stopped, and what it changed stays as it is.": "El Sleep está parado, y lo que cambió se queda como está.",
+    "The email of this account changed meanwhile.": "El correo de esta cuenta ha cambiado mientras tanto.",
+    "Try again: the link still works.": "Vuelve a intentarlo: el enlace todavía funciona.",
+    "If you leave it as it is, your comment is not kept: it is for what is undone.": "Si lo dejas como está, tu comentario no se guarda: es para lo que se deshace.",
+    "The Sleep is over: somebody undid it meanwhile.": "El Sleep ha terminado: alguien lo ha deshecho mientras tanto.",
+    "Put the entries it joined apart again": "Volver a separar las entradas que unió",
+    "Undo the ticked ones and the rest": "Deshacer las marcadas y el resto",
+    "Another administrator can confirm it.": "Otra persona que administre puede confirmarlo.",
+    "They administer: if somebody else was in, look also at the address (Administration › Branding), the outgoing mail server (Administration › Email), the services and their keys (Administration › Service accounts), and who administers and the open invitations, in People.": "Administra: si entró otra persona, mira también la dirección (Administración › Marca), el servidor de correo de salida (Administración › Correo electrónico), los servicios y sus claves (Administración › Cuentas de servicio), y quién administra y las invitaciones abiertas, en Personas."
   },
   "functions": {
+    "people.toConfirmLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ chose this email, and nobody else has confirmed yet that it is theirs. It counts while they are an administrator, but a link for a new password puts back the one before.",
+          "to": "⟦a0⟧ eligió este correo y nadie más ha confirmado todavía que sea suyo. Vale mientras administre, pero un enlace para nueva contraseña le devuelve el de antes."
+        }
+      ]
+    },
+    "people.confirmAdminLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Confirm it only if you know that ⟦a0⟧ reads that email. From then on, a link for a new password leaves them with it.",
+          "to": "Confírmalo solo si sabes que ⟦a0⟧ lee ese correo. A partir de ahí, un enlace para nueva contraseña le deja con él."
+        }
+      ]
+    },
+    "people.linkAt": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "It opens ⟦a0⟧. Check that this is the address of your rsc-brain before you give it. If it is not, whoever runs that page can read the link and get into the account: do not give it. Open your own address with the part of the link from /reset on.",
+          "to": "Abre ⟦a0⟧. Antes de darlo, comprueba que esa es la dirección de tu rsc-brain. Si no lo es, quien lleve esa página puede leer el enlace y entrar en la cuenta: no lo des. Abre tu dirección de siempre con la parte del enlace que empieza en /reset."
+        }
+      ]
+    },
+    "reset.recoverBack": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "This link puts back the last confirmed email of your account. You will sign in with ⟦a0⟧ and the new password.",
+          "to": "Este enlace devuelve a tu cuenta el último correo confirmado. Entrarás con ⟦a0⟧ y la contraseña nueva."
+        }
+      ]
+    },
+    "reset.recoverNobodys": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Somebody else has the last confirmed email of your account by now, so this link gives it one that rsc-brain made. You will sign in with ⟦a0⟧ and the new password, and then you can put your own email in your profile.",
+          "to": "Otra persona tiene ya el último correo confirmado de tu cuenta, así que este enlace le pone uno creado por rsc-brain. Entrarás con ⟦a0⟧ y la contraseña nueva, y después podrás poner tu propio correo en tu perfil."
+        }
+      ]
+    },
+    "reset.recoverSame": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "You will sign in with ⟦a0⟧ and the new password.",
+          "to": "Entrarás con ⟦a0⟧ y la contraseña nueva."
+        }
+      ]
+    },
+    "reset.doneEmail": {
+      "args": ["email"],
+      "entries": [
+        { "from": "Sign in with ⟦a0⟧ and the new password.", "to": "Entra con ⟦a0⟧ y la contraseña nueva." }
+      ]
+    },
+    "people.linkBack": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Using it puts back the last confirmed email of ⟦a0⟧: they sign in with ⟦a1⟧.",
+          "to": "Al usarlo, ⟦a0⟧ recupera su último correo confirmado: entrará con ⟦a1⟧."
+        }
+      ]
+    },
+    "people.linkNobodys": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Somebody else has the last confirmed email of ⟦a0⟧ by now, so using it gives them another one: they sign in with ⟦a1⟧. They can change it in their profile.",
+          "to": "Otra persona tiene ya el último correo confirmado de ⟦a0⟧, así que al usarlo recibe otro: entrará con ⟦a1⟧. Puede cambiarlo en su perfil."
+        }
+      ]
+    },
+    "people.linkSame": {
+      "args": ["name", "email"],
+      "entries": [{ "from": "⟦a0⟧ goes on signing in with ⟦a1⟧.", "to": "⟦a0⟧ sigue entrando con ⟦a1⟧." }]
+    },
+    "people.inviteStays": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "The invitation for ⟦a0⟧ stays open. ⟦a1⟧ put that email on their own account, so it may be for somebody else: whoever has its link can still accept it.",
+          "to": "La invitación para ⟦a0⟧ sigue abierta. ⟦a1⟧ se puso ese correo en su propia cuenta, así que puede ser para otra persona: quien tenga su enlace todavía puede aceptarla."
+        }
+      ]
+    },
     "shell.yourRole": {
       "args": ["role"],
       "entries": [
@@ -3324,12 +3479,12 @@
       "args": ["n"],
       "entries": [
         {
-          "from": "1 open invitation they had sent was withdrawn.",
-          "to": "Se ha retirado 1 invitación que había enviado."
+          "from": "1 open invitation was withdrawn.",
+          "to": "Se ha retirado 1 invitación abierta."
         },
         {
-          "from": "⟦a0⟧ open invitations they had sent were withdrawn.",
-          "to": "Se han retirado ⟦a0⟧ invitaciones que había enviado."
+          "from": "⟦a0⟧ open invitations were withdrawn.",
+          "to": "Se han retirado ⟦a0⟧ invitaciones abiertas."
         }
       ]
     },
@@ -3802,7 +3957,7 @@
       "entries": [
         {
           "from": "Remove ⟦a0⟧",
-          "to": "Quitar a ⟦a0⟧"
+          "to": "Eliminar a ⟦a0⟧"
         }
       ]
     },
@@ -8424,6 +8579,62 @@
         {
           "from": "with the key ⟦a0⟧ of ⟦a1⟧",
           "to": "con la clave ⟦a0⟧ de ⟦a1⟧"
+        },
+        {
+          "from": "You can change your email, or try to, ⟦a0⟧ times a day.",
+          "to": "Puedes cambiar tu correo, o intentarlo, ⟦a0⟧ veces al día."
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧, 1 other session ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧, se cerró otra sesión"
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧, ⟦a2⟧ other sessions ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧, se cerraron otras ⟦a2⟧ sesiones"
+        },
+        {
+          "from": "⟦a0⟧ changed the address of rsc-brain to ⟦a1⟧ (it was ⟦a2⟧). Links and invitations use it from now on. If you did not expect it, look at Branding in the administration.",
+          "to": "⟦a0⟧ ha cambiado la dirección de rsc-brain a ⟦a1⟧ (antes era ⟦a2⟧). Los enlaces y las invitaciones la usan desde ahora. Si no te lo esperabas, mira Marca en la administración."
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧ (not confirmed), 1 other session ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧ (sin confirmar), se cerró otra sesión"
+        },
+        {
+          "from": "⟦a0⟧ -> ⟦a1⟧ (not confirmed), ⟦a2⟧ other sessions ended",
+          "to": "⟦a0⟧ -> ⟦a1⟧ (sin confirmar), se cerraron otras ⟦a2⟧ sesiones"
+        },
+        {
+          "from": "⟦a0⟧, by the administration",
+          "to": "⟦a0⟧, por la administración"
+        },
+        {
+          "from": "⟦a0⟧ was deactivated",
+          "to": "⟦a0⟧ se desactivó"
+        },
+        {
+          "from": "⟦a0⟧, by its invitation",
+          "to": "⟦a0⟧, con su invitación"
+        },
+        {
+          "from": "from ⟦a0⟧, ⟦a1⟧ key(s) revoked: the email is not confirmed",
+          "to": "desde ⟦a0⟧, ⟦a1⟧ claves revocadas: el correo no está confirmado"
+        },
+        {
+          "from": "This invitation is for ⟦a0⟧, and you sign in with another email.",
+          "to": "Esta invitación es para ⟦a0⟧, y tú entras con otro correo."
+        },
+        {
+          "from": "A link for a new password, made by an administrator or at the terminal of the server, put back the last confirmed email of your account. You sign in with ⟦a0⟧ now. Your sessions, tokens and connected apps ended. The second factor is off: turn it on again in your profile. You can change the email in your profile.",
+          "to": "Un enlace para una contraseña nueva, creado por un administrador o en la terminal del servidor, ha devuelto a tu cuenta el último correo confirmado. Ahora entras con ⟦a0⟧. Se han cerrado tus sesiones y se han parado tus tokens y tus aplicaciones conectadas. El segundo factor está desactivado: vuelve a activarlo en tu perfil. Puedes cambiar el correo en tu perfil."
+        },
+        {
+          "from": "A link for a new password, made by an administrator or at the terminal of the server, put back the last confirmed email of your account. You sign in with ⟦a0⟧ now. Your sessions, tokens and connected apps ended. You can change the email in your profile.",
+          "to": "Un enlace para una contraseña nueva, creado por un administrador o en la terminal del servidor, ha devuelto a tu cuenta el último correo confirmado. Ahora entras con ⟦a0⟧. Se han cerrado tus sesiones y se han parado tus tokens y tus aplicaciones conectadas. Puedes cambiar el correo en tu perfil."
+        },
+        {
+          "from": "⟦a0⟧ took the email ⟦a1⟧ off your account, because nobody had confirmed it is yours. You sign in with ⟦a2⟧ now, with the same password. You can change it in your profile.",
+          "to": "⟦a0⟧ ha quitado el correo ⟦a1⟧ de tu cuenta, porque nadie había confirmado que fuera tuyo. Ahora entras con ⟦a2⟧ y la misma contraseña. Puedes cambiarlo en tu perfil."
         }
       ]
     },
@@ -10050,6 +10261,19 @@
         }
       ]
     },
+    "sleep.stoppedChanged": {
+      "args": ["n"],
+      "entries": [
+        {
+          "from": "The Sleep is stopped. It had changed 1 page: you can undo it here.",
+          "to": "El Sleep está parado. Había cambiado 1 página: puedes deshacerlo aquí."
+        },
+        {
+          "from": "The Sleep is stopped. It had changed ⟦a0⟧ pages: you can undo them here.",
+          "to": "El Sleep está parado. Había cambiado ⟦a0⟧ páginas: puedes deshacerlas aquí."
+        }
+      ]
+    },
     "sleep.changes": {
       "args": ["n"],
       "entries": [
@@ -10211,6 +10435,231 @@
         {
           "from": "No area has «⟦a0⟧» in its name.",
           "to": "Ningún área tiene «⟦a0⟧» en su nombre."
+        }
+      ]
+    },
+    "profile.emailTells": {
+      "args": ["old"],
+      "entries": [
+        {
+          "from": "We write to ⟦a0⟧ to say that it changed.",
+          "to": "Escribimos a ⟦a0⟧ para avisar del cambio."
+        }
+      ]
+    },
+    "profile.emailChanged": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Your email changed. From now on you sign in with ⟦a0⟧ and the same password.",
+          "to": "Correo cambiado. A partir de ahora entras con ⟦a0⟧ y la misma contraseña."
+        }
+      ]
+    },
+    "profile.emailChangedTold": {
+      "args": ["email", "old"],
+      "entries": [
+        {
+          "from": "Your email changed. From now on you sign in with ⟦a0⟧ and the same password. We wrote to ⟦a1⟧ to say so.",
+          "to": "Correo cambiado. A partir de ahora entras con ⟦a0⟧ y la misma contraseña. Hemos escrito a ⟦a1⟧ para avisar."
+        }
+      ]
+    },
+    "admin.siteOther": {
+      "args": ["here", "kept"],
+      "entries": [
+        {
+          "from": "You opened this page at ⟦a0⟧, but links and invitations lead to ⟦a1⟧.",
+          "to": "Has abierto esta página en ⟦a0⟧, pero los enlaces y las invitaciones llevan a ⟦a1⟧."
+        }
+      ]
+    },
+    "admin.siteNone": {
+      "args": ["here"],
+      "entries": [
+        {
+          "from": "No address is set, so links and invitations lead nowhere. You opened this page at ⟦a0⟧.",
+          "to": "No hay ninguna dirección puesta, así que los enlaces y las invitaciones no llevan a ningún sitio. Has abierto esta página en ⟦a0⟧."
+        }
+      ]
+    },
+    "admin.siteUse": {
+      "args": ["here"],
+      "entries": [
+        {
+          "from": "Use ⟦a0⟧",
+          "to": "Usar ⟦a0⟧"
+        }
+      ]
+    },
+    "admin.siteOpen": {
+      "args": ["address"],
+      "entries": [
+        {
+          "from": "Open ⟦a0⟧ in another tab",
+          "to": "Abrir ⟦a0⟧ en otra pestaña"
+        }
+      ]
+    },
+    "admin.sitePath": {
+      "args": ["start"],
+      "entries": [
+        {
+          "from": "Give only the start of the address: ⟦a0⟧.",
+          "to": "Solo el principio de la dirección: ⟦a0⟧."
+        }
+      ]
+    },
+    "profile.nameSaved": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Saved. Others see you as ⟦a0⟧ now.",
+          "to": "Guardado. Los demás te ven ahora como ⟦a0⟧."
+        }
+      ]
+    },
+    "profile.emailUnconfirmedHow": {
+      "args": ["admins"],
+      "entries": [
+        {
+          "from": "To confirm it, ask an administrator (⟦a0⟧). They do it in People. Accepting an invitation that one of them sent confirms it too.",
+          "to": "Para confirmarlo, pídeselo a quien administra (⟦a0⟧). Lo hace en Personas. También se confirma al aceptar una invitación que te mande quien administra."
+        }
+      ]
+    },
+    "people.unconfirmedLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ chose this email, and nobody has confirmed yet that it is theirs. They sign in with it. If you give access to this email, it goes as an invitation.",
+          "to": "⟦a0⟧ eligió este correo y nadie ha confirmado todavía que sea suyo. Entra con él. Si das acceso a este correo, va como invitación."
+        }
+      ]
+    },
+    "people.confirmEmailTitle": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Is ⟦a0⟧ theirs?",
+          "to": "¿Es suyo ⟦a0⟧?"
+        }
+      ]
+    },
+    "people.openInvite": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ has an open invitation. Confirming the email neither accepts it nor withdraws it. Its link gives this:",
+          "to": "⟦a0⟧ tiene una invitación abierta. Confirmar el correo no la acepta ni la retira. Su enlace da esto:"
+        }
+      ]
+    },
+    "people.openInviteStop": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "If ⟦a0⟧ must not get that, withdraw the invitation in this list first.",
+          "to": "Si ⟦a0⟧ no debe tener eso, retira antes la invitación en esta lista."
+        }
+      ]
+    },
+    "people.takenOffLead": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ was taken off ⟦a1⟧, so they cannot put it on again.",
+          "to": "A ⟦a1⟧ se le quitó el correo ⟦a0⟧, y no puede volver a ponérselo."
+        }
+      ]
+    },
+    "people.emailAllowed": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ can put ⟦a1⟧ on their account again.",
+          "to": "⟦a0⟧ puede volver a poner ⟦a1⟧ en su cuenta."
+        }
+      ]
+    },
+    "people.confirmEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Confirm it only if you know that ⟦a0⟧ reads that email. From then on, whatever is given to it goes straight to them.",
+          "to": "Confírmalo solo si sabes que ⟦a0⟧ lee ese correo. A partir de ahí, lo que se dé a ese correo le llega directamente."
+        }
+      ]
+    },
+    "people.emailConfirmed": {
+      "args": ["email", "name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ is confirmed as the email of ⟦a1⟧.",
+          "to": "⟦a0⟧ queda confirmado como el correo de ⟦a1⟧."
+        }
+      ]
+    },
+    "people.freeEmailTitle": {
+      "args": ["email"],
+      "entries": [
+        {
+          "from": "Take ⟦a0⟧ off them?",
+          "to": "¿Quitarle ⟦a0⟧?"
+        }
+      ]
+    },
+    "people.freeEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "Do it if the email belongs to someone else: that person can then accept their invitation. ⟦a0⟧ goes back to the email they had before, with the same password, and is told. They cannot put this one on again unless you let them. If a stranger got into the account, make a link for a new password too: it also ends the tokens and apps they added.",
+          "to": "Hazlo si el correo es de otra persona: así podrá aceptar su invitación. ⟦a0⟧ vuelve al correo que tenía antes, con la misma contraseña, y recibe un aviso. No podrá volver a ponerse este, salvo que se lo permitas. Si un extraño entró en la cuenta, crea también un enlace para una contraseña nueva: con él se paran además los tokens y las aplicaciones que añadió."
+        }
+      ]
+    },
+    "people.emailFreed": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Done. ⟦a0⟧ signs in with ⟦a1⟧ again.",
+          "to": "Hecho. ⟦a0⟧ vuelve a entrar con ⟦a1⟧."
+        }
+      ]
+    },
+    "people.emailFreedNone": {
+      "args": ["name", "email"],
+      "entries": [
+        {
+          "from": "Done. The email ⟦a0⟧ had before is in use, so they sign in with ⟦a1⟧ for now. Tell them: they can change it in their profile.",
+          "to": "Hecho. El correo que tenía ⟦a0⟧ está en uso, así que de momento entra con ⟦a1⟧. Avísale: puede cambiarlo en su perfil."
+        }
+      ]
+    },
+    "invite.joinWith": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "You are signed in as ⟦a0⟧, with this email. Accept it with this account: you keep what you had.",
+          "to": "Has iniciado sesión como ⟦a0⟧, con este correo. Acéptala con esta cuenta: conservas lo que tenías."
+        }
+      ]
+    },
+    "invite.ifYoursNow": {
+      "args": ["current"],
+      "entries": [
+        {
+          "from": "If it is yours, sign in with it. That signs ⟦a0⟧ out, and you come back here to accept.",
+          "to": "Si es tuya, inicia sesión con ella. Se cierra la sesión de ⟦a0⟧ y vuelves aquí para aceptar."
+        }
+      ]
+    },
+    "people.noEmailLead": {
+      "args": ["name"],
+      "entries": [
+        {
+          "from": "⟦a0⟧ signs in with this one, which rsc-brain made and nobody reads. Give it to them: they can put their own in their profile.",
+          "to": "⟦a0⟧ entra con este, que creó rsc-brain y que no lee nadie. Dáselo: puede poner el suyo en su perfil."
         }
       ]
     }

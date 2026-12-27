@@ -2,7 +2,7 @@
 // "tag" letters of Unicode (a whole sentence can be written in them), selectors with nothing to select. Where a person
 // decides on a text they are written out, as [U+200B]; tag letters, as the letters they stand for.
 const HIDDEN =
-  /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800])+|[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]{3,}/gu
+  /(?:(?![\t\n\r])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Co}\u2800\u{16FE4}\u{1D159}])+|[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]{3,}/gu
 const RUN = 8
 
 // The ones a normal text needs: those that join or colour an emoji, and those that join the letters of Persian or Hindi.

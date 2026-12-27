@@ -163,7 +163,7 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
     await does(b, [edit('p/0', 1)])
     await undo(one)
     assert.deepEqual(await said(one), [cora.id])
-    const two = (await open(b, cole.key)).sleep
+    const two = (await open(b, cole.key, { again: true })).sleep
     await does(b, [edit('p/0', 3)])
     await done(two.id, cole.key)
     await undo(two)
@@ -1085,7 +1085,7 @@ describe('undoing a whole Sleep (S9)', { skip: skipPg }, () => {
       assert.equal((await kit.row(none.id)).state, 'left')
       // Also when somebody had joined them before, so they are not apart: what it said is taken back, and once.
       ok(await relate(b, fab.key, x, y))
-      const again = (await open(b, cole.key)).sleep
+      const again = (await open(b, cole.key, { again: true })).sleep
       ok(await relate(b, cole.key, x, y))
       assert.deepEqual((await undo(again)).separated, [])
       assert.equal((await kit.row(again.id)).state, 'left')

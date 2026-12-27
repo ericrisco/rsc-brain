@@ -104,3 +104,19 @@ export async function waitsFor(db: Db, coming: Promise<unknown>, many = 1): Prom
     await new Promise((r) => setTimeout(r, 10))
   }
 }
+
+// Until `many` of this database wait, for this transaction or for one that does. Not of the whole server: the test files run
+// side by side, each with its own database.
+export async function behind(db: Db, many: number): Promise<void> {
+  for (const end = Date.now() + 10_000; ; ) {
+    // Who is connected is kept as this transaction first saw it.
+    await db.query('SELECT pg_stat_clear_snapshot()')
+    const q = await db.one<{ n: number }>(
+      `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_get_activity(NULL) a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.datid = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+    )
+    if ((q?.n ?? 0) >= many) return
+    if (Date.now() > end) throw new Error(`${many} should be waiting, and ${q?.n} are`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}

@@ -42,7 +42,7 @@ test.describe('maintenance across the web', () => {
     baseURL,
   }) => {
     const { id } = await scenario(context, baseURL as string, 'signed-in')
-    await page.goto('/profile')
+    await page.goto('/profile/agents')
     const tokens = page.getByRole('region', { name: 'Tokens' })
     await tokens.getByRole('button', { name: 'Create a token' }).click()
     const form = tokens.getByRole('form', { name: 'New token' })

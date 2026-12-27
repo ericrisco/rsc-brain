@@ -11,7 +11,8 @@ import { useFresh } from '../api/fresh.ts'
 import { api } from '../api/index.ts'
 import { invalidate, resource } from '../api/resource.ts'
 import { useOnChange } from '../lib/follow.ts'
-import { type Member, type MemberRow, memberRows, ROLES } from '../lib/settings.ts'
+import { isNobodys } from '../lib/people.ts'
+import { type Member, type MemberRow, memberNamed, memberRows, ROLES } from '../lib/settings.ts'
 import { me, online } from '../session.ts'
 import { T } from '../text.ts'
 import { Button } from '../ui/Button.tsx'
@@ -99,6 +100,11 @@ function MemberItem({
           {m.lastCurator ? <span class="tag ok">{S.onlyCurator}</span> : null}
         </p>
         {m.email ? <p class="meta mono wrap">{m.email}</p> : null}
+        {m.emailConfirmed === false ? (
+          <p>
+            <span class="tag">{isNobodys(m.email) ? T.people.noEmail : T.people.unconfirmed}</span>
+          </p>
+        ) : null}
         {m.lastCurator ? (
           <p class="meta" id={reasonId}>
             {S.onlyCuratorWhy}
@@ -260,7 +266,7 @@ function Members({
       document.getElementById('member-who')?.focus()
       return
     }
-    const known = rows?.find((m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase())
+    const known = memberNamed(rows ?? [], v)
     if (known) return already(known)
     setProblem(null)
     setAdding(true)
@@ -277,9 +283,7 @@ function Members({
       if (a.code === 'already_member') {
         // Added meanwhile by someone else: the list is read again and the row named.
         await r.reload()
-        const row = memberRows(r.data.value?.members ?? [], myId).find(
-          (m) => m.accountId === v || m.email?.toLowerCase() === v.toLowerCase(),
-        )
+        const row = memberNamed(memberRows(r.data.value?.members ?? [], myId), v)
         if (row) already(row)
         else setProblem(a.message)
       } else setAddError(a)

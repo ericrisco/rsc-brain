@@ -781,32 +781,6 @@ test.describe('search', () => {
   })
 })
 
-test.describe('shortcuts (CA20)', () => {
-  test('e edits the page, g d goes to the decisions, g l to the log; ? lists them', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await scenario(context, baseURL as string, 'signed-in')
-    await page.goto(RETENTION)
-    await expect(page.getByRole('heading', { level: 1, name: 'Retention' })).toBeVisible()
-    await page.keyboard.press('?')
-    const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
-    for (const id of ['edit', 'go-decisions', 'go-log'])
-      await expect(help.locator(`[data-shortcut="${id}"]`)).toBeVisible()
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('e')
-    await expect(page).toHaveURL(/\?view=edit$/)
-    await page.locator('main h1').focus()
-    await page.keyboard.press('g')
-    await page.keyboard.press('d')
-    await expect(page).toHaveURL(/\/wiki\/decisions$/)
-    await page.keyboard.press('g')
-    await page.keyboard.press('l')
-    await expect(page).toHaveURL(/\/wiki\/log$/)
-  })
-})
-
 // The design gate of the changed screens at the three widths the web is checked at: nothing scrolls
 // sideways, and the editor, its conflict with both versions and the result, the map and the history fit.
 for (const width of [1440, 768, 390]) {

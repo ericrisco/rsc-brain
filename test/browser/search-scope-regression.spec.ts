@@ -1,12 +1,11 @@
 import type { Route } from '@playwright/test'
-import { expect, scenario, test } from './fixture.ts'
+import { expect, openSearch, scenario, test } from './fixture.ts'
 
 test.beforeEach(async ({ page, context, baseURL }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth')
   await expect(page.getByRole('heading', { level: 1, name: 'Growth' })).toBeVisible()
-  await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible()
   // Time advances only when the test asks, so the scope can change inside the typing pause.
   await page.clock.install({ time: new Date('2026-11-24T12:00:00Z') })
@@ -99,13 +98,13 @@ test('reopening after cancelling new words clears the unfinished search and its 
   await field.press('Enter')
   await expect(results).toBeVisible()
   await field.press('Escape')
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await expect(field).toHaveValue('retention')
   await expect(results).toBeVisible()
   await field.fill('new words')
   await field.press('Escape')
   await expect(d).toBeHidden()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await expect(field).toHaveValue('')
   await expect(results).toHaveCount(0)
 })
@@ -122,7 +121,7 @@ test('reopening after cancelling an unanswered first search starts empty and rej
   const original = await held.promise
   await field.press('Escape')
   await expect(d).toBeHidden()
-  await page.keyboard.press('Control+k')
+  await openSearch(page)
   await expect(field).toHaveValue('')
   const finished = page.waitForEvent('requestfinished', (r) => r === original.request())
   await original.fulfill({ json: { items: [], next: null } })

@@ -36,7 +36,7 @@ export function Button({
         class={`button ${kind}`}
         aria-disabled={off ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}
-        aria-describedby={blocked && !pending ? reasonId : undefined}
+        aria-describedby={blocked && !pending ? reasonId : rest['aria-describedby']}
         onClick={(e) => {
           if (off) {
             e.preventDefault()

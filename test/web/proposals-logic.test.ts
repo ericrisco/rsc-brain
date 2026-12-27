@@ -7,7 +7,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   approveBody,
-  approveKeyHold,
   blockers,
   type Choices,
   choose,
@@ -272,15 +271,6 @@ describe('chooseNote', () => {
     assert.equal(chooseNote([], [0, 1], 1, true, ops), 'Also chose change 1, which change 2 needs.')
     assert.equal(chooseNote([0, 1], [], 0, false, ops), 'Also left out change 2, which needs change 1.')
     assert.equal(chooseNote([], [2], 2, true, ops), null)
-  })
-})
-
-describe('approveKeyHold', () => {
-  it('`a` approves all only with nothing chosen and nothing written', () => {
-    assert.equal(approveKeyHold(none), null)
-    assert.match(approveKeyHold({ ...none, selected: [0] }) ?? '', /You chose some changes/)
-    assert.match(approveKeyHold({ ...none, comment: 'x' }) ?? '', /You wrote a comment/)
-    assert.equal(approveKeyHold({ ...none, comment: '   ' }), null)
   })
 })
 

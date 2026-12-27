@@ -700,11 +700,6 @@ export function Explorer({
               <Icon name="layers" size={16} />
               {l.chooseArea}
             </button>
-            {items.length ? (
-              <p class="lib-keys keyboard-only">
-                <kbd>↑</kbd> <kbd>↓</kbd> {l.keys} <kbd>{l.enter}</kbd> {l.keyOpen}
-              </p>
-            ) : null}
           </header>
           {r.error.value && !first ? (
             <ErrorState error={r.error.value} onRetry={() => void r.reload()} focus={false} />

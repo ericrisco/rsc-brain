@@ -133,8 +133,9 @@ describe('a change of the outgoing mail', { skip: skipPg }, () => {
     assert.deepEqual((await check(eric, max.id)).body, {
       mail: { at: '2026-10-29T10:00:00.000Z', host: 'smtp.max.example' },
       services: [],
+      staysOpen: null,
     })
-    assert.deepEqual((await check(max, eric.id)).body, { mail: null, services: [] })
+    assert.deepEqual((await check(max, eric.id)).body, { staysOpen: null, mail: null, services: [] })
     await w.callWeb(max.web, 'DELETE', '/v1/admin/mail')
     assert.deepEqual((await check(eric, max.id)).body.mail, { at: '2026-10-29T10:00:00.000Z', host: null })
     await set(max, { host: 'smtp.max.example' })

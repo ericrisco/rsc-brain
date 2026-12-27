@@ -36,6 +36,12 @@ export type ManagedPerson = {
   kind: string
   name: string
   email: string | null
+  emailConfirmed?: boolean | null
+  // What an administrator took off them; null for a curator.
+  emailToConfirm?: boolean | null
+  emailsTakenOff?: string[] | null
+  // An invitation to that email is open.
+  invitationOpen?: boolean
   status: string
   brains: Array<{ slug: string; role: string }>
   lastSeenAt: string | null
@@ -69,6 +75,12 @@ export type Row = {
   kind: 'person' | 'service' | 'invitation'
   name: string
   email: string | null
+  // They put it on themselves, and nobody confirmed it: what is given to it goes by an invitation, as if nobody had it.
+  unconfirmed: boolean
+  // The same, of somebody who administers: it counts while they do.
+  toConfirm: boolean
+  // What was taken off them, which they do not put on again unless an administrator lets them.
+  takenOff: string[]
   state: RowState
   brains: InBrain[]
   lastSeenAt: string | null
@@ -78,6 +90,21 @@ export type Row = {
   you: boolean
   invitation: Invitation | null
 }
+
+// Whose each email is. One somebody put on themselves is nobody's yet: it is invited, and its invitation waits in the list.
+export const accountsByEmail = (people: readonly ManagedPerson[]) =>
+  new Map(
+    people.flatMap((p) =>
+      p.email && p.emailConfirmed !== false ? [[p.email.toLowerCase(), p] as const] : [],
+    ),
+  )
+
+// The one rsc-brain gives to sign in with, when theirs was taken off them and the one before is in use (accounts.ts).
+export const isNobodys = (email: string | null) => email?.endsWith('@no-email.invalid') === true
+
+// What a link for a new password does besides, on an account whose email is not the last confirmed one (src/domain/login.ts, Recovery). Null for
+// any other: a new password, and nothing else.
+export type Recovery = { email: string; emailBack: boolean; secondFactorOff: boolean } | null
 
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
@@ -99,6 +126,9 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       kind: p.kind === 'service' ? 'service' : 'person',
       name: p.name,
       email: p.email,
+      unconfirmed: p.emailConfirmed === false,
+      toConfirm: p.emailToConfirm === true,
+      takenOff: p.emailsTakenOff ?? [],
       state: active ? 'active' : 'removed',
       brains: p.brains.map((b) => ({
         slug: b.slug,
@@ -113,8 +143,11 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
       invitation: null,
     }
   })
-  // Someone who came in between one answer and the other is a person already.
-  const here = new Set(d.people.flatMap((p) => (p.email ? [p.email.toLowerCase()] : [])))
+  // Someone who came in between one answer and the other is a person already. An invitation that is still open is a row,
+  // though its email is of somebody here by now: its link gives what it says.
+  const here = new Set(
+    [...accountsByEmail(d.people)].flatMap(([email, p]) => (p.invitationOpen ? [] : [email])),
+  )
   const waiting = invitations
     .filter((i) => (i.status === 'pending' || i.status === 'expired') && !here.has(i.email.toLowerCase()))
     .map(
@@ -123,6 +156,9 @@ export function rowsOf(d: Managed, invitations: readonly Invitation[], me: strin
         kind: 'invitation',
         name: i.email,
         email: i.email,
+        unconfirmed: false,
+        toConfirm: false,
+        takenOff: [],
         state: i.status === 'pending' ? 'invited' : 'expired',
         brains: i.brains.map((b) => ({
           slug: b.slug,

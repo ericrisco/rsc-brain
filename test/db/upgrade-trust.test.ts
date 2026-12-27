@@ -44,6 +44,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
       '0052_invitation_givers',
       '0060_undone_sources',
       '0061_sleep',
+      '0062_confirmed_email',
     ])
     assert.deepEqual(
       (await t.db.query('SELECT state FROM wiki_changes ORDER BY id')).map((r) => r.state),
@@ -143,6 +144,7 @@ describe('the update to v0.16 (migration 0049)', { skip: skipPg }, () => {
         '0052_invitation_givers',
         '0060_undone_sources',
         '0061_sleep',
+        '0062_confirmed_email',
       ])
       assert.equal(had.length, 3)
       assert.deepEqual(await vectors(), had)

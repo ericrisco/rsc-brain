@@ -248,6 +248,69 @@ describe('the launcher: update (CA6 with a fake docker)', () => {
     assert.equal(r.calls.join('\n').includes(before.RSC_BRAIN_SECRET as string), false)
   })
 
+  it('a change of address an install left half done is finished, once the new version answers; with none, nothing is asked', async () => {
+    const c = await installed()
+    const moves = join(c.dir, '.rsc-brain', 'address.moves')
+    mkdirSync(join(c.dir, '.rsc-brain'), { recursive: true })
+    writeFileSync(moves, '2026-12-20T10:00:00Z https://old.example.com\n')
+    const asked = (r: Run) => r.calls.filter((l) => / rsc-brain address /.test(l))
+    // Not while it goes back: it is there for the next one.
+    const back = launch(c, update(c, '--image', 'rsc-brain:next'), {
+      env: { FAKE_HEALTH_FAIL: 'rsc-brain:next' },
+    })
+    assert.equal(back.code, 4, back.stderr)
+    assert.deepEqual(asked(back), [])
+    const no = launch(c, update(c, '--image', 'rsc-brain:next', '--json'), {
+      env: { FAKE_ADDRESS_EXIT: '1' },
+    })
+    assert.equal(no.code, 0, no.stderr)
+    assert.match(no.stderr, /https:\/\/old\.example\.com.*(\n.*)*install.*again/)
+    assert.equal(JSON.parse(no.stdout).to, '0.2.0')
+    assert.equal(existsSync(moves), true)
+    const r = launch(c, update(c, '--image', 'rsc-brain:broken'))
+    assert.equal(r.code, 0, r.stderr)
+    inOrder(r.calls, [
+      / exec -T app rsc-brain update record --ok /,
+      / exec -T app rsc-brain address --from https:\/\/old\.example\.com --to http:\/\/localhost:\d+ --since 2026-12-20T10:00:00Z$/,
+    ])
+    assert.match(r.stderr, /The address people open is http:\/\/localhost:\d+ now/)
+    assert.equal(existsSync(moves), false)
+    const plain = await installed()
+    assert.deepEqual(asked(launch(plain, update(plain, '--image', 'rsc-brain:next'))), [])
+  })
+
+  it('with nothing newer to update to, a change of address left half done is finished all the same', async () => {
+    const c = await installed()
+    const moves = join(c.dir, '.rsc-brain', 'address.moves')
+    mkdirSync(join(c.dir, '.rsc-brain'), { recursive: true })
+    const same = readEnv(c.dir).RSC_BRAIN_IMAGE as string
+    const gitBin = join(c.state, 'gitbin')
+    mkdirSync(gitBin)
+    writeFileSync(join(gitBin, 'git'), "#!/bin/sh\nprintf 'abc\\trefs/tags/v0.1.0\\n'\n")
+    chmodSync(join(gitBin, 'git'), 0o755)
+    const env = { PATH: `${gitBin}:${FAKEBIN}:${SYSBIN}` }
+    for (const args of [['--image', same], ['--version', 'v0.1.0'], []]) {
+      writeFileSync(moves, '2026-12-20T10:00:00Z https://old.example.com\n')
+      const no = launch(c, update(c, ...args), { env: { ...env, FAKE_ADDRESS_EXIT: '1' } })
+      assert.equal(no.code, 0, no.stderr)
+      assert.equal(existsSync(moves), true, 'it stays for the next one')
+      assert.match(no.stderr, /install again/)
+      const r = launch(c, update(c, ...args), { env })
+      assert.equal(r.code, 0, r.stderr)
+      assert.match(r.stdout, /Nothing to update/)
+      assert.ok(
+        r.calls.some((l) =>
+          / address --from https:\/\/old\.example\.com --to http:\/\/localhost:\d+ --since /.test(l),
+        ),
+        r.calls.join('\n'),
+      )
+      assert.match(r.stderr, /The address people open is http:\/\/localhost:\d+ now/)
+      assert.equal(existsSync(moves), false)
+      // With none, nothing is asked.
+      assert.ok(!launch(c, update(c, ...args), { env }).calls.some((l) => / rsc-brain address /.test(l)))
+    }
+  })
+
   it('--json prints only the summary: from, to, the image and the copy made before', async () => {
     const c = await installed()
     const r = launch(c, update(c, '--image', 'rsc-brain:next', '--json'))

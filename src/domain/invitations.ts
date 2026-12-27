@@ -10,11 +10,20 @@ import { AppError, brainNotFound, conflict, invalid, notFound } from '../core/er
 import { newId } from '../core/ids.ts'
 import { afterwards, type Db, type Row } from '../db/db.ts'
 import { type Letter, type Message, type Outbox, send, sendAll } from '../mail/mail.ts'
-import { createAccount } from './accounts.ts'
+import {
+  accountByEmail,
+  concerns,
+  confirmEmail,
+  createAccount,
+  freeEmail,
+  holderOf,
+  joiningConfirms,
+  ownName,
+} from './accounts.ts'
 import { tellAdmins, tellLateOfMail } from './admin-notices.ts'
 import { adminTurn, rightsNow } from './admin-turn.ts'
 import { audit } from './audit.ts'
-import { addMember } from './brains.ts'
+import { raiseMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { emailOf, inWeb } from './guards.ts'
 import { type ConnFacts, installation, requireSecure } from './installation.ts'
@@ -440,7 +449,9 @@ export async function invite(ctx: Ctx, input: InviteInput): Promise<Invited[]> {
       mail: InvitationMail | null
     }> = []
     for (const email of emails) {
-      const has = await db.one<{ status: string }>('SELECT status FROM accounts WHERE email = $1', [email])
+      // One somebody put on themselves is invited as if nobody had it. Not one's own: that would be saying it is one's.
+      const has =
+        (await accountByEmail(db, email)) ?? (email === who.email ? { status: 'active' } : undefined)
       if (has) {
         throw conflict(
           'email_taken',
@@ -715,13 +726,17 @@ export async function revokeInvitation(ctx: Ctx, id: string): Promise<void> {
 
 // Before someone loses what an invitation stands on: the turns of the emails of those, before the brain (as everyone takes
 // them). Then, once it is lost, withdrawSent.
-export async function lockSentInvitations(db: Db, account: unknown): Promise<void> {
+// `also`: other emails whose turn is wanted, in the same order.
+export async function lockSentInvitations(db: Db, account: unknown, also: string[] = []): Promise<void> {
   if (typeof account !== 'string') return
   const a = await db.one<{ id: string }>('SELECT id FROM accounts WHERE id = $1 OR email = lower($1)', [
     account.trim(),
   ])
   if (!a) return
-  const rows = await db.query(`SELECT i.email FROM invitations i WHERE ${PART_OF} ORDER BY i.email`, [a.id])
+  const rows = await db.query(
+    `SELECT i.email FROM invitations i WHERE ${PART_OF} UNION SELECT unnest($2::text[]) ORDER BY email`,
+    [a.id, also],
+  )
   for (const r of rows) await db.query(INVITATION_LOCK, [r.email])
 }
 
@@ -757,6 +772,22 @@ export async function withdrawSent(c: Ctx, accountId: string): Promise<number> {
     if (stands.valid && !stands.linked) await endLink(c, r, stands)
   }
   return n
+}
+
+// Whoever is deactivated is invited to nothing: brought back, a link from before would give them what it says. The caller
+// has the turns of these emails and the brains that wait for them. How many still worked.
+export async function withdrawFor(c: Ctx, name: string, emails: string[]): Promise<number> {
+  const now = c.clock()
+  const rows = await c.db.query<Row>(
+    `UPDATE invitations SET revoked_at = $2 WHERE email = ANY($1) AND used_at IS NULL AND revoked_at IS NULL
+     RETURNING email, expires_at`,
+    [emails, now],
+  )
+  await c.db.query('UPDATE brains SET pending_curator_email = NULL WHERE pending_curator_email = ANY($1)', [
+    emails,
+  ])
+  for (const r of rows) await ok(c, 'invitation.revoke', null, String(r.email), `${name} was deactivated`)
+  return rows.filter((r) => (r.expires_at as Date).getTime() > now.getTime()).length
 }
 
 // Deleting a brain takes from its service what let it have a link too. Before the brain: the turns of the emails invited to
@@ -853,8 +884,13 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
   const { grants, adminBy, valid, linked } = await standing(db, r)
   if (!valid || !linked) throw badInvitation()
   const names = await brainNames(db, grants)
+  const holder = await holderOf(db, String(r.email))
   return {
     email: String(r.email),
+    // Whether somebody here signs in with it: accepting goes by that account then, not by a new one.
+    hasAccount: holder !== undefined && !inNobodysWay(holder),
+    // And nobody can sign in with it now.
+    accountOff: holder?.status === 'removed' && holder.confirmed,
     installation: (await installation(db)).name,
     brains: grants.flatMap((g) => {
       const b = names.get(g.brainId)
@@ -865,22 +901,22 @@ export async function lookInvitation(db: Db, clock: Clock, token: unknown) {
   }
 }
 
-// The person accepts: an account with their name and password, the roles they were given, and a web
-// session. The link works once.
-export async function acceptInvitation(
+// An account the administration deactivated, with an email nobody confirmed: whoever that belongs to does not wait for it.
+const inNobodysWay = (holder: { status: string; confirmed: boolean }) =>
+  holder.status === 'removed' && !holder.confirmed
+
+// What both ways of accepting do, all or nothing. `as`: whose it is from now on, made or found once everything it stands on
+// is held; `me`: the account that accepts, when there is one, held with the others. The link works once.
+type Accepting = { id: string; name: string; credentialId: string | null; wasAdmin: boolean }
+async function accepted<T extends Accepting>(
   db: Db,
   clock: Clock,
   conn: ConnFacts,
-  input: { token: unknown; name: unknown; password: unknown },
+  token: string,
+  me: string | null,
+  as: (tx: Db, r: Row, stands: Standing) => Promise<T>,
   outbox?: Outbox,
 ) {
-  requireSecure(conn)
-  if (typeof input.token !== 'string' || !input.token) throw badInvitation()
-  const name = typeof input.name === 'string' ? input.name.trim() : ''
-  if (!name || name.length > 80)
-    throw invalid('Your name has 1 to 80 characters.', 'Type the name others will see.')
-  const password = checkPassword(input.password)
-  const hash = await hashPassword(password)
   const now = clock()
   const out = await db.tx(async (tx) => {
     // The email's turn first, as everything that makes or changes its invitation takes it (a service
@@ -888,7 +924,7 @@ export async function acceptInvitation(
     // turn of the administrators, for one more.
     const peek = await tx.one<{ email: string; is_admin: boolean }>(
       'SELECT email, is_admin FROM invitations WHERE token_hash = $1',
-      [hashSecret(input.token as string)],
+      [hashSecret(token)],
     )
     if (!peek) throw badInvitation()
     if (peek.is_admin) await adminTurn(tx, null)
@@ -897,16 +933,21 @@ export async function acceptInvitation(
     // accounts of who gives it. In the order of whoever takes something from them: brains, accounts, invitation. The
     // brains whole from the start, each after the other: one that waits for this person is written below, and two people
     // who come in at once to the same brains, sharing them, would each wait for the other to let go.
-    const on = await tx.one<Row>('SELECT * FROM invitations WHERE token_hash = $1', [
-      hashSecret(input.token as string),
-    ])
+    const on = await tx.one<Row>('SELECT * FROM invitations WHERE token_hash = $1', [hashSecret(token)])
     if (!on) throw badInvitation()
     const needs = standsOn(on)
     await tx.query('SELECT id FROM brains WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE', [needs.brains])
-    await tx.query('SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR SHARE', [needs.accounts])
+    // With them, whoever's this email was: it stops being theirs. Each held after another, two people with their emails
+    // crossed would each wait for the other. Whoever has it and is in nobody's way loses it, and it is a key of the account.
+    const had = await tx.query(`SELECT id, email FROM accounts WHERE ${concerns('$1')}`, [peek.email])
+    const loses = had.some((a) => a.email === peek.email && a.id !== me)
+    await tx.query(
+      `SELECT id FROM accounts WHERE id = ANY($1) ORDER BY id FOR ${loses ? 'UPDATE' : me || had.length ? 'NO KEY UPDATE' : 'SHARE'}`,
+      [[...needs.accounts, ...had.map((a) => a.id), ...(me ? [me] : [])]],
+    )
     const r = await tx.one<Row>(
       'SELECT * FROM invitations WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2 FOR UPDATE',
-      [hashSecret(input.token as string), now],
+      [hashSecret(token), now],
     )
     if (!r) throw badInvitation()
     const stands = await standing(tx, r)
@@ -914,34 +955,30 @@ export async function acceptInvitation(
     const lost = await inWords(tx, stands.leftOut)
     const isAdmin = stands.adminBy.length > 0
     const email = String(r.email)
-    const id = await createAccount(tx, clock, {
-      kind: 'person',
-      name,
-      email,
-      isAdmin,
-      canCreateBrains: stands.createBy.length > 0,
-    })
-    await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
+    const who = await as(tx, r, stands)
+    const { id, name } = who
     const { grants } = stands
     const alive = await brainNames(tx, grants)
+    // What they had already, or higher, stays: whoever has an account may be there.
+    const came = new Set<string>()
     // In the order of the ids, as whoever takes several brains.
     for (const g of [...grants].sort((a, b) => (a.brainId < b.brainId ? -1 : 1))) {
       if (!alive.has(g.brainId)) continue
-      await addMember(tx, g.brainId, id, g.role, now)
-      if (g.role === 'curator') {
+      if ((await raiseMember(tx, g.brainId, id, g.role, now)) !== 'already') came.add(g.brainId)
+      // It waited for this, also when the email does not count as theirs yet.
+      if (g.role === 'curator')
         await tx.query(
           'UPDATE brains SET pending_curator_email = NULL WHERE id = $1 AND pending_curator_email = $2',
           [g.brainId, email],
         )
-      }
     }
     await tx.query('UPDATE invitations SET used_at = $2, account_id = $3 WHERE id = $1', [r.id, now, id])
     for (const g of grants) {
-      if (!alive.has(g.brainId)) continue
+      if (!came.has(g.brainId)) continue
       await audit(tx, {
         at: now,
         actorId: id,
-        credentialId: null,
+        credentialId: who.credentialId,
         action: 'member.join',
         brainId: g.brainId,
         target: id,
@@ -953,11 +990,13 @@ export async function acceptInvitation(
     const letters: Letter[] = []
     // An administrator who comes in is told to the others, not to whoever gave it, in one notice with what they curate.
     let told: string[] = []
-    if (isAdmin) {
+    if (isAdmin && !who.wasAdmin) {
       const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [
         stands.adminBy[0],
       ])
-      const curates = grants.flatMap((g) => (g.role === 'curator' ? (alive.get(g.brainId)?.slug ?? []) : []))
+      const curates = grants.flatMap((g) =>
+        g.role === 'curator' && came.has(g.brainId) ? (alive.get(g.brainId)?.slug ?? []) : [],
+      )
       const joined = `${name} joined as an administrator, invited by ${by?.name ?? 'rsc-brain'}`
       const out = await tellAdmins(tx, clock, {
         by: stands.adminBy,
@@ -970,7 +1009,7 @@ export async function acceptInvitation(
     }
     for (const g of grants) {
       const b = alive.get(g.brainId)
-      if (!b || g.role !== 'curator') continue
+      if (!b || g.role !== 'curator' || !came.has(g.brainId)) continue
       const by = await tx.one<{ name: string }>('SELECT name FROM accounts WHERE id = $1', [g.by])
       letters.push(
         ...(await tellCurators(tx, clock, {
@@ -987,19 +1026,19 @@ export async function acceptInvitation(
     await audit(tx, {
       at: now,
       actorId: id,
-      credentialId: null,
+      credentialId: who.credentialId,
       action: 'invitation.accept',
       target: email,
       outcome: 'ok',
       detail: `from ${conn.ip}${lost.any ? `; not given: ${lost.words}` : ''}`,
     })
-    // What the person joined, for the welcome of the web.
-    const brains = grants.flatMap((g) => {
+    // What the person joined, for the welcome of the web, with the role they have there now.
+    const brains: Array<{ slug: string; name: string; role: Role }> = []
+    for (const g of grants) {
       const b = alive.get(g.brainId)
-      return b ? [{ slug: b.slug, name: b.name, role: g.role }] : []
-    })
-    // Signed in with it: the link is spent, so the session cannot fail on its own.
-    const s = await mintWebSession(tx, clock, { accountId: id })
+      if (b)
+        brains.push({ slug: b.slug, name: b.name, role: (await memberRole(tx, g.brainId, id)) ?? g.role })
+    }
     // Who to ask for what fell from it, now or before.
     const admins = lost.any
       ? await tx.query(
@@ -1015,14 +1054,118 @@ export async function acceptInvitation(
           ask: admins.map((a) => String(a.name)),
         }
       : null
-    return { id, email, isAdmin, brains, notGiven, session: s.secret, letters }
+    return {
+      who,
+      account: { id, name, email, isAdmin: isAdmin || who.wasAdmin },
+      brains,
+      notGiven,
+      letters,
+    }
   })
   // Whoever comes in does not wait for the mails to the curators, nor learns whether they went.
   void afterwards(() => sendAll(db, clock, outbox, out.letters))
+  return out
+}
+
+// The person accepts: an account with their name and password, the roles they were given, and a web session.
+export async function acceptInvitation(
+  db: Db,
+  clock: Clock,
+  conn: ConnFacts,
+  input: { token: unknown; name: unknown; password: unknown },
+  outbox?: Outbox,
+) {
+  requireSecure(conn)
+  if (typeof input.token !== 'string' || !input.token) throw badInvitation()
+  const name = ownName(input.name)
+  const password = checkPassword(input.password)
+  const hash = await hashPassword(password)
+  const make = async (tx: Db, r: Row, stands: Standing) => {
+    const email = String(r.email)
+    // Somebody here took it since (login.ts, changeEmail). What the invitation gives is not theirs by that.
+    const holder = await holderOf(tx, email)
+    if (holder && inNobodysWay(holder)) await freeEmail(tx, holder.id, clock())
+    else if (holder?.status === 'removed')
+      throw conflict(
+        'email_taken',
+        'The account of this email is deactivated, and this invitation cannot make another.',
+        'Ask an administrator to reactivate it in People. Then sign in with it and open this link again.',
+      )
+    else if (holder)
+      throw conflict(
+        'email_taken',
+        'An account here already signs in with this email, so this invitation cannot make another.',
+        'If that account is yours, sign in with it and open this link again. If it is not, ask an administrator to look at it in People: once they free the email, this link works.',
+      )
+    const id = await createAccount(
+      tx,
+      clock,
+      {
+        kind: 'person',
+        name,
+        email,
+        isAdmin: stands.adminBy.length > 0,
+        canCreateBrains: stands.createBy.length > 0,
+      },
+      stands.byAdmin,
+    )
+    await tx.query('UPDATE accounts SET password_hash = $2 WHERE id = $1', [id, hash])
+    // Signed in with it: the link is spent, so the session cannot fail on its own.
+    const s = await mintWebSession(tx, clock, { accountId: id })
+    return { id, name, credentialId: null, wasAdmin: false, session: s.secret }
+  }
+  const out = await accepted(db, clock, conn, input.token, null, make, outbox)
   return {
-    session: out.session,
-    account: { id: out.id, name, email: out.email, isAdmin: out.isAdmin },
+    session: out.who.session,
+    account: out.account,
     brains: out.brains,
     notGiven: out.notGiven,
   }
+}
+
+// Whoever signs in with that email already accepts with their account: being signed in gives nothing, the link does. It is
+// what shows that they read what is sent to that email, so it counts as theirs from then on, if whoever sent it administers
+// or none did before (accounts.ts, joiningConfirms). The link they were handed themselves, to pass it on, shows nothing.
+export async function joinWithInvitation(ctx: Ctx, conn: ConnFacts, token: unknown) {
+  inWeb(ctx, 'Accepting an invitation')
+  if (typeof token !== 'string' || !token) throw badInvitation()
+  const me = ctx.who.accountId
+  const join = async (tx: Db, r: Row, stands: Standing) => {
+    const a = await tx.one<{ name: string; email: string; is_admin: boolean }>(
+      "SELECT name, email, is_admin FROM accounts WHERE id = $1 AND kind = 'person' AND status = 'active'",
+      [me],
+    )
+    const email = String(r.email)
+    if (a?.email !== email)
+      throw conflict(
+        'invitation_for_another',
+        `This invitation is for ${email}, and you sign in with another email.`,
+        'Sign in with the account of that email, or sign out to make one.',
+      )
+    if (r.link_by === me)
+      throw conflict(
+        'invitation_own',
+        'You made this link yourself, so it does not show that the email is yours.',
+        'Ask an administrator to confirm your email in People, or to send the invitation again.',
+      )
+    if (await joiningConfirms(tx, me, stands.byAdmin)) {
+      await confirmEmail(tx, me, email, stands.byAdmin)
+      await audit(tx, {
+        at: ctx.clock(),
+        actorId: me,
+        credentialId: ctx.who.credential.id,
+        action: 'auth.email_confirm',
+        target: me,
+        outcome: 'ok',
+        detail: `${email}, by its invitation`,
+      })
+    }
+    await tx.query(
+      'UPDATE accounts SET is_admin = is_admin OR $2, can_create_brains = can_create_brains OR $3 WHERE id = $1',
+      [me, stands.adminBy.length > 0, stands.createBy.length > 0],
+    )
+    return { id: me, name: a.name, credentialId: ctx.who.credential.id, wasAdmin: a.is_admin }
+  }
+  const { account, brains, notGiven } = await accepted(ctx.db, ctx.clock, conn, token, me, join, ctx.mail)
+  return { account, brains, notGiven }
 }

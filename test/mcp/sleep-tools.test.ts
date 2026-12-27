@@ -205,6 +205,25 @@ describe('Sleep over MCP', { skip: skipPg }, () => {
     await no(fab.key, 'brain_sleep_done', { session: sleep.session, summary: 'Mine.' }, 'not_found')
   })
 
+  it('a person stopped it and undid it: every tool of its loop says who, and it begins another only when asked', async () => {
+    const b = await brain()
+    await kit.pages(b, 1)
+    const sleep = await opened(b)
+    const ops = [edit('p/0', 1, 'Wrong.')]
+    const change = { brain: b.slug, session: sleep.session, title: 'T', ops }
+    await tool(cole.key, 'brain_propose', change)
+    ok(await kit.undoSleep(sleep.id))
+    const said = [
+      await no(cole.key, 'brain_propose', change, 'sleep_ended'),
+      await no(cole.key, 'brain_sleep_done', { session: sleep.session, summary: 'Did it.' }, 'sleep_ended'),
+      await no(cole.key, 'brain_sleep', { session: sleep.session }, 'sleep_stopped'),
+      await no(cole.key, 'brain_sleep', { brain: b.slug }, 'sleep_stopped'),
+    ]
+    for (const x of said) assert.match(x, /"Cora" stopped that Sleep and undid it.*unless the person asks/s)
+    const next = await tool(cole.key, 'brain_sleep', { brain: b.slug, again: true })
+    assert.equal(next.resumed, false)
+  })
+
   it('each tool that may be of a Sleep says of which session it is: with another of its own, it is of none and may forget', async () => {
     const b = await brain()
     await kit.pages(b, 4)

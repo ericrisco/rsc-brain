@@ -14,27 +14,26 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Diario** es lo que anotaron agentes y personas, sesión a sesión. Un curador resuelve un **conflicto** (dos
   entradas que dicen lo contrario) y escribe una **corrección** cuando un agente se equivocó.
 - **Wiki**, en la barra lateral, es el conocimiento compilado, en cuatro entradas propias:
-  - **Páginas** (`g w`) se abre con lo que contiene la wiki y lo que ha cambiado hoy, lo último que ha cambiado, sus áreas y
+  - **Páginas** se abre con lo que contiene la wiki y lo que ha cambiado hoy, lo último que ha cambiado, sus áreas y
     las páginas a las que más llevan las demás. Un área es la primera parte de una dirección. Hasta 200 páginas, cada área
     enseña las suyas; con más, las áreas más grandes, o las que han cambiado últimamente cuando todas son parecidas, con
-    todas ellas a un clic y con un buscador por su nombre. Escribe en el buscador (`/` te lleva a él) o abre un área, y
+    todas ellas a un clic y con un buscador por su nombre. Escribe en el buscador o abre un área, y
     tienes una lista que se filtra por tipo, estado, etiqueta y área; cada filtro dice cuántas páginas dejaría. Con las
     flechas miras una página al lado de la lista, `Intro` la abre y `Esc` la quita. Lo que ves está en la dirección, para
     volver a ello o enviarlo, y se pone al día solo mientras lo tienes abierto.
-  - **Grafo** (`g g`) es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
+  - **Grafo** es cómo se enlazan las páginas; **Decisiones**, lo que se decidió; **Registro**, lo que ha cambiado.
 - **Nueva página**, en Páginas, escribe una a mano, y ya está en la wiki: la de un curador, directamente; la de un
   colaborador, como una propuesta que se aplica. Cada página guarda su historial; un curador puede protegerla.
 - **El registro** tiene una línea por cada cambio, primero los más nuevos. **Deshacer**
   (curadores), en la línea de un cambio que hizo un agente o un colaborador, lo abre: enseña cada parte antes y después
   (el texto y también el título, el resumen, el tipo, las etiquetas, el estado, las fuentes, los enlaces y la dirección) y
   el botón que lo deshace, entero o por partes. Un cambio de muchas páginas se abre con un índice: cada parte dice cuántas
-  líneas entran y salen, se pliega y se puede marcar como vista (`j` y `k` van de una a otra, `v` la marca, `d` lleva a
-  Deshacer; ninguna tecla deshace).
+  líneas entran y salen, se pliega y se puede marcar como vista.
 - **Por revisar** guarda las propuestas, que son lo que espera a una persona: cambios en una página protegida o contra la
   corrección de una persona. Aún no están en la wiki. Un curador las aprueba, enteras o por partes, o las devuelve con un
   comentario. Todo lo demás que envían los agentes ya está en la wiki y no espera a nadie. Cuando espera algo en más de un
-  cerebro de los que curas, **Todo por revisar**, al pie de la barra lateral (`g q`), lo reúne en una lista, lo más antiguo
-  primero, que se filtra por cerebro y por el motivo de la espera. Cada una que decides lleva a la siguiente (`n`), y
+  cerebro de los que curas, **Todo por revisar**, al pie de la barra lateral, lo reúne en una lista, lo más antiguo
+  primero, que se filtra por cerebro y por el motivo de la espera. Cada una que decides lleva a la siguiente, y
   puedes dejar alguna para luego.
 - **Salud** lista lo que necesita la wiki: enlaces rotos, páginas huérfanas, desactualizadas o largas,
   contradicciones. Un curador puede marcar una contradicción como **debate conocido** cuando dos páginas
@@ -45,7 +44,7 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Sleep** es un repaso de toda la memoria, que hace tu agente cuando le dices «haz Sleep»: lleva a páginas lo útil, junta lo
   que se dice dos veces, corrige lo que confundió a alguien y te deja una lista con lo que solo puede decidir una persona. No
   empieza solo. En **Uso de la memoria** ves si hace falta y por qué, qué cambió el último y qué te dejó, y lo deshaces entero
-  con un botón, también desde el **Registro**. Si alguien cambió después una de sus páginas, se te pregunta antes. Cambia 20
+  con un botón, también desde el **Registro**. Con ese botón paras también uno en marcha. Si alguien cambió después una de sus páginas, se te pregunta antes. Cambia 20
   páginas como mucho, respeta las páginas protegidas y las correcciones, y no olvida ni borra nada. En **Ajustes** → Salud se
   apaga, y se elige cada cuántas horas toca y con cuántas entradas nuevas.
 - **Actividad** es quién hizo qué en el cerebro. **Ajustes** (curadores) guarda los miembros y sus roles, los
@@ -54,8 +53,14 @@ cuenta, **Qué significa cada palabra** explica cada término en una sola pantal
 - **Modo**, en el menú de tu cuenta, es claro, oscuro o el de tu sistema. **Más contraste** es un interruptor aparte, para
   cualquiera de ellos: cada palabra a 7:1, cada borde dibujado y nada dicho solo con el color. Mientras no lo toques, es
   como lo pida tu sistema.
-- **Perfil** guarda tus tokens y las aplicaciones que conectaste; **Conecta tu agente** da los pasos exactos para
-  cada agente. **Administración** es para quien gestiona la instalación.
+- **Perfil** tiene cuatro pestañas. **Cuenta**: el nombre que leen los demás y el correo con el que inicias sesión.
+  **Seguridad**: tu contraseña, el segundo factor y cerrar sesión en todas partes. **Agentes**: las aplicaciones que
+  conectaste y tus tokens, cada uno con el botón que lo detiene. **Avisos**: los correos que recibes. También puedes cambiar
+  tu nombre en tu propia ficha de Personas; nadie más puede. **Conecta tu agente** da los pasos exactos para cada agente.
+  Un correo que cambias tú queda **sin confirmar**: entras con él como siempre, y si alguien da acceso a ese correo lo aceptas
+  con el enlace de la invitación. Se confirma al aceptarla, o cuando quien administra lo confirma en tu ficha de Personas.
+  Si quien administra te quita un correo que te pusiste, no puedes volver a ponértelo hasta que te lo permita.
+  **Administración** es para quien gestiona la instalación. Su nombre, su dirección y su logotipo están en **Marca**.
 - **Personas** es toda la gente que puedes gestionar, en una sola lista. Quien administra ve la instalación entera; un
   curador, solo a las personas de los cerebros que cura, y solo esos cerebros. Elige a una persona para ver a qué llegan
   ella y sus agentes, cambiarle el rol o añadirla a un cerebro; quien administra también cambia sus permisos, le da un

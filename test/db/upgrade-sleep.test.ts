@@ -36,8 +36,13 @@ describe('the update to 0061: Sleep', { skip: skipPg }, () => {
     await w.db.query(
       'ALTER TABLE wiki_settings DROP COLUMN sleep_enabled, DROP COLUMN sleep_hours, DROP COLUMN sleep_entries',
     )
-    await w.db.query("DELETE FROM schema_migrations WHERE id = '0061_sleep'")
-    assert.deepEqual(await migrate(w.db), ['0061_sleep'])
+    // Nor was the one after it there, which adds to it.
+    await w.db.query(
+      'ALTER TABLE accounts DROP COLUMN confirmed_email, DROP COLUMN emails_off, DROP COLUMN email_unsure',
+    )
+    await w.db.query('ALTER TABLE password_resets DROP COLUMN recovers')
+    await w.db.query("DELETE FROM schema_migrations WHERE id IN ('0061_sleep', '0062_confirmed_email')")
+    assert.deepEqual(await migrate(w.db), ['0061_sleep', '0062_confirmed_email'])
   })
   after(async () => w?.close())
 

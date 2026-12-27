@@ -17,6 +17,7 @@ import {
   forAddress,
   found,
   type InBrain,
+  isNobodys,
   type Managed,
   managesPeople,
   type Order,
@@ -138,7 +139,14 @@ function PersonRow({
             {row.kind === 'service' ? (
               <span class="meta">{P.service}</span>
             ) : row.email && row.kind === 'person' ? (
-              <span class="meta">{row.email}</span>
+              <>
+                <span class="meta">{row.email}</span>
+                {row.unconfirmed || row.toConfirm ? (
+                  <span class="who-line">
+                    <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
+                  </span>
+                ) : null}
+              </>
             ) : inv ? (
               <span class="meta">{P.invitedLead(inv.invitedBy, ago(inv.createdAt) ?? '')}</span>
             ) : null}

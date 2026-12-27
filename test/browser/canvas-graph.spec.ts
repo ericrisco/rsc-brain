@@ -98,13 +98,8 @@ test('CA8: the canvas controls at its edges; the filters open over the picture w
   expect(Math.abs((views.left + views.right) / 2 - mid), 'Graph | List in the middle').toBeLessThan(160)
   expect(views.top - canvas.top).toBeLessThan(32)
   const tools = page.locator('.graph-tools')
-  for (const [name, key] of [
-    ['Fit', '0'],
-    ['Zoom in', '+'],
-    ['Zoom out', '-'],
-  ] as const) {
+  for (const name of ['Fit', 'Zoom in', 'Zoom out']) {
     const b = tools.getByRole('button', { name, exact: true })
-    await expect(b).toHaveAttribute('aria-keyshortcuts', key)
     const r = (await b.boundingBox()) as { width: number; height: number }
     expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(24)
   }
@@ -207,7 +202,7 @@ test('CA9: the canvas by keyboard: Tab to it, arrows walk the pages, Enter opens
   await settled(page)
   const canvas = page.getByRole('application', { name: /^Graph of \d+ items$/ })
   // The tools come just before it (the last is the keys help): Tab from it reaches the canvas.
-  await page.getByRole('button', { name: 'Keys and gestures' }).focus()
+  await page.getByRole('button', { name: 'How to move around' }).focus()
   await page.keyboard.press('Tab')
   await expect(canvas).toBeFocused()
   const said = page.locator('[aria-live="polite"]').filter({ hasText: /Enter to inspect/ })
@@ -451,10 +446,9 @@ function pickingAndClearance(depth: '3d' | 'flat') {
     const canvas = page.locator('canvas.graph-canvas')
     await page.getByRole('button', { name: 'Inspector', exact: true }).click()
     const c = await box(page, 'canvas.graph-canvas')
+    for (let n = 0; n < 3; n++)
+      await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter')
     await canvas.focus()
-    await page.keyboard.press('+')
-    await page.keyboard.press('+')
-    await page.keyboard.press('+')
     const cover = await coverLeft(page)
     for (let n = 0; n < 12; n++) {
       await page.keyboard.press('ArrowRight')
@@ -484,8 +478,8 @@ function pickingAndClearance(depth: '3d' | 'flat') {
       await page.goto(GRAPH)
       await settled(page)
       const canvas = page.locator('canvas.graph-canvas')
+      if (zoomed) await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter')
       await canvas.focus()
-      if (zoomed) await page.keyboard.press('+')
       for (let n = 0; n < 8; n++) await page.keyboard.press('ArrowRight')
       await page.keyboard.press('Enter')
       await expect(page.getByRole('complementary', { name: /^Inspector \S/ })).toBeVisible()

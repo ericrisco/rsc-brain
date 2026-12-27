@@ -1,6 +1,6 @@
 // A page's title holds up to 700 characters (spec rsc-brain-search-at-scale, CA10): its page shows it whole; wherever it
 // is one of many it shows two lines, with the whole of it on hover; and nothing scrolls sideways, on a phone or not.
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, noSideScroll, openSearch, scenario, test } from './fixture.ts'
 
 const ADDRESS = '/b/growth/pages/audience/retention'
 const LONG = `${'Rule on the use, the upkeep and the inspection of the common stores and of whoever works in them, '.repeat(6)}and the societat`
@@ -57,7 +57,7 @@ test.describe('a title of six hundred characters', () => {
       expect(((await named.textContent()) ?? '').length).toBeLessThanOrEqual(80)
       await twoLines(page.locator('a.clip').first())
       await page.goto('/b/growth/wiki')
-      await page.keyboard.press('ControlOrMeta+k')
+      await openSearch(page)
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel('Search for').fill('societat')
       await dialog.getByLabel('Search for').press('Enter')

@@ -17,7 +17,11 @@ export const sleepRoutes: Route[] = [
   })),
   route('POST /v1/brains/:slug/sleep', async (r) => ({
     body: await inTurn(r, () =>
-      beginSleep(ctxOf(r), r.params.slug as string, compact({ maxChars: int(obj(r.body), 'maxChars') })),
+      beginSleep(
+        ctxOf(r),
+        r.params.slug as string,
+        compact({ maxChars: int(obj(r.body), 'maxChars'), again: bool(obj(r.body), 'again') }),
+      ),
     ),
   })),
   route('PUT /v1/brains/:slug/sleep/keeper', async (r) => ({

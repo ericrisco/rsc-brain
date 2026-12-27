@@ -27,6 +27,8 @@ export type Me = {
     kind: string
     name: string
     email: string | null
+    // False: they put it on themselves, and what is given to it waits as an invitation.
+    emailConfirmed?: boolean | null
     isAdmin: boolean
     // What this session may do (GET /v1/me, G5): the web offers only what the server allows.
     canCreateBrains: boolean

@@ -25,17 +25,6 @@ test('the menu of the account opens what the words mean', async ({ context, base
   await expect(words).toContainText('They are not in the wiki until a curator approves them')
 })
 
-test('the keyboard help leads to it too', async ({ context, baseURL, page }) => {
-  await scenario(context, baseURL as string, 'signed-in')
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await page.keyboard.press('?')
-  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
-  await help.getByRole('link', { name: /What the words mean/ }).click()
-  await expect(help).toBeHidden()
-  await expect(page.getByRole('heading', { level: 1, name: 'What the words mean' })).toBeVisible()
-})
-
 test('in Spanish, on a phone, every word reads in Spanish', async ({ context, baseURL, page }) => {
   await scenario(context, baseURL as string, 'signed-in')
   await page.setViewportSize({ width: 375, height: 800 })

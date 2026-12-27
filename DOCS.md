@@ -310,8 +310,23 @@ server with a domain. The way that keeps everything is brain by brain:
 5. Connect the agents again with the server's address (Connect your agent).
 
 Restoring a whole copy on the server (`backup` here, then `restore --file … --key-file …` there) also works,
-but it brings this installation's address with it (`http://localhost:…`), which the web cannot change yet:
-links in invitations and emails would point to this machine. Use the brain-by-brain way.
+with everyone's accounts, but it brings this installation's address with it (`http://localhost:…`). Sign in on the server and
+put its own in Administration › Branding, before you invite anyone (see [Another address](#another-address)).
+
+### Another address
+
+The address people open goes in every link, invitation and email, and agents are told to use it. To change it:
+
+1. Point the new domain at the server, and run `sh rsc-brain.sh install --domain new.example.com` there: that gets its
+   certificate. If the address was the one of the domain before, this changes it too, and you are done; one you had set by hand
+   stays. If the install was cut, or rsc-brain could not change it, run `install` again: it finishes what was left.
+2. If it did not change, or you have your own proxy: Administration › Branding › **Address**. If you opened the page at the
+   new address, one button uses it. An address goes without anything after the name; a port is fine.
+
+rsc-brain does not call the new address to see whether it works: open it first. What was made before keeps the old one: links
+already sent, and agents already connected, work while the old address does. When it stops, give each agent the new one
+(Connect your agent): a token stays the same, and an app connected through the browser is connected again. At the new
+address everyone signs in again. The other administrators are told of the change, and it is in the audit.
 
 ## Development
 
@@ -343,7 +358,7 @@ throwaway database and times 100 varied searches; 95 % must answer in under a se
 run the first-time setup, sign in, accept an invitation or reset a password. `npm run build` builds it
 into `dist/web`; without that folder the server answers the API as usual and says the web is not built.
 The web only calls the API at `/v1` (with the same permissions a program has) and never answers on
-`/v1`, `/mcp`, `/oauth` or `/.well-known`. Press `?` on any screen for the keyboard shortcuts.
+`/v1`, `/mcp`, `/oauth` or `/.well-known`.
 
 For work on the web: `rsc-brain serve` on port 4100, then `npm run web:dev` (Vite on port 5173, which
 forwards the API to 4100).
@@ -371,24 +386,24 @@ mean**, in the menu of your account, says what each word is, in one screen.
 - **Journal** is what agents and people noted, session by session. A curator settles a **conflict** (two entries
   that say opposite things) and writes a **correction** when an agent got something wrong.
 - **Wiki**, in the side bar, is the compiled knowledge, in four entries of their own:
-  - **Pages** (`g w`) opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
+  - **Pages** opens with what the wiki holds and what changed today, what changed last, its areas, and the pages most
     others lead to. An area is the first part of an address. Up to 200 pages, each area shows its own; with more, the
     largest areas, or the ones that changed last when all are about as big, with all of them a click away and found by their
-    name. Type in the box (`/` takes you there) or open an area, and it is a list to filter by type, status, tag and area,
+    name. Type in the box or open an area, and it is a list to filter by type, status, tag and area,
     each with how many pages it would leave. The arrows look at a page beside the list, `Enter` opens it, `Esc` puts it away.
     What you see is in the address, to come back to or to send, and it follows what changes in the wiki while it is open.
-  - **Graph** (`g g`) is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
+  - **Graph** is how the pages lead to each other, **Decisions** what was decided, **Log** what changed.
 - **New page**, in Pages, writes one by hand, and it is in the wiki at once: a curator's directly, a contributor's as a
   proposal that applies. Each page keeps its history; a curator can protect it.
 - **The log** has a line for each change, newest first. **Undo** (curators), on the line of a change an
   agent or a contributor made, opens it: every part before and after, and the button that undoes it, whole or by parts.
   A change of many pages opens with an index: each part says how many lines came and went, folds, and can be marked as
-  seen (`j` and `k` go from part to part, `v` marks one, `d` goes to Undo; no key undoes).
+  seen.
 - **To review** holds the proposals, which are what waits for a person: changes to a protected page, against a person's
   correction, or that would take off what a person marked as fine. They are not in the wiki yet. A curator approves them, all or by parts, or returns them with a comment.
   Everything else agents send is in the wiki already and waits for nobody. When something waits in more than one brain you
-  curate, **To review in all**, at the foot of the side bar (`g q`), has it in one list, what has waited longest first, to
-  filter by brain and by why it waits. Each one you decide leads to the next (`n`), and you can leave one for later.
+  curate, **To review in all**, at the foot of the side bar, has it in one list, what has waited longest first, to
+  filter by brain and by why it waits. Each one you decide leads to the next, and you can leave one for later.
 - **Health** says how many things the wiki needs looked at, who can fix them (an agent alone, an agent that reads the
   pages first, or a person), and when it was last cleaned, by whom. One kind is open at a time: broken links,
   contradictions, orphan or stale pages, sources that are gone, long pages, titles almost the same. **Ask an agent to
@@ -409,8 +424,11 @@ mean**, in the menu of your account, says what each word is, in one screen.
   entries last, when a Sleep is due and who is in charge of it, import and export, and archive.
 - **Mode**, in the menu of your account, is light, dark or your system's. **More contrast** is a switch apart, for any of
   them: every word at 7:1, every edge drawn, nothing said by its colour alone. Until you touch it, it is as your system asks.
-- **Profile** holds your tokens and the apps you connected; **Connect your agent** gives the exact steps per
-  agent. **Administration** is for those who run the installation.
+- **Profile** has four tabs. **Account**: the name others read, and the email you sign in with. **Security**: your password,
+  the second factor, and signing out everywhere. **Agents**: the apps you connected and your tokens, each with the button that stops
+  it. **Notices**: the emails you get. You can also change your name in your own card of People; nobody else can.
+  **Connect your agent** gives the exact steps per agent. **Administration** is for those who run the installation.
+  Its name, its address and its logo are in **Branding**.
 
 ## Searching, and listing
 
@@ -546,6 +564,57 @@ two indexes rsc-brain made for it and leaves the extension: if nothing else uses
   days. A token is shown once. It never does more than its person's current role.
 - Service accounts (such as RSC Factory) get a main key, and may hold two at once to rotate without
   a cut. With it they mint short keys, one per job.
+- People change the email they sign in with in Profile › Account, with their password (and the code, with a second
+  factor), at most 5 times in 24 hours. Going back to the last email that was confirmed is never refused for that, nor counts. The password stays, and so do their tokens and connected apps; their other sessions
+  end, and so do the links for a new password that were not used yet. One stays: the link that an administrator, or the
+  terminal, made while their email was not the last one that was confirmed, as it is how the owner of the account gets it
+  back. Changing the password ends the same links. The old email is written to, when mail is set up. Nobody writes an email for someone else.
+- An email a person put on themselves is **not confirmed**: it does not prove who reads it. It signs them in, and gives them no
+  right. When a service or a curator gives a brain to that email, or asks who has it, the answer is the one of an email nobody
+  has: an invitation waits (`invited`, `already`, a pending curator, `found: false`), and only its link gives it. Whoever signs
+  in with that email opens the link and accepts with their account (`POST /v1/invitations/join`), and has what it gives. If
+  an administrator sent the invitation, the email is confirmed too. If a curator or a service did, it is not: the last email
+  that was confirmed stays the one to go back to, unless there was none. A link they made themselves is not accepted. An
+  administrator can also confirm the email in People. An administrator's own counts as confirmed while they are one; for a
+  link for a new password not to put back the one before, another administrator confirms it in People. Going back to the
+  email you had confirmed needs nothing. The accounts of before are all confirmed.
+- If someone put your email on their account, the link of your invitation says that an account already signs in with it. Ask an
+  administrator: in People, on that person, **Take this email off them** puts them back on the one they had confirmed (or, if
+  somebody has it by now, on one ending in `@no-email.invalid`), tells them, and then your link works. Deactivating that person frees it too. They
+  cannot put that email on again, until an administrator lets them (on that person, **Let them use it**), or its owner has
+  come in and then left it.
+- Confirming an email does not touch an invitation that was open for it: it stays in People, where it can be sent again or
+  withdrawn, and the question before confirming says what it gives. Deactivating a person withdraws the open invitations for
+  the last email that was confirmed as theirs, and a brain that waited for it as its first curator waits no longer. The
+  invitation for an email they put on themselves, also an administrator, stays open, as it may be for somebody else, unless
+  only they gave what is in it. When its link goes on working, the question before says so, and leads to it.
+- A new password made with a link leaves the tokens and connected apps of an account as they are, also an administrator's,
+  while its email is the last one somebody else confirmed, and was all the time since the last such password. If it is, or
+  was, another, because they changed it or somebody who got in did, the first new password with a link ends them, whatever
+  was done with the email before. The page of the link says so.
+- **If a stranger got into an account and changed its email**, an administrator makes a link for a new password, in People on
+  that person. Nothing has to be done before: when it is used, the link puts back the last confirmed email, ends the
+  sessions, the tokens, the connected apps and the links for a new password that the account made for others, and turns the
+  second factor off, as nobody can tell whose it is. The page of the link says it before, with the email to sign in with. If
+  somebody else has that email by now, it is one ending in `@no-email.invalid`, and the person puts theirs in their profile.
+  Nothing the stranger does from that account meanwhile stops the link, nor does an invitation that a curator or a service
+  sends to their email. **If the stolen account administers**, it can: taking the administration from whoever made the link
+  ends it, and changing the address of rsc-brain sends it to another page. So make that one at the terminal of the server, as
+  below, which does not depend on who administers. The same happens to whoever changed the email themselves and lost the
+  password: they are back on the one before, and are told on the page, by mail and in the web. If the new email is known to
+  be theirs, confirm it first, and the link leaves it.
+- The link a person asks for with **Forgot your password?** changes no email and leaves the second factor as it is.
+- If whoever administers cannot get in because their email was changed, at the terminal of the server
+  `docker compose exec app rsc-brain admin reset-link --email THEIRS`, with an email nobody has, lists the accounts that
+  administer, with the email each has now and the command that makes such a link. It says what the link does, and which
+  address it opens. Check that this is the address of your rsc-brain: whoever was in may have put theirs, and that page would
+  read the link. If it is not, open the address you know with the last line it prints after it, `/reset#token=…`. In People,
+  the link that an administrator makes for somebody says its address too.
+- **After somebody was in as an administrator**, no new password undoes what they changed. Look at four places: the address of
+  rsc-brain (Administration › Branding), the outgoing mail server (Administration › Email), which reads every link for a new
+  password, the services and their keys (Administration › Service accounts), and People, where you see who administers and the
+  open invitations.
+- RSC Factory knows people by their email: change it there too, and an administrator there confirms it.
 - Mail is optional. Set the sending account in the web. Its password is stored sealed with
   `RSC_BRAIN_SECRET`. The mail log keeps who, what kind, when and how it ended, never the content.
 
@@ -800,7 +869,11 @@ are apart again.
   to replace a wrong one, both are there after the undo: forget the one that is not true.
 - Its entries do not go back by themselves to what is compiled, as with any change you undo
   ([What a person undoes](#memory-use-and-evidence)).
-- Undoing one that is still open ends it: its card in the log says so, and it is how you stop one that goes wrong.
+- You stop one that is under way with the button in **Memory use**, or on its card in the **Log** once it has changed
+  something. It undoes what it changed. If it has changed nothing yet, it only ends it. If something changed after it, such as a
+  page you corrected by hand, you can also stop it and leave it as it is. The agent is told who stopped it, and
+  whether it was undone (`409 sleep_ended`), and that it is not to begin another unless you ask for one after that: until the 2 hours of the
+  one you stopped are over, `brain_sleep` with the same key answers `409 sleep_stopped`, unless it says `"again": true`.
 
 **In Settings → Health** each curator can turn it off, and choose how many hours there are between one and the next (1 to 720)
 and how many entries make one due (1 to 1,000). Off, nobody is told that one is due and nobody is offered it; you may still ask
@@ -826,10 +899,10 @@ For agents and programs:
 - `brain_sleep_done` (`POST /v1/sleeps/:id/done`) closes it with a `summary` and, in `left`, what is for a person, one thing a
   line.
 - `brain_sleep` with `"status": true` (`GET /v1/brains/:slug/sleep`) says whether one is due and why, and who is doing one,
-  without opening any. Curators get since when, the figures and the last one too. It is for who may propose changes; anybody else in the
+  without opening any. Curators get since when, the figures, the last one and the one under way (`current`) too. It is for who may propose changes; anybody else in the
   brain gets a `403`.
 - What a key does while its Sleep is open is of the Sleep, unless it names another session of its own in `session`.
-- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends the one of somebody else (curators), and
+- `POST /v1/sleeps/:id/undo` undoes it, `POST /v1/sleeps/:id/end` ends one and keeps what it changed (curators), and
   `PUT` and `DELETE /v1/brains/:slug/sleep/keeper` put a service in charge and take it out.
 - In `GET /v1/brains/:slug/wiki/log` each line of a Sleep has its id in `sleep`, and `sleeps` tells each one. `own` is
   false in the line of an undo by hand, which names the change that it undid.

@@ -15,18 +15,6 @@
   margin-top: 0;
 }
 
-/* Keys are told where there is a keyboard to press them on. */
-@media (pointer: coarse) {
-  .keys-hint {
-    display: none;
-  }
-}
-
-.keys-hint {
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
 /* Filters that are a choice of one: quiet words, the chosen one filled. */
 .chips {
   display: flex;
@@ -220,10 +208,6 @@
   justify-content: space-between;
   min-height: 36px;
   margin-bottom: var(--space-2);
-}
-
-.change-list > .keys-hint {
-  margin-top: var(--space-3);
 }
 
 .part-card {
@@ -764,6 +748,7 @@ section + section:has(> .section-title) {
 }
 
 .undo-form .hint + .actions,
+.sleep-undo > p + .actions,
 .said.ok + .meta {
   margin-top: var(--space-4);
 }

@@ -10,6 +10,7 @@ import { brainNotFound, denied, invalid } from '../core/errors.ts'
 import { afterwards } from '../db/db.ts'
 import { sendAll } from '../mail/mail.ts'
 import { serviceMainKey } from './access.ts'
+import { accountByEmail } from './accounts.ts'
 import { raiseMember } from './brains.ts'
 import { type Ctx, ok } from './context.ts'
 import { emailOf } from './guards.ts'
@@ -105,10 +106,7 @@ export async function serviceInvite(
     if (!b || b.created_by !== ctx.who.accountId || !inIt) throw brainNotFound()
     const out: Out[] = []
     for (const p of sorted) {
-      const account = await db.one<{ id: string; status: string }>(
-        "SELECT id, status FROM accounts WHERE email = $1 AND kind = 'person'",
-        [p.email],
-      )
+      const account = await accountByEmail(db, p.email)
       if (account && account.status !== 'active') {
         out.push({ email: p.email, role: p.role, status: 'refused', reason: 'account_removed' })
         continue

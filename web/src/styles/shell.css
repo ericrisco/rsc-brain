@@ -181,24 +181,6 @@ body {
   font: 500 var(--fs-small) / var(--lh-small) var(--font-sans);
 }
 
-.rail-keys {
-  display: none;
-  gap: 3px;
-}
-
-.rail-keys kbd {
-  min-width: 20px;
-  padding: 0 4px;
-  font-size: 13px;
-  line-height: 18px;
-}
-
-@media (min-width: 768px) {
-  .frame[data-rail="open"] .rail .rail-item:is(:hover, :focus-visible) > .rail-keys {
-    display: flex;
-  }
-}
-
 .rail-foot {
   position: relative;
   margin-top: auto;
@@ -258,13 +240,6 @@ body {
 .rail-end {
   flex: none;
   margin-left: auto;
-}
-
-.rail kbd.rail-end {
-  min-width: 0;
-  padding: 0 5px;
-  font-size: var(--fs-small);
-  line-height: 18px;
 }
 
 /* A count beside its section, on a queue that needs action: a figure in ink on the neutral pill. */
@@ -580,7 +555,7 @@ body {
     padding: 0;
   }
 
-  /* Shortcuts and the switcher's arrows are for the open rail only. */
+  /* The switcher's arrows are for the open rail only. */
   .frame[data-rail="folded"] .rail .rail-end {
     display: none;
   }
@@ -806,7 +781,6 @@ body {
   .rail > .rail-nav,
   .rail .switcher,
   .rail .rail-toggle,
-  .rail .rail-help,
   .rail .rail-version,
   .rail .rail-foot > a.rail-item:not(.to-review) {
     display: none;
@@ -917,7 +891,7 @@ body {
     grid-column: 1 / -1;
   }
 
-  .frame:not([data-rail="folded"]) .rail-foot :is(.rail-help .rail-end, .rail-version:not(.news) .icon) {
+  .frame:not([data-rail="folded"]) .rail-foot .rail-version:not(.news) .icon {
     display: none;
   }
 

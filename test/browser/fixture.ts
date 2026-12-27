@@ -1,6 +1,13 @@
 // Each browser test gets its own scenario of the fixture API (its own sign-ins, setup and forced states),
 // named in a header the fixture reads, so tests run in parallel without sharing anything.
-import { type BrowserContext, test as base, expect, type Page, type Request } from '@playwright/test'
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+} from '@playwright/test'
 import type { SleepState } from '../web/fixture/sleep.ts'
 
 // alone: the administrator the setup made, the only person in the installation.
@@ -71,6 +78,8 @@ export async function scenario(
     queue?: boolean
     told?: boolean
     less?: boolean
+    // Ana signs in with an email she put on herself, that of Marta, who is invited. gone: hers is of somebody else by now.
+    unconfirmed?: true | 'gone' | 'off' | 'admin'
     // How Sleep is in Growth (test/web/fixture/sleep.ts).
     sleep?: SleepState
   } = {},
@@ -92,6 +101,7 @@ export async function scenario(
       ...(o.queue ? { queue: true } : {}),
       ...(o.told ? { told: true } : {}),
       ...(o.less ? { less: true } : {}),
+      ...(o.unconfirmed ? { unconfirmed: o.unconfirmed } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
     }),
   })
@@ -202,3 +212,17 @@ export async function keepTheKey(page: Page): Promise<void> {
 // A request that is over, whoever ended it: the server, or the page, which lets go of a stream when it is told to.
 export const ended = (page: Page, which: (r: Request) => boolean): Promise<Request> =>
   Promise.race([page.waitForEvent('requestfinished', which), page.waitForEvent('requestfailed', which)])
+
+// The search, from its button: in the side bar, or in the bar across the top on a phone.
+export async function openSearch(page: Page) {
+  await page.locator('.rail').getByRole('button', { name: 'Search', exact: true }).click()
+}
+
+// Tab, from where the keyboard is, until the control has it.
+export async function tabTo(page: Page, what: Locator, most = 120) {
+  for (let i = 0; i < most; i++) {
+    if (await what.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  throw new Error('Tab does not reach it')
+}

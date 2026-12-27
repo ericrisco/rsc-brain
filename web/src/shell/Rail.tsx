@@ -1,5 +1,5 @@
 // The rail at the left of every signed-in screen: the logo, the brain switcher, the sections of the brain, and
-// at the foot what waits for review, People, help, the account and the button that folds it. Open it is 228px
+// at the foot what waits for review, People, the account and the button that folds it. Open it is 228px
 // with the names (the first time, and until the person folds it); folded it is 56px of icons whose names stay
 // in the page, hidden to the eye and shown as a tooltip on hover or focus (Esc hides it). The search is in the
 // top bar. On a phone it is the bar across the top, with the search as an icon, and the sections fold into a
@@ -19,7 +19,7 @@ import { Icon, type IconName } from '../ui/icons.tsx'
 import { LanguagePicker } from '../ui/LanguagePicker.tsx'
 import { usePopover } from '../ui/usePopover.ts'
 import { createOpen } from './dialogs.ts'
-import { helpOpen, searchOpen } from './keys.ts'
+import { searchOpen } from './keys.ts'
 import { useSignOut } from './signOut.ts'
 import { useVersionWatch, VersionLink } from './Version.tsx'
 
@@ -30,7 +30,6 @@ type Item = {
   label: string
   icon: IconName
   here: boolean | 'inside'
-  keys?: string
   count?: number
 }
 
@@ -54,13 +53,12 @@ function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, statu
     stats: { pendingProposals: 0, ...stats },
   })
   const first: Item[] = [
-    { href: base, label: T.shell.overview, icon: 'overview', here: path === base, keys: 'g o' },
+    { href: base, label: T.shell.overview, icon: 'overview', here: path === base },
     {
       href: waiting.href,
       label: curator ? T.shell.review : T.shell.proposals,
       icon: 'review',
       here: under(`${base}/proposals`),
-      keys: 'g r',
       count: curator ? waiting.count : (stats?.pendingProposals ?? 0),
     },
   ]
@@ -74,21 +72,18 @@ function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, statu
         path === `${base}/wiki`,
         inside(path === `${base}/wiki/new` || path.startsWith(`${base}/pages/`)),
       ),
-      keys: 'g w',
     },
     {
       href: `${base}/wiki/graph`,
       label: T.shell.graph,
       icon: 'graph',
       here: under(`${base}/wiki/graph`),
-      keys: 'g g',
     },
     {
       href: `${base}/wiki/decisions`,
       label: T.shell.decisions,
       icon: 'decisions',
       here: under(`${base}/wiki/decisions`),
-      keys: 'g d',
     },
     // A change of the wiki is a line of the log.
     {
@@ -96,7 +91,6 @@ function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, statu
       label: T.shell.log,
       icon: 'log',
       here: under(`${base}/wiki/log`),
-      keys: 'g l',
     },
   ]
   const rest: Item[] = [
@@ -106,7 +100,6 @@ function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, statu
       label: T.shell.journal,
       icon: 'journal',
       here: under(`${base}/journal`),
-      keys: 'g j',
     },
     {
       href: `${base}/activity`,
@@ -126,7 +119,6 @@ function groupsOf(brain: BrainNav, path: string, stats: Stats | undefined, statu
       label: T.shell.members,
       icon: 'members',
       here: path === `${base}/members`,
-      keys: 'g m',
     },
     // Only curators change a brain's settings (B4); the others are not offered the page.
     ...(curator
@@ -149,7 +141,6 @@ function RailLink({ item }: { item: Item }) {
       class="rail-item"
       href={item.href}
       aria-current={item.here === 'inside' ? 'true' : item.here ? 'page' : undefined}
-      aria-keyshortcuts={item.keys}
     >
       <Icon name={item.icon} />
       <span class="rail-label">
@@ -164,13 +155,6 @@ function RailLink({ item }: { item: Item }) {
       {item.count ? (
         <span class="rail-badge" aria-hidden="true">
           {item.count}
-        </span>
-      ) : item.keys ? (
-        // Its keys, while it is pointed at: a faster way learnt in passing.
-        <span class="rail-end rail-keys keyboard-only" aria-hidden="true">
-          {item.keys.split(' ').map((k, i) => (
-            <kbd key={i}>{k}</kbd>
-          ))}
         </span>
       ) : null}
     </a>
@@ -382,22 +366,11 @@ function AccountMenu({ me }: { me: Me }) {
               <span>{T.shell.admin}</span>
             </a>
           ) : null}
-          {/* What the words mean, on every device (e2e Alex F41); Help has it too. */}
+          {/* What the words mean, on every device (e2e Alex F41). */}
           <a href="/words" onClick={() => setOpen(false)}>
             <span>{T.words.open}</span>
           </a>
           <LanguagePicker variant="menu" />
-          <button
-            type="button"
-            class="keyboard-only"
-            onClick={() => {
-              setOpen(false)
-              helpOpen.value = true
-            }}
-          >
-            <span>{T.shell.shortcuts}</span>
-            <kbd>?</kbd>
-          </button>
           <fieldset class="mode-picker">
             <legend class="meta">{T.shell.mode}</legend>
             <div class="mode-choices">
@@ -451,12 +424,7 @@ function ToReview({ brain }: { brain: BrainNav | null }) {
   const here = brain && brains.find((b) => b.slug === brain.slug)
   if (here && waitingIn(here).count === count) return null
   return (
-    <a
-      class="rail-item to-review"
-      href={href}
-      aria-current={path === href ? 'page' : undefined}
-      aria-keyshortcuts={href === QUEUE ? 'g q' : undefined}
-    >
+    <a class="rail-item to-review" href={href} aria-current={path === href ? 'page' : undefined}>
       <Icon name="review" />
       <span class="rail-label">
         {href === QUEUE ? T.shell.reviewAll : T.shell.review}
@@ -564,17 +532,9 @@ export function Rail({
         <Brand />
       </div>
       <div class="rail-tools">
-        <button
-          type="button"
-          class="rail-item searchbox"
-          onClick={() => (searchOpen.value = true)}
-          aria-keyshortcuts="Meta+K Control+K"
-        >
+        <button type="button" class="rail-item searchbox" onClick={() => (searchOpen.value = true)}>
           <Icon name="search" />
           <span class="rail-label">{T.shell.search}</span>
-          <span class="rail-end keyboard-only" aria-hidden="true">
-            <kbd>⌘K</kbd>
-          </span>
         </button>
         {brain ? <BrainSwitcher brain={brain} me={me} /> : null}
       </div>
@@ -582,26 +542,11 @@ export function Rail({
       <div class="rail-foot">
         <ToReview brain={brain} />
         {managesPeople(me, brainsResource().data.value?.brains) ? (
-          <a
-            class="rail-item"
-            href="/people"
-            aria-current={path === '/people' ? 'page' : undefined}
-            aria-keyshortcuts="g p"
-          >
+          <a class="rail-item" href="/people" aria-current={path === '/people' ? 'page' : undefined}>
             <Icon name="people" />
             <span class="rail-label">{T.shell.people}</span>
           </a>
         ) : null}
-        <button
-          type="button"
-          class="rail-item rail-help keyboard-only"
-          aria-keyshortcuts="?"
-          onClick={() => (helpOpen.value = true)}
-        >
-          <Icon name="help" />
-          <span class="rail-label">{T.shell.help}</span>
-          <kbd class="rail-end">?</kbd>
-        </button>
         <AccountMenu me={me} />
         <button
           type="button"

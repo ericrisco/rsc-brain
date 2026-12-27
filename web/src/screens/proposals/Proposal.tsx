@@ -20,7 +20,6 @@ import { inSight } from '../../lib/invisible.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
 import {
   approveBody,
-  approveKeyHold,
   blockers,
   type Choices,
   type Correction,
@@ -427,7 +426,6 @@ function Card({
         <label class="op-head">
           <input
             type="checkbox"
-            data-letter-keys=""
             aria-label={w.choose(n)}
             checked={choices.selected.includes(o.index)}
             onChange={(e) => onChoose((e.currentTarget as HTMLInputElement).checked)}
@@ -663,10 +661,6 @@ function NotSent({ comment }: { comment: string }) {
   return <p class="muted not-sent">{T.proposals.notSent(comment.trim())}</p>
 }
 
-// A shortcut held back (`a` with a choice or a comment) says why where the person is: the keyboard
-// handler names it in an event on the button it moved to.
-export const HOLD_EVENT = 'rscb-shortcut-hold'
-
 export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
   const { brain, gate } = useBrain(slug)
   // Opened from the list of what waits in all the brains: its filter, to go on and to go back.
@@ -691,11 +685,6 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
     const n = decidedNotice(e, id, account)
     if (n) setNotice(n.text)
   })
-  useEffect(() => {
-    const hold = (e: Event) => setNote(String((e as CustomEvent).detail ?? ''))
-    document.addEventListener(HOLD_EVENT, hold)
-    return () => document.removeEventListener(HOLD_EVENT, hold)
-  }, [])
   const review = r.data.value
   // A new version (it changed meanwhile): what still applies of the person's choices stays, worked out
   // from the choices as they are now (an older render's would undo what was typed since).
@@ -802,22 +791,13 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
       setBusy(null)
     }
   }
-  // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is. `a`
-  // presses it only with nothing chosen and nothing written; otherwise the keyboard goes where the person
-  // meant to go (the chosen ones' button, or the comment), so a second key (Enter) cannot approve it all.
+  // «Approve all» leads when nothing is chosen, and follows «Approve selected» once something is.
   const stuck = busy && busy !== 'all' ? blockedNow(true) : (blockedNow(false) ?? b.all)
-  // With nothing chosen nor written it goes to the button all the same: one key alone approves nothing.
-  const kept = approveKeyHold(choices)
-  const hold = kept ?? (stuck ? null : w.holdEnter)
   const approveAll = (
     <p class="decide-row">
       <Button
         kind={chose ? 'secondary' : 'primary'}
         id="approve-all"
-        data-shortcut="approve"
-        data-hold={hold ?? undefined}
-        data-hold-to={!kept ? 'approve-all' : chose && several ? 'approve-some' : 'proposal-comment'}
-        aria-keyshortcuts="a"
         pending={busy === 'all'}
         pendingLabel={w.approving}
         blocked={stuck}
@@ -1032,7 +1012,6 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
                   <Button
                     id="approve-some"
                     kind={chose ? 'primary' : 'secondary'}
-                    data-shortcut="approve-some"
                     data-needs={b.someNeedsComment ? 'proposal-comment' : undefined}
                     pending={busy === 'some'}
                     pendingLabel={w.approving}
@@ -1047,9 +1026,7 @@ export function ProposalScreen({ slug, id }: { slug: string; id: string }) {
               <p class="decide-row">
                 <Button
                   kind="secondary"
-                  data-shortcut="return"
                   data-needs={b.backNeedsComment ? 'proposal-comment' : undefined}
-                  aria-keyshortcuts="r"
                   pending={busy === 'back'}
                   pendingLabel={w.returning}
                   blocked={busy && busy !== 'back' ? blockedNow(true) : (blockedNow(false) ?? b.back)}

@@ -5,6 +5,7 @@
 import { minRole, type Role } from '../auth/can.ts'
 import { memberRole } from '../auth/principal.ts'
 import { AppError, invalid } from '../core/errors.ts'
+import { NAMED } from './accounts.ts'
 import type { Ctx } from './context.ts'
 import { ok } from './context.ts'
 
@@ -27,11 +28,12 @@ export function serviceMainKey(ctx: Ctx, what: string): void {
   )
 }
 
-// The active person behind an account id or an email (any case, spaces around it ignored); null otherwise.
+// The active person behind an account id or an email that counts as theirs (any case, spaces around it ignored); null
+// otherwise.
 export async function personOf(ctx: Ctx, given: string): Promise<string | null> {
   const v = given.trim()
   const r = await ctx.db.one<{ id: string }>(
-    `SELECT id FROM accounts WHERE (id = $1 OR email = lower($1)) AND kind = 'person' AND status = 'active'`,
+    `SELECT id FROM accounts WHERE ${NAMED} AND kind = 'person' AND status = 'active'`,
     [v],
   )
   return r?.id ?? null

@@ -28,7 +28,17 @@ const tokenOf = (link: unknown) => /#token=([A-Za-z0-9_-]+)/.exec(String(link))?
 // The fields a program relies on in the main answers. `[]` marks the items of a list.
 const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/me': {
-    account: ['id', 'kind', 'name', 'email', 'isAdmin', 'canCreateBrains', 'canInvite', 'totp'],
+    account: [
+      'id',
+      'kind',
+      'name',
+      'email',
+      'emailConfirmed',
+      'isAdmin',
+      'canCreateBrains',
+      'canInvite',
+      'totp',
+    ],
     key: ['id', 'kind', 'perm', 'ref', 'agent'],
     installation: ['name', 'factoryUrl'],
   },
@@ -135,7 +145,20 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   'GET /v1/people': {
     '': ['scope', 'brains', 'people'],
     'brains[]': ['slug', 'name', 'status', 'yourRole'],
-    'people[]': ['id', 'kind', 'name', 'email', 'status', 'brains', 'lastSeenAt', 'rights'],
+    'people[]': [
+      'id',
+      'kind',
+      'name',
+      'email',
+      'emailConfirmed',
+      'emailToConfirm',
+      'emailsTakenOff',
+      'invitationOpen',
+      'status',
+      'brains',
+      'lastSeenAt',
+      'rights',
+    ],
   },
   'GET /v1/admin/accounts': {
     'accounts[]': [
@@ -170,7 +193,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['guide', 'customGuide', 'usageNote', 'meaningExcluded'],
   },
   'GET /v1/admin/accounts/{id}/to-check': {
-    '': ['mail', 'services'],
+    '': ['staysOpen', 'mail', 'services'],
     mail: ['at', 'host'],
     'services[]': ['id', 'name'],
   },
@@ -185,7 +208,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     key: ['id', 'secret'],
   },
   'POST /v1/admin/accounts/{id}/reset-link': {
-    '': ['link', 'expiresAt'],
+    '': ['link', 'expiresAt', 'recovery'],
   },
   'GET /v1/admin/brains': {
     'brains[]': ['slug', 'name', 'status', 'members', 'curators', 'pendingCurator', 'youAreMember'],
@@ -439,21 +462,35 @@ const SHAPES: Record<string, Record<string, string[]>> = {
     '': ['signedOut'],
   },
   'POST /v1/invitations/look': {
-    invitation: ['email', 'installation', 'brains', 'isAdmin', 'expiresAt'],
+    invitation: ['email', 'hasAccount', 'accountOff', 'installation', 'brains', 'isAdmin', 'expiresAt'],
   },
   'POST /v1/invitations/accept': {
     '': ['account', 'brains'],
     account: ['id', 'name', 'email', 'isAdmin'],
     'brains[]': ['slug', 'name', 'role'],
   },
+  'POST /v1/invitations/join': {
+    '': ['account', 'brains', 'notGiven'],
+    account: ['id', 'name', 'email', 'isAdmin'],
+    'brains[]': ['slug', 'name', 'role'],
+  },
+  'POST /v1/admin/accounts/{id}/email/confirm': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
+  'POST /v1/admin/accounts/{id}/email/free': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
+  'POST /v1/admin/accounts/{id}/email/allow': {
+    account: ['id', 'email', 'emailConfirmed'],
+  },
   'POST /v1/auth/reset': {
     '': ['message'],
   },
   'POST /v1/auth/reset/look': {
-    '': ['valid'],
+    '': ['valid', 'recovery'],
   },
   'POST /v1/auth/reset/confirm': {
-    '': ['reset'],
+    '': ['reset', 'recovery'],
   },
   // The profile (spec B6, PR24): the fixture answers these in CI.
   'GET /v1/me/tokens': {
@@ -532,7 +569,7 @@ const SHAPES: Record<string, Record<string, string[]>> = {
   },
   'GET /v1/brains/{slug}/members': {
     '': ['members', 'former', 'pendingCurator'],
-    'members[]': ['accountId', 'kind', 'name', 'email', 'role'],
+    'members[]': ['accountId', 'kind', 'name', 'email', 'emailConfirmed', 'role'],
   },
   'GET /v1/sessions/{id}': {
     session: [
@@ -1311,6 +1348,38 @@ describe('the v1 contract', { skip: skipPg }, () => {
       next: 'a newer passphrase',
     })
     assert.deepEqual([changed.status, changed.text], [204, ''])
+    out['PUT /v1/me/name'] = (await w.callWeb(web, 'PUT', '/v1/me/name', { name: 'Contract' })).body
+    out['POST /v1/me/email'] = (
+      await w.callWeb(web, 'POST', '/v1/me/email', {
+        current: 'a newer passphrase',
+        email: 'contract.new@example.com',
+      })
+    ).body
+    const [boss, own] = [
+      await withPassword('Emailer', { isAdmin: true }),
+      { email: 'contract.new@example.com' },
+    ]
+    const bossWeb = await w.web(boss.id)
+    const sent = await w.callWeb(bossWeb, 'POST', '/v1/invitations', {
+      emails: [own.email],
+      brains: [{ slug: 'doors', role: 'reader' }],
+    })
+    const token = tokenOf((sent.body.invitations as Json[])[0]?.link)
+    out['POST /v1/invitations/join'] = (await w.callWeb(web, 'POST', '/v1/invitations/join', { token })).body
+    await w.callWeb(web, 'POST', '/v1/me/email', {
+      current: 'a newer passphrase',
+      email: 'other@example.com',
+    })
+    const other = { email: 'other@example.com' }
+    out['POST /v1/admin/accounts/{id}/email/free'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/free`, other)
+    ).body
+    out['POST /v1/admin/accounts/{id}/email/allow'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/allow`, other)
+    ).body
+    out['POST /v1/admin/accounts/{id}/email/confirm'] = (
+      await w.callWeb(bossWeb, 'POST', `/v1/admin/accounts/${pat.id}/email/confirm`, own)
+    ).body
     out['POST /v1/me/revoke-all'] = (await w.callWeb(web, 'POST', '/v1/me/revoke-all', {})).body
     out['POST /v1/auth/logout-everywhere'] = (
       await w.callWeb(web, 'POST', '/v1/auth/logout-everywhere', {})
@@ -1655,6 +1724,40 @@ describe('the v1 contract', { skip: skipPg }, () => {
     const boss = await withPassword('Boss', { isAdmin: true })
     const bossWeb = await w.web(boss.id)
     await add('email_taken', w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: [lou.email] }))
+    // The email a person put on themselves.
+    for (let i = 0; i < 5; i++)
+      await w.db.query(
+        "INSERT INTO audit (at, actor_id, action, outcome) VALUES ($1, $2, 'auth.email_change', 'ok')",
+        [w.clock(), lou.id],
+      )
+    await add(
+      'too_many_changes',
+      w.callWeb(await w.web(lou.id), 'POST', '/v1/me/email', { current: PW, email: 'lou.new@example.com' }),
+    )
+    const off = await withPassword('Off')
+    await w.db.query("UPDATE accounts SET emails_off = '{off.true@example.com}' WHERE id = $1", [off.id])
+    await add(
+      'email_taken_off',
+      w.callWeb(await w.web(off.id), 'POST', '/v1/me/email', { current: PW, email: 'off.true@example.com' }),
+    )
+    // A Sleep of a key that a person stopped.
+    const asleep = ((await w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {})).body.sleep as Json).id
+    await w.callWeb(await w.web(eric.id), 'POST', `/v1/sleeps/${asleep}/end`, {})
+    await add('sleep_stopped', w.call(eric.key, 'POST', '/v1/brains/contract/sleep', {}))
+    const emailOfLou = `/v1/admin/accounts/${lou.id}/email`
+    await add(
+      'email_changed',
+      w.callWeb(bossWeb, 'POST', `${emailOfLou}/confirm`, { email: 'x@example.com' }),
+    )
+    await add('email_confirmed', w.callWeb(bossWeb, 'POST', `${emailOfLou}/free`, { email: lou.email }))
+    const his = await w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: ['his@example.com'] })
+    const hisToken = { token: tokenOf((his.body.invitations as Json[])[0]?.link) }
+    await add(
+      'invitation_for_another',
+      w.callWeb(await w.web(lou.id), 'POST', '/v1/invitations/join', hisToken),
+    )
+    await w.db.query("UPDATE accounts SET email = 'his@example.com' WHERE id = $1", [boss.id])
+    await add('invitation_own', w.callWeb(bossWeb, 'POST', '/v1/invitations/join', hisToken))
     await add('not_found', w.callWeb(bossWeb, 'POST', '/v1/invitations/inv_nope/resend'))
     const once = await w.callWeb(bossWeb, 'POST', '/v1/invitations', { emails: ['once@example.com'] })
     const onceId = String((once.body.invitations as Json[])[0]?.id)

@@ -610,10 +610,10 @@ test.describe('an administrator and the curators of a brain', () => {
     const ask = page.getByRole('dialog', { name: 'Remove Ana from Growth' })
     await expect(ask).toContainText('The open invitations they sent for this brain are withdrawn.')
     await ask.getByRole('button', { name: 'Remove Ana from Growth' }).click()
-    await expect(status(page, '2 open invitations they had sent were withdrawn.')).toBeFocused()
+    await expect(status(page, '2 open invitations were withdrawn.')).toBeFocused()
     await side.getByRole('button', { name: 'Deactivate Ana' }).click()
     await expect(page.getByRole('dialog', { name: 'Deactivate Ana?' })).toContainText(
-      'The open invitations they sent are withdrawn.',
+      'The open invitations they sent, and any for their confirmed email, are withdrawn.',
     )
   })
 })

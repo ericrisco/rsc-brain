@@ -4,11 +4,13 @@
 
 import { SESSION_COOKIE, WEB_SESSION_DAYS } from '../../auth/principal.ts'
 import { AppError } from '../../core/errors.ts'
+import { changeName } from '../../domain/accounts.ts'
 import { refuseWhileCompanion } from '../../domain/companion.ts'
 import { runSetup, setupState } from '../../domain/installation.ts'
 import {
   adminResetLink,
   adminResetTotp,
+  changeEmail,
   changePassword,
   confirmReset,
   confirmTotp,
@@ -118,14 +120,32 @@ export const authRoutes: Route[] = [
   ),
   publicRoute('POST /v1/auth/reset/confirm', async (r) => {
     const b = obj(r.body)
-    await confirmReset(r.db, r.clock, r.conn, { token: b.token, password: b.password })
-    return { body: { reset: true } }
+    const { recovery } = await confirmReset(
+      r.db,
+      r.clock,
+      r.conn,
+      { token: b.token, password: b.password },
+      r.mail,
+    )
+    return { body: { reset: true, recovery } }
   }),
   // G6: a new password from the profile; nothing to say back.
   route('POST /v1/me/password', async (r) => {
     const b = obj(r.body)
     await changePassword(ctxOf(r), r.conn, r.secret, { current: b.current, next: b.next, code: b.code })
     return { status: 204, body: null }
+  }),
+  route('PUT /v1/me/name', async (r) => ({ body: await changeName(ctxOf(r), { name: obj(r.body).name }) })),
+  // Another email to sign in with; `told`: whether the old one was written to.
+  route('POST /v1/me/email', async (r) => {
+    const b = obj(r.body)
+    return {
+      body: await changeEmail(ctxOf(r), r.conn, r.secret, {
+        current: b.current,
+        email: b.email,
+        code: b.code,
+      }),
+    }
   }),
   route('POST /v1/me/totp', async (r) => ({
     body: await startTotp(ctxOf(r), r.secret, (r.body as { code?: unknown } | undefined)?.code),

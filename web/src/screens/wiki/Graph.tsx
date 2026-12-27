@@ -1840,9 +1840,6 @@ function GraphCanvas({
       if (first >= 0) moveTo(first)
       return
     }
-    if (e.key === '+' || e.key === '=') zoom(1.25)
-    else if (e.key === '-') zoom(0.8)
-    else if (e.key === '0') fitAll()
   }
 
   // A press on a page and a move drags that page: it follows the pointer and its neighbours follow it (in
@@ -2137,14 +2134,7 @@ function GraphCanvas({
                 <Icon name={spin ? 'pause' : 'play'} />
               </button>
             ) : null}
-            <button
-              type="button"
-              class="tool"
-              onClick={fitAll}
-              aria-label={g.fitAll}
-              title={`${g.fitAll} (0)`}
-              aria-keyshortcuts="0"
-            >
+            <button type="button" class="tool" onClick={fitAll} aria-label={g.fitAll} title={g.fitAll}>
               <Icon name="fit" />
             </button>
             <button
@@ -2152,8 +2142,7 @@ function GraphCanvas({
               class="tool"
               onClick={() => zoom(1.25)}
               aria-label={g.zoomIn}
-              title={`${g.zoomIn} (+)`}
-              aria-keyshortcuts="+"
+              title={g.zoomIn}
             >
               <Icon name="zoomIn" />
             </button>
@@ -2162,8 +2151,7 @@ function GraphCanvas({
               class="tool"
               onClick={() => zoom(0.8)}
               aria-label={g.zoomOut}
-              title={`${g.zoomOut} (−)`}
-              aria-keyshortcuts="-"
+              title={g.zoomOut}
             >
               <Icon name="zoomOut" />
             </button>

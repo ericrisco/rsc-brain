@@ -8,7 +8,16 @@ import { useFresh } from '../../api/fresh.ts'
 import { api } from '../../api/index.ts'
 import { ago, clientLabel } from '../../lib/brains.ts'
 import { rightsChanged } from '../../lib/flags.ts'
-import { type Managed, ROLES, type Role, type Row, whyNot } from '../../lib/people.ts'
+import {
+  isNobodys,
+  type Managed,
+  type Recovery,
+  ROLES,
+  type Role,
+  type Row,
+  rowsOf,
+  whyNot,
+} from '../../lib/people.ts'
 import { T } from '../../text.ts'
 import { Button } from '../../ui/Button.tsx'
 import { CopyButton } from '../../ui/CopyButton.tsx'
@@ -16,11 +25,12 @@ import { Dialog } from '../../ui/Dialog.tsx'
 import { Icon } from '../../ui/icons.tsx'
 import { ErrorState, FormAlert, Skeleton } from '../../ui/states.tsx'
 import { blocked, Said, useSaid } from '../admin/parts.tsx'
+import { OwnName } from '../OwnName.tsx'
 import { DeactivateDialog } from './Deactivate.tsx'
-import { agentsResource, changed, peopleResource } from './data.ts'
+import { agentsResource, changed, invitationsResource, peopleResource } from './data.ts'
 import { type Late, type Saving, useHere, useSaving } from './late.tsx'
 import { LinkBox, type Links } from './links.tsx'
-import { Avatar, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
+import { Avatar, BrainChip, BrainPicker, type Chosen, RolePicker, StateMark } from './parts.tsx'
 import { Side } from './Side.tsx'
 import { ToCheck } from './ToCheck.tsx'
 import { canUndo, type Undo, UndoButton, undo, undoneText } from './Undo.tsx'
@@ -48,6 +58,18 @@ export function PanelPart({
 }
 
 export function WhoHead({ row, children }: { row: Row; children?: ComponentChildren }) {
+  // Only one's own: nobody changes the name of another person.
+  const [editing, setEditing] = useState(false)
+  const [back, setBack] = useState<'side-title' | 'edit-own-name' | null>(null)
+  useEffect(() => {
+    if (!back) return
+    document.getElementById(back)?.focus()
+    setBack(null)
+  }, [back])
+  const shut = (to: 'side-title' | 'edit-own-name') => {
+    setEditing(false)
+    setBack(to)
+  }
   return (
     <div class="who-head">
       <Avatar row={row} large />
@@ -60,7 +82,26 @@ export function WhoHead({ row, children }: { row: Row; children?: ComponentChild
           {row.you ? <span class="tag">{P.you}</span> : null}
           {row.kind === 'service' ? <span class="tag">{P.service}</span> : null}
           {children}
+          {row.you && !editing ? (
+            <button
+              type="button"
+              id="edit-own-name"
+              class="button quiet edit-name"
+              onClick={() => setEditing(true)}
+            >
+              <Icon name="pencil" size={16} />
+              {T.profile.editName}
+            </button>
+          ) : null}
         </p>
+        {editing ? (
+          <OwnName
+            name={row.name}
+            land
+            onSaved={() => shut('side-title')}
+            onCancel={() => shut('edit-own-name')}
+          />
+        ) : null}
       </div>
     </div>
   )
@@ -122,7 +163,8 @@ const withdrawnBy = (out: unknown): number => {
 type Act = (
   key: string,
   run: () => Promise<unknown>,
-  done: string,
+  // What is said of it, from the answer when only that knows.
+  done: string | ((out: unknown) => string),
   o?: { focus?: boolean; undo?: Undo | undefined },
 ) => Promise<boolean>
 
@@ -292,6 +334,8 @@ type Asking =
   | { what: 'demote'; slug: string; name: string; role: string }
   | { what: 'raise'; slug: string; name: string; role: string }
   | { what: 'admin'; to: boolean }
+  | { what: 'confirm-email' }
+  | { what: 'free-email' }
   | { what: 'deactivate' }
 
 export function PersonPanel({
@@ -357,12 +401,14 @@ export function PersonPanel({
   const failed = (e: unknown) =>
     here(row.id) ? setErrors((all) => [...all, e as ApiError]) : late.fail(row.name, e as ApiError)
   // `focus`: the control pressed is gone afterwards, so the keyboard goes to what was done.
-  const act: Act = async (key, run, done, o = {}) => {
+  const act: Act = async (key, run, words, o = {}) => {
     // Its control says it is being saved, and does not send it again.
     if (saving.has(key)) return false
     begin(key)
     try {
-      const gone = withdrawnBy(await run())
+      const out = await run()
+      const gone = withdrawnBy(out)
+      let done = typeof words === 'function' ? words(out) : words
       if (gone) done = `${done} ${P.invitesGone(gone)}`
       await changed(row.you)
       if (peopleResource().data.value?.people.every((p) => p.id !== row.id)) {
@@ -441,7 +487,8 @@ export function PersonPanel({
   const reset = async () => {
     begin('reset')
     try {
-      const out = await api.call<{ link: string }>('resetLink', { path: { id: row.id } })
+      const out = await api.call<{ link: string; recovery?: Recovery }>('resetLink', { path: { id: row.id } })
+      const r = out.recovery
       links.put([
         {
           of: row.id,
@@ -449,6 +496,18 @@ export function PersonPanel({
           who: row.email ?? row.name,
           link: out.link,
           note: P.linkHour,
+          at: P.linkAt(out.link.slice(0, out.link.indexOf('/reset#'))),
+          does: r
+            ? [
+                (!r.emailBack ? P.linkSame : isNobodys(r.email) ? P.linkNobodys : P.linkBack)(
+                  row.name,
+                  r.email,
+                ),
+                P.linkEnds,
+                ...(r.secondFactorOff ? [P.linkFactor] : []),
+                ...(row.rights?.isAdmin ? [P.linkLeft] : []),
+              ]
+            : [],
         },
       ])
       if (!here(row.id)) return late.say(P.linkMade(row.name))
@@ -465,7 +524,7 @@ export function PersonPanel({
   const link = links.of(row.id)
   const off = blocked()
   return (
-    <Side title={row.name} land={land} onClose={onClose} head={<WhoHead row={row} />}>
+    <Side title={row.name} land={land} onClose={onClose} head={<WhoHead key={row.id} row={row} />}>
       <div class="who-facts">
         {row.email ? (
           <p class="who-email">
@@ -473,6 +532,60 @@ export function PersonPanel({
             <CopyButton text={row.email} label={P.copyEmail} />
           </p>
         ) : null}
+        {row.unconfirmed || row.toConfirm ? (
+          <div class="unconfirmed">
+            <p>
+              <span class="tag">{isNobodys(row.email) ? P.noEmail : P.unconfirmed}</span>
+            </p>
+            <p>
+              {(isNobodys(row.email) ? P.noEmailLead : row.toConfirm ? P.toConfirmLead : P.unconfirmedLead)(
+                row.name,
+              )}
+            </p>
+            {isNobodys(row.email) ? null : admin && !row.you ? (
+              <div class="actions">
+                <Button
+                  blocked={off}
+                  pending={saving.has('email')}
+                  onClick={() => setAsking({ what: 'confirm-email' })}
+                >
+                  {P.confirmEmail}
+                </Button>
+                {row.toConfirm ? null : (
+                  <Button kind="quiet" blocked={off} onClick={() => setAsking({ what: 'free-email' })}>
+                    {P.freeEmail}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p class="meta">{row.you ? P.toConfirmAsk : P.unconfirmedAsk}</p>
+            )}
+          </div>
+        ) : null}
+        {active && !row.rights?.isAdmin
+          ? row.takenOff.map((e) => (
+              <div key={e} class="unconfirmed">
+                <p>{P.takenOffLead(e, row.name)}</p>
+                <div class="actions">
+                  <Button
+                    blocked={off}
+                    pending={saving.has(`allow:${e}`)}
+                    aria-label={`${P.allowEmail}: ${e}`}
+                    onClick={() =>
+                      void act(
+                        `allow:${e}`,
+                        () => api.call('allowPersonEmail', { path: { id: row.id }, body: { email: e } }),
+                        P.emailAllowed(row.name, e),
+                        { focus: true },
+                      )
+                    }
+                  >
+                    {P.allowEmail}
+                  </Button>
+                </div>
+              </div>
+            ))
+          : null}
         <p class="meta">
           {admin
             ? seen
@@ -607,7 +720,7 @@ export function PersonPanel({
         <PanelPart title={P.access}>
           {row.you ? (
             <p class="muted">
-              {P.ownAccess} <a href="/profile">{P.ownProfile}</a>
+              {P.ownAccess} <a href="/profile/security">{P.ownProfile}</a>
             </p>
           ) : active ? (
             <>
@@ -657,6 +770,11 @@ export function PersonPanel({
 
       <Ask
         row={row}
+        waiting={
+          rowsOf(managed, invitationsResource().data.value ?? [], '').find(
+            (r) => r.state === 'invited' && r.email?.toLowerCase() === row.email?.toLowerCase(),
+          ) ?? null
+        }
         asking={asking}
         onClose={() => setAsking(null)}
         setRole={setRole}
@@ -692,6 +810,7 @@ export function PersonPanel({
 // What is asked before it is done: leaving a brain, giving up one's own role, the administrator's rights.
 function Ask({
   row,
+  waiting,
   asking,
   onClose,
   setRole,
@@ -700,6 +819,8 @@ function Ask({
   undoOf,
 }: {
   row: Row
+  // The invitation that waits for their email.
+  waiting: Row | null
   asking: Asking | null
   onClose: () => void
   setRole: (slug: string, name: string, role: string) => Promise<boolean>
@@ -708,6 +829,7 @@ function Ask({
   undoOf: (slug: string, now: string | null) => Undo | undefined
 }) {
   const what = asking && asking.what !== 'deactivate' ? asking : null
+  const email = row.email ?? ''
   const texts = !what
     ? { title: '', lead: '', go: '' }
     : what.what === 'leave'
@@ -718,23 +840,31 @@ function Ask({
             lead: S.removeLead(row.name, what.name),
             go: S.removeFrom(row.name, what.name),
           }
-      : what.what === 'raise'
+      : what.what === 'confirm-email'
         ? {
-            title: P.raiseSelfTitle(P.roles[what.role] ?? what.role, what.name),
-            lead: P.curatorsTold,
-            go: P.raiseSelfGo(P.roles[what.role] ?? what.role),
+            title: P.confirmEmailTitle(email),
+            lead: (row.toConfirm ? P.confirmAdminLead : P.confirmEmailLead)(row.name),
+            go: P.confirmEmailGo,
           }
-        : what.what === 'demote'
-          ? {
-              title: S.demoteSelfTitle,
-              lead: S.demoteSelfLead(what.name, what.role),
-              go: S.demoteSelfConfirm,
-            }
-          : what.to
-            ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
-            : row.you
-              ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
-              : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
+        : what.what === 'free-email'
+          ? { title: P.freeEmailTitle(email), lead: P.freeEmailLead(row.name), go: P.freeEmail }
+          : what.what === 'raise'
+            ? {
+                title: P.raiseSelfTitle(P.roles[what.role] ?? what.role, what.name),
+                lead: P.curatorsTold,
+                go: P.raiseSelfGo(P.roles[what.role] ?? what.role),
+              }
+            : what.what === 'demote'
+              ? {
+                  title: S.demoteSelfTitle,
+                  lead: S.demoteSelfLead(what.name, what.role),
+                  go: S.demoteSelfConfirm,
+                }
+              : what.to
+                ? { title: A.makeAdminTitle(row.name), lead: A.makeAdminLead(row.name), go: A.makeAdminShort }
+                : row.you
+                  ? { title: A.unAdminSelfTitle, lead: A.unAdminSelfLead, go: A.unAdminSelf }
+                  : { title: A.unAdminTitle(row.name), lead: A.unAdminLead(row.name), go: A.unAdminShort }
   // An administrator invites without curating: theirs stay.
   const endsCurating =
     !row.rights?.isAdmin &&
@@ -750,18 +880,57 @@ function Ask({
         S.removed(row.name, what.name),
         { focus: true, undo: undoOf(what.slug, null) },
       )
+    else if (what.what === 'confirm-email')
+      void act(
+        'email',
+        () => api.call('confirmPersonEmail', { path: { id: row.id }, body: { email } }),
+        P.emailConfirmed(email, row.name),
+        { focus: true },
+      )
+    else if (what.what === 'free-email')
+      void act(
+        'email',
+        () => api.call('freePersonEmail', { path: { id: row.id }, body: { email } }),
+        (out) => {
+          const { account } = out as { account: { email: string; emailConfirmed: boolean } }
+          return (account.emailConfirmed ? P.emailFreed : P.emailFreedNone)(row.name, account.email)
+        },
+        { focus: true },
+      )
     else if (what.what === 'demote' || what.what === 'raise') void setRole(what.slug, what.name, what.role)
     else void patch({ isAdmin: what.to }, what.to ? A.nowAdmin(row.name) : A.noLongerAdmin(row.name))
   }
   return (
     <Dialog open={what !== null} title={texts.title} onClose={onClose}>
       <p>{texts.lead}</p>
+      {what?.what === 'confirm-email' && waiting?.invitation ? (
+        <>
+          <p>{P.openInvite(email)}</p>
+          {waiting.brains.length ? (
+            <p class="chips-line">
+              {waiting.brains.map((b) => (
+                <BrainChip key={b.slug} b={b} />
+              ))}
+            </p>
+          ) : null}
+          {waiting.invitation.isAdmin ? (
+            <p>{P.joinsAdmin}</p>
+          ) : waiting.invitation.canCreateBrains ? (
+            <p>{P.joinsCreates}</p>
+          ) : null}
+          <p>{P.openInviteStop(row.name)}</p>
+        </>
+      ) : null}
       {what?.what === 'admin' && !what.to ? <p>{row.you ? P.invitesLessSelf : P.invitesLess}</p> : null}
       {what?.what === 'admin' && !what.to && !row.you ? <ToCheck id={row.id} /> : null}
       {endsCurating ? <p>{row.you ? P.invitesGoSelf : P.invitesGoHere}</p> : null}
       <div class="actions">
         <Button
-          kind={what?.what === 'raise' || (what?.what === 'admin' && what.to) ? 'primary' : 'danger'}
+          kind={
+            what?.what === 'raise' || what?.what === 'confirm-email' || (what?.what === 'admin' && what.to)
+              ? 'primary'
+              : 'danger'
+          }
           blocked={blocked()}
           onClick={go}
         >

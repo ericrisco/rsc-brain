@@ -44,7 +44,7 @@ const OURS = 'a word of ours'
 const HOUSE = 'of the installation: the administration writes it and changes it'
 const WHY = 'why something was purged: the administration writes it knowing what goes'
 const NONE: Record<string, string> = {
-  ...of('accounts', 'email name', PEOPLE),
+  ...of('accounts', 'email name confirmed_email emails_off', PEOPLE),
   ...of('accounts', 'password_hash totp_secret totp_pending', SECRET),
   ...of('audit', 'action', OURS),
   ...of('audit', 'actor_id credential_id brain_id', ID),

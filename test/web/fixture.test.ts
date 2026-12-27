@@ -242,6 +242,67 @@ describe('the fixture API', () => {
     )
   })
 
+  it('an email somebody put on themselves: accepted with its link, confirmed or taken off by an administrator', async () => {
+    const as = async (email: string) => {
+      const s = fx.scenario()
+      const login = (password: string, code?: string) =>
+        call('POST', '/v1/auth/login', {
+          scenario: s.id,
+          body: { email, password, ...(code ? { code } : {}) },
+        })
+      const first = await login(fx.password)
+      return {
+        s,
+        o: {
+          scenario: s.id,
+          cookie: cookieOf(first.status === 200 ? first : await login(fx.password, fx.code)),
+        },
+      }
+    }
+    const put = (o: { scenario: string; cookie: string }, email: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current: fx.password, email, code: fx.code } })
+    const { o } = await as('ana@example.test')
+    const { token } = { token: fx.inviteToken }
+    const early = await call('POST', '/v1/invitations/join', { ...o, body: { token } })
+    assert.equal((early.body as { error: { code: string } }).error.code, 'invitation_for_another')
+    assert.equal(((await put(o, 'marta@example.test')).body as { confirmed: boolean }).confirmed, false)
+    const look = await call('POST', '/v1/invitations/look', { scenario: o.scenario, body: { token } })
+    assert.equal((look.body as { invitation: { hasAccount: boolean } }).invitation.hasAccount, true)
+    const taken = await call('POST', '/v1/invitations/accept', {
+      scenario: o.scenario,
+      body: { token, name: 'Marta', password: fx.password },
+    })
+    assert.equal((taken.body as { error: { code: string } }).error.code, 'email_taken')
+    assert.equal((await call('POST', '/v1/invitations/join', { ...o, body: { token } })).status, 200)
+
+    const eric = await as('eric@example.test')
+    const ana = cookieOf(
+      await call('POST', '/v1/auth/login', {
+        scenario: eric.s.id,
+        body: { email: 'ana@example.test', password: fx.password, code: fx.code },
+      }),
+    )
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.new@example.test')
+    const on = (what: string, id: string, email: string) =>
+      call('POST', `/v1/admin/accounts/${id}/email/${what}`, { ...eric.o, body: { email } })
+    const codeOf = (r: { body: unknown }) => (r.body as { error?: { code: string } }).error?.code
+    assert.equal(codeOf(await on('confirm', 'acc_ana', 'ana@example.test')), 'email_changed')
+    assert.equal((await on('confirm', 'acc_eric', 'eric@example.test')).status, 400)
+    assert.deepEqual((await on('confirm', 'acc_ana', 'ana.new@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+    assert.equal(codeOf(await on('free', 'acc_ana', 'ana.new@example.test')), 'email_confirmed')
+    await put({ scenario: eric.s.id, cookie: ana }, 'ana.two@example.test')
+    assert.deepEqual((await on('free', 'acc_ana', 'ana.two@example.test')).body, {
+      account: { id: 'acc_ana', email: 'ana.new@example.test', emailConfirmed: true },
+    })
+    const two = { scenario: eric.s.id, cookie: ana }
+    assert.equal(codeOf(await put(two, 'ana.two@example.test')), 'email_taken_off')
+    assert.equal(codeOf(await on('allow', 'acc_ana', 'ana.x@example.test')), 'email_changed')
+    assert.equal((await on('allow', 'acc_ana', 'ana.two@example.test')).status, 200)
+    assert.equal((await put(two, 'ana.two@example.test')).status, 200)
+  })
+
   it('asks for and confirms a password reset', async () => {
     const s = fx.scenario()
     assert.equal(
@@ -250,7 +311,7 @@ describe('the fixture API', () => {
     )
     assert.deepEqual(
       (await call('POST', '/v1/auth/reset/look', { scenario: s.id, body: { token: fx.resetToken } })).body,
-      { valid: true },
+      { valid: true, recovery: null },
     )
     assert.equal(
       (
@@ -456,6 +517,39 @@ describe('the fixture API', () => {
     )
   })
 
+  it('answers as the server of an email a person put on themselves: who may invite it, and what goes with them', async () => {
+    const made = async (o: Record<string, unknown>) => {
+      const r = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ ...o, unconfirmed: true }),
+      })
+      return ((await r.json()) as { id: string }).id
+    }
+    const own = await made({ preset: 'member', curator: true, curatorsInvite: true })
+    const mine = await call('POST', '/v1/invitations', {
+      scenario: own,
+      cookie: 'rscb_session=fx.acc_ana',
+      body: { emails: ['marta@example.test'], brains: [{ slug: 'growth', role: 'reader' }] },
+    })
+    assert.equal((mine.body as { error?: { code: string } }).error?.code, 'email_taken')
+
+    const s = await made({ preset: 'signed-in' })
+    const cookie = 'rscb_session=fx.acc_eric'
+    const invited = await call('POST', '/v1/invitations', {
+      scenario: s,
+      cookie,
+      body: { emails: ['ana@example.test'], brains: [] },
+    })
+    assert.equal(invited.status, 201)
+    const gone = await call('POST', '/v1/admin/accounts/acc_ana/remove', { scenario: s, cookie, body: {} })
+    assert.equal((gone.body as { invitationsWithdrawn: number }).invitationsWithdrawn, 1)
+    const { invitations } = (await call('GET', '/v1/invitations', { scenario: s, cookie })).body as {
+      invitations: Array<{ email: string; status: string }>
+    }
+    const of = (email: string) => invitations.find((i) => i.email === email)?.status
+    assert.deepEqual([of('ana@example.test'), of('marta@example.test')], ['revoked', 'pending'])
+  })
+
   it('streams the live events of a brain, and an emitted entry marks its first steps', async () => {
     const s = fx.scenario('signed-in')
     const cookie = s.cookie
@@ -631,6 +725,23 @@ describe('the fixture API', () => {
       assert.equal((await undo({ partial: true })).status, 200)
       assert.equal((await last())?.undoable, state === 'conflict')
     }
+    // Stopping one that has changed nothing: it is under way no more, and is the last there was.
+    const res = await fetch(`${fx.url}/__fixture/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ preset: 'signed-in', sleep: 'running' }),
+    })
+    const on = { scenario: ((await res.json()) as { id: string }).id, cookie: 'rscb_session=fx.acc_eric' }
+    type Now = { running: unknown; current: { id: string } | null; last: { id: string; state: string } }
+    const how = async () => (await call('GET', '/v1/brains/growth/sleep', on)).body as Now
+    const { current } = await how()
+    const end = await call('POST', `/v1/sleeps/${current?.id}/end`, { ...on, body: {} })
+    assert.equal((end.body as { sleep: { state: string } }).sleep.state, 'left')
+    const then = await how()
+    assert.deepEqual(
+      [then.running, then.current, then.last.id, then.last.state],
+      [null, null, current?.id, 'left'],
+    )
     const cur = fx.scenario('signed-in')
     const gone = await call('DELETE', '/v1/brains/growth/sleep/keeper', {
       scenario: cur.id,
@@ -1154,6 +1265,30 @@ describe('the fixture API', () => {
       ).status,
       204,
     )
+    const email = (current: string, to: string) =>
+      call('POST', '/v1/me/email', { ...o, body: { current, email: to } })
+    assert.equal((await email('nope nope nope', 'eric.new@example.test')).status, 400)
+    assert.equal((await email('a newer passphrase', 'Ana@example.test')).status, 409)
+    assert.deepEqual((await email('a newer passphrase', 'eric.new@example.test')).body, {
+      email: 'eric.new@example.test',
+      told: true,
+      confirmed: true,
+    })
+    // What the server refuses, this refuses: one's own, one with what is not seen, and the sixth in a day.
+    const own = await email('a newer passphrase', 'ERIC.new@example.test')
+    assert.match((own.body as { error: { message: string } }).error.message, /already the email/)
+    assert.equal((await email('a newer passphrase', 'er\u00adic@example.test')).status, 400)
+    for (let i = 0; i < 3; i++)
+      assert.equal((await email('a newer passphrase', `e${i}@example.test`)).status, 200)
+    const sixth = await email('a newer passphrase', 'eric.new@example.test')
+    assert.equal((sixth.body as { error: { code: string } }).error.code, 'too_many_changes')
+    const settings = (publicUrl: string) => call('PUT', '/v1/admin/settings', { ...o, body: { publicUrl } })
+    assert.equal((await settings('https://brain.example.test/admin')).status, 400)
+    assert.equal((await settings('https://new.example.test')).status, 200)
+    const rename = (name: string) => call('PUT', '/v1/me/name', { ...o, body: { name } })
+    for (const no of ['  ', 'Er\u200bic', '\u3164', 'x'.repeat(81)])
+      assert.equal((await rename(no)).status, 400)
+    assert.deepEqual((await rename(' Eric R. ')).body, { name: 'Eric R.' })
     assert.equal((await call('POST', '/v1/me/totp/confirm', { ...o, body: { code: fx.code } })).status, 400)
     const started = (await call('POST', '/v1/me/totp', { ...o, body: {} })).body as { secret: string }
     assert.ok(started.secret)
@@ -1876,6 +2011,30 @@ describe('the fixture API', () => {
       body: { type: 'note', title: 'x', content: 'y' },
     })
     assert.equal(reader.status, 403)
+  })
+
+  it('a link for a new password says what it does besides, before, when it is made and after, and once', async () => {
+    const told = async (extra: object) => {
+      const made = await fetch(`${fx.url}/__fixture/scenarios`, {
+        method: 'POST',
+        body: JSON.stringify({ preset: 'signed-in', ...extra }),
+      })
+      const { id } = (await made.json()) as { id: string }
+      const o = { scenario: id, cookie: 'rscb_session=fx.acc_eric' }
+      const given = await call('POST', '/v1/admin/accounts/acc_ana/reset-link', { ...o, body: {} })
+      const token = String((given.body as { link: string }).link).split('token=')[1]
+      const looked = await call('POST', '/v1/auth/reset/look', { ...o, body: { token } })
+      const used = await call('POST', '/v1/auth/reset/confirm', {
+        ...o,
+        body: { token, password: 'a new long passphrase' },
+      })
+      return [given, looked, used].map((r) => (r.body as { recovery: unknown }).recovery)
+    }
+    assert.deepEqual(await told({}), [null, null, null])
+    const back = { email: 'ana@example.test', emailBack: true, secondFactorOff: true }
+    assert.deepEqual(await told({ unconfirmed: true }), [back, back, back])
+    const nobodys = { ...back, email: 'acc_ana@no-email.invalid' }
+    assert.deepEqual(await told({ unconfirmed: 'gone' }), [nobodys, nobodys, nobodys])
   })
 
   it('every operation the fixture answers was checked against the description', () => {

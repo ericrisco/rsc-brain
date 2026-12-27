@@ -30,6 +30,8 @@ export type FxSleep = {
   undone: Set<string>
   separated: number
   undoneAt: string | null
+  // Stopped with nothing undone.
+  stopped: boolean
   keeper: boolean
 }
 export const freshSleep = (state: SleepState): FxSleep => ({
@@ -43,6 +45,7 @@ export const freshSleep = (state: SleepState): FxSleep => ({
   ),
   separated: 0,
   undoneAt: state === 'undone' ? ago(20) : null,
+  stopped: false,
   keeper: state === 'late' || state === 'resting',
 })
 
@@ -51,6 +54,7 @@ const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString()
 const COLE = { id: 'acc_cole', name: 'Cole' }
 const FACTORY = { id: 'acc_svc_factory', name: 'Factory runner' }
 export const SLEEP_ID = 'slp_f1c7a0b1c2d3'
+export const NOW_ID = 'slp_0a1b2c3d4e5f'
 const RUNNING = { by: COLE, key: 'Claude Code laptop' }
 
 const FIVE: [string, string][] = [
@@ -96,7 +100,7 @@ export function toldOf(x: FxSleep, curatorMay = true): Json | null {
   if (x.state === 'never') return null
   const pages = pagesOf(x)
   // Undoing one under way ends it, half done.
-  const open = x.state === 'doing' && x.undoneAt === null
+  const open = x.state === 'doing' && isOn(x)
   const half = x.state === 'half' || x.state === 'doing'
   const end = endedAgo(x)
   const left =
@@ -130,6 +134,43 @@ export function toldOf(x: FxSleep, curatorMay = true): Json | null {
   }
 }
 
+// The one under way: one that has changed nothing yet, or `doing`, with its changes in the log.
+const isOn = (x: FxSleep) =>
+  !x.stopped && (x.state === 'running' || (x.state === 'doing' && x.undoneAt === null))
+const nowOf = (x: FxSleep): Json | null =>
+  x.state === 'doing'
+    ? toldOf(x)
+    : {
+        ...toldOf({ ...x, state: 'nothing' }),
+        id: NOW_ID,
+        state: x.stopped ? 'left' : 'open',
+        openedAt: ago(0.4),
+        until: ago(-1.6),
+        endedAt: x.stopped ? new Date().toISOString() : null,
+        summary: null,
+      }
+export function endSleepOf(x: FxSleep, id: string): Answer {
+  if (id !== SLEEP_ID && id !== NOW_ID)
+    return {
+      status: 404,
+      body: {
+        error: { code: 'not_found', message: 'No Sleep with that id.', howToProceed: 'Check the id.' },
+      },
+    }
+  x.stopped = true
+  const {
+    summary: _s,
+    changes: _c,
+    changedPages: _p,
+    joined: _j,
+    separated: _d,
+    waiting: _w,
+    undoable: _u,
+    ...sleep
+  } = nowOf(x) as Json
+  return { status: 200, body: { sleep } }
+}
+
 export function statusOf(
   x: FxSleep,
   o: { curator: boolean; archived: boolean; enabled: boolean; hours: number },
@@ -147,15 +188,18 @@ export function statusOf(
           x.state === 'undone' || x.state === 'half' ? 1 : 4,
         )
       : [],
-    running:
-      x.state === 'running' || (x.state === 'doing' && !x.undoneAt)
-        ? { ...RUNNING, since: ago(0.4), until: ago(-1.6) }
-        : null,
+    running: isOn(x) ? { ...RUNNING, since: ago(0.4), until: ago(-1.6) } : null,
     ...(o.curator
       ? {
           counts: due ? { candidates: 2, entries: 20, misleading: 1, health: 7 } : null,
           nextFrom: on ? new Date(from).toISOString() : null,
-          last: x.state === 'doing' && !x.undoneAt ? null : toldOf(x, !o.archived),
+          last:
+            x.state === 'running' && x.stopped
+              ? nowOf(x)
+              : x.state === 'doing' && isOn(x)
+                ? null
+                : toldOf(x, !o.archived),
+          current: isOn(x) ? nowOf(x) : null,
           keeper: x.keeper ? { by: FACTORY, since: ago(400), late: on && x.state === 'late' } : null,
         }
       : {}),

@@ -2,7 +2,7 @@
 // size, and its list: search, look with the arrows, open, come back. Against the fixture API.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, keepMode, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, keepMode, noSideScroll, scenario, tabTo, test } from './fixture.ts'
 
 const WIKI = '/b/growth/wiki'
 const PARTS = [
@@ -577,14 +577,12 @@ test.describe('finding and looking (C4)', () => {
       if (m) read.push(decodeURIComponent(m[1] as string))
     })
     await page.goto('/b/growth')
-    await page.locator('html[data-keys="on"]').waitFor({ state: 'attached' })
     await expect(sections(page)).toBeVisible()
-    await page.keyboard.press('g')
-    await page.keyboard.press('w')
+    await tabTo(page, sections(page).getByRole('link', { name: 'Pages' }))
+    await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/wiki$/)
     await expect(box(page)).toBeVisible()
-    await page.keyboard.press('/')
-    await expect(box(page)).toBeFocused()
+    await tabTo(page, box(page))
     await page.keyboard.type('audience')
     await expect.poll(() => rows(page).count()).toBeGreaterThan(3)
     // Typing went on in the same box while the front page gave way to the list.

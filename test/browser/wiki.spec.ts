@@ -959,7 +959,6 @@ test('the body saves with Ctrl+Enter, and never suggests the page itself', async
   await scenario(context, baseURL as string, 'signed-in')
   await page.goto('/b/growth/pages/audience/retention?view=edit')
   const body = page.getByLabel('Body', { exact: true })
-  await expect(body).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter')
   await body.fill('Kept short. [[audience/')
   const list = page.getByRole('listbox', { name: 'Pages to link' })
   await expect(list.getByRole('option', { name: /audience\/intros/ })).toBeVisible()

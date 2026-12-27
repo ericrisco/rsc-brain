@@ -4,7 +4,7 @@
 // what it did. Axe on each, dark, and a phone of 390 and 320 px.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, noSideScroll, scenario, test } from './fixture.ts'
+import { expect, noSideScroll, scenario, tabTo, test } from './fixture.ts'
 
 const LOG = '/b/growth/wiki/log'
 const BIG = `${LOG}/chg_many_000`
@@ -49,7 +49,7 @@ test.describe('a change of fifty parts', () => {
     await audit(page, 'change')
   })
 
-  test('j and k go from part to part, v marks one as seen and goes on; it is remembered; no key undoes', async ({
+  test('with the keyboard, the index goes to a part, its box marks it as seen and the next is one Tab away; it is remembered', async ({
     page,
     context,
     baseURL,
@@ -57,18 +57,15 @@ test.describe('a change of fifty parts', () => {
     await scenario(context, baseURL as string, 'signed-in', MANY)
     await page.goto(BIG)
     await expect(part(page, 49)).toBeVisible()
-    await page.keyboard.press('j')
+    await page.locator('.part-index a').first().press('Enter')
     await expect(part(page, 0).locator('.part-toggle')).toBeFocused()
-    await page.keyboard.press('j')
-    await page.keyboard.press('k')
-    await expect(part(page, 0).locator('.part-toggle')).toBeFocused()
-    await page.keyboard.press('v')
+    await tabTo(page, part(page, 0).getByRole('checkbox'))
+    await page.keyboard.press('Space')
     await expect(part(page, 0).getByRole('checkbox')).toBeChecked()
     await expect(part(page, 0).locator('.part-body')).toHaveCount(0)
+    await page.keyboard.press('Tab')
     await expect(part(page, 1).locator('.part-toggle')).toBeFocused()
     await expect(page.getByText('1 of 50 seen')).toBeVisible()
-    for (const k of ['a', 'y', 'e', 'x']) await page.keyboard.press(k)
-    await expect(page.locator('.decide-bar .said')).toHaveText('')
     await page.reload()
     await expect(page.getByText('1 of 50 seen')).toBeVisible()
     await expect(part(page, 0).getByRole('checkbox')).toBeChecked()
@@ -493,21 +490,16 @@ test.describe('going on where one was', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toBeVisible()
   })
 
-  test('d goes to Undo and does not open it; the index says where one is', async ({
-    page,
-    context,
-    baseURL,
-  }) => {
+  test('the index says where one is, and Undo asks before it undoes', async ({ page, context, baseURL }) => {
     await scenario(context, baseURL as string, 'signed-in', MANY)
     await page.goto(BIG)
     await expect(part(page, 0)).toBeVisible()
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
+    await page.locator('.part-index a').nth(1).press('Enter')
     await expect(page.locator('.part-index [aria-current]')).toHaveCount(1)
     await expect(page.locator('.part-index [aria-current]')).toHaveAttribute('href', '#part-1')
-    await page.keyboard.press('d')
-    await expect(page.getByRole('button', { name: 'Undo…' })).toBeFocused()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Undo…' }).press('Enter')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toHaveCount(0)
   })
 
   test('on a phone a part that is gone to shows under the bar, and «Seen» does not lose the keyboard', async ({
@@ -519,8 +511,7 @@ test.describe('going on where one was', () => {
     await scenario(context, baseURL as string, 'signed-in', MANY)
     await page.goto(BIG)
     await expect(part(page, 0)).toBeVisible()
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
+    await page.locator('.part-index a').nth(1).press('Enter')
     const box = await part(page, 1).boundingBox()
     expect(box?.y).toBeGreaterThanOrEqual(48)
     await part(page, 1).locator('.part-seen input').focus()

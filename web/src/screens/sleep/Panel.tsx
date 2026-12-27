@@ -1,5 +1,5 @@
 // Sleep in Memory use (spec rsc-brain-sleep, S10, S13, S15). Who: the curators of a brain. Job: know whether the memory needs to
-// be tidied and ask an agent for it; see what the last one did, undo it, and see to what it left. Done when: the instruction is
+// be tidied and ask an agent for it; stop one that goes wrong; see what the last one did, undo it, and see to what it left. Done when: the instruction is
 // copied, or what the last one left was read. It asks for its own answer, so nothing else of the screen waits for it.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFresh } from '../../api/fresh.ts'
@@ -51,7 +51,7 @@ export function SleepPanel({ slug, archived }: { slug: string; archived: boolean
       </p>
       {data ? (
         <>
-          <Now slug={slug} data={data} archived={archived} />
+          <Now slug={slug} data={data} archived={archived} onSaid={(text) => setSaid({ text })} />
           <Last slug={slug} sleep={data.last ?? null} onSaid={(text) => setSaid({ text })} />
         </>
       ) : state === 'loading' || !r.error.value ? (
@@ -65,7 +65,17 @@ export function SleepPanel({ slug, archived }: { slug: string; archived: boolean
 
 const TAG = { running: 'tag live', off: 'tag', due: 'tag warn', resting: 'tag ok' }
 
-function Now({ slug, data, archived }: { slug: string; data: SleepStatus; archived: boolean }) {
+function Now({
+  slug,
+  data,
+  archived,
+  onSaid,
+}: {
+  slug: string
+  data: SleepStatus
+  archived: boolean
+  onSaid: (text: string) => void
+}) {
   const state = stateOf(data)
   const { running, keeper } = data
   const soon = data.nextFrom && Date.parse(data.nextFrom) > Date.now() ? data.nextFrom : null
@@ -109,7 +119,13 @@ function Now({ slug, data, archived }: { slug: string; data: SleepStatus; archiv
           </p>
         )
       ) : null}
-      {running ? null : (
+      {running ? (
+        data.current ? (
+          <div class="actions">
+            <UndoSleep slug={slug} sleep={data.current} onSaid={onSaid} />
+          </div>
+        ) : null
+      ) : (
         <div class="actions sleep-ask">
           <CopyButton
             {...(state === 'due' || !data.last ? { kind: 'primary' as const } : {})}

@@ -699,6 +699,29 @@ dialog.side:modal {
   min-width: 0;
 }
 
+/* The name being edited needs the room of the panel. */
+.who-head:has(.own-name) {
+  align-items: start;
+}
+
+.who-head:has(.own-name) > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.own-name {
+  margin-top: 12px;
+}
+
+.profile-card .own-name {
+  margin-top: 0;
+}
+
+.edit-name {
+  gap: 6px;
+  margin-left: -8px;
+}
+
 .who-marks {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,4 @@
-// ⌘K / Ctrl K, or the Search button (spec B6 «Search», T039): searches the brain on screen or all the
+// Opened by the Search button (spec B6 «Search», T039): searches the brain on screen or all the
 // person's brains (GET /v1/search, B3), and says why each result is there. Filters sit at the side, in a
 // panel on a phone. With nothing found it offers to remove the filters or to search every brain. The arrows
 // move between results, Enter opens one, Esc goes back with the keyboard where it was.
