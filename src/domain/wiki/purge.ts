@@ -255,6 +255,8 @@ async function scrubWiki(
   re: RegExp,
   needles: string[],
   dry: boolean,
+  // The pages whose text, or that of a revision, had something to go: they are added to it.
+  cut: Set<string> = new Set(),
 ): Promise<Hits> {
   const total: Hits = new Map()
   // A vector of meaning is computed from the text: the brain's vectors go and are computed again from
@@ -294,6 +296,8 @@ async function scrubWiki(
           const limit = t.text[c]
           if (typeof out === 'string' && typeof limit === 'number' && out.length > limit)
             out = out.slice(0, limit)
+          // The first column of the key of both is the page.
+          if (c === 'body') cut.add(String(r._key0))
           values.push(t.json.includes(c) ? JSON.stringify(out) : out)
           sets.push(`${c} = $${values.length + 1}`)
         }
@@ -570,11 +574,12 @@ export async function purgePageRevisions(
     const names = await namesOf(db, brainId, page, await proposalsOf(db, brainId, page, wrote, re))
     // Before the whole texts go: where a piece of one stood tells the start of the next.
     await scrubNames(db, names, needles)
-    const found = await scrubWiki(db, brainId, re, needles, false)
+    const cut = new Set<string>()
+    const found = await scrubWiki(db, brainId, re, needles, false, cut)
     // A mark is longer than some words: what no longer fits may have been cut in another place.
     for (let again = 0; again < 5 && (await scrubNames(db, names, needles)) > 0; ) again += 1
     // The addresses that nothing leads to any more.
-    const past = await scrubPast(db, brainId, re, needles)
+    const past = await scrubPast(db, brainId, re, needles, [...cut])
     // What only an address of a Sleep holds was found there.
     for (const n of needles)
       if (!found.has(n)) {
@@ -664,7 +669,7 @@ export async function purgePageRevisions(
         left?.revision ?? null,
       ])
     }
-    // Mentions follow the body as it now stands.
+    // Mentions follow the body as it now stands: here, that of an earlier revision may be back (the others, in scrubPast).
     const body = String(
       (await db.one('SELECT body, address FROM pages WHERE id = $1', [page.id]))?.body ?? '',
     )

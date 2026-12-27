@@ -77,16 +77,18 @@ function another(re: RegExp): string {
   return a
 }
 
-// Takes them out. Answers those that a Sleep had something to do with, and what each is now.
+// Takes them out. Answers those that a Sleep had something to do with, and what each is now. `cut`: the pages whose text, now or
+// before, had what must go.
 export async function scrubPast(
   db: Db,
   brainId: string,
   re: RegExp,
   texts: string[],
+  cut: string[],
 ): Promise<{ ofSleep: string[]; now: Map<string, string> }> {
   const old = await pastAddresses(db, brainId, re, texts)
   const now = new Map(old.map((a) => [a, another(re)]))
-  await mentionsLeft(db, brainId)
+  await mentionsNow(db, [...new Set([...cut, ...(await mentionsLeft(db, brainId, cut))])])
   if (old.length === 0) return { ofSleep: [], now }
   const ofSleep = (
     await db.query<{ a: string }>(
@@ -129,50 +131,79 @@ export async function scrubPast(
   return { ofSleep, now }
 }
 
-// A purge may break a mention without its address being what goes («See [[people/ana]]» whole). What a Sleep kept of the
-// mentions of a page is what an undo compares it with, and puts back: only those that its text still says.
-async function mentionsLeft(db: Db, brainId: string): Promise<void> {
+// A purge may break a mention without its address being what goes («See [[people/ana]]» whole). What a change kept of the
+// mentions of a page is what an undo compares the page with, and puts back: only those that its text still says. All the
+// changes of a Sleep are looked at, for a purge before may have left some, and those of any other of the pages cut now.
+// Answers the pages of which something was taken off.
+async function mentionsLeft(db: Db, brainId: string, cut: string[]): Promise<Set<string>> {
   type Links = (string | { kind: string; address?: string })[]
-  let after: unknown[] = ['', -1]
-  for (;;) {
-    const rows = await db.query<{
-      id: string
-      part: number
-      before: Links | null
-      after: Links | null
-      had: string | null
-      has: string | null
-    }>(
-      `SELECT x.change_id AS id, x.part, x.links_out_before AS before, x.links_out_after AS after, b.body AS had, a.body AS has
-         FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
-         LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before AND position('[purged]' IN b.body) > 0
-         LEFT JOIN page_revisions a ON a.page_id = x.page_id AND a.revision = x.revision_after AND position('[purged]' IN a.body) > 0
-        WHERE c.brain_id = $1 AND c.sleep_id IS NOT NULL AND (b.body IS NOT NULL OR a.body IS NOT NULL)
-          AND (x.change_id, x.part) > ($2, $3) ORDER BY x.change_id, x.part LIMIT 100`,
-      [brainId, ...after],
-    )
-    for (const r of rows) {
-      const still = (links: Links | null, body: string | null) => {
-        if (links === null || body === null) return links
-        const says = new Set(mentionsOf(body))
-        const of = (l: Links[number]) =>
-          typeof l === 'string' ? (l.startsWith('mentions @') ? l.slice(10) : undefined) : l.address
-        return links.filter((l) => {
-          const a = of(l)
-          return a === undefined || says.has(a)
-        })
-      }
-      const [b, a] = [still(r.before, r.had), still(r.after, r.has)]
-      if (b?.length === r.before?.length && a?.length === r.after?.length) continue
-      await db.query(
-        'UPDATE wiki_change_parts SET links_out_before = $3, links_out_after = $4 WHERE change_id = $1 AND part = $2',
-        [r.id, r.part, b && JSON.stringify(b), a && JSON.stringify(a)],
+  const less = new Set<string>()
+  for (const [which, params] of [
+    ['c.sleep_id IS NOT NULL', []],
+    ['c.sleep_id IS NULL AND x.page_id = ANY($4)', [cut]],
+  ] as const) {
+    let after: unknown[] = ['', -1]
+    for (;;) {
+      const rows = await db.query<{
+        id: string
+        part: number
+        page: string
+        before: Links | null
+        after: Links | null
+        had: string | null
+        has: string | null
+      }>(
+        `SELECT x.change_id AS id, x.part, x.page_id AS page, x.links_out_before AS before, x.links_out_after AS after, b.body AS had, a.body AS has
+           FROM wiki_changes c JOIN wiki_change_parts x ON x.change_id = c.id
+           LEFT JOIN page_revisions b ON b.page_id = x.page_id AND b.revision = x.revision_before AND position('[purged]' IN b.body) > 0
+           LEFT JOIN page_revisions a ON a.page_id = x.page_id AND a.revision = x.revision_after AND position('[purged]' IN a.body) > 0
+          WHERE c.brain_id = $1 AND ${which} AND (b.body IS NOT NULL OR a.body IS NOT NULL)
+            AND (x.change_id, x.part) > ($2, $3) ORDER BY x.change_id, x.part LIMIT 100`,
+        [brainId, ...after, ...params],
       )
+      for (const r of rows) {
+        const still = (links: Links | null, body: string | null) => {
+          if (links === null || body === null) return links
+          const says = new Set(mentionsOf(body))
+          const of = (l: Links[number]) =>
+            typeof l === 'string' ? (l.startsWith('mentions @') ? l.slice(10) : undefined) : l.address
+          return links.filter((l) => {
+            const a = of(l)
+            return a === undefined || says.has(a)
+          })
+        }
+        const [b, a] = [still(r.before, r.had), still(r.after, r.has)]
+        if (b?.length === r.before?.length && a?.length === r.after?.length) continue
+        less.add(r.page)
+        await db.query(
+          'UPDATE wiki_change_parts SET links_out_before = $3, links_out_after = $4 WHERE change_id = $1 AND part = $2',
+          [r.id, r.part, b && JSON.stringify(b), a && JSON.stringify(a)],
+        )
+      }
+      if (rows.length < 100) break
+      const last = rows.at(-1)
+      after = [last?.id, last?.part]
     }
-    if (rows.length < 100) return
-    const last = rows.at(-1)
-    after = [last?.id, last?.part]
   }
+  return less
+}
+
+// And those that these pages have now, in the same way: else a page nobody touched would not be as its change left it.
+async function mentionsNow(db: Db, pages: string[]): Promise<void> {
+  for (let i = 0; i < pages.length; i += 200)
+    for (const p of await db.query<{ id: string; body: string; to: string[] }>(
+      `SELECT p.id, p.body, array_agg(l.to_address) AS to FROM pages p JOIN page_links l ON l.from_page = p.id
+        WHERE p.id = ANY($1) AND l.kind = 'mentions' AND l.to_address IS NOT NULL GROUP BY p.id`,
+      [pages.slice(i, i + 200)],
+    )) {
+      const says = new Set(mentionsOf(p.body))
+      const gone = p.to.filter((a) => !says.has(a))
+      if (gone.length > 0)
+        await db.query(
+          "DELETE FROM page_links WHERE from_page = $1 AND kind = 'mentions' AND to_address = ANY($2)",
+          [p.id, gone],
+        )
+    }
 }
 
 // What a retry is answered names the pages by their addresses too.
