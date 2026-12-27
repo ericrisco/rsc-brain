@@ -16,7 +16,10 @@ for (const with50 of [true, false])
     const t = await freshDatabase()
     try {
       assert.ok(all.includes('0052_invitation_givers') && all.includes('0050_one_ranking'))
-      const missing = all.filter((id) => id === LATE || (!with50 && id.startsWith('0050'))).sort()
+      // The one that adds to a table of the 0051 came out later, so nobody has it without the 0051.
+      const missing = all
+        .filter((id) => id === LATE || id === '0061_sleep' || (!with50 && id.startsWith('0050')))
+        .sort()
       await migrate(t.db, undefined, { until: all.filter((id) => !missing.includes(id)) })
       await t.db.query(`
       INSERT INTO accounts (id, email, name, kind, status, created_at) VALUES ('acc_1', 'a@example.com', 'Ana', 'person', 'active', now());
