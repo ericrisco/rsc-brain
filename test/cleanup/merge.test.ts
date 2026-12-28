@@ -3,13 +3,28 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { skipPg } from '../helpers/pg.ts'
-import type { World } from '../helpers/world.ts'
+import type { Call, World } from '../helpers/world.ts'
 import type { B, Json } from '../sleep/kit.ts'
 import { cleanupKit } from './kit.ts'
 
 const kit = cleanupKit()
-const { brain, byHand, cole, cora, create, decide, edit, idOf, inIt, list, ok, protect, revision, waits } =
-  kit
+const {
+  brain,
+  byHand,
+  cole,
+  cora,
+  correct,
+  create,
+  decide,
+  edit,
+  idOf,
+  inIt,
+  list,
+  ok,
+  protect,
+  revision,
+  waits,
+} = kit
 const merge = (address: string, from: string, o: Json = {}) => ({
   op: 'merge',
   address,
@@ -44,6 +59,56 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
         )
       ).map((r) => [String(r.address), [r.by, (r.at as Date).toISOString()]]),
     )
+
+  const heldOf = (r: Call) => (ok(r).held as Json[]).map((h) => [h.reason, h.changed === true])
+
+  describe('C5: two corrected pages that are covered', () => {
+    const cleaning = async (o: Json = {}) => {
+      const b = await brain()
+      await pages(b, 'law', 'port', 'far')
+      const [one, two] = [await correct(b, 'law'), await correct(b, 'port')]
+      const s = await covering(b, ['law', 'port'])
+      return { b, s, one, two, merged: ok(await inIt(b, s.session, [merge('law', 'port', o)])) }
+    }
+    it('the one that stays is still covered, with the corrections of both', async () => {
+      const { b, s, merged } = await cleaning()
+      assert.deepEqual(merged.held, [])
+      assert.deepEqual(heldOf(await inIt(b, s.session, [edit('law', 2)])), [])
+      assert.deepEqual(heldOf(await inIt(b, s.session, [edit('port', 3)])), [])
+      // Outside the cleanup it waits.
+      assert.deepEqual(heldOf(await kit.propose(b, cora.key, [edit('law', 4)])), [['correction', false]])
+    })
+    it('and one after the other in one change', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'port', 'far')
+      for (const a of ['law', 'port', 'far']) await correct(b, a)
+      const s = await covering(b, ['law', 'port', 'far'])
+      ok(await inIt(b, s.session, [merge('port', 'far'), merge('law', 'port')]))
+      assert.deepEqual(heldOf(await inIt(b, s.session, [edit('law', 2)])), [])
+    })
+    it('also when the page was in a proposal that is approved', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'port')
+      await correct(b, 'law')
+      await correct(b, 'port')
+      const id = await waits(b, [merge('law', 'port')])
+      const { list: l } = await list(b, ['law'])
+      const { session } = ok(await kit.tryClean(b, { list: l.id, items: 'all' })).sleep as { session: string }
+      ok(await decide(id, 'approve', session))
+      assert.deepEqual(heldOf(await inIt(b, session, [edit('law', 2)])), [])
+    })
+    it('not with another correction since, nor with one of them written again, of either', async () => {
+      for (const which of ['another', 'one', 'two'] as const) {
+        const { b, s, one, two } = await cleaning()
+        if (which === 'another') await correct(b, 'port', 'Nor this.')
+        else
+          await w.db.query('UPDATE entries SET revision = revision + 1 WHERE id = $1', [
+            which === 'one' ? one : two,
+          ])
+        assert.deepEqual(heldOf(await inIt(b, s.session, [edit('law', 2)])), [['correction', true]], which)
+      }
+    })
+  })
 
   describe('S1: a protected page into one that is not', () => {
     const ways: [string, (b: B, session: string) => Promise<string>][] = [
@@ -146,6 +211,19 @@ describe('merging in a cleanup with permission', { skip: skipPg }, () => {
       assert.deepEqual(await guards(b), was)
       ok(await kit.undoSleep(s.id))
       assert.deepEqual(await guards(b), was)
+    })
+
+    it('the one that stays is still covered, protected as it is by now', async () => {
+      const b = await brain()
+      await pages(b, 'law', 'open')
+      await protect(b, 'law')
+      await correct(b, 'open')
+      const s = await covering(b, ['law', 'open'])
+      ok(await inIt(b, s.session, [merge('open', 'law')]))
+      assert.deepEqual(ok(await inIt(b, s.session, [edit('open', 2)])).held, [])
+      // A person unprotects it: it is not as they left it.
+      await protect(b, 'open', false)
+      assert.deepEqual(heldOf(await inIt(b, s.session, [edit('open', 3)])), [['correction', true]])
     })
 
     it('outside a cleanup a key with the permission to write protects nothing, as before', async () => {

@@ -719,7 +719,7 @@ export async function keepPackage(
       marks: applied.marks,
       guards: applied.guards,
     })
-    if (parts.allowed) await followed(c, brainId, parts.allowed, { changed: applied.revised })
+    if (parts.allowed) await followed(c, brainId, parts.allowed, { ...applied, changed: applied.revised })
     // The entries the applied parts cite, and those collected without changes, are compiled, as on approval.
     const cited = new Set<string>(collected)
     for (const i of parts.apply) {

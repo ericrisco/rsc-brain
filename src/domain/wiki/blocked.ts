@@ -53,7 +53,11 @@ export type PageNow = {
   // Why a change to it waits.
   why: ('protected' | 'corrected' | 'marked')[]
   corrections: string[]
+  // What `c` of its state is made of: whether it is protected, and the corrections, each with its revision.
+  guard: Guarded
 }
+export type Guarded = { protected: boolean; said: string[] }
+export const guardDigest = (g: Guarded) => digest(g.protected, [...new Set(g.said)].sort())
 
 // These pages as they are now, by their id, and these addresses. Of a page that is not of the brain, nothing.
 export async function pagesNow(
@@ -76,6 +80,7 @@ export async function pagesNow(
       rows.map((r) => {
         const id = String(r.id)
         const corrections = said.pages.get(id) ?? []
+        const guard = { protected: Boolean(r.protected), said: corrections }
         const mine = marks.get(id) ?? []
         return [
           id,
@@ -86,7 +91,7 @@ export async function pagesNow(
             revision: Number(r.revision),
             state: {
               r: Number(r.revision),
-              c: digest(Boolean(r.protected), corrections),
+              c: guardDigest(guard),
               m: mine.length ? digest(mine) : '',
             },
             why: [
@@ -95,6 +100,7 @@ export async function pagesNow(
               ...(mine.length ? (['marked'] as const) : []),
             ],
             corrections: corrections.map((c) => c.split(':')[0] as string),
+            guard,
           },
         ]
       }),

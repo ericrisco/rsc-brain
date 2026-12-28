@@ -14,8 +14,10 @@ import { redact } from '../../privacy/redact.ts'
 import { type Brain, type Ctx, ok } from '../context.ts'
 import { sleeperOf } from '../sessions.ts'
 import { groupFor, type Sleep } from '../sleep.ts'
-import type { Revised } from './apply.ts'
+import type { Merged, Revised } from './apply.ts'
 import {
+  type Guarded,
+  guardDigest,
   type PageNow,
   pagesNow,
   proposalsNow,
@@ -25,6 +27,7 @@ import {
   type Thing,
 } from './blocked.ts'
 import { cleanupOn, LIST, mayClean } from './cleanup-list.ts'
+import type { Guard } from './cleanup-protection.ts'
 import { allPurges, inTurn } from './turn.ts'
 
 export const WORDS_MAX = 500
@@ -342,18 +345,33 @@ export async function coversProposal(
 }
 
 // What the cleanup did does not block what it does next: each page it names that this call changed, or took a mark off, is from
-// now on as the call leaves it, in each thing where it was as it was before the call. Never what protects a page nor what
-// corrects it (`c`): one that has another correction by now, also because a merge brought it, has to be shown again. And it is written down what became of
-// each thing.
+// now on as the call leaves it, in each thing where it was as it was before the call. What protects a page and what corrects it (`c`)
+// changes only as a merge of pages makes it change: the one that stays has what both had, and all of it was shown. With any
+// other correction, or one written again, it has to be shown again. And it is written down what became of each thing.
 export async function followed(
   ctx: Ctx,
   brainId: string,
   { permit, was, pages }: Allowed,
-  did: { changed: Revised[]; proposal?: { id: string; outcome: 'approved' | 'returned' } },
+  did: {
+    changed: Revised[]
+    merged?: Merged[]
+    guards?: Guard[]
+    proposal?: { id: string; outcome: 'approved' | 'returned' }
+  },
 ): Promise<void> {
   const { db } = ctx
   const its = 'permit_id IN (SELECT id FROM cleanup_permits WHERE sleep_id = $1)'
   const { pages: now } = await pagesNow(ctx, brainId, [...was.keys()])
+  // What each page would have after the merges, and nothing else.
+  const due = new Map([...was].map(([id, w]) => [id, w.guard]))
+  for (const { from, into } of did.merged ?? []) {
+    const [x, y] = [due.get(into), due.get(from)]
+    if (x && y) due.set(into, { ...x, said: [...x.said, ...y.said] })
+  }
+  for (const g of did.guards ?? []) {
+    const x = due.get(g.pageId)
+    if (x) due.set(g.pageId, { ...x, protected: g.on })
+  }
   const moved = [...was].filter(([id, w]) => {
     const n = now.get(id)
     return n !== undefined && (n.state.r !== w.state.r || n.state.m !== w.state.m)
@@ -366,8 +384,9 @@ export async function followed(
     const next = items.flatMap((i) => {
       const at = i.pages as Record<string, State>
       const to = moved.flatMap(([id, w]) => {
-        const { r, m } = (now.get(id) as PageNow).state
-        return sameState(at[id], w.state) ? [[id, { r, c: w.state.c, m }] as const] : []
+        const { r, c, m } = (now.get(id) as PageNow).state
+        const asDue = c === guardDigest(due.get(id) as Guarded)
+        return sameState(at[id], w.state) ? [[id, { r, c: asDue ? c : w.state.c, m }] as const] : []
       })
       return to.length === 0
         ? []

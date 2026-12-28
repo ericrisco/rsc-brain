@@ -87,6 +87,7 @@ export type ApplyMeta = {
   // may go, when all the pages of the mark are of these.
   granted?: ReadonlySet<string>
 }
+export type Merged = { from: string; into: string }
 export type Revised = { index?: number; pageId: string; address: string; revision: number }
 
 // What a page was before a call changed it, taken the first time the call locks it (spec learning-memory A2, plan §2.4):
@@ -304,6 +305,8 @@ export async function applyOps(
   marks: Mark[] | null
   // What it did to the protection of its pages.
   guards: Guard[]
+  // The pages it merged into others, in order.
+  merged: Merged[]
 }> {
   // One writer per brain's wiki at a time. Whoever calls has the turn already, from before its first lock (turn.ts).
   await wikiTurn(db, brainId)
@@ -322,6 +325,7 @@ export async function applyOps(
   const lapsed: (Settled & { id: string })[] = []
   const revised: Revised[] = []
   const guards: Guard[] = []
+  const merged: Merged[] = []
   const touched = new Set<string>()
   const groups = applyGroups(items.map((x) => x.op)).map((group) =>
     group.map((i) => ({ it: items[i] as ApplyItem })),
@@ -777,6 +781,7 @@ export async function applyOps(
           // What a person protected is not open to every key because it was merged with their permission.
           const passed = meta.granted && (await passProtection(db, String(y.id), String(x.id)))
           if (passed) guards.push(passed)
+          merged.push({ from: String(y.id), into: String(x.id) })
           await revise(it, String(x.id), `merged "${y.address}" into it`)
           await setStatus(it, y, 'superseded', String(x.id))
           break
@@ -1091,5 +1096,5 @@ export async function applyOps(
     brainId,
     revised.map((r) => r.pageId),
   )
-  return { revised, pages, logId, before, marks, guards }
+  return { revised, pages, logId, before, marks, guards, merged }
 }

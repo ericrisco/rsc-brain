@@ -531,6 +531,7 @@ export async function approveProposal(ctx: Ctx, id: string, input: ApproveInput)
     if (allowed)
       await followed(c, brainId, allowed, {
         changed: applied,
+        ...(written ? { merged: written.merged, guards: written.guards } : {}),
         proposal: { id: String(row.id), outcome: 'approved' },
       })
     const now = ctx.clock()

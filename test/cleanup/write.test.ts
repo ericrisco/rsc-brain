@@ -262,17 +262,6 @@ describe('changing what is blocked, in a cleanup with permission', { skip: skipP
     assert.deepEqual([held?.reason, held?.changed], ['marked', true])
   })
 
-  it('a page that takes in one that was corrected is corrected too: it has to be shown again', async () => {
-    const b = await made('law', 'old')
-    await protect(b, 'law')
-    await correct(b, 'old')
-    const { session } = await covering(b, 'law', 'old')
-    const merge = { op: 'merge', address: 'law', from: 'old', body: 'Both.', reason: 'The same.' }
-    assert.equal(ok(await inIt(b, session, [merge])).status, 'applied')
-    const [held] = ok(await inIt(b, session, [edit('law', 2)])).held as Held[]
-    assert.deepEqual([held?.address, held?.changed], ['law', true])
-  })
-
   it('what somebody else writes in a covered page meanwhile is not taken for its own', async () => {
     const b = await made('law', 'free')
     await protect(b, 'law')

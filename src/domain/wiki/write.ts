@@ -226,7 +226,7 @@ export async function writeWiki(ctx: Ctx, slug: string, input: WriteInput): Prom
       marks: applied.marks,
       guards: applied.guards,
     })
-    if (parts.allowed) await followed(c, brain.id, parts.allowed, { changed: revised })
+    if (parts.allowed) await followed(c, brain.id, parts.allowed, { ...applied, changed: revised })
     // The entries it cites, and those collected without changes, are compiled, as with an approved proposal.
     const cited = new Set<string>(pkg.collected)
     for (const o of ops) {
